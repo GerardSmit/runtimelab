@@ -256,7 +256,7 @@ void GenTree::InitNodeSize()
     GenTree::s_gtNodeSizes[GT_QMARK]         = TREE_NODE_SZ_LARGE;
     GenTree::s_gtNodeSizes[GT_INTRINSIC]     = TREE_NODE_SZ_LARGE;
     GenTree::s_gtNodeSizes[GT_ALLOCOBJ]      = TREE_NODE_SZ_LARGE;
-#ifdef TARGET_WASM
+#if defined(TARGET_WASM) && defined(FEATURE_HW_INTRINSICS) // NAOT-LLVM: no HW intrinsics for TARGET_LLVM.
     GenTree::s_gtNodeSizes[GT_HWINTRINSIC]   = TREE_NODE_SZ_LARGE;
 #endif
 #if USE_HELPERS_FOR_INT_DIV
@@ -1028,7 +1028,7 @@ bool GenTree::NeedsConsecutiveRegisters() const
 }
 #endif
 
-#ifdef TARGET_WASM
+#if defined(TARGET_WASM) && defined(FEATURE_HW_INTRINSICS) // NAOT-LLVM: no HW intrinsics for TARGET_LLVM.
 //-----------------------------------------------------------------------------------
 // GetImmOp: Get the single immediate operand of this hardware intrinsic node.
 //
@@ -5762,9 +5762,9 @@ AGAIN:
         }
 
         if (op1->AsOp()->gtOp2->IsIntCnsFitsInI32() &&
-            FitsIn<INT32>(cns + op1->AsOp()->gtOp2->AsIntCon()->gtIconVal))
+            FitsIn<INT32>(cns + op1->AsOp()->gtOp2->AsIntCon()->IconValue()))
         {
-            cns += op1->AsOp()->gtOp2->AsIntCon()->gtIconVal;
+            cns += op1->AsOp()->gtOp2->AsIntCon()->IconValue();
             op1 = op1->AsOp()->gtOp1;
 
             goto AGAIN;
@@ -5841,9 +5841,9 @@ AGAIN:
         }
 
         if (op2->AsOp()->gtOp2->IsIntCnsFitsInI32() &&
-            FitsIn<INT32>(cns + op2->AsOp()->gtOp2->AsIntCon()->gtIconVal))
+            FitsIn<INT32>(cns + op2->AsOp()->gtOp2->AsIntCon()->IconValue()))
         {
-            cns += op2->AsOp()->gtOp2->AsIntCon()->gtIconVal;
+            cns += op2->AsOp()->gtOp2->AsIntCon()->IconValue();
             op2 = op2->AsOp()->gtOp1;
 
             goto AGAIN;

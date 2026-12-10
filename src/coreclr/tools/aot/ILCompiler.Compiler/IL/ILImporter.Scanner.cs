@@ -1945,7 +1945,7 @@ namespace Internal.IL
         {
             Debug.Assert(method.IsIntrinsic);
             return method.OwningType is MetadataType metadataType &&
-                metadataType.Name.SequenceEqual("Interlocked"u8) && metadataType.Namespace.SequenceEqual("System.Threading"u8);
+                metadataType.Name == "Interlocked"u8 && metadataType.Namespace == "System.Threading"u8;
         }
 
         private static bool IsAsyncHelpersAwait(MethodDesc method)

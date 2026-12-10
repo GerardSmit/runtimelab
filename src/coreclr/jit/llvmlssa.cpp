@@ -186,11 +186,11 @@ private:
             // Locals live-in/out of funclets need to be accessible throughout the whole logical method and using the
             // shadow stack is a simple way to achieve this. Another would be to implement LLVM intrinsics that allow
             // accessing the root method's native frame (effectively) and use them in codegen. Note: we overapproximate
-            // the set of locals live cross-funclet by using "lvLiveInOutOfHndlr" here as a CQ quirk. Currently, LLVM
+            // the set of locals live cross-funclet by using "lvLiveInOutOfHandler" here as a CQ quirk. Currently, LLVM
             // is not able to enregister locals that are live across EH pads, and our codegen is not able to produce
             // the correct PHIs anyway.
             //
-            else if (m_compiler->ehHasCallableHandlers() && (!varDsc->lvTracked || varDsc->lvLiveInOutOfHndlr))
+            else if (m_compiler->ehHasCallableHandlers() && (!varDsc->lvTracked || varDsc->IsLiveInOutOfHandler()))
             {
                 allocLocation = REG_STK_CANDIDATE_UNCONDITIONAL;
                 INDEBUG(reason = "eh");

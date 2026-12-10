@@ -618,7 +618,7 @@ void Llvm::lowerArrLength(GenTreeArrCommon* node)
     GenTree* addr;
     noway_assert(arr->gtNext == node);
 
-    if ((arr->gtOper == GT_CNS_INT) && (arr->AsIntCon()->gtIconVal == 0))
+    if ((arr->gtOper == GT_CNS_INT) && (arr->AsIntCon()->IconValue() == 0))
     {
         // If the array is NULL, then we should get a NULL reference
         // exception when computing its length.  We need to maintain
@@ -938,7 +938,7 @@ void Llvm::lowerAddressToAddressMode(GenTreeIndir* indir)
         addrModeNodes.Push(baseAddr);
 
         baseAddr = baseAddr->gtGetOp1();
-        fieldSeq = offsetNode->AsIntCon()->gtFieldSeq;
+        fieldSeq = offsetNode->AsIntCon()->GetFieldSeq();
         offset = newOffset;
 
         // If we have found a field sequence, abort, since the offset it contains is relative to this exact "baseAddr".
@@ -1023,7 +1023,9 @@ bool Llvm::isAddressInBounds(GenTree* addr, FieldSeq* fieldSeq, target_size_t of
 
         CORINFO_CLASS_HANDLE fieldStructType;
         CorInfoType fieldType = m_info->compCompHnd->getFieldType(fieldSeq->GetFieldHandle(), &fieldStructType);
-        target_size_t fieldSize = _compiler->compGetTypeSize(fieldType, fieldStructType);
+        target_size_t fieldSize = (fieldType == CORINFO_TYPE_VALUECLASS)
+                                      ? m_info->compCompHnd->getClassSize(fieldStructType)
+                                      : genTypeSize(genActualType(JITtype2varType(fieldType)));
 
         // Note the "<=" that allows one-past-the-end access.
         return fieldAccessOffset <= fieldSize;

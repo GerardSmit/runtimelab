@@ -168,7 +168,7 @@ namespace ILCompiler.DependencyAnalysis
 
                         encoder.EmitLocalGet(0); // Shadow stack.
                         encoder.EmitLocalGet(ObjThisArg); // "this".
-                        encoder.EmitNaturalConst(factory.InterfaceDispatchCell(targetMethod));
+                        encoder.EmitNaturalConst(factory.DispatchCell(targetMethod));
                         encoder.EmitCall(factory.MethodEntrypoint(helperMethod));
                     }
                     else if (!relocsOnly)

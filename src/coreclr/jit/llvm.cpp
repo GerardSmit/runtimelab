@@ -379,8 +379,6 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         // Write barriers, implemented in "Runtime\wasn\WriteBarriers.cpp".
         { FUNC(CORINFO_HELP_ASSIGN_REF) CORINFO_TYPE_VOID, { CORINFO_TYPE_PTR, CORINFO_TYPE_CLASS }, HFIF_NO_RPI_OR_GC | HFIF_NO_VIRTUAL_UNWIND },
         { FUNC(CORINFO_HELP_CHECKED_ASSIGN_REF) CORINFO_TYPE_VOID, { CORINFO_TYPE_PTR, CORINFO_TYPE_CLASS }, HFIF_NO_RPI_OR_GC | HFIF_NO_VIRTUAL_UNWIND },
-        { FUNC(CORINFO_HELP_ASSIGN_REF_ENSURE_NONHEAP) }, // NYI in NativeAOT.
-        { FUNC(CORINFO_HELP_ASSIGN_BYREF) }, // Not used on WASM.
         { FUNC(CORINFO_HELP_BULK_WRITEBARRIER) },
 
         // Not used in NativeAOT (or at all in some cases).
@@ -519,7 +517,8 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         { FUNC(CORINFO_HELP_JIT_REVERSE_PINVOKE_EXIT_TRACK_TRANSITIONS) },
 
         // Implemented in "CoreLib\src\System\Runtime\TypeLoaderExports.cs".
-        { FUNC(CORINFO_HELP_GVMLOOKUP_FOR_SLOT) CORINFO_TYPE_NATIVEINT, { CORINFO_TYPE_CLASS, CORINFO_TYPE_RT_HANDLE }, HFIF_SS_ARG }, // Oddity: IntPtr used for a pointer.
+        { FUNC(CORINFO_HELP_GVMLOOKUP_FOR_SLOT) CORINFO_TYPE_PTR, { CORINFO_TYPE_CLASS, CORINFO_TYPE_PTR }, HFIF_SS_ARG },
+        { FUNC(CORINFO_HELP_INTERFACEDISPATCH_FOR_SLOT) }, // Not used on WASM: codegen resolves and then calls the target.
 
         { FUNC(CORINFO_HELP_INTERFACELOOKUP_FOR_SLOT) },
 
@@ -590,10 +589,6 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
 CorInfoType Llvm::getLlvmArgTypeForArg(CorInfoType argSigType, CORINFO_CLASS_HANDLE argSigClass, bool* pIsByRef)
 {
     assert(argSigType != CORINFO_TYPE_UNDEF);
-    if (argSigType == CORINFO_TYPE_REFANY)
-    {
-        argSigType = CORINFO_TYPE_VALUECLASS;
-    }
     //
     // WASM C ABI is documented here: https://github.com/WebAssembly/tool-conventions/blob/main/BasicCABI.md.
     // In essence, structs are passed by reference except if they are trivial wrappers of a primitive (scalar).
@@ -621,10 +616,6 @@ CorInfoType Llvm::getLlvmArgTypeForArg(CorInfoType argSigType, CORINFO_CLASS_HAN
 CorInfoType Llvm::getLlvmReturnType(CorInfoType sigRetType, CORINFO_CLASS_HANDLE sigRetClass, bool* pIsByRef)
 {
     assert(sigRetType != CORINFO_TYPE_UNDEF);
-    if (sigRetType == CORINFO_TYPE_REFANY)
-    {
-        sigRetType = CORINFO_TYPE_VALUECLASS;
-    }
 
     CorInfoType returnType = sigRetType;
     if (sigRetType == CORINFO_TYPE_VALUECLASS)

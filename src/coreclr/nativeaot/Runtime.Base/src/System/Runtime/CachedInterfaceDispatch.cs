@@ -71,11 +71,7 @@ namespace System.Runtime
             return dispatchResolveTarget;
         }
 
-#if TARGET_WASM
-        [RuntimeExport("RhpCidResolveWasm")]
-#else
         [RuntimeExport("RhpCidResolve_Worker")]
-#endif
         private static IntPtr RhpCidResolve_Worker(object pObject, IntPtr pCell)
         {
             var resolver = (delegate*<object, nint, nint>)InternalCalls.RhpGetClasslibFunctionFromEEType(pObject.GetMethodTable(), ClassLibFunctionId.ResolveDispatch);
