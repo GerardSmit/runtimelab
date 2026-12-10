@@ -1,4 +1,16 @@
 <Project>
+  <!-- NAOT-LLVM: browser tests run on the JS host through XHarness, which also is the web server for the tests.
+       This is the command of "tests.browser.targets", for the run script of "WasmRunnerTemplate". -->
+  <PropertyGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true' and '$(RunScriptCommand)' == ''">
+    <_XHarnessArgs Condition="'$(OS)' != 'Windows_NT'">wasm $XHARNESS_COMMAND --app=. --output-directory=$XHARNESS_OUT</_XHarnessArgs>
+    <_XHarnessArgs Condition="'$(OS)' == 'Windows_NT'">wasm %XHARNESS_COMMAND% --app=. --output-directory=%XHARNESS_OUT%</_XHarnessArgs>
+    <_XHarnessArgs Condition="'$(WasmXHarnessArgs)' != ''">$(_XHarnessArgs) $(WasmXHarnessArgs)</_XHarnessArgs>
+    <_XHarnessArgs Condition="'$(WasmXHarnessTestsTimeout)' != ''">$(_XHarnessArgs) &quot;--timeout=$(WasmXHarnessTestsTimeout)&quot;</_XHarnessArgs>
+    <_XHarnessArgs Condition="'$(WasmXHarnessVerbosity)' != ''">$(_XHarnessArgs) --verbosity=$(WasmXHarnessVerbosity)</_XHarnessArgs>
+    <RunScriptCommand Condition="'$(OS)' != 'Windows_NT'">$HARNESS_RUNNER $(_XHarnessArgs) %24XHARNESS_ARGS %24WasmXHarnessArgs -- $(WasmXHarnessMonoArgs) %24WasmXHarnessMonoArgs --run $(AssemblyName).dll %24WasmTestAppArgs</RunScriptCommand>
+    <RunScriptCommand Condition="'$(OS)' == 'Windows_NT'">%HARNESS_RUNNER% $(_XHarnessArgs) %XHARNESS_ARGS% %WasmXHarnessArgs% -- $(WasmXHarnessMonoArgs) %WasmXHarnessMonoArgs% --run $(AssemblyName).dll %WasmTestAppArgs%</RunScriptCommand>
+  </PropertyGroup>
+
   <PropertyGroup>
     <OutputType Condition="!('$(TargetOS)' == 'android' and '$(TestNativeAot)' == 'true')">Exe</OutputType>
 
@@ -53,6 +65,32 @@
   <PropertyGroup Condition="'$(TestReadyToRun)' == 'true'">
     <DefineConstants>$(DefineConstants);TEST_READY_TO_RUN_COMPILED</DefineConstants>
   </PropertyGroup>
+
+  <!-- NAOT-LLVM: browser tests are WASM applications in the usual layout, see "tests.browser.targets". -->
+  <PropertyGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true'">
+    <DotNetJsApi>true</DotNetJsApi>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><!-- For the entry point called by the JS host. -->
+    <WasmRuntimeAssetsLocation>wwwroot/_framework</WasmRuntimeAssetsLocation>
+  </PropertyGroup>
+
+  <!-- NAOT-LLVM: NodeJS is the engine that comes with our toolchain. The application is in "wwwroot". -->
+  <ItemGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true'">
+    <SetScriptCommands Condition="'$(OS)' == 'Windows_NT'" Include="set &quot;JS_ENGINE=--engine^=$([MSBuild]::ValueOrDefault('$(JSEngine)', 'NodeJS'))&quot;" />
+    <SetScriptCommands Condition="'$(OS)' == 'Windows_NT'" Include="set &quot;MAIN_JS=--js-file^=wwwroot/test-main.mjs&quot;" />
+    <SetScriptCommands Condition="'$(OS)' == 'Windows_NT'" Include="if defined NODEJS_EXECUTABLE set &quot;WasmXHarnessArgs=%WasmXHarnessArgs% --js-engine-path=%NODEJS_EXECUTABLE%&quot;" />
+    <SetScriptCommands Condition="'$(OS)' != 'Windows_NT'" Include="export JS_ENGINE=--engine=$([MSBuild]::ValueOrDefault('$(JSEngine)', 'NodeJS'))" />
+    <SetScriptCommands Condition="'$(OS)' != 'Windows_NT'" Include="export MAIN_JS=--js-file=wwwroot/test-main.mjs" />
+    <SetScriptCommands Condition="'$(OS)' != 'Windows_NT'" Include="if [ -n &quot;$NODEJS_EXECUTABLE&quot; ]%3B then export WasmXHarnessArgs=&quot;$WasmXHarnessArgs --js-engine-path=$NODEJS_EXECUTABLE&quot;%3B fi" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true'">
+    <Content Include="$(MonoProjectRoot)browser\test-main.mjs" Link="wwwroot\test-main.mjs" CopyToOutputDirectory="PreserveNewest" Condition="'$(IsFunctionalTest)' != 'true'" />
+  </ItemGroup>
+
+  <!-- NAOT-LLVM: the SDK does not know that ILC can target WASM. -->
+  <ItemGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsWasm)' == 'true'">
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerRuntimeIdentifiers="%(ILCompilerRuntimeIdentifiers);$(TargetRid)" />
+  </ItemGroup>
 
   <ItemGroup Condition="'$(TestNativeAot)' == 'true'">
     <RdXmlFile Include="$(MSBuildThisFileDirectory)default.rd.xml" />
