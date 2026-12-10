@@ -113,11 +113,14 @@ jobs:
         if: matrix.target_os == 'browser'
         run: ./eng/pipelines/runtimelab/install-emscripten.ps1 -InstallDir "$env:NAOT_TOOLS_DIR\wasm-tools" -CI
 
-      - name: Install the WASI SDK and wasmtime
+      # The install scripts change the current directory, so each one gets its own step.
+      - name: Install the WASI SDK
         if: matrix.target_os == 'wasi'
-        run: |
-          ./eng/pipelines/runtimelab/install-wasi-sdk.ps1 -InstallDir "$env:NAOT_TOOLS_DIR\wasm-tools" -CI
-          ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "$env:NAOT_TOOLS_DIR\wasm-tools" -CI
+        run: ./eng/pipelines/runtimelab/install-wasi-sdk.ps1 -InstallDir "$env:NAOT_TOOLS_DIR\wasm-tools" -CI
+
+      - name: Install wasmtime
+        if: matrix.target_os == 'wasi'
+        run: ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "$env:NAOT_TOOLS_DIR\wasm-tools" -CI
 
       - name: Build the ${{ matrix.target_os }}-wasm runtime and libraries
         run: ./build.cmd clr.aot+libs -a wasm -os $env:TARGET_OS -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
