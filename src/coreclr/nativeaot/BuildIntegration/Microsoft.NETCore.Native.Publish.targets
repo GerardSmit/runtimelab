@@ -31,7 +31,18 @@
     regardless of whether ILLink itself runs.
     ============================================================
   -->
+  <!-- NAOT-LLVM: the implementation lives in a separately named target. Our targets are consumed through a
+       NuGet package (without PublishAot), which means that they get imported before the SDK's own targets,
+       and the SDK's empty "NativeCompile" placeholder would thus override a definition made here. -->
   <Target Name="NativeCompile"
+          DependsOnTargets="_NativeCompileCore" />
+
+  <!-- NAOT-LLVM: runs the compilation after the SDK's placeholder in case it has indeed overridden ours. -->
+  <Target Name="_NativeCompileAfterSdkPlaceholder"
+          AfterTargets="NativeCompile"
+          DependsOnTargets="_NativeCompileCore" />
+
+  <Target Name="_NativeCompileCore"
           DependsOnTargets="_ComputeAssembliesToCompileToNative;LinkNative;CreateShimExes">
 
     <ItemGroup>

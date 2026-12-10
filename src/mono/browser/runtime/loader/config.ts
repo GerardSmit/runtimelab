@@ -243,7 +243,6 @@ export async function mono_wasm_load_config (module: DotnetModuleInternal): Prom
             loaderHelpers.config.resources = {
                 assembly: [],
                 jsModuleNative: [{ name: "dotnet.native.js" }],
-                jsModuleWorker: [],
                 jsModuleRuntime: [{ name: "dotnet.runtime.js" }],
                 wasmNative: [{ name: "dotnet.native.wasm" }],
                 vfs: [],

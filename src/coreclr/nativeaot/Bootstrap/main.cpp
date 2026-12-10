@@ -10,6 +10,12 @@
 #include <windows.h>
 #endif
 
+#if defined(TARGET_WASI)
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#endif
+
 //
 // This is the mechanism whereby multiple linked modules contribute their global data for initialization at
 // startup of the application.
@@ -273,6 +279,18 @@ int main(int argc, char* argv[])
     int exitCode = __managed__Main(argc, argv);
     _cexit();
     ExitProcess(exitCode);
+#elif defined(TARGET_WASI)
+    int exitCode = __managed__Main(argc, argv);
+
+    // NAOT-LLVM: "wasi:cli/exit" only signals success or failure, so the host collapses all non-zero exit codes
+    // into one. Like the other runtimes, print the actual exit code for the test launchers when asked to.
+    const char* printExitCode = getenv("DOTNET_WASI_PRINT_EXIT_CODE");
+    if ((printExitCode != nullptr) && (strcmp(printExitCode, "1") == 0))
+    {
+        fprintf(stderr, "WASM EXIT %d\n", exitCode);
+    }
+
+    return exitCode;
 #else
     return __managed__Main(argc, argv);
 #endif

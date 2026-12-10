@@ -10,29 +10,19 @@ if %1=="/?" goto :USAGE
 
 set __Os=%5
 set "__repoRoot=%~dp0..\.."
-REM a parameter ending with \" seems to be causing a problem for python or emscripten so convert to forward slashes.
-set "__repoRoot=!__repoRoot:\=/!"
 :: normalize
 for %%i in ("%__repoRoot%") do set "__repoRoot=%%~fi"
 
 :: Set up the EMSDK environment before setlocal so that it propagates to the caller.
-:: Written without a parenthesized block so that %WASM_TOOL_CACHE_RESULT% expands without
-:: delayed expansion, which cannot be enabled here without discarding emsdk_env's variables.
+:: NAOT-LLVM: unlike upstream, which provisions its own (differently laid out) Emscripten SDK and locates
+:: it via EMSDK_PATH, we use a regular emsdk installation, pointed to by the EMSDK environment variable.
 if /i not "%__Os%" == "browser" goto :AfterEmsdkEnv
-:: NAOT-LLVM: Different to upstream, we are keeping the emscripten name EMSDK, not EMSDK_PATH.
-if not "%EMSDK%" == "" set "EMSDK_PATH=%EMSDK%"
-if not "%EMSDK_PATH%" == "" goto :CallEmsdkEnv
-
-call "%__repoRoot%\eng\wasm\wasm-tool-cache.cmd" emscripten "%__repoRoot%\src\mono\browser\emscripten-version.txt" "%__repoRoot%"
-if "%WASM_TOOL_CACHE_RESULT%" == "" (
+if "%EMSDK%" == "" (
     echo Error: Should set EMSDK environment variable pointing to emsdk root.
     exit /B 1
 )
-set "EMSDK_PATH=%WASM_TOOL_CACHE_RESULT%"
-
-:CallEmsdkEnv
 set "EMSDK_QUIET=1"
-call "%EMSDK_PATH%\emsdk_env.cmd"
+call "%EMSDK%\emsdk_env.bat"
 
 :AfterEmsdkEnv
 

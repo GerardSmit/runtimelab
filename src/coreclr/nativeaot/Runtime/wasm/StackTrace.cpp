@@ -85,9 +85,9 @@ EM_JS(int32_t, RhpGetCurrentBrowserThreadStackTrace, (void* pShadowStack, JSPoin
                     }
                 }
 
-                Module.HEAP32[pOutputBuffer >>> 2] = wasmFunctionIndex; // Note that NaNs will turn into zeroes here
+                HEAP32[pOutputBuffer >>> 2] = wasmFunctionIndex; // Note that NaNs will turn into zeroes here
                 pOutputBuffer += POINTER_SIZE;
-                Module.HEAP32[pOutputBuffer >>> 2] = wasmFunctionOffset;
+                HEAP32[pOutputBuffer >>> 2] = wasmFunctionOffset;
                 pOutputBuffer += POINTER_SIZE;
             }
 
@@ -96,12 +96,12 @@ EM_JS(int32_t, RhpGetCurrentBrowserThreadStackTrace, (void* pShadowStack, JSPoin
             const lengthInChunks = (2 * currentFrame.length + (POINTER_SIZE - 1)) >> POINTER_LOG2;
 
             if (!isMeasurementPhase) {
-                Module.HEAP32[pOutputBuffer >>> 2] = -currentFrame.length;
+                HEAP32[pOutputBuffer >>> 2] = -currentFrame.length;
                 pOutputBuffer += POINTER_SIZE;
 
                 for (let i = 0; i < currentFrame.length; i++) // TODO-LLVM: is there a faster way to do this?
                 {
-                    Module.HEAP16[(pOutputBuffer >>> 1) + i] = currentFrame.charCodeAt(i);
+                    HEAP16[(pOutputBuffer >>> 1) + i] = currentFrame.charCodeAt(i);
                 }
                 pOutputBuffer += lengthInChunks * POINTER_SIZE;
             }
@@ -128,14 +128,14 @@ EM_JS(void, RhpInitializeStackTraceIpMap, (JSPointerType pEntries, int count), {
     const POINTER_SIZE = 4;
 #endif
     for (let i = 0; i < count; i++) {
-        const fptr = Module.HEAP32[pEntries >>> 2];
+        const fptr = HEAP32[pEntries >>> 2];
         const func = wasmTable.get(fptr);
         let wasmFuncIndex = parseInt(func.name) + 2; // Add bias.
         if (isNaN(wasmFuncIndex))
             wasmFuncIndex = 0; // Be defensive against future extensions (e. g. JS Builtins) and WKI.
 
         pEntries += POINTER_SIZE;
-        Module.HEAP32[pEntries >>> 2] = wasmFuncIndex;
+        HEAP32[pEntries >>> 2] = wasmFuncIndex;
         pEntries += POINTER_SIZE;
     }
 });

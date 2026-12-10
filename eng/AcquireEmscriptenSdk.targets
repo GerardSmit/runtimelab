@@ -20,6 +20,8 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetsBrowser)' == 'true' or $(MonoGenerateOffsetsOSGroups.Contains('browser'))">
+    <!-- NAOT-LLVM: we use a regular emsdk installation, pointed to by the EMSDK environment variable, instead of provisioning one. -->
+    <EMSDK_PATH Condition="'$(EMSDK_PATH)' == '' and '$(EMSDK)' != ''">$(EMSDK)</EMSDK_PATH>
     <ShouldProvisionEmscripten Condition="'$(EMSDK_PATH)' == '' and !Exists('$(EmscriptenSdkStampFile)')">true</ShouldProvisionEmscripten>
     <EMSDK_PATH Condition="Exists('$(EmscriptenSdkStampFile)') and '$(EMSDK_PATH)' == ''">$(EmscriptenSdkCacheDir.Replace('\', '/'))</EMSDK_PATH>
   </PropertyGroup>

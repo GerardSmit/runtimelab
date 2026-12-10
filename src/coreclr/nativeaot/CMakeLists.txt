@@ -1,6 +1,6 @@
 # Remove this option for wasm upstream as we need different options for different exception handling.
 get_directory_property(current_opts COMPILE_OPTIONS)
-list(REMOVE_ITEM current_opts "-fwasm-exceptions")
+list(REMOVE_ITEM current_opts "-fwasm-exceptions" "-mllvm" "-wasm-use-legacy-eh=false")
 set_directory_properties(PROPERTIES COMPILE_OPTIONS "${current_opts}")
 
 if(WIN32)
