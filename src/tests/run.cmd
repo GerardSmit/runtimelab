@@ -114,6 +114,8 @@ if /i "%__BuildArch%" == "wasm" (
 
 :: Set default HostOS to browser when using wasm architecture
 if /i "%__BuildArch%" == "wasm" (
+    @rem NAOT-LLVM: unless WASI was requested explicitly.
+    if not defined __HostOS if /i "%__TargetOS%" == "wasi" set __HostOS=wasi
     if not defined __HostOS set __HostOS=browser
 )
 

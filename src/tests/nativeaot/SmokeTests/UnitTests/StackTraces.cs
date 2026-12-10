@@ -13,7 +13,9 @@ class StackTraces
     internal static int Run()
     {
         TestStackTraceHidden.Run();
+#if !CODEGEN_WASM // TODO-LLVM: line numbers in stack traces are not supported.
         TestLineNumbers.Run();
+#endif
 
         return 100;
     }

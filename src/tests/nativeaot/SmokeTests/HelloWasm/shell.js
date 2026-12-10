@@ -3,8 +3,6 @@
 
 // Allows testing of Wasm imports from a named module
 
-var wasmBinaryFile = 'HelloWasm.wasm';
-
 var Module = {
     'instantiateWasm': function (info, successCallback) {
 
@@ -33,7 +31,7 @@ var Module = {
             return successCallback(result['instance'], result['module']);
         }
 
-        instantiateAsync(wasmBinary, wasmBinaryFile, info, receiveInstantiationResult);
+        instantiateAsync(wasmBinary, findWasmBinary(), info).then(receiveInstantiationResult);
         return {};
     },
 };

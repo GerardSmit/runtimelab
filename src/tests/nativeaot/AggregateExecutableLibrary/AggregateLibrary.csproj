@@ -10,6 +10,8 @@
     <!-- Unable to build a library project with native dependencies for android mobile devices:
          https://github.com/dotnet/runtime/issues/121210 -->
     <CLRTestTargetUnsupported Condition="'$(TargetsAndroid)' == 'true'">true</CLRTestTargetUnsupported>
+    <!-- NAOT-LLVM: aggregate executables are not supported on WASM. -->
+    <CLRTestTargetUnsupported Condition="'$(TargetsWasm)' == 'true'">true</CLRTestTargetUnsupported>
     <RequiresProcessIsolation>true</RequiresProcessIsolation>
     <CLRTestIsHosted>false</CLRTestIsHosted>
     <CLRTestRunFile Condition="'$(TargetsWindows)' == 'true'">native/ValidatorExe.exe</CLRTestRunFile>

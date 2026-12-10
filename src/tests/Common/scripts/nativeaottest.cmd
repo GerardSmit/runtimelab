@@ -10,8 +10,19 @@
 
 call %~dp0..\..\..\..\eng\testing\FindWasmHostExecutable.cmd %1\native\%2 || exit /b
 if defined WASM_HOST_EXECUTABLE (
-  !WASM_HOST_EXECUTABLE! !WASM_BINARY_TO_EXECUTE! %3 %4 %5 %6 %7 %8 %9
-  exit /b
+  if /i not "!WASM_BINARY_TO_EXECUTE:~-5!" == ".wasm" (
+    !WASM_HOST_EXECUTABLE! !WASM_BINARY_TO_EXECUTE! %3 %4 %5 %6 %7 %8 %9
+    exit /b
+  )
+
+  @rem "wasi:cli/exit" only signals success or failure, so we ask the test to print its exit code instead.
+  set __WasiStdErrFile=!WASM_BINARY_TO_EXECUTE!.stderr
+  !WASM_HOST_EXECUTABLE! --env DOTNET_WASI_PRINT_EXIT_CODE=1 !WASM_BINARY_TO_EXECUTE! %3 %4 %5 %6 %7 %8 %9 2> "!__WasiStdErrFile!"
+  set __WasiExitCode=!ERRORLEVEL!
+  type "!__WasiStdErrFile!" 1>&2
+  for /f "tokens=3" %%i in ('findstr /b /c:"WASM EXIT " "!__WasiStdErrFile!"') do set __WasiExitCode=%%i
+  del /q "!__WasiStdErrFile!"
+  exit /b !__WasiExitCode!
 )
 
 @rem File name of the test executable is the original assembly, so swap .dll for .exe

@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <AssemblyName>A.B</AssemblyName>
+    <!-- NAOT-LLVM: not a test on its own (matters with BuildAllTestsAsStandalone). -->
+    <OutputType>Library</OutputType>
+    <CLRTestKind>SharedLibrary</CLRTestKind>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="TestType.cs" />
