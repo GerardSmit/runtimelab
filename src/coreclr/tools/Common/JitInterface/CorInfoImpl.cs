@@ -1362,6 +1362,13 @@ namespace Internal.JitInterface
             {
                 return CorInfoInline.INLINE_FAIL;
             }
+
+            // NAOT-LLVM: the targets of unboxing thunks must have bodies of their own. Both the portable mapping
+            // from the thunks to their targets and the stack trace metadata (thunks do not have it) rely on this.
+            if (_compilation.TypeSystemContext.Target.IsWasm && _compilation.TypeSystemContext.IsSpecialUnboxingThunk(MethodBeingCompiled))
+            {
+                return CorInfoInline.INLINE_FAIL;
+            }
 #endif
 
             EcmaModule rootModule = (MethodBeingCompiled.OwningType as MetadataType)?.Module as EcmaModule;

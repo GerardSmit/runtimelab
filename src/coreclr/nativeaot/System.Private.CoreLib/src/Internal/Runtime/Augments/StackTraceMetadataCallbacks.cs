@@ -17,6 +17,11 @@ namespace Internal.Runtime.Augments
     [CLSCompliant(false)]
     public abstract class StackTraceMetadataCallbacks
     {
+        /// <summary>
+        /// Convert the given function pointer into a stack trace IP suitable for use in APIs below.
+        /// </summary>
+        public abstract IntPtr TryConvertFunctionPointerToStackTraceIp(IntPtr functionPointer);
+
         public abstract string TryGetMethodStackFrameInfo(IntPtr methodStartAddress, int offset, bool needsFileInfo, out string owningType, out string genericArgs, out string methodSignature, out bool isStackTraceHidden, out string fileName, out int lineNumber);
 
         public abstract DiagnosticMethodInfo TryGetDiagnosticMethodInfoFromStartAddress(IntPtr methodStartAddress);

@@ -3,6 +3,9 @@
 
 using System.Runtime;
 using System.Runtime.CompilerServices;
+using System.Text;
+
+using Internal.Runtime.Augments;
 
 namespace System.Diagnostics
 {
@@ -67,6 +70,55 @@ namespace System.Diagnostics
                 ip = wasmFunctionIndexWithBias;
             }
             InitializeForIpAddress(ip, needFileInfo);
+        }
+
+        private void InitializeMethodNameForNativeUnwind()
+        {
+            // An unknown frame?
+            if (_eips is null)
+            {
+                _methodName ??= UnknownStackFrameString;
+                return;
+            }
+
+            // A JS frame?
+            ReadOnlySpan<char> jsFrame = Exception.GetJSFrame(_eips, _eipIndex);
+            if (!jsFrame.IsEmpty)
+            {
+                // Do a little munging here - our caller expects 'at'-less frames.
+                const string At = "at ";
+                int atIndex = jsFrame.IndexOf(At.AsSpan());
+                if (atIndex >= 0)
+                {
+                    jsFrame = jsFrame.Slice(atIndex + At.Length);
+                }
+                _methodName = jsFrame.ToString();
+                return;
+            }
+
+            // A known WASM frame?
+            if (_methodName is null)
+            {
+                // A WASM frame not recorded in our stack trace data (e. g. a runtime helper).
+                Exception.GetBrowserFrameInfoWithoutBias(_eips[_eipIndex], out int wasmFunctionIndex);
+                _methodName = $"wasm-function[{wasmFunctionIndex}]";
+            }
+        }
+
+        private void AppendWasmFunctionOffset(StringBuilder builder)
+        {
+            if (RuntimeAugments.PreciseVirtualUnwind || _eips is null || !Exception.GetJSFrame(_eips, _eipIndex).IsEmpty)
+            {
+                return;
+            }
+
+            // Add in the "true" IP, the file-relative offset, if available. This allows easily mapping back to
+            // the file and line via tools like "emsymbolizer".
+            int wasmFunctionOffset = Exception.GetWasmFunctionOffset(_eips, _eipIndex);
+            if (wasmFunctionOffset != 0)
+            {
+                builder.Append($":0x{wasmFunctionOffset:x}");
+            }
         }
     }
 }

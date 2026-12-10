@@ -177,6 +177,18 @@ namespace ILCompiler
             var invokeMapNode = new ReflectionInvokeMapNode(commonFixupsTableNode);
             header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.InvokeMap), invokeMapNode);
 
+            if (GenerateUnboxingStubTargetMappings)
+            {
+                var unboxingStubTargetsMapNode = new UnboxingStubTargetMappingsNode();
+                header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.UnboxingStubMap), unboxingStubTargetsMapNode);
+            }
+
+            if (GenerateUnboxingAndInstantiatingStubTargetMappings)
+            {
+                var unboxingAndInstantiatingStubTargetsMapNode = new UnboxingAndInstantiatingStubTargetMappingsNode();
+                header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.UnboxingAndInstantiatingStubMap), unboxingAndInstantiatingStubTargetsMapNode);
+            }
+
             var arrayMapNode = new ArrayMapNode(commonFixupsTableNode);
             header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.ArrayMap), arrayMapNode);
 

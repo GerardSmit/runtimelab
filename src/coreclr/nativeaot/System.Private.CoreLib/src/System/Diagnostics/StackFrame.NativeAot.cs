@@ -126,6 +126,7 @@ namespace System.Diagnostics
                     _methodName = stackTraceCallbacks.TryGetMethodStackFrameInfo(methodStartAddress, _nativeOffset, needFileInfo, out _methodOwningType, out _methodGenericArgs, out _methodSignature, out _isStackTraceHidden, out _fileName, out _lineNumber);
                 }
 
+#if !TARGET_WASM // NAOT-LLVM: see "InitializeMethodNameForWasm" below.
                 if (_methodName == null)
                 {
                     // If we don't have precise information, try to map it at least back to the right module.
@@ -143,7 +144,12 @@ namespace System.Diagnostics
                         _methodName = $"{fileNameWithoutExtension}!<BaseAddress>+0x{rva:x}";
                     }
                 }
+#endif // !TARGET_WASM
             }
+#if TARGET_WASM
+            // NAOT-LLVM: frames without the stack trace metadata are described using the data from the unwinder.
+            InitializeMethodNameForWasm();
+#endif // TARGET_WASM
         }
 
         /// <summary>
@@ -228,6 +234,10 @@ namespace System.Diagnostics
                     builder.Append("   ").Append(word_At).Append(' ');
 
                     AppendCommonStringRepresenation(builder, allowFallback: true);
+#if TARGET_WASM
+                    // NAOT-LLVM: include the offset in the WASM binary if we have it.
+                    AppendWasmFunctionOffset(builder);
+#endif // TARGET_WASM
 
                     if (_fileName != null)
                     {
