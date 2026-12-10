@@ -45,19 +45,11 @@ struct FloatTraits
     {
 #if defined(TARGET_XARCH)
         unsigned bits = 0xFFC00000u;
+#elif defined(TARGET_LLVM) // NAOT-LLVM: must precede TARGET_WASM, which the LLVM Jit also defines.
+        unsigned bits = 0x7FC00000u;
 #elif defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_WASM)
         // WASM uses the canonical NaN payload, matching ARM.
         unsigned bits = 0x7FC00000u;
-<<<<<<< ours
-#elif defined(TARGET_LLVM)
-        unsigned bits = 0x7FC00000u;
-#elif defined(TARGET_WASM)
-        // TODO-WASM: this may prove tricker than it seems since there are two possible "canonical"
-        // NaN values. We may need to introduce a new "unknown" value to be returned here.
-        NYI_WASM("FloatTraits::NaN");
-        unsigned bits = 0;
-=======
->>>>>>> theirs
 #else
 #error Unsupported or unset target architecture
 #endif
@@ -82,19 +74,11 @@ struct DoubleTraits
     {
 #if defined(TARGET_XARCH)
         unsigned long long bits = 0xFFF8000000000000ull;
+#elif defined(TARGET_LLVM) // NAOT-LLVM: must precede TARGET_WASM, which the LLVM Jit also defines.
+        unsigned long long bits = 0xFFF8000000000000ull;
 #elif defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_WASM)
         // WASM uses the canonical NaN payload, matching ARM.
         unsigned long long bits = 0x7FF8000000000000ull;
-<<<<<<< ours
-#elif defined(TARGET_LLVM)
-        unsigned long long bits = 0xFFF8000000000000ull;
-#elif defined(TARGET_WASM)
-        // TODO-WASM: this may prove tricker than it seems since there are two possible "canonical"
-        // NaN values. We may need to introduce a new "unknown" value to be returned here.
-        NYI_WASM("DoubleTraits::NaN");
-        unsigned long long bits = 0;
-=======
->>>>>>> theirs
 #else
 #error Unsupported or unset target architecture
 #endif

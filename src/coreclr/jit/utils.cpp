@@ -1607,14 +1607,8 @@ void HelperCallProperties::init()
             // byref on win-x64 and on wasm (the wasm ABI passes any struct
             // without a single scalar lowering by reference).
             case CORINFO_HELP_GETREFANY:
-<<<<<<< ours
-#ifndef TARGET_LLVM
-#ifndef WINDOWS_AMD64_ABI
-=======
 #if !defined(WINDOWS_AMD64_ABI) && !defined(TARGET_WASM)
->>>>>>> theirs
                 isPure = true;
-#endif
 #endif
                 break;
 

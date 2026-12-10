@@ -32,11 +32,7 @@ function(create_standalone_jit)
 
   if(TARGETDETAILS_OS STREQUAL "unix_osx" OR TARGETDETAILS_OS STREQUAL "unix_anyos")
     set(JIT_ARCH_LINK_LIBRARIES gcinfo_unix_${TARGETDETAILS_ARCH})
-<<<<<<< ours
-  elseif(NOT (TARGETDETAILS_ARCH STREQUAL "wasm32" OR TARGETDETAILS_ARCH STREQUAL "wasm64" OR TARGETDETAILS_ARCH STREQUAL "wasm"))
-=======
-  else()
->>>>>>> theirs
+  elseif(NOT (TARGETDETAILS_ARCH STREQUAL "wasm32" OR TARGETDETAILS_ARCH STREQUAL "wasm64")) # NAOT-LLVM: no GC info for LLVM targets.
     set(JIT_ARCH_LINK_LIBRARIES gcinfo_${TARGETDETAILS_OS}_${TARGETDETAILS_ARCH})
   endif()
 
@@ -96,7 +92,6 @@ function(create_standalone_jit)
     target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE FEATURE_MASKED_HW_INTRINSICS)
   endif ()
 
-<<<<<<< ours
   if ((TARGETDETAILS_ARCH STREQUAL "wasm64") OR (TARGETDETAILS_ARCH STREQUAL "wasm32"))
     # We'll be linking against LLVM built without /guard:ehcont, so disable it.
     set_target_properties(${jitName} PROPERTIES CLR_EH_CONTINUATION OFF)
@@ -114,12 +109,11 @@ function(create_standalone_jit)
     target_link_libraries(${TARGETDETAILS_TARGET} PRIVATE ${llvm_libs})
   endif()
 
-=======
+
   if (TARGETDETAILS_ARCH STREQUAL "wasm")
     target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE FEATURE_SIMD)
     target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE FEATURE_HW_INTRINSICS)
   endif ()
->>>>>>> theirs
 endfunction()
 
 if (CLR_CMAKE_TARGET_ARCH_AMD64 OR CLR_CMAKE_TARGET_ARCH_ARM64 OR CLR_CMAKE_TARGET_ARCH_I386)
@@ -854,8 +848,6 @@ if (CLR_CMAKE_TARGET_UNIX)
       endif()
     endif()
 endif()
-<<<<<<< ours
-=======
 
 # crossgen2 and ILC load the target-specific JIT (e.g. clrjit_win_x64_x64) rather than clrjit,
 # so it has to be part of the jit component for a build that only requests that component to be
@@ -868,7 +860,6 @@ if (CLR_CMAKE_TARGET_WIN32)
     endif()
 endif()
 
->>>>>>> theirs
 if (CLR_CMAKE_TARGET_WIN32 AND CLR_CMAKE_PGO_INSTRUMENT)
   # Copy PGO dependency to target dir
   set(PGORT_DLL "pgort140.dll")

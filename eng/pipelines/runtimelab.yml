@@ -79,15 +79,7 @@ extends:
               postBuildSteps:
                 - template: /eng/pipelines/runtimelab/runtimelab-post-build-steps.yml
                   parameters:
-<<<<<<< ours
                     librariesConfiguration: Debug
-=======
-                    creator: dotnet-bot
-                    testRunNamePrefixSuffix: CoreCLR_$(_BuildConfig)
-                    useHelixMonitor: ${{ variables.enableHelixJobMonitor }}
-              extraVariablesTemplates:
-                - template: /eng/pipelines/common/templates/runtimes/test-variables.yml
->>>>>>> theirs
 
         #
         # Build and test Wasm Debug multithreaded libraries and Debug runtime
@@ -125,15 +117,7 @@ extends:
               postBuildSteps:
                 - template: /eng/pipelines/runtimelab/runtimelab-post-build-steps.yml
                   parameters:
-<<<<<<< ours
                     librariesConfiguration: Debug
-=======
-                    creator: dotnet-bot
-                    testRunNamePrefixSuffix: Libraries_$(_BuildConfig)
-                    useHelixMonitor: ${{ variables.enableHelixJobMonitor }}
-              extraVariablesTemplates:
-                - template: /eng/pipelines/common/templates/runtimes/test-variables.yml
->>>>>>> theirs
 
         #
         # Build and test with Release libraries and Release runtime

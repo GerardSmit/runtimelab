@@ -70,14 +70,8 @@ namespace System.CommandLine
                     return TargetOS.OSX;
                 else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD))
                     return TargetOS.FreeBSD;
-<<<<<<< ours
-                else if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD))
-                    return TargetOS.FreeBSD;
-
-=======
                 else if (RuntimeInformation.IsOSPlatform(OSPlatform.Create("OPENBSD")))
                     return TargetOS.OpenBSD;
->>>>>>> theirs
                 throw new NotImplementedException();
             }
 

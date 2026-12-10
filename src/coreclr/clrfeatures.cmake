@@ -23,15 +23,12 @@ if(CLR_CMAKE_TARGET_TIZEN_LINUX)
   set(FEATURE_GDBJIT_LANGID_CS 1)
 endif()
 
-<<<<<<< ours
 if(CLR_CMAKE_TARGET_UNIX_WASM)
   set(FEATURE_EVENT_TRACE 0)
 endif()
 
-=======
 # FEATURE_EVENT_TRACE: Enables the full eventing infrastructure (generated FireEtw* functions,
 # EventPipe write calls, ETW on Windows). Set on all platforms except cross-component WASM builds.
->>>>>>> theirs
 if(NOT DEFINED FEATURE_EVENT_TRACE)
   if (NOT (CLR_CROSS_COMPONENTS_BUILD AND CLR_CMAKE_TARGET_ARCH_WASM))
     # To actually disable FEATURE_EVENT_TRACE, also change clr.featuredefines.props

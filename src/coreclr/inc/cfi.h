@@ -11,10 +11,7 @@ enum CFI_OPCODE
    CFI_DEF_CFA_REGISTER,     // New register is used to compute CFA
    CFI_REL_OFFSET,           // Register is saved at offset from the current CFA
    CFI_DEF_CFA,              // Take address from register and add offset to it
-<<<<<<< ours
-=======
    CFI_NEGATE_RA_STATE,      // Sign the return address in lr with paciasp
->>>>>>> theirs
 };
 
 struct CFI_CODE

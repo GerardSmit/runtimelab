@@ -64,9 +64,6 @@ EXTERN_C CODE_LOCATION RhpRethrow2;
 #define FAILFAST_OR_DAC_FAIL_UNCONDITIONALLY(msg) { ASSERT_UNCONDITIONALLY(msg); RhFailFast(); }
 #endif
 
-<<<<<<< ours
-#ifndef HOST_WASM // TODO-LLVM: consider excluding this whole file from the portable runtime build...
-=======
 #if defined(TARGET_ARM64)
 extern "C" void* PacStripPtr(void* ptr);
 #endif // TARGET_ARM64
@@ -79,7 +76,7 @@ static TADDR ReturnAddressToCanonicalPC(TADDR returnAddress)
     return PCODEToPINSTR(dac_cast<PCODE>(returnAddress));
 }
 
->>>>>>> theirs
+#ifndef HOST_WASM // TODO-LLVM: consider excluding this whole file from the portable runtime build...
 StackFrameIterator::StackFrameIterator(Thread * pThreadToWalk, PInvokeTransitionFrame* pInitialTransitionFrame)
 {
     STRESS_LOG0(LF_STACKWALK, LL_INFO10000, "----Init---- [ GC ]\n");

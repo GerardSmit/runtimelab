@@ -183,10 +183,6 @@ public:
         REGNUM_R13,
         REGNUM_R14,
         REGNUM_R15,
-<<<<<<< ours
-#elif TARGET_WASM
-// TODO????
-=======
         REGNUM_FP_FIRST,
         REGNUM_XMM0 = REGNUM_FP_FIRST,
         REGNUM_XMM1,
@@ -204,7 +200,8 @@ public:
         REGNUM_XMM13,
         REGNUM_XMM14,
         REGNUM_XMM15,
->>>>>>> theirs
+#elif TARGET_WASM
+// TODO????
 #elif TARGET_LOONGARCH64
         REGNUM_R0,
         REGNUM_RA,

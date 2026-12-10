@@ -1427,9 +1427,6 @@ CorInfoReloc Compiler::eeGetRelocTypeHint(void* target)
     }
 }
 
-<<<<<<< ours
-#ifndef TARGET_LLVM
-=======
 //------------------------------------------------------------------------
 // eeGetAddressAlignment: Get the guaranteed alignment, in bytes, of the data referenced by
 //   'address' (a relocation target such as a static, RVA, or frozen-data blob).
@@ -1454,7 +1451,7 @@ uint32_t Compiler::eeGetAddressAlignment(void* address)
     }
 }
 
->>>>>>> theirs
+#ifndef TARGET_LLVM
 CORINFO_FIELD_HANDLE Compiler::eeFindJitDataOffs(unsigned dataOffs)
 {
     // Data offsets are marked by the fact that the low two bits are 0b01 0x1

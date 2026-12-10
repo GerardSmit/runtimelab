@@ -287,18 +287,13 @@ if [ -z "${RunWithNodeJS:-}" ] ; then
 fi
 ]]></BashDefaultRunWithNodeJS>
 
-      <CLRTestBashPreCommands Condition="'$(CLRTestKind)' == 'BuildAndRun' and '$(TargetArchitecture)' == 'wasm' and '$(TargetOS)' == 'browser'"><![CDATA[
+      <CLRTestBashPreCommands Condition="'$(CLRTestKind)' == 'BuildAndRun' and '$(TargetArchitecture)' == 'wasm' and '$(TargetOS)' == 'browser' and '$(TestBuildMode)' != 'nativeaot'"><![CDATA[
 $(CLRTestBashPreCommands)
 $(BashDefaultRunWithNodeJS)
 if [ ! -z ${RunCrossGen2+x} ]%3B then
   TakeLock
 fi
 
-<<<<<<< ours
-      <!-- Note that this overwrites CLRTestBashPreCommands rather than adding to it. -->
-      <CLRTestBashPreCommands Condition="'$(CLRTestKind)' == 'BuildAndRun' and '$(TargetArchitecture)' == 'wasm' And '$(RuntimeFlavor)' == 'mono'"><![CDATA[
-=======
->>>>>>> theirs
 if [ -z "${RunWithNodeJS:-}" ] ; then
     # Build wasm app containing the test dll
     __Command=""
@@ -320,11 +315,8 @@ fi
    ]]>
       </CLRTestBashPreCommands>
 
-<<<<<<< ours
-      <BashCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And ('$(TargetOS)' != 'browser' Or '$(RuntimeFlavor)' != 'mono') And '$(TargetOS)' != 'android'">
-=======
-      <BashCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And '$(TargetOS)' != 'browser' And '$(TargetOS)' != 'android' And '$(TargetOS)' != 'wasi'">
->>>>>>> theirs
+      <!-- NAOT-LLVM: NativeAOT tests targeting Wasm use the general launch path (via nativeaottest.sh), not the hosted Wasm ones below. -->
+      <BashCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And (('$(TargetOS)' != 'browser' And '$(TargetOS)' != 'wasi') Or '$(TestBuildMode)' == 'nativeaot') And '$(TargetOS)' != 'android'">
     <![CDATA[
 _DebuggerArgsSeparator=
 if [[ "$_DebuggerFullPath" == *lldb* ]];
@@ -364,10 +356,7 @@ if [ ! -z ${RunCrossGen2+x} ]%3B then
   ReleaseLock
 fi
       ]]></BashCLRTestLaunchCmds>
-<<<<<<< ours
-      <BashCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And '$(TargetOS)' == 'browser' And '$(RuntimeFlavor)' == 'mono'">
-=======
-      <BashCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And '$(TargetOS)' == 'wasi'">
+      <BashCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And '$(TargetOS)' == 'wasi' And '$(TestBuildMode)' != 'nativeaot'">
     <![CDATA[
 # WASI Preview 2's component-model exit channel (wasi:cli/exit) cannot
 # carry an arbitrary integer — wasmtime maps any non-zero managed return
@@ -428,8 +417,7 @@ if [ ! -z ${RunCrossGen2+x} ]%3B then
   ReleaseLock
 fi
       ]]></BashCLRTestLaunchCmds>
-      <BashCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And '$(TargetOS)' == 'browser'">
->>>>>>> theirs
+      <BashCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And '$(TargetOS)' == 'browser' And '$(TestBuildMode)' != 'nativeaot'">
       <![CDATA[
 run_with_timeout() {
   local timeout_sec=%24(( $1 / 1000 ))

@@ -44,21 +44,16 @@
         <RelativePath>$(NativeBinaryPrefix)$(TargetName)$(NativeBinaryExt)</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </ResolvedFileToPublish>
-<<<<<<< ours
 
-      <ResolvedFileToPublish Remove="$(PublishDir)\$(TargetName).js" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true'"/>
+      <!-- NAOT-LLVM: for Browser, the linker produces additional files next to the "main" binary. -->
+      <_WasmBrowserPublishFile Include="$(NativeOutputPath)$(TargetName).js" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true' and '$(NativeLib)' != 'Static' and '$(NativeBinaryExt)' != '.js'" />
+      <_WasmBrowserPublishFile Include="$(NativeOutputPath)$(TargetName).wasm" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true' and '$(NativeLib)' != 'Static'" />
+      <_WasmBrowserPublishFile Include="$(NativeOutputPath)dotnet.native.js;$(NativeOutputPath)dotnet.native.wasm" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == 'true'" />
+      <ResolvedFileToPublish Include="@(_WasmBrowserPublishFile)">
+        <RelativePath>%(_WasmBrowserPublishFile.Filename)%(_WasmBrowserPublishFile.Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
 
-      <ResolvedFileToPublish Include="$(NativeOutputPath)$(TargetName).js" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true'"/>
-
-      <ResolvedFileToPublish Remove="$(PublishDir)\$(TargetName).wasm" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true'"/>
-      <ResolvedFileToPublish Include="$(NativeOutputPath)$(TargetName).wasm" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true'"/>
-      
-      <ResolvedFileToPublish Include="$(NativeOutputPath)\dotnet.native.js" />
-      <ResolvedFileToPublish Include="$(NativeOutputPath)\dotnet.native.wasm" />
-
-      <ResolvedFileToPublish Include="@(_FilesToCopyToNative)" Condition="'$(_targetOS)' == 'browser' and '$(DotnetJsApi)' == 'true'"/>
-
-=======
       <ResolvedFileToPublish Include="@(_AggregateExecutableShim)" Condition="'$(_AggregateExecutable)' == 'true'">
         <RelativePath>%(_AggregateExecutableShim.RelativePath)</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
@@ -80,7 +75,6 @@
         <RelativePath>%(_AggregateExecutableShimSymbolRecursivePath.RelativePath)</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </ResolvedFileToPublish>
->>>>>>> theirs
     </ItemGroup>
 
     <PropertyGroup Condition="'$(CopyOutputSymbolsToPublishDirectory)' == 'true'">

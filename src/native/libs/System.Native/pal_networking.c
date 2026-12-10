@@ -3442,16 +3442,11 @@ static int32_t WaitForSocketEventsInner(int32_t port, SocketEvent* buffer, int32
 #endif  // !HAVE_KQUEUE !HAVE_EPOLL
 
 #if defined(TARGET_WASI)
-<<<<<<< ours
-// from https://github.com/WebAssembly/wasi-libc/blob/98f9a6adf3bfbf5090e6042283a6a42f13c734af/libc-bottom-half/headers/private/wasi/descriptor_table.h#L135
-void * descriptor_table_get_ref(int fd);
-=======
 // from https://github.com/WebAssembly/wasi-libc/blob/161b3195fc25/libc-bottom-half/headers/private/wasi/descriptor_table.h
 // The descriptor table entry is a "fat pointer":
 //   typedef struct { void* data; descriptor_vtable_t* vtable; } descriptor_table_entry_t;
 // where `data` points to the descriptor-specific state (a tcp_socket_t* or udp_socket_t*).
 void* descriptor_table_get_ref(int fd);
->>>>>>> theirs
 
 // this method is invading private implementation details of wasi-libc
 // we could get rid of it when https://github.com/WebAssembly/wasi-libc/issues/542 is resolved
@@ -3468,21 +3463,13 @@ int32_t SystemNative_GetWasiSocketDescriptor(intptr_t socket, void** entry, int3
     }
 
     int fd = ToFileDescriptor(socket);
-<<<<<<< ours
-    void * ref = descriptor_table_get_ref(fd);
-    if(ref == NULL)
-=======
     // The returned pointer is a descriptor_table_entry_t*; its first word is the `data` pointer.
     void** ref = (void**)descriptor_table_get_ref(fd);
     if (ref == NULL)
->>>>>>> theirs
     {
         // The fd is not present in the descriptor table (e.g. closed or not a socket).
         return Error_EBADF;
     }
-<<<<<<< ours
-    *entry = ref;
-=======
     *entry = ref[0];
 
     int type = 0;
@@ -3505,7 +3492,6 @@ int32_t SystemNative_GetWasiSocketDescriptor(intptr_t socket, void** entry, int3
         *socketType = 0;
     }
 
->>>>>>> theirs
     return Error_SUCCESS;
 }
 

@@ -4604,14 +4604,6 @@ void Compiler::compCompile(void** methodCodePtr, uint32_t* methodCodeSize, JitFl
         lvaRefCountState       = RCS_INVALID;
         fgLocalVarLivenessDone = false;
 
-<<<<<<< ours
-#ifndef TARGET_LLVM
-        // Decide the kind of code we want to generate
-        fgSetOptions();
-#endif // !TARGET_LLVM
-
-=======
->>>>>>> theirs
         fgExpandQmarkNodes(/*early*/ false);
 
 #ifdef DEBUG
@@ -4700,7 +4692,9 @@ void Compiler::compCompile(void** methodCodePtr, uint32_t* methodCodeSize, JitFl
     // round of empty-EH removal above, so that EH eliminated post-morph doesn't
     // force fully-interruptible codegen / a frame pointer.
     //
+#ifndef TARGET_LLVM
     fgSetOptions();
+#endif // !TARGET_LLVM
 
     // Morph multi-dimensional array operations.
     // (Consider deferring all array operation morphing, including single-dimensional array ops,

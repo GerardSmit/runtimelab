@@ -113,12 +113,10 @@ typedef cpuset_t cpu_set_t;
 // The cached total number of CPUs that can be used in the OS.
 uint32_t g_totalCpuCount = 0;
 
-<<<<<<< ours
 uint64_t GetTotalPhysicalMemory_Wasm();
-=======
+
 // The number of CPUs that are configured in the OS.
 uint32_t g_configuredCpuCount = 0;
->>>>>>> theirs
 
 size_t GetRestrictedPhysicalMemoryLimit();
 bool GetPhysicalMemoryUsed(size_t* val);
@@ -1028,21 +1026,13 @@ static size_t GetCurrentVirtualMemorySize()
 //  non zero if it has succeeded, GetVirtualMemoryMaxAddress() if not available
 size_t GCToOSInterface::GetVirtualMemoryLimit()
 {
-<<<<<<< ours
-#ifndef TARGET_WASM
-=======
-#ifdef RLIMIT_AS
->>>>>>> theirs
+#if defined(RLIMIT_AS) && !defined(TARGET_WASM)
     rlimit addressSpaceLimit;
     if ((getrlimit(RLIMIT_AS, &addressSpaceLimit) == 0) && (addressSpaceLimit.rlim_cur != RLIM_INFINITY))
     {
         return addressSpaceLimit.rlim_cur;
     }
-<<<<<<< ours
-#endif
-=======
 #endif // RLIMIT_AS
->>>>>>> theirs
 
     // No virtual memory limit
     return GetVirtualMemoryMaxAddress();

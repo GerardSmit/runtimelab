@@ -381,10 +381,8 @@ test:.cs
 *.testResults.xml
 *.testStats.csv
 
-<<<<<<< ours
 # NativeAOT-LLVM: llvmjit-diff analysis results
 llvmjit-diff/
-=======
+
 # Copilot CLI local configuration
 .github/copilot/settings.local.json
->>>>>>> theirs

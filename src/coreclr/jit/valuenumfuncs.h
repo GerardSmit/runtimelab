@@ -203,17 +203,9 @@ ValueNumFuncDef(HWI_##isa##_##name, ((numArgs == -1) ? -1 : (numArgs + 1)), ((fl
 
 ValueNumFuncDef(HWI_INTRINSIC_END, -1, false, false)
 
-<<<<<<< ours
-#elif defined(TARGET_LLVM)
-// No Hardware Intrinsics on WebAssembly
-
-#elif defined(TARGET_LOONGARCH64)
-    //TODO-LOONGARCH64-CQ: add LoongArch64's Hardware Intrinsics Instructions if supported.
-=======
 #define VNF_HWI_FIRST (VNF_HWI_INTRINSIC_START + 1)
 #define VNF_HWI_LAST  (VNF_HWI_INTRINSIC_END - 1)
 #endif // FEATURE_HW_INTRINSICS
->>>>>>> theirs
 
 #if defined(TARGET_RISCV64)
     // Signed/Unsigned integer min/max intrinsics

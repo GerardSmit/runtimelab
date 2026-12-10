@@ -5165,9 +5165,7 @@ public:
                              bool                    isExplicitTailCall,
                              IL_OFFSET               ilOffset = BAD_IL_OFFSET);
 
-<<<<<<< ours
     void impResolveToken(const BYTE* addr, CORINFO_RESOLVED_TOKEN* pResolvedToken, CorInfoTokenKind kind);
-=======
     // Information needed to turn a resolved devirtualization target into a direct call.
     struct DevirtualizedCallInfo
     {
@@ -5196,7 +5194,6 @@ public:
 #endif // defined(DEBUG)
     );
 
->>>>>>> theirs
     bool impConsiderCallProbe(GenTreeCall* call, IL_OFFSET ilOffset);
 
     enum class GDVProbeType

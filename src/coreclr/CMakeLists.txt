@@ -30,11 +30,7 @@ if(CORECLR_SET_RPATH)
     set(MACOSX_RPATH ON)
 endif(CORECLR_SET_RPATH)
 
-<<<<<<< ours
 if(CLR_CMAKE_HOST_MACCATALYST OR CLR_CMAKE_HOST_IOS OR CLR_CMAKE_HOST_TVOS OR CLR_CMAKE_TARGET_ARCH_WASM OR CLR_CMAKE_HOST_ANDROID)
-=======
-if(CLR_CMAKE_HOST_MACCATALYST OR CLR_CMAKE_HOST_IOS OR CLR_CMAKE_HOST_TVOS OR CLR_CMAKE_HOST_BROWSER OR CLR_CMAKE_HOST_WASI OR CLR_CMAKE_HOST_ANDROID)
->>>>>>> theirs
   set(FEATURE_STANDALONE_GC 0)
 endif()
 
@@ -148,11 +144,7 @@ endif()
 #----------------------------------------------------
 # Build the test watchdog alongside the CLR
 #----------------------------------------------------
-<<<<<<< ours
 if(NOT CLR_CMAKE_HOST_MACCATALYST AND NOT CLR_CMAKE_HOST_IOS AND NOT CLR_CMAKE_HOST_TVOS AND NOT CLR_CMAKE_TARGET_ARCH_WASM)
-=======
-if(NOT CLR_CMAKE_HOST_MACCATALYST AND NOT CLR_CMAKE_HOST_IOS AND NOT CLR_CMAKE_HOST_TVOS AND NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI)
->>>>>>> theirs
   add_subdirectory("${CLR_SRC_NATIVE_DIR}/watchdog" test-watchdog)
 endif()
 
@@ -184,22 +176,13 @@ endif()
 include_directories("pal/prebuilt/inc")
 include_directories(${CLR_ARTIFACTS_OBJ_DIR})
 
-<<<<<<< ours
-if (NOT CLR_CMAKE_TARGET_ARCH_WASM)
-  add_subdirectory(tools/aot/jitinterface)
-endif (NOT CLR_CMAKE_TARGET_ARCH_WASM)
-
-if(NOT CLR_CROSS_COMPONENTS_BUILD)
-  # NativeAOT only buildable for a subset of CoreCLR-supported configurations
-  if(CLR_CMAKE_TARGET_ARCH_WASM OR CLR_CMAKE_HOST_ARCH_ARM64 OR CLR_CMAKE_HOST_ARCH_AMD64 OR CLR_CMAKE_HOST_ARCH_ARM OR CLR_CMAKE_HOST_ARCH_LOONGARCH64 OR CLR_CMAKE_HOST_ARCH_RISCV64 OR (CLR_CMAKE_HOST_ARCH_I386 AND CLR_CMAKE_HOST_WIN32))
-=======
-if ((NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI) OR CLR_CROSS_COMPONENTS_BUILD)
+if (NOT CLR_CMAKE_TARGET_ARCH_WASM OR CLR_CROSS_COMPONENTS_BUILD)
   add_subdirectory(tools/aot/jitinterface)
 endif ()
 
 if(NOT CLR_CROSS_COMPONENTS_BUILD)
-  if(NOT CLR_CMAKE_HOST_ARCH_WASM)
->>>>>>> theirs
+  # NAOT-LLVM: unlike upstream, we build the NativeAOT runtime for Wasm.
+  if(CLR_CMAKE_TARGET_ARCH_WASM OR NOT CLR_CMAKE_HOST_ARCH_WASM)
     add_subdirectory(nativeaot)
   endif()
 endif(NOT CLR_CROSS_COMPONENTS_BUILD)
@@ -228,11 +211,6 @@ if(FEATURE_STANDALONE_GC)
   add_definitions(-DFEATURE_STANDALONE_GC)
 endif(FEATURE_STANDALONE_GC)
 
-<<<<<<< ours
-if(NOT CLR_CMAKE_TARGET_ARCH_WASM)
-  add_subdirectory(gc)
-endif(NOT CLR_CMAKE_TARGET_ARCH_WASM)
-=======
 # For wasm cross-component builds, only the JIT and jitinterface are needed.
 # Skip subsystems (GC, VM, debug, etc.) that don't support wasm as a target.
 if(CLR_CROSS_COMPONENTS_BUILD AND CLR_CMAKE_TARGET_ARCH_WASM)
@@ -287,8 +265,9 @@ if(CLR_CROSS_COMPONENTS_BUILD AND CLR_CMAKE_TARGET_ARCH_WASM)
   return()
 endif()
 
-add_subdirectory(gc)
->>>>>>> theirs
+if(NOT CLR_CMAKE_TARGET_ARCH_WASM)
+  add_subdirectory(gc)
+endif(NOT CLR_CMAKE_TARGET_ARCH_WASM)
 
 if (CLR_CMAKE_HOST_UNIX)
   include_directories("pal/inc")

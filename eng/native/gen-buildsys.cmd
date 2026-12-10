@@ -16,29 +16,17 @@ set "__repoRoot=!__repoRoot:\=/!"
 for %%i in ("%__repoRoot%") do set "__repoRoot=%%~fi"
 
 :: Set up the EMSDK environment before setlocal so that it propagates to the caller.
-<<<<<<< ours
-if /i "%__Os%" == "browser" (
-    if "%EMSDK%" == "" (
-        if not exist "%__repoRoot%\src\mono\browser\emsdk" (
-            echo Error: Should set EMSDK environment variable pointing to emsdk root.
-            exit /B 1
-        )
-        set "EMSDK_QUIET=1" && call "%__repoRoot%\src\mono\browser\emsdk\emsdk_env.cmd"
-    ) else (
-        :: NAOT-LLVM: Different to upstream, we are keeping the emscripten name EMSDK, not EMSDK_PATH.
-        set EMSDK_QUIET=1 && call "%EMSDK%\emsdk_env.cmd"
-    )
-=======
 :: Written without a parenthesized block so that %WASM_TOOL_CACHE_RESULT% expands without
 :: delayed expansion, which cannot be enabled here without discarding emsdk_env's variables.
 if /i not "%__Os%" == "browser" goto :AfterEmsdkEnv
+:: NAOT-LLVM: Different to upstream, we are keeping the emscripten name EMSDK, not EMSDK_PATH.
+if not "%EMSDK%" == "" set "EMSDK_PATH=%EMSDK%"
 if not "%EMSDK_PATH%" == "" goto :CallEmsdkEnv
 
-call "%__repoRoot%\eng\wasm\wasm-tool-cache.cmd" emscripten "%__repoRoot%\src\mono\browser\emscripten-version.txt" "%__repoRoot%"
+call "%__repoRoot%\eng\wasm\wasm-tool-cache.cmd" emscripten "%__repoRoot%\src\monorowser\emscripten-version.txt" "%__repoRoot%"
 if "%WASM_TOOL_CACHE_RESULT%" == "" (
-    echo Error: Should set EMSDK_PATH environment variable pointing to emsdk root.
+    echo Error: Should set EMSDK environment variable pointing to emsdk root.
     exit /B 1
->>>>>>> theirs
 )
 set "EMSDK_PATH=%WASM_TOOL_CACHE_RESULT%"
 

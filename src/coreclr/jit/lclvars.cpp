@@ -6321,14 +6321,6 @@ void Compiler::lvaDumpFrameLocation(unsigned lclNum, int minLength)
     regNumber baseReg;
     int       printed = 0;
 
-<<<<<<< ours
-#ifdef TARGET_LLVM
-    LclVarDsc* varDsc = lvaGetDesc(lclNum);
-    offset  = varDsc->GetStackOffset();
-    baseReg = varDsc->GetRegNum();
-#elif TARGET_ARM
-    offset = lvaFrameAddress(lclNum, compLocallocUsed, &baseReg, 0, /* isFloatUsage */ false);
-=======
 #ifdef TARGET_ARM64
     if (lvaIsUnknownSizeLocal(lclNum))
     {
@@ -6340,9 +6332,12 @@ void Compiler::lvaDumpFrameLocation(unsigned lclNum, int minLength)
     else
 #endif
     {
-#ifdef TARGET_ARM
+#ifdef TARGET_LLVM
+        LclVarDsc* varDsc = lvaGetDesc(lclNum);
+        offset            = varDsc->GetStackOffset();
+        baseReg           = varDsc->GetRegNum();
+#elif defined(TARGET_ARM)
         offset = lvaFrameAddress(lclNum, compLocallocUsed, &baseReg, 0, /* isFloatUsage */ false);
->>>>>>> theirs
 #else
         bool EBPbased;
         offset  = lvaFrameAddress(lclNum, &EBPbased);

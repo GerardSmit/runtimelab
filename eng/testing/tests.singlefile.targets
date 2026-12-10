@@ -6,18 +6,13 @@
     <RunScriptOutputPath>$([MSBuild]::NormalizePath('$(BundleDir)', '$(RunScriptOutputName)'))</RunScriptOutputPath>
     <RuntimeIdentifier>$(TargetRid)</RuntimeIdentifier>
 
-<<<<<<< ours
     <_OutputExeExt Condition="'$(TargetsBrowser)' == 'true'">.js</_OutputExeExt>
     <_OutputExeExt Condition="'$(TargetsWasi)' == 'true'">.wasm</_OutputExeExt>
     <_RunScriptExt>$([System.IO.Path]::GetExtension('$(RunScriptOutputName)'))</_RunScriptExt>
 
-    <RunScriptCommand Condition="'$(TargetOS)' == 'windows'">$(AssemblyName).exe</RunScriptCommand>
-    <RunScriptCommand Condition="'$(TargetsWasm)' == 'true'">$(MSBuildThisFileDirectory)FindWasmHostExecutableAndRun$(_RunScriptExt) $(AssemblyName)$(_OutputExeExt)</RunScriptCommand>
-    <RunScriptCommand Condition="'$(RunScriptCommand)' == ''">chmod +rwx $(AssemblyName) &amp;&amp; ./$(AssemblyName)</RunScriptCommand>
-=======
     <RunScriptCommand Condition="'$(RunScriptCommand)' == '' and '$(TargetOS)' == 'windows'">$(AssemblyName).exe</RunScriptCommand>
+    <RunScriptCommand Condition="'$(RunScriptCommand)' == '' and '$(TargetsWasm)' == 'true'">$(MSBuildThisFileDirectory)FindWasmHostExecutableAndRun$(_RunScriptExt) $(AssemblyName)$(_OutputExeExt)</RunScriptCommand>
     <RunScriptCommand Condition="'$(RunScriptCommand)' == '' and '$(TargetOS)' != 'windows'">chmod +rwx $(AssemblyName) &amp;&amp; ./$(AssemblyName)</RunScriptCommand>
->>>>>>> theirs
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TestNativeAot)' != 'true'">
@@ -68,15 +63,12 @@
   </ItemGroup>
 
   <ItemGroup>
-<<<<<<< ours
+    <Compile Include="$(CommonTestPath)SingleFileTestRunner\SingleFileTestRunner.cs"
+             Link="Common\SingleFileTestRunner\SingleFileTestRunner.cs"
+             Condition="'$(CLRTestKind)' == '' and '$(IsFunctionalTest)' != 'true' and '$(TargetsAppleMobile)' != 'true' and '$(TargetsSingleThreadedWasm)' != 'true'" />
     <Compile Include="$(CommonTestPath)WasmTestRunner\WasmTestRunner.cs"
              Link="Common\WasmTestRunner\WasmTestRunner.cs"
              Condition="'$(TargetsSingleThreadedWasm)' == 'true' and '$(IsFunctionalTest)' != 'true'" />
-=======
-    <Compile Include="$(CommonTestPath)SingleFileTestRunner\SingleFileTestRunner.cs"
-             Link="Common\SingleFileTestRunner\SingleFileTestRunner.cs"
-             Condition="'$(CLRTestKind)' == '' and '$(IsFunctionalTest)' != 'true' and '$(TargetsAppleMobile)' != 'true'" />
->>>>>>> theirs
   </ItemGroup>
 
   <ItemGroup>

@@ -10,10 +10,6 @@
 -->
 <Project>
   <PropertyGroup>
-<<<<<<< ours
-    <_WasiSdkVersion>29.0</_WasiSdkVersion>
-    <_RuntimeLocalWasiSdkPath>$([MSBuild]::NormalizeDirectory('$(ArtifactsDir)', 'wasi-sdk'))</_RuntimeLocalWasiSdkPath>    
-=======
     <_WasiSdkMajorVersion>$(WasiSdkVersion.Split('.')[0])</_WasiSdkMajorVersion>
     <_WasiSdkOS>linux</_WasiSdkOS>
     <_WasiSdkOS Condition="'$(HostOS)' == 'osx'">macos</_WasiSdkOS>
@@ -23,7 +19,6 @@
     <!-- Windows releases are only published for x86_64. -->
     <_WasiSdkArch Condition="'$(_WasiSdkOS)' == 'windows'">x86_64</_WasiSdkArch>
     <_WasiSdkUrl>https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-$(_WasiSdkMajorVersion)/wasi-sdk-$(WasiSdkVersion)-$(_WasiSdkArch)-$(_WasiSdkOS).tar.gz</_WasiSdkUrl>
->>>>>>> theirs
   </PropertyGroup>
 
   <!-- If the user wants us to use an explicit SDK, validate it matches our expectations. -->

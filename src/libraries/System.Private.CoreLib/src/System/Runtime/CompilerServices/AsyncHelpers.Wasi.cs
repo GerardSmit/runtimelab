@@ -9,8 +9,6 @@ namespace System.Runtime.CompilerServices
 {
     public static partial class AsyncHelpers
     {
-<<<<<<< ours
-=======
         // On WASI the process's main thread is the event-loop pump.
         // Route the compiler-generated async entry point through it
         // instead of AsyncHelpers.NonBrowser.cs's GetAwaiter().GetResult(),
@@ -18,7 +16,6 @@ namespace System.Runtime.CompilerServices
         // The poll helper pumps the loop to completion and then propagates the
         // result with await semantics via GetAwaiter().GetResult().
 
->>>>>>> theirs
         /// <summary>
         /// This method is intended to be used by a compiler-generated async entry point.
         /// </summary>

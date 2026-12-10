@@ -29,11 +29,7 @@ namespace ILCompiler.DependencyAnalysis
     }
 
     [DebuggerTypeProxy(typeof(MethodCodeNodeDebugView))]
-<<<<<<< ours
-    public class MethodCodeNode : ObjectNode, IMethodCodeNode, IMethodBodyNode, INodeWithCodeInfo, INodeWithDebugInfo, ISpecialUnboxThunkNode, IMethodCodeNodeWithTypeSignature
-=======
-    public class MethodCodeNode : ObjectNode, IMethodBodyNode, INodeWithCodeInfo, INodeWithDebugInfo, INodeWithFunclets, ISpecialUnboxThunkNode, IMethodCodeNodeWithTypeSignature
->>>>>>> theirs
+    public class MethodCodeNode : ObjectNode, IMethodCodeNode, IMethodBodyNode, INodeWithCodeInfo, INodeWithDebugInfo, INodeWithFunclets, ISpecialUnboxThunkNode, IMethodCodeNodeWithTypeSignature
     {
         private MethodDesc _method;
         private ObjectData _methodCode;
