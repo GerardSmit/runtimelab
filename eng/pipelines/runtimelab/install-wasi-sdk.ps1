@@ -3,7 +3,7 @@ param(
     [switch]$CI
 )
 
-$WasiSdkVersion = 29
+$WasiSdkVersion = 33
 Set-Location -Path $InstallDir
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
