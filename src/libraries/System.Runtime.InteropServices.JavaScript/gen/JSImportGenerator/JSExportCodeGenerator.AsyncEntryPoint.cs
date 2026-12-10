@@ -15,8 +15,6 @@ namespace Microsoft.Interop.JavaScript
     {
         private const string AsyncEntryPointThunkClassNamespace = "System.Runtime.InteropServices.JavaScript";
         private const string AsyncEntryPointThunkClassName = "GeneratedAsyncEntryPointThunkClass";
-        private const string AsyncEntryPointThunkMethodName = "AsyncEntryPointThunk";
-        private const string AsyncEntryPointThunkExportName = "System_Runtime_InteropServices_JavaScript_JavaScriptExports_CallEntrypoint";
 
         private static readonly SymbolDisplayFormat s_qualifiedNameOnlyFormat = new(
             SymbolDisplayGlobalNamespaceStyle.Omitted,
@@ -189,13 +187,6 @@ namespace {AsyncEntryPointThunkClassNamespace}
 {globalCode}
 ";
             return source;
-        }
-
-        private static bool IsAsyncEntryPointThunkMethod(string methodWithContainingTypeName)
-        {
-            // This can technically yield false-positives since we don't compare namespaces but that's inevitable
-            // at some level anyway in a design that relies on a known entry point name.
-            return methodWithContainingTypeName == $"{AsyncEntryPointThunkClassNamespace}.{AsyncEntryPointThunkClassName}.{AsyncEntryPointThunkMethodName}";
         }
 
         private sealed record AsyncEntryPointInfo(

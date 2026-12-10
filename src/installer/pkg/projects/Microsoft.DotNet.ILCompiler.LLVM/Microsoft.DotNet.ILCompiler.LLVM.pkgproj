@@ -39,8 +39,6 @@
 
       <DotnetJsCoreCLRAotSdkExtension Include="ts;js;map;json" />
       <File Include="$(CoreCLRAotSdkDir)dotnetjs/*.%(DotnetJsCoreCLRAotSdkExtension.Identity)" TargetPath="runtimes/$(PackageTargetRuntime)/native-hidden/dotnetjs" />
-      <File Include="$(CoreCLRAotSdkDir)dotnetjs/src/*.%(DotnetJsCoreCLRAotSdkExtension.Identity)" TargetPath="runtimes/$(PackageTargetRuntime)/native-hidden/dotnetjs/src" />
-      <File Include="$(CoreCLRAotSdkDir)dotnetjs/src/es6/*.%(DotnetJsCoreCLRAotSdkExtension.Identity)" TargetPath="runtimes/$(PackageTargetRuntime)/native-hidden/dotnetjs/src/es6" />
     </ItemGroup>
 
     <!-- exclude native symbols from ilc package (they are included in symbols package) -->

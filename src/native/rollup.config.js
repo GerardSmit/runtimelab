@@ -7,12 +7,19 @@ import { nodeResolve } from "@rollup/plugin-node-resolve";
 import dts from "rollup-plugin-dts";
 import {
     externalDependencies, envConstants, banner, banner_dts,
-    isDebug, staticLibDestination,
+    isDebug, staticLibDestination, runtimeFlavor,
     keep_classnames, keep_fnames, reserved,
     inlinefastCheck,
 } from "./rollup.config.defines.js";
 import { terserPlugin, writeOnChangePlugin, consts, onwarn, alwaysLF, iife2fe, emsAmbient, regexReplace, sourcemapPathTransform } from "./rollup.config.plugins.js";
 import { promises as fs } from "fs";
+
+// NAOT-LLVM: these WASM symbols exist for CoreCLR's loading of assemblies, NativeAOT has no such thing.
+async function readBrowserUtilsFooter() {
+    const footer = (await fs.readFile("./libs/System.Native.Browser/libSystem.Native.Browser.Utils.footer.js")).toString();
+    return runtimeFlavor !== "NativeAOT" ? footer
+        : footer.replace(/^\s*"__(coreclr_wasm_rtlrestorecontext_tag|async_continuation)",\r?\n/gm, "");
+}
 
 const dotnetDTS = {
     input: "./libs/Common/JavaScript/types/export-api.ts",
@@ -76,7 +83,7 @@ const libBrowserUtils = configure({
         name: "libBrowserUtils",
         format: "iife",
         file: staticLibDestination + "/libSystem.Native.Browser.Utils.js",
-        footer: await fs.readFile("./libs/System.Native.Browser/libSystem.Native.Browser.Utils.footer.js"),
+        footer: await readBrowserUtilsFooter(),
     }],
     terser: {
         compress: {

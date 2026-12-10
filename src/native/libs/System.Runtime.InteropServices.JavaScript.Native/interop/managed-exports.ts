@@ -9,6 +9,9 @@ import { marshalExceptionToCs, marshalStringToCs } from "./marshal-to-cs";
 import { beginMarshalTaskToJs, endMarshalTaskToJs, marshalExceptionToJs, marshalInt32ToJs, marshalStringToJs, releaseEagerTaskHolder } from "./marshal-to-js";
 import { assertJsInterop, assertRuntimeRunning, isRuntimeRunning } from "./utils";
 import { MarshalerType } from "./types";
+import { bindAssemblyExportsByWasmExport } from "./nativeaot";
+
+import RuntimeFlavor from "consts:runtimeFlavor";
 
 export function getManagedStackTrace(exceptionGCHandle: GCHandle): string {
     assertRuntimeRunning();
@@ -149,6 +152,11 @@ export function completeTask(holderGcHandle: GCHandle, error?: any, data?: any, 
 
 export function bindAssemblyExports(assemblyName: string): Promise<void> {
     assertRuntimeRunning();
+    if (RuntimeFlavor === "NativeAOT") {
+        // NAOT-LLVM: the registration method is a WASM export.
+        bindAssemblyExportsByWasmExport(assemblyName);
+        return Promise.resolve();
+    }
     const sp = Module.stackSave();
     try {
         const size = 3;
@@ -192,7 +200,12 @@ export function bindAssemblyExports(assemblyName: string): Promise<void> {
 export function invokeJSExport(methodHandle: CSFnHandle, args: JSMarshalerArguments): void {
     assertJsInterop();
     try {
-        dotnetInteropJSExports.SystemInteropJS_CallJSExport(methodHandle, args);
+        if (RuntimeFlavor === "NativeAOT") {
+            // NAOT-LLVM: the method handle is the WASM export of the wrapper.
+            (methodHandle as any)(args);
+        } else {
+            dotnetInteropJSExports.SystemInteropJS_CallJSExport(methodHandle, args);
+        }
     } catch (error: any) {
         // unexpected exception here would be invalid runtime
         if (!error || typeof error.status !== "number") {

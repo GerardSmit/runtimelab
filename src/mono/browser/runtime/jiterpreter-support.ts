@@ -1,8 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-import NativeAOT from "consts:nativeAOT";
-
 import WasmEnableThreads from "consts:wasmEnableThreads";
 import { NativePointer, ManagedPointer, VoidPtr } from "./types/emscripten";
 import { Module, mono_assert, runtimeHelpers } from "./globals";
@@ -2147,9 +2145,6 @@ function jiterpreter_allocate_table (type: JiterpreterTable, base: number, size:
 let jiterpreter_tables_allocated = false;
 
 export function jiterpreter_allocate_tables () {
-    if (NativeAOT)
-        return;
-
     if (jiterpreter_tables_allocated)
         return;
     jiterpreter_tables_allocated = true;

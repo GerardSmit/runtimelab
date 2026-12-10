@@ -159,12 +159,6 @@ namespace Microsoft.Interop.JavaScript
 
         private static string GetUnmanagedEntryPointName(JSSignatureContext sig)
         {
-            // The special case of the well-known entry point thunk.
-            if (IsAsyncEntryPointThunkMethod(sig.MethodName))
-            {
-                return AsyncEntryPointThunkExportName;
-            }
-
             return FixupSymbolName(sig.QualifiedMethodName + "_" + sig.TypesHash);
         }
 

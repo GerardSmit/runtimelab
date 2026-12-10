@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.Build.NoTargets">
+  <!--
+    Builds the JS runtime used by "DotNetJsApi" (the "dotnet.js" host and JS interop) and places it into the AOT SDK.
+
+    The sources are shared with CoreCLR ("src/native/libs/Common/JavaScript" and the JS parts of the browser native
+    libraries), where CMake builds them as part of "libs.native". We build the same bundles with the "NativeAOT"
+    runtime flavor; they are linked into the application by "DotNetJsApi.targets".
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(NetCoreAppCurrent)</TargetFramework>
+    <IsNativeAotProject>false</IsNativeAotProject>
+
+    <EMSDK_PATH Condition="'$(EMSDK_PATH)' == ''">$(EMSDK)</EMSDK_PATH>
+    <_JsSourceDir>$([MSBuild]::NormalizeDirectory('$(RepoRoot)', 'src', 'native'))</_JsSourceDir>
+    <_JsOutputDir>$([MSBuild]::NormalizeDirectory('$(ArtifactsBinDir)', 'coreclr', '$(TargetOS).$(TargetArchitecture).$(Configuration)', 'aotsdk', 'dotnetjs'))</_JsOutputDir>
+    <_JsStampFile>$(_JsOutputDir).dotnetjs-stamp</_JsStampFile>
+    <_NpmStampFile>$(_JsSourceDir)node_modules/.npm-stamp</_NpmStampFile>
+
+    <!-- "npm" comes with the Emscripten SDK. -->
+    <_WithEmSdkEnvPrefix Condition="'$(OS)' == 'Windows_NT'">call &quot;$([MSBuild]::NormalizePath('$(EMSDK_PATH)', 'emsdk_env.bat'))&quot; &gt; nul 2&gt;&amp;1 &amp;&amp; </_WithEmSdkEnvPrefix>
+    <_WithEmSdkEnvPrefix Condition="'$(OS)' != 'Windows_NT'">export EMSDK_QUIET=1 &amp;&amp; . &quot;$(EMSDK_PATH)/emsdk_env.sh&quot; &amp;&amp; </_WithEmSdkEnvPrefix>
+
+    <_RollupEnvironment>Configuration:$(Configuration),ProductVersion:$(NetCoreAppCurrentVersion),ContinuousIntegrationBuild:$(ContinuousIntegrationBuild),RuntimeFlavor:NativeAOT</_RollupEnvironment>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <_NpmInput Include="$(_JsSourceDir)package.json;$(_JsSourceDir)package-lock.json" />
+
+    <_JsInput Include="@(_NpmInput)" />
+    <_JsInput Include="$(_JsSourceDir)tsconfig.json;$(_JsSourceDir)rollup.config*.js" />
+    <_JsInput Include="$(_JsSourceDir)corehost/browserhost/**/*.ts;$(_JsSourceDir)corehost/browserhost/**/*.js" />
+    <_JsInput Include="$(_JsSourceDir)libs/Common/JavaScript/**/*.ts" />
+    <_JsInput Include="$(_JsSourceDir)libs/System.Native.Browser/**/*.ts;$(_JsSourceDir)libs/System.Native.Browser/**/*.js" />
+    <_JsInput Include="$(_JsSourceDir)libs/System.Runtime.InteropServices.JavaScript.Native/**/*.ts;$(_JsSourceDir)libs/System.Runtime.InteropServices.JavaScript.Native/**/*.js" />
+    <_JsInput Include="$(MSBuildProjectFullPath)" />
+  </ItemGroup>
+
+  <Target Name="InstallNpmPackages" Inputs="@(_NpmInput)" Outputs="$(_NpmStampFile)">
+    <Error Condition="'$(EMSDK_PATH)' == ''" Text="The EMSDK environment variable should be set pointing to the emscripten SDK root dir." />
+    <Exec Command="$(_WithEmSdkEnvPrefix)npm ci --no-audit --no-fund" WorkingDirectory="$(_JsSourceDir)" IgnoreStandardErrorWarningFormat="true" />
+    <Touch Files="$(_NpmStampFile)" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="BuildDotNetJs" AfterTargets="Build" DependsOnTargets="InstallNpmPackages" Inputs="@(_JsInput)" Outputs="$(_JsStampFile)">
+    <!-- Nothing but our bundles belongs here; in particular not the files of another JS runtime. -->
+    <RemoveDir Directories="$(_JsOutputDir)" />
+    <MakeDir Directories="$(_JsOutputDir)" />
+    <Exec Command="$(_WithEmSdkEnvPrefix)npm run rollup:cmake -- $(_RollupEnvironment)"
+          WorkingDirectory="$(_JsSourceDir)"
+          EnvironmentVariables="StaticLibDestination=$(_JsOutputDir.TrimEnd('\/').Replace('\','/'))"
+          IgnoreStandardErrorWarningFormat="true" />
+    <Copy SourceFiles="$(_JsSourceDir)libs/System.Native.Browser/libSystem.Native.Browser.extpost.js" DestinationFolder="$(_JsOutputDir)" />
+    <Touch Files="$(_JsStampFile)" AlwaysCreate="true" />
+  </Target>
+</Project>

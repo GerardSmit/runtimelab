@@ -45,6 +45,12 @@
   <Target Name="_NativeCompileCore"
           DependsOnTargets="_ComputeAssembliesToCompileToNative;LinkNative;CreateShimExes">
 
+    <PropertyGroup Condition="'$(DotNetJsApi)' == 'true' and '$(WasmRuntimeAssetsLocation)' != ''">
+      <!-- NAOT-LLVM: where the JS runtime goes, the same property as for the other WASM runtimes. By default
+           it is placed next to the application. -->
+      <_DotNetJsPublishDir>$(WasmRuntimeAssetsLocation)/</_DotNetJsPublishDir>
+    </PropertyGroup>
+
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(_IlcManagedInputAssemblies)" />
       <!-- dotnet CLI produces managed debug symbols, which we will replace with native symbols instead -->
@@ -59,9 +65,9 @@
       <!-- NAOT-LLVM: for Browser, the linker produces additional files next to the "main" binary. -->
       <_WasmBrowserPublishFile Include="$(NativeOutputPath)$(TargetName).js" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true' and '$(NativeLib)' != 'Static' and '$(NativeBinaryExt)' != '.js'" />
       <_WasmBrowserPublishFile Include="$(NativeOutputPath)$(TargetName).wasm" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true' and '$(NativeLib)' != 'Static'" />
-      <_WasmBrowserPublishFile Include="$(NativeOutputPath)dotnet.native.js;$(NativeOutputPath)dotnet.native.wasm" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == 'true'" />
+      <_WasmBrowserPublishFile Include="$(NativeOutputPath)dotnet.js;$(NativeOutputPath)dotnet.runtime.js;$(NativeOutputPath)dotnet.native.js;$(NativeOutputPath)dotnet.native.wasm" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == 'true'" />
       <ResolvedFileToPublish Include="@(_WasmBrowserPublishFile)">
-        <RelativePath>%(_WasmBrowserPublishFile.Filename)%(_WasmBrowserPublishFile.Extension)</RelativePath>
+        <RelativePath>$(_DotNetJsPublishDir)%(_WasmBrowserPublishFile.Filename)%(_WasmBrowserPublishFile.Extension)</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </ResolvedFileToPublish>
 

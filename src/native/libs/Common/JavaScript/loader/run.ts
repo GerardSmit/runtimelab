@@ -11,6 +11,7 @@ import { loaderConfig, validateLoaderConfig } from "./config";
 import { fetchAssembly, fetchIcu, fetchNativeSymbols, fetchPdb, fetchSatelliteAssemblies, fetchVfs, fetchMainWasm, loadDotnetModule, loadJSModule, nativeModulePromiseController, verifyAllAssetsDownloaded, callLibraryInitializerOnRuntimeReady, callLibraryInitializerOnRuntimeConfigLoaded, prefetchAllResources, prefetchJSModuleLinks, resolveAllDownloadsQueued } from "./assets";
 import { initPolyfillsLoader } from "./polyfills";
 import { validateEngineFeatures } from "./bootstrap";
+import RuntimeFlavor from "consts:runtimeFlavor";
 
 const runMainPromiseController = createPromiseCompletionSource<number>();
 
@@ -24,7 +25,8 @@ let modulesAfterConfigLoadedCache: [JsAsset, Promise<any>][] = [];
 // many things happen in parallel here, but order matters for performance!
 // ideally we want to utilize network and CPU at the same time
 export async function createRuntime(downloadOnly: boolean, httpCacheOnly: boolean = false): Promise<any> {
-    if (!loaderConfig.resources || !loaderConfig.resources.coreAssembly || !loaderConfig.resources.coreAssembly.length) throw new Error("Invalid config, resources is not set");
+    // NAOT-LLVM: there are no assemblies to load on NativeAOT.
+    if (!loaderConfig.resources || !loaderConfig.resources.coreAssembly || (!loaderConfig.resources.coreAssembly.length && RuntimeFlavor !== "NativeAOT")) throw new Error("Invalid config, resources is not set");
     try {
         runtimeState.creatingRuntime = true;
 

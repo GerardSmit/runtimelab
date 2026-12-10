@@ -1,8 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-import NativeAOT from "consts:nativeAOT";
-
 import WasmEnableThreads from "consts:wasmEnableThreads";
 
 import type {
@@ -318,13 +316,6 @@ export function init_c_exports (): void {
         const wf: any = wrapped_c_functions;
         const [lazyOrSkip, name, returnType, argTypes, opts] = sig;
         const maybeSkip = typeof lazyOrSkip === "function";
-        if (NativeAOT) {
-            // NativeAOT-LLVM: Allow for cwraps to get called and return something. Makes diff in other places nicer
-            wf[name] = () => {
-                return {};
-            };
-            continue;
-        }
         if (lazyOrSkip === true || maybeSkip) {
             // lazy init on first run
             wf[name] = function (...args: any[]) {
