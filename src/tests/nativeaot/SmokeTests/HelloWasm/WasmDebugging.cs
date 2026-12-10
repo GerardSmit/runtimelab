@@ -90,7 +90,8 @@ unsafe partial class Program
     {
         StaticFieldsClass.IntStatic = 1;
         StaticFieldsClass.ObjectStatic = new SimpleClass() { IntField = 2 };
-        Debugger.Break(); // "StaticFieldsClass::IntStatic" should be "1", "StaticFieldsClass::ObjectStatic->IntField" - "2".
+        StaticFieldsClass.ThreadStaticInt = 3;
+        Debugger.Break(); // "IntStatic" should be "1", "ObjectStatic->IntField" - "2", "ThreadStaticInt" - "3".
     }
 
     private static void TestBasicTypesDisplay(
@@ -227,6 +228,8 @@ class StaticFieldsClass
 {
     public static int IntStatic;
     public static SimpleClass ObjectStatic;
+    [ThreadStatic]
+    public static int ThreadStaticInt;
 }
 
 class RecursiveClass
