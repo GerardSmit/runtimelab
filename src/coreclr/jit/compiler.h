@@ -10576,7 +10576,11 @@ public:
 
     uint32_t getMinVectorByteLength()
     {
+#ifdef TARGET_LLVM
+        return 8; // NAOT-LLVM: the size of TYP_SIMD8; there is no emitter.
+#else
         return emitTypeSize(TYP_SIMD8);
+#endif
     }
 
     // Returns the codegen type for a given SIMD size.
@@ -10954,7 +10958,7 @@ public:
     // on which the function is executed (except for CoreLib, where there are special rules)
     bool compExactlyDependsOn(CORINFO_InstructionSet isa) const
     {
-#if defined(TARGET_XARCH) || defined(TARGET_ARM64) || defined(TARGET_RISCV64)
+#if defined(TARGET_XARCH) || defined(TARGET_ARM64) || defined(TARGET_RISCV64) || defined(TARGET_LLVM) // NAOT-LLVM
         if ((opts.compSupportsISAReported.HasInstructionSet(isa)) == false)
         {
             if (notifyInstructionSetUsage(isa, (opts.compSupportsISA.HasInstructionSet(isa))))

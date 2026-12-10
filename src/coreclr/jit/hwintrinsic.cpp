@@ -4,6 +4,10 @@
 #include "jitpch.h"
 #include "hwintrinsic.h"
 
+#ifdef TARGET_LLVM
+#include "llvm.h"
+#endif // TARGET_LLVM
+
 #ifdef FEATURE_HW_INTRINSICS
 
 static const HWIntrinsicInfo hwIntrinsicInfoArray[] = {
@@ -1253,6 +1257,16 @@ NamedIntrinsic HWIntrinsicInfo::lookupId(Compiler*         comp,
     bool     isSupportedProp           = false;
     uint32_t vectorByteLength          = 0;
 
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: only the cross-platform Vector128 APIs are accelerated; PackedSimd and WasmBase are
+    // reported as unsupported (CoreLib also has their PlatformNotSupported implementations).
+    // TODO-LLVM: support PackedSimd.
+    if ((isa == InstructionSet_PackedSimd) || (isa == InstructionSet_WasmBase))
+    {
+        isIsaSupported = false;
+    }
+#endif // TARGET_LLVM
+
     if (strncmp(methodName, "get_Is", 6) == 0)
     {
         if (strcmp(methodName + 6, "HardwareAccelerated") == 0)
@@ -1596,7 +1610,7 @@ GenTree* Compiler::impSimdCreate(
     {
         GenTree* op1 = impStackTop().val;
 
-#ifdef TARGET_WASM
+#if defined(TARGET_WASM) && !defined(TARGET_LLVM) // NAOT-LLVM: the LLVM backend supports non-constant broadcasts.
         if (!(op1->IsIntegralConst() || op1->IsCnsFltOrDbl()))
         {
             // Vector*.Create(T) with a non-constant operand is not yet supported on Wasm.
@@ -2241,6 +2255,15 @@ GenTree* Compiler::impHWIntrinsic(NamedIntrinsic        intrinsic,
     {
         return nullptr;
     }
+
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: only expand the intrinsics the LLVM backend can generate code for. The others are
+    // left as calls to their managed (software) implementations.
+    if (!mustExpand && !m_llvm->IsHWIntrinsicSupported(intrinsic, simdBaseType))
+    {
+        return nullptr;
+    }
+#endif // TARGET_LLVM
 
     if (simdBaseType != TYP_UNDEF)
     {

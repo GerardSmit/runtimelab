@@ -123,6 +123,10 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- These LLVM options are public and supported. -->
     <WasmEnableJSBigIntIntegration Condition="'$(WasmEnableJSBigIntIntegration)' == ''">true</WasmEnableJSBigIntIntegration>
     <WasmEnableNonTrappingFloatToIntConversions Condition="'$(WasmEnableNonTrappingFloatToIntConversions)' == ''">true</WasmEnableNonTrappingFloatToIntConversions>
+    <!-- SIMD (Vector128 acceleration, "v128" instructions) is experimental and incomplete, so it is opt-in. -->
+    <WasmEnableSIMD Condition="'$(WasmEnableSIMD)' == ''">false</WasmEnableSIMD>
+    <IlcInstructionSet Condition="'$(WasmEnableSIMD)' == 'true' and '$(IlcInstructionSet)' == ''">simd128</IlcInstructionSet>
+    <IlcInstructionSet Condition="'$(WasmEnableSIMD)' == 'true' and !$(IlcInstructionSet.Contains('simd128'))">$(IlcInstructionSet),simd128</IlcInstructionSet>
     <!-- Most browsers support WASM EH, so we enable it by default. This is aligned with the upstream behavior. -->
     <WasmEnableExceptionHandling Condition="'$(WasmEnableExceptionHandling)' == '' and '$(_targetOS)' == 'browser'">true</WasmEnableExceptionHandling>
 
@@ -449,6 +453,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CompileWasmArgs>$(CompileWasmArgs) -target $(IlcLlvmTarget) -c $(WasmOptimizationSetting)</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(NativeDebugSymbols)' == 'true'">$(CompileWasmArgs) -g3</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableNonTrappingFloatToIntConversions)' == 'true'">$(CompileWasmArgs) -mnontrapping-fptoint</CompileWasmArgs>
+      <CompileWasmArgs Condition="'$(WasmEnableSIMD)' == 'true'">$(CompileWasmArgs) -msimd128</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'">$(CompileWasmArgs) -fwasm-exceptions</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableThreads)' == 'true'">$(CompileWasmArgs) -pthread</CompileWasmArgs>
     </PropertyGroup>
@@ -592,6 +597,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <!--<CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true'" Include="-Wl,compress-relocations" />-->
       <CustomLinkerArg Condition="'$(IlcLlvmTarget)' != ''" Include="-target $(IlcLlvmTarget)" />
       <CustomLinkerArg Condition="'$(LinkerFlavor)' != ''" Include="-fuse-ld=$(LinkerFlavor)" />
+      <CustomLinkerArg Condition="'$(WasmEnableSIMD)' == 'true'" Include="-msimd128" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(_targetOS)' == 'browser'" >

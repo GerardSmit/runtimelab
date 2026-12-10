@@ -1187,6 +1187,16 @@ void Llvm::visitNode(GenTree* node)
         case GT_JMP:
             NYI("LLVM/GT_JMP"); // Requires support for explicit tailcalls.
             break;
+#ifdef FEATURE_SIMD
+        case GT_CNS_VEC:
+            buildCnsVec(node->AsVecCon());
+            break;
+#endif // FEATURE_SIMD
+#ifdef FEATURE_HW_INTRINSICS
+        case GT_HWINTRINSIC:
+            buildHWIntrinsic(node->AsHWIntrinsic());
+            break;
+#endif // FEATURE_HW_INTRINSICS
         default:
             unreached();
     }
@@ -1223,6 +1233,7 @@ void Llvm::buildLocalVar(GenTreeLclVar* lclVar)
     else
     {
         llvmRef = _builder.CreateLoad(getLlvmTypeForLclVar(varDsc), getLocalAddr(lclNum));
+        setSimdAccessAlignment(llvmRef);
     }
 
     // Implicit truncating from long to int.
@@ -1263,7 +1274,7 @@ void Llvm::buildStoreLocalVar(GenTreeLclVar* lclVar)
     }
     else
     {
-        _builder.CreateStore(localValue, getLocalAddr(lclNum));
+        setSimdAccessAlignment(_builder.CreateStore(localValue, getLocalAddr(lclNum)));
     }
 }
 
@@ -1289,7 +1300,9 @@ void Llvm::buildLocalField(GenTreeLclFld* lclFld)
     Value* structAddrValue = getLocalAddr(lclNum);
     Value* fieldAddressValue = gepOrAddrInBounds(structAddrValue, lclFld->GetLclOffs());
 
-    mapGenTreeToValue(lclFld, _builder.CreateLoad(llvmLoadType, fieldAddressValue));
+    Value* loadValue = _builder.CreateLoad(llvmLoadType, fieldAddressValue);
+    setSimdAccessAlignment(loadValue);
+    mapGenTreeToValue(lclFld, loadValue);
 }
 
 void Llvm::buildStoreLocalField(GenTreeLclFld* lclFld)
@@ -1307,7 +1320,7 @@ void Llvm::buildStoreLocalField(GenTreeLclFld* lclFld)
         Type* llvmStoreType =
             (layout != nullptr) ? getLlvmTypeForStruct(layout) : getLlvmTypeForVarType(lclFld->TypeGet());
         Value* dataValue = consumeValue(data, llvmStoreType);
-        _builder.CreateStore(dataValue, addrValue);
+        setSimdAccessAlignment(_builder.CreateStore(dataValue, addrValue));
     }
 }
 
@@ -1868,6 +1881,7 @@ void Llvm::buildInd(GenTreeIndir* indNode)
     Type* loadLlvmType = getLlvmTypeForVarType(indNode->TypeGet());
     Value* addrValue = consumeAddressAndEmitNullCheck(indNode);
     Value* loadValue = _builder.CreateLoad(loadLlvmType, addrValue);
+    setSimdAccessAlignment(loadValue);
 
     mapGenTreeToValue(indNode, loadValue);
 }
@@ -1901,7 +1915,7 @@ void Llvm::buildStoreInd(GenTreeStoreInd* storeIndOp)
             break;
 
         case GCInfo::WBF_NoBarrier:
-            _builder.CreateStore(dataValue, addrValue);
+            setSimdAccessAlignment(_builder.CreateStore(dataValue, addrValue));
             break;
 
         default:

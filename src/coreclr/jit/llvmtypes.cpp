@@ -191,6 +191,11 @@ Type* Llvm::getLlvmTypeForVarType(var_types type)
         case TYP_REF:
         case TYP_BYREF:
             return getPtrLlvmType();
+#ifdef FEATURE_SIMD
+        case TYP_SIMD16:
+            // Note: the element type is not part of "var_types"; users bitcast this to "<N x T>" as needed.
+            return llvm::FixedVectorType::get(Type::getInt8Ty(m_context->Context), 16);
+#endif // FEATURE_SIMD
         default:
             unreached();
     }
@@ -202,7 +207,7 @@ Type* Llvm::getLlvmTypeForLclVar(LclVarDsc* varDsc)
     {
         return getLlvmTypeForStruct(varDsc->GetLayout());
     }
-    if (varDsc->lvCorInfoType != CORINFO_TYPE_UNDEF)
+    if ((varDsc->lvCorInfoType != CORINFO_TYPE_UNDEF) && !varTypeIsSIMD(varDsc))
     {
         return getLlvmTypeForCorInfoType(varDsc->lvCorInfoType, NO_CLASS_HANDLE);
     }

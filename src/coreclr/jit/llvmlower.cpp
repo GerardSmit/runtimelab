@@ -855,6 +855,11 @@ void Llvm::lowerCallToShadowStack(GenTreeCall* callNode)
             {
                 argSigType = callArg.GetSignatureCorInfoType();
             }
+            else if (varTypeIsSIMD(callArg.GetSignatureType()))
+            {
+                // Calls created by the rationalizer from hardware intrinsics only have the "var_types" signature.
+                argSigType = CORINFO_TYPE_VALUECLASS;
+            }
             else
             {
                 assert(callArg.GetSignatureType() != TYP_I_IMPL);

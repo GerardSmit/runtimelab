@@ -52,7 +52,7 @@ ABIPassingInformation WasmClassifier::Classify(Compiler*    comp,
                                                WellKnownArg wellKnownParam)
 {
     bool passedByRef = false;
-    if (type == TYP_STRUCT)
+    if (varTypeIsStruct(type)) // Including SIMD types, which use the struct ABI.
     {
         structPassingKind wbPassStruct;
         type = comp->m_llvm->GetArgTypeForStructWasm(structLayout->GetClassHandle(), &wbPassStruct);
