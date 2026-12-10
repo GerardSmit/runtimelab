@@ -5033,6 +5033,19 @@ void Compiler::compCompile(void** methodCodePtr, uint32_t* methodCodeSize, JitFl
 
 #if defined(TARGET_LLVM)
     assert(m_llvm != nullptr);
+    if (compIsAsync())
+    {
+        // The async transformation is target-independent; it must run before lowering so that the state it
+        // saves and restores is still expressed in terms of locals, not shadow stack slots.
+        DoPhase(this, PHASE_ASYNC, &Compiler::TransformAsync);
+
+        if (m_llvm->NeedsSingleEntryTryRegions())
+        {
+            // Resumption enters the try regions enclosing a suspension point from the side.
+            DoPhase(this, PHASE_WASM_REPAIR_TRY_ENTRIES, &Compiler::fgWasmRepairTryEntries);
+        }
+    }
+
     DoPhase(this, PHASE_LOWER_LLVM, [this]() {
         m_llvm->Lower();
     });

@@ -289,6 +289,7 @@ if (CLR_CMAKE_TARGET_ARCH_WASM)
     ${ARCH_SOURCES_DIR}/FinalizerHelpers.SingleThreaded.cpp
     ${ARCH_SOURCES_DIR}/PalWasm.cpp
     ${ARCH_SOURCES_DIR}/AllocFast.cpp
+    ${ARCH_SOURCES_DIR}/AsyncHelpers.cpp
     ${ARCH_SOURCES_DIR}/ExceptionHandling/ExceptionHandling.cpp
     ${ARCH_SOURCES_DIR}/GcStress.cpp
     ${ARCH_SOURCES_DIR}/PInvoke.cpp

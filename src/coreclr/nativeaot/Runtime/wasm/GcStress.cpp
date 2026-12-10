@@ -16,6 +16,8 @@
 
 #include "wasm.h"
 
+extern "C" thread_local void* RhpAsyncContinuation;
+
 FCIMPL2(void*, RhpGcStressOnce, void* obj, uint8_t* pFlag)
 {
     if (*pFlag)
@@ -31,13 +33,16 @@ FCIMPL2(void*, RhpGcStressOnce, void* obj, uint8_t* pFlag)
     Thread* pThread = ThreadStore::GetCurrentThread();
     if (!pThread->IsSuppressGcStressSet() && !pThread->IsDoNotTriggerGcSet())
     {
-        // GC-protect our exposed object.
+        // GC-protect our exposed object, as well as the continuation of an async call that has just suspended:
+        // it is still in its slot when the safe point after such a call is stressed, and the slot is not a root.
+        void* objRefs[] = { obj, RhpAsyncContinuation };
+        bool hasObjRefs = (objRefs[0] != nullptr) || (objRefs[1] != nullptr);
         GCFrameRegistration gc;
-        if (obj != nullptr)
+        if (hasObjRefs)
         {
             gc.m_pThread = pThread;
-            gc.m_pObjRefs = &obj;
-            gc.m_numObjRefs = 1;
+            gc.m_pObjRefs = objRefs;
+            gc.m_numObjRefs = sizeof(objRefs) / sizeof(objRefs[0]);
             gc.m_MaybeInterior = 1;
             pThread->PushGCFrameRegistration(&gc);
         }
@@ -49,7 +54,7 @@ FCIMPL2(void*, RhpGcStressOnce, void* obj, uint8_t* pFlag)
         }
         else // We can be called in preemptive mode - on an exit from a PInvoke.
         {
-            ASSERT(obj == nullptr);
+            ASSERT(!hasObjRefs);
             pThread->DeferTransitionFrame();
             pThread->DisablePreemptiveMode();
         }
@@ -59,9 +64,11 @@ FCIMPL2(void*, RhpGcStressOnce, void* obj, uint8_t* pFlag)
             pThread->EnablePreemptiveMode();
         }
 
-        if (obj != nullptr)
+        if (hasObjRefs)
         {
             pThread->PopGCFrameRegistration(&gc);
+            obj = objRefs[0];
+            RhpAsyncContinuation = objRefs[1];
         }
         *pFlag = true;
     }

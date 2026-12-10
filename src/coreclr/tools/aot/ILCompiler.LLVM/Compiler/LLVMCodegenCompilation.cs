@@ -210,15 +210,6 @@ namespace ILCompiler
                 Logger.LogMessage($"Compiling {method}...");
             }
 
-            // TODO-LLVM: runtime-async. The LLVM backend does not implement the async calling convention and the
-            // suspension/resumption transformation yet; fail cleanly instead of producing invalid code.
-            if (method.IsAsyncCall())
-            {
-                throw new CodeGenerationFailedException(method, new NotSupportedException(
-                    "Runtime-async methods are not supported by NativeAOT-LLVM yet. " +
-                    "Compile the containing assembly without the 'runtime-async=on' compiler feature."));
-            }
-
             TypeSystemException exception = _methodImportationErrorProvider.GetCompilationError(method);
 
             // If we previously failed to import the method, do not try to import it again and go

@@ -1854,7 +1854,11 @@ namespace Internal.JitInterface
                         || pResolvedToken.tokenType == CorInfoTokenKind.CORINFO_TOKENKIND_Newarr
                         || pResolvedToken.tokenType == CorInfoTokenKind.CORINFO_TOKENKIND_Box
                         || pResolvedToken.tokenType == CorInfoTokenKind.CORINFO_TOKENKIND_Constrained
-                        || pResolvedToken.tokenType == CorInfoTokenKind.CORINFO_TOKENKIND_Method)
+                        || pResolvedToken.tokenType == CorInfoTokenKind.CORINFO_TOKENKIND_Method
+                        // NAOT-LLVM: an awaited call needs the same instantiating argument as an ordinary one. Without
+                        // this, a static method of a shared generic type that is only ever called by awaiting it gets
+                        // an unconstructed type (no dictionary) as its generic context. TODO-LLVM: upstream.
+                        || pResolvedToken.tokenType == CorInfoTokenKind.CORINFO_TOKENKIND_Await)
                 {
                     helperId = ReadyToRunHelperId.TypeHandle;
                 }

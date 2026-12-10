@@ -48,6 +48,15 @@ namespace System.Runtime
             DispatchException(exception, RhEHFrameType.RH_EH_FIRST_FRAME | RhEHFrameType.RH_EH_FIRST_RETHROW_FRAME);
         }
 
+        // Throws an exception object while preserving its stack trace. Used by runtime async methods to propagate
+        // an exception that a callee threw (possibly on another thread) after the caller had been suspended.
+        [RuntimeExport("RhpThrowExact")]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RhpThrowExact(object exception)
+        {
+            DispatchException(exception, RhEHFrameType.RH_EH_FIRST_FRAME | RhEHFrameType.RH_EH_FIRST_RETHROW_FRAME);
+        }
+
         // Note that this method cannot have any catch handlers as it manipulates the virtual unwind frames directly
         // and exits via native unwind (it would not pop the frame it would push). This is accomplished by calling
         // all user code via separate noinline methods. It also cannot throw any exceptions as that would lead to

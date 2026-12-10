@@ -1,4 +1,4 @@
-# Smoke tests the NativeAOT-LLVM packages produced by the build: publishes small applications
+# Tests the NativeAOT-LLVM packages produced by the build: publishes small applications
 # against them, the same way a user's project consumes them, and runs the results.
 [CmdletBinding(PositionalBinding=$false)]
 param(
@@ -6,7 +6,12 @@ param(
     [string]$Config = "Release",
     # Defaults to the packages produced by this repository's build.
     [string]$PackagesPath = $null,
-    [string]$AppConfig = "Release"
+    [string]$AppConfig = "Release",
+    # The applications to test: the smoke tests, or the tests of runtime async.
+    [ValidateSet("smoke-test","runtime-async-test")][string]$Test = "smoke-test",
+    # Compile the application with GC stress: a GC at each safe point, the first time it is reached.
+    # Only the runtime-async-test supports this.
+    [switch]$GcStress
 )
 $ErrorActionPreference = "Stop"
 
@@ -29,7 +34,7 @@ Write-Host "Testing the $TargetOS-wasm packages of version $PackageVersion from 
 
 # The applications are built outside of the repository's build infrastructure, with their own package cache,
 # so that neither the repo-level MSBuild files nor previously restored packages of the same version leak in.
-$WorkDir = Join-Path $RepoRoot "artifacts" "naot-llvm-smoke-test" $TargetOS
+$WorkDir = Join-Path $RepoRoot "artifacts" "naot-llvm-$Test" $TargetOS
 if (Test-Path $WorkDir)
 {
     Remove-Item -Recurse -Force $WorkDir
@@ -86,7 +91,7 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     Push-Location $AppDir
     try
     {
-        & $Dotnet publish "$ProjectName.csproj" -r "$TargetOS-wasm" -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" -bl:publish.binlog
+        & $Dotnet publish "$ProjectName.csproj" -r "$TargetOS-wasm" -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" "-p:GcStress=$GcStress" -bl:publish.binlog
         if ($LastExitCode -ne 0)
         {
             Write-Error "Publishing '$ProjectName' failed"
@@ -121,7 +126,7 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
         {
             Write-Error "'$ProjectName' failed (expected the output to contain 'PASSED' and the exit code to be 100)"
         }
-        Write-Host "The $TargetOS-wasm test '$ProjectName' passed"
+        Write-Host "The $TargetOS-wasm test '$ProjectName' ($AppConfig) passed"
     }
     finally
     {
@@ -129,11 +134,18 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     }
 }
 
-Test-Application "smoke-test" "SmokeTest"
-if ($TargetOS -eq "browser")
+if ($Test -eq "runtime-async-test")
 {
-    # The JS interop, with the application started by the JS runtime of the packages.
-    Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs"
+    Test-Application "runtime-async-test" "RuntimeAsyncTest"
+}
+else
+{
+    Test-Application "smoke-test" "SmokeTest"
+    if ($TargetOS -eq "browser")
+    {
+        # The JS interop, with the application started by the JS runtime of the packages.
+        Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs"
+    }
 }
 
 # The exit code of the application must not become the exit code of the script.

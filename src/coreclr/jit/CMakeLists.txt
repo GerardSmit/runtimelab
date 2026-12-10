@@ -271,6 +271,7 @@ set( JIT_WASM64_SOURCES
   llvmdebuginfo.cpp
   llvmsimd.cpp
   regMaskTPOps.cpp
+  fgwasm.cpp # NAOT-LLVM: for "fgWasmRepairTryEntries".
 )
 set( JIT_WASM32_SOURCES
   hwintrinsicwasm.cpp
@@ -284,6 +285,7 @@ set( JIT_WASM32_SOURCES
   llvmdebuginfo.cpp
   llvmsimd.cpp
   regMaskTPOps.cpp
+  fgwasm.cpp # NAOT-LLVM: for "fgWasmRepairTryEntries".
 )
 
 set( JIT_ARM_SOURCES

@@ -973,7 +973,9 @@ private:
                 }
                 else if (m_llvm->mayPhysicallyThrow(node))
                 {
-                    canShadowTailCall = m_lssa->CanShadowTailCallInBlock(block);
+                    // Calls that are not safe points by themselves still throw from under their own shadow frame.
+                    canShadowTailCall = node->IsCall() ? m_lssa->CanShadowTailCall(block, node->AsCall())
+                                                       : m_lssa->CanShadowTailCallInBlock(block);
                 }
                 else
                 {
