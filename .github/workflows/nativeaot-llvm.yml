@@ -88,7 +88,7 @@ jobs:
 
       - name: Restore the LLVM build from cache
         id: llvm-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.NAOT_TOOLS_DIR }}\llvm
           key: llvm-windows-x64-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1') }}
@@ -101,6 +101,14 @@ jobs:
           Get-ChildItem "$env:NAOT_TOOLS_DIR\llvm\llvm-project" -Force |
             Where-Object { $_.Name -notin 'llvm', 'cmake', 'third-party', 'build-release' } |
             Remove-Item -Recurse -Force
+
+      # Saved right away (and not at the end of the job), so that a failure later on does not lose the build.
+      - name: Save the LLVM build to cache
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.NAOT_TOOLS_DIR }}\llvm
+          key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
 
       - name: Set the LLVM environment
         run: |
@@ -188,7 +196,7 @@ jobs:
 
       - name: Restore the LLVM build from cache
         id: llvm-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.NAOT_TOOLS_DIR }}/llvm
           key: llvm-linux-x64-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1') }}
@@ -199,6 +207,13 @@ jobs:
           pwsh ./eng/pipelines/runtimelab/install-llvm.ps1 -CI -CloneDir "$NAOT_TOOLS_DIR/llvm" -Configs Release -Arch x64
           cd "$NAOT_TOOLS_DIR/llvm/llvm-project"
           find . -mindepth 1 -maxdepth 1 ! -name llvm ! -name cmake ! -name third-party ! -name build-release -exec rm -rf {} +
+
+      - name: Save the LLVM build to cache
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.NAOT_TOOLS_DIR }}/llvm
+          key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
 
       - name: Set the LLVM environment
         run: |
