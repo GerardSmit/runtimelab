@@ -247,6 +247,13 @@ jobs:
     env:
       NAOT_TOOLS_DIR: /__w/naot-tools
       OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      # The compiler cache, set up the way eng/pipelines/coreclr/templates/setup-sccache.yml does it for
+      # the upstream builds. Kept smaller than upstream's 5 GB: every run saves a new cache entry, and the
+      # repository's cache storage is limited.
+      SCCACHE_VERSION: 0.15.0
+      SCCACHE_DIR: /__w/sccache
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: 0
     defaults:
       run:
         shell: bash
@@ -257,6 +264,23 @@ jobs:
 
       - name: Mark the repository as safe
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-linux-x64-${{ github.run_id }}
+          restore-keys: sccache-linux-x64-
+
+      # eng/native/build-commons.sh uses sccache as the compiler launcher when USE_SCCACHE is set.
+      - name: Install sccache
+        run: |
+          set -euo pipefail
+          ./eng/common/dotnet.sh package download "sccache@$SCCACHE_VERSION" -o .packages -v quiet
+          SCCACHE_TOOLS_DIR="$GITHUB_WORKSPACE/.packages/sccache/$SCCACHE_VERSION/tools"
+          chmod +x "$SCCACHE_TOOLS_DIR/sccache"
+          echo "$SCCACHE_TOOLS_DIR" >> "$GITHUB_PATH"
+          echo "USE_SCCACHE=true" >> "$GITHUB_ENV"
 
       - name: Restore the LLVM build from cache
         id: llvm-cache
@@ -291,6 +315,18 @@ jobs:
 
       - name: Build the host packages
         run: ./build.sh libs+nativeaot.packages -a x64 -c $BUILD_CONFIG -cross /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+
+      - name: Show the compiler cache statistics
+        if: always()
+        run: sccache --show-stats || true
+
+      # Saved even when the build failed: the objects compiled before the failure are still valid.
+      - name: Save the compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-linux-x64-${{ github.run_id }}
 
       # The build integration package is included for the Linux test jobs; the publish job takes the
       # one of the Windows host job.
