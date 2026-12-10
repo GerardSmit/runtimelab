@@ -1,14 +1,10 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Microsoft.Interop
 {
@@ -55,14 +51,6 @@ namespace Microsoft.Interop
             context.RegisterSourceOutput(diagnostics.Where(diag => diag is not null), (context, diagnostic) =>
             {
                 context.ReportDiagnostic(diagnostic.ToDiagnostic());
-            });
-        }
-
-        public static void RegisterDiagnostics(this IncrementalGeneratorInitializationContext context, IncrementalValuesProvider<Diagnostic> diagnostics)
-        {
-            context.RegisterSourceOutput(diagnostics.Where(diag => diag is not null), (context, diagnostic) =>
-            {
-                context.ReportDiagnostic(diagnostic);
             });
         }
 

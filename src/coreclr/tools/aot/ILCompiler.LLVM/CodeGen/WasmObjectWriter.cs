@@ -80,28 +80,34 @@ namespace ILCompiler.ObjectWriter
             Relocation[] relocations = data.Relocs;
             foreach (ref Relocation relocation in relocations.AsSpan())
             {
-                AddSymbol(relocation.Target);
+                AddSymbol(relocation.Target, new Utf8String((byte[])null));
             }
 
             ArrayBuilder<int> definedSymbolIndices = default;
             foreach (ISymbolDefinitionNode definedSymbol in data.DefinedSymbols)
             {
-                int symbolIndex = AddSymbol(definedSymbol, isDefinition: true);
+                int symbolIndex = AddSymbol(definedSymbol, new Utf8String((byte[])null), isDefinition: true);
                 definedSymbolIndices.Add(symbolIndex);
 
-                if (_compilation.NodeFactory.GetSymbolAlternateName(definedSymbol, out _) is string alternateName)
+                Utf8String alternateName = _compilation.NodeFactory.GetSymbolAlternateName(definedSymbol, out _);
+                if (!alternateName.IsNull)
                 {
-                    symbolIndex = AddSymbol(definedSymbol, isDefinition: true, alternateName);
+                    symbolIndex = AddSymbol(definedSymbol, alternateName, isDefinition: true);
                     definedSymbolIndices.Add(symbolIndex);
                 }
             }
 
             int sectionSymbolIndex = sectionSymbol is null ? InvalidIndexInt32 : _symbolNodeToSymbolIndexMap[sectionSymbol];
+            if (sectionSymbolIndex != InvalidIndexInt32)
+            {
+                ref SymbolInfo symbolInfo = ref _symbols.AsSpan()[sectionSymbolIndex];
+                symbolInfo.Size = data.Data.Length;
+            }
             LinkingSectionName name = new(section, sectionSymbolIndex);
             wasmSection.AddLinkingSection(name, data.Data, checked((uint)data.Alignment), relocations, definedSymbolIndices.ToArray());
         }
 
-        private int AddSymbol(ISymbolNode symbol, bool isDefinition = false, string alternateName = null)
+        private int AddSymbol(ISymbolNode symbol, Utf8String alternateName, bool isDefinition = false)
         {
             void UpdateExistingSymbol(ref int symbolIndex)
             {
@@ -126,7 +132,7 @@ namespace ILCompiler.ObjectWriter
 
             Utf8String symbolName;
             ref int symbolIndexViaNode = ref Unsafe.NullRef<int>();
-            if (alternateName == null)
+            if (alternateName.IsNull)
             {
                 symbolIndexViaNode = ref CollectionsMarshal.GetValueRefOrAddDefault(_symbolNodeToSymbolIndexMap, symbol, out bool symbolExistsViaNode);
                 if (symbolExistsViaNode)
@@ -173,7 +179,7 @@ namespace ILCompiler.ObjectWriter
                 UpdateExistingSymbol(ref symbolIndexViaName);
             }
 
-            if (alternateName == null)
+            if (alternateName.IsNull)
             {
                 symbolIndexViaNode = symbolIndexViaName;
             }
@@ -330,7 +336,7 @@ namespace ILCompiler.ObjectWriter
             return size;
         }
 
-        private uint WriteDataSection(Stream stream)
+        private unsafe uint WriteDataSection(Stream stream)
         {
             Span<LinkingSection> linkingSections = _dataWasmSection.LinkingSections;
             uint dataSegmentCount = (uint)linkingSections.Length;
@@ -364,6 +370,20 @@ namespace ILCompiler.ObjectWriter
                     uint offset = 0;
                     foreach (ref LinkingSectionChunk chunk in linkingSection.Chunks)
                     {
+                        foreach (Relocation relocation in chunk.Relocations)
+                        {
+                            if (relocation.RelocType == RelocType.IMAGE_REL_SYMBOL_SIZE)
+                            {
+                                int index = _symbolNodeToSymbolIndexMap[relocation.Target];
+                                int symbolSize = _symbols[index].Size;
+
+                                fixed (void* location = &chunk.Content[relocation.Offset])
+                                {
+                                    Relocation.WriteValue(relocation.RelocType, location, symbolSize);
+                                }
+                            }
+                        }
+
                         // Align this chunk.
                         offset += WriteZeroes(stream, AlignUpAddend(offset, chunk.Alignment));
 
@@ -411,9 +431,9 @@ namespace ILCompiler.ObjectWriter
                     string name = section.Name; // Same logic as "ElfObjectWriter.CreateSection".
                     utf8Name = name switch
                     {
-                        "rdata" => ".rodata",
-                        _ when name.StartsWith('_') || name.StartsWith('.') => name,
-                        _ => "." + name
+                        "rdata" => new Utf8String(".rodata"),
+                        _ when name.StartsWith('_') || name.StartsWith('.') => new Utf8String(name),
+                        _ => new Utf8String("." + name)
                     };
                 }
 
@@ -520,6 +540,21 @@ namespace ILCompiler.ObjectWriter
         private unsafe void WriteRelocationSectionForSection(Stream stream, WasmSection section)
         {
             uint relocCount = section.RelocationCount;
+
+            foreach (ref LinkingSection linkingSection in section.LinkingSections)
+            {
+                foreach (ref LinkingSectionChunk chunk in linkingSection.Chunks)
+                {
+                    foreach (ref Relocation relocation in chunk.Relocations.AsSpan())
+                    {
+                        if (relocation.RelocType == RelocType.IMAGE_REL_SYMBOL_SIZE)
+                        {
+                            relocCount--;
+                        }
+                    }
+                }
+            }
+
             if (relocCount == 0)
             {
                 return;
@@ -543,6 +578,12 @@ namespace ILCompiler.ObjectWriter
                     {
                         foreach (ref Relocation relocation in chunk.Relocations.AsSpan())
                         {
+                            // IMAGE_REL_SYMBOL_SIZE is not a real reloc, but is the size of the data, and does not need writing to the object file.
+                            if (relocation.RelocType == RelocType.IMAGE_REL_SYMBOL_SIZE)
+                            {
+                                continue;
+                            }
+
                             int symbolIndex = _symbolNodeToSymbolIndexMap[relocation.Target];
                             WasmRelocationKind kind = GetWasmRelocationKind(in relocation);
 
@@ -786,6 +827,7 @@ namespace ILCompiler.ObjectWriter
             public uint Index; // Wasm entity index or data segment index.
             public uint FunctionTypeIndex; // Only used for code symbols.
             public uint LinkingSectionRelativeOffset; // Only used for data symbols.
+            public int Size;
 
             // The modules section is referenced through the special __start/__stop symbols.
             // symbols, which don't cause the linker to consider it alive by default.
