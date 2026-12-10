@@ -132,13 +132,22 @@ namespace Microsoft.Interop.JavaScript
 
         private static MemberDeclarationSyntax PrintGeneratedSource(
             ContainingSyntaxContext containingSyntaxContext,
-            BlockSyntax wrapperStatements, string wrapperName)
+            BlockSyntax wrapperStatements, string wrapperName, string unmanagedEntryPointName)
         {
 
             MemberDeclarationSyntax wrappperMethod = MethodDeclaration(PredefinedType(Token(SyntaxKind.VoidKeyword)), Identifier(wrapperName))
                 .WithModifiers(TokenList(new[] { Token(SyntaxKind.InternalKeyword), Token(SyntaxKind.StaticKeyword), Token(SyntaxKind.UnsafeKeyword) }))
-                .WithAttributeLists(SingletonList(AttributeList(SingletonSeparatedList(
-                    Attribute(IdentifierName(Constants.DebuggerNonUserCodeAttribute))))))
+                .WithAttributeLists(List(
+                    new[] {
+                        AttributeList(SingletonSeparatedList(
+                            Attribute(IdentifierName(Constants.DebuggerNonUserCodeAttribute)))),
+                        // NAOT-LLVM: the wrappers are called from JS via their WASM exports.
+                        AttributeList(SingletonSeparatedList(
+                            Attribute(IdentifierName(Constants.UnmanagedCallersOnlyAttributeGlobal))
+                            .WithArgumentList(AttributeArgumentList(SingletonSeparatedList(
+                                AttributeArgument(LiteralExpression(SyntaxKind.StringLiteralExpression, Literal(unmanagedEntryPointName)))
+                                .WithNameEquals(NameEquals(IdentifierName("EntryPoint"))))))))
+                    }))
                 .WithParameterList(ParameterList(SingletonSeparatedList(
                     Parameter(Identifier(Constants.ArgumentsBuffer)).WithType(PointerType(ParseTypeName(Constants.JSMarshalerArgumentGlobal))))))
                 .WithBody(wrapperStatements);
@@ -446,7 +455,7 @@ namespace Microsoft.Interop.JavaScript
                     }
                     )))));
 
-            return (PrintGeneratedSource(incrementalContext.ContainingSyntaxContext, wrapperToInnerStubBlock, wrapperName),
+            return (PrintGeneratedSource(incrementalContext.ContainingSyntaxContext, wrapperToInnerStubBlock, wrapperName, GetUnmanagedEntryPointName(incrementalContext.SignatureContext)),
                 registration, registrationAttribute);
         }
 

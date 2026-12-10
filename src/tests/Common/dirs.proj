@@ -39,8 +39,6 @@
   <!-- TODO: LLVM why is this failing now for all Wasm cases.-->
     <ItemGroup>
       <DisabledProjects Include="$(TestRoot)nativeaot\**\PackagingTests.csproj" />
-      <!-- TODO-LLVM: Async is broken.-->
-      <DisabledProjects Include="$(TestRoot)nativeaot\**\DotNetJs.App.csproj" />
     </ItemGroup>
 
     <ItemGroup>

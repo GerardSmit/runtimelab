@@ -23,6 +23,9 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             var (assemblyName, nameSpace, shortClassName, methodName) = ParseFQN(fullyQualifiedName);
 
+#if NATIVE_AOT
+            IntPtr monoMethod = IntPtr.Zero;
+#else
             IntPtr monoMethod;
             Interop.Runtime.GetAssemblyExport(
                 // FIXME: Pass UTF-16 through directly so C can work with it, doing the conversion
@@ -41,6 +44,7 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 Environment.FailFast($"Can't find {nameSpace}{shortClassName}{methodName} in {assemblyName}.dll");
             }
+#endif
 
             var signature = GetMethodSignature(signatures, null, null);
 
