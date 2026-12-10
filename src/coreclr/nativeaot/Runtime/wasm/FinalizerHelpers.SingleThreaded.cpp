@@ -3,7 +3,8 @@
 
 //
 // Unmanaged portion of finalization implementation for a single-threaded environment.
-// Currently, only supports explicit finalization via WaitForPendingFinalizers.
+// Finalizers run after a GC, at the allocation which triggered it, on an explicit wait for them,
+// or, for a host with an event loop, when that host gets to them ("RhSetFinalizationScheduler").
 //
 #include "common.h"
 #include "gcenv.h"
@@ -18,18 +19,20 @@
 bool g_FinalizationRequestPending = false;
 static bool g_FinalizationInProgress = false;
 
+// Set by a host which runs the finalizers from its event loop. Finalizers that run in the middle of
+// arbitrary managed code can break such a host, e. g. by releasing an object that is being marshalled.
+static void (*g_pScheduleFinalization)() = nullptr;
+
 // Finalizer method implemented by the managed runtime.
 extern "C" void RhpProcessFinalizersAndReturn();
 
-void FinalizeFinalizableObjects()
+static void ProcessFinalizers()
 {
-    // Must be called in preemptive mode as "FinalizeFinalizableObjects" RPIs back into managed.
+    // Must be called in preemptive mode as "RhpProcessFinalizersAndReturn" RPIs back into managed.
     ASSERT(!ThreadStore::GetCurrentThread()->IsCurrentThreadInCooperativeMode());
 
-    static bool s_finalizing = false;
-
     // Recursive wait on finalization is a no-op.
-    if (g_FinalizationRequestPending && !g_FinalizationInProgress)
+    if (!g_FinalizationInProgress)
     {
         g_FinalizationInProgress = true;
         RhpProcessFinalizersAndReturn();
@@ -40,6 +43,27 @@ void FinalizeFinalizableObjects()
         g_FinalizationRequestPending = false;
         g_FinalizationInProgress = false;
     }
+}
+
+void FinalizeFinalizableObjects()
+{
+    if (g_FinalizationRequestPending && !g_FinalizationInProgress)
+    {
+        if (g_pScheduleFinalization != nullptr)
+        {
+            // The host calls "RhWaitForPendingFinalizers" when it is time.
+            g_FinalizationRequestPending = false;
+            g_pScheduleFinalization();
+            return;
+        }
+
+        ProcessFinalizers();
+    }
+}
+
+EXTERN_C void QCALLTYPE RhSetFinalizationScheduler(void (*pScheduleFinalization)())
+{
+    g_pScheduleFinalization = pScheduleFinalization;
 }
 
 bool RhInitializeFinalization()
@@ -55,7 +79,8 @@ void RhEnableFinalization()
 
 EXTERN_C void QCALLTYPE RhWaitForPendingFinalizers(UInt32_BOOL allowReentrantWait)
 {
-    FinalizeFinalizableObjects();
+    // Not conditional on a pending request: a scheduled one is no longer marked as pending.
+    ProcessFinalizers();
 }
 
 // Fetch next object which needs finalization or return null if we've reached the end of the list.
