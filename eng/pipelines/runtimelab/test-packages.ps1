@@ -34,8 +34,11 @@ if (Test-Path $WorkDir)
 {
     Remove-Item -Recurse -Force $WorkDir
 }
-New-Item -ItemType Directory -Force $WorkDir | Out-Null
-Copy-Item (Join-Path $PSScriptRoot "smoke-test" "*") $WorkDir
+# The project lives in a subdirectory so that the package cache (see NuGet.config below) is not
+# picked up by the default item globs of the project.
+$AppDir = Join-Path $WorkDir "app"
+New-Item -ItemType Directory -Force $AppDir | Out-Null
+Copy-Item (Join-Path $PSScriptRoot "smoke-test" "*") $AppDir
 
 "<Project />" > (Join-Path $WorkDir "Directory.Build.props")
 "<Project />" > (Join-Path $WorkDir "Directory.Build.targets")
@@ -60,7 +63,7 @@ Copy-Item (Join-Path $PSScriptRoot "smoke-test" "*") $WorkDir
 $Dotnet = Join-Path $RepoRoot ($IsWindows ? "dotnet.cmd" : "dotnet.sh")
 $PublishDir = Join-Path $WorkDir "publish"
 
-Push-Location $WorkDir
+Push-Location $AppDir
 try
 {
     & $Dotnet publish SmokeTest.csproj -r "$TargetOS-wasm" -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" -bl:publish.binlog
@@ -85,10 +88,17 @@ try
     }
     else
     {
-        Write-Host "Running: wasmtime run -S http $(Join-Path $PublishDir 'SmokeTest.wasm')"
-        $Output = & wasmtime run -S http (Join-Path $PublishDir "SmokeTest.wasm") 2>&1 | ForEach-Object { "$_" }
+        Write-Host "Running: wasmtime run -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 $(Join-Path $PublishDir 'SmokeTest.wasm')"
+        $Output = & wasmtime run -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 (Join-Path $PublishDir "SmokeTest.wasm") 2>&1 | ForEach-Object { "$_" }
     }
     $ExitCode = $LastExitCode
+
+    # WASI only tells the host whether the application succeeded; the actual exit code is printed instead.
+    $ExitCodeMarker = $Output | Select-String -Pattern '^WASM EXIT (-?\d+)$' | Select-Object -Last 1
+    if (($TargetOS -eq "wasi") -and $ExitCodeMarker)
+    {
+        $ExitCode = [int]$ExitCodeMarker.Matches[0].Groups[1].Value
+    }
 
     $Output | Write-Host
     Write-Host "Exit code: $ExitCode"
@@ -103,3 +113,6 @@ finally
 {
     Pop-Location
 }
+
+# The exit code of the application must not become the exit code of the script.
+exit 0
