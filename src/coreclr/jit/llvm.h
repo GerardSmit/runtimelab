@@ -255,6 +255,7 @@ struct PhiPair
 struct LlvmBlockRange;
 struct EHRegionInfo;
 struct FunctionInfo;
+struct InlineeDebugInfo;
 
 class TypeDebugInfoModule;
 class SingleThreadedCompilationContext
@@ -337,7 +338,10 @@ private:
     // DWARF debug info.
     llvm::DIBuilder* m_diBuilder = nullptr;
     llvm::DISubprogram* m_diFunction = nullptr;
+    llvm::DISubprogram** m_diFunctions = nullptr; // Indexed by funcIdx; "m_diFunctions[ROOT_FUNC_IDX] == m_diFunction".
     JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, llvm::DILocalVariable*> m_debugVariablesMap;
+    using InlineeDebugInfoMap = JitHashTable<InlineContext*, JitPtrKeyFuncs<InlineContext>, InlineeDebugInfo*>;
+    InlineeDebugInfoMap* m_inlineeDebugInfoMap = nullptr;
     unsigned m_lineNumberCount;
     CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* m_lineNumbers;
 
@@ -407,6 +411,7 @@ private:
     const char* GetAlternativeFunctionName();
     void GetExternalMethodAddress(CORINFO_METHOD_HANDLE methodHandle, CORINFO_CONST_LOOKUP* pLookup);
     void GetDebugInfoForCurrentMethod(CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo);
+    void GetDebugInfoForInlinee(CORINFO_METHOD_HANDLE inlineeHandle, CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo);
     SingleThreadedCompilationContext* GetSingleThreadedCompilationContext();
     CorInfoLlvmEHModel GetExceptionHandlingModel();
     CORINFO_GENERIC_HANDLE GetExceptionThrownVariable();
@@ -712,15 +717,23 @@ private:
     // ================================================================================================================
 
     void initializeDebugInfo();
+    void initializeDebugFunclets();
     void initializeDebugVariables(CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo);
 
     void declareDebugVariables();
+    void declareDebugVariablesInFunclets();
+    void declareDebugVariables(unsigned funcIdx, llvm::DISubprogram* diFunction);
     void assignDebugVariable(unsigned lclNum, Value* value);
 
     void finalizeDebugInfo();
 
-    unsigned getLineNumberForILOffset(unsigned ilOffset);
+    static unsigned getLineNumberForILOffset(
+        CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* lineNumbers, unsigned lineNumberCount, unsigned ilOffset);
+    InlineeDebugInfo* getInlineeDebugInfo(InlineContext* inlineContext);
+    llvm::DISubprogram* getCurrentDebugFunction();
+    llvm::DILocation* getDebugLocation(const DebugInfo& debugInfo);
     llvm::DILocation* getDebugLocation(unsigned lineNo);
+    void resetDebugLocationForFunction(unsigned funcIdx);
     llvm::DILocation* getArtificialDebugLocation();
     llvm::DILocation* getCurrentOrArtificialDebugLocation();
 };

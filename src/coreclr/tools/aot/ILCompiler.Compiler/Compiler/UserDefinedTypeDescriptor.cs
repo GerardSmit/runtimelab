@@ -731,10 +731,22 @@ namespace ILCompiler
                 fields[i] = fieldsDescs[i];
             }
 
+            // NAOT-LLVM: "fields" has the statics grouped by kind (non-GC, GC, thread), while "staticsDescs" is in
+            // declaration order. Consumers pair the two up sequentially, so put the latter into the same order.
+            int GetStaticKindOrder(StaticDataFieldDescriptor desc) =>
+                desc.StaticDataName.Equals(nonGcStaticDataName) ? 0 : desc.StaticDataName.Equals(gcStaticDataName) ? 1 : 2;
+
             StaticDataFieldDescriptor[] statics = new StaticDataFieldDescriptor[staticsDescs.Count];
-            for (int i = 0; i < staticsDescs.Count; ++i)
+            int staticIndex = 0;
+            for (int kind = 0; kind < 3; kind++)
             {
-                statics[i] = staticsDescs[i];
+                foreach (StaticDataFieldDescriptor staticDesc in staticsDescs)
+                {
+                    if (GetStaticKindOrder(staticDesc) == kind)
+                    {
+                        statics[staticIndex++] = staticDesc;
+                    }
+                }
             }
 
             LayoutInt instanceSize = defType.IsValueType ? defType.InstanceFieldSize : defType.InstanceByteCount;
