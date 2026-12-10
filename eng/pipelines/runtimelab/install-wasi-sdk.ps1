@@ -3,10 +3,17 @@ param(
     [switch]$CI
 )
 
-$WasiSdkVersion = 33
-Set-Location -Path $InstallDir
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+. $PSScriptRoot/ci-variables.ps1
+
+# Use the same WASI SDK version as the rest of the repository ("<major>.<minor>").
+$WasiSdkFullVersion = Get-RepoToolVersion "eng/wasm/wasi-sdk-version.txt"
+$WasiSdkVersion = $WasiSdkFullVersion.Split(".")[0]
+
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+$InstallDir = (Resolve-Path $InstallDir).Path
+Set-Location -Path $InstallDir
 
 if ($IsWindows)
 {
@@ -16,7 +23,7 @@ else
 {
     $WasiSdkHost = "x86_64-linux"
 }
-$WasiSdkDirName = "wasi-sdk-$WasiSdkVersion.0-$WasiSdkHost"
+$WasiSdkDirName = "wasi-sdk-$WasiSdkFullVersion-$WasiSdkHost"
 $WasiSdkGzFile = "$WasiSdkDirName.tar.gz"
 
 Invoke-WebRequest -Uri https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-$WasiSdkVersion/$WasiSdkGzFile -OutFile $WasiSdkGzFile
@@ -24,11 +31,7 @@ Invoke-WebRequest -Uri https://github.com/WebAssembly/wasi-sdk/releases/download
 tar -xzf $WasiSdkGzFile
 mv $WasiSdkDirName wasi-sdk
 
-# The upstream build expects this sentinel to exist, otherwise it tries to use a provisioned SDK.
-$WasiSdkVersion > wasi-sdk/"WASI-SDK-VERSION-$WasiSdkVersion.0"
-
 if ($CI)
 {
-    Write-Host "Setting WASI_SDK_PATH to '$InstallDir/wasi-sdk'"
-    Write-Output "##vso[task.setvariable variable=WASI_SDK_PATH]$InstallDir/wasi-sdk"
+    Set-CIVariable "WASI_SDK_PATH" "$InstallDir/wasi-sdk"
 }

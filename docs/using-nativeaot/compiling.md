@@ -6,9 +6,9 @@ This document explains how to compile and publish your project using NativeAOT-L
 
 ## Add ILCompiler package reference
 
-To use NativeAOT-LLVM with your project, you need to add a reference to the ILCompiler NuGet packages containing the Native AOT compiler and runtime. Make sure the `nuget.config` file for your project contains the following package sources under the `<packageSources>` element:
+To use NativeAOT-LLVM with your project, you need to add a reference to the ILCompiler NuGet packages containing the Native AOT compiler and runtime. The .NET 11 based packages of this fork are published to GitHub Packages; see [Using the NativeAOT-LLVM packages from GitHub Packages](github-packages.md) for the feed URL and how to authenticate. Make sure the `nuget.config` file for your project contains the following package sources under the `<packageSources>` element:
 ```xml
-<add key="dotnet-experimental" value="https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-experimental/nuget/v3/index.json" />
+<add key="nativeaot-llvm" value="https://nuget.pkg.github.com/OWNER/index.json" />
 <add key="nuget" value="https://api.nuget.org/v3/index.json" />
 ```
 
@@ -22,12 +22,12 @@ from the project's root directory. New package sources must be added after the `
 Once you have added the package sources, add references to the ILCompiler packages by adding the following elements to the project file:
 ```xml
 <ItemGroup>
-  <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="10.0.0-*" />
-  <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="10.0.0-*" />
+  <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="11.0.*-*" />
+  <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="11.0.*-*" />
 </ItemGroup>
 ```
 
-Note that it is important to use _the same version_ for both packages to avoid potential hard-to-debug issues (use the latest version from the [dotnet-experimental feed](https://dev.azure.com/dnceng/public/_artifacts/feed/dotnet-experimental/NuGet/Microsoft.DotNet.ILCompiler.LLVM)).
+Note that it is important to use _the same version_ for both packages to avoid potential hard-to-debug issues.
 
 ## Adjust the project configuration
 
@@ -58,7 +58,7 @@ where `<Configuration>` is your project configuration (such as Debug or Release)
 > dotnet publish -r browser-wasm -c Release
 ```
 
-If the compilation succeeds, the native artifacts will be placed under the `bin/<Configuration>/net9.0/<RID>/publish/` path relative to your project's root directory.
+If the compilation succeeds, the native artifacts will be placed under the `bin/<Configuration>/net11.0/<RID>/publish/` path relative to your project's root directory.
 
 * For `browser-wasm`, the output can be run via NodeJS: `node <..>/publish/YourProject.js`, or opened in a browser: `emrun <..>/publish/YourProject.html`.
 * For `wasi-wasm`, the output can be run via any WASM runtime that supports WASI, e. g. `wasmtime`: `wasmtime publish/YourProject.wasm`.

@@ -5,7 +5,7 @@ The following pre-requisites need to be installed for building .NET projects wit
 ## Emscripten SDK
 
 * Install and activate Emscripten. See [Install Emscripten](https://emscripten.org/docs/getting_started/downloads.html#installation-instructions-using-the-emsdk-recommended).
-* We strongly recommend using the same version that we test against. Look for it here: [install-emscripten.ps1](https://github.com/dotnet/runtimelab/blob/feature/NativeAOT-LLVM/eng/pipelines/runtimelab/install-emscripten.ps1).
+* We strongly recommend using the same version that we test against, which is the version .NET 11 itself uses: see [emscripten-version.txt](../../src/mono/browser/emscripten-version.txt).
 ```
 ./emsdk install <version>
 ./emsdk activate <version>
@@ -15,4 +15,4 @@ The following pre-requisites need to be installed for building .NET projects wit
 
 * Only needed when targeting `wasi-wasm`.
 * Download [the WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases), extract it and set the `WASI_SDK_PATH` environment variable to the directory containing `share/wasi-sysroot`.
-* We strongly recommend using the same version that we test against. Look for it here: [install-wasi-sdk.ps1](https://github.com/dotnet/runtimelab/blob/feature/NativeAOT-LLVM/eng/pipelines/runtimelab/install-wasi-sdk.ps1).
+* We strongly recommend using the same version that we test against, which is the version .NET 11 itself uses: see [wasi-sdk-version.txt](../../eng/wasm/wasi-sdk-version.txt).

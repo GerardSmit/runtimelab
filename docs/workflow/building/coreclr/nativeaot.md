@@ -27,13 +27,13 @@ For the runtime libraries:
   ```
   git clone https://github.com/emscripten-core/emsdk
   cd emsdk
-  # Consult with https://github.com/dotnet/runtimelab/blob/feature/NativeAOT-LLVM/eng/pipelines/runtimelab/install-emscripten.ps1#L16-L18
-  # for actual commit and version
+  # The version to use is the one in src/mono/browser/emscripten-version.txt (shared with the rest of the repository);
+  # eng/pipelines/runtimelab/install-emscripten.ps1 automates these steps.
   git checkout <commit>
   ./emsdk install <version>
   ./emsdk activate <version>
   ```
-- To build for WASI, download and install WASI-SDK from https://github.com/WebAssembly/wasi-sdk/releases (only Windows and Linux are supported currently) and set the `WASI_SDK_PATH` environment variable to the location where it is installed, e.g. `set WASI_SDK_PATH=c:\github\wasi-sdk`. Also, create a `VERSION24` file in the same directory: `"" > $env:WASI_SDK_PATH\VERSION24`. See the version of WASI SDK that needs to be installed here: https://github.com/dotnet/runtimelab/blob/feature/NativeAOT-LLVM/eng/pipelines/runtimelab/install-wasi-sdk.ps1#L1.
+- To build for WASI, download and install WASI-SDK from https://github.com/WebAssembly/wasi-sdk/releases (only Windows and Linux are supported currently) and set the `WASI_SDK_PATH` environment variable to the location where it is installed, e.g. `set WASI_SDK_PATH=c:\github\wasi-sdk`. The version to use is the one in `eng/wasm/wasi-sdk-version.txt` (shared with the rest of the repository). The build checks the `VERSION` file of the SDK and provisions its own copy if it does not match; `eng/pipelines/runtimelab/install-wasi-sdk.ps1` automates the installation.
 - Run `build clr.aot+libs -c [Debug|Release] -a wasm -os [browser|wasi]`. This will create the architecture-dependent libraries needed for linking and runtime execution, as well as the managed binaries to be used as input to ILC.
 
 For the compilers:
@@ -63,8 +63,8 @@ It is also possible to publish an ordinary console project for Wasm using packag
 and the following two references to the project file itself:
 ```xml
 <ItemGroup>
-  <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="10.0.0-dev" />
-  <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="10.0.0-dev" />
+  <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="11.0.1-dev" />
+  <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="11.0.1-dev" />
 </ItemGroup>
 ```
 You should now be able to publish the project for Wasm: `dotnet publish -r browser-wasm /p:MSBuildEnableWorkloadResolver=false`. This produces `YourApp.html` and `YourApp.js` files under `bin\<Config>\<TFM>\browser-wasm\native`. The former can be opened in the browser, the latter - run via NodeJS.

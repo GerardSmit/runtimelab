@@ -9,6 +9,7 @@ param(
     [switch]$NoBuild
 )
 $ErrorActionPreference="Stop"
+. $PSScriptRoot/ci-variables.ps1
 
 if (!(gcm git -ErrorAction SilentlyContinue))
 {
@@ -52,6 +53,22 @@ else
     git clone https://github.com/llvm/llvm-project $Path --branch $LlvmProjectTag $DepthOption
 }
 
+# Pick the CMake generator matching the newest installed Visual Studio (2026 or 2022).
+$CmakeGenerator = "Unix Makefiles"
+if ($IsWindows)
+{
+    $CmakeGenerator = "Visual Studio 18 2026"
+    $VsWhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio/Installer/vswhere.exe"
+    if (Test-Path $VsWhere)
+    {
+        $VsMajorVersion = (& $VsWhere -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion | Select-Object -First 1) -replace '\..*$', ''
+        if ($VsMajorVersion -eq "17")
+        {
+            $CmakeGenerator = "Visual Studio 17 2022"
+        }
+    }
+}
+
 # There is no [C/c]hecked LLVM config, so change to Debug
 foreach ($Config in $Configs | % { if ($_ -eq "Checked") { "Debug" } else { $_ } } | Select-Object -Unique)
 {
@@ -65,7 +82,7 @@ foreach ($Config in $Configs | % { if ($_ -eq "Checked") { "Debug" } else { $_ }
 
     $LlvmConfig = $Config -eq "Release" ? "Release" : "Debug"
     $CmakeConfigureCommandLine =
-        "-G", ($IsWindows ? "Visual Studio 18 2026" : "Unix Makefiles"),
+        "-G", $CmakeGenerator,
         "-S", $SourceDirName,
         "-B", $BuildDirPath,
         "-DLLVM_INCLUDE_BENCHMARKS=OFF",
@@ -123,15 +140,15 @@ foreach ($Config in $Configs | % { if ($_ -eq "Checked") { "Debug" } else { $_ }
         $LlvmCmakeConfigEnvVarName = $Config -eq "Release" ? "LLVM_CMAKE_CONFIG_RELEASE" : "LLVM_CMAKE_CONFIG_DEBUG"
     }
 
-    Write-Host "Setting $LlvmCmakeConfigEnvVarName to '$LlvmCmakeConfigPath'"
     if ($CI)
     {
-        Write-Output "##vso[task.setvariable variable=$LlvmCmakeConfigEnvVarName]$LlvmCmakeConfigPath"
+        Set-CIVariable $LlvmCmakeConfigEnvVarName $LlvmCmakeConfigPath
         # We need LLVM_DIR for Linux
-        Write-Output "##vso[task.setvariable variable=LLVM_DIR]$LlvmCmakeConfigPath"
+        Set-CIVariable "LLVM_DIR" $LlvmCmakeConfigPath
     }
     else
     {
+        Write-Host "Setting $LlvmCmakeConfigEnvVarName to '$LlvmCmakeConfigPath'"
         [Environment]::SetEnvironmentVariable($LlvmCmakeConfigEnvVarName, $LlvmCmakeConfigPath, "Process")
         if (![Environment]::GetEnvironmentVariable($LlvmCmakeConfigEnvVarName, "User"))
         {
