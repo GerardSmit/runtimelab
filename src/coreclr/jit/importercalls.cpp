@@ -697,7 +697,7 @@ var_types Compiler::impImportCall(OPCODE                  opcode,
                 assert((sig->callConv & CORINFO_CALLCONV_MASK) != CORINFO_CALLCONV_VARARG &&
                        (sig->callConv & CORINFO_CALLCONV_MASK) != CORINFO_CALLCONV_NATIVEVARARG);
 
-#ifdef TARGET_WASM
+#if defined(TARGET_WASM) && !defined(TARGET_LLVM) // NAOT-LLVM: the fat call transformation adds the argument.
                 // Wasm has no virtual stub dispatch, so all virtual calls (including the array
                 // Address accessor) come through LDVIRTFTN, which skips the shared hidden-arg
                 // handling below via the `goto DEVIRT`. Add the type-context arg here so the

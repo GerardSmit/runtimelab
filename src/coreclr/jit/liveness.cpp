@@ -2799,6 +2799,40 @@ void Compiler::fgSsaLiveness()
     liveness.Run();
 }
 
+#ifdef TARGET_LLVM
+//------------------------------------------------------------------------
+// fgSsaLivenessLIR: Run SSA liveness on LIR.
+//
+// The LLVM backend (re)builds SSA after lowering, which the upstream SSA
+// liveness, tied to HIR, does not support.
+//
+void Compiler::fgSsaLivenessLIR()
+{
+    struct SsaLivenessLIRClass : public Liveness<SsaLivenessLIRClass>
+    {
+        enum
+        {
+            SsaLiveness               = true,
+            ComputeMemoryLiveness     = true,
+            IsLIR                     = true,
+            IsEarly                   = false,
+            EliminateDeadCode         = true,
+            TrackAddressExposedLocals = false,
+        };
+
+        SsaLivenessLIRClass(Compiler* comp)
+            : Liveness(comp)
+        {
+        }
+    };
+
+    assert(fgNodeThreading == NodeThreading::LIR);
+
+    SsaLivenessLIRClass liveness(this);
+    liveness.Run();
+}
+#endif // TARGET_LLVM
+
 //------------------------------------------------------------------------
 // fgAsyncLiveness: Run async liveness.
 //

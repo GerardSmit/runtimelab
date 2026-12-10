@@ -333,7 +333,7 @@ void Compiler::lvaInitTypeRef()
     // emitter when the varNum is greater that 32767 (see emitLclVarAddr::initLclVarAddr)
     lvaAllocOutgoingArgSpaceVar();
 
-#ifdef TARGET_WASM
+#if defined(TARGET_WASM) && !defined(TARGET_LLVM) // NAOT-LLVM: the shadow stack is added in lowering.
     lvaAllocWasmStackPtr();
 #endif
 

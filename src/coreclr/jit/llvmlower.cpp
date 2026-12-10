@@ -442,10 +442,12 @@ void Llvm::lowerCall(GenTreeCall* callNode)
     // Doing this early simplifies code below.
     callNode->gtArgs.MoveLateToEarly();
 
-    if (callNode->NeedsNullCheck() || callNode->IsVirtualStub())
+    if (callNode->NeedsNullCheck() || callNode->IsVirtualStub() ||
+        callNode->IsHelperCall(CORINFO_HELP_GVMLOOKUP_FOR_SLOT))
     {
         // Virtual stub calls: our stubs don't handle null "this", as we presume doing
         // the check here has better chances for its elimination as redundant (by LLVM).
+        // The same applies to the generic virtual method lookup, which shares the stub.
         insertNullCheckForCall(callNode);
     }
 

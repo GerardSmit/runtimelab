@@ -7470,6 +7470,9 @@ public:
     }
 
     void fgSsaLiveness();
+#ifdef TARGET_LLVM
+    void fgSsaLivenessLIR();
+#endif // TARGET_LLVM
     void fgAsyncLiveness();
     void fgPostLowerLiveness();
     PhaseStatus fgEarlyLiveness();

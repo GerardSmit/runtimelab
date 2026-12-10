@@ -2003,7 +2003,7 @@ void Compiler::compSetProcessor()
     // Add virtual vector ISAs. These are both supported as part of the required baseline.
     instructionSetFlags.AddInstructionSet(InstructionSet_Vector64);
     instructionSetFlags.AddInstructionSet(InstructionSet_Vector128);
-#elif defined(TARGET_WASM)
+#elif defined(TARGET_WASM) && !defined(TARGET_LLVM) // NAOT-LLVM: no FEATURE_HW_INTRINSICS.
     // Ensure required baseline ISAs are supported in JIT code, even if not passed in by the VM.
     instructionSetFlags.AddInstructionSet(InstructionSet_WasmBase);
     instructionSetFlags.AddInstructionSet(InstructionSet_PackedSimd);
@@ -2977,7 +2977,7 @@ void Compiler::compInitOptions(JitFlags* jitFlags)
 
     opts.compScopeInfo = opts.compDbgInfo;
 
-#ifdef TARGET_WASM
+#if defined(TARGET_WASM) && !defined(TARGET_LLVM) // NAOT-LLVM: we emit DWARF and use the scope info.
     // Wasm uses virtual registers that cannot be encoded in the
     // ICorDebugInfo register scheme, and there is no native debugger
     // to consume scope info, so disable it entirely.

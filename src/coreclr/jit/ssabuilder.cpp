@@ -1421,7 +1421,16 @@ void SsaBuilder::Build()
     JITDUMP("*************** In SsaBuilder::Build()\n");
 
     // Compute liveness on the graph.
-    m_compiler->fgSsaLiveness();
+#ifdef TARGET_LLVM
+    if (m_compiler->fgNodeThreading == NodeThreading::LIR)
+    {
+        m_compiler->fgSsaLivenessLIR();
+    }
+    else
+#endif // TARGET_LLVM
+    {
+        m_compiler->fgSsaLiveness();
+    }
     EndPhase(PHASE_BUILD_SSA_LIVENESS);
 
     m_compiler->optRemoveRedundantZeroInits();

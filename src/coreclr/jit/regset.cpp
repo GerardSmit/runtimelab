@@ -144,10 +144,12 @@ void RegSet::rsSetRegsModified(regMaskTP mask DEBUGARG(bool suppressDump))
     // code generation isn't actually adding to set of modified registers.
     // Frame layout is only affected by callee-saved registers, so only ensure that callee-saved
     // registers aren't modified after final frame layout.
+#ifndef TARGET_LLVM // NAOT-LLVM: no emitter.
     assert((m_compiler->lvaDoneFrameLayout < Compiler::FINAL_FRAME_LAYOUT) ||
            m_compiler->GetEmitter()->emitGeneratingPrologOrFuncletProlog() ||
            m_compiler->GetEmitter()->emitGeneratingEpilogOrFuncletEpilog() ||
            (((rsModifiedRegsMask | mask) & RBM_CALLEE_SAVED) == (rsModifiedRegsMask & RBM_CALLEE_SAVED)));
+#endif // !TARGET_LLVM
 
 #ifdef DEBUG
     if (m_compiler->verbose && !suppressDump)
@@ -174,10 +176,12 @@ void RegSet::rsRemoveRegsModified(regMaskTP mask)
     assert(rsModifiedRegsMaskInitialized);
 
     // See comment in rsSetRegsModified().
+#ifndef TARGET_LLVM // NAOT-LLVM: no emitter.
     assert((m_compiler->lvaDoneFrameLayout < Compiler::FINAL_FRAME_LAYOUT) ||
            m_compiler->GetEmitter()->emitGeneratingPrologOrFuncletProlog() ||
            m_compiler->GetEmitter()->emitGeneratingEpilogOrFuncletEpilog() ||
            (((rsModifiedRegsMask & ~mask) & RBM_CALLEE_SAVED) == (rsModifiedRegsMask & RBM_CALLEE_SAVED)));
+#endif // !TARGET_LLVM
 
 #ifdef DEBUG
     if (m_compiler->verbose)

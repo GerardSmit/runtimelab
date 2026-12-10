@@ -14730,14 +14730,14 @@ void Compiler::fgValueNumberHelperCallFunc(GenTreeCall* call, VNFunc vnf, ValueN
 
     CallArg* curArg = args->Args().begin().GetArg();
 
-#if defined(TARGET_WASM)
+#if defined(TARGET_WASM) && !defined(TARGET_LLVM) // NAOT-LLVM: the shadow stack argument is added in lowering.
     if (curArg->GetWellKnownArg() == WellKnownArg::WasmShadowStackPointer)
     {
         // Ignore the Wasm shadow stack pointer argument.
         //
         curArg = curArg->GetNext();
     }
-#endif // defined(TARGET_WASM)
+#endif // defined(TARGET_WASM) && !defined(TARGET_LLVM)
 
     if (nArgs == 0)
     {

@@ -7168,7 +7168,7 @@ GenTree* Compiler::fgMorphSmpOp(GenTree* tree, bool* optAssertionPropDone)
             }
 #endif // !defined(TARGET_64BIT) && !defined(TARGET_WASM)
 
-#if defined(TARGET_WASM)
+#if defined(TARGET_WASM) && !defined(TARGET_LLVM) // NAOT-LLVM: handled in codegen.
             if (tree->gtOverflow())
             {
                 // For long multiply with overflow, call the helper.

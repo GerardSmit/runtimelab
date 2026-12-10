@@ -5667,9 +5667,10 @@ AGAIN:
     */
     assert(mul == 0);
 
-    /* Special case: keep constants as 'op2' */
+    /* Special case: keep constants as 'op2', but don't do this for constant handles
+       because they don't fit I32 that we're going to check for below anyway. */
 
-    if (op1->IsCnsIntOrI())
+    if (op1->IsCnsIntOrI() && !op1->IsIconHandle())
     {
         // Presumably op2 is assumed to not be a constant (shouldn't happen if we've done constant folding)?
         tmp = op1;
@@ -5679,11 +5680,9 @@ AGAIN:
 
     /* Check for an addition of a constant */
 
-    if (op2->IsIntCnsFitsInI32() && (op2->gtType != TYP_REF) && FitsIn<INT32>(cns + op2->AsIntConCommon()->IconValue()))
+    if (op2->IsIntCnsFitsInI32() && op2->AsIntConCommon()->ImmedValCanBeFolded(compiler, addr->OperGet()) &&
+        !op2->TypeIs(TYP_REF) && FitsIn<INT32>(cns + op2->AsIntConCommon()->IconValue()))
     {
-        // We should not be building address modes out of non-foldable constants
-        assert(op2->AsIntConCommon()->ImmedValCanBeFolded(compiler, addr->OperGet()));
-
         /* We're adding a constant */
 
         cns += op2->AsIntConCommon()->IconValue();
@@ -5762,6 +5761,7 @@ AGAIN:
         }
 
         if (op1->AsOp()->gtOp2->IsIntCnsFitsInI32() &&
+            op1->AsOp()->gtOp2->AsIntCon()->ImmedValCanBeFolded(compiler, GT_ADD) &&
             FitsIn<INT32>(cns + op1->AsOp()->gtOp2->AsIntCon()->IconValue()))
         {
             cns += op1->AsOp()->gtOp2->AsIntCon()->IconValue();
@@ -5841,6 +5841,7 @@ AGAIN:
         }
 
         if (op2->AsOp()->gtOp2->IsIntCnsFitsInI32() &&
+            op2->AsOp()->gtOp2->AsIntCon()->ImmedValCanBeFolded(compiler, GT_ADD) &&
             FitsIn<INT32>(cns + op2->AsOp()->gtOp2->AsIntCon()->IconValue()))
         {
             cns += op2->AsOp()->gtOp2->AsIntCon()->IconValue();
@@ -5957,7 +5958,7 @@ FOUND_AM:
             }
 
             /* Get hold of the array index and see if it's a constant */
-            if (index->IsIntCnsFitsInI32())
+            if (index->IsIntCnsFitsInI32() && !index->AsIntConCommon()->ImmedValNeedsReloc(compiler))
             {
                 /* Get hold of the index value */
                 ssize_t ixv = index->AsIntConCommon()->IconValue();
