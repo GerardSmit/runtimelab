@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-#if !MONO
+#if !MONO && !NATIVEAOT
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 #endif
@@ -15,10 +15,12 @@ namespace System.Threading
     // safe point via TryClearPending + RunWorker.
     internal static partial class WasiFinalizerScheduler
     {
-#if MONO
+#if MONO || NATIVEAOT
         // Mono WASI drives finalization through its own runtime machinery and
         // does not expose the WasiFinalizer_* QCalls that CoreCLR uses, so the
         // event-loop drain is a no-op here.
+        // NAOT-LLVM: the same holds for NativeAOT, where single-threaded finalization
+        // is run by the runtime itself (RhpProcessFinalizersAndReturn).
         internal static void DrainIfPending() { }
 #else
         [LibraryImport(RuntimeHelpers.QCall, EntryPoint = "WasiFinalizer_TryClearPending")]

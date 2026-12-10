@@ -50,7 +50,10 @@
     <FeaturePortableGetUnboxingStubTarget>true</FeaturePortableGetUnboxingStubTarget>
   </PropertyGroup>
 
-  <PropertyGroup>
+  <!-- NAOT-LLVM: the LLVM backend does not implement runtime async yet (no async transformation, no codegen for the
+       continuation IR), so CoreLib must keep using compiler-generated state machines for WebAssembly. This matches
+       the libraries, which upstream does not compile as runtime async for browser/wasi either (RuntimeAsyncSupported). -->
+  <PropertyGroup Condition="'$(TargetsWasm)' != 'true'">
     <Features>$(Features);runtime-async=on</Features>
   </PropertyGroup>
 
