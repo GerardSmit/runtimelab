@@ -14,8 +14,7 @@ struct SparseVirtualUnwindFrame
     size_t UnwindIndex;
 };
 
-// TODO-LLVM-Cleanup: replace with with PLATFORM_THREAD_LOCAL after merge.
-extern __thread SparseVirtualUnwindFrame* t_pLastSparseVirtualUnwindFrame;
+extern PLATFORM_THREAD_LOCAL SparseVirtualUnwindFrame* t_pLastSparseVirtualUnwindFrame;
 
 FORCEINLINE void InlinePushSparseVirtualUnwindFrame(SparseVirtualUnwindFrame* pFrame, void* pUnwindTable, size_t unwindIndex)
 {

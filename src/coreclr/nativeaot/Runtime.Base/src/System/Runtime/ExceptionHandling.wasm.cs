@@ -24,6 +24,8 @@ namespace System.Runtime
         [ThreadStatic]
         private static ExceptionDispatchData? t_lastDispatchedException;
         [ThreadStatic]
+        private static ExceptionDispatchData? t_spareDispatchData;
+        [ThreadStatic]
         private static CallFilterFrame* t_pLastCallFilterFrame;
 
         [RuntimeExport("RhpThrowEx")]
@@ -120,14 +122,26 @@ namespace System.Runtime
             // Thread this exception onto the list of currently active exceptions. We need to keep the managed exception
             // object alive during the second pass and using a thread static is the most straightforward way to achive
             // this. Additionally, not having to inspect the native exception in the second pass is better for code size.
-            t_lastDispatchedException = new() // TODO-LLVM: this can fail with an OOM and lead to infinite recursion.
+            //
+            // The dispatch data of the last caught exception is reused, so that a dispatch that is not nested inside
+            // another one does not allocate. This is what allows an OutOfMemoryException to be caught when the heap
+            // is exhausted. Should the allocation fail anyway, "FailedAllocation" fails fast instead of throwing,
+            // since the throw would come back here and fail the same allocation again, recursing forever.
+            ExceptionDispatchData? dispatchData = t_spareDispatchData;
+            if (dispatchData != null)
             {
-                Prev = t_lastDispatchedException,
-                ExceptionObject = exception,
-                RemainingUnwindCount = unwindCount,
-                NextCatchFrame = pFirstCatchFrame,
-                NextCatchIndex = GetUnwindIndex(pFirstCatchFrame)
-            };
+                t_spareDispatchData = null;
+            }
+            else
+            {
+                dispatchData = new ExceptionDispatchData();
+            }
+            dispatchData.Prev = t_lastDispatchedException;
+            dispatchData.ExceptionObject = exception;
+            dispatchData.RemainingUnwindCount = unwindCount;
+            dispatchData.NextCatchFrame = pFirstCatchFrame;
+            dispatchData.NextCatchIndex = GetUnwindIndex(pFirstCatchFrame);
+            t_lastDispatchedException = dispatchData;
 
             if (!RuntimeAugments.PreciseVirtualUnwind)
             {
@@ -186,7 +200,11 @@ namespace System.Runtime
             Debug.Assert(IsCatchUnwindIndex(catchUnwindIndex));
             ref ExceptionDispatchData? lastExceptionRef = ref t_lastDispatchedException;
             ExceptionDispatchData? lastException = lastExceptionRef;
-            Debug.Assert(lastException != null);
+            if (lastException == null)
+            {
+                // A foreign (non-managed) exception has reached a managed handler. These are not supported.
+                FallbackFailFast(RhFailFastReason.InternalError, null);
+            }
 
             VirtualUnwindFrame* pCatchFrame = lastException.NextCatchFrame;
             Debug.Assert(pCatchFrame == GetLastVirtualUnwindFrame(skip: 1, GetVirtualUnwindFrameLimit()));
@@ -197,9 +215,14 @@ namespace System.Runtime
                 WasmEHLog("Exception caught at [" + ToHex(pCatchFrame) + "][" + ToDec(catchUnwindIndex) + "]", 2);
                 object exceptionObject = lastException.ExceptionObject;
 
-                // Release the native and managed memory used for this dispatch.
+                // Release the native and managed memory used for this dispatch, keeping the latter for reuse.
                 InternalCalls.RhpReleaseNativeException();
+                ExceptionDispatchData caughtException = lastException;
                 lastException = lastException.Prev;
+                caughtException.Prev = null;
+                caughtException.ExceptionObject = null!;
+                caughtException.NextCatchFrame = null;
+                t_spareDispatchData = caughtException;
 
                 // In nested dispatch - when an exception is thrown inside the active fault handler's call stack,
                 // exceptions can go "abandoned", i. e. replaced by the nested one. This happens when the nested
@@ -341,27 +364,7 @@ namespace System.Runtime
         {
             GetAppendStackFrame(exception)(exception, 0, 0); // Append JS frames to this unhandled exception for better diagnostics.
             OnUnhandledExceptionViaClassLib(exception);
-
-            // We have to duplicate "UnhandledExceptionFailFastViaClasslib" because we cannot use code addresses to get helpers.
-            IntPtr pFailFastFunction = exception.GetMethodTable()->GetClasslibFunction(ClassLibFunctionId.FailFast);
-
-            if (pFailFastFunction == IntPtr.Zero)
-            {
-                FallbackFailFast(RhFailFastReason.UnhandledException, exception);
-            }
-
-            try
-            {
-                ((delegate*<RhFailFastReason, object, IntPtr, void*, void>)pFailFastFunction)
-                    (RhFailFastReason.UnhandledException, exception, 0, null);
-            }
-            catch when (true)
-            {
-                // disallow all exceptions leaking out of callbacks
-            }
-
-            // The classlib's function should never return and should not throw. If it does, then we fail our way...
-            FallbackFailFast(RhFailFastReason.UnhandledException, exception);
+            FailFastViaClasslib(RhFailFastReason.UnhandledException, exception, exception.GetMethodTable());
         }
 
         // Stack trace support.
@@ -911,8 +914,38 @@ namespace System.Runtime
 
             // Throw the out of memory exception defined by the classlib, using the input MethodTable*
             // to find the correct classlib.
+            Exception exception = pEEType->GetClasslibException(exID);
 
-            throw pEEType->GetClasslibException(exID);
+            // Fail fast if we would recurse: throwing null allocates a NullReferenceException, and the exception
+            // dispatcher itself allocates (rarely, see "DispatchException") the type checked below.
+            MethodTable* pDispatchDataType = MethodTable.Of<ExceptionDispatchData>();
+            if (exception == null || pEEType == pDispatchDataType)
+            {
+                // Note that "pEEType" may be a dynamically created type, without a classlib of its own.
+                FailFastViaClasslib(RhFailFastReason.InternalError, exception, pDispatchDataType);
+            }
+
+            throw exception!;
+        }
+
+        private static void FailFastViaClasslib(RhFailFastReason reason, object? exception, MethodTable* pClasslibType)
+        {
+            // We have to duplicate "FailFastViaClasslib" because we cannot use code addresses to get helpers.
+            IntPtr pFailFastFunction = pClasslibType->GetClasslibFunction(ClassLibFunctionId.FailFast);
+            if (pFailFastFunction != IntPtr.Zero)
+            {
+                try
+                {
+                    ((delegate*<RhFailFastReason, object?, IntPtr, void*, void>)pFailFastFunction)(reason, exception, 0, null);
+                }
+                catch when (true)
+                {
+                    // disallow all exceptions leaking out of callbacks
+                }
+            }
+
+            // The classlib's function should never return and should not throw. If it does, then we fail our way...
+            FallbackFailFast(reason, exception);
         }
 
         private static bool ShouldTypedClauseCatchThisException(object exception, MethodTable* pClauseType)
