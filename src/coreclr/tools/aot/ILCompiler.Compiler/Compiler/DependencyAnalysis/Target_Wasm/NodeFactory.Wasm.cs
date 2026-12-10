@@ -26,6 +26,9 @@ namespace ILCompiler.DependencyAnalysis
             {
                 WasmPreciseVirtualUnwindInfoNode node = new WasmPreciseVirtualUnwindInfoNode();
                 header.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdWasmPreciseVirtualUnwindInfo), node);
+
+                WasmStackTraceCallSitesNode callSitesNode = new WasmStackTraceCallSitesNode();
+                header.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdWasmStackTraceCallSites), callSitesNode);
             }
 
             if (CreateWasmThunkPoolDirectoryNode() is WasmThunkPoolDirectoryNodeBase thunkPoolDirectory)

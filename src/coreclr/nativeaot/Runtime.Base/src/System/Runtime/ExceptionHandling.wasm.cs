@@ -563,9 +563,27 @@ namespace System.Runtime
             {
                 // The unwind info is our "IP" in the precise model (for visible frames).
                 bool hasStackTraceIp;
+                void* pEHInfo;
+                void** pCallSiteTable;
                 byte* pUnwindInfo = pFrame->UnwindInfo;
-                PreciseVirtualUnwindInfo.Parse(pUnwindInfo, pHasStackTraceIp: &hasStackTraceIp);
-                return hasStackTraceIp ? (nint)pUnwindInfo : 0;
+                PreciseVirtualUnwindInfo.Parse(pUnwindInfo, ppEHInfo: &pEHInfo, pHasStackTraceIp: &hasStackTraceIp, ppCallSiteTable: &pCallSiteTable);
+                if (!hasStackTraceIp)
+                {
+                    return 0;
+                }
+
+                // Frames of methods with line numbers record the current call site, which has its own IP. The
+                // call site index is stored right below the unwind index (if any).
+                if (pCallSiteTable != null)
+                {
+                    nuint callSiteIndex = *((nuint*)pFrame - (pEHInfo != null ? 2 : 1));
+                    if (callSiteIndex != 0)
+                    {
+                        return (nint)(pCallSiteTable + (int)(callSiteIndex - 1));
+                    }
+                }
+
+                return (nint)pUnwindInfo;
             }
         }
 
@@ -799,7 +817,7 @@ namespace System.Runtime
     {
         private static nuint GetUnwindInfoViaAbsoluteValueLimit() => /* This value will be substituted by the ILC. */ 0;
 
-        public static int Parse(byte* pUnwindInfo, uint* pShadowFrameSize = null, void** pFunctionPointer = null, void** ppEHInfo = null, bool* pHasStackTraceIp = null)
+        public static int Parse(byte* pUnwindInfo, uint* pShadowFrameSize = null, void** pFunctionPointer = null, void** ppEHInfo = null, bool* pHasStackTraceIp = null, void*** ppCallSiteTable = null)
         {
             Debug.Assert(GetUnwindInfoViaAbsoluteValueLimit() > 0);
 
@@ -821,6 +839,10 @@ namespace System.Runtime
                 {
                     *pHasStackTraceIp = false;
                 }
+                if (ppCallSiteTable != null)
+                {
+                    *ppCallSiteTable = null;
+                }
                 return 0;
             }
 
@@ -829,7 +851,9 @@ namespace System.Runtime
             const uint AllFlags = HasExtendedInfoFlag | HasFunctionPointerFlag;
             const uint SmallShadowFrameSizeInSlotsLimit = byte.MaxValue & ~AllFlags;
             const uint IsHiddenExtendedFlag = 1 << 7;
-            const uint SmallEHInfoSizeLimit = byte.MaxValue & ~IsHiddenExtendedFlag;
+            const uint HasCallSitesExtendedFlag = 1 << 6;
+            const uint AllExtendedFlags = IsHiddenExtendedFlag | HasCallSitesExtendedFlag;
+            const uint SmallEHInfoSizeLimit = byte.MaxValue & ~AllExtendedFlags;
 
             byte* pCurrent = pUnwindInfo;
             uint smallShadowFrameSizeAndFlags = *pCurrent++;
@@ -856,11 +880,12 @@ namespace System.Runtime
             }
 
             void* pEHInfo = null;
+            void** pCallSiteTable = null;
             bool hasStackTraceIp = true;
             if ((smallShadowFrameSizeAndFlags & HasExtendedInfoFlag) != 0)
             {
                 uint smallEHInfoSizeAndExtendedFlags = *pCurrent++;
-                uint ehInfoSize = smallEHInfoSizeAndExtendedFlags & ~IsHiddenExtendedFlag;
+                uint ehInfoSize = smallEHInfoSizeAndExtendedFlags & ~AllExtendedFlags;
                 if (ehInfoSize >= SmallEHInfoSizeLimit)
                 {
                     ehInfoSize = Unsafe.ReadUnaligned<uint>(pCurrent);
@@ -871,6 +896,11 @@ namespace System.Runtime
                     pEHInfo = pCurrent;
                     pCurrent += ehInfoSize;
                 }
+                if ((smallEHInfoSizeAndExtendedFlags & HasCallSitesExtendedFlag) != 0)
+                {
+                    pCallSiteTable = (void**)Unsafe.ReadUnaligned<nuint>(pCurrent);
+                    pCurrent += sizeof(void*);
+                }
                 hasStackTraceIp = (smallEHInfoSizeAndExtendedFlags & IsHiddenExtendedFlag) == 0;
             }
             if (ppEHInfo != null)
@@ -880,6 +910,10 @@ namespace System.Runtime
             if (pHasStackTraceIp != null)
             {
                 *pHasStackTraceIp = hasStackTraceIp;
+            }
+            if (ppCallSiteTable != null)
+            {
+                *ppCallSiteTable = pCallSiteTable;
             }
 
             return (int)(pCurrent - pUnwindInfo);

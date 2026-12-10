@@ -57,9 +57,7 @@ internal static class ReflectionTest
 #if !REFLECTION_FROM_USAGE
         TestNotReflectedIsNotReflectable.Run();
         TestGenericInstantiationsAreEquallyReflectable.Run();
-#if !CODEGEN_WASM // TODO-LLVM: managed stack traces.        
         TestStackTraces.Run();
-#endif
 #endif
         TestAttributeInheritance2.Run();
         TestInvokeMethodMetadata.Run();

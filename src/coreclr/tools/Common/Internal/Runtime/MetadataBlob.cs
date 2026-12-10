@@ -47,5 +47,6 @@ namespace Internal.Runtime
 
         BlobIdWasmPreciseVirtualUnwindInfo          = 37,
         BlobIdWasmThunkPools                        = 38,
+        BlobIdWasmStackTraceCallSites               = 39,
     }
 }

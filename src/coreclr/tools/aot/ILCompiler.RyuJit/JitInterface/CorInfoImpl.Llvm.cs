@@ -26,6 +26,7 @@ namespace Internal.JitInterface
         private static readonly void*[] s_jitExports = new void*[(int)CorJitApiId.CJAI_Count + 1];
 
         private void* _pNativeContext; // Per-thread context pointer. Used by the Jit; opaque to the EE.
+        private WasmStackTraceCallSites _stackTraceCallSites;
 
         [UnmanagedCallersOnly]
         public static void addCodeReloc(IntPtr thisHandle, void* handle)
@@ -314,8 +315,9 @@ namespace Internal.JitInterface
             IWasmMethodCodeNode methodNode = (IWasmMethodCodeNode)_this._methodCodeNode;
             ObjectData ehInfo = _this.GetLlvmEHInfo(pClauses, clauseCount, out int symbolDefOffset);
             Debug.Assert(symbolDefOffset == 0); // The unwind info format can't handle non-zero offsets.
+            WasmStackTraceCallSites callSites = _this._stackTraceCallSites?.MethodNode == methodNode ? _this._stackTraceCallSites : null;
             WasmMethodPreciseVirtualUnwindInfoNode unwindInfo = WasmMethodPreciseVirtualUnwindInfoNode.Create(
-                _this._compilation.NodeFactory, methodNode, shadowFrameSize, ehInfo, out *pAbsoluteValue);
+                _this._compilation.NodeFactory, methodNode, shadowFrameSize, ehInfo, callSites, out *pAbsoluteValue);
             if (unwindInfo != null)
             {
                 methodNode.InitializePreciseVirtualUnwindInfo(unwindInfo);
@@ -333,6 +335,31 @@ namespace Internal.JitInterface
             MetadataManager mdManager = _this._compilation.NodeFactory.MetadataManager;
             bool isVisible = mdManager.HasStackTraceIpWithPreciseVirtualUnwind((IWasmMethodCodeNode)_this._methodCodeNode);
             return isVisible ? 1 : 0;
+        }
+
+        [UnmanagedCallersOnly]
+        private static int isStackTraceCallSiteTrackingEnabled(IntPtr thisHandle)
+        {
+            CorInfoImpl _this = GetThis(thisHandle);
+            Debug.Assert(_this.GetVirtualUnwindModelImpl() == CorInfoLlvmVirtualUnwindModel.CILVUM_Precise);
+
+            // Line numbers in stack traces need the frame to record where in the method it is.
+            IWasmMethodCodeNode methodNode = (IWasmMethodCodeNode)_this._methodCodeNode;
+            MetadataManager mdManager = _this._compilation.NodeFactory.MetadataManager;
+            _this._stackTraceCallSites = mdManager.HasStackTraceLineNumbersWithPreciseVirtualUnwind(methodNode)
+                ? WasmStackTraceCallSites.Create(methodNode, _this._debugInfo)
+                : null;
+
+            return _this._stackTraceCallSites != null ? 1 : 0;
+        }
+
+        [UnmanagedCallersOnly]
+        private static uint getStackTraceCallSiteIndex(IntPtr thisHandle, uint ilOffset)
+        {
+            CorInfoImpl _this = GetThis(thisHandle);
+            Debug.Assert(_this._stackTraceCallSites?.MethodNode == _this._methodCodeNode);
+
+            return (uint)_this._stackTraceCallSites.GetCallSiteIndex((int)ilOffset);
         }
 
         public struct CORINFO_LLVM_JIT_TEST_INFO
@@ -457,6 +484,8 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_GetSparseVirtualUnwindInfo] = (delegate* unmanaged<IntPtr, CORINFO_LLVM_EH_CLAUSE*, int, IntPtr>)&getSparseVirtualUnwindInfo;
             jitImports[(int)EEApiId.EEAI_GetPreciseVirtualUnwindInfo] = (delegate* unmanaged<IntPtr, uint*, uint, CORINFO_LLVM_EH_CLAUSE*, int, IntPtr>)&getPreciseVirtualUnwindInfo;
             jitImports[(int)EEApiId.EEAI_IsVirtualUnwindFrameVisible] = (delegate* unmanaged<IntPtr, int>)&isVirtualUnwindFrameVisible;
+            jitImports[(int)EEApiId.EEAI_IsStackTraceCallSiteTrackingEnabled] = (delegate* unmanaged<IntPtr, int>)&isStackTraceCallSiteTrackingEnabled;
+            jitImports[(int)EEApiId.EEAI_GetStackTraceCallSiteIndex] = (delegate* unmanaged<IntPtr, uint, uint>)&getStackTraceCallSiteIndex;
             jitImports[(int)EEApiId.EEAI_GetJitTestInfo] = (delegate* unmanaged<IntPtr, CorInfoLlvmJitTestKind, CORINFO_LLVM_JIT_TEST_INFO*, void>)&getJitTestInfo;
             jitImports[(int)EEApiId.EEAI_Count] = (void*)0x1234;
 

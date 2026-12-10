@@ -11,6 +11,11 @@ namespace System.Diagnostics
     {
         private const string UnknownStackFrameString = "<unknown>";
 
+        /// <summary>
+        /// The method-level IP of this frame (the IP of a frame may represent a call site within the method).
+        /// </summary>
+        private IntPtr _methodStartAddress;
+
 #pragma warning disable CA1822 // Member 'GetNativeIPAddress' does not access instance data and can be marked as static
         internal IntPtr GetNativeIPAddress()
 #pragma warning restore CA1822

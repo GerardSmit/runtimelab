@@ -60,13 +60,23 @@ namespace ILCompiler.DependencyAnalysis
     }
 
     public sealed class WasmMethodPreciseVirtualUnwindInfoNode(
-        IWasmMethodCodeNode methodNode, uint shadowFrameSize, ObjectData ehInfo, bool hasStackTraceIp) : DependencyNodeCore<NodeFactory>, ISymbolDefinitionNode
+        IWasmMethodCodeNode methodNode, uint shadowFrameSize, ObjectData ehInfo, bool hasStackTraceIp, WasmStackTraceCallSites callSites = null)
+        : DependencyNodeCore<NodeFactory>, ISymbolDefinitionNode
     {
         private readonly IWasmMethodCodeNode _methodNode = methodNode;
         private readonly uint _shadowFrameSize = shadowFrameSize;
         private readonly ObjectData _ehInfo = ehInfo;
         private readonly bool _hasStackTraceIp = hasStackTraceIp;
+        private readonly WasmStackTraceCallSites _callSites = callSites;
+        private WasmStackTraceCallSiteTableNode _callSiteTable;
         private int? _offset;
+
+        public IWasmMethodCodeNode MethodNode => _methodNode;
+
+        // Call sites are recorded by codegen and so this must only be called once compilation is complete.
+        public int CallSiteCount => _callSites?.Count ?? 0;
+        public WasmStackTraceCallSites CallSites => CallSiteCount != 0 ? _callSites : null;
+        public WasmStackTraceCallSiteTableNode CallSiteTable => CallSiteCount != 0 ? (_callSiteTable ??= new(this)) : null;
 
         private unsafe void EmitData(ref ObjectDataBuilder builder, NodeFactory factory)
         {
@@ -77,7 +87,9 @@ namespace ILCompiler.DependencyAnalysis
             const uint AllFlags = HasExtendedInfoFlag | HasFunctionPointerFlag;
             const uint SmallShadowFrameSizeInSlotsLimit = byte.MaxValue & ~AllFlags;
             const uint IsHiddenExtendedFlag = 1 << 7;
-            const uint SmallEHInfoSizeLimit = byte.MaxValue & ~IsHiddenExtendedFlag;
+            const uint HasCallSitesExtendedFlag = 1 << 6;
+            const uint AllExtendedFlags = IsHiddenExtendedFlag | HasCallSitesExtendedFlag;
+            const uint SmallEHInfoSizeLimit = byte.MaxValue & ~AllExtendedFlags;
 
             _offset = builder.CountBytes;
             if (_shadowFrameSize != 0)
@@ -107,7 +119,9 @@ namespace ILCompiler.DependencyAnalysis
             {
                 smallShadowFrameSizeAndFlags |= HasFunctionPointerFlag;
             }
-            bool hasExtendedInfo = ehInfo != null || !_hasStackTraceIp;
+            WasmStackTraceCallSiteTableNode callSiteTable = CallSiteTable;
+            Debug.Assert(callSiteTable == null || (_hasStackTraceIp && _shadowFrameSize != 0));
+            bool hasExtendedInfo = ehInfo != null || !_hasStackTraceIp || callSiteTable != null;
             if (hasExtendedInfo)
             {
                 smallShadowFrameSizeAndFlags |= HasExtendedInfoFlag;
@@ -143,13 +157,17 @@ namespace ILCompiler.DependencyAnalysis
                 }
             }
 
-            // [small EH info size | is hidden] [large EH info size] [EH info].
+            // [small EH info size | is hidden | has call sites] [large EH info size] [EH info] [call site table].
             if (hasExtendedInfo)
             {
                 uint smallEHInfoSizeAndExtendedFlags = 0;
                 if (!_hasStackTraceIp)
                 {
                     smallEHInfoSizeAndExtendedFlags |= IsHiddenExtendedFlag;
+                }
+                if (callSiteTable != null)
+                {
+                    smallEHInfoSizeAndExtendedFlags |= HasCallSitesExtendedFlag;
                 }
                 uint ehInfoSize = ehInfo != null ? (uint)ehInfo.Data.Length : 0;
                 if (ehInfoSize < SmallEHInfoSizeLimit)
@@ -175,10 +193,15 @@ namespace ILCompiler.DependencyAnalysis
                     }
                     builder.EmitBytes(ehInfo.Data);
                 }
+                if (callSiteTable != null)
+                {
+                    builder.EmitPointerReloc(callSiteTable);
+                }
             }
         }
 
         public int Offset => _offset.Value;
+        int ISymbolNode.Offset => 0; // References to this symbol are not relative to the defining node.
         public bool Emitted => _offset.HasValue;
         public bool RepresentsIndirectionCell => false;
 
@@ -227,7 +250,7 @@ namespace ILCompiler.DependencyAnalysis
         }
 
         public static WasmMethodPreciseVirtualUnwindInfoNode Create(
-            NodeFactory factory, IWasmMethodCodeNode methodNode, uint shadowStackSize, ObjectData ehInfo, out uint absoluteValue)
+            NodeFactory factory, IWasmMethodCodeNode methodNode, uint shadowStackSize, ObjectData ehInfo, WasmStackTraceCallSites callSites, out uint absoluteValue)
         {
             // In the precise virtual unwinding model, we don't have anything meaningful (for symbolication) to display
             // in case the stack trace metadata is missing. We also don't want to add precise virtual unwind frames to
@@ -236,6 +259,7 @@ namespace ILCompiler.DependencyAnalysis
             // **always** hiding methods without stack trace metadata from the stack trace APIs, which is why we encode
             // visibility into the unwind info.
             bool hasStackTraceIp = factory.MetadataManager.HasStackTraceIpWithPreciseVirtualUnwind(methodNode);
+            Debug.Assert(callSites == null || hasStackTraceIp);
             if (!hasStackTraceIp && ehInfo == null)
             {
                 // Optimization: we can encode a hidden frame without EH via an absolute value (the frame size).
@@ -248,7 +272,7 @@ namespace ILCompiler.DependencyAnalysis
             }
 
             absoluteValue = 0;
-            return new WasmMethodPreciseVirtualUnwindInfoNode(methodNode, shadowStackSize, ehInfo, hasStackTraceIp);
+            return new WasmMethodPreciseVirtualUnwindInfoNode(methodNode, shadowStackSize, ehInfo, hasStackTraceIp, callSites);
         }
 
         protected override string GetName(NodeFactory factory) => this.GetMangledName(factory.NameMangler);

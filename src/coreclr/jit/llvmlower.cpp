@@ -1473,13 +1473,18 @@ bool Llvm::addTentativePreciseVirtualUnwindFrame()
         return false;
     }
 
-    // struct { [nuint UnwindIndex,] void* UnwindInfo }.
+    // Frames of methods with line numbers in stack traces record the index of the current call site, which the
+    // runtime will use to compute the stack trace IP of the frame.
+    bool hasCallSite = IsStackTraceCallSiteTrackingEnabled();
+
+    // struct { [nuint CallSiteIndex,] [nuint UnwindIndex,] void* UnwindInfo }.
     unsigned lclNum = _compiler->lvaGrabTemp(false DEBUGARG("precise virtual unwind frame"));
     LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
-    if (neededForEH)
+    unsigned frameSlotCount = 1 + (neededForEH ? 1 : 0) + (hasCallSite ? 1 : 0);
+    if (frameSlotCount > 1)
     {
-        _compiler->lvaSetStruct(
-            lclNum, _compiler->typGetBlkLayout(2 * TARGET_POINTER_SIZE), /* unsafeValueClsCheck */ false);
+        _compiler->lvaSetStruct(lclNum, _compiler->typGetBlkLayout(frameSlotCount * TARGET_POINTER_SIZE),
+                                /* unsafeValueClsCheck */ false);
     }
     else
     {
@@ -1491,6 +1496,7 @@ bool Llvm::addTentativePreciseVirtualUnwindFrame()
     // We may still decide we don't need this frame after LSSA; don't insert any IR yet.
     assert(m_preciseVirtualUnwindFrameLclNum == BAD_VAR_NUM);
     m_preciseVirtualUnwindFrameLclNum = lclNum;
+    m_preciseVirtualUnwindFrameHasCallSite = hasCallSite;
     return true;
 }
 
@@ -1504,6 +1510,7 @@ bool Llvm::addConcretePreciseVirtualUnwindFrame(unsigned computedShadowFrameSize
         varDsc->CleanAddressExposed();
         varDsc->setLvRefCnt(0); // Now unused.
         m_preciseVirtualUnwindFrameLclNum = BAD_VAR_NUM;
+        m_preciseVirtualUnwindFrameHasCallSite = false;
         return false;
     }
     return true;
@@ -1519,10 +1526,20 @@ void Llvm::initializePreciseVirtualUnwindFrame()
 
     LIR::Range initRange;
     unsigned unwindInfoFieldOffset = 0;
+    if (m_preciseVirtualUnwindFrameHasCallSite)
+    {
+        // Calls made before the first call site is recorded will be attributed to the method as a whole.
+        GenTree* callSiteIndexNode = _compiler->gtNewIconNode(0, TYP_I_IMPL);
+        GenTree* callSiteIndexInit = _compiler->gtNewStoreLclFldNode(lclNum, TYP_I_IMPL, 0, callSiteIndexNode);
+        initRange.InsertAtEnd(callSiteIndexNode);
+        initRange.InsertAtEnd(callSiteIndexInit);
+        unwindInfoFieldOffset += TARGET_POINTER_SIZE;
+    }
     if (m_initialUnwindIndex != UNWIND_INDEX_NONE) // Do we have an unwind index in this frame?
     {
         GenTree* unwindIndexNode = _compiler->gtNewIconNode(static_cast<int>(m_initialUnwindIndex), TYP_I_IMPL);
-        GenTree* unwindIndexInit = _compiler->gtNewStoreLclFldNode(lclNum, TYP_I_IMPL, 0, unwindIndexNode);
+        GenTree* unwindIndexInit =
+            _compiler->gtNewStoreLclFldNode(lclNum, TYP_I_IMPL, unwindInfoFieldOffset, unwindIndexNode);
         initRange.InsertAtEnd(unwindIndexNode);
         initRange.InsertAtEnd(unwindIndexInit);
         unwindInfoFieldOffset += TARGET_POINTER_SIZE;
@@ -1534,7 +1551,7 @@ void Llvm::initializePreciseVirtualUnwindFrame()
 
     int clauseCount = 0;
     CORINFO_LLVM_EH_CLAUSE* pClauses = nullptr;
-    if (_compiler->lvaGetDesc(m_preciseVirtualUnwindFrameLclNum)->TypeGet() == TYP_STRUCT)
+    if (m_initialUnwindIndex != UNWIND_INDEX_NONE)
     {
         ArrayStack<CORINFO_LLVM_EH_CLAUSE> clauses(_compiler->getAllocator(CMK_Codegen));
         computeExceptionHandlingInfo(clauses);
@@ -1700,7 +1717,7 @@ bool Llvm::addVirtualUnwindFrameForExceptionHandling()
             if (m_llvm->addTentativePreciseVirtualUnwindFrame())
             {
                 unwindFrameLclNum = m_llvm->m_preciseVirtualUnwindFrameLclNum;
-                unwindIndexFieldOffset = 0;
+                unwindIndexFieldOffset = m_llvm->m_preciseVirtualUnwindFrameHasCallSite ? TARGET_POINTER_SIZE : 0;
             }
             else
             {

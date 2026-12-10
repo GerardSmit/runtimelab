@@ -36,6 +36,37 @@ namespace Internal.StackTraceMetadata
             return ConvertFunctionPointerToStackTraceIpForNativeUnwind(functionPointer);
         }
 
+        private static unsafe IntPtr ConvertStackTraceIpToMethodStartAddress(IntPtr stackTraceIp, out int offset)
+        {
+            // With precise virtual unwinding, frames of methods with line numbers record the call site they are at,
+            // and the stack trace IPs of such frames point into the call site tables emitted by the compiler. An entry
+            // of a method's table points to its unwind info (the method-level IP), and its index is the "offset".
+            if (RuntimeAugments.PreciseVirtualUnwind)
+            {
+                foreach (TypeManagerHandle module in RuntimeAugments.GetLoadedModules())
+                {
+                    byte* pCallSites;
+                    uint callSitesSize;
+                    if (RuntimeAugments.FindBlob(module, (int)ReflectionMapBlob.BlobIdWasmStackTraceCallSites, (nint)(&pCallSites), (nint)(&callSitesSize)) &&
+                        (byte*)stackTraceIp >= pCallSites && (byte*)stackTraceIp < pCallSites + callSitesSize)
+                    {
+                        void** pCallSite = (void**)stackTraceIp;
+                        byte* pUnwindInfo = (byte*)*pCallSite;
+
+                        void** pCallSiteTable;
+                        RuntimeAugments.ParsePreciseVirtualUnwindInfo(pUnwindInfo, ppCallSiteTable: &pCallSiteTable);
+                        Debug.Assert(pCallSiteTable != null && pCallSiteTable <= pCallSite);
+
+                        offset = (int)(pCallSite - pCallSiteTable) + 1;
+                        return (IntPtr)pUnwindInfo;
+                    }
+                }
+            }
+
+            offset = 0;
+            return stackTraceIp;
+        }
+
         private static unsafe FunctionPointerAndStackTraceIp[] ConstructFunctionPointerToStackTraceIpMap()
         {
             int index = 0;

@@ -13,9 +13,9 @@ namespace Internal.Runtime.Augments
         public static bool PreciseVirtualUnwind => false;
 
         [CLSCompliant(false)]
-        public static unsafe int ParsePreciseVirtualUnwindInfo(byte* pUnwindInfo, void** pFunctionPointer = null)
+        public static unsafe int ParsePreciseVirtualUnwindInfo(byte* pUnwindInfo, void** pFunctionPointer = null, void*** ppCallSiteTable = null)
         {
-            return PreciseVirtualUnwindInfo.Parse(pUnwindInfo, pFunctionPointer: pFunctionPointer);
+            return PreciseVirtualUnwindInfo.Parse(pUnwindInfo, pFunctionPointer: pFunctionPointer, ppCallSiteTable: ppCallSiteTable);
         }
     }
 }
