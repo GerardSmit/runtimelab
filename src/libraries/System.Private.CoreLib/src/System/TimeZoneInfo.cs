@@ -1,4 +1,4 @@
-// Licensed to the .NET Foundation under one or more agreements.
+﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Generic;
@@ -216,7 +216,7 @@ namespace System
         /// Returns an array of TimeSpan objects representing all of
         /// the possible UTC offset values for this ambiguous time.
         /// </summary>
-        public TimeSpan[] GetAmbiguousTimeOffsets(DateTimeOffset dateTimeOffset)
+        public unsafe TimeSpan[] GetAmbiguousTimeOffsets(DateTimeOffset dateTimeOffset)
         {
             Span<TimeSpan> offsets = stackalloc TimeSpan[2];
 
@@ -232,7 +232,7 @@ namespace System
         /// Returns an array of TimeSpan objects representing all of
         /// possible UTC offset values for this ambiguous time.
         /// </summary>
-        public TimeSpan[] GetAmbiguousTimeOffsets(DateTime dateTime)
+        public unsafe TimeSpan[] GetAmbiguousTimeOffsets(DateTime dateTime)
         {
             if (!SupportsDaylightSavingTime)
             {
@@ -333,7 +333,10 @@ namespace System
                 }
             }
 
-            return TryGetUtcOffset(dateTime, out TimeSpan offset) ? offset : _baseUtcOffset;
+            // For an invalid (DST gap) local time TryGetUtcOffset returns false. Fall back to the standard
+            // offset (base plus the applicable rule's BaseUtcOffsetDelta) so GetUtcOffset and DateTimeOffset
+            // stay consistent with ConvertTime/ToUniversalTime for zones that changed their standard offset.
+            return TryGetUtcOffset(dateTime, out TimeSpan offset) ? offset : new TimeSpan(GetStandardUtcOffsetTicks(dateTime));
         }
 
         /// <summary>
@@ -660,9 +663,11 @@ namespace System
             {
                 // This is not logical to do but we are keeping it for app compatibility reason.
                 // We get here if the dateTime is invalid in the source time zone.
+                // Subtract the standard offset (base UTC offset plus the applicable rule's BaseUtcOffsetDelta)
+                // so zones that changed their standard offset over time convert correctly.
                 // Preserve the historical behavior of throwing if the computed UTC time is
                 // outside the DateTime range, rather than silently clamping it later.
-                DateTime invalidTimeUtc = new DateTime(dateTime.Ticks + sourceTimeZone.BaseUtcOffset.Ticks, DateTimeKind.Utc);
+                DateTime invalidTimeUtc = new DateTime(dateTime.Ticks - sourceTimeZone.GetStandardUtcOffsetTicks(dateTime), DateTimeKind.Utc);
                 utcTicks = invalidTimeUtc.Ticks;
             }
 

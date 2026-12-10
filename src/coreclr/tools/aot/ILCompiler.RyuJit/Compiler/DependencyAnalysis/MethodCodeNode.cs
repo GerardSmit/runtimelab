@@ -29,7 +29,11 @@ namespace ILCompiler.DependencyAnalysis
     }
 
     [DebuggerTypeProxy(typeof(MethodCodeNodeDebugView))]
+<<<<<<< ours
     public class MethodCodeNode : ObjectNode, IMethodCodeNode, IMethodBodyNode, INodeWithCodeInfo, INodeWithDebugInfo, ISpecialUnboxThunkNode, IMethodCodeNodeWithTypeSignature
+=======
+    public class MethodCodeNode : ObjectNode, IMethodBodyNode, INodeWithCodeInfo, INodeWithDebugInfo, INodeWithFunclets, ISpecialUnboxThunkNode, IMethodCodeNodeWithTypeSignature
+>>>>>>> theirs
     {
         private MethodDesc _method;
         private ObjectData _methodCode;
@@ -131,6 +135,9 @@ namespace ILCompiler.DependencyAnalysis
         public FrameInfo[] FrameInfos => _frameInfos;
         public byte[] GCInfo => _gcInfo;
         public MethodExceptionHandlingInfoNode EHInfo => _ehInfo;
+
+        // TODO-WASM: Appropriately extract funclet kinds from eh clause info
+        public FuncletKind[] GetFuncletKinds() => throw new NotImplementedException();
 
         public ISymbolNode GetAssociatedDataNode(NodeFactory factory)
         {

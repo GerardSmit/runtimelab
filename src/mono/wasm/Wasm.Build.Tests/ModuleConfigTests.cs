@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Xunit;
 using Xunit.Abstractions;
@@ -23,7 +24,7 @@ public class ModuleConfigTests : WasmTemplateTestsBase
 
     [Theory]
     [InlineData(false)]
-    // [InlineData(true)] // ActiveIssue: https://github.com/dotnet/runtime/issues/124946
+    [InlineData(true)]
     public async Task DownloadProgressFinishes(bool failAssemblyDownload)
     {
         Configuration config = Configuration.Debug;
@@ -50,10 +51,36 @@ public class ModuleConfigTests : WasmTemplateTestsBase
             "The download progress test did emit unexpected message about second download retry"
         );
         Assert.True(
-            result.TestOutput.Any(m => m.Contains("Throw error instead of downloading resource") == failAssemblyDownload),
+            result.TestOutput.Any(m => m.Contains("Throw error instead of downloading resource")) == failAssemblyDownload,
             failAssemblyDownload
                 ? "The download progress test didn't emit expected message about failing download"
                 : "The download progress test did emit unexpected message about failing download"
+        );
+    }
+
+    [Fact]
+    public async Task DownloadRetryRecoversFromFailure()
+    {
+        Configuration config = Configuration.Release;
+        ProjectInfo info = CopyTestAsset(config, false, TestAsset.WasmBasicTestApp, "ModuleConfigTests_DownloadRetryRecoversFromFailure");
+        PublishProject(info, config);
+
+        var result = await RunForPublishWithWebServer(new BrowserRunOptions(
+            Configuration: config,
+            TestScenario: "DownloadResourceProgressTest",
+            BrowserQueryString: new NameValueCollection { {"failAssemblyDownload", "true" } }
+        ));
+        Assert.True(
+            result.TestOutput.Any(m => m.Contains("DownloadResourceProgress: Finished")),
+            "Download progress didn't finish after retries"
+        );
+        Assert.True(
+            result.ConsoleOutput.Any(m => m.Contains("Retrying download")),
+            "Expected retry log message was not emitted"
+        );
+        Assert.False(
+            result.ConsoleOutput.Any(m => m.Contains("Retrying download (2)")),
+            "Second retry should not be needed since first retry succeeds"
         );
     }
 
@@ -78,6 +105,54 @@ public class ModuleConfigTests : WasmTemplateTestsBase
         );
     }
 
+    [Theory]
+    [InlineData("not-found", false)]
+    [InlineData("network", false)]
+    [InlineData("not-found", true)]
+    [InlineData("network", true)]
+    [InlineData("none", false)]
+    [TestCategory("coreclr"), TestCategory("native"), TestCategory("no-workload")]
+    public async Task NativeSymbolsDownloadDoesNotHang(string failure, bool ignorePdbLoadErrors)
+    {
+        Configuration config = Configuration.Release;
+        ProjectInfo info = CopyTestAsset(
+            config, aot: false, TestAsset.WasmBasicTestApp,
+            $"NativeSymbolsDownload_{failure}_{ignorePdbLoadErrors}",
+            extraProperties: "<WasmEmitSymbolMap>true</WasmEmitSymbolMap><WasmBuildNative>true</WasmBuildNative><PublishReadyToRun>false</PublishReadyToRun>");
+        PublishProject(info, config, new PublishOptions(
+            AssertAppBundle: false,
+            ExtraMSBuildArgs: "-p:RuntimeFlavor=CoreCLR -p:WasmFingerprintAssets=true"));
+
+        // The .NET 11 SDK does not stage newly linked CoreCLR symbol maps into its boot resources.
+        // Supply the emitted map through the runtime configuration rather than backporting SDK changes.
+        string symbolsPath = Path.Combine(_projectDir, "obj", config.ToString(), DefaultTargetFramework, "wasm", "for-publish", "dotnet.native.js.symbols");
+        byte[] symbolsHash = SHA256.HashData(File.ReadAllBytes(symbolsPath));
+        string symbolsName = $"dotnet.native.{Convert.ToHexString(symbolsHash).ToLowerInvariant()}.js.symbols";
+        File.Copy(symbolsPath, Path.Combine(GetBinFrameworkDir(config, forPublish: true), symbolsName));
+
+        bool expectSuccess = failure is "none" || (failure is "not-found" && ignorePdbLoadErrors);
+        var result = await RunForPublishWithWebServer(new BrowserRunOptions(
+            Configuration: config,
+            TestScenario: "NativeSymbolsDownload",
+            DetectRuntimeFailures: expectSuccess,
+            ExpectedExitCode: expectSuccess ? 0 : 1,
+            BrowserQueryString: new NameValueCollection
+            {
+                { "failure", failure },
+                { "symbolsName", symbolsName },
+                { "symbolsHash", Uri.EscapeDataString($"sha256-{Convert.ToBase64String(symbolsHash)}") },
+                { "ignorePdbLoadErrors", ignorePdbLoadErrors.ToString().ToLowerInvariant() }
+            }));
+
+        Assert.Equal("Native symbols fetch: force-cache", Assert.Single(
+            result.TestOutput, message => message.StartsWith("Native symbols fetch:", StringComparison.Ordinal)));
+        Assert.Equal(expectSuccess, result.TestOutput.Contains("Native symbols startup completed"));
+        if (!expectSuccess)
+        {
+            Assert.Contains(result.ConsoleOutput, message => message.Contains("Failed to load resource 'dotnet.native.", StringComparison.Ordinal));
+        }
+    }
+
     [Fact, TestCategory("bundler-friendly")]
     public async Task AssetIntegrity()
     {
@@ -95,10 +170,27 @@ public class ModuleConfigTests : WasmTemplateTestsBase
         );
     }
 
+    [Fact]
+    public async Task BufferedAssetsTest()
+    {
+        Configuration config = Configuration.Debug;
+        ProjectInfo info = CopyTestAsset(
+            config,
+            aot: false,
+            TestAsset.WasmBasicTestApp,
+            "ModuleConfigTests_BufferedAssetsTest",
+            extraProperties: "<WasmEmitSymbolMap>true</WasmEmitSymbolMap>");
+        PublishProject(info, config, new PublishOptions(AssertAppBundle: false));
+        await RunForPublishWithWebServer(new BrowserRunOptions(
+            Configuration: config,
+            TestScenario: "BufferedAssetsTest"
+        ));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    [TestCategory("native")]
+    [TestCategory("native-mono")]
     public void SymbolMapFileEmitted(bool isPublish)
         => SymbolMapFileEmittedCore(emitSymbolMap: true, isPublish);
 

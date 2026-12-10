@@ -188,7 +188,11 @@ void TreeLifeUpdater<ForCodeGen>::UpdateLifeVar(GenTree* tree, GenTreeLclVarComm
 #endif // !TARGET_LLVM
         }
 
+<<<<<<< ours
 #ifndef TARGET_LLVM
+=======
+#if HAS_FIXED_REGISTER_SET
+>>>>>>> theirs
         if (ForCodeGen && ((lclVarTree->gtFlags & GTF_SPILL) != 0))
         {
             m_compiler->codeGen->genSpillVar(tree);
@@ -202,7 +206,11 @@ void TreeLifeUpdater<ForCodeGen>::UpdateLifeVar(GenTree* tree, GenTreeLclVarComm
                 }
             }
         }
+<<<<<<< ours
 #endif
+=======
+#endif // HAS_FIXED_REGISTER_SET
+>>>>>>> theirs
     }
     else if (varDsc->lvPromoted)
     {

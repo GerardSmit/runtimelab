@@ -95,6 +95,7 @@ namespace System.Net
             private string _package;
             private string? _spn;
             private ChannelBinding? _channelBinding;
+            private readonly bool _requireChannelBinding;
             private readonly Interop.NetSecurityNative.PackageType _packageType;
 
             public override bool IsAuthenticated => _isAuthenticated;
@@ -223,15 +224,13 @@ namespace System.Net
                     _ => 0
                 };
 
-                // NOTE: Historically serverOptions.Policy was ignored on Unix without an exception
-                // or error message. We continue to do so for compatibility reasons and because there
-                // are no direct equivalents in GSSAPI.
-
                 _isServer = true;
                 _securityContext = null;
                 _requestedContextFlags = contextFlags;
                 _package = serverOptions.Package;
                 _channelBinding = serverOptions.Binding;
+                _requireChannelBinding = serverOptions.Binding is not null &&
+                    serverOptions.Policy?.PolicyEnforcement == PolicyEnforcement.Always;
                 _packageType = GetPackageType(_package);
 
                 if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, $"Peer SPN-> '{_spn}'");
@@ -241,7 +240,7 @@ namespace System.Net
                     string.IsNullOrWhiteSpace(serverOptions.Credential.Password))
                 {
                     if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "using DefaultCredentials");
-                    _credentialsHandle = SafeGssCredHandle.CreateAcceptor();
+                    _credentialsHandle = SafeGssCredHandle.CreateAcceptor(_packageType);
                 }
                 else
                 {
@@ -281,13 +280,12 @@ namespace System.Net
                 }
                 else
                 {
-                    // TODO: We don't currently check channel bindings.
-
                     // Server session.
                     statusCode = AcceptSecurityContext(
                         _credentialsHandle,
                         ref _securityContext,
                         incomingBlob,
+                        _channelBinding,
                         ref _tokenBuffer,
                         out resultBlobLength,
                         ref _contextFlags);
@@ -298,7 +296,7 @@ namespace System.Net
                 if (statusCode >= NegotiateAuthenticationStatusCode.GenericFailure)
                 {
                     Dispose();
-                    _isAuthenticated = true;
+                    _isAuthenticated = false;
                     _tokenBuffer = null;
                     return null;
                 }
@@ -540,7 +538,7 @@ namespace System.Net
                 }
             }
 
-            private unsafe NegotiateAuthenticationStatusCode InitializeSecurityContext(
+            private NegotiateAuthenticationStatusCode InitializeSecurityContext(
                 ref SafeGssCredHandle credentialsHandle,
                 ref SafeGssContextHandle? contextHandle,
                 ref SafeGssNameHandle? targetNameHandle,
@@ -582,18 +580,11 @@ namespace System.Net
 
                     if (channelBinding != null)
                     {
-                        // If a TLS channel binding token (cbt) is available then get the pointer
-                        // to the application specific data.
-                        int appDataOffset = sizeof(SecChannelBindings);
-                        Debug.Assert(appDataOffset < channelBinding.Size);
-                        IntPtr cbtAppData = channelBinding.DangerousGetHandle() + appDataOffset;
-                        int cbtAppDataSize = channelBinding.Size - appDataOffset;
                         status = Interop.NetSecurityNative.InitSecContext(out minorStatus,
                                                                         credentialsHandle,
                                                                         ref contextHandle,
                                                                         _packageType,
-                                                                        cbtAppData,
-                                                                        cbtAppDataSize,
+                                                                        channelBinding,
                                                                         targetNameHandle,
                                                                         (uint)requestedContextFlags,
                                                                         incomingBlob,
@@ -670,9 +661,8 @@ namespace System.Net
             private NegotiateAuthenticationStatusCode AcceptSecurityContext(
                 SafeGssCredHandle credentialsHandle,
                 ref SafeGssContextHandle? contextHandle,
-                //ContextFlagsPal requestedContextFlags,
                 ReadOnlySpan<byte> incomingBlob,
-                //ChannelBinding? channelBinding,
+                ChannelBinding? channelBinding,
                 ref byte[]? resultBlob,
                 out int resultBlobLength,
                 ref Interop.NetSecurityNative.GssFlags contextFlags)
@@ -684,9 +674,11 @@ namespace System.Net
                 {
                     Interop.NetSecurityNative.Status status;
                     Interop.NetSecurityNative.Status minorStatus;
+
                     status = Interop.NetSecurityNative.AcceptSecContext(out minorStatus,
                                                                         credentialsHandle,
                                                                         ref contextHandle,
+                                                                        channelBinding,
                                                                         incomingBlob,
                                                                         ref token,
                                                                         out uint outputFlags,
@@ -699,6 +691,27 @@ namespace System.Net
                         if (NetEventSource.Log.IsEnabled()) NetEventSource.Error(this, gex);
                         resultBlobLength = 0;
                         return GetErrorCode(gex);
+                    }
+
+                    // GSSAPI can complete without client bindings. Require confirmation of matching bindings.
+                    // https://web.mit.edu/kerberos/krb5-latest/doc/appdev/gssapi.html#channel-binding-behavior-and-gss-c-channel-bound-flag
+                    if (status == Interop.NetSecurityNative.Status.GSS_S_COMPLETE &&
+                        _requireChannelBinding &&
+                        (outputFlags & (uint)Interop.NetSecurityNative.GssFlags.GSS_C_CHANNEL_BOUND_FLAG) == 0)
+                    {
+                        if (NetEventSource.Log.IsEnabled()) NetEventSource.Error(this, "The GSSAPI provider did not confirm matching channel bindings.");
+                        resultBlobLength = 0;
+                        return NegotiateAuthenticationStatusCode.BadBinding;
+                    }
+
+                    if (status == Interop.NetSecurityNative.Status.GSS_S_COMPLETE &&
+                        ((_packageType == Interop.NetSecurityNative.PackageType.Kerberos && isNtlmUsed) ||
+                         (_packageType == Interop.NetSecurityNative.PackageType.NTLM && !isNtlmUsed)))
+                    {
+                        if (NetEventSource.Log.IsEnabled()) NetEventSource.Error(this, $"The negotiated authentication protocol does not match the requested package {_package}.");
+                        resultBlobLength = 0;
+                        contextFlags = 0;
+                        return NegotiateAuthenticationStatusCode.Unsupported;
                     }
 
                     resultBlob = token.ToByteArray();
@@ -760,6 +773,14 @@ namespace System.Net
                     case Interop.NetSecurityNative.Status.GSS_S_BAD_MECH:
                     case Interop.NetSecurityNative.Status.GSS_S_UNAVAILABLE:
                         return NegotiateAuthenticationStatusCode.Unsupported;
+                    case Interop.NetSecurityNative.Status.GSS_S_FAILURE:
+                        // KRB5KDC_ERR_S_PRINCIPAL_UNKNOWN - server principal is unknown in the KDC
+                        // This is the same error code value in both MIT and Heimdal Kerberos (com_err base for "krb5" table)
+                        if ((uint)exception.MinorStatus == 0x96C73A07u)
+                        {
+                            return NegotiateAuthenticationStatusCode.TargetUnknown;
+                        }
+                        return NegotiateAuthenticationStatusCode.GenericFailure;
                     case Interop.NetSecurityNative.Status.GSS_S_NO_CONTEXT:
                     default:
                         return NegotiateAuthenticationStatusCode.GenericFailure;

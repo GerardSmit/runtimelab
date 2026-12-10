@@ -89,6 +89,14 @@ public class WasmTemplateTestsBase : BuildTestBase
 
         EnsureWasmTemplatesInstalled();
 
+        // [diag] Log DOTNET_CLI_HOME inherited by the `dotnet new <template>` invocation.
+        // The template engine reads installed templates from this location; if it differs
+        // from the DOTNET_CLI_HOME used by EnsureWasmTemplatesInstalled, the template
+        // won't be found.
+        string inheritedCliHome = Environment.GetEnvironmentVariable("DOTNET_CLI_HOME") ?? "<unset>";
+        string envVarsCliHome = s_buildEnv.EnvVars.TryGetValue("DOTNET_CLI_HOME", out string? evCliHome) ? evCliHome : "<unset-in-EnvVars>";
+        _testOutput.WriteLine($"[diag] DOTNET_CLI_HOME inherited by `dotnet new {template.ToString().ToLower()}`: '{inheritedCliHome}' (buildEnv.EnvVars: '{envVarsCliHome}')");
+
         using DotNetCommand cmd = new DotNetCommand(s_buildEnv, _testOutput, useDefaultArgs: false);
         CommandResult result = cmd.WithWorkingDirectory(_projectDir)
             .WithEnvironmentVariable("NUGET_PACKAGES", _nugetPackagesDir)
@@ -138,7 +146,7 @@ public class WasmTemplateTestsBase : BuildTestBase
         return new ProjectInfo(asset.Name, projectFilePath, logPath, nugetDir);
     }
 
-    private void UpdateProjectFile(string projectFilePath, bool runAnalyzers, string extraProperties, string extraItems, string insertAtEnd)
+    protected void UpdateProjectFile(string projectFilePath, bool runAnalyzers, string extraProperties, string extraItems, string insertAtEnd)
     {
         extraProperties += "<TreatWarningsAsErrors>true</TreatWarningsAsErrors>";
         if (runAnalyzers)
@@ -146,12 +154,12 @@ public class WasmTemplateTestsBase : BuildTestBase
         AddItemsPropertiesToProject(projectFilePath, extraProperties, extraItems, insertAtEnd);
     }
 
-    private static void AddCoreClrProjectProperties(ref string extraProperties, ref string extraItems, ref string insertAtEnd)
+    protected static void AddCoreClrProjectProperties(ref string extraProperties, ref string extraItems, ref string insertAtEnd)
     {
         if (!s_buildEnv.IsCoreClrRuntime)
             return;
 
-        string versionSuffix = s_buildEnv.IsRunningOnCI ? "ci" : "dev";
+        string runtimePackVersion = s_buildEnv.GetRuntimePackVersion(DefaultTargetFramework);
 
         extraProperties +=
         """
@@ -160,10 +168,11 @@ public class WasmTemplateTestsBase : BuildTestBase
         """;
         extraItems +=
         $$"""
-            <KnownFrameworkReference Update="Microsoft.NETCore.App">
-              <TargetingPackVersion>11.0.0-{{versionSuffix}}</TargetingPackVersion>
-              <DefaultRuntimeFrameworkVersion>11.0.0-{{versionSuffix}}</DefaultRuntimeFrameworkVersion>
-              <LatestRuntimeFrameworkVersion>11.0.0-{{versionSuffix}}</LatestRuntimeFrameworkVersion>
+            <KnownFrameworkReference Update="Microsoft.NETCore.App"
+                                     Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+              <TargetingPackVersion>{{runtimePackVersion}}</TargetingPackVersion>
+              <DefaultRuntimeFrameworkVersion>{{runtimePackVersion}}</DefaultRuntimeFrameworkVersion>
+              <LatestRuntimeFrameworkVersion>{{runtimePackVersion}}</LatestRuntimeFrameworkVersion>
               <RuntimePackRuntimeIdentifiers>browser-wasm;%(RuntimePackRuntimeIdentifiers)</RuntimePackRuntimeIdentifiers>
             </KnownFrameworkReference>
         """;
@@ -172,7 +181,7 @@ public class WasmTemplateTestsBase : BuildTestBase
             <Target Name="_UpdateKnownWebAssemblySdkPack" BeforeTargets="ProcessFrameworkReferences">
                 <ItemGroup>
                 <KnownWebAssemblySdkPack Update="@(KnownWebAssemblySdkPack)">
-                    <WebAssemblySdkPackVersion Condition="'%(KnownWebAssemblySdkPack.TargetFramework)' == 'net11.0'">11.0.0-{{versionSuffix}}</WebAssemblySdkPackVersion>
+                    <WebAssemblySdkPackVersion Condition="'%(KnownWebAssemblySdkPack.TargetFramework)' == 'net11.0'">{{runtimePackVersion}}</WebAssemblySdkPackVersion>
                 </KnownWebAssemblySdkPack>
                 </ItemGroup>
             </Target>
@@ -180,11 +189,11 @@ public class WasmTemplateTestsBase : BuildTestBase
     }
 
     /// <summary>
-    /// Installs the WASM browser/console templates from the built nugets path
+    /// Installs the WASM browser template from the built nugets path
     /// using <c>dotnet new install</c> if needed. This is a no-op when
     /// the workload is already installed (templates come with the workload).
     /// </summary>
-    private static void EnsureWasmTemplatesInstalled()
+    private void EnsureWasmTemplatesInstalled()
     {
         if (s_buildEnv.IsWorkload)
             return;
@@ -205,7 +214,7 @@ public class WasmTemplateTestsBase : BuildTestBase
                 throw new InvalidOperationException(
                     $"Could not find WebAssembly template nupkg in '{s_buildEnv.BuiltNuGetsPath}'");
 
-            Console.WriteLine($"[templates] Installing WASM templates from {templateNupkg} using {s_buildEnv.DotNet}");
+            _testOutput.WriteLine($"[templates] Installing WASM templates from {templateNupkg} using {s_buildEnv.DotNet}");
 
             var psi = new ProcessStartInfo
             {
@@ -215,12 +224,18 @@ public class WasmTemplateTestsBase : BuildTestBase
                 RedirectStandardError = true,
                 UseShellExecute = false
             };
-            // Isolate the template cache so the install doesn't touch the default user profile
-            // and can't collide across Helix jobs/agents (or fail if the profile is not writable).
-            string dotnetCliHome = s_buildEnv.EnvVars.TryGetValue("NUGET_PACKAGES", out string? nugetPackagesPath) && !string.IsNullOrWhiteSpace(nugetPackagesPath)
-                ? Path.Combine(Path.GetDirectoryName(nugetPackagesPath)!, ".dotnet-cli-home")
-                : Path.Combine(Path.GetDirectoryName(templateNupkg)!, ".dotnet-cli-home");
+            // Use the inherited DOTNET_CLI_HOME if set (Helix workitems set this to a
+            // writable workitem path); otherwise fall back to TmpPath. Aligning with
+            // the inherited value ensures `dotnet new install` and the subsequent
+            // `dotnet new <template>` invocation share the same template cache —
+            // those `dotnet new <template>` calls (via DotNetCommand with
+            // useDefaultArgs:false) inherit DOTNET_CLI_HOME from the test process.
+            string? inheritedCliHome = Environment.GetEnvironmentVariable("DOTNET_CLI_HOME");
+            string dotnetCliHome = !string.IsNullOrWhiteSpace(inheritedCliHome)
+                ? inheritedCliHome
+                : Path.Combine(BuildEnvironment.TmpPath, ".dotnet-cli-home");
             Directory.CreateDirectory(dotnetCliHome);
+            _testOutput.WriteLine($"[diag] DOTNET_CLI_HOME used by EnsureWasmTemplatesInstalled: '{dotnetCliHome}' (process inherited: '{inheritedCliHome ?? "<unset>"}')");
 
             // Use the same isolated environment as the rest of the test suite
             // (DOTNET_ROOT/DOTNET_INSTALL_DIR/PATH/NUGET_PACKAGES overrides), so
@@ -264,7 +279,7 @@ public class WasmTemplateTestsBase : BuildTestBase
                 throw new InvalidOperationException(
                     $"'dotnet new install' failed with exit code {process.ExitCode}.\nStdout: {stdout}\nStderr: {stderr}");
 
-            Console.WriteLine($"[templates] WASM template install completed successfully");
+            _testOutput.WriteLine($"[templates] WASM template install completed successfully");
             s_wasmTemplatesInstalled = true;
         }
     }
@@ -378,7 +393,9 @@ public class WasmTemplateTestsBase : BuildTestBase
     protected void UpdateFile(string pathRelativeToProjectDir, Dictionary<string, string> replacements)
     {
         var path = Path.Combine(_projectDir, pathRelativeToProjectDir);
-        string text = File.ReadAllText(path);
+        // Normalize line endings so that replacement anchors containing '\n' match regardless of
+        // whether the file was checked out with LF or CRLF (e.g. on Windows).
+        string text = File.ReadAllText(path).Replace("\r\n", "\n");
         foreach (var replacement in replacements)
         {
             text = StringReplaceWithAssert(text, replacement.Key, replacement.Value);
@@ -405,6 +422,20 @@ public class WasmTemplateTestsBase : BuildTestBase
         {
             File.Delete(deletedFilePath);
         }
+    }
+
+    /// <summary>
+    /// Replaces the project's wwwroot/main.js with a minimal version that just calls
+    /// runMainAndExit, without any JS interop calls (no setModuleImports / getAssemblyExports).
+    /// This is needed for tests whose managed program does not use JS interop, because on
+    /// CoreCLR-Wasm the trimmer drops System.Runtime.InteropServices.JavaScript when nothing
+    /// roots it, causing the template main.js to fail at startup with
+    /// Arg_TargetInvocationException out of JSHostImplementation.BindAssemblyExports.
+    /// </summary>
+    protected void ReplaceMainJsWithMinimalRunMain()
+    {
+        string mainJsPath = Path.Combine(_projectDir, "wwwroot", "main.js");
+        File.Copy(Path.Combine(BuildEnvironment.TestAssetsPath, "EntryPoints", "minimal_main.js"), mainJsPath, overwrite: true);
     }
 
     protected void UpdateBrowserMainJs(string? targetFramework = null, string runtimeAssetsRelativePath = DefaultRuntimeAssetsRelativePath, bool forwardConsole = false)

@@ -99,7 +99,9 @@ PALEXPORT uint32_t NetSecurityNative_ReleaseName(uint32_t* minorStatus, GssName*
 /*
 Shims the gss_acquire_cred method with GSS_C_ACCEPT.
 */
-PALEXPORT uint32_t NetSecurityNative_AcquireAcceptorCred(uint32_t* minorStatus, GssCredId** outputCredHandle);
+PALEXPORT uint32_t NetSecurityNative_AcquireAcceptorCred(uint32_t* minorStatus,
+                                                      int32_t packageType,
+                                                      GssCredId** outputCredHandle);
 
 /*
 Shims the gss_acquire_cred method with SPNEGO oids with  GSS_C_INITIATE.
@@ -147,6 +149,8 @@ Shims the gss_accept_sec_context method.
 PALEXPORT uint32_t NetSecurityNative_AcceptSecContext(uint32_t* minorStatus,
                                                       GssCredId* acceptorCredHandle,
                                                       GssCtxId** contextHandle,
+                                                      void* cbt,
+                                                      int32_t cbtSize,
                                                       uint8_t* inputBytes,
                                                       uint32_t inputLength,
                                                       PAL_GssBuffer* outBuffer,

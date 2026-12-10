@@ -6,6 +6,7 @@
     <RunScriptOutputPath>$([MSBuild]::NormalizePath('$(BundleDir)', '$(RunScriptOutputName)'))</RunScriptOutputPath>
     <RuntimeIdentifier>$(TargetRid)</RuntimeIdentifier>
 
+<<<<<<< ours
     <_OutputExeExt Condition="'$(TargetsBrowser)' == 'true'">.js</_OutputExeExt>
     <_OutputExeExt Condition="'$(TargetsWasi)' == 'true'">.wasm</_OutputExeExt>
     <_RunScriptExt>$([System.IO.Path]::GetExtension('$(RunScriptOutputName)'))</_RunScriptExt>
@@ -13,6 +14,10 @@
     <RunScriptCommand Condition="'$(TargetOS)' == 'windows'">$(AssemblyName).exe</RunScriptCommand>
     <RunScriptCommand Condition="'$(TargetsWasm)' == 'true'">$(MSBuildThisFileDirectory)FindWasmHostExecutableAndRun$(_RunScriptExt) $(AssemblyName)$(_OutputExeExt)</RunScriptCommand>
     <RunScriptCommand Condition="'$(RunScriptCommand)' == ''">chmod +rwx $(AssemblyName) &amp;&amp; ./$(AssemblyName)</RunScriptCommand>
+=======
+    <RunScriptCommand Condition="'$(RunScriptCommand)' == '' and '$(TargetOS)' == 'windows'">$(AssemblyName).exe</RunScriptCommand>
+    <RunScriptCommand Condition="'$(RunScriptCommand)' == '' and '$(TargetOS)' != 'windows'">chmod +rwx $(AssemblyName) &amp;&amp; ./$(AssemblyName)</RunScriptCommand>
+>>>>>>> theirs
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TestNativeAot)' != 'true'">
@@ -45,7 +50,7 @@
     <SelfContained>true</SelfContained>
   </PropertyGroup>
 
-  <PropertyGroup Condition="('$(PublishSingleFile)' == 'true' or '$(TestNativeAot)' == 'true') and '$(CLRTestKind)' == '' and '$(IsFunctionalTest)' != 'true'">
+  <PropertyGroup Condition="('$(PublishSingleFile)' == 'true' or '$(TestNativeAot)' == 'true') and '$(CLRTestKind)' == '' and '$(IsFunctionalTest)' != 'true' and '$(TargetsAppleMobile)' != 'true'">
     <DefineConstants>$(DefineConstants);SINGLE_FILE_TEST_RUNNER</DefineConstants>
     <DefineConstants Condition="'$(TargetsWasi)' == 'true'">$(DefineConstants);TARGET_WASI</DefineConstants> <!-- Used by WasmTestRunner.cs -->
   </PropertyGroup>
@@ -57,12 +62,21 @@
   <ItemGroup Condition="'$(TestNativeAot)' == 'true'">
     <RdXmlFile Include="$(MSBuildThisFileDirectory)default.rd.xml" />
     <TrimmerRootAssembly Include="TestUtilities" Condition="'$(SkipTestUtilitiesReference)' != 'true'" />
+    <TrimmerRootAssembly Include="Microsoft.DotNet.XUnitExtensions" />
+    <TrimmerRootAssembly Include="xunit.core" />
+    <TrimmerRootDescriptor Include="$(MSBuildThisFileDirectory)ILLink.Descriptor.xunit.xml" />
   </ItemGroup>
 
   <ItemGroup>
+<<<<<<< ours
     <Compile Include="$(CommonTestPath)WasmTestRunner\WasmTestRunner.cs"
              Link="Common\WasmTestRunner\WasmTestRunner.cs"
              Condition="'$(TargetsSingleThreadedWasm)' == 'true' and '$(IsFunctionalTest)' != 'true'" />
+=======
+    <Compile Include="$(CommonTestPath)SingleFileTestRunner\SingleFileTestRunner.cs"
+             Link="Common\SingleFileTestRunner\SingleFileTestRunner.cs"
+             Condition="'$(CLRTestKind)' == '' and '$(IsFunctionalTest)' != 'true' and '$(TargetsAppleMobile)' != 'true'" />
+>>>>>>> theirs
   </ItemGroup>
 
   <ItemGroup>
@@ -192,7 +206,7 @@
   </Target>
 
   <Target Name="PublishTestAsSingleFile"
-          Condition="'$(IsCrossTargetingBuild)' != 'true'"
+          Condition="'$(IsCrossTargetingBuild)' != 'true' and '$(TargetsAppleMobile)' != 'true'"
           AfterTargets="Build"
           DependsOnTargets="Publish;ArchiveTests" />
 
