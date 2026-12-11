@@ -460,14 +460,6 @@ void Llvm::lowerCall(GenTreeCall* callNode)
     {
         lowerRethrow(callNode);
     }
-    // "gtFoldExprConst" can attach a superflous argument to the overflow helper. Remove it.
-    else if (callNode->IsHelperCall(CORINFO_HELP_OVERFLOW) && !callNode->gtArgs.IsEmpty())
-    {
-        // TODO-LLVM: fix upstream to not attach this argument.
-        CallArg* arg = callNode->gtArgs.GetArgByIndex(0);
-        CurrentRange().Remove(arg->GetNode());
-        callNode->gtArgs.Remove(arg);
-    }
 
     // Doing this early simplifies code below.
     callNode->gtArgs.MoveLateToEarly();

@@ -49,8 +49,7 @@ namespace System.Diagnostics
             if (RuntimeAugments.PreciseVirtualUnwind)
             {
                 // In the current setup, we hide frames without stack trace metadata on the unwinder level.
-                // TODO-LLVM: re-enable once we pick up a fix for https://github.com/dotnet/runtime/issues/121093.
-                // Debug.Assert(_methodName != null, "Unexpected null method name with precise virtual unwinding enabled");
+                Debug.Assert(_methodName != null, "Unexpected null method name with precise virtual unwinding enabled");
                 _methodName ??= UnknownStackFrameString;
                 return;
             }
