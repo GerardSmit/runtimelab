@@ -5793,7 +5793,7 @@ GenTree* Compiler::impIntrinsic(CORINFO_CLASS_HANDLE    clsHnd,
             }
             else if (!isNative || !BlockNonDeterministicIntrinsics(mustExpand))
             {
-#if defined(FEATURE_HW_INTRINSICS)
+#if defined(FEATURE_HW_INTRINSICS) && !defined(TARGET_LLVM) // NAOT-LLVM: Math.Min/Max map to LLVM intrinsics.
                 GenTree* op2 = impImplicitR4orR8Cast(impPopStack().val, callType);
                 GenTree* op1 = impImplicitR4orR8Cast(impPopStack().val, callType);
 

@@ -613,6 +613,24 @@ private:
     void buildCatchRet(BasicBlock* block);
     void buildCallFinally(BasicBlock* block);
 
+    void setSimdAccessAlignment(Value* loadOrStore);
+#ifdef FEATURE_SIMD
+    void buildCnsVec(GenTreeVecCon* node);
+#endif // FEATURE_SIMD
+#ifdef FEATURE_HW_INTRINSICS
+    void buildHWIntrinsic(GenTreeHWIntrinsic* node);
+    llvm::FixedVectorType* getLlvmVectorType(var_types simdBaseType);
+    Value* consumeSimdOperand(GenTree* operand, var_types simdBaseType);
+    Value* consumeSimdScalarOperand(GenTree* operand, var_types simdBaseType);
+    Value* buildSimdCompare(NamedIntrinsic id, var_types simdBaseType, Value* op1Value, Value* op2Value);
+    Value* buildSimdAllLanes(Value* maskValue, bool any);
+
+public:
+    bool IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const;
+
+private:
+#endif // FEATURE_HW_INTRINSICS
+
     Value* consumeAddressAndEmitNullCheck(GenTreeIndir* indir);
     void emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenTree* indir));
     bool isAddressNullOrValid(GenTree* addr);

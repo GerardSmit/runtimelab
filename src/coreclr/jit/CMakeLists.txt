@@ -107,6 +107,11 @@ function(create_standalone_jit)
     target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE ${LLVM_DEFINITIONS})
     llvm_map_components_to_libnames(llvm_libs core bitwriter)
     target_link_libraries(${TARGETDETAILS_TARGET} PRIVATE ${llvm_libs})
+
+    # NAOT-LLVM: SIMD support is compiled in, but only active when the compiler is given the
+    # "simd128" instruction set (WasmEnableSIMD=true); see "Compiler::getBaseTypeAndSizeOfSIMDType".
+    target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE FEATURE_SIMD)
+    target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE FEATURE_HW_INTRINSICS)
   endif()
 
 
@@ -255,6 +260,8 @@ set( JIT_AMD64_SOURCES
 )
 
 set( JIT_WASM64_SOURCES
+  hwintrinsicwasm.cpp
+  simd.cpp
   targetllvm.cpp
   llvm.cpp
   llvmtypes.cpp
@@ -262,9 +269,12 @@ set( JIT_WASM64_SOURCES
   llvmlssa.cpp
   llvmcodegen.cpp
   llvmdebuginfo.cpp
+  llvmsimd.cpp
   regMaskTPOps.cpp
 )
 set( JIT_WASM32_SOURCES
+  hwintrinsicwasm.cpp
+  simd.cpp
   targetllvm.cpp
   llvm.cpp
   llvmtypes.cpp
@@ -272,6 +282,7 @@ set( JIT_WASM32_SOURCES
   llvmlssa.cpp
   llvmcodegen.cpp
   llvmdebuginfo.cpp
+  llvmsimd.cpp
   regMaskTPOps.cpp
 )
 

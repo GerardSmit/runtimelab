@@ -50,6 +50,8 @@
   #define FEATURE_EH_CALLFINALLY_THUNKS 1  // Generate call-to-finally code in "thunks" in the enclosing EH region, protected by "cloned finally" clauses.
   #define CSE_CONSTS               1       // Enable if we want to CSE constants
 
+  #define FP_REGSIZE_BYTES         16      // The size of a Wasm v128 (Vector128<T>) value.
+
   #define RBM_ALLFLOAT             RBM_F0
   #define RBM_ALLDOUBLE            RBM_ALLFLOAT
   #define REG_FP_FIRST             REG_F0

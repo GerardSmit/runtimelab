@@ -92,7 +92,12 @@ namespace System.CommandLine
             else if (targetArchitecture == TargetArchitecture.Wasm32)
             {
                 instructionSetSupportBuilder.AddSupportedInstructionSet("base");
-                instructionSetSupportBuilder.AddSupportedInstructionSet("simd128");
+
+                // NAOT-LLVM: SIMD is opt-in for the LLVM backend ("--instruction-set:simd128", which WasmEnableSIMD=true passes).
+                if (isReadyToRun)
+                {
+                    instructionSetSupportBuilder.AddSupportedInstructionSet("simd128");
+                }
             }
 
             bool throttleAvx512 = false;

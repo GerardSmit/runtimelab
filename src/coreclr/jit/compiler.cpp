@@ -2010,6 +2010,12 @@ void Compiler::compSetProcessor()
 
     // Add virtual vector ISA. Vector128 is part of the required Wasm SIMD baseline.
     instructionSetFlags.AddInstructionSet(InstructionSet_Vector128);
+#elif defined(TARGET_LLVM)
+    // NAOT-LLVM: SIMD is opt-in ("simd128", i. e. PackedSimd); add the virtual vector ISA when it is enabled.
+    if (instructionSetFlags.HasInstructionSet(InstructionSet_PackedSimd))
+    {
+        instructionSetFlags.AddInstructionSet(InstructionSet_Vector128);
+    }
 #endif // TARGET_ARM64
 
     assert(instructionSetFlags.Equals(EnsureInstructionSetFlagsAreValid(instructionSetFlags)));
