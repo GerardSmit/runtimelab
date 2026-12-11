@@ -5,14 +5,22 @@ import os
 import sys
 import lldb
 
+# When set (e.g. to "connect://localhost:1234"), the tests attach to a "wasmtime run -g <port>" gdbstub
+# instead of launching wasmtime under LLDB (the latter does not work on Windows).
+gdb_remote_url = os.environ.get('WASM_DEBUGGING_GDB_REMOTE')
+
 # This will be called by LLDB when the .py file is loaded.
 def __lldb_init_module(debugger, internal_dict):
     # Workaround: default progress reporting mangles stdout output badly.
     debugger.HandleCommand('settings set show-progress false')
-    # Workaround: https://github.com/llvm/llvm-project/issues/61899.
-    debugger.HandleCommand('settings set target.disable-aslr false')
-    debugger.HandleCommand('b Main')
-    debugger.HandleCommand('r')
+    if gdb_remote_url:
+        debugger.SetAsync(False)
+        debugger.HandleCommand(f'process connect --plugin wasm {gdb_remote_url}')
+    else:
+        # Workaround: https://github.com/llvm/llvm-project/issues/61899.
+        debugger.HandleCommand('settings set target.disable-aslr false')
+        debugger.HandleCommand('b Main')
+        debugger.HandleCommand('r')
     run_wasm_debugging_tests(debugger)
 
 def run_wasm_debugging_tests(debugger):
@@ -41,6 +49,9 @@ def run_wasm_debugging_tests(debugger):
     test_variables(target, process, thread);
     test_source_file_resolved(target, process, thread)
     test_mapped_source_file_resolved(target, process, thread)
+    test_inlined_code(target, process, thread)
+    test_funclets(target, process, thread)
+    test_static_fields(target, process, thread)
 
     if all_tests_passed:
         print('==== All WASM debugging tests passed ====')
@@ -57,11 +68,11 @@ def exit_with_code(code):
 
 def setup_wasm_debugging_tests(debugger, target, thread):
     # First, set up the Debugger.Break breakpoint.
-    dbp = target.BreakpointCreateByName('Break')
-    if dbp.num_locations == 0:
-        print(f'Failed to set up {dbp}')
+    if not set_up_break_breakpoint(target):
         return False
-    dbp.SetScriptCallbackBody('frame.thread.SetSelectedFrame(1)')
+
+    if gdb_remote_url:
+        return True
 
     # Second, __vmctx->set() to enable expression evaluation.
     # Trailing '; 0' is a workaround for https://discourse.llvm.org/t/lldb-expressions-unknown-error-is-returned-upon-successful-evaluation/78012/2.
@@ -73,6 +84,41 @@ def setup_wasm_debugging_tests(debugger, target, thread):
         return False
 
     return True
+
+break_breakpoint_id = None
+
+def set_up_break_breakpoint(target):
+    global break_breakpoint_id
+    if break_breakpoint_id is not None:
+        if not gdb_remote_url:
+            return True
+        target.BreakpointDelete(break_breakpoint_id)
+
+    dbp = target.BreakpointCreateByName('Break')
+    if dbp.num_locations == 0:
+        print(f'Failed to set up {dbp}')
+        return False
+    dbp.SetOneShot(bool(gdb_remote_url))
+    break_breakpoint_id = dbp.GetID()
+    return True
+
+def is_in_debugger_break(frame):
+    return 'Debugger__Break' in (frame.GetFunctionName() or '')
+
+def continue_process(target, process):
+    thread = process.GetSelectedThread()
+    if gdb_remote_url and is_in_debugger_break(thread.GetFrameAtIndex(0)):
+        # Workaround: with wasmtime's gdbstub, breakpoints stop being reported after a single step, and LLDB
+        # single-steps to move off a breakpoint it continues from. So we use one-shot breakpoints, and get off the
+        # "Debugger.Break" breakpoint address (where the next one goes) by running to the return address first.
+        target.BreakpointCreateByAddress(thread.GetFrameAtIndex(1).GetPC()).SetOneShot(True)
+        process.Continue()
+
+    set_up_break_breakpoint(target)
+    process.Continue()
+    # Select the frame that called Debugger.Break.
+    if is_in_debugger_break(thread.GetFrameAtIndex(0)):
+        thread.SetSelectedFrame(1)
 
 def test_basic_types_display(target, process, thread):
     test_values_display_single(
@@ -169,8 +215,8 @@ def test_values_display_single(target, process, thread, pyname, expected_values,
 
 def test_values_display(target, process, thread, pyname, expected_states, use_get_variable_path=False, use_get_summary=False):
     start_test(pyname)
-    for expected_values in expected_states:
-        process.Continue()
+    for (state_index, expected_values) in enumerate(expected_states):
+        continue_process(target, process)
         frame = thread.GetSelectedFrame()
         print(f'Inspecting: {frame}')
         for (name, value) in expected_values:
@@ -178,18 +224,28 @@ def test_values_display(target, process, thread, pyname, expected_states, use_ge
                 actual_sb_value = frame.GetValueForVariablePath(name)
             else:
                 actual_sb_value = frame.EvaluateExpression(name)
+                if gdb_remote_url and not actual_sb_value.GetError().Success():
+                    # Expression evaluation does not work over the gdbstub; variable paths cover most cases, but
+                    # they name "this" as is and do not accept "->" on references.
+                    path = name.replace('__this', 'this')
+                    actual_sb_value = frame.GetValueForVariablePath(path)
+                    if actual_sb_value.GetValue() is None:
+                        actual_sb_value = frame.GetValueForVariablePath(path.replace('->', '.'))
             if use_get_summary:
                 actual_value_as_string = actual_sb_value.GetSummary()
             else:
                 actual_value_as_string = actual_sb_value.GetValue()
             if actual_value_as_string != value:
                 fail_test(f'unexpected "{name}": "{actual_value_as_string}" (expected "{value}")')
+                # Still go through the remaining stops so that the following tests start at the right one.
+                for _ in expected_states[state_index + 1:]:
+                    continue_process(target, process)
                 return
     pass_test()
 
 def test_source_file_resolved(target, process, thread):
     start_test('test_source_file_resolved')
-    process.Continue()
+    continue_process(target, process)
     source_file = thread.GetSelectedFrame().line_entry.file;
     print(f'File under test: "{source_file}"')
     end_test(source_file.exists, f'"{source_file}" not found')
@@ -200,11 +256,70 @@ def test_mapped_source_file_resolved(target, process, thread):
     path = os.path.join(path, "WasmDebuggingMappedPath")
     print(f'Mapping MAPPED_PATH to "{path}"')
     target.GetDebugger().HandleCommand(f'settings set target.source-map MAPPED_PATH "{path}"')
-    process.Continue()
+    continue_process(target, process)
 
     source_file = thread.GetSelectedFrame().line_entry.file;
     print(f'File under test: "{source_file}"')
     end_test(source_file.exists, f'"{source_file}" not found')
+
+def test_inlined_code(target, process, thread):
+    start_test('test_inlined_code')
+    continue_process(target, process)
+    # The callee is only inlined in optimized code; in both cases it should be the selected frame, followed by its caller.
+    if not check_frame(thread.GetFrameAtIndex(1), 'InlinedCallee', 55, [('value', '3')]):
+        return
+    if not check_frame(thread.GetFrameAtIndex(2), 'TestInlinedCode', 47, []):
+        return
+
+    continue_process(target, process)
+    if not check_frame(thread.GetSelectedFrame(), 'TestInlinedCode', 48, [('result', '7')]):
+        return
+    pass_test()
+
+def test_funclets(target, process, thread):
+    start_test('test_funclets')
+    # There is no "Debugger.Break" in the filter, stop at its line instead.
+    filter_bp = target.BreakpointCreateByLocation('WasmDebugging.cs', 67)
+    filter_bp.SetOneShot(True)
+    continue_process(target, process)
+    if not check_frame(thread.GetSelectedFrame(), 'Filter', 67, [('p1', '4'), ('frameLocal', '5')]):
+        return
+
+    continue_process(target, process)
+    if not check_frame(thread.GetSelectedFrame(), 'Finally', 73, [('p1', '4'), ('frameLocal', '6')]):
+        return
+    pass_test()
+
+def test_static_fields(target, process, thread):
+    start_test('test_static_fields')
+    continue_process(target, process)
+    print(f'Inspecting: {thread.GetSelectedFrame()}')
+    int_static = target.FindFirstGlobalVariable('StaticFieldsClass::IntStatic')
+    if int_static.GetValue() != '1':
+        fail_test(f'unexpected "IntStatic": "{int_static.GetValue()}" (expected "1")')
+        return
+    object_static_field = target.FindFirstGlobalVariable('StaticFieldsClass::ObjectStatic').Dereference().GetChildMemberWithName('IntField')
+    if object_static_field.GetValue() != '2':
+        fail_test(f'unexpected "ObjectStatic->IntField": "{object_static_field.GetValue()}" (expected "2")')
+        return
+    # Thread statics are only declared, as their storage is found at runtime (TODO-LLVM-DI: support them).
+    static_fields_type = target.FindFirstType('WasmDebugging_StaticFieldsClass')
+    if not static_fields_type.GetStaticFieldWithName('ThreadStaticInt').IsValid():
+        fail_test(f'"ThreadStaticInt" is not declared in "{static_fields_type}"')
+        return
+    pass_test()
+
+def check_frame(frame, function_name, line, expected_values):
+    print(f'Inspecting: {frame}')
+    if function_name not in (frame.GetFunctionName() or '') or frame.line_entry.line != line:
+        fail_test(f'unexpected location: "{frame.GetFunctionName()}" at line {frame.line_entry.line} (expected "{function_name}" at line {line})')
+        return False
+    for (name, value) in expected_values:
+        actual_value_as_string = frame.GetValueForVariablePath(name).GetValue()
+        if actual_value_as_string != value:
+            fail_test(f'unexpected "{name}": "{actual_value_as_string}" (expected "{value}")')
+            return False
+    return True
 
 all_tests_passed = True
 current_test_name = None

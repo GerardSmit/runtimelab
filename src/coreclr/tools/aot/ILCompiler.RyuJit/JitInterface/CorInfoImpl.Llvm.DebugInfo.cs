@@ -51,30 +51,11 @@ namespace Internal.JitInterface
             }
 
             MethodDesc method = _methodCodeNode.Method;
-            string documentPath = null;
-            ArrayBuilder<CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO> lineNumbersBuilder = default;
-            foreach (ILSequencePoint sequencePoint in _debugInfo.GetSequencePoints())
-            {
-                lineNumbersBuilder.Add(new() { ILOffset = (uint)sequencePoint.Offset, LineNumber = (uint)sequencePoint.LineNumber });
-                documentPath ??= sequencePoint.Document;
-            }
-
-            if (documentPath == null)
+            if (!GetLineNumberDebugInfo(method, _debugInfo, pInfo))
             {
                 _debugInfo = null; // Remember there is no debug info for this method.
                 return;
             }
-
-            uint declIndex = DebugTypes.GetMethodDeclIndex(method);
-            pInfo->Decl = LlvmDebugInfoEmit.IndexToDebugMethodDeclHandle(declIndex);
-            pInfo->Directory = ToPinnedUtf8String(Path.GetDirectoryName(documentPath));
-            pInfo->FileName = ToPinnedUtf8String(Path.GetFileName(documentPath));
-
-            CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO[] lineNumbers = lineNumbersBuilder.ToArray();
-            Array.Sort(lineNumbers, static (x, y) => (int)(x.ILOffset - y.ILOffset));
-
-            pInfo->LineNumberCount = (uint)lineNumbers.Length;
-            pInfo->SortedLineNumbers = (CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO*)GetPin(lineNumbers);
 
             MethodIL methodIL = (MethodIL)HandleToObject(_methodScope);
             IEnumerable<DebugVarInfoMetadata> debugVars =
@@ -106,6 +87,61 @@ namespace Internal.JitInterface
 
             pInfo->VariableCount = (uint)variableCount;
             pInfo->Variables = (CORINFO_LLVM_VARIABLE_DEBUG_INFO*)GetPin(variables);
+        }
+
+        // Unlike for the root method, we only provide the location information (no variables) for inlinees.
+        private void GetDebugInfoForInlinee(CORINFO_METHOD_STRUCT_* inlinee, CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo)
+        {
+            *pInfo = default;
+            if (_debugInfo == null)
+            {
+                return;
+            }
+
+            MethodDesc method = HandleToObject(inlinee);
+            MethodIL methodIL = _compilation.GetMethodIL(method);
+            if (methodIL == null)
+            {
+                return;
+            }
+
+            try
+            {
+                GetLineNumberDebugInfo(method, _compilation.GetDebugInfo(methodIL), pInfo);
+            }
+            catch (TypeSystemException)
+            {
+                // Debug info is best-effort; the Jit will attribute the inlinee's code to the call site.
+                *pInfo = default;
+            }
+        }
+
+        private bool GetLineNumberDebugInfo(MethodDesc method, MethodDebugInformation debugInfo, CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo)
+        {
+            string documentPath = null;
+            ArrayBuilder<CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO> lineNumbersBuilder = default;
+            foreach (ILSequencePoint sequencePoint in debugInfo.GetSequencePoints())
+            {
+                lineNumbersBuilder.Add(new() { ILOffset = (uint)sequencePoint.Offset, LineNumber = (uint)sequencePoint.LineNumber });
+                documentPath ??= sequencePoint.Document;
+            }
+
+            if (documentPath == null)
+            {
+                return false;
+            }
+
+            uint declIndex = DebugTypes.GetMethodDeclIndex(method);
+            pInfo->Decl = LlvmDebugInfoEmit.IndexToDebugMethodDeclHandle(declIndex);
+            pInfo->Directory = ToPinnedUtf8String(Path.GetDirectoryName(documentPath));
+            pInfo->FileName = ToPinnedUtf8String(Path.GetFileName(documentPath));
+
+            CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO[] lineNumbers = lineNumbersBuilder.ToArray();
+            Array.Sort(lineNumbers, static (x, y) => (int)(x.ILOffset - y.ILOffset));
+
+            pInfo->LineNumberCount = (uint)lineNumbers.Length;
+            pInfo->SortedLineNumbers = (CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO*)GetPin(lineNumbers);
+            return true;
         }
 
         private byte* ToPinnedUtf8String(string name) => (byte*)GetPin(StringToUTF8(name));
@@ -351,6 +387,8 @@ namespace Internal.JitInterface
 
     internal sealed unsafe class LlvmTypesDebugInfoEmit(RyuJitCompilation compilation, CorInfoImpl module) : LlvmDebugInfoEmit(compilation, module)
     {
+        private static ReadOnlySpan<byte> ThreadStaticBasePrefix => "__ThreadStaticBase_"u8;
+
         public void EmitTypeInfo(TypeDesc type)
         {
             // Should not be used for pointers/byrefs.
@@ -424,7 +462,12 @@ namespace Internal.JitInterface
                     ref CORINFO_LLVM_STATIC_FIELD_DEBUG_INFO fieldInfo = ref staticFieldsInfo[s++];
                     fieldInfo.Name = GetOffsetAndAppendName(field.Name);
                     fieldInfo.Type = IndexToDebugTypeHandle(field.FieldTypeIndex);
-                    if (!lastBaseSymbolName.IsNull && lastBaseSymbolName.Equals(staticField.StaticDataName))
+                    if (staticField.StaticDataName.AsSpan().StartsWith(ThreadStaticBasePrefix))
+                    {
+                        // Thread statics have no static address; they are only declared (see "LLVMNodeMangler").
+                        fieldInfo.BaseSymbolName = null;
+                    }
+                    else if (!lastBaseSymbolName.IsNull && lastBaseSymbolName.Equals(staticField.StaticDataName))
                     {
                         fieldInfo.BaseSymbolName = lastBaseSymbolNameOffset;
                     }
@@ -458,7 +501,10 @@ namespace Internal.JitInterface
                 foreach (ref CORINFO_LLVM_STATIC_FIELD_DEBUG_INFO fieldInfo in staticFieldsInfo.AsSpan())
                 {
                     fieldInfo.Name += (nint)pNameBase;
-                    fieldInfo.BaseSymbolName += (nint)pNameBase;
+                    if (fieldInfo.BaseSymbolName != null)
+                    {
+                        fieldInfo.BaseSymbolName += (nint)pNameBase;
+                    }
                 }
 
                 info.Union.CompositeInfo.InstanceFieldCount = (uint)instanceFieldCount;

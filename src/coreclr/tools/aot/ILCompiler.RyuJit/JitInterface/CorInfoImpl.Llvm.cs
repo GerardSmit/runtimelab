@@ -427,6 +427,12 @@ namespace Internal.JitInterface
             GetThis(thisHandle).GetDebugInfoForCurrentMethod(pInfo);
         }
 
+        [UnmanagedCallersOnly]
+        private static void getDebugInfoForInlinee(IntPtr thisHandle, CORINFO_METHOD_STRUCT_* inlinee, CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo)
+        {
+            GetThis(thisHandle).GetDebugInfoForInlinee(inlinee, pInfo);
+        }
+
         [DllImport(JitLibrary)]
         private static extern int registerLlvmCallbacks(void** jitImports, void** jitExports);
 
@@ -443,6 +449,7 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_GetAlternativeFunctionName] = (delegate* unmanaged<IntPtr, byte*>)&getAlternativeFunctionName;
             jitImports[(int)EEApiId.EEAI_GetExternalMethodAddress] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_CONST_LOOKUP*, void>)&getExternalMethodAddress;
             jitImports[(int)EEApiId.EEAI_GetDebugInfoForCurrentMethod] = (delegate* unmanaged<IntPtr, CORINFO_LLVM_METHOD_DEBUG_INFO*, void>)&getDebugInfoForCurrentMethod;
+            jitImports[(int)EEApiId.EEAI_GetDebugInfoForInlinee] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_LLVM_METHOD_DEBUG_INFO*, void>)&getDebugInfoForInlinee;
             jitImports[(int)EEApiId.EEAI_GetSingleThreadedCompilationContext] = (delegate* unmanaged<IntPtr, void*>)&getSingleThreadedCompilationContext;
             jitImports[(int)EEApiId.EEAI_GetExceptionHandlingModel] = (delegate* unmanaged<IntPtr, CorInfoLlvmEHModel>)&getExceptionHandlingModel;
             jitImports[(int)EEApiId.EEAI_GetExceptionThrownVariable] = (delegate* unmanaged<IntPtr, IntPtr>)&getExceptionThrownVariable;

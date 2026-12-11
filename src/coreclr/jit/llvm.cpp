@@ -772,6 +772,11 @@ void Llvm::GetDebugInfoForCurrentMethod(CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo)
     CallEEApi<EEAI_GetDebugInfoForCurrentMethod, void>(m_pEECorInfo, pInfo);
 }
 
+void Llvm::GetDebugInfoForInlinee(CORINFO_METHOD_HANDLE inlineeHandle, CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo)
+{
+    CallEEApi<EEAI_GetDebugInfoForInlinee, void>(m_pEECorInfo, inlineeHandle, pInfo);
+}
+
 SingleThreadedCompilationContext* Llvm::GetSingleThreadedCompilationContext()
 {
     return CallEEApi<EEAI_GetSingleThreadedCompilationContext, SingleThreadedCompilationContext*>(m_pEECorInfo);

@@ -46,6 +46,7 @@ enum EEApiId
     EEAI_GetAlternativeFunctionName,
     EEAI_GetExternalMethodAddress,
     EEAI_GetDebugInfoForCurrentMethod,
+    EEAI_GetDebugInfoForInlinee,
     EEAI_GetSingleThreadedCompilationContext,
     EEAI_GetExceptionHandlingModel,
     EEAI_GetExceptionThrownVariable,

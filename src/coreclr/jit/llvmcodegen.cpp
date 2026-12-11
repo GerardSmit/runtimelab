@@ -420,8 +420,6 @@ void Llvm::generateUnwindBlocks()
         }
     }
 
-    // There is no meaningful source location we can attach to the unwind blocks. None of them are "user" code.
-    llvm::DILocation* unwindBlocksDebugLoc = getArtificialDebugLocation();
     jitstd::vector<FunctionData> functionData(_compiler->compFuncCount(), FunctionData{}, alloc);
 
     // Note the iteration order: outer -> inner.
@@ -509,6 +507,7 @@ void Llvm::generateUnwindBlocks()
         if ((model == CORINFO_LLVM_EH_CPP) && (cppExcTupleAlloca == nullptr))
         {
             _builder.restoreIP(getOrCreateEarlyPrologForFunction(funcIdx));
+            _builder.SetCurrentDebugLocation(nullptr); // By convention, prologs have no debug info.
             cppExcTupleAlloca = _builder.CreateAlloca(cppExcTupleLlvmType);
 
             funcData.CppExcTupleAlloca = cppExcTupleAlloca;
@@ -545,7 +544,9 @@ void Llvm::generateUnwindBlocks()
         // We will consider unwind blocks to be inside the handler itself for this emit context.
         LlvmBlockRange unwindLlvmBlocks(unwindLlvmBlock);
         setCurrentEmitContext(funcIdx, ehDsc->ebdEnclosingTryIndex, ehIndex, &unwindLlvmBlocks);
-        _builder.SetCurrentDebugLocation(unwindBlocksDebugLoc);
+
+        // There is no meaningful source location we can attach to the unwind blocks. None of them are "user" code.
+        _builder.SetCurrentDebugLocation(getArtificialDebugLocation());
 
         // Set up entry to the native "catch".
         if ((model == CORINFO_LLVM_EH_CPP) || (model == CORINFO_LLVM_EH_EMULATED))
@@ -2287,17 +2288,12 @@ void Llvm::buildILOffset(GenTreeILOffset* ilOffsetNode)
         return;
     }
 
-    // TODO-LLVM: support accurate debug info for inlinees.
-    DebugInfo debugInfo = ilOffsetNode->gtStmtDI.GetRoot();
-    if (!debugInfo.IsValid())
+    llvm::DILocation* diLocation = getDebugLocation(ilOffsetNode->gtStmtDI);
+    if (diLocation == nullptr)
     {
         // Leave the current DI location unchanged.
         return;
     }
-
-    unsigned ilOffset = debugInfo.GetLocation().GetOffset();
-    unsigned lineNo = getLineNumberForILOffset(ilOffset);
-    llvm::DILocation* diLocation = getDebugLocation(lineNo);
 
     _builder.SetCurrentDebugLocation(diLocation);
 }
@@ -3387,10 +3383,16 @@ void Llvm::setCurrentEmitContext(unsigned funcIdx, unsigned tryIndex, unsigned h
 {
     assert(getLlvmFunctionForIndex(funcIdx) == llvmBlocks->LastBlock->getParent());
 
+    bool isNewFunction = funcIdx != m_currentLlvmFunctionIndex;
     m_currentLlvmFunctionIndex = funcIdx;
     m_currentProtectedRegionIndex = tryIndex;
     m_currentHandlerIndex = hndIndex;
     setCurrentEmitContextBlocks(llvmBlocks);
+
+    if (isNewFunction)
+    {
+        resetDebugLocationForFunction(funcIdx);
+    }
 
     // "Raw" emission contexts do not have a current IR block.
     m_currentBlock = nullptr;

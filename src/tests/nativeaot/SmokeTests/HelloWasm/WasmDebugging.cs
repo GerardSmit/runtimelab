@@ -8,6 +8,7 @@
 //
 using System;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 
 unsafe partial class Program
 {
@@ -34,9 +35,63 @@ unsafe partial class Program
         TestVariables(5, simpleStruct, simpleClass);
         TestSourceFileResolved();
         TestMappedSourceFileResolved();
+        TestInlinedCode(3);
+        TestFunclets(4);
+        TestStaticFields();
 
-        // TODO-LLVM-DI: debugging and EH.
         return 100;
+    }
+
+    private static void TestInlinedCode(int p1)
+    {
+        int result = InlinedCallee(p1);
+        Debugger.Break(); // "result" should be equal to "7".
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int InlinedCallee(int value)
+    {
+        int doubled = value * 2;
+        Debugger.Break(); // In optimized code, the location should be in "InlinedCallee", inlined into "TestInlinedCode".
+        return doubled + 1;
+    }
+
+    private static void TestFunclets(int p1)
+    {
+        int frameLocal = p1;
+        try
+        {
+            frameLocal++;
+            ThrowIfNegative(-p1);
+        }
+        catch (InvalidOperationException) when (Filter(frameLocal))
+        {
+            frameLocal++;
+        }
+        finally
+        {
+            Debugger.Break(); // The location should be in "TestFunclets$Finally"; "frameLocal" should be equal to "6".
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowIfNegative(int value)
+    {
+        if (value < 0)
+        {
+            throw new InvalidOperationException();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool Filter(int value) => value == 5;
+
+    private static void TestStaticFields()
+    {
+        StaticFieldsClass.IntStatic = 1;
+        StaticFieldsClass.ObjectStatic = new SimpleClass() { IntField = 2 };
+        StaticFieldsClass.ThreadStaticInt = 3;
+        Debugger.Break(); // "IntStatic" should be "1", "ObjectStatic->IntField" - "2", "ThreadStaticInt" - "3".
     }
 
     private static void TestBasicTypesDisplay(
@@ -167,6 +222,14 @@ class SimpleClass
 class DerivedClass : SimpleClass
 {
     public long LongField;
+}
+
+class StaticFieldsClass
+{
+    public static int IntStatic;
+    public static SimpleClass ObjectStatic;
+    [ThreadStatic]
+    public static int ThreadStaticInt;
 }
 
 class RecursiveClass
