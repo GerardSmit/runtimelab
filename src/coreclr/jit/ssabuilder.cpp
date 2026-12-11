@@ -1064,23 +1064,19 @@ void SsaBuilder::AddPhiArgsToSuccessors(BasicBlock* block)
         // Walk the statements for phi nodes.
         for (Statement* const stmt : succ->Statements())
         {
-            // Walk the statements for phi nodes.
-            for (Statement* const stmt : succ->Statements())
+            // A prefix of the statements of the block are phi definition nodes. If we complete
+            // processing that prefix, exit.
+            if (!stmt->IsPhiDefnStmt())
             {
-                // A prefix of the statements of the block are phi definition nodes. If we complete
-                // processing that prefix, exit.
-                if (!stmt->IsPhiDefnStmt())
-                {
-                    break;
-                }
-
-                GenTreeLclVar* store  = stmt->GetRootNode()->AsLclVar();
-                GenTreePhi*    phi    = store->Data()->AsPhi();
-                unsigned       lclNum = store->GetLclNum();
-                unsigned       ssaNum = m_renameStack.Top(lclNum);
-
-                AddPhiArg(succ, stmt, phi, lclNum, ssaNum, block);
+                break;
             }
+
+            GenTreeLclVar* store  = stmt->GetRootNode()->AsLclVar();
+            GenTreePhi*    phi    = store->Data()->AsPhi();
+            unsigned       lclNum = store->GetLclNum();
+            unsigned       ssaNum = m_renameStack.Top(lclNum);
+
+            AddPhiArg(succ, stmt, phi, lclNum, ssaNum, block);
         }
 
         // Now handle memory.
