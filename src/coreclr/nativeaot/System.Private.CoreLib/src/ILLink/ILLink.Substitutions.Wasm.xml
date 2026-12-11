@@ -1,10 +1,5 @@
 <linker>
   <assembly fullname="System.Private.CoreLib">
-    <!-- NAOT-LLVM: keep the IL scanner in sync with the LLVM Jit, which does not support WasmBase. -->
-    <!-- TODO-LLVM: remove once WasmBase is supported. -->
-    <type fullname="System.Runtime.Intrinsics.Wasm.WasmBase">
-      <method signature="System.Boolean get_IsSupported()" body="stub" value="false" />
-    </type>
     <!-- NAOT-LLVM: PackedSimd is supported with the "simd128" instruction set only (WasmEnableSIMD=true). The build
          passes this feature switch without it, so that the IL scanner drops the SIMD paths like the Jit does. -->
     <type fullname="System.Runtime.Intrinsics.Wasm.PackedSimd" feature="System.Runtime.Intrinsics.Wasm.PackedSimd.IsSupported" featurevalue="false">

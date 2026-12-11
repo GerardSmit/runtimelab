@@ -2058,10 +2058,23 @@ void Llvm::buildIntrinsic(GenTreeIntrinsic* intrinsicNode)
 {
     llvm::Intrinsic::ID intrinsicId = getLlvmIntrinsic(intrinsicNode->gtIntrinsicName);
     noway_assert(intrinsicId != llvm::Intrinsic::not_intrinsic);
-    assert(varTypeIsFloating(intrinsicNode));
 
-    Type* opLlvmType = getLlvmTypeForVarType(intrinsicNode->TypeGet());
     GenTree* op1 = intrinsicNode->gtGetOp1();
+    if (varTypeIsIntegral(intrinsicNode))
+    {
+        // LeadingZeroCount, TrailingZeroCount and PopCount: the operand type can differ from the result type.
+        Type* opLlvmType = getLlvmTypeForVarType(genActualType(op1));
+        Value* op1Value = consumeValue(op1, opLlvmType);
+        Value* intrinsicValue = (intrinsicId == llvm::Intrinsic::ctpop)
+                                    ? _builder.CreateIntrinsic(intrinsicId, opLlvmType, op1Value)
+                                    : _builder.CreateIntrinsic(intrinsicId, opLlvmType, {op1Value, _builder.getFalse()});
+        intrinsicValue = _builder.CreateZExtOrTrunc(intrinsicValue, getLlvmTypeForVarType(intrinsicNode->TypeGet()));
+        mapGenTreeToValue(intrinsicNode, intrinsicValue);
+        return;
+    }
+
+    assert(varTypeIsFloating(intrinsicNode));
+    Type* opLlvmType = getLlvmTypeForVarType(intrinsicNode->TypeGet());
     GenTree* op2 = intrinsicNode->gtGetOp2();
     Value* op1Value = consumeValue(op1, opLlvmType);
     Value* op2Value = (op2 != nullptr) ? consumeValue(op2, opLlvmType) : nullptr;
@@ -3709,6 +3722,12 @@ llvm::Intrinsic::ID Llvm::getLlvmIntrinsic(NamedIntrinsic intrinsicName) const
             return llvm::Intrinsic::sqrt;
         case NI_System_Math_Truncate:
             return llvm::Intrinsic::trunc;
+        case NI_PRIMITIVE_LeadingZeroCount:
+            return llvm::Intrinsic::ctlz;
+        case NI_PRIMITIVE_PopCount:
+            return llvm::Intrinsic::ctpop;
+        case NI_PRIMITIVE_TrailingZeroCount:
+            return llvm::Intrinsic::cttz;
         default:
             return llvm::Intrinsic::not_intrinsic;
     }

@@ -71,8 +71,9 @@ void Llvm::buildCnsVec(GenTreeVecCon* node)
 //
 bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const
 {
-    // All of PackedSimd is supported, see the header.
-    if (HWIntrinsicInfo::lookupIsa(intrinsic) == InstructionSet_PackedSimd)
+    // All of PackedSimd is supported, see the header. WasmBase is imported as GT_INTRINSIC nodes.
+    CORINFO_InstructionSet isa = HWIntrinsicInfo::lookupIsa(intrinsic);
+    if ((isa == InstructionSet_PackedSimd) || (isa == InstructionSet_WasmBase))
     {
         return true;
     }

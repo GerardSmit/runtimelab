@@ -112,8 +112,11 @@ GenTree* Compiler::impSpecialIntrinsic(NamedIntrinsic        intrinsic,
             assert(sig->numArgs == 1);
 
             op1     = impPopStack().val;
-            retNode = new (this, GT_INTRINSIC) GenTreeIntrinsic(retType, op1, NI_PRIMITIVE_LeadingZeroCount,
+            // NAOT-LLVM: use the type of the operand and cast (value numbering assumes that the result type of
+            // the intrinsic only depends on its operand).
+            retNode = new (this, GT_INTRINSIC) GenTreeIntrinsic(genActualType(op1), op1, NI_PRIMITIVE_LeadingZeroCount,
                                                                 nullptr R2RARG(CORINFO_CONST_LOOKUP{IAT_VALUE}));
+            retNode = gtNewCastNode(retType, retNode, /* unsigned */ true, retType);
             break;
         }
 
@@ -122,8 +125,11 @@ GenTree* Compiler::impSpecialIntrinsic(NamedIntrinsic        intrinsic,
             assert(sig->numArgs == 1);
 
             op1     = impPopStack().val;
-            retNode = new (this, GT_INTRINSIC) GenTreeIntrinsic(retType, op1, NI_PRIMITIVE_TrailingZeroCount,
+            // NAOT-LLVM: use the type of the operand and cast (value numbering assumes that the result type of
+            // the intrinsic only depends on its operand).
+            retNode = new (this, GT_INTRINSIC) GenTreeIntrinsic(genActualType(op1), op1, NI_PRIMITIVE_TrailingZeroCount,
                                                                 nullptr R2RARG(CORINFO_CONST_LOOKUP{IAT_VALUE}));
+            retNode = gtNewCastNode(retType, retNode, /* unsigned */ true, retType);
             break;
         }
 
