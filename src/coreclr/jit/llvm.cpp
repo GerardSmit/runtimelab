@@ -889,6 +889,23 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     return context;
 }
 
+// Leaves a file with the same content alone: the native build compiles a module only when it is newer than its object.
+static void WriteFileIfChanged(StringRef path, StringRef content)
+{
+    {
+        // Unmapped at the end of this scope, so that the file can be written.
+        auto existing = llvm::MemoryBuffer::getFile(path, /* IsText */ false, /* RequiresNullTerminator */ false);
+        if (existing && ((*existing)->getBuffer() == content))
+        {
+            return;
+        }
+    }
+
+    std::error_code code;
+    llvm::raw_fd_ostream fileStream(path, code);
+    fileStream << content;
+}
+
 static void FinishSingleThreadedCompilation(SingleThreadedCompilationContext* context)
 {
     assert(context != nullptr);
@@ -920,8 +937,10 @@ static void FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
         module.print(textOutputStream, nullptr);
     }
 
-    llvm::raw_fd_ostream bitCodeFileStream(outputFilePath, code);
-    llvm::WriteBitcodeToFile(module, bitCodeFileStream);
+    llvm::SmallVector<char, 0> bitCode;
+    llvm::raw_svector_ostream bitCodeStream(bitCode);
+    llvm::WriteBitcodeToFile(module, bitCodeStream);
+    WriteFileIfChanged(outputFilePath, bitCodeStream.str());
 
     delete context;
 }

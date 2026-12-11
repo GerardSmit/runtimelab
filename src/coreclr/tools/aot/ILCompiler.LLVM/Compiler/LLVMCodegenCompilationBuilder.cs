@@ -89,7 +89,8 @@ namespace ILCompiler
         public string Target { get; private set; } = "wasm32-unknown-emscripten";
         public CorInfoLlvmEHModel ExceptionHandlingModel { get; private set; } = CorInfoLlvmEHModel.CORINFO_LLVM_EH_WASM;
 
-        // Below options are debug-only and not supported.
-        public int MaxLlvmModuleCount { get; private set; } = 16;
+        // The number of modules (more precisely, the number of groups of types that the methods are split into). Many
+        // small modules let the native build recompile only the ones that an edit changed.
+        public int MaxLlvmModuleCount { get; private set; } = 64;
     }
 }

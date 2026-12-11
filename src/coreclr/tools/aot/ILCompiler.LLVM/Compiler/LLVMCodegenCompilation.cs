@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -22,7 +23,7 @@ namespace ILCompiler
 {
     public sealed partial class LLVMCodegenCompilation : RyuJitCompilation
     {
-        private Dictionary<int, CorInfoImpl> _compilationContexts;
+        private Dictionary<int, CorInfoImpl> _compilationContexts = new();
         private readonly LLVMCompilationResults _compilationResults = new();
         private readonly ParallelOptions _parallelOptions;
         private string _outputFile;
@@ -175,30 +176,75 @@ namespace ILCompiler
                 Logger.LogMessage($"Compiling {methodsToCompile.Count} methods...");
             }
 
-            int moduleCount = Options.MaxLlvmModuleCount;
-            if (_compilationContexts == null)
+            // The module of a method depends on nothing but the method, and the methods of a module are compiled in
+            // list order. An edit then leaves the other modules unchanged, and the native build can skip them.
+            var methodsByModule = new List<LLVMMethodCodeNode>[Options.MaxLlvmModuleCount];
+            foreach (LLVMMethodCodeNode methodCodeNode in methodsToCompile)
             {
-                _compilationContexts = new(moduleCount);
-                for (int index = 0; index < moduleCount; index++)
+                (methodsByModule[GetModuleIndex(methodCodeNode.Method)] ??= new()).Add(methodCodeNode);
+            }
+
+            var work = new List<(CorInfoImpl Context, List<LLVMMethodCodeNode> Methods)>();
+            for (int index = 0; index < methodsByModule.Length; index++)
+            {
+                if (methodsByModule[index] is List<LLVMMethodCodeNode> methods)
                 {
-                    CorInfoImpl corInfo = new CorInfoImpl(this);
-                    _compilationContexts[index] = CreateModuleCompilationContext(index.ToString());
+                    if (!_compilationContexts.TryGetValue(index, out CorInfoImpl corInfo))
+                    {
+                        corInfo = CreateModuleCompilationContext(index.ToString());
+                        _compilationContexts.Add(index, corInfo);
+                    }
+
+                    work.Add((corInfo, methods));
                 }
             }
 
-            Parallel.For(0, moduleCount, _parallelOptions, index =>
+            // The modules differ in size, so hand them out one at a time, the biggest first.
+            work.Sort((x, y) => y.Methods.Count.CompareTo(x.Methods.Count));
+            Parallel.ForEach(Partitioner.Create(work, EnumerablePartitionerOptions.NoBuffering), _parallelOptions, item =>
             {
-                CorInfoImpl corInfo = _compilationContexts[index];
-                int allMethodsCount = methodsToCompile.Count;
-                int moduleMethodCount = allMethodsCount / moduleCount + 1;
-                int lowMethodIndex = index * moduleMethodCount;
-                int highMethodIndex = Math.Min(lowMethodIndex + moduleMethodCount, allMethodsCount);
-
-                for (int i = lowMethodIndex; i < highMethodIndex; i++)
+                foreach (LLVMMethodCodeNode methodCodeNode in item.Methods)
                 {
-                    CompileSingleMethod(corInfo, methodsToCompile[i]);
+                    CompileSingleMethod(item.Context, methodCodeNode);
                 }
             });
+        }
+
+        private int GetModuleIndex(MethodDesc method)
+        {
+            // Keep the methods of a type together, along with its nested types (lambdas, state machines) and all of
+            // its instantiations. An edit to a source file, which moves the line numbers in the debug info of the
+            // methods after it, then changes few modules.
+            uint hash = 2166136261;
+            if (method.OwningType.GetTypeDefinition() is MetadataType { IsModuleType: false } type)
+            {
+                while (type.ContainingType is MetadataType containingType)
+                {
+                    type = containingType;
+                }
+
+                hash = Hash(hash, type.Namespace.AsSpan());
+                hash = Hash(hash, "."u8);
+                hash = Hash(hash, type.Name.AsSpan());
+            }
+            else
+            {
+                // Arrays have no type definition, and the module type collects unrelated stubs.
+                hash = Hash(hash, NodeFactory.NameMangler.GetMangledMethodName(method).AsSpan());
+            }
+
+            return (int)(hash % (uint)Options.MaxLlvmModuleCount);
+
+            // FNV-1a. "string.GetHashCode" differs between processes.
+            static uint Hash(uint hash, ReadOnlySpan<byte> bytes)
+            {
+                foreach (byte b in bytes)
+                {
+                    hash = (hash ^ b) * 16777619;
+                }
+
+                return hash;
+            }
         }
 
         private void CompileSingleMethod(CorInfoImpl corInfo, LLVMMethodCodeNode methodCodeNodeNeedingCode)
