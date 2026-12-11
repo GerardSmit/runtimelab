@@ -63,6 +63,11 @@ New-Item -ItemType Directory -Force $WorkDir | Out-Null
 
 $Dotnet = Join-Path $RepoRoot ($IsWindows ? "dotnet.cmd" : "dotnet.sh")
 
+# A build process which stays around keeps the build tasks of the packages loaded, and with that locked:
+# the next run of this script could not remove its working directory.
+$env:MSBUILDDISABLENODEREUSE = "1"
+$env:DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER = "1"
+
 function Get-NodeExecutable
 {
     $Node = $env:NODEJS_EXECUTABLE
