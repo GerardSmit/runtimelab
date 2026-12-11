@@ -24,6 +24,7 @@ public static class Program
         Run(nameof(GCWhileOtherThreadSpins), GCWhileOtherThreadSpins);
         Run(nameof(FinalizerThread), FinalizerThread);
         Run(nameof(ThreadPoolTasks), ThreadPoolTasks);
+        Run(nameof(StackLimitsOnOtherThreads), StackLimitsOnOtherThreads);
 
         Console.WriteLine(s_failed == 0 ? "All passed" : $"{s_failed} failed");
         return s_failed == 0 ? 100 : 1;
@@ -345,5 +346,55 @@ public static class Program
             sum += task.Result;
         }
         return sum == 140 && Parallel.For(0, 100, _ => { }).IsCompleted;
+    }
+
+    [InlineArray(256)]
+    private struct References
+    {
+        private object _element;
+    }
+
+    // The references are live across the recursive call, so they are on the shadow stack: each level uses a
+    // bit more than 1 KB of it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int RecurseWhileSufficientStack(int depth)
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return depth;
+        }
+
+        References references = default;
+        object boxedDepth = depth;
+        for (int i = 0; i < 256; i++)
+        {
+            references[i] = boxedDepth;
+        }
+
+        int result = RecurseWhileSufficientStack(depth + 1);
+
+        GC.KeepAlive(references[depth % 256]);
+        return result;
+    }
+
+    // Every thread gets its own shadow stack and stack limits. With a 1 MB stack, the shadow stack holds a bit
+    // less than 1024 levels, minus the 64 KB that TryEnsureSufficientExecutionStack keeps free.
+    private static bool StackLimitsOnOtherThreads()
+    {
+        const int StackSize = 1024 * 1024;
+        var depths = new int[2];
+        Thread[] threads =
+        [
+            new Thread(() => depths[0] = RecurseWhileSufficientStack(0), StackSize),
+            new Thread(() => depths[1] = RecurseWhileSufficientStack(0), StackSize),
+        ];
+        foreach (Thread thread in threads)
+        {
+            thread.Start();
+        }
+        JoinAll(threads);
+
+        Console.WriteLine($"  TryEnsureSufficientExecutionStack returned false at depths {depths[0]} and {depths[1]}");
+        return depths[0] >= 512 && depths[0] <= 1024 && depths[1] >= 512 && depths[1] <= 1024;
     }
 }

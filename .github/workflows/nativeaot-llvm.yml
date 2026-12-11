@@ -797,7 +797,8 @@ jobs:
           path: artifacts/log/**
           retention-days: 7
 
-  # The threads smoke tests (WasmThreads, and UnitTests with its threading tests) on the threaded runtime.
+  # The threads smoke tests (WasmThreads, and UnitTests with its threading tests) and the stack overflow
+  # checks on the threaded runtime.
   # TODO-LLVM: wasmtime 47 drops wasi-threads (-S threads); keep this job on a wasmtime that still has it
   # (46 or older) when the pin moves past it, see https://github.com/GerardSmit/runtimelab/issues/132.
   runtime-tests-wasi-threads:
@@ -854,6 +855,7 @@ jobs:
         run: >-
           ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm wasi ci
           tree nativeaot/SmokeTests/WasmThreads tree nativeaot/SmokeTests/UnitTests
+          test nativeaot/SmokeTests/HelloWasm/StackOverflowTests.csproj
           /p:LibrariesConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true
 
       - name: Run the threads tests
