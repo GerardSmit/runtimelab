@@ -741,7 +741,7 @@ void Llvm::generateBlock(BasicBlock* block)
             break;
         case BBJ_EHFAULTRET:
             // "fgCreateMonitorTree" forgets to insert RETFILT nodes for some faults. Compensate.
-            if (!_builder.GetInsertBlock()->hasTerminator())
+            if (_builder.GetInsertBlock()->getTerminator() == nullptr)
             {
                 emitUnwindToOuterHandlerFromFault();
             }
@@ -3430,7 +3430,7 @@ void Llvm::setCurrentEmitContextForBlock(BasicBlock* block)
 void Llvm::setCurrentEmitContextBlocks(LlvmBlockRange* llvmBlocks)
 {
     llvm::BasicBlock* insertLlvmBlock = llvmBlocks->LastBlock;
-    if (insertLlvmBlock->hasTerminator())
+    if (insertLlvmBlock->getTerminator() != nullptr)
     {
         _builder.SetInsertPoint(insertLlvmBlock->getTerminator());
     }
@@ -3634,7 +3634,7 @@ InsertPoint Llvm::getOrCreateEarlyPrologForFunction(unsigned funcIdx)
         llvm::BasicBlock* prologLlvmBlock =
             llvm::BasicBlock::Create(m_context->Context, BBNAME("BB", 0), llvmFunc, llvmFuncBlock);
 
-        inst = llvm::UncondBrInst::Create(llvmFuncBlock, prologLlvmBlock);
+        inst = llvm::BranchInst::Create(llvmFuncBlock, prologLlvmBlock);
         funcInfo.LastEarlyPrologInst = inst;
     }
     return {inst->getParent(), inst->getIterator()};

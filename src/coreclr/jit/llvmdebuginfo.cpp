@@ -242,7 +242,7 @@ public:
     {
         DICompositeType* debugOwnerType = llvm::cast<DICompositeType>(GetEmittedType(pInfo->OwnerType));
         DISubroutineType* debugFuncType = llvm::cast<DISubroutineType>(GetEmittedType(pInfo->Type));
-        llvm::DITypeArray debugFuncParamTypes = debugFuncType->getTypeArray();
+        llvm::DITypeRefArray debugFuncParamTypes = debugFuncType->getTypeArray();
 
         DINode::DIFlags diFlags = DINode::FlagPrototyped;
         if (debugFuncParamTypes.size() < 2 || !debugFuncParamTypes[1]->isObjectPointer())
@@ -557,7 +557,7 @@ private:
             debugParameters.push_back(GetEmittedType(pInfo->ArgumentTypes[i]));
         }
 
-        llvm::DITypeArray debugParametersArray = m_diBuilder.getOrCreateTypeArray(debugParameters);
+        llvm::DITypeRefArray debugParametersArray = m_diBuilder.getOrCreateTypeArray(debugParameters);
         DIType* debugFuncType = m_diBuilder.createSubroutineType(debugParametersArray);
         return debugFuncType;
     }
@@ -631,7 +631,7 @@ private:
         // needed had LLVM had a way to emit DWARF's DW_FORM_ref_addr relocations directly. Alas, we have to rely on
         // forward declarations, which won't be resolved by the simple-minded GC algorithm in wasmtime.
         // TODO-LLVM-DI: make this into a linked list of some kind to avoid algorithmic problems in consumers.
-        llvm::DITypeArray diRootedTypes = llvm::DINode::getDistinct(m_context->Context, {nullptr});
+        llvm::DITypeRefArray diRootedTypes = llvm::DINode::getDistinct(m_context->Context, {nullptr});
         for (int i = 0; i < m_diTypes.size(); i++)
         {
             DIType* diType = m_diTypes[i];
