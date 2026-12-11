@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-import NativeAOT from "consts:nativeAOT";
 import { MonoMethod } from "./types/internal";
 import { NativePointer } from "./types/emscripten";
 import { mono_assert, runtimeHelpers } from "./globals";
@@ -1118,9 +1117,6 @@ export function mono_wasm_free_method_data (
 }
 
 export function jiterpreter_dump_stats (concise?: boolean): void {
-    if (NativeAOT) {
-        return;
-    }
     if (!runtimeHelpers.runtimeReady) {
         return;
     }

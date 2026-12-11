@@ -12,6 +12,7 @@
 #   host-windows/-linux     per host OS: LLVM (cached), ILC and the LLVM RyuJit, the host packages
 #   smoke-windows/-linux    per host OS and target, after target and host-<os>: test-packages.ps1
 #   runtime-tests-...       per host OS and target, after target and host-<os>: src/tests/nativeaot
+#   library-tests-linux     after target and host-linux: the JS interop tests, in NodeJS and in Chrome
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests)
 #
 # The target packages do not depend on the host OS, so they are built once, on Linux. The host
@@ -123,9 +124,12 @@ jobs:
           retention-days: 14
 
       # The runtime tests build against the in-tree layout (artifacts/bin), not against the packages.
+      # The library tests also build CoreLib, which compiles a file that the native build generates.
       # A tarball keeps the file modes.
       - name: Archive the in-tree build
-        run: tar -cf artifacts/bin.tar artifacts/bin
+        run: >-
+          tar -cf artifacts/bin.tar artifacts/bin
+          artifacts/obj/coreclr/$TARGET_OS.wasm.$BUILD_CONFIG/nativeaot/Runtime/Portable/AsmOffsetsPortable.cs
 
       - name: Upload the in-tree build
         uses: actions/upload-artifact@v4
@@ -605,6 +609,79 @@ jobs:
         with:
           name: logs-runtime-tests-linux-${{ matrix.target_os }}
           path: artifacts/log/**
+          retention-days: 7
+
+  # The library tests of the JS interop, on the JS host of the packages: in NodeJS and in Chrome,
+  # through XHarness. Like the runtime tests, they build against the in-tree layout.
+  library-tests-linux:
+    name: JS interop tests on ${{ matrix.engine }} (linux-x64 host)
+    needs: [target, host-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: NodeJS
+            test_args: ''
+          - engine: Chrome
+            test_args: /p:Scenario=WasmTestOnChrome
+    env:
+      TEST_PROJECT: src/libraries/System.Runtime.InteropServices.JavaScript/tests/System.Runtime.InteropServices.JavaScript.UnitTests/System.Runtime.InteropServices.JavaScript.Tests.csproj
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: browser
+          install-dir: ${{ runner.temp }}/wasm-tools
+          test-tools: 'true'
+
+      - name: Download the in-tree build
+        uses: actions/download-artifact@v4
+        with:
+          name: intree-browser-wasm
+          path: ${{ runner.temp }}/intree
+
+      - name: Download the compiler
+        uses: actions/download-artifact@v4
+        with:
+          name: ilc-linux-x64
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the in-tree build and the compiler
+        run: |
+          tar -xf "$RUNNER_TEMP/intree/bin.tar"
+          tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
+
+      - name: Restore XHarness
+        run: ./dotnet.sh tool restore
+
+      # The runner image comes with Chrome and the ChromeDriver that matches it.
+      - name: Add ChromeDriver to the path
+        if: matrix.engine == 'Chrome'
+        run: echo "$CHROMEWEBDRIVER" >> "$GITHUB_PATH"
+
+      # The compiler of the host job is the published one, which a local build does not look for.
+      - name: Build and run the tests
+        run: >-
+          ./dotnet.sh build /t:Test "$TEST_PROJECT" -c $BUILD_CONFIG
+          /p:TargetOS=browser /p:TargetArchitecture=wasm /p:TestNativeAot=true
+          /p:RuntimeConfiguration=$BUILD_CONFIG
+          /p:CoreCLRCrossILCompilerDir="$GITHUB_WORKSPACE/artifacts/bin/coreclr/linux.x64.$BUILD_CONFIG/ilc-published/"
+          ${{ matrix.test_args }}
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-library-tests-linux-${{ matrix.engine }}
+          path: artifacts/bin/System.Runtime.InteropServices.JavaScript.Tests/**/xharness-output/**
           retention-days: 7
 
   publish:

@@ -1,5 +1,5 @@
-# Smoke tests the NativeAOT-LLVM packages produced by the build: publishes a small application
-# against them, the same way a user's project consumes them, and runs the result.
+# Smoke tests the NativeAOT-LLVM packages produced by the build: publishes small applications
+# against them, the same way a user's project consumes them, and runs the results.
 [CmdletBinding(PositionalBinding=$false)]
 param(
     [ValidateSet("browser","wasi")][string]$TargetOS = "browser",
@@ -27,18 +27,14 @@ if (!$IlcPackage)
 $PackageVersion = $IlcPackage.BaseName.Substring("Microsoft.DotNet.ILCompiler.LLVM.".Length)
 Write-Host "Testing the $TargetOS-wasm packages of version $PackageVersion from '$PackagesPath'"
 
-# The application is built outside of the repository's build infrastructure, with its own package cache,
+# The applications are built outside of the repository's build infrastructure, with their own package cache,
 # so that neither the repo-level MSBuild files nor previously restored packages of the same version leak in.
 $WorkDir = Join-Path $RepoRoot "artifacts" "naot-llvm-smoke-test" $TargetOS
 if (Test-Path $WorkDir)
 {
     Remove-Item -Recurse -Force $WorkDir
 }
-# The project lives in a subdirectory so that the package cache (see NuGet.config below) is not
-# picked up by the default item globs of the project.
-$AppDir = Join-Path $WorkDir "app"
-New-Item -ItemType Directory -Force $AppDir | Out-Null
-Copy-Item (Join-Path $PSScriptRoot "smoke-test" "*") $AppDir
+New-Item -ItemType Directory -Force $WorkDir | Out-Null
 
 "<Project />" > (Join-Path $WorkDir "Directory.Build.props")
 "<Project />" > (Join-Path $WorkDir "Directory.Build.targets")
@@ -61,57 +57,83 @@ Copy-Item (Join-Path $PSScriptRoot "smoke-test" "*") $AppDir
 "@ > (Join-Path $WorkDir "NuGet.config")
 
 $Dotnet = Join-Path $RepoRoot ($IsWindows ? "dotnet.cmd" : "dotnet.sh")
-$PublishDir = Join-Path $WorkDir "publish"
 
-Push-Location $AppDir
-try
+function Get-NodeExecutable
 {
-    & $Dotnet publish SmokeTest.csproj -r "$TargetOS-wasm" -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" -bl:publish.binlog
-    if ($LastExitCode -ne 0)
+    $Node = $env:NODEJS_EXECUTABLE
+    if (!$Node -and $env:EMSDK_NODE) { $Node = $env:EMSDK_NODE }
+    if (!$Node -and $env:EMSDK)
     {
-        Write-Error "Publishing the smoke test failed"
+        $Node = Get-ChildItem (Join-Path $env:EMSDK "node") -Recurse -Include "node.exe","node" -File -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
     }
-
-    if ($TargetOS -eq "browser")
-    {
-        $Node = $env:NODEJS_EXECUTABLE
-        if (!$Node -and $env:EMSDK_NODE) { $Node = $env:EMSDK_NODE }
-        if (!$Node -and $env:EMSDK)
-        {
-            $Node = Get-ChildItem (Join-Path $env:EMSDK "node") -Recurse -Include "node.exe","node" -File -ErrorAction SilentlyContinue |
-                Select-Object -First 1 -ExpandProperty FullName
-        }
-        if (!$Node) { $Node = "node" }
-
-        Write-Host "Running: $Node $(Join-Path $PublishDir 'SmokeTest.js')"
-        $Output = & $Node (Join-Path $PublishDir "SmokeTest.js") 2>&1 | ForEach-Object { "$_" }
-    }
-    else
-    {
-        Write-Host "Running: wasmtime run -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 $(Join-Path $PublishDir 'SmokeTest.wasm')"
-        $Output = & wasmtime run -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 (Join-Path $PublishDir "SmokeTest.wasm") 2>&1 | ForEach-Object { "$_" }
-    }
-    $ExitCode = $LastExitCode
-
-    # WASI only tells the host whether the application succeeded; the actual exit code is printed instead.
-    $ExitCodeMarker = $Output | Select-String -Pattern '^WASM EXIT (-?\d+)$' | Select-Object -Last 1
-    if (($TargetOS -eq "wasi") -and $ExitCodeMarker)
-    {
-        $ExitCode = [int]$ExitCodeMarker.Matches[0].Groups[1].Value
-    }
-
-    $Output | Write-Host
-    Write-Host "Exit code: $ExitCode"
-
-    if (($Output -notcontains "PASSED") -or ($ExitCode -ne 100))
-    {
-        Write-Error "The smoke test failed (expected the output to contain 'PASSED' and the exit code to be 100)"
-    }
-    Write-Host "The $TargetOS-wasm smoke test passed"
+    if (!$Node) { $Node = "node" }
+    return $Node
 }
-finally
+
+# Publishes the application in the directory "$SourceName" next to this script and runs it.
+# "$EntryFile" is the JS file to run for an application which is started from JS.
+function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null)
 {
-    Pop-Location
+    # The project lives in a subdirectory so that the package cache (see NuGet.config above) is not
+    # picked up by the default item globs of the project.
+    $AppDir = Join-Path $WorkDir $SourceName
+    New-Item -ItemType Directory -Force $AppDir | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot $SourceName "*") $AppDir
+
+    $PublishDir = Join-Path $WorkDir "publish" $SourceName
+
+    Push-Location $AppDir
+    try
+    {
+        & $Dotnet publish "$ProjectName.csproj" -r "$TargetOS-wasm" -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" -bl:publish.binlog
+        if ($LastExitCode -ne 0)
+        {
+            Write-Error "Publishing '$ProjectName' failed"
+        }
+
+        if ($TargetOS -eq "browser")
+        {
+            $Node = Get-NodeExecutable
+            $FileToRun = Join-Path $PublishDir ($EntryFile ? $EntryFile : "$ProjectName.js")
+
+            Write-Host "Running: $Node $FileToRun"
+            $Output = & $Node $FileToRun 2>&1 | ForEach-Object { "$_" }
+        }
+        else
+        {
+            Write-Host "Running: wasmtime run -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 $(Join-Path $PublishDir "$ProjectName.wasm")"
+            $Output = & wasmtime run -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 (Join-Path $PublishDir "$ProjectName.wasm") 2>&1 | ForEach-Object { "$_" }
+        }
+        $ExitCode = $LastExitCode
+
+        # WASI only tells the host whether the application succeeded; the actual exit code is printed instead.
+        $ExitCodeMarker = $Output | Select-String -Pattern '^WASM EXIT (-?\d+)$' | Select-Object -Last 1
+        if (($TargetOS -eq "wasi") -and $ExitCodeMarker)
+        {
+            $ExitCode = [int]$ExitCodeMarker.Matches[0].Groups[1].Value
+        }
+
+        $Output | Write-Host
+        Write-Host "Exit code: $ExitCode"
+
+        if (($Output -notcontains "PASSED") -or ($ExitCode -ne 100))
+        {
+            Write-Error "'$ProjectName' failed (expected the output to contain 'PASSED' and the exit code to be 100)"
+        }
+        Write-Host "The $TargetOS-wasm test '$ProjectName' passed"
+    }
+    finally
+    {
+        Pop-Location
+    }
+}
+
+Test-Application "smoke-test" "SmokeTest"
+if ($TargetOS -eq "browser")
+{
+    # The JS interop, with the application started by the JS runtime of the packages.
+    Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs"
 }
 
 # The exit code of the application must not become the exit code of the script.

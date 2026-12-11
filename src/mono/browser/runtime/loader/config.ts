@@ -1,8 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-import NativeAOT from "consts:nativeAOT";
-
 import BuildConfiguration from "consts:configuration";
 import WasmEnableThreads from "consts:wasmEnableThreads";
 
@@ -234,22 +232,6 @@ export async function mono_wasm_load_config (module: DotnetModuleInternal): Prom
         return;
     }
     try {
-        if (NativeAOT && !loaderHelpers.config?.resources) {
-            // TODO-LLVM: embed (part of) the config at app compile time.
-            if (!loaderHelpers.config) {
-                loaderHelpers.config = {};
-            }
-
-            loaderHelpers.config.resources = {
-                assembly: [],
-                jsModuleNative: [{ name: "dotnet.native.js" }],
-                jsModuleRuntime: [{ name: "dotnet.runtime.js" }],
-                wasmNative: [{ name: "dotnet.native.wasm" }],
-                vfs: [],
-                satelliteResources: {},
-            };
-        }
-
         configLoaded = true;
 
         normalizeConfig();

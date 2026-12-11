@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 import BuildConfiguration from "consts:configuration";
+import RuntimeFlavor from "consts:runtimeFlavor";
 
 import type { BindingClosureCS, BoundMarshalerToCs, CSFnHandle, JSFunctionSignature } from "./types";
 
@@ -14,6 +15,7 @@ import { bindArgMarshalToJs, endMarshalTaskToJs, releaseEagerTaskHolder } from "
 import { assertJsInterop, assertRuntimeRunning, endMeasure, isRuntimeRunning, startMeasure } from "./utils";
 import { MarshalerType, MeasuredBlock } from "./types";
 import { boundCsFunctionSymbol, exportsByAssembly } from "./gc-handles";
+import { getJSExportWrapper } from "./nativeaot";
 
 export async function getAssemblyExports(assemblyName: string): Promise<any> {
     assertJsInterop();
@@ -31,6 +33,10 @@ export async function getAssemblyExports(assemblyName: string): Promise<any> {
 export function bindCsFunction(methodHandle: CSFnHandle, assemblyName: string, namespaceName: string, shortClassName: string, methodName: string, signatureHash: number, signature: JSFunctionSignature): void {
     const fullyQualifiedName = `[${assemblyName}] ${namespaceName}.${shortClassName}:${methodName}`;
     const mark = startMeasure();
+    if (RuntimeFlavor === "NativeAOT") {
+        // NAOT-LLVM: the method handle is the WASM export of the wrapper.
+        methodHandle = getJSExportWrapper(assemblyName, namespaceName, shortClassName, methodName, signatureHash) as any;
+    }
     dotnetLogger.debug(() => `Binding [JSExport] ${namespaceName}.${shortClassName}:${methodName} from ${assemblyName} assembly`);
     const version = getSignatureVersion(signature);
     dotnetAssert.fastCheck(version === 2, () => `Signature version ${version} mismatch.`);

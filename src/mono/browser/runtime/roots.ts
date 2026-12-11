@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-import NativeAOT from "consts:nativeAOT";
 import WasmEnableThreads from "consts:wasmEnableThreads";
 
 import cwraps from "./cwraps";
@@ -46,15 +45,6 @@ export function mono_wasm_new_root_buffer (capacity: number, name?: string): Was
  * Releasing this root will not de-allocate the root space. You still need to call .release().
  */
 export function mono_wasm_new_external_root<T extends MonoObject> (address: VoidPtr | MonoObjectRef): WasmRoot<T> {
-    if (NativeAOT) {
-        return {
-            // eslint-disable-next-line @typescript-eslint/no-empty-function
-            release: () => {},
-            // eslint-disable-next-line @typescript-eslint/no-empty-function
-            clear: () => {}
-        } as unknown as WasmRoot<T>;
-    }
-
     if (WasmEnableThreads && runtimeHelpers.disableManagedTransition) throw new Error("External roots are not supported in multithreaded mode");
     let result: WasmExternalRoot<T>;
 

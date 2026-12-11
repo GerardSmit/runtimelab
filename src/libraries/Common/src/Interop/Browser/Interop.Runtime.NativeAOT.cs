@@ -19,10 +19,6 @@ internal static partial class Interop
         public static unsafe partial IntPtr InvokeJSImportST(int importHandle, nint args);
         [LibraryImport(JSLibrary, EntryPoint = "SystemInteropJS_InvokeJSFunction")]
         public static unsafe partial void InvokeJSFunction(IntPtr bound_function_js_handle, nint data);
-        [LibraryImport(JSLibrary, EntryPoint = "mono_wasm_invoke_js_import", StringMarshalling = StringMarshalling.Utf16)]
-        public static unsafe partial void InvokeJSImport(IntPtr fn_handle, nint data);
-        [LibraryImport(JSLibrary, EntryPoint = "mono_wasm_bind_cs_function", StringMarshalling = StringMarshalling.Utf16)]
-        public static unsafe partial void BindCSFunction(string fully_qualified_name, int fully_qualified_name_length, int signature_hash, void* signature, out int is_exception);
         [LibraryImport(JSLibrary, EntryPoint = "SystemInteropJS_ResolveOrRejectPromise", StringMarshalling = StringMarshalling.Utf16)]
         public static unsafe partial void ResolveOrRejectPromise(nint data);
         [LibraryImport(JSLibrary, EntryPoint = "SystemInteropJS_CancelPromise", StringMarshalling = StringMarshalling.Utf16)]

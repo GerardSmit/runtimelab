@@ -7,11 +7,6 @@ declare module "consts:*" {
     export default constant;
 }
 
-declare module "consts:nativeAOT" {
-    const constant: boolean;
-    export default constant;
-}
-
 declare module "consts:wasmEnableThreads" {
     const constant: boolean;
     export default constant;

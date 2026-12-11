@@ -51,7 +51,7 @@ export async function mono_run_main (main_assembly_name?: string, args?: string[
         }
     }
 
-    mono_wasm_set_main_args(main_assembly_name, args); // TODO-LLVM: implement.
+    mono_wasm_set_main_args(main_assembly_name, args);
     loaderHelpers.config.mainAssemblyName = main_assembly_name;
 
     if (runtimeHelpers.waitForDebugger == -1) {

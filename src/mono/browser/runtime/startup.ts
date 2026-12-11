@@ -1,8 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-import NativeAOT from "consts:nativeAOT";
-
 import WasmEnableThreads from "consts:wasmEnableThreads";
 import BuildConfiguration from "consts:configuration";
 
@@ -379,9 +377,6 @@ export function mono_wasm_setenv (name: string, value: string): void {
 }
 
 export function mono_wasm_set_runtime_options (options: string[]): void {
-    if (NativeAOT) {
-        return;
-    }
     if (!Array.isArray(options))
         throw new Error("Expected runtimeOptions to be an array of strings");
 
@@ -509,9 +504,6 @@ async function maybeSaveInterpPgoTable () {
 }
 
 export function mono_wasm_load_runtime (): void {
-    if (NativeAOT) {
-        return;
-    }
     mono_log_debug("mono_wasm_load_runtime");
     try {
         const mark = startMeasure();
@@ -577,9 +569,7 @@ export function bindings_init (): void {
     runtimeHelpers.mono_wasm_bindings_is_ready = true;
     try {
         const mark = startMeasure();
-        if (!NativeAOT) {
-            strings_init();
-        }
+        strings_init();
         init_managed_exports();
         initialize_marshalers_to_js();
         initialize_marshalers_to_cs();

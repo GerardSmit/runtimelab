@@ -27,24 +27,13 @@ public class WasmTestRunner : WasmApplicationEntryPoint
 
 
 #else
-#if SINGLE_FILE_TEST_RUNNER
-    public static void Main(string[] args)
-    {
-        DeferredMain(args);
-    }
-
-    private static async void DeferredMain(string[] args)
-    {
-        Environment.Exit(await MainAsync(args));
-    }
-#else
     public static Task<int> Main(string[] args)
     {
         return MainAsync(args);
     }
-#endif // SINGLE_FILE_TEST_RUNNER
-#endif // TARGET_WASI
+#endif
 
+#if !SINGLE_FILE_TEST_RUNNER
     // WASM-TODO: workaround for https://github.com/dotnet/runtime/issues/122972
     protected override IEnumerable<TestAssemblyInfo> GetTestAssemblies()
     {
@@ -52,6 +41,7 @@ public class WasmTestRunner : WasmApplicationEntryPoint
         Assembly assembly = Assembly.Load(an);
         return new[] { new TestAssemblyInfo(assembly, TestAssembly) };
     }
+#endif
 
     public static async Task<int> MainAsync(string[] args)
     {

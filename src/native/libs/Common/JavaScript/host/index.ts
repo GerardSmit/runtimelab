@@ -6,6 +6,7 @@ import { InternalExchangeIndex } from "./types";
 import { _ems_ } from "../ems-ambient";
 
 import GitHash from "consts:gitHash";
+import RuntimeFlavor from "consts:runtimeFlavor";
 
 import { runMain, runMainAndExit, initializeCoreCLR } from "./host";
 import { registerPdbBytes, instantiateWebcilModule, registerDllBytes, installVfsFile, loadIcuData, instantiateWasm, } from "./assets";
@@ -55,7 +56,7 @@ function setupEmscripten() {
     if (!loaderConfig.resources ||
         !loaderConfig.resources.assembly ||
         !loaderConfig.resources.coreAssembly ||
-        loaderConfig.resources.coreAssembly.length === 0 ||
+        (loaderConfig.resources.coreAssembly.length === 0 && RuntimeFlavor !== "NativeAOT") || // NAOT-LLVM: no assemblies to load.
         !loaderConfig.mainAssemblyName ||
         !loaderConfig.virtualWorkingDirectory ||
         !loaderConfig.environmentVariables) {

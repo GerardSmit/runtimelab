@@ -3,6 +3,7 @@
 
 import type { Assets, LoaderConfig, LoaderConfigInternal } from "./types";
 import { browserVirtualAppBase } from "./per-module";
+import RuntimeFlavor from "consts:runtimeFlavor";
 
 export const loaderConfig: LoaderConfigInternal = {};
 
@@ -14,7 +15,8 @@ export function validateLoaderConfig(): void {
     if (!loaderConfig.mainAssemblyName) {
         throw new Error("Loader configuration error: 'mainAssemblyName' is required.");
     }
-    if (!loaderConfig.resources || !loaderConfig.resources.coreAssembly || loaderConfig.resources.coreAssembly.length === 0) {
+    // NAOT-LLVM: there are no assemblies to load on NativeAOT.
+    if (!loaderConfig.resources || !loaderConfig.resources.coreAssembly || (loaderConfig.resources.coreAssembly.length === 0 && RuntimeFlavor !== "NativeAOT")) {
         throw new Error("Loader configuration error: 'resources.coreAssembly' is required and must contain at least one assembly.");
     }
 }

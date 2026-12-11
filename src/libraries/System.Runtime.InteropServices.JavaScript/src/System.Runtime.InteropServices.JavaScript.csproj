@@ -21,10 +21,6 @@
     <EmitCompilerGeneratedFiles Condition="'$(Configuration)' == 'Debug' and '$(TargetPlatformIdentifier)' == 'browser'">true</EmitCompilerGeneratedFiles>
   </PropertyGroup>
 
-  <!-- TODO-LLVM: This is not upstreamable because it makes the build runtime-specific. -->
-  <PropertyGroup>
-    <DefineConstants Condition="'$(RuntimeFlavor)' == 'CoreCLR'">$(DefineConstants);NATIVE_AOT</DefineConstants>
-  </PropertyGroup>
   <ItemGroup>
     <Compile Include="System.Runtime.InteropServices.JavaScript.SupportedOSPlatform.cs" />
   </ItemGroup>
@@ -35,8 +31,10 @@
     <Compile Include="$(CommonPath)Interop\Browser\Interop.Runtime.NativeAOT.cs" Link="System\Runtime\InteropServices\JavaScript\Interop\Interop.Runtime.NativeAOT.cs" Condition="'$(RuntimeFlavor)' == 'CoreCLR'" />
     <Compile Include="$(CommonPath)Interop\Browser\Interop.Runtime.Mono.cs" Link="System\Runtime\InteropServices\JavaScript\Interop\Interop.Runtime.Mono.cs" Condition="'$(RuntimeFlavor)' == 'Mono'" />
     <Compile Include="System\Runtime\InteropServices\JavaScript\Interop\JavaScriptImports.Generated.cs" />
-    <!-- NAOT-LLVM: our JS runtime is the Mono-derived one ("src/mono/browser/runtime"), so we use the "Mono" files and not the "CoreCLR" ones. -->
-    <Compile Include="System\Runtime\InteropServices\JavaScript\Interop\JavaScriptExports.Mono.cs" />
+    <Compile Include="System\Runtime\InteropServices\JavaScript\Interop\JavaScriptExports.Mono.cs" Condition="'$(RuntimeFlavor)' == 'Mono'" />
+    <Compile Include="System\Runtime\InteropServices\JavaScript\Interop\JavaScriptExports.CoreCLR.cs" Condition="'$(RuntimeFlavor)' == 'CoreCLR'" />
+    <!-- NAOT-LLVM: the NativeAOT implementation of what the JS runtime expects from the CoreCLR browser host. -->
+    <Compile Include="System\Runtime\InteropServices\JavaScript\Interop\JavaScriptExports.NativeAOT.cs" Condition="'$(RuntimeFlavor)' == 'CoreCLR'" />
 
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSHost.cs" />
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSMarshalerType.cs" />
@@ -46,7 +44,9 @@
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSType.cs" />
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSFunctionBinding.cs" />
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSHostImplementation.cs" />
-    <Compile Include="System\Runtime\InteropServices\JavaScript\JSHostImplementation.Mono.cs" />
+    <Compile Include="System\Runtime\InteropServices\JavaScript\JSHostImplementation.Mono.cs" Condition="'$(RuntimeFlavor)' == 'Mono'" />
+    <!-- NAOT-LLVM: "JSHostImplementation.CoreCLR.cs" finds the exported methods with reflection, we use WASM exports. -->
+    <Compile Include="System\Runtime\InteropServices\JavaScript\JSHostImplementation.NativeAOT.cs" Condition="'$(RuntimeFlavor)' == 'CoreCLR'" />
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSHostImplementation.Types.cs" />
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSMarshalerArgument.cs" />
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSException.cs" />

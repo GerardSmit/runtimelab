@@ -9,10 +9,15 @@
     <NativeBinary>$(NativeOutputPath)dotnet.native.js</NativeBinary>
     <IlcExportUnmanagedEntrypoints>true</IlcExportUnmanagedEntrypoints><!-- For JSExports -->
 
-    <!-- The async entry point JSExport will be our "Main", so we don't want the IL entrypoint
-         to be exported. Additionally, the hosted application model is essentially a "library"
-         one, expected to be reentrant (e. g. there is no shutdown handling by the entry point). -->
+    <!-- The JS runtime starts the application through an exported function ("BrowserHost_ExecuteAssembly"),
+         so we don't want the IL entrypoint to be exported. Additionally, the hosted application model is
+         essentially a "library" one, expected to be reentrant (e. g. there is no shutdown handling by the
+         entry point). -->
     <IlcIsLibLikeApp>true</IlcIsLibLikeApp>
+
+    <!-- The diagnostics module of the JS runtime is what reports the exit of the application to a test
+         harness, among other things. It is loaded under the same conditions as with the other runtimes. -->
+    <DotNetJsEmitDiagnosticModule Condition="'$(DotNetJsEmitDiagnosticModule)' == '' and ('$(EnableDiagnostics)' == 'true' or '$(WasmEmitSymbolMap)' == 'true' or '$(WasmTestSupport)' == 'true')">true</DotNetJsEmitDiagnosticModule>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">
@@ -21,38 +26,20 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Emscripten methods used by the JS runtime. Keep in loose sync with the same list in "src/mono/browser/browser.proj". -->
-    <!-- TODO-LLVM: unify the lists. -->
+    <!-- Emscripten methods used by the JS runtime. Keep in sync with the same lists in "eng/native.wasm.targets". -->
     <EmccExportedFunction Include="_free" />
     <EmccExportedFunction Include="_htons" />
     <EmccExportedFunction Include="_malloc" />
+    <EmccExportedFunction Include="_sbrk" />
     <EmccExportedFunction Include="_memalign" />
+    <EmccExportedFunction Include="_posix_memalign" />
     <EmccExportedFunction Include="_memset" />
     <EmccExportedFunction Include="_ntohs" />
     <EmccExportedFunction Include="stackAlloc" />
     <EmccExportedFunction Include="stackRestore" />
     <EmccExportedFunction Include="stackSave" />
+    <EmccExportedRuntimeMethod Include="BROWSER_HOST" />
     <EmccExportedRuntimeMethod Include="FS" />
-    <EmccExportedRuntimeMethod Include="out" />
-    <EmccExportedRuntimeMethod Include="err" />
-    <EmccExportedRuntimeMethod Include="ccall" />
-    <EmccExportedRuntimeMethod Include="cwrap" />
-    <EmccExportedRuntimeMethod Include="setValue" />
-    <EmccExportedRuntimeMethod Include="getValue" />
-    <EmccExportedRuntimeMethod Include="addRunDependency" />
-    <EmccExportedRuntimeMethod Include="addFunction" />
-    <EmccExportedRuntimeMethod Include="UTF8ToString" />
-    <EmccExportedRuntimeMethod Include="UTF8ArrayToString" />
-    <EmccExportedRuntimeMethod Include="lengthBytesUTF8" />
-    <EmccExportedRuntimeMethod Include="stringToUTF8Array" />
-    <EmccExportedRuntimeMethod Include="FS_createPath" />
-    <EmccExportedRuntimeMethod Include="FS_createDataFile" />
-    <EmccExportedRuntimeMethod Include="removeRunDependency" />
-    <EmccExportedRuntimeMethod Include="safeSetTimeout" />
-    <EmccExportedRuntimeMethod Include="runtimeKeepalivePush" />
-    <EmccExportedRuntimeMethod Include="runtimeKeepalivePop" />
-    <EmccExportedRuntimeMethod Include="maybeExit" />
-    <EmccExportedRuntimeMethod Include="abort" />
     <EmccExportedRuntimeMethod Include="HEAP8" />
     <EmccExportedRuntimeMethod Include="HEAP16" />
     <EmccExportedRuntimeMethod Include="HEAPU8" />
@@ -63,47 +50,71 @@
     <EmccExportedRuntimeMethod Include="HEAPF64" />
     <EmccExportedRuntimeMethod Include="HEAP64" />
     <EmccExportedRuntimeMethod Include="HEAPU64" />
-    <EmccExportedRuntimeMethod Include="wasmExports" />
+    <EmccExportedRuntimeMethod Include="out" />
+    <EmccExportedRuntimeMethod Include="err" />
+    <EmccExportedRuntimeMethod Include="ccall" />
+    <EmccExportedRuntimeMethod Include="cwrap" />
+    <EmccExportedRuntimeMethod Include="setValue" />
+    <EmccExportedRuntimeMethod Include="getValue" />
+    <EmccExportedRuntimeMethod Include="UTF8ToString" />
+    <EmccExportedRuntimeMethod Include="UTF8ArrayToString" />
+    <EmccExportedRuntimeMethod Include="lengthBytesUTF8" />
+    <EmccExportedRuntimeMethod Include="stringToUTF8Array" />
+    <EmccExportedRuntimeMethod Include="safeSetTimeout" />
+    <EmccExportedRuntimeMethod Include="runtimeKeepalivePush" />
+    <EmccExportedRuntimeMethod Include="runtimeKeepalivePop" />
+    <EmccExportedRuntimeMethod Include="abort" />
+    <!-- The JS host assigns its implementation of the assembly probe, which only the CoreCLR host calls. -->
+    <EmccExportedLibraryFunction Include="BrowserHost_ExternalAssemblyProbe" />
 
-    <!-- Pseudo-namespace for the JS interop symbols. -->
+    <!-- Pseudo-namespaces for the functions implemented by the JS runtime. -->
     <DirectPInvoke Include="System.Runtime.InteropServices.JavaScript" />
+    <DirectPInvoke Include="libSystem.Native.Browser" />
+    <!-- The JS runtime calls back into the interop library. The callbacks of timers and the thread pool
+         are in CoreLib, the entry points of which are always compiled; the JS libraries depend on them. -->
     <UnmanagedEntryPointsAssembly Include="System.Runtime.InteropServices.JavaScript" />
   </ItemGroup>
 
+  <!-- The JS runtime finds a [JSExport] by the name of its exported wrapper, in the referenced assemblies
+       as well as in the application. The ones of the application are always compiled. -->
+  <Target Name="ExportJSExportsOfReferences" AfterTargets="ComputeIlcCompileInputs">
+    <ItemGroup>
+      <_JSExportsAssembly Include="@(IlcReference->'%(Filename)')" Exclude="@(DefaultFrameworkAssemblies->'%(Filename)');@(UnmanagedEntryPointsAssembly)" />
+      <UnmanagedEntryPointsAssembly Include="@(_JSExportsAssembly->Distinct())" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="PrepareDotNetJsApiForLinking">
     <PropertyGroup>
+      <!-- The JS runtime is the one of CoreCLR ("src/native/libs/Common/JavaScript"), built for NativeAOT.
+           With the packages, its location is only known after "SetupProperties". -->
+      <_DotNetJsDir>$(IlcSdkPath)dotnetjs\</_DotNetJsDir>
       <_EmccExportedLibraryFunction>&quot;[@(EmccExportedLibraryFunction -> '%27%(Identity)%27', ',')]&quot;</_EmccExportedLibraryFunction>
       <_EmccExportedRuntimeMethods>&quot;[@(EmccExportedRuntimeMethod -> '%27%(Identity)%27', ',')]&quot;</_EmccExportedRuntimeMethods>
     </PropertyGroup>
     <ItemGroup>
-      <!-- Default values for flags passed from emscripten to dotnet/runtime.js. Left here only to minimize changes to typescript -->
-      <EmscriptenEnvVars Include="DISABLE_LEGACY_JS_INTEROP=1" />
-      <EmscriptenEnvVars Include="WASM_ENABLE_SIMD=0" />
-      <EmscriptenEnvVars Include="WASM_ENABLE_EH=1" />
-      <EmscriptenEnvVars Include="ENABLE_AOT_PROFILER=0" />
-      <EmscriptenEnvVars Include="ENABLE_BROWSER_PROFILER=0" />
-      <EmscriptenEnvVars Include="RUN_AOT_COMPILATION=0" />
-
       <_DotNetJsLinkerFlag Include="-s EXPORT_ES6=1" /><!-- Produce ES6 module as expented by hosting API -->
       <_DotNetJsLinkerFlag Include="-s MODULARIZE=1" /><!-- Produce ES6 module as expented by hosting API -->
       <_DotNetJsLinkerFlag Include="-s EXPORT_NAME=&quot;'createDotnetRuntime'&quot;" /><!-- Export emscripten factory as 'createDotnetRuntime', as expented by hosting API -->
       <_DotNetJsLinkerFlag Include="-s ENVIRONMENT=&quot;web,webview,worker,node,shell&quot;" /><!-- Add support for all enviroments (default list is smaller) -->
       <_DotNetJsLinkerFlag Condition="'$(EmccEnvironment)' != ''" Include="-s ENVIRONMENT=&quot;$(EmccEnvironment)&quot;" />
       <_DotNetJsLinkerFlag Include="-s FORCE_FILESYSTEM=1" /><!-- We are using JS API for accessing FS -->
+      <_DotNetJsLinkerFlag Include="-s EXIT_RUNTIME=1" /><!-- The JS runtime shuts .NET down from the "atexit" handlers -->
+      <_DotNetJsLinkerFlag Include="-s ALLOW_TABLE_GROWTH=1" />
+      <_DotNetJsLinkerFlag Include="-s WASM_BIGINT=1" /><!-- The JS runtime marshals 64 bit integers as BigInt -->
+      <_DotNetJsLinkerFlag Include="-lexports.js" />
       <_DotNetJsLinkerFlag Include="--emit-symbol-map" Condition="'$(WasmEmitSymbolMap)' == 'true'" />
 
-      <!-- JavaScript modifications to javascript produced by emscripten -->
-      <JSFileType Include="extpre.js"  Kind="extern-pre-js" />
-      <JSFileType Include="iffe.js"    Kind="extern-pre-js" />
-      <JSFileType Include="pre.js"     Kind="pre-js" />
-      <JSFileType Include="lib.js"     Kind="js-library" />
-      <JSFileType Include="post.js"    Kind="post-js" />
-      <JSFileType Include="extpost.js" Kind="extern-post-js" />
-      <_WasmExtraJSFile Include="$(IlcSdkPath)dotnetjs\src\es6\*.%(JSFileType.Identity)" Kind="%(JSFileType.Kind)" />
-      <_DotNetJsLinkerFlag Include="--%(_WasmExtraJSFile.Kind) &quot;%(_WasmExtraJSFile.Identity)&quot;" Condition="'%(_WasmExtraJSFile.Kind)' != ''" />
+      <!-- The parts of the JS runtime which are linked into "dotnet.native.js". -->
+      <_DotNetJsLibrary Include="$(_DotNetJsDir)libSystem.Native.Browser.js" />
+      <_DotNetJsLibrary Include="$(_DotNetJsDir)libSystem.Native.Browser.Utils.js" />
+      <_DotNetJsLibrary Include="$(_DotNetJsDir)libSystem.Runtime.InteropServices.JavaScript.Native.js" />
+      <_DotNetJsLibrary Include="$(_DotNetJsDir)libBrowserHost.js" />
+      <_DotNetJsLinkerFlag Include="--js-library &quot;%(_DotNetJsLibrary.Identity)&quot;" />
+      <_DotNetJsLinkerFlag Include="--extern-post-js &quot;$(_DotNetJsDir)libSystem.Native.Browser.extpost.js&quot;" />
 
       <!-- Exported functions required by user or runtime API -->
-      <_DotNetJsLinkerFlag Include="-s DEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$(_EmccExportedLibraryFunction)" Condition="'$(_EmccExportedLibraryFunction)' != ''" />
+      <_DotNetJsLinkerFlag Include="-s DEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$(_EmccExportedLibraryFunction)" Condition="'@(EmccExportedLibraryFunction)' != ''" />
       <_DotNetJsLinkerFlag Include="-s EXPORTED_RUNTIME_METHODS=$(_EmccExportedRuntimeMethods)" />
       <_DotNetJsLinkerFlag Include="$(EmccExtraLDFlags)" />
     </ItemGroup>
@@ -119,12 +130,22 @@
     </ItemGroup>
     <WriteLinesToFile File="$(ExportsFile)" Lines="@(_ExportsToAddToExportsFile)" Overwrite="false" Condition="'@(_ExportsToAddToExportsFile->Count())' != '0'" />
   </Target>
+  <UsingTask TaskName="WriteDotNetJsLoader" AssemblyFile="$(IlcBuildTasksPath)" />
   <Target Name="CopyDotnetJsAfterLinking" AfterTargets="LinkNativeLlvm">
+    <PropertyGroup>
+      <!-- The loader ("dotnet.js") carries the boot config of the application. There are no assemblies to load,
+           so it only names the entry assembly and the modules of the runtime. -->
+      <_DotNetJsDiagnosticModule Condition="'$(DotNetJsEmitDiagnosticModule)' == 'true'">"jsModuleDiagnostics":[{"name":"dotnet.diagnostics.js"}],</_DotNetJsDiagnosticModule>
+      <_DotNetJsBootConfig>{"mainAssemblyName":"$(TargetName)","resources":{"jsModuleNative":[{"name":"dotnet.native.js"}],"jsModuleRuntime":[{"name":"dotnet.runtime.js"}],$(_DotNetJsDiagnosticModule)"wasmNative":[{"name":"dotnet.native.wasm"}]}}</_DotNetJsBootConfig>
+    </PropertyGroup>
     <ItemGroup>
-      <_FilesToCopyToNative Include="$(IlcSdkPath)dotnetjs\dotnet*.js" />
-      <_FilesToCopyToNative Include="$(IlcSdkPath)dotnetjs\dotnet*.map" Condition="'$(WasmEmitSourceMap)' == 'true'" />
+      <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet.runtime.js" />
+      <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet.diagnostics.js" />
+      <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet.d.ts" />
+      <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet*.map" Condition="'$(WasmEmitSourceMap)' == 'true'" />
       <_FilesToCopyToNative Include="@(WasmExtraFilesToDeploy)" /><!-- User defined extra files to be included in the build output -->
     </ItemGroup>
+    <WriteDotNetJsLoader SourcePath="$(_DotNetJsDir)dotnet.js" DestinationPath="$(NativeOutputPath)dotnet.js" BootConfig="$(_DotNetJsBootConfig)" />
     <Copy SourceFiles="@(_FilesToCopyToNative)" DestinationFolder="$(NativeOutputPath)" />
   </Target>
   <!-- TODO-LLVM-Upstream: https://github.com/dotnet/runtimelab/issues/2576 -->

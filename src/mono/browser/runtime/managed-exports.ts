@@ -1,8 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-import NativeAOT from "consts:nativeAOT";
-
 import WasmEnableThreads from "consts:wasmEnableThreads";
 
 import { GCHandle, GCHandleNull, JSMarshalerArguments, JSThreadBlockingMode, MarshalerToCs, MarshalerToJs, MarshalerType, MonoMethod, PThreadPtr } from "./types/internal";
@@ -294,7 +292,7 @@ export function install_main_synchronization_context (jsThreadBlockingMode: JSTh
     }
 }
 
-function invoke_async_jsexport_mono (managedTID: PThreadPtr, method: MonoMethod, args: JSMarshalerArguments, size: number): void {
+export function invoke_async_jsexport (managedTID: PThreadPtr, method: MonoMethod, args: JSMarshalerArguments, size: number): void {
     assert_js_interop();
     if (!WasmEnableThreads || runtimeHelpers.isManagedRunningOnCurrentThread) {
         cwraps.mono_wasm_invoke_jsexport(method, args as any);
@@ -311,21 +309,7 @@ function invoke_async_jsexport_mono (managedTID: PThreadPtr, method: MonoMethod,
     }
 }
 
-function invoke_async_jsexport_naot (_managedTID: PThreadPtr, method: Function, args: JSMarshalerArguments): void {
-    if (!WasmEnableThreads || runtimeHelpers.isManagedRunningOnCurrentThread) {
-        method(args);
-        if (is_args_exception(args)) {
-            const exc = get_arg(args, 0);
-            throw marshal_exception_to_js(exc);
-        }
-    } else {
-        throw new Error("Not supported in NAOT");
-    }
-}
-
-export const invoke_async_jsexport: (managedTID: PThreadPtr, method: any, args: JSMarshalerArguments, size: number) => void = NativeAOT ? invoke_async_jsexport_naot : invoke_async_jsexport_mono;
-
-function invoke_sync_jsexport_mono (method: MonoMethod, args: JSMarshalerArguments): void {
+export function invoke_sync_jsexport (method: MonoMethod, args: JSMarshalerArguments): void {
     assert_js_interop();
     if (!WasmEnableThreads) {
         cwraps.mono_wasm_invoke_jsexport(method, args as any);
@@ -351,18 +335,8 @@ function invoke_sync_jsexport_mono (method: MonoMethod, args: JSMarshalerArgumen
     }
 }
 
-function invoke_sync_jsexport_naot (method: Function, args: JSMarshalerArguments): void {
-    method(args);
-    if (is_args_exception(args)) {
-        const exc = get_arg(args, 0);
-        throw marshal_exception_to_js(exc);
-    }
-}
-
-export const invoke_sync_jsexport: (method: any, args: JSMarshalerArguments) => void = NativeAOT ? invoke_sync_jsexport_naot : invoke_sync_jsexport_mono;
-
 // the marshaled signature is: Task BindAssemblyExports(string assemblyName)
-function bind_assembly_exports_mono (assemblyName: string): Promise<void> {
+export function bind_assembly_exports (assemblyName: string): Promise<void> {
     loaderHelpers.assert_runtime_running();
     const sp = Module.stackSave();
     try {
@@ -396,40 +370,13 @@ function bind_assembly_exports_mono (assemblyName: string): Promise<void> {
     }
 }
 
-function bind_assembly_exports_naot (assembly: string) {
-    loaderHelpers.assert_runtime_running();
-    let assemblyWithoutExtension = assembly;
-    if (assemblyWithoutExtension.endsWith(".dll")) {
-        assemblyWithoutExtension = assemblyWithoutExtension.substring(0, assembly.length - 4);
-    }
-    const exportName = fixup_wasm_export_name("_" + assemblyWithoutExtension + "__GeneratedInitializer" + "__Register_");
-    const register = (Module as any)[exportName];
-    mono_assert(register, `Missing wasm export '${exportName}' (for JSExport registration function in assembly '${assembly}')`);
-    register();
-    return Promise.resolve();
-}
-
-export const bind_assembly_exports: (assemblyName: string) => Promise<void> = NativeAOT ? bind_assembly_exports_naot : bind_assembly_exports_mono;
 
 function get_method (method_name: string): MonoMethod {
-    if (NativeAOT) {
-        const fqn = runtimeHelpers.runtime_interop_namespace + "." + runtimeHelpers.runtime_interop_exports_classname + "." + method_name;
-        const exportName = fixup_wasm_export_name("_" + fqn);
-        const exportFunc = (Module as any)[exportName];
-        return exportFunc ?? (() => {
-            throw new Error(`Missing wasm export '${exportName}' (for ${fqn})`);
-        });
-    }
-
     // TODO https://github.com/dotnet/runtime/issues/98366
     const res = cwraps.mono_wasm_assembly_find_method(runtimeHelpers.runtime_interop_exports_class, method_name, -1);
     if (!res)
         throw "Can't find method " + runtimeHelpers.runtime_interop_namespace + "." + runtimeHelpers.runtime_interop_exports_classname + "." + method_name;
     return res;
-}
-
-function fixup_wasm_export_name (export_name: string): string {
-    return export_name.replace(/\./g, "_");
 }
 
 type ManagedExports = {

@@ -4,7 +4,6 @@
 import { dotnet, exit } from './dotnet.js'
 
 const { runMain, setModuleImports, getAssemblyExports } = await dotnet
-    .withApplicationArguments("A", "B", "C")
     .withMainAssembly("DotnetJs.App")
     .create();
 
@@ -14,7 +13,7 @@ setModuleImports('main.js', {
     }
 });
 
-let result = await runMain();
+let result = await runMain("DotnetJs.App", ["A", "B", "C"]);
 
 const exports = await getAssemblyExports("DotnetJs.App.dll");
 

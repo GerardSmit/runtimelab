@@ -5,6 +5,7 @@
 //
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace System.Runtime.InteropServices.JavaScript
@@ -20,6 +21,63 @@ namespace System.Runtime.InteropServices.JavaScript
         private const int Int = 2;
         private const int TaskOfVoid = 3;
         private const int TaskOfInt = 4;
+
+        // The JS runtime starts the application with this function and then waits for the "main promise"
+        // to be resolved or rejected. See "runMain" in "src/native/libs/Common/JavaScript/host/host.ts".
+        [UnmanagedCallersOnly(EntryPoint = "BrowserHost_ExecuteAssembly")]
+        private static unsafe int ExecuteAssembly(byte* assemblyName, int argc, byte** argv)
+        {
+            string[] args = new string[argc];
+            for (int i = 0; i < argc; i++)
+            {
+                args[i] = Marshal.PtrToStringUTF8((nint)argv[i]);
+            }
+
+            // As with the other runtimes, the command line starts with the name of the entry assembly.
+            string[] commandLineArgs = new string[argc + 1];
+            commandLineArgs[0] = Marshal.PtrToStringUTF8((nint)assemblyName) ?? "";
+            args.CopyTo(commandLineArgs, 1);
+            CommandLineArgs(null) = commandLineArgs;
+
+            Task<int> task = AsyncEntryPointThunk(0, args, false);
+            if (task.IsCompleted)
+            {
+                CompleteMainPromise(task);
+            }
+            else
+            {
+                task.ContinueWith(static t => CompleteMainPromise(t), TaskScheduler.Default);
+            }
+
+            return 0;
+        }
+
+        private static unsafe void CompleteMainPromise(Task<int> task)
+        {
+            if (task.IsCompletedSuccessfully)
+            {
+                SystemJS_ResolveMainPromise(task.Result);
+                return;
+            }
+
+            Exception exception = task.Exception?.InnerException ?? task.Exception;
+            string message = exception?.Message ?? "The entry point was canceled.";
+            string stackTrace = exception?.StackTrace ?? "";
+            fixed (char* pMessage = message)
+            fixed (char* pStackTrace = stackTrace)
+            {
+                SystemJS_RejectMainPromise(pMessage, message.Length, pStackTrace, stackTrace.Length);
+            }
+        }
+
+        [UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = "s_commandLineArgs")]
+        private static extern ref string[] CommandLineArgs([UnsafeAccessorType("System.Environment, System.Private.CoreLib")] object environment);
+
+        [DllImport("libSystem.Native.Browser")]
+        private static extern void SystemJS_ResolveMainPromise(int exitCode);
+
+        [DllImport("libSystem.Native.Browser")]
+        private static extern unsafe void SystemJS_RejectMainPromise(char* message, int messageLength, char* stackTrace, int stackTraceLength);
 
         [JSExport] // Keep the signature in sync with "JSHostImplementation.CallEntrypoint".
         private static unsafe Task<int> AsyncEntryPointThunk(nint assemblyNamePtr, string[] args, bool waitForDebugger)

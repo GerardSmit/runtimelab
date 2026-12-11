@@ -1,8 +1,5 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-/* eslint-disable prefer-rest-params */
-
-import NativeAOT from "consts:nativeAOT";
 
 import BuildConfiguration from "consts:configuration";
 import WasmEnableThreads from "consts:wasmEnableThreads";
@@ -20,52 +17,13 @@ import { startMeasure, MeasuredBlock, endMeasure } from "./profiler";
 import { bind_assembly_exports, invoke_async_jsexport, invoke_sync_jsexport } from "./managed-exports";
 import { mono_log_debug } from "./logging";
 
-const s_charsToReplace = [".", "-", "+"];
-
-function fixupSymbolName (name: string) {
-    // Sync with JSExportGenerator.FixupSymbolName
-    let result = "";
-    for (let index = 0; index < name.length; index++) {
-        const b = name[index];
-        if ((b >= "0" && b <= "9") ||
-            (b >= "a" && b <= "z") ||
-            (b >= "A" && b <= "Z") ||
-            (b == "_")) {
-            result += b;
-        } else if (s_charsToReplace.includes(b)) {
-            result += "_";
-        } else {
-            result += `_${b.charCodeAt(0).toString(16).toUpperCase()}_`;
-        }
-    }
-
-    return result;
-}
-
 export function mono_wasm_bind_cs_function (method: MonoMethod, assemblyName: string, namespaceName: string, shortClassName: string, methodName: string, signatureHash: number, signature: JSFunctionSignature): void {
     const fullyQualifiedName = `[${assemblyName}] ${namespaceName}.${shortClassName}:${methodName}`;
     const mark = startMeasure();
     mono_log_debug(() => `Binding [JSExport] ${namespaceName}.${shortClassName}:${methodName} from ${assemblyName} assembly`);
-
-    if (NativeAOT) {
-        let wrapper_name;
-        const namespaceNameWithDot = namespaceName ? `${namespaceName}.` : "";
-        const js_fqn = `[${assemblyName}]${namespaceNameWithDot}${shortClassName}:${methodName}`;
-        if (namespaceName === "System.Runtime.InteropServices.JavaScript"
-            && shortClassName === "GeneratedAsyncEntryPointThunkClass"
-            && methodName === "AsyncEntryPointThunk") {
-            // The entry point thunk has a well-known export name. See "JSExportCodeGenerator.EntryPoint.cs".
-            wrapper_name = "System_Runtime_InteropServices_JavaScript_JavaScriptExports_CallEntrypoint";
-        } else {
-            wrapper_name = fixupSymbolName(`${js_fqn}_${signatureHash}`);
-        }
-
-        method = (Module as any)["_" + wrapper_name];
-        if (!method)
-            throw new Error(`Could not find method: ${wrapper_name} in ${js_fqn}`);
-    }
     const version = get_signature_version(signature);
     mono_assert(version === 2, () => `Signature version ${version} mismatch.`);
+
 
     const args_count = get_signature_argument_count(signature);
 
