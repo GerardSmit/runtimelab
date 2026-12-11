@@ -232,15 +232,8 @@ jobs:
           "LLVM_CMAKE_CONFIG=$LlvmCmakeConfig" >> $env:GITHUB_ENV
           "LLVM_CMAKE_CONFIG_RELEASE=$LlvmCmakeConfig" >> $env:GITHUB_ENV
 
-      # Pull requests never publish the compiler, so they build it without link-time code generation (and
-      # without the profile-guided optimization which needs it): that saves minutes of linking.
       - name: Build the ILC and RyuJit cross-compilers
-        run: |
-          $FastLinkArgs = @()
-          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
-            $FastLinkArgs = '/p:NoPgoOptimize=true', '-cmakeargs', '-DNAOT_LLVM_NO_LTCG=ON'
-          }
-          ./build.cmd clr.llvmjit+clr.aot -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID @FastLinkArgs
+        run: ./build.cmd clr.llvmjit+clr.aot -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
 
       # The host packages only hold the compiler and its build integration, so they need no libraries.
       - name: Build the host packages
