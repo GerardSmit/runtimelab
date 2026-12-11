@@ -201,8 +201,9 @@ jobs:
       - name: Build the ILC and RyuJit cross-compilers
         run: ./build.cmd clr.llvmjit+clr.aot -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
 
+      # The host packages only hold the compiler and its build integration, so they need no libraries.
       - name: Build the host packages
-        run: ./build.cmd libs+nativeaot.packages -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
+        run: ./build.cmd nativeaot.packages -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
 
       - name: Upload the host packages
         uses: actions/upload-artifact@v4
@@ -318,7 +319,7 @@ jobs:
         run: ./build.sh clr.llvmjit+clr.aot -a x64 -c $BUILD_CONFIG -cross /p:OfficialBuildId=$OFFICIAL_BUILD_ID
 
       - name: Build the host packages
-        run: ./build.sh libs+nativeaot.packages -a x64 -c $BUILD_CONFIG -cross /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+        run: ./build.sh nativeaot.packages -a x64 -c $BUILD_CONFIG -cross /p:OfficialBuildId=$OFFICIAL_BUILD_ID
 
       - name: Show the compiler cache statistics
         if: always()
