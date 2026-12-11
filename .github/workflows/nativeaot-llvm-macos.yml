@@ -1,0 +1,251 @@
+# Builds the osx-arm64 host (compiler) package, tests it against the target packages, and publishes it,
+# on a self-hosted Mac.
+#
+# Runs after a push run of the NativeAOT-LLVM workflow (nativeaot-llvm.yml) succeeded, with the same
+# sources, build ID and release version, so that the package gets the same version as the other packages
+# of that run. For a release tag, it also adds the package to the GitHub release. A
+# separate workflow, so that the main workflow never waits for the Mac: a job for a self-hosted runner
+# which is offline stays queued for up to a day. This workflow never runs for pull requests.
+# That does not keep them off the Mac by itself: a pull request can add a job with "runs-on: self-hosted".
+# The repository has to require approval for the workflow runs of outside contributors.
+#
+# The runner: a Mac with Apple silicon, registered for this repository with the default labels
+# (self-hosted, macOS, ARM64), with Xcode, CMake, Ninja, Python 3 and PowerShell installed. LLVM is
+# built once per version of eng/pipelines/runtimelab/install-llvm.ps1 and kept in the runner's tool
+# cache. The WebAssembly tools are installed per job.
+name: NativeAOT-LLVM macOS
+
+on:
+  workflow_run:
+    workflows: [NativeAOT-LLVM]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: The NativeAOT-LLVM run to build the package for (a push run)
+        required: true
+      publish:
+        description: Publish the package to GitHub Packages
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  # For downloading the artifacts of the NativeAOT-LLVM run.
+  actions: read
+
+# There is one Mac: queue the runs, but only the newest waiting one. A run which builds nothing (see the
+# "plan" job) stays out of the queue: it would cancel the waiting run.
+concurrency:
+  group: >-
+    nativeaot-llvm-macos${{ github.event_name == 'workflow_run' &&
+    (github.event.workflow_run.event != 'push' || github.event.workflow_run.conclusion != 'success' ||
+     github.event.workflow_run.head_repository.full_name != github.repository) &&
+    format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  NUGET_XMLDOC_MODE: skip
+  BUILD_CONFIG: Release
+
+jobs:
+  plan:
+    name: Find the NativeAOT-LLVM run
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    outputs:
+      run-id: ${{ steps.run.outputs.run-id }}
+      sha: ${{ steps.run.outputs.sha }}
+      build-id: ${{ steps.run.outputs.build-id }}
+      # For a release tag: the MSBuild argument which sets its version, and the tag.
+      version-arg: ${{ steps.run.outputs.version-arg }}
+      tag: ${{ steps.run.outputs.tag }}
+    steps:
+      - id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
+        run: |
+          set -euo pipefail
+          read -r sha ref < <(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq '"\(.head_sha) \(.head_branch)"')
+          gh run download "$RUN_ID" --name build-id --dir build-id
+          version_arg=$(tr -d ' \r\n' < build-id/version-arg)
+          echo "run-id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "build-id=$(tr -d ' \r\n' < build-id/build-id)" >> "$GITHUB_OUTPUT"
+          echo "version-arg=$version_arg" >> "$GITHUB_OUTPUT"
+          # The run of a tag has the tag as its branch.
+          if [ -n "$version_arg" ]; then
+            echo "tag=$ref" >> "$GITHUB_OUTPUT"
+          fi
+
+  host-macos:
+    name: osx-arm64 host
+    needs: plan
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 300
+    env:
+      OFFICIAL_BUILD_ID: ${{ needs.plan.outputs.build-id }}
+      VERSION_ARG: ${{ needs.plan.outputs.version-arg }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 1
+
+      - name: Set the tools directory
+        run: echo "NAOT_TOOLS_DIR=$RUNNER_TOOL_CACHE/naot-llvm" >> "$GITHUB_ENV"
+
+      # Kept between runs; rebuilt when the LLVM version or its build options change.
+      - name: Build LLVM
+        run: |
+          set -euo pipefail
+          key=$(shasum -a 256 eng/pipelines/runtimelab/install-llvm.ps1 | cut -c1-32)
+          if [ "$(cat "$NAOT_TOOLS_DIR/llvm/key" 2>/dev/null)" != "$key" ]; then
+            rm -rf "$NAOT_TOOLS_DIR/llvm"
+            pwsh ./eng/pipelines/runtimelab/install-llvm.ps1 -CI -CloneDir "$NAOT_TOOLS_DIR/llvm" -Configs Release
+            cd "$NAOT_TOOLS_DIR/llvm/llvm-project"
+            find . -mindepth 1 -maxdepth 1 ! -name llvm ! -name cmake ! -name third-party ! -name build-release -exec rm -rf {} +
+            echo "$key" > "$NAOT_TOOLS_DIR/llvm/key"
+          fi
+
+      - name: Set the LLVM environment
+        run: |
+          LLVM_CMAKE_CONFIG="$NAOT_TOOLS_DIR/llvm/llvm-project/build-release/lib/cmake/llvm"
+          test -f "$LLVM_CMAKE_CONFIG/LLVMConfig.cmake"
+          echo "LLVM_CMAKE_CONFIG=$LLVM_CMAKE_CONFIG" >> "$GITHUB_ENV"
+
+      - name: Build the ILC and RyuJit cross-compilers
+        run: ./build.sh clr.llvmjit+clr.aot -a arm64 -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
+
+      - name: Build the host packages
+        run: ./build.sh nativeaot.packages -a arm64 -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
+
+      # The build integration package is included for the test jobs; the published one is the one of the
+      # NativeAOT-LLVM run.
+      - name: Upload the host packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-osx-arm64
+          path: |
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/runtime.osx-arm64.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            !artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/*.symbols.nupkg
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-host-macos
+          path: artifacts/log/**
+          retention-days: 7
+
+  # Publishes a small application against the packages, the way a user's project consumes them, and runs it.
+  smoke-macos:
+    name: ${{ matrix.target_os }}-wasm smoke test (osx-arm64 host)
+    needs: [plan, host-macos]
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target_os: [browser, wasi]
+    env:
+      TARGET_OS: ${{ matrix.target_os }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 1
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: ${{ matrix.target_os }}
+          install-dir: ${{ runner.temp }}/wasm-tools
+          test-tools: 'true'
+
+      - name: Download the host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-osx-arm64
+          path: packages
+
+      - name: Download the target package
+        uses: actions/download-artifact@v4
+        with:
+          name: target-${{ matrix.target_os }}-wasm
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.plan.outputs.run-id }}
+          path: packages
+
+      - name: Smoke test the packages
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages
+
+      - name: Test runtime async
+        run: |
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Debug
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release -GcStress
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-smoke-macos-${{ matrix.target_os }}
+          path: artifacts/naot-llvm-*/**/*.binlog
+          retention-days: 7
+
+  publish:
+    name: Publish to GitHub Packages
+    needs: [plan, smoke-macos]
+    if: github.event_name == 'workflow_run' || inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      # For adding the package to the GitHub release of a tag.
+      contents: write
+      packages: write
+    steps:
+      - name: Download the host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-osx-arm64
+          path: downloads
+
+      - name: Push to GitHub Packages
+        env:
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(downloads/runtime.osx-arm64.Microsoft.DotNet.ILCompiler.LLVM.[0-9]*.nupkg)
+          if [ ${#packages[@]} -ne 1 ]; then
+            echo "::error::Expected one osx-arm64 host package, found ${#packages[@]}"
+            exit 1
+          fi
+          dotnet nuget push "${packages[0]}" \
+            --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+            --api-key "$NUGET_AUTH_TOKEN" \
+            --skip-duplicate
+
+      # The NativeAOT-LLVM run created the release with the other packages.
+      - name: Add the package to the GitHub release
+        if: needs.plan.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: gh release upload "$TAG" downloads/runtime.osx-arm64.Microsoft.DotNet.ILCompiler.LLVM.[0-9]*.nupkg --clobber
