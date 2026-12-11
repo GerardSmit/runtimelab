@@ -130,14 +130,13 @@
     </ItemGroup>
     <WriteLinesToFile File="$(ExportsFile)" Lines="@(_ExportsToAddToExportsFile)" Overwrite="false" Condition="'@(_ExportsToAddToExportsFile->Count())' != '0'" />
   </Target>
+  <UsingTask TaskName="WriteDotNetJsLoader" AssemblyFile="$(IlcBuildTasksPath)" />
   <Target Name="CopyDotnetJsAfterLinking" AfterTargets="LinkNativeLlvm">
     <PropertyGroup>
       <!-- The loader ("dotnet.js") carries the boot config of the application. There are no assemblies to load,
            so it only names the entry assembly and the modules of the runtime. -->
       <_DotNetJsDiagnosticModule Condition="'$(DotNetJsEmitDiagnosticModule)' == 'true'">"jsModuleDiagnostics":[{"name":"dotnet.diagnostics.js"}],</_DotNetJsDiagnosticModule>
       <_DotNetJsBootConfig>{"mainAssemblyName":"$(TargetName)","resources":{"jsModuleNative":[{"name":"dotnet.native.js"}],"jsModuleRuntime":[{"name":"dotnet.runtime.js"}],$(_DotNetJsDiagnosticModule)"wasmNative":[{"name":"dotnet.native.wasm"}]}}</_DotNetJsBootConfig>
-      <_DotNetJsLoader>$([System.IO.File]::ReadAllText('$(_DotNetJsDir)dotnet.js'))</_DotNetJsLoader>
-      <_DotNetJsLoader>$(_DotNetJsLoader.Replace('/*! dotnetBootConfig */{}', '$(_DotNetJsBootConfig)'))</_DotNetJsLoader>
     </PropertyGroup>
     <ItemGroup>
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet.runtime.js" />
@@ -146,7 +145,7 @@
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet*.map" Condition="'$(WasmEmitSourceMap)' == 'true'" />
       <_FilesToCopyToNative Include="@(WasmExtraFilesToDeploy)" /><!-- User defined extra files to be included in the build output -->
     </ItemGroup>
-    <WriteLinesToFile File="$(NativeOutputPath)dotnet.js" Lines="$([MSBuild]::Escape($(_DotNetJsLoader)))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <WriteDotNetJsLoader SourcePath="$(_DotNetJsDir)dotnet.js" DestinationPath="$(NativeOutputPath)dotnet.js" BootConfig="$(_DotNetJsBootConfig)" />
     <Copy SourceFiles="@(_FilesToCopyToNative)" DestinationFolder="$(NativeOutputPath)" />
   </Target>
   <!-- TODO-LLVM-Upstream: https://github.com/dotnet/runtimelab/issues/2576 -->
