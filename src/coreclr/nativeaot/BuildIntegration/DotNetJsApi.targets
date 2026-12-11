@@ -17,6 +17,10 @@
 
     <!-- The JS runtime is the one of CoreCLR ("src/native/libs/Common/JavaScript"), built for NativeAOT. -->
     <_DotNetJsDir>$(IlcSdkPath)dotnetjs\</_DotNetJsDir>
+
+    <!-- The diagnostics module of the JS runtime is what reports the exit of the application to a test
+         harness, among other things. It is loaded under the same conditions as with the other runtimes. -->
+    <DotNetJsEmitDiagnosticModule Condition="'$(DotNetJsEmitDiagnosticModule)' == '' and ('$(EnableDiagnostics)' == 'true' or '$(WasmEmitSymbolMap)' == 'true' or '$(WasmTestSupport)' == 'true')">true</DotNetJsEmitDiagnosticModule>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">
@@ -130,7 +134,8 @@
     <PropertyGroup>
       <!-- The loader ("dotnet.js") carries the boot config of the application. There are no assemblies to load,
            so it only names the entry assembly and the modules of the runtime. -->
-      <_DotNetJsBootConfig>{"mainAssemblyName":"$(TargetName)","resources":{"jsModuleNative":[{"name":"dotnet.native.js"}],"jsModuleRuntime":[{"name":"dotnet.runtime.js"}],"wasmNative":[{"name":"dotnet.native.wasm"}]}}</_DotNetJsBootConfig>
+      <_DotNetJsDiagnosticModule Condition="'$(DotNetJsEmitDiagnosticModule)' == 'true'">"jsModuleDiagnostics":[{"name":"dotnet.diagnostics.js"}],</_DotNetJsDiagnosticModule>
+      <_DotNetJsBootConfig>{"mainAssemblyName":"$(TargetName)","resources":{"jsModuleNative":[{"name":"dotnet.native.js"}],"jsModuleRuntime":[{"name":"dotnet.runtime.js"}],$(_DotNetJsDiagnosticModule)"wasmNative":[{"name":"dotnet.native.wasm"}]}}</_DotNetJsBootConfig>
       <_DotNetJsLoader>$([System.IO.File]::ReadAllText('$(_DotNetJsDir)dotnet.js'))</_DotNetJsLoader>
       <_DotNetJsLoader>$(_DotNetJsLoader.Replace('/*! dotnetBootConfig */{}', '$(_DotNetJsBootConfig)'))</_DotNetJsLoader>
     </PropertyGroup>

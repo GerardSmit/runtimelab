@@ -2,6 +2,7 @@
   <!-- NAOT-LLVM: browser tests run on the JS host through XHarness, which also is the web server for the tests.
        This is the command of "tests.browser.targets", for the run script of "WasmRunnerTemplate". -->
   <PropertyGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true' and '$(RunScriptCommand)' == ''">
+    <WasmXHarnessTestsTimeout Condition="'$(WasmXHarnessTestsTimeout)' == ''">00:30:00</WasmXHarnessTestsTimeout>
     <_XHarnessArgs Condition="'$(OS)' != 'Windows_NT'">wasm $XHARNESS_COMMAND --app=. --output-directory=$XHARNESS_OUT</_XHarnessArgs>
     <_XHarnessArgs Condition="'$(OS)' == 'Windows_NT'">wasm %XHARNESS_COMMAND% --app=. --output-directory=%XHARNESS_OUT%</_XHarnessArgs>
     <_XHarnessArgs Condition="'$(WasmXHarnessArgs)' != ''">$(_XHarnessArgs) $(WasmXHarnessArgs)</_XHarnessArgs>
@@ -71,10 +72,12 @@
     <DotNetJsApi>true</DotNetJsApi>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks><!-- For the entry point called by the JS host. -->
     <WasmRuntimeAssetsLocation>wwwroot/_framework</WasmRuntimeAssetsLocation>
+    <WasmTestSupport>true</WasmTestSupport><!-- The JS host reports the exit code to XHarness. -->
+    <_TestInBrowser Condition="'$(Scenario)' == 'WasmTestOnChrome' or '$(Scenario)' == 'WasmTestOnFirefox'">true</_TestInBrowser>
   </PropertyGroup>
 
   <!-- NAOT-LLVM: NodeJS is the engine that comes with our toolchain. The application is in "wwwroot". -->
-  <ItemGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true'">
+  <ItemGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true' and '$(_TestInBrowser)' != 'true'">
     <SetScriptCommands Condition="'$(OS)' == 'Windows_NT'" Include="set &quot;JS_ENGINE=--engine^=$([MSBuild]::ValueOrDefault('$(JSEngine)', 'NodeJS'))&quot;" />
     <SetScriptCommands Condition="'$(OS)' == 'Windows_NT'" Include="set &quot;MAIN_JS=--js-file^=wwwroot/test-main.mjs&quot;" />
     <SetScriptCommands Condition="'$(OS)' == 'Windows_NT'" Include="if defined NODEJS_EXECUTABLE set &quot;WasmXHarnessArgs=%WasmXHarnessArgs% --js-engine-path=%NODEJS_EXECUTABLE%&quot;" />
@@ -83,8 +86,17 @@
     <SetScriptCommands Condition="'$(OS)' != 'Windows_NT'" Include="if [ -n &quot;$NODEJS_EXECUTABLE&quot; ]%3B then export WasmXHarnessArgs=&quot;$WasmXHarnessArgs --js-engine-path=$NODEJS_EXECUTABLE&quot;%3B fi" />
   </ItemGroup>
 
+  <!-- NAOT-LLVM: a browser is selected with the "Scenario" of the other runtimes. -->
+  <ItemGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true' and '$(_TestInBrowser)' == 'true'">
+    <SetScriptCommands Condition="'$(OS)' == 'Windows_NT'" Include="set &quot;SCENARIO=$(Scenario)&quot;" />
+    <SetScriptCommands Condition="'$(OS)' == 'Windows_NT'" Include="set &quot;WasmXHarnessArgs=%WasmXHarnessArgs% --html-file=wwwroot/index.html&quot;" />
+    <SetScriptCommands Condition="'$(OS)' != 'Windows_NT'" Include="export SCENARIO=$(Scenario)" />
+    <SetScriptCommands Condition="'$(OS)' != 'Windows_NT'" Include="export WasmXHarnessArgs=&quot;$WasmXHarnessArgs --html-file=wwwroot/index.html&quot;" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true'">
     <Content Include="$(MonoProjectRoot)browser\test-main.mjs" Link="wwwroot\test-main.mjs" CopyToOutputDirectory="PreserveNewest" Condition="'$(IsFunctionalTest)' != 'true'" />
+    <Content Include="$(MonoProjectRoot)browser\test-index.html" Link="wwwroot\index.html" CopyToOutputDirectory="PreserveNewest" Condition="'$(IsFunctionalTest)' != 'true'" />
   </ItemGroup>
 
   <!-- NAOT-LLVM: the SDK does not know that ILC can target WASM. -->
