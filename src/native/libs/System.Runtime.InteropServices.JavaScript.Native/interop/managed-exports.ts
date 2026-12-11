@@ -9,7 +9,7 @@ import { marshalExceptionToCs, marshalStringToCs } from "./marshal-to-cs";
 import { beginMarshalTaskToJs, endMarshalTaskToJs, marshalExceptionToJs, marshalInt32ToJs, marshalStringToJs, releaseEagerTaskHolder } from "./marshal-to-js";
 import { assertJsInterop, assertRuntimeRunning, isRuntimeRunning } from "./utils";
 import { MarshalerType } from "./types";
-import { bindAssemblyExportsByWasmExport } from "./nativeaot";
+import { tryBindAssemblyExportsByWasmExport } from "./nativeaot";
 
 import RuntimeFlavor from "consts:runtimeFlavor";
 
@@ -152,9 +152,8 @@ export function completeTask(holderGcHandle: GCHandle, error?: any, data?: any, 
 
 export function bindAssemblyExports(assemblyName: string): Promise<void> {
     assertRuntimeRunning();
-    if (RuntimeFlavor === "NativeAOT") {
-        // NAOT-LLVM: the registration method is a WASM export.
-        bindAssemblyExportsByWasmExport(assemblyName);
+    // NAOT-LLVM: the registration method is a WASM export, when there is one.
+    if (RuntimeFlavor === "NativeAOT" && tryBindAssemblyExportsByWasmExport(assemblyName)) {
         return Promise.resolve();
     }
     const sp = Module.stackSave();
@@ -200,7 +199,7 @@ export function bindAssemblyExports(assemblyName: string): Promise<void> {
 export function invokeJSExport(methodHandle: CSFnHandle, args: JSMarshalerArguments): void {
     assertJsInterop();
     try {
-        if (RuntimeFlavor === "NativeAOT") {
+        if (RuntimeFlavor === "NativeAOT" && typeof methodHandle === "function") {
             // NAOT-LLVM: the method handle is the WASM export of the wrapper.
             (methodHandle as any)(args);
         } else {

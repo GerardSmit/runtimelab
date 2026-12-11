@@ -15,7 +15,7 @@ import { bindArgMarshalToJs, endMarshalTaskToJs, releaseEagerTaskHolder } from "
 import { assertJsInterop, assertRuntimeRunning, endMeasure, isRuntimeRunning, startMeasure } from "./utils";
 import { MarshalerType, MeasuredBlock } from "./types";
 import { boundCsFunctionSymbol, exportsByAssembly } from "./gc-handles";
-import { getJSExportWrapper } from "./nativeaot";
+import { findJSExportWrapper } from "./nativeaot";
 
 export async function getAssemblyExports(assemblyName: string): Promise<any> {
     assertJsInterop();
@@ -34,8 +34,9 @@ export function bindCsFunction(methodHandle: CSFnHandle, assemblyName: string, n
     const fullyQualifiedName = `[${assemblyName}] ${namespaceName}.${shortClassName}:${methodName}`;
     const mark = startMeasure();
     if (RuntimeFlavor === "NativeAOT") {
-        // NAOT-LLVM: the method handle is the WASM export of the wrapper.
-        methodHandle = getJSExportWrapper(assemblyName, namespaceName, shortClassName, methodName, signatureHash) as any;
+        // NAOT-LLVM: the method handle is the WASM export of the wrapper, when there is one.
+        methodHandle = findJSExportWrapper(assemblyName, namespaceName, shortClassName, methodName, signatureHash) as any ?? methodHandle;
+        dotnetAssert.check(methodHandle, `Missing WASM export for [JSExport] ${fullyQualifiedName}`);
     }
     dotnetLogger.debug(() => `Binding [JSExport] ${namespaceName}.${shortClassName}:${methodName} from ${assemblyName} assembly`);
     const version = getSignatureVersion(signature);
