@@ -76,7 +76,9 @@ FCIMPL1(uint8_t *, RhFindMethodStartAddress, void * codeAddr)
 #endif
 }
 FCIMPLEND
-#else // !TARGET_LLVM
+#elif !defined(TARGET_WASM)
+// NAOT-LLVM: WASM defines this in "wasm/StackTrace.cpp", where it also keeps the stack trace helpers of the
+// browser (defined with EM_JS, which defines no symbol to link the file by) in the link.
 FCIMPL1(void*, RhFindMethodStartAddress, void* addr)
 {
     // NAOT-LLVM: our stack trace "IP"s are method-level and so do not require adjustment.
