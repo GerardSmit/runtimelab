@@ -6,7 +6,7 @@ The [NativeAOT-LLVM workflow](../../.github/workflows/nativeaot-llvm.yml) of thi
 https://nuget.pkg.github.com/<owner>/index.json
 ```
 
-The following packages are published, all with the same version (`11.0.<patch>-servicing.<date>.<run>`):
+The following packages are published, all with the same version:
 
 | Package | Contents |
 | --- | --- |
@@ -15,6 +15,29 @@ The following packages are published, all with the same version (`11.0.<patch>-s
 | `runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for Linux x64 build machines |
 | `runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `browser-wasm` |
 | `runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `wasi-wasm` |
+
+## Releases and nightly builds
+
+| | Nightly build | Release |
+| --- | --- | --- |
+| Built from | every push to `feature/NativeAOT-LLVM` | a tag `v11.0.<patch>-llvm.<number>` |
+| Version | `11.0.<patch>-servicing.<date>.<run>` | `11.0.<patch>-llvm.<number>` |
+| Published to | GitHub Packages | GitHub Packages and the GitHub release of the tag |
+
+A release lists the pull requests and issues since the previous one, and has the packages attached, so they can be downloaded without a token. To use downloaded packages, put them in a directory and add it as a NuGet source:
+
+```bash
+dotnet nuget add source /path/to/packages --name nativeaot-llvm
+```
+
+A floating version such as `11.0.*-*` picks a nightly build over a release, because `servicing` sorts after `llvm`. To stay on a release, reference its exact version.
+
+To make a release, push a tag to the commit to release. Its version has to match the one in `eng/Versions.props`:
+
+```bash
+git tag v11.0.1-llvm.1 <commit>
+git push origin v11.0.1-llvm.1
+```
 
 ## Tool versions
 

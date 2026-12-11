@@ -1,5 +1,7 @@
 # Builds the NativeAOT-LLVM compiler and runtime packages, tests them, and publishes them to
 # this repository owner's GitHub Packages NuGet feed (https://nuget.pkg.github.com/<owner>/index.json).
+# Pushes to feature/NativeAOT-LLVM publish nightly builds. A tag such as v11.0.1-llvm.1 publishes the
+# release 11.0.1-llvm.1 and creates a GitHub release with the packages.
 #
 # Package set (all with the same version):
 #   Microsoft.DotNet.ILCompiler.LLVM                        build integration (targets)
@@ -13,7 +15,8 @@
 #   smoke-windows/-linux    per host OS and target, after target and host-<os>: test-packages.ps1
 #   runtime-tests-...       per host OS and target, after target and host-<os>: src/tests/nativeaot
 #   library-tests-linux     after target and host-linux: the library tests, one job per test project
-#   publish                 after target, the host jobs and the smoke tests (not the runtime tests)
+#   publish                 after target, the host jobs and the smoke tests (not the runtime tests);
+#                           for a tag also the GitHub release
 #
 # The target packages do not depend on the host OS, so they are built once, on Linux. The host
 # packages are built once per host OS. Every host package is then tested against every target
@@ -38,6 +41,9 @@ on:
       - 'LICENSE.TXT'
       - 'PATENTS.TXT'
       - 'THIRD-PARTY-NOTICES.TXT'
+    # Releases. Path filters do not apply to tags.
+    tags:
+      - 'v*-llvm.*'
   pull_request:
     branches:
       - feature/NativeAOT-LLVM
@@ -78,6 +84,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       id: ${{ steps.plan.outputs.id }}
+      # The MSBuild argument which sets the version of a release; empty for other builds.
+      version-arg: ${{ steps.plan.outputs.version-arg }}
       target-key: ${{ steps.plan.outputs.target-key }}
       host-key: ${{ steps.plan.outputs.host-key }}
       # The runs to take the outputs from; empty for the ones this run has to build.
@@ -111,6 +119,7 @@ jobs:
         target_os: [browser, wasi]
     env:
       OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
       TARGET_OS: ${{ matrix.target_os }}
     defaults:
       run:
@@ -129,10 +138,10 @@ jobs:
           install-dir: ${{ runner.temp }}/wasm-tools
 
       - name: Build the ${{ matrix.target_os }}-wasm runtime and libraries
-        run: ./build.sh clr.aot+libs -a wasm -os $TARGET_OS -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+        run: ./build.sh clr.aot+libs -a wasm -os $TARGET_OS -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
 
       - name: Build the target package
-        run: ./build.sh nativeaot.packages -a wasm -os $TARGET_OS -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+        run: ./build.sh nativeaot.packages -a wasm -os $TARGET_OS -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
 
       # The build integration package is built here as well; the one of the Windows host job is published.
       - name: Upload the target package
@@ -163,9 +172,11 @@ jobs:
 
       # Lets later runs of the same sources reuse the artifacts. Last, so that they are complete.
       - name: Write the build ID of the output
+        if: github.ref_type != 'tag'
         run: echo "$OFFICIAL_BUILD_ID" > build-id
 
       - name: Mark the output as reusable
+        if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
         with:
           name: build-output-target-${{ matrix.target_os }}-${{ needs.build-id.outputs.target-key }}
@@ -190,6 +201,7 @@ jobs:
     env:
       NAOT_TOOLS_DIR: C:\naot-tools
       OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
     defaults:
       run:
         shell: pwsh
@@ -233,11 +245,15 @@ jobs:
           "LLVM_CMAKE_CONFIG_RELEASE=$LlvmCmakeConfig" >> $env:GITHUB_ENV
 
       - name: Build the ILC and RyuJit cross-compilers
-        run: ./build.cmd clr.llvmjit+clr.aot -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
+        run: |
+          $VersionArgs = @($env:VERSION_ARG | Where-Object { $_ })
+          ./build.cmd clr.llvmjit+clr.aot -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID @VersionArgs
 
       # The host packages only hold the compiler and its build integration, so they need no libraries.
       - name: Build the host packages
-        run: ./build.cmd nativeaot.packages -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
+        run: |
+          $VersionArgs = @($env:VERSION_ARG | Where-Object { $_ })
+          ./build.cmd nativeaot.packages -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID @VersionArgs
 
       - name: Upload the host packages
         uses: actions/upload-artifact@v4
@@ -264,9 +280,11 @@ jobs:
 
       # Lets later runs of the same sources reuse the artifacts. Last, so that they are complete.
       - name: Write the build ID of the output
+        if: github.ref_type != 'tag'
         run: $env:OFFICIAL_BUILD_ID > build-id
 
       - name: Mark the output as reusable
+        if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
         with:
           name: build-output-host-windows-${{ needs.build-id.outputs.host-key }}
@@ -297,6 +315,7 @@ jobs:
     env:
       NAOT_TOOLS_DIR: /__w/naot-tools
       OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
       # The compiler cache, set up the way eng/pipelines/coreclr/templates/setup-sccache.yml does it for
       # the upstream builds. Kept smaller than upstream's 5 GB: every push saves a new cache entry, and the
       # repository's cache storage is limited.
@@ -361,10 +380,10 @@ jobs:
           echo "LLVM_DIR=$LLVM_CMAKE_CONFIG" >> "$GITHUB_ENV"
 
       - name: Build the ILC and RyuJit cross-compilers
-        run: ./build.sh clr.llvmjit+clr.aot -a x64 -c $BUILD_CONFIG -cross /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+        run: ./build.sh clr.llvmjit+clr.aot -a x64 -c $BUILD_CONFIG -cross /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
 
       - name: Build the host packages
-        run: ./build.sh nativeaot.packages -a x64 -c $BUILD_CONFIG -cross /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+        run: ./build.sh nativeaot.packages -a x64 -c $BUILD_CONFIG -cross /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
 
       - name: Show the compiler cache statistics
         if: always()
@@ -406,9 +425,11 @@ jobs:
 
       # Lets later runs of the same sources reuse the artifacts. Last, so that they are complete.
       - name: Write the build ID of the output
+        if: github.ref_type != 'tag'
         run: echo "$OFFICIAL_BUILD_ID" > build-id
 
       - name: Mark the output as reusable
+        if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
         with:
           name: build-output-host-linux-${{ needs.build-id.outputs.host-key }}
@@ -816,16 +837,21 @@ jobs:
   publish:
     name: Publish to GitHub Packages
     needs: [target, host-windows, host-linux, smoke-windows, smoke-linux]
-    # The Linux host package is optional: publish the rest even if its build or tests failed or were skipped.
+    # The Linux host package is optional for nightly builds: publish the rest even if its build or tests failed
+    # or were skipped. A release has to be complete.
     if: >-
       always() &&
       needs.target.result == 'success' && needs.host-windows.result == 'success' && needs.smoke-windows.result == 'success' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/feature/NativeAOT-LLVM') ||
+      (github.ref_type != 'tag' || needs.smoke-linux.result == 'success') &&
+      ((github.event_name == 'push' && (github.ref == 'refs/heads/feature/NativeAOT-LLVM' || github.ref_type == 'tag')) ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      # For creating the release of a tag; its notes list pull requests and issues.
+      contents: write
       packages: write
+      issues: read
+      pull-requests: read
     steps:
       - name: Download the target packages
         uses: actions/download-artifact@v4
@@ -885,3 +911,28 @@ jobs:
               --api-key "$NUGET_AUTH_TOKEN" \
               --skip-duplicate
           done
+
+      # The packages as downloads which need no token, with the pull requests and issues since the last release.
+      - name: Create the GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          previous=$(gh release list --exclude-drafts --limit 100 --json tagName,publishedAt \
+            --jq "[.[] | select(.tagName != \"$GITHUB_REF_NAME\" and (.tagName | contains(\"-llvm.\")))]
+                  | sort_by(.publishedAt) | last // empty | [.tagName, .publishedAt] | @tsv")
+          notes_args=()
+          : > notes.md
+          if [ -n "$previous" ]; then
+            read -r previous_tag previous_date <<< "$previous"
+            notes_args+=(--notes-start-tag "$previous_tag")
+            issues=$(gh issue list --state closed --limit 500 --search "reason:completed closed:>$previous_date" \
+              --json number,title --jq 'sort_by(.number) | .[] | "- \(.title) (#\(.number))"')
+            if [ -n "$issues" ]; then
+              printf '## Issues closed since %s\n\n%s\n\n' "$previous_tag" "$issues" > notes.md
+            fi
+          fi
+          gh release create "$GITHUB_REF_NAME" packages/*.nupkg --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md --generate-notes "${notes_args[@]}"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Decides which build jobs of the NativeAOT-LLVM workflow can be skipped because an earlier run already
-# built the same sources, and which build ID the run uses.
+# built the same sources, and which build ID and version the run uses.
 #
 # A build job which succeeds uploads a marker artifact, "build-output-<part>-<key>", where the key is a
 # hash of the files that go into the part. The marker holds the build ID of the output. Only pull request
@@ -8,11 +8,26 @@
 #
 # Writes to $GITHUB_OUTPUT:
 #   id                                      the build ID of this run
+#   version-arg                             for a release tag, the MSBuild argument which sets its version
 #   target-key, host-key                    the keys of this run's sources
 #   target-run, host-windows-run,           the run to take the output from, empty if it must be built
 #   host-linux-run
 set -euo pipefail
 export LC_ALL=C.UTF-8 # for grep -P
+
+# A release tag is "v<version in eng/Versions.props>-llvm.<number>", and the packages get that version.
+version_arg=
+if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
+    version=$(for part in Major Minor Patch; do
+        sed -n "s:.*<${part}Version>\([0-9]*\)</${part}Version>.*:\1:p" eng/Versions.props | sed -n 1p
+    done | paste -s -d .)
+    suffix=${GITHUB_REF_NAME#"v$version-"}
+    if ! [[ $suffix =~ ^llvm\.[0-9]+$ ]]; then
+        echo "::error::The tag $GITHUB_REF_NAME is not of the form v$version-llvm.<number>"
+        exit 1
+    fi
+    version_arg=/p:VersionSuffix=$suffix
+fi
 
 # The tracked files which can affect a build, with their content hashes: everything except documentation,
 # tests, and the workflows other than ours.
@@ -65,6 +80,7 @@ build_id=${id[host-windows]:-${id[target]:-${id[host-linux]:-$(date -u +%Y%m%d).
 
 {
     echo "id=$build_id"
+    echo "version-arg=$version_arg"
     echo "target-key=$target_key"
     echo "host-key=$host_key"
     for part in target host-windows host-linux; do
