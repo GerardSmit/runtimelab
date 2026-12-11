@@ -10,11 +10,8 @@
     <Compile Include="ExceptionHandlingTests.OutOfMemory.cs" />
   </ItemGroup>
 
-  <!-- Keep the linear memory small so that exhausting the GC heap is quick. -->
-  <PropertyGroup Condition="'$(TargetOS)' == 'browser'">
-    <EmccMaximumHeapSize>134217728</EmccMaximumHeapSize>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(TargetOS)' == 'wasi'">
-    <LinkerArg Include="-Wl,--max-memory=134217728" />
+  <!-- Keep the GC heap small so that exhausting it is quick. -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="67108864" />
   </ItemGroup>
 </Project>

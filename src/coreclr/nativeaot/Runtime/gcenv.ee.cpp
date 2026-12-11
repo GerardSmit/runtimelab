@@ -792,6 +792,11 @@ bool GCToEEInterface::GetIntConfigValue(const char* privateKey, const char* publ
 
 void GCToEEInterface::LogErrorToHost(const char *message)
 {
+#ifdef HOST_WASM
+    // NAOT-LLVM: there is no event log or debugger to consult, so report GC initialization errors on stderr.
+    PalPrintFatalError(message);
+    PalPrintFatalError("\n");
+#endif // HOST_WASM
 }
 
 uint64_t GCToEEInterface::GetThreadOSThreadId(Thread* thread)
