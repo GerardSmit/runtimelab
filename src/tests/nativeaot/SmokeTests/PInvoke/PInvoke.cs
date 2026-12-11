@@ -330,7 +330,9 @@ namespace PInvokeTests
             TestStringArray();
             TestSizeParamIndex();
             TestDelegate();
+#if !NATIVE_LLVM // TODO-LLVM: structs are passed per the WASM C ABI on native LLVM targets (#66).
             TestStruct();
+#endif
             TestLayoutClassPtr();
             TestLayoutClass();
             TestAsAny();
