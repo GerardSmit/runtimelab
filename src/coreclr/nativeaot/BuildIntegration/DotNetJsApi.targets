@@ -20,6 +20,11 @@
     <DotNetJsEmitDiagnosticModule Condition="'$(DotNetJsEmitDiagnosticModule)' == '' and ('$(EnableDiagnostics)' == 'true' or '$(WasmEmitSymbolMap)' == 'true' or '$(WasmTestSupport)' == 'true')">true</DotNetJsEmitDiagnosticModule>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">
+    <!-- For the entry point thunk below and the generated [JSExport] wrappers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">
     <IlcArg Condition="'$(NativeLib)' == ''" Include="--nativelib" />
     <Compile Include="$(MSBuildThisFileDirectory)AsyncEntryPointThunkClass.cs" Visible="false" />
@@ -101,6 +106,9 @@
       <_DotNetJsLinkerFlag Include="-s FORCE_FILESYSTEM=1" /><!-- We are using JS API for accessing FS -->
       <_DotNetJsLinkerFlag Include="-s EXIT_RUNTIME=1" /><!-- The JS runtime shuts .NET down from the "atexit" handlers -->
       <_DotNetJsLinkerFlag Include="-s ALLOW_TABLE_GROWTH=1" />
+      <!-- Like the other WASM runtimes. JS code which reads the memory directly, such as Blazor's, passes
+           it to "TextDecoder", which does not accept a resizable buffer. -->
+      <_DotNetJsLinkerFlag Include="-s GROWABLE_ARRAYBUFFERS=0" />
       <_DotNetJsLinkerFlag Include="-s WASM_BIGINT=1" /><!-- The JS runtime marshals 64 bit integers as BigInt -->
       <_DotNetJsLinkerFlag Include="-lexports.js" />
       <_DotNetJsLinkerFlag Include="--emit-symbol-map" Condition="'$(WasmEmitSymbolMap)' == 'true'" />
@@ -145,9 +153,41 @@
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet*.map" Condition="'$(WasmEmitSourceMap)' == 'true'" />
       <_FilesToCopyToNative Include="@(WasmExtraFilesToDeploy)" /><!-- User defined extra files to be included in the build output -->
     </ItemGroup>
-    <WriteDotNetJsLoader SourcePath="$(_DotNetJsDir)dotnet.js" DestinationPath="$(NativeOutputPath)dotnet.js" BootConfig="$(_DotNetJsBootConfig)" />
+    <WriteDotNetJsLoader SourcePath="$(_DotNetJsDir)dotnet.js" DestinationPath="$(NativeOutputPath)dotnet.js" BootConfig="$(_DotNetJsBootConfig)"
+                         Condition="'$(UsingMicrosoftNETSdkWebAssembly)' != 'true'" />
+    <!-- The WebAssembly SDK writes the boot config into the loader itself. -->
+    <Copy SourceFiles="$(_DotNetJsDir)dotnet.js" DestinationFolder="$(NativeOutputPath)" Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true'" />
     <Copy SourceFiles="@(_FilesToCopyToNative)" DestinationFolder="$(NativeOutputPath)" />
   </Target>
+
+  <!-- The WebAssembly SDK ("Microsoft.NET.Sdk.WebAssembly", also the base of the Blazor one) turns the managed
+       assemblies into static web assets and removes them from the files to publish. Compile before that, and
+       have it use the JS runtime of the application in place of the one of the runtime pack. -->
+  <Target Name="_NativeCompileBeforeWasmSdk"
+          Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true'"
+          BeforeTargets="ProcessPublishFilesForWasm"
+          DependsOnTargets="_NativeCompileCore">
+    <ItemGroup>
+      <WasmNativeAsset Include="$(NativeOutputPath)dotnet.native.js;$(NativeOutputPath)dotnet.native.wasm;$(NativeOutputPath)dotnet.runtime.js" />
+      <WasmNativeAsset Include="$(NativeOutputPath)dotnet.diagnostics.js" Condition="'$(DotNetJsEmitDiagnosticModule)' == 'true'" />
+      <!-- The SDK puts these under "wwwroot/_framework", so they are not published next to it as well. The
+           loader is given to it separately, for it to write the boot config into. -->
+      <_WasmDotnetJsForPublish Include="$(NativeOutputPath)dotnet.js" />
+      <ResolvedFileToPublish Remove="@(_WasmBrowserPublishFile)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The ICU data is linked into the application, so the WebAssembly SDK must not serve the data files of
+       its runtime pack. These are not published, which fails the compression of the static web assets. -->
+  <Target Name="_RemoveIcuDataFromWasmSdk"
+          Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true'"
+          BeforeTargets="_ComputeWasmBuildCandidates">
+    <ItemGroup>
+      <_IcuDataFile Include="@(ReferenceCopyLocalPaths)" Condition="'%(Extension)' == '.dat' and $([System.String]::new('%(Filename)').StartsWith('icudt'))" />
+      <ReferenceCopyLocalPaths Remove="@(_IcuDataFile)" />
+    </ItemGroup>
+  </Target>
+
   <!-- TODO-LLVM-Upstream: https://github.com/dotnet/runtimelab/issues/2576 -->
   <Target Name="ReplaceJSImportGenerator" AfterTargets="ResolveTargetingPackAssets">
     <ItemGroup>

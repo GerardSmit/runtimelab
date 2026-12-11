@@ -1,0 +1,11 @@
+<nav>
+    <NavLink href="" Match="NavLinkMatch.All">Home</NavLink>
+    <NavLink href="counter">Counter</NavLink>
+    <NavLink href="weather">Weather</NavLink>
+</nav>
+
+<Router AppAssembly="@typeof(App).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="@routeData" />
+    </Found>
+</Router>

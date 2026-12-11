@@ -65,6 +65,11 @@ The .NET Foundation licenses this file to you under the MIT license.
     <LinkNativeDependsOnSingleOrLlvm Condition="$(NativeCodeGen) == 'llvm'">LinkNativeLlvm</LinkNativeDependsOnSingleOrLlvm>
   </PropertyGroup>
 
+  <!-- NAOT-LLVM: projects of the WebAssembly SDK (Blazor among them) are started by the JS runtime. -->
+  <PropertyGroup Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == '' and '$(UsingMicrosoftNETSdkWebAssembly)' == 'true'">
+    <DotNetJsApi>true</DotNetJsApi>
+  </PropertyGroup>
+
   <Import Project="$(MSBuildThisFileDirectory)DotNetJsApi.targets" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == 'true'" />
 
   <PropertyGroup>

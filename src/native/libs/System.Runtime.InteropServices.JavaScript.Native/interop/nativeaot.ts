@@ -2,9 +2,11 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 // NAOT-LLVM: on NativeAOT the [JSExport] wrappers and the registration method of each assembly
-// are WASM exports, found by name. There is no reflection based lookup on the managed side.
+// are WASM exports, found by name. Assemblies built with the JSExport generator of dotnet/runtime (the
+// ones from NuGet packages, like Blazor's) have no such exports; they are bound with reflection on the
+// managed side, as with CoreCLR.
 
-import { dotnetAssert, Module } from "./cross-module";
+import { Module } from "./cross-module";
 
 const charsToReplace = [".", "-", "+"];
 
@@ -28,22 +30,22 @@ function fixupSymbolName(name: string): string {
     return result;
 }
 
-function getWasmExport(exportName: string, description: string): Function {
-    const exportFunc = (Module as any)["_" + exportName];
-    dotnetAssert.check(exportFunc, `Missing WASM export '${exportName}' (for ${description})`);
-    return exportFunc;
+function findWasmExport(exportName: string): Function | undefined {
+    return (Module as any)["_" + exportName];
 }
 
-export function getJSExportWrapper(assemblyName: string, namespaceName: string, shortClassName: string, methodName: string, signatureHash: number): Function {
+export function findJSExportWrapper(assemblyName: string, namespaceName: string, shortClassName: string, methodName: string, signatureHash: number): Function | undefined {
     const namespaceNameWithDot = namespaceName ? `${namespaceName}.` : "";
     const fqn = `[${assemblyName}]${namespaceNameWithDot}${shortClassName}:${methodName}`;
-    return getWasmExport(fixupSymbolName(`${fqn}_${signatureHash}`), `[JSExport] ${fqn}`);
+    return findWasmExport(fixupSymbolName(`${fqn}_${signatureHash}`));
 }
 
-export function bindAssemblyExportsByWasmExport(assemblyName: string): void {
+// Returns false when the assembly has no registration export.
+export function tryBindAssemblyExportsByWasmExport(assemblyName: string): boolean {
     if (assemblyName.endsWith(".dll")) {
         assemblyName = assemblyName.substring(0, assemblyName.length - 4);
     }
-    const exportName = `${assemblyName}__GeneratedInitializer__Register_`.replace(/\./g, "_");
-    getWasmExport(exportName, `the [JSExport] registration of assembly '${assemblyName}'`)();
+    const register = findWasmExport(`${assemblyName}__GeneratedInitializer__Register_`.replace(/\./g, "_"));
+    register?.();
+    return register !== undefined;
 }
