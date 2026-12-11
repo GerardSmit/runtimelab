@@ -50,7 +50,9 @@ public class WasmTestRunner : WasmApplicationEntryPoint
         var runner = new WasmTestRunner();
 #if SINGLE_FILE_TEST_RUNNER
         // This runner is also used for NativeAOT testing, which defines SINGLE_FILE_TEST_RUNNER.
-        runner.TestAssembly = typeof(WasmTestRunner).Assembly.GetName().Name;
+        // NAOT-LLVM: xunit takes this for a file name and loads the assembly named by the file name
+        // without its extension, so "System.Runtime.Tests" would load "System.Runtime".
+        runner.TestAssembly = typeof(WasmTestRunner).Assembly.GetName().Name + ".dll";
 #else
         if (args.Length == 0)
         {
@@ -138,7 +140,7 @@ public class WasmTestRunner : WasmApplicationEntryPoint
 
 #if SINGLE_FILE_TEST_RUNNER
     protected override IEnumerable<TestAssemblyInfo> GetTestAssemblies()
-        => new[] { new TestAssemblyInfo(typeof(WasmTestRunner).Assembly, typeof(WasmTestRunner).Assembly.GetName().Name) };
+        => new[] { new TestAssemblyInfo(typeof(WasmTestRunner).Assembly, TestAssembly) };
 #endif
 
     public override Task RunAsync()
