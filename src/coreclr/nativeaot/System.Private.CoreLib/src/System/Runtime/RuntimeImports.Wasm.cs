@@ -16,6 +16,10 @@ namespace System.Runtime
 {
     internal static partial class RuntimeImports
     {
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        [RuntimeImport(RuntimeLibrary, "RhpHasSufficientShadowStack")]
+        internal static extern bool RhpHasSufficientShadowStack();
+
         [LibraryImport(RuntimeLibrary)]
         [SuppressGCTransition]
         internal static partial double acos(double x);

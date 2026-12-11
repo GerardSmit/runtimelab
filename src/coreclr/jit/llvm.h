@@ -576,6 +576,7 @@ private:
     void initializeLocals();
     void initializeBlocks();
     void generateLateProlog();
+    void emitShadowStackOverflowCheck(Value* shadowStack);
     void generateUnwindBlocks();
     void generateBlocks();
     void generateBlock(BasicBlock* block);
@@ -603,6 +604,8 @@ private:
     void buildRotate(GenTreeOp* node);
     void buildCast(GenTreeCast* cast);
     void buildLclHeap(GenTreeUnOp* lclHeap);
+    void emitNativeStackOverflowCheck(Value* sizeValue);
+    void emitStackOverflowFailFast(Value* isOverflowValue);
     void buildCmp(GenTreeOp* node);
     void buildCnsDouble(GenTreeDblCon* node);
     void buildIntegralConst(GenTreeIntConCommon* node);

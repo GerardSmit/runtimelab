@@ -13,6 +13,7 @@
 #pragma warning(disable : 4244)
 #include "llvm/IR/Verifier.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
+#include "llvm/IR/MDBuilder.h"
 #pragma warning(pop)
 
 #define BBNAME(prefix, index) Twine(prefix) + ((index < 10) ? "0" : "") + Twine(index)
@@ -275,6 +276,13 @@ void Llvm::generateEarlyProlog()
     Instruction* lastInst =
         _builder.GetInsertPoint() == _builder.GetInsertBlock()->end() ? nullptr : &*_builder.GetInsertPoint();
     getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).LastEarlyPrologInst = lastInst;
+
+    // Check the frame fits before anything is stored on it. Methods that get the shadow stack from the reverse
+    // P/Invoke helper check it in the late prolog instead.
+    if (_compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
+    {
+        emitShadowStackOverflowCheck(getRootLlvmFunction()->getArg(SHADOW_STACK_ARG_INDEX));
+    }
     JITDUMP("\n");
 }
 
@@ -354,6 +362,13 @@ void Llvm::generateLateProlog()
 {
     // Now that we have the shadow stack set up by LSSA in its IR prolog, generate EH and debug declares.
     JITDUMP("\n=============== Generating late prolog:\n");
+    if (!_compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
+    {
+        // The reverse P/Invoke helper has stored its frame by now, and the prolog may have zeroed locals. That is
+        // within the guard zone the runtime leaves above the limit, unless the frame is larger than the zone.
+        // TODO-LLVM: check before the zeroing for such frames.
+        emitShadowStackOverflowCheck(getShadowStack());
+    }
     declareDebugVariables();
     generateUnwindBlocks();
     JITDUMP("\n");
@@ -1760,6 +1775,10 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
     }
     else
     {
+        // Check before the branches below are created: the check adds blocks of its own, and the join block
+        // has to stay the last one, for the PHIs in the successors.
+        emitNativeStackOverflowCheck(sizeValue);
+
         llvm::BasicBlock* beforeAllocLlvmBlock = nullptr;
         llvm::BasicBlock* joinLlvmBlock = nullptr;
         if (!sizeNode->IsIntegralConst())
@@ -1802,6 +1821,105 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
     }
 
     mapGenTreeToValue(lclHeap, lclHeapValue);
+}
+
+//------------------------------------------------------------------------
+// emitShadowStackOverflowCheck: Fail fast if this method's shadow frame
+// does not fit on the shadow stack.
+//
+// Arguments:
+//    shadowStack - The shadow stack pointer this method's frame starts at
+//
+// Notes:
+//    The shadow stack grows up. A method with a frame passes the end of
+//    its frame to its callees, so checking that the end does not pass the
+//    limit ("RhpShadowStackLimit", set by the runtime for each thread) is
+//    enough to catch any recursion that uses the shadow stack. Methods
+//    without a frame pass on the pointer they got and need no check. The
+//    runtime leaves a guard zone above the limit for what is stored before
+//    the check: the reverse P/Invoke frame and zeroed locals.
+//
+void Llvm::emitShadowStackOverflowCheck(Value* shadowStack)
+{
+    unsigned frameSize = getShadowFrameSize(ROOT_FUNC_IDX);
+    if ((frameSize == 0) || (JitConfig.JitStackOverflowChecks() == 0))
+    {
+        return;
+    }
+
+    // Defined by the runtime in "Runtime\wasm\StackOverflow.cpp".
+    Value* limitAddrValue = getOrCreateDataSymbol("RhpShadowStackLimit", /* isThreadLocal */ true);
+    Value* limitValue = _builder.CreateLoad(getPtrLlvmType(), limitAddrValue);
+    Value* frameEndValue = _builder.CreateGEP(Type::getInt8Ty(m_context->Context), shadowStack,
+                                              _builder.getInt32(frameSize));
+    emitStackOverflowFailFast(_builder.CreateICmpUGT(frameEndValue, limitValue));
+}
+
+//------------------------------------------------------------------------
+// emitNativeStackOverflowCheck: Fail fast if a "localloc" of the given
+// size does not fit on the native (LLVM) stack.
+//
+// Arguments:
+//    sizeValue - The size of the allocation
+//
+// Notes:
+//    The native stack grows down, to "RhpNativeStackLimit", set by the
+//    runtime for each thread. The runtime keeps a reserve below the limit
+//    for the native code (the GC, the fail fast itself) that may run on
+//    top of the allocation, and for the alignment padding of the alloca.
+//
+void Llvm::emitNativeStackOverflowCheck(Value* sizeValue)
+{
+    if (JitConfig.JitStackOverflowChecks() == 0)
+    {
+        return;
+    }
+
+    Type* ptrLlvmType = getPtrLlvmType();
+    Type* intPtrLlvmType = getIntPtrLlvmType();
+    // Defined by the runtime in "Runtime\wasm\StackOverflow.cpp".
+    Value* limitAddrValue = getOrCreateDataSymbol("RhpNativeStackLimit", /* isThreadLocal */ true);
+    Value* limitValue = _builder.CreatePtrToInt(_builder.CreateLoad(ptrLlvmType, limitAddrValue), intPtrLlvmType);
+    Value* stackPointerValue = _builder.CreatePtrToInt(_builder.CreateStackSave(), intPtrLlvmType);
+    Value* sizeIntPtrValue = _builder.CreateZExtOrTrunc(sizeValue, intPtrLlvmType);
+
+    // "sp < limit" covers a native stack already overflowed by something else; "sp - limit" would wrap then.
+    Value* isBelowLimitValue = _builder.CreateICmpULT(stackPointerValue, limitValue);
+    Value* availableValue = _builder.CreateSub(stackPointerValue, limitValue);
+    Value* isTooLargeValue = _builder.CreateICmpUGT(sizeIntPtrValue, availableValue);
+    emitStackOverflowFailFast(_builder.CreateOr(isBelowLimitValue, isTooLargeValue));
+}
+
+//------------------------------------------------------------------------
+// emitStackOverflowFailFast: Fail fast with a stack overflow if the given
+// condition is true, and continue in a new block otherwise.
+//
+// Arguments:
+//    isOverflowValue - The condition
+//
+void Llvm::emitStackOverflowFailFast(Value* isOverflowValue)
+{
+    // Defined by the runtime in "Runtime\wasm\StackOverflow.cpp".
+    Function* failFastLlvmFunc = getOrCreateKnownLlvmFunction("RhpFailFastForStackOverflow", [this]() {
+        return FunctionType::get(Type::getVoidTy(m_context->Context), /* isVarArg */ false);
+    });
+    if (!failFastLlvmFunc->doesNotReturn())
+    {
+        failFastLlvmFunc->setDoesNotReturn();
+        failFastLlvmFunc->setDoesNotThrow();
+        failFastLlvmFunc->addFnAttr(llvm::Attribute::Cold);
+    }
+
+    llvm::BasicBlock* overflowLlvmBlock = createInlineLlvmBlock();
+    llvm::BasicBlock* continueLlvmBlock = createInlineLlvmBlock();
+    llvm::MDNode* branchWeights = llvm::MDBuilder(m_context->Context).createUnlikelyBranchWeights();
+    _builder.CreateCondBr(isOverflowValue, overflowLlvmBlock, continueLlvmBlock, branchWeights);
+
+    _builder.SetInsertPoint(overflowLlvmBlock);
+    _builder.CreateCall(failFastLlvmFunc);
+    _builder.CreateUnreachable();
+
+    _builder.SetInsertPoint(continueLlvmBlock);
 }
 
 void Llvm::buildCmp(GenTreeOp* node)

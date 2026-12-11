@@ -1,0 +1,71 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+#include "common.h"
+#include "daccess.h"
+#include "CommonTypes.h"
+#include "CommonMacros.h"
+#include "CommonMacros.inl"
+#include "Pal.h"
+#include "rhassert.h"
+#include "thread.h"
+
+// Each thread has two stacks: the native (LLVM) stack, which grows down and holds native frames, the data of
+// "localloc" and locals that are not GC references, and the shadow stack, which grows up and holds the GC
+// references, so that the GC can scan it. Code generated for managed methods checks both against these limits
+// and calls "RhpFailFastForStackOverflow" when one would overflow, see "emitShadowStackOverflowCheck" and
+// "emitNativeStackOverflowCheck" in the LLVM JIT. Code that runs before a thread is attached does not use the
+// shadow stack, so the limits are always set when generated code reads them.
+//
+extern "C" thread_local void* RhpShadowStackLimit = nullptr;
+extern "C" thread_local void* RhpNativeStackLimit = nullptr;
+
+// Above the shadow stack limit: room for what is stored on a frame before its check runs, the reverse P/Invoke
+// frame and the zeroed locals of methods called from native code.
+static const size_t SHADOW_STACK_GUARD_SIZE = 16 * 1024;
+
+// Below the native stack limit: room for the native code that runs on top of a "localloc", such as the GC or
+// the fail fast itself. The same as the minimum that "RuntimeHelpers.EnsureSufficientExecutionStack" keeps
+// free on 32 bit targets.
+static const size_t NATIVE_STACK_RESERVE_SIZE = 64 * 1024;
+
+// What "RuntimeHelpers.EnsureSufficientExecutionStack" keeps free on the shadow stack.
+static const size_t SUFFICIENT_SHADOW_STACK_SIZE = 64 * 1024;
+
+// Allocates the shadow stack and sets the stack limits for the current thread. The shadow stack is as large as
+// the native one: its size comes from the same setting, "IlcWasmStackSize" for the main thread and the default
+// stack size for other threads. "m_pStackLow" and "m_pStackHigh" must be set.
+//
+void Thread::InitializeShadowStack()
+{
+    size_t stackSize = (uint8_t*)m_pStackHigh - (uint8_t*)m_pStackLow;
+
+    m_pShadowStackBottom = new (nothrow) uint8_t[stackSize];
+    if (m_pShadowStackBottom == nullptr)
+    {
+        RhFailFast();
+    }
+
+    // Keep most of a small stack usable, even if that makes the guard and reserve too small to be fully safe.
+    size_t maxReservedSize = stackSize / 4;
+    size_t shadowStackGuardSize = SHADOW_STACK_GUARD_SIZE < maxReservedSize ? SHADOW_STACK_GUARD_SIZE : maxReservedSize;
+    size_t nativeStackReserveSize = NATIVE_STACK_RESERVE_SIZE < maxReservedSize ? NATIVE_STACK_RESERVE_SIZE : maxReservedSize;
+    RhpShadowStackLimit = m_pShadowStackBottom + stackSize - shadowStackGuardSize;
+    RhpNativeStackLimit = (uint8_t*)m_pStackLow + nativeStackReserveSize;
+}
+
+extern "C" NOINLINE void RhpFailFastForStackOverflow()
+{
+    PalPrintFatalError("\nProcess is terminating due to StackOverflowException.\n");
+    RhFailFast();
+}
+
+// Whether the shadow stack has enough room left for "RuntimeHelpers.EnsureSufficientExecutionStack". The
+// native stack is checked by the managed code.
+FCIMPL0(FC_BOOL_RET, RhpHasSufficientShadowStack)
+{
+    // "pShadowStack" is the shadow stack of the managed caller's callees. It is never above the limit.
+    size_t remaining = (uint8_t*)RhpShadowStackLimit - (uint8_t*)pShadowStack;
+    FC_RETURN_BOOL(remaining >= SUFFICIENT_SHADOW_STACK_SIZE);
+}
+FCIMPLEND

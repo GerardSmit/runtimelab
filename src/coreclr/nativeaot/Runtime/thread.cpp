@@ -331,10 +331,7 @@ void Thread::Construct()
     ASSERT(m_pGCFrameRegistrations == NULL);
 
 #ifdef HOST_WASM
-    // TODO-LLVM: make this configurable. E. g. dependent on native stack size.
-    m_pShadowStackBottom = new (nothrow) uint8_t[1 * 1024 * 1024];
-    if (m_pShadowStackBottom == nullptr)
-        RhFailFast();
+    InitializeShadowStack();
 #endif // HOST_WASM
 
 #ifdef FEATURE_SUSPEND_REDIRECTION

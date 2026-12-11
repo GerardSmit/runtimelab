@@ -134,6 +134,11 @@ namespace System.Runtime.CompilerServices
             byte* currentStackPtr = (byte*)(&limit);
             if (currentStackPtr < limit)
                 throw new InsufficientExecutionStackException();
+#if TARGET_WASM
+            // NAOT-LLVM: managed code also uses the shadow stack.
+            if (!RuntimeImports.RhpHasSufficientShadowStack())
+                throw new InsufficientExecutionStackException();
+#endif
         }
 
         public static unsafe bool TryEnsureSufficientExecutionStack()
@@ -143,7 +148,12 @@ namespace System.Runtime.CompilerServices
                 limit = GetSufficientStackLimit();
 
             byte* currentStackPtr = (byte*)(&limit);
+#if TARGET_WASM
+            // NAOT-LLVM: managed code also uses the shadow stack.
+            return (currentStackPtr >= limit) && RuntimeImports.RhpHasSufficientShadowStack();
+#else
             return (currentStackPtr >= limit);
+#endif
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)] // Only called once per thread, no point in inlining.

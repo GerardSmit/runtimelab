@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestPriority>0</CLRTestPriority>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="StackOverflowTests.cs" />
+  </ItemGroup>
+
+  <!-- Run the program once per overflow, which must fail fast with a stack overflow message. -->
+  <PropertyGroup>
+    <CLRTestBatchPreCommands><![CDATA[
+$(CLRTestBatchPreCommands)
+IF NOT "!CLRCustomTestLauncher!"=="" (
+  for %%m in (recurse stackalloc) do (
+    call %CLRCustomTestLauncher% %scriptPath% %ExePath% %%m > "%%m.out" 2>&1
+    set __OverflowExitCode=!ERRORLEVEL!
+    type "%%m.out"
+    if "!__OverflowExitCode!" == "0" (
+      ECHO FAILED: %%m exited with 0
+      popd
+      Exit /b 1
+    )
+    findstr /c:"Process is terminating due to StackOverflowException." "%%m.out" > nul || (
+      ECHO FAILED: %%m did not print the stack overflow message
+      popd
+      Exit /b 1
+    )
+  )
+)
+]]></CLRTestBatchPreCommands>
+    <CLRTestBashPreCommands><![CDATA[
+$(CLRTestBashPreCommands)
+if [ -n "$CLRCustomTestLauncher" ]; then
+  for __mode in recurse stackalloc; do
+    $CLRCustomTestLauncher $PWD/ $ExePath $__mode > "$__mode.out" 2>&1
+    __OverflowExitCode=$?
+    cat "$__mode.out"
+    if [ $__OverflowExitCode -eq 0 ]; then
+      echo "FAILED: $__mode exited with 0"
+      exit 1
+    fi
+    if ! grep -q "Process is terminating due to StackOverflowException." "$__mode.out"; then
+      echo "FAILED: $__mode did not print the stack overflow message"
+      exit 1
+    fi
+  done
+fi
+]]></CLRTestBashPreCommands>
+  </PropertyGroup>
+</Project>
