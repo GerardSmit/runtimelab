@@ -12,7 +12,7 @@
 #   host-windows/-linux     per host OS: LLVM (cached), ILC and the LLVM RyuJit, the host packages
 #   smoke-windows/-linux    per host OS and target, after target and host-<os>: test-packages.ps1
 #   runtime-tests-...       per host OS and target, after target and host-<os>: src/tests/nativeaot
-#   library-tests-linux     after target and host-linux: the JS interop tests, in NodeJS and in Chrome
+#   library-tests-linux     after target and host-linux: the library tests, one job per test project
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests)
 #
 # The target packages do not depend on the host OS, so they are built once, on Linux. The host
@@ -623,23 +623,36 @@ jobs:
           path: artifacts/log/**
           retention-days: 7
 
-  # The library tests of the JS interop, on the JS host of the packages: in NodeJS and in Chrome,
-  # through XHarness. Like the runtime tests, they build against the in-tree layout.
+
+  # The library tests which dotnet/runtime runs for WebAssembly with AOT: the smoke set for browser (in Chrome)
+  # and the limited set for WASI, together with the tests of the JS interop in NodeJS.
   library-tests-linux:
-    name: JS interop tests on ${{ matrix.engine }} (linux-x64 host)
+    name: ${{ matrix.name }} on ${{ matrix.engine }} (linux-x64 host)
     needs: [target, host-linux]
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
-          - engine: NodeJS
-            test_args: ''
-          - engine: Chrome
-            test_args: /p:Scenario=WasmTestOnChrome
+          - { name: System.Runtime.InteropServices.JavaScript.Tests, target_os: browser, engine: NodeJS, project: System.Runtime.InteropServices.JavaScript/tests/System.Runtime.InteropServices.JavaScript.UnitTests/System.Runtime.InteropServices.JavaScript.Tests.csproj }
+          - { name: System.Runtime.InteropServices.JavaScript.Tests, target_os: browser, engine: Chrome, project: System.Runtime.InteropServices.JavaScript/tests/System.Runtime.InteropServices.JavaScript.UnitTests/System.Runtime.InteropServices.JavaScript.Tests.csproj }
+          - { name: System.Runtime.Tests, target_os: browser, engine: Chrome, project: System.Runtime/tests/System.Runtime.Tests/System.Runtime.Tests.csproj }
+          - { name: System.Runtime.Intrinsics.Tests, target_os: browser, engine: Chrome, project: System.Runtime.Intrinsics/tests/System.Runtime.Intrinsics.Tests.csproj }
+          - { name: System.Linq.Tests, target_os: browser, engine: Chrome, project: System.Linq/tests/System.Linq.Tests.csproj }
+          - { name: System.Collections.Specialized.Tests, target_os: browser, engine: Chrome, project: System.Collections.Specialized/tests/System.Collections.Specialized.Tests.csproj }
+          - { name: System.Diagnostics.StackTrace.Tests, target_os: browser, engine: Chrome, project: System.Diagnostics.StackTrace/tests/System.Diagnostics.StackTrace.Tests.csproj }
+          - { name: System.Runtime.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Runtime.Tests/System.Runtime.Tests.csproj }
+          - { name: System.Collections.Specialized.Tests, target_os: wasi, engine: wasmtime, project: System.Collections.Specialized/tests/System.Collections.Specialized.Tests.csproj }
+          - { name: System.Diagnostics.StackTrace.Tests, target_os: wasi, engine: wasmtime, project: System.Diagnostics.StackTrace/tests/System.Diagnostics.StackTrace.Tests.csproj }
+          - { name: System.Buffers.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Buffers.Tests/System.Buffers.Tests.csproj }
+          - { name: System.Globalization.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Globalization.Tests/System.Globalization.Tests.csproj }
+          - { name: Invariant.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Globalization.Tests/Invariant/Invariant.Tests.csproj }
+          - { name: Microsoft.XmlSerializer.Generator.Tests, target_os: wasi, engine: wasmtime, project: Microsoft.XmlSerializer.Generator/tests/Microsoft.XmlSerializer.Generator.Tests.csproj }
     env:
-      TEST_PROJECT: src/libraries/System.Runtime.InteropServices.JavaScript/tests/System.Runtime.InteropServices.JavaScript.UnitTests/System.Runtime.InteropServices.JavaScript.Tests.csproj
+      TARGET_OS: ${{ matrix.target_os }}
+      TEST_PROJECT: src/libraries/${{ matrix.project }}
+      TEST_ARGS: ${{ matrix.engine == 'Chrome' && '/p:Scenario=WasmTestOnChrome' || '' }}
     defaults:
       run:
         shell: bash
@@ -650,14 +663,14 @@ jobs:
 
       - uses: ./.github/actions/install-wasm-tools
         with:
-          target-os: browser
+          target-os: ${{ matrix.target_os }}
           install-dir: ${{ runner.temp }}/wasm-tools
           test-tools: 'true'
 
       - name: Download the in-tree build
         uses: actions/download-artifact@v4
         with:
-          name: intree-browser-wasm
+          name: intree-${{ matrix.target_os }}-wasm
           path: ${{ runner.temp }}/intree
 
       - name: Download the compiler
@@ -683,17 +696,20 @@ jobs:
       - name: Build and run the tests
         run: >-
           ./dotnet.sh build /t:Test "$TEST_PROJECT" -c $BUILD_CONFIG
-          /p:TargetOS=browser /p:TargetArchitecture=wasm /p:TestNativeAot=true
+          /p:TargetOS=$TARGET_OS /p:TargetArchitecture=wasm /p:TestNativeAot=true
           /p:RuntimeConfiguration=$BUILD_CONFIG
           /p:CoreCLRCrossILCompilerDir="$GITHUB_WORKSPACE/artifacts/bin/coreclr/linux.x64.$BUILD_CONFIG/ilc-published/"
-          ${{ matrix.test_args }}
+          $TEST_ARGS
 
       - name: Upload the logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-library-tests-linux-${{ matrix.engine }}
-          path: artifacts/bin/System.Runtime.InteropServices.JavaScript.Tests/**/xharness-output/**
+          name: logs-library-tests-linux-${{ matrix.target_os }}-${{ matrix.engine }}-${{ matrix.name }}
+          path: |
+            artifacts/bin/${{ matrix.name }}/**/xharness-output/**
+            artifacts/bin/${{ matrix.name }}/**/testResults.xml
+          if-no-files-found: ignore
           retention-days: 7
 
   publish:
