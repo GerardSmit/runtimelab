@@ -32,6 +32,11 @@ if(CLR_CMAKE_TARGET_OS STREQUAL wasi)
   add_definitions(-DTARGET_UNIX)
 endif(CLR_CMAKE_TARGET_OS STREQUAL wasi)
 
+if(CLR_CMAKE_TARGET_BROWSER AND CMAKE_USE_PTHREADS)
+  # NAOT-LLVM: see https://github.com/GerardSmit/runtimelab/issues/123.
+  message(FATAL_ERROR "WasmEnableThreads is only supported for WASI. Threads on the browser are not implemented yet.")
+endif()
+
 if((CLR_CMAKE_TARGET_OS STREQUAL wasi OR CLR_CMAKE_TARGET_OS STREQUAL emscripten) 
   AND CMAKE_USE_PTHREADS)
   add_definitions(-DFEATURE_WASM_MANAGED_THREADS)

@@ -343,7 +343,7 @@ BasicBlock* Compiler::fgCreateGCPoll(GCPollType pollType, BasicBlock* block)
         // is formally unknown, so noone could optimize the load, thus no special flags are needed.
 #ifdef TARGET_LLVM
         // NAOT-LLVM: LLVM optimizes the code after us and could hoist the load out of a loop.
-        if (JitConfig.JitWasmThreads() != 0)
+        if (JitConfig.JitGcPollLoops() != 0)
         {
             value->gtFlags |= GTF_IND_VOLATILE;
         }

@@ -4981,7 +4981,7 @@ void Compiler::compCompile(void** methodCodePtr, uint32_t* methodCodeSize, JitFl
 #ifdef TARGET_LLVM
     // NAOT-LLVM: threads running managed code cannot be hijacked for a GC suspension, so with threads
     // every loop polls for it once per iteration (on its back edges).
-    if (JitConfig.JitWasmThreads() != 0)
+    if (JitConfig.JitGcPollLoops() != 0)
     {
         FlowGraphDfsTree* dfsTree = fgComputeDfs();
         for (BasicBlock* const block : Blocks())
