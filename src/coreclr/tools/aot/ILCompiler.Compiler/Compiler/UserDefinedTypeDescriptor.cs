@@ -591,6 +591,9 @@ namespace ILCompiler
             Utf8String gcStaticDataName = NodeFactory.NameMangler.NodeMangler.GCStatics(type);
             Utf8String threadStaticDataName = NodeFactory.NameMangler.NodeMangler.ThreadStatics(type);
             bool isNativeAOT = Abi == TargetAbi.NativeAot;
+            // NAOT-LLVM: LLVM emits the debug info of all targets from the same (DWARF-like) model, with static fields
+            // described individually, not as the static region members of CodeView.
+            bool useStaticRegionMembers = NodeFactory.Target.OperatingSystem == TargetOS.Windows && !NodeFactory.Target.IsLlvmCodegen;
 
             bool hasNonGcStatics = NodeFactory.MetadataManager.HasNonGcStaticBase(defType);
             bool hasGcStatics = NodeFactory.MetadataManager.HasGcStaticBase(defType);
@@ -675,7 +678,7 @@ namespace ILCompiler
 
                 if (fieldDesc.IsStatic)
                 {
-                    if (NodeFactory.Target.OperatingSystem != TargetOS.Windows)
+                    if (!useStaticRegionMembers)
                     {
                         StaticDataFieldDescriptor staticDesc = new StaticDataFieldDescriptor
                         {
@@ -712,7 +715,7 @@ namespace ILCompiler
                 }
             }
 
-            if (NodeFactory.Target.OperatingSystem == TargetOS.Windows)
+            if (useStaticRegionMembers)
             {
                 InsertStaticFieldRegionMember(fieldsDescs, defType, nonGcStaticFields, WindowsNodeMangler.NonGCStaticMemberName, false, false);
                 InsertStaticFieldRegionMember(fieldsDescs, defType, gcStaticFields, WindowsNodeMangler.GCStaticMemberName, isNativeAOT, false);

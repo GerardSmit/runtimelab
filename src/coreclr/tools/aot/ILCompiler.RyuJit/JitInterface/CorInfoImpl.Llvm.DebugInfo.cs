@@ -133,7 +133,8 @@ namespace Internal.JitInterface
 
             uint declIndex = DebugTypes.GetMethodDeclIndex(method);
             pInfo->Decl = LlvmDebugInfoEmit.IndexToDebugMethodDeclHandle(declIndex);
-            pInfo->Directory = ToPinnedUtf8String(Path.GetDirectoryName(documentPath));
+            // The document path may have no directory (e. g. an empty or a root path).
+            pInfo->Directory = ToPinnedUtf8String(Path.GetDirectoryName(documentPath) ?? "");
             pInfo->FileName = ToPinnedUtf8String(Path.GetFileName(documentPath));
 
             CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO[] lineNumbers = lineNumbersBuilder.ToArray();
