@@ -21,6 +21,9 @@
 # need the in-tree layout instead, which they get from the target job (artifacts/bin) and the host
 # job (the compiler).
 #
+# Pull request runs skip a build job when an earlier run already built the same sources, and take its
+# artifacts instead (eng/pipelines/runtimelab/find-build-outputs.sh).
+#
 # See docs/using-nativeaot/github-packages.md for how to consume the packages.
 name: NativeAOT-LLVM
 
@@ -54,6 +57,8 @@ on:
 
 permissions:
   contents: read
+  # For downloading the artifacts of earlier runs.
+  actions: read
 
 concurrency:
   group: nativeaot-llvm-${{ github.ref }}
@@ -66,21 +71,38 @@ env:
   BUILD_CONFIG: Release
 
 jobs:
-  # All jobs must agree on the build ID: it determines the version of the packages.
+  # All jobs must agree on the build ID: it determines the version of the packages. A run which reuses
+  # the outputs of an earlier run takes over its build ID.
   build-id:
     name: Compute build ID
     runs-on: ubuntu-latest
     outputs:
-      id: ${{ steps.id.outputs.id }}
+      id: ${{ steps.plan.outputs.id }}
+      target-key: ${{ steps.plan.outputs.target-key }}
+      host-key: ${{ steps.plan.outputs.host-key }}
+      # The runs to take the outputs from; empty for the ones this run has to build.
+      target-run: ${{ steps.plan.outputs.target-run }}
+      host-windows-run: ${{ steps.plan.outputs.host-windows-run }}
+      host-linux-run: ${{ steps.plan.outputs.host-linux-run }}
     steps:
-      - id: id
-        run: echo "id=$(date -u +%Y%m%d).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      # Only the file names and hashes of the sources are needed, not their contents.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: eng/pipelines/runtimelab
+
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./eng/pipelines/runtimelab/find-build-outputs.sh
 
   # The runtime and framework for a WebAssembly target. Building them needs neither LLVM nor the
   # compiler, so they are built on their own, in parallel with the host jobs.
   target:
     name: ${{ matrix.target_os }}-wasm target
     needs: build-id
+    if: needs.build-id.outputs.target-run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
@@ -137,7 +159,18 @@ jobs:
           name: intree-${{ matrix.target_os }}-wasm
           path: artifacts/bin.tar
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
+
+      # Lets later runs of the same sources reuse the artifacts. Last, so that they are complete.
+      - name: Write the build ID of the output
+        run: echo "$OFFICIAL_BUILD_ID" > build-id
+
+      - name: Mark the output as reusable
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output-target-${{ matrix.target_os }}-${{ needs.build-id.outputs.target-key }}
+          path: build-id
+          retention-days: 3
 
       - name: Upload the build logs
         if: failure()
@@ -151,6 +184,7 @@ jobs:
   host-windows:
     name: win-x64 host
     needs: build-id
+    if: needs.build-id.outputs.host-windows-run == ''
     runs-on: windows-2025
     timeout-minutes: 300
     env:
@@ -233,7 +267,18 @@ jobs:
           name: ilc-win-x64
           path: artifacts/ilc.tar
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
+
+      # Lets later runs of the same sources reuse the artifacts. Last, so that they are complete.
+      - name: Write the build ID of the output
+        run: $env:OFFICIAL_BUILD_ID > build-id
+
+      - name: Mark the output as reusable
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output-host-windows-${{ needs.build-id.outputs.host-key }}
+          path: build-id
+          retention-days: 3
 
       - name: Upload the build logs
         if: failure()
@@ -247,7 +292,7 @@ jobs:
   host-linux:
     name: linux-x64 host
     needs: build-id
-    if: github.event_name != 'workflow_dispatch' || inputs.linux_host
+    if: (github.event_name != 'workflow_dispatch' || inputs.linux_host) && needs.build-id.outputs.host-linux-run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     # The same image the upstream builds use: it comes with the cross-compilation rootfs that keeps
@@ -364,7 +409,18 @@ jobs:
           name: ilc-linux-x64
           path: artifacts/ilc.tar
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
+
+      # Lets later runs of the same sources reuse the artifacts. Last, so that they are complete.
+      - name: Write the build ID of the output
+        run: echo "$OFFICIAL_BUILD_ID" > build-id
+
+      - name: Mark the output as reusable
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output-host-linux-${{ needs.build-id.outputs.host-key }}
+          path: build-id
+          retention-days: 3
 
       - name: Upload the build logs
         if: failure()
@@ -377,7 +433,11 @@ jobs:
   # Publishes a small application against the packages, the way a user's project consumes them, and runs it.
   smoke-windows:
     name: ${{ matrix.target_os }}-wasm smoke test (win-x64 host)
-    needs: [target, host-windows]
+    needs: [build-id, target, host-windows]
+    if: >-
+      !cancelled() &&
+      (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
+      (needs.host-windows.result == 'success' || needs.build-id.outputs.host-windows-run != '')
     runs-on: windows-2025
     timeout-minutes: 60
     strategy:
@@ -407,12 +467,16 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: host-win-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-windows-run || github.run_id }}
           path: packages
 
       - name: Download the target package
         uses: actions/download-artifact@v4
         with:
           name: target-${{ matrix.target_os }}-wasm
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-run || github.run_id }}
           path: packages
 
       - name: Smoke test the packages
@@ -434,7 +498,11 @@ jobs:
 
   smoke-linux:
     name: ${{ matrix.target_os }}-wasm smoke test (linux-x64 host)
-    needs: [target, host-linux]
+    needs: [build-id, target, host-linux]
+    if: >-
+      !cancelled() &&
+      (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
+      (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -461,12 +529,16 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: host-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
           path: packages
 
       - name: Download the target package
         uses: actions/download-artifact@v4
         with:
           name: target-${{ matrix.target_os }}-wasm
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-run || github.run_id }}
           path: packages
 
       - name: Smoke test the packages
@@ -491,7 +563,11 @@ jobs:
   # Not a publish gate (yet): HelloWasm is known to fail on browser.
   runtime-tests-windows:
     name: ${{ matrix.target_os }}-wasm runtime tests (win-x64 host)
-    needs: [target, host-windows]
+    needs: [build-id, target, host-windows]
+    if: >-
+      !cancelled() &&
+      (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
+      (needs.host-windows.result == 'success' || needs.build-id.outputs.host-windows-run != '')
     runs-on: windows-2025
     timeout-minutes: 120
     strategy:
@@ -522,12 +598,16 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: intree-${{ matrix.target_os }}-wasm
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-run || github.run_id }}
           path: ${{ runner.temp }}/intree
 
       - name: Download the compiler
         uses: actions/download-artifact@v4
         with:
           name: ilc-win-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-windows-run || github.run_id }}
           path: ${{ runner.temp }}/ilc
 
       - name: Extract the in-tree build
@@ -564,7 +644,11 @@ jobs:
 
   runtime-tests-linux:
     name: ${{ matrix.target_os }}-wasm runtime tests (linux-x64 host)
-    needs: [target, host-linux]
+    needs: [build-id, target, host-linux]
+    if: >-
+      !cancelled() &&
+      (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
+      (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -595,12 +679,16 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: intree-${{ matrix.target_os }}-wasm
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-run || github.run_id }}
           path: ${{ runner.temp }}/intree
 
       - name: Download the compiler
         uses: actions/download-artifact@v4
         with:
           name: ilc-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
           path: ${{ runner.temp }}/ilc
 
       - name: Extract the in-tree build and the compiler
@@ -638,7 +726,11 @@ jobs:
   # and the limited set for WASI, together with the tests of the JS interop in NodeJS.
   library-tests-linux:
     name: ${{ matrix.name }} on ${{ matrix.engine }} (linux-x64 host)
-    needs: [target, host-linux]
+    needs: [build-id, target, host-linux]
+    if: >-
+      !cancelled() &&
+      (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
+      (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -681,12 +773,16 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: intree-${{ matrix.target_os }}-wasm
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-run || github.run_id }}
           path: ${{ runner.temp }}/intree
 
       - name: Download the compiler
         uses: actions/download-artifact@v4
         with:
           name: ilc-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
           path: ${{ runner.temp }}/ilc
 
       - name: Extract the in-tree build and the compiler
