@@ -29,6 +29,7 @@
     <Compile Include="Compiler\DependencyAnalysis\LLVMMethodCodeNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\WasmThunkPoolNode.cs" />
     <Compile Include="Compiler\LLVMCompilationResults.cs" />
+    <Compile Include="Compiler\LLVMNameMangler.cs" />
     <Compile Include="Compiler\LLVMNodeMangler.cs" />
     <Compile Include="Compiler\LLVMCodegenCompilation.cs" />
     <Compile Include="Compiler\LLVMCodegenCompilationBuilder.cs" />

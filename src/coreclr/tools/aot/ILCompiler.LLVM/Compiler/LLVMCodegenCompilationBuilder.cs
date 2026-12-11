@@ -17,7 +17,7 @@ namespace ILCompiler
         private readonly LLVMCodegenConfigProvider _config = new LLVMCodegenConfigProvider();
 
         public LLVMCodegenCompilationBuilder(CompilerTypeSystemContext context, CompilationModuleGroup group)
-            : base(context, group, new LLVMNodeMangler())
+            : base(context, group, new LLVMNameMangler(new LLVMNodeMangler()))
         {
         }
 
