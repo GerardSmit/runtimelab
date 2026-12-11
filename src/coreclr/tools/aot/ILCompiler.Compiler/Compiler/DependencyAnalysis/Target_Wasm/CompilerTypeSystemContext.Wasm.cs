@@ -22,12 +22,16 @@ namespace ILCompiler
         public void InitializeWasmCompilationOptions(
             WasmMethodLevelVirtualUnwindModel? virtualUnwindModel,
             bool stackTracesEnabled,
+            bool stackTraceLineNumbersEnabled,
             uint globalBase)
         {
             Debug.Assert(Target.IsWasm);
 
             // WASI does not have a native virtual unwind API and so the precise model needs to be used for stack trace support.
-            virtualUnwindModel ??= stackTracesEnabled && Target.OperatingSystem == TargetOS.Wasi
+            // The native model (Browser) only identifies the function of a frame, with the location within it given as an
+            // offset into the final (linked) WASM binary, which the compiler cannot know. Line numbers in stack traces thus
+            // need the precise model, where frames record their current call site (see "WasmStackTraceCallSites").
+            virtualUnwindModel ??= stackTracesEnabled && (Target.OperatingSystem == TargetOS.Wasi || stackTraceLineNumbersEnabled)
                 ? WasmMethodLevelVirtualUnwindModel.Precise
                 : WasmMethodLevelVirtualUnwindModel.Native;
             _wasmMethodLevelVirtualUnwindModel = virtualUnwindModel.Value;
