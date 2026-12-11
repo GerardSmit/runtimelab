@@ -119,6 +119,8 @@
       <_DotNetJsLibrary Include="$(_DotNetJsDir)libSystem.Native.Browser.Utils.js" />
       <_DotNetJsLibrary Include="$(_DotNetJsDir)libSystem.Runtime.InteropServices.JavaScript.Native.js" />
       <_DotNetJsLibrary Include="$(_DotNetJsDir)libBrowserHost.js" />
+      <!-- Runs the functions of the JS runtime which the other threads call on the main thread. -->
+      <_DotNetJsLibrary Include="$(MSBuildThisFileDirectory)DotNetJsThreads.lib.js" Condition="'$(WasmEnableThreads)' == 'true'" />
       <_DotNetJsLinkerFlag Include="--js-library &quot;%(_DotNetJsLibrary.Identity)&quot;" />
       <_DotNetJsLinkerFlag Include="--extern-post-js &quot;$(_DotNetJsDir)libSystem.Native.Browser.extpost.js&quot;" />
 
