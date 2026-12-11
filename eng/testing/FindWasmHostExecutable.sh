@@ -22,5 +22,9 @@ elif [ -e "${dirname}/main.mjs" ]; then
   WASM_BINARY_TO_EXECUTE="${dirname}/main.mjs"
 elif [ -e "${dirname}/${exename}.wasm" ]; then
   WASM_HOST_EXECUTABLE="wasmtime run -S http --dir=."
+  # NAOT-LLVM: a threaded build (WasmEnableThreads) is a WASI preview 1 module that needs wasi-threads.
+  if [ "${WASM_ENABLE_THREADS:-}" = "true" ]; then
+    WASM_HOST_EXECUTABLE="wasmtime run -W threads=y,shared-memory=y -S threads=y --dir=."
+  fi
   WASM_BINARY_TO_EXECUTE="${dirname}/${exename}.wasm"
 fi
