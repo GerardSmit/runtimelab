@@ -22,6 +22,9 @@
     <SupportsWasmIntrinsics Condition="'$(SupportsWasmIntrinsics)' == ''">false</SupportsWasmIntrinsics>
     <SupportsX86Intrinsics Condition="'$(Platform)' == 'x64' or '$(Platform)' == 'x86'">true</SupportsX86Intrinsics>
     <SupportsX86Intrinsics Condition="'$(Platform)' == 'x86' and '$(FeatureMono)' == 'true'">false</SupportsX86Intrinsics>
+    <!-- NAOT-LLVM: LLVM codegen targets an abstract machine without platform hardware intrinsics. TODO-LLVM: map them to LLVM target features. -->
+    <SupportsArmIntrinsics Condition="'$(TargetsLlvm)' == 'true'">false</SupportsArmIntrinsics>
+    <SupportsX86Intrinsics Condition="'$(TargetsLlvm)' == 'true'">false</SupportsX86Intrinsics>
     <NotSupportedOnMono Condition="'$(FeatureMono)' == 'true'">.PlatformNotSupported</NotSupportedOnMono>
     <ILLinkSharedDirectory>$(MSBuildThisFileDirectory)ILLink\</ILLinkSharedDirectory>
     <IsBigEndian Condition="'$(Platform)' == 's390x'">true</IsBigEndian>

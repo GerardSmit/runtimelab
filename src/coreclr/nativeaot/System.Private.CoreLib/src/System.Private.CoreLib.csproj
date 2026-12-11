@@ -49,7 +49,7 @@
     <FeatureSharedLowLevelLock>true</FeatureSharedLowLevelLock>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(TargetsWasm)' == 'true'">
+  <PropertyGroup Condition="'$(TargetsLlvm)' == 'true'">
     <FeaturePortableGetUnboxingStubTarget>true</FeaturePortableGetUnboxingStubTarget>
   </PropertyGroup>
 
@@ -132,7 +132,7 @@
     <Compile Include="Internal\Runtime\ThreadStatics.cs" />
     <Compile Include="Internal\Runtime\CompilerHelpers\StartupCode\StartupCodeHelpers.Extensions.cs" />
     <Compile Include="Internal\Runtime\CompilerHelpers\InteropHelpers.cs" />
-    <Compile Include="Internal\Runtime\CompilerHelpers\InteropHelpers.LazyPInvoke.NotSupported.cs" Condition="'$(TargetsWasm)' == 'true'" />
+    <Compile Include="Internal\Runtime\CompilerHelpers\InteropHelpers.LazyPInvoke.NotSupported.cs" Condition="'$(TargetsLlvm)' == 'true'" />
     <Compile Include="Internal\Runtime\CompilerHelpers\LdTokenHelpers.cs" />
     <Compile Include="Internal\Runtime\CompilerHelpers\RuntimeInteropData.cs" />
   </ItemGroup>
@@ -226,8 +226,8 @@
     <Compile Include="System\Runtime\GCSettings.NativeAot.cs" />
     <Compile Include="System\Runtime\InteropServices\TypeMapLazyDictionary.NativeAot.cs" />
     <Compile Include="System\Runtime\TypeLoaderExports.cs" />
-    <Compile Include="System\Runtime\ThunkPool.cs" Condition="'$(TargetsWasm)' != 'true'" />
-    <Compile Include="System\Runtime\ThunkPool.Wasm.cs" Condition="'$(TargetsWasm)' == 'true'" />
+    <Compile Include="System\Runtime\ThunkPool.cs" Condition="'$(TargetsLlvm)' != 'true'" />
+    <Compile Include="System\Runtime\ThunkPool.Wasm.cs" Condition="'$(TargetsLlvm)' == 'true'" />
     <Compile Include="System\Runtime\InteropServices\ComEventsHelper.NativeAot.cs" Condition="'$(FeatureCominterop)' == 'true'" />
     <Compile Include="System\Runtime\InteropServices\ComWrappers.NativeAot.cs" Condition="'$(FeatureComWrappers)' == 'true'" />
     <Compile Include="System\Runtime\InteropServices\GCHandle.NativeAot.cs" />
@@ -251,7 +251,7 @@
     <Compile Include="System\RuntimeExceptionHelpers.cs" />
     <Compile Include="System\EETypePtr.cs" />
     <Compile Include="System\Runtime\RuntimeImports.cs" />
-    <Compile Include="System\Runtime\RuntimeImports.Wasm.cs" Condition="'$(TargetsWasm)' == 'true'" />
+    <Compile Include="System\Runtime\RuntimeImports.Wasm.cs" Condition="'$(TargetsLlvm)' == 'true'" />
     <Compile Include="System\ModuleHandle.cs" />
     <Compile Include="System\RuntimeFieldHandle.cs" />
     <Compile Include="System\Text\StringBuilder.NativeAot.cs" />
@@ -326,17 +326,17 @@
     </Compile>
   </ItemGroup>
 
-  <!-- General WASM-specific things. -->
-  <ItemGroup Condition="'$(TargetsWasm)' == 'true'">
+  <!-- Things specific to the LLVM backend's codegen model (and the WASM platforms). -->
+  <ItemGroup Condition="'$(TargetsLlvm)' == 'true'">
     <Compile Include="Internal\Runtime\Augments\RuntimeAugments.Wasm.cs" />
     <Compile Include="Internal\Runtime\Augments\RuntimeAugments.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
     <Compile Include="System\Exception.NativeAot.Wasm.cs" />
-    <Compile Include="System\Exception.NativeAot.Wasi.cs" Condition="'$(TargetsWasi)' == 'true'" />
+    <Compile Include="System\Exception.NativeAot.Wasi.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Exception.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
-    <Compile Include="System\Diagnostics\StackTrace.NativeAot.Wasi.cs" Condition="'$(TargetsWasi)' == 'true'" />
+    <Compile Include="System\Diagnostics\StackTrace.NativeAot.Wasi.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Diagnostics\StackTrace.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
     <Compile Include="System\Diagnostics\StackFrame.NativeAot.Wasm.cs" />
-    <Compile Include="System\Diagnostics\StackFrame.NativeAot.Wasi.cs" Condition="'$(TargetsWasi)' == 'true'" />
+    <Compile Include="System\Diagnostics\StackFrame.NativeAot.Wasi.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Diagnostics\StackFrame.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
   </ItemGroup>
 
@@ -555,25 +555,25 @@
     <Compile Include="$(RuntimeBasePath)System\Runtime\GCStress.cs">
       <Link>Runtime.Base\src\System\Runtime\GCStress.cs</Link>
     </Compile>
-    <Compile Include="$(RuntimeBasePath)System\Runtime\__Finalizer.cs" Condition="'$(TargetsSingleThreadedWasm)' != 'true'">
+    <Compile Include="$(RuntimeBasePath)System\Runtime\__Finalizer.cs" Condition="'$(TargetsSingleThreadedLlvm)' != 'true'">
       <Link>Runtime.Base\src\System\Runtime\__Finalizer.cs</Link>
     </Compile>
-    <Compile Include="$(RuntimeBasePath)System\Runtime\__Finalizer.SingleThreaded.cs" Condition="'$(TargetsSingleThreadedWasm)' == 'true'">
+    <Compile Include="$(RuntimeBasePath)System\Runtime\__Finalizer.SingleThreaded.cs" Condition="'$(TargetsSingleThreadedLlvm)' == 'true'">
       <Link>Runtime.Base\src\System\Runtime\__Finalizer.SingleThreaded.cs</Link>
     </Compile>
     <Compile Include="$(RuntimeBasePath)System\Runtime\MethodTable.Runtime.cs">
       <Link>Runtime.Base\src\System\Runtime\MethodTable.Runtime.cs</Link>
     </Compile>
-    <Compile Include="$(RuntimeBasePath)System\Runtime\ExceptionHandling.cs" Condition="'$(TargetsWasm)' != 'true'">
+    <Compile Include="$(RuntimeBasePath)System\Runtime\ExceptionHandling.cs" Condition="'$(TargetsLlvm)' != 'true'">
       <Link>Runtime.Base\src\System\Runtime\ExceptionHandling.cs</Link>
     </Compile>
-    <Compile Include="$(RuntimeBasePath)System\Runtime\ExceptionHandling.wasm.cs" Condition="'$(TargetsWasm)' == 'true'">
+    <Compile Include="$(RuntimeBasePath)System\Runtime\ExceptionHandling.wasm.cs" Condition="'$(TargetsLlvm)' == 'true'">
       <Link>Runtime.Base\src\System\Runtime\ExceptionHandling.wasm.cs</Link>
     </Compile>
     <Compile Include="$(RuntimeBasePath)System\Runtime\InternalCalls.cs">
       <Link>Runtime.Base\src\System\Runtime\InternalCalls.cs</Link>
     </Compile>
-    <Compile Include="$(RuntimeBasePath)System\Runtime\InternalCalls.Wasm.cs" Condition="'$(TargetsWasm)' == 'true'">
+    <Compile Include="$(RuntimeBasePath)System\Runtime\InternalCalls.Wasm.cs" Condition="'$(TargetsLlvm)' == 'true'">
       <Link>Runtime.Base\src\System\Runtime\InternalCalls.Wasm.cs</Link>
     </Compile>
     <Compile Include="$(RuntimeBasePath)System\Runtime\RuntimeExports.cs">
@@ -590,7 +590,9 @@
     </Compile>
   </ItemGroup>
   <ItemGroup Condition="'$(InPlaceRuntime)' == 'true'">
-    <Compile Include="$(IntermediatesDir)\nativeaot\Runtime\Full\AsmOffsets.cs" Condition="'$(TargetsWasm)' != 'true'" />
+    <Compile Include="$(IntermediatesDir)\nativeaot\Runtime\Full\AsmOffsets.cs" Condition="'$(TargetsLlvm)' != 'true'" />
+    <!-- NAOT-LLVM: non-WASM LLVM targets. -->
+    <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Llvm\AsmOffsets.cs" Condition="'$(NativeAotLlvm)' == 'true'" />
     <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Portable\AsmOffsetsPortable.cs" Condition="'$(TargetsWasm)' == 'true'" /> <!-- its never in \ide\ -->
   </ItemGroup>
 

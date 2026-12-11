@@ -290,7 +290,7 @@ namespace System.Runtime
             }
         }
 
-#if !TARGET_WASM
+#if !TARGET_LLVM
         [RuntimeExport("RhGetCurrentThreadStackTrace")]
         [MethodImpl(MethodImplOptions.NoInlining)] // Ensures that the RhGetCurrentThreadStackTrace frame is always present
         public static unsafe int RhGetCurrentThreadStackTrace(IntPtr[] outputBuffer)

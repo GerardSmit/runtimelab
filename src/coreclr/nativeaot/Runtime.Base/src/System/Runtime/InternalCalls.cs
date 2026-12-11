@@ -187,13 +187,13 @@ namespace System.Runtime
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern void RhpValidateExInfoStack();
 
-#if TARGET_WINDOWS
+#if TARGET_WINDOWS && !TARGET_LLVM // NAOT-LLVM: SEH-based exception handling is not used
         [RuntimeImport(RuntimeLibrary, "RhpFirstChanceExceptionNotification")]
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern void RhpFirstChanceExceptionNotification();
 #endif
 
-#if TARGET_WINDOWS
+#if TARGET_WINDOWS && !TARGET_LLVM // NAOT-LLVM: SEH-based exception handling is not used
         [RuntimeImport(RuntimeLibrary, "RhpCopyContextFromExInfo")]
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern unsafe void RhpCopyContextFromExInfo(void* pOSContext, int cbOSContext, EH.PAL_LIMITED_CONTEXT* pPalContext);

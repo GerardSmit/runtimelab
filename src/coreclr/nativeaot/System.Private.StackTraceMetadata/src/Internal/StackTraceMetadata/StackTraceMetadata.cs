@@ -526,7 +526,7 @@ namespace Internal.StackTraceMetadata
 
             public struct StackTraceData : IComparable<StackTraceData>
             {
-#if TARGET_WASM
+#if TARGET_LLVM
                 // Both WASM function indices and precise virtual unwind info addresses are not aligned.
                 private const int IsHiddenFlag = 1 << 31;
 #else

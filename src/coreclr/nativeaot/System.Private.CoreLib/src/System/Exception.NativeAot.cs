@@ -26,7 +26,7 @@ namespace System
                 if (!HasBeenThrown)
                     return null;
 
-#if TARGET_WASM
+#if TARGET_LLVM
                 return GetTargetSiteStackFrame().GetMethod();
 #else
                 return new StackFrame(_corDbgStackTrace[0], needFileInfo: false).GetMethod();
@@ -131,7 +131,7 @@ namespace System
                 bool fatalOutOfMemory = ex == PreallocatedOutOfMemoryException.Instance;
 
                 if (!isFirstRethrowFrame && !fatalOutOfMemory)
-#if TARGET_WASM
+#if TARGET_LLVM
                     ex.AppendStack(IP, isFirstFrame, false);
 #else
                     ex.AppendStackIP(IP);
