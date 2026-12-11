@@ -144,7 +144,7 @@ The .NET Foundation licenses this file to you under the MIT license.
     <IlcLlvmTarget Condition="'$(_targetOS)' == 'browser'">wasm32-unknown-emscripten</IlcLlvmTarget>
     <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi'">wasm32-unknown-wasip2</IlcLlvmTarget>
     <!-- Threads on WASI use wasi-threads, which is only defined for WASI preview 1 and links with wasm-ld. -->
-    <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">wasm32-wasip1-threads</IlcLlvmTarget>
+    <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">wasm32-unknown-wasip1-threads</IlcLlvmTarget>
     <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">lld</LinkerFlavor>
     <IlcWasmStackSize>1048576</IlcWasmStackSize> <!-- 1MB -->
     <IlcWasmStackSize Condition="'$(EmccStackSize)' != ''">$(EmccStackSize)</IlcWasmStackSize>
