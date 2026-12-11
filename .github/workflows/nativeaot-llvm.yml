@@ -516,6 +516,18 @@ jobs:
       - name: Run the runtime tests
         run: ./src/tests/run.cmd runnativeaottests $env:BUILD_CONFIG wasm $env:TARGET_OS
 
+      # The output of a test only goes to its own log, next to the test.
+      - name: Show the output of the failed tests
+        if: failure()
+        run: |
+          Get-ChildItem artifacts/tests/coreclr -Recurse -Filter *.cmd.log |
+            Where-Object { !(Select-String -Path $_.FullName -Pattern 'END EXECUTION - PASSED' -Quiet) } |
+            ForEach-Object {
+              Write-Host "::group::$($_.FullName)"
+              Get-Content $_.FullName -Tail 200
+              Write-Host "::endgroup::"
+            }
+
       - name: Upload the logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -575,6 +587,17 @@ jobs:
 
       - name: Run the runtime tests
         run: ./src/tests/run.sh --runnativeaottests $BUILD_CONFIG wasm $TARGET_OS
+
+      # The output of a test only goes to its own log, next to the test.
+      - name: Show the output of the failed tests
+        if: failure()
+        run: |
+          logs=$(find artifacts/tests/coreclr -name '*.sh.log' -exec grep -L 'END EXECUTION - PASSED' {} + || true)
+          for log in $logs; do
+            echo "::group::$log"
+            tail -n 200 "$log"
+            echo "::endgroup::"
+          done
 
       - name: Upload the logs
         if: always()
