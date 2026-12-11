@@ -894,23 +894,40 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
 }
 
 // Leaves a file with the same content alone: the native build compiles a module only when it is newer than its object.
-static void WriteFileIfChanged(StringRef path, StringRef content)
+// Returns an empty string on success, or an error message.
+static std::string WriteFileIfChanged(StringRef path, StringRef content)
 {
     {
         // Unmapped at the end of this scope, so that the file can be written.
         auto existing = llvm::MemoryBuffer::getFile(path, /* IsText */ false, /* RequiresNullTerminator */ false);
         if (existing && ((*existing)->getBuffer() == content))
         {
-            return;
+            return std::string();
         }
     }
 
     std::error_code code;
     llvm::raw_fd_ostream fileStream(path, code);
+    if (code)
+    {
+        return "Failed to open '" + path.str() + "' for writing: " + code.message();
+    }
+
     fileStream << content;
+    // Flush explicitly so that write failures (e.g. a full disk) are observed before the stream is destroyed.
+    fileStream.flush();
+    if (fileStream.has_error())
+    {
+        std::string message = "Failed to write '" + path.str() + "': " + fileStream.error().message();
+        fileStream.clear_error();
+        return message;
+    }
+
+    return std::string();
 }
 
-static void FinishSingleThreadedCompilation(SingleThreadedCompilationContext* context)
+// Returns true on success. On failure, writes a message naming the module file to "errorBuffer" (NUL-terminated).
+static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* context, char* errorBuffer, int errorBufferSize)
 {
     assert(context != nullptr);
 
@@ -935,30 +952,57 @@ static void FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     }
 #endif // TARGET_64BIT
 
+    std::string outputFilePath = module.getName().str();
+    std::string error;
+
     if (JitConfig.JitVerifyLlvmIR())
     {
         // Serialize verification so that the results are more legible.
         static CritSecObject s_verifyLock;
         CritSecHolder verifyLock(s_verifyLock);
         llvm::errs() << "Verifying: '" << module.getName() << "'\n";
-        llvm::verifyModule(module, &llvm::errs());
+        if (llvm::verifyModule(module, &llvm::errs()))
+        {
+            error = "LLVM module verification failed for '" + outputFilePath + "'";
+        }
     }
 
-    std::error_code code;
-    StringRef outputFilePath = module.getName();
-    if (JitConfig.JitCheckLlvmIR())
+    if (error.empty() && JitConfig.JitCheckLlvmIR())
     {
-        StringRef outputFilePathWithoutExtension = outputFilePath.take_front(outputFilePath.find_last_of('.'));
-        llvm::raw_fd_ostream textOutputStream(Twine(outputFilePathWithoutExtension + ".txt").str(), code);
-        module.print(textOutputStream, nullptr);
+        std::error_code textCode;
+        StringRef outputFilePathWithoutExtension = StringRef(outputFilePath).take_front(outputFilePath.find_last_of('.'));
+        llvm::raw_fd_ostream textOutputStream(Twine(outputFilePathWithoutExtension + ".txt").str(), textCode);
+        if (textCode)
+        {
+            error = "Failed to write '" + outputFilePathWithoutExtension.str() + ".txt': " + textCode.message();
+        }
+        else
+        {
+            module.print(textOutputStream, nullptr);
+        }
     }
 
-    llvm::SmallVector<char, 0> bitCode;
-    llvm::raw_svector_ostream bitCodeStream(bitCode);
-    llvm::WriteBitcodeToFile(module, bitCodeStream);
-    WriteFileIfChanged(outputFilePath, bitCodeStream.str());
+    if (error.empty())
+    {
+        llvm::SmallVector<char, 0> bitCode;
+        llvm::raw_svector_ostream bitCodeStream(bitCode);
+        llvm::WriteBitcodeToFile(module, bitCodeStream);
+        error = WriteFileIfChanged(outputFilePath, bitCodeStream.str());
+    }
 
     delete context;
+
+    if (!error.empty())
+    {
+        if (errorBuffer != nullptr && errorBufferSize > 0)
+        {
+            strncpy(errorBuffer, error.c_str(), errorBufferSize - 1);
+            errorBuffer[errorBufferSize - 1] = 0;
+        }
+        return false;
+    }
+
+    return true;
 }
 
 extern "C" DLLEXPORT int registerLlvmCallbacks(void** jitImports, void** jitExports)

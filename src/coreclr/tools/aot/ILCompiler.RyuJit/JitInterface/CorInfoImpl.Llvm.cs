@@ -569,7 +569,16 @@ namespace Internal.JitInterface
 
         internal void JitFinishSingleThreadedCompilation()
         {
-            ((delegate* unmanaged<void*, void>)GetJitExport(CorJitApiId.CJAI_FinishSingleThreadedCompilation))(_pNativeContext);
+            const int ErrorBufferSize = 4096;
+            byte* errorBuffer = stackalloc byte[ErrorBufferSize];
+            errorBuffer[0] = 0;
+
+            var pExport = (delegate* unmanaged<void*, byte*, int, byte>)GetJitExport(CorJitApiId.CJAI_FinishSingleThreadedCompilation);
+            if (pExport(_pNativeContext, errorBuffer, ErrorBufferSize) == 0)
+            {
+                string message = Marshal.PtrToStringUTF8((IntPtr)errorBuffer);
+                throw new InternalCompilerErrorException(string.IsNullOrEmpty(message) ? "Failed to finish the LLVM module" : message);
+            }
         }
 
         internal CORINFO_LLVM_DEBUG_TYPE_HANDLE JitEmitDebugTypeInfo(CORINFO_LLVM_TYPE_DEBUG_INFO* pInfo)
