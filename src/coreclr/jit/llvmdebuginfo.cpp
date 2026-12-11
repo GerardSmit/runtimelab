@@ -242,7 +242,7 @@ public:
     {
         DICompositeType* debugOwnerType = llvm::cast<DICompositeType>(GetEmittedType(pInfo->OwnerType));
         DISubroutineType* debugFuncType = llvm::cast<DISubroutineType>(GetEmittedType(pInfo->Type));
-        llvm::DITypeRefArray debugFuncParamTypes = debugFuncType->getTypeArray();
+        llvm::DITypeArray debugFuncParamTypes = debugFuncType->getTypeArray();
 
         DINode::DIFlags diFlags = DINode::FlagPrototyped;
         if (debugFuncParamTypes.size() < 2 || !debugFuncParamTypes[1]->isObjectPointer())
@@ -550,14 +550,14 @@ private:
         if (pInfo->TypeOfThisPointer != NO_DEBUG_TYPE)
         {
             DIType* objPtrType = GetEmittedType(pInfo->TypeOfThisPointer);
-            debugParameters.push_back(m_diBuilder.createObjectPointerType(objPtrType));
+            debugParameters.push_back(m_diBuilder.createObjectPointerType(objPtrType, /* Implicit */ true));
         }
         for (size_t i = 0; i < pInfo->NumberOfArguments; i++)
         {
             debugParameters.push_back(GetEmittedType(pInfo->ArgumentTypes[i]));
         }
 
-        llvm::DITypeRefArray debugParametersArray = m_diBuilder.getOrCreateTypeArray(debugParameters);
+        llvm::DITypeArray debugParametersArray = m_diBuilder.getOrCreateTypeArray(debugParameters);
         DIType* debugFuncType = m_diBuilder.createSubroutineType(debugParametersArray);
         return debugFuncType;
     }
@@ -631,7 +631,7 @@ private:
         // needed had LLVM had a way to emit DWARF's DW_FORM_ref_addr relocations directly. Alas, we have to rely on
         // forward declarations, which won't be resolved by the simple-minded GC algorithm in wasmtime.
         // TODO-LLVM-DI: make this into a linked list of some kind to avoid algorithmic problems in consumers.
-        llvm::DITypeRefArray diRootedTypes = llvm::DINode::getDistinct(m_context->Context, {nullptr});
+        llvm::DITypeArray diRootedTypes = llvm::DINode::getDistinct(m_context->Context, {nullptr});
         for (int i = 0; i < m_diTypes.size(); i++)
         {
             DIType* diType = m_diTypes[i];
@@ -913,19 +913,11 @@ void Llvm::declareDebugVariables(unsigned funcIdx, DISubprogram* diFunction)
         }
 
         DIExpression* debugExpression = m_diBuilder->createExpression(AsRef(diExpression));
-        Instruction* debugInst;
-        if (_builder.GetInsertPoint() == _builder.GetInsertBlock()->end())
-        {
-            debugInst = m_diBuilder->insertDeclare(
-                addressValue, debugVariable, debugExpression, debugLocation, _builder.GetInsertBlock());
-        }
-        else
-        {
-            debugInst = m_diBuilder->insertDeclare(
-                addressValue, debugVariable, debugExpression, debugLocation, &*_builder.GetInsertPoint());
-        }
+        llvm::DbgRecord* debugRecord;
+        debugRecord = llvm::cast<llvm::DbgRecord*>(m_diBuilder->insertDeclare(
+            addressValue, debugVariable, debugExpression, debugLocation, _builder.GetInsertPoint()));
         JITDUMP("Declaring V%02u:\n", lclNum);
-        JITDUMPEXEC(displayValue(debugInst));
+        JITDUMPEXEC(displayValue(debugRecord));
     }
 }
 
@@ -948,18 +940,10 @@ void Llvm::assignDebugVariable(unsigned lclNum, Value* value)
             debugLocation = debugLocation->getInlinedAt();
         }
 
-        Instruction* debugInst;
-        if (_builder.GetInsertPoint() == _builder.GetInsertBlock()->end())
-        {
-            debugInst = m_diBuilder->insertDbgValueIntrinsic(
-                value, debugVariable, diExpression, debugLocation, _builder.GetInsertBlock());
-        }
-        else
-        {
-            debugInst = m_diBuilder->insertDbgValueIntrinsic(
-                value, debugVariable, diExpression, debugLocation, &*_builder.GetInsertPoint());
-        }
-        DBEXEC(CurrentBlock() == nullptr, JITDUMPEXEC(displayValue(debugInst)));
+        llvm::DbgRecord* debugRecord;
+        debugRecord = llvm::cast<llvm::DbgRecord*>(m_diBuilder->insertDbgValueIntrinsic(
+            value, debugVariable, diExpression, debugLocation, _builder.GetInsertPoint()));
+        DBEXEC(CurrentBlock() == nullptr, JITDUMPEXEC(displayValue(debugRecord)));
     }
 }
 
