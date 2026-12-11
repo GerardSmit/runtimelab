@@ -10,7 +10,7 @@
 #include <windows.h>
 #endif
 
-#if defined(TARGET_WASI)
+#if defined(TARGET_WASI) || defined(HOST_WASM) // NAOT-LLVM: HOST_WASM for the startup failure message
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
