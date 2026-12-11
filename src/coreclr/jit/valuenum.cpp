@@ -45,8 +45,6 @@ struct FloatTraits
     {
 #if defined(TARGET_XARCH)
         unsigned bits = 0xFFC00000u;
-#elif defined(TARGET_LLVM) // NAOT-LLVM: must precede TARGET_WASM, which the LLVM Jit also defines.
-        unsigned bits = 0x7FC00000u;
 #elif defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_WASM)
         // WASM uses the canonical NaN payload, matching ARM.
         unsigned bits = 0x7FC00000u;
@@ -73,8 +71,6 @@ struct DoubleTraits
     static double NaN()
     {
 #if defined(TARGET_XARCH)
-        unsigned long long bits = 0xFFF8000000000000ull;
-#elif defined(TARGET_LLVM) // NAOT-LLVM: must precede TARGET_WASM, which the LLVM Jit also defines.
         unsigned long long bits = 0xFFF8000000000000ull;
 #elif defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_WASM)
         // WASM uses the canonical NaN payload, matching ARM.
