@@ -204,9 +204,11 @@ var_types Compiler::getBaseTypeAndSizeOfSIMDType(CORINFO_CLASS_HANDLE typeHnd, u
     unsigned  size         = 0;
 
 #ifdef TARGET_LLVM
-    // NAOT-LLVM: only Vector128<T> is a SIMD type, and only with the "simd128" instruction set.
-    // TODO-LLVM: support the System.Numerics vector types.
-    if (isNumericsNamespace(namespaceName) || !compOpportunisticallyDependsOn(InstructionSet_Vector128))
+    // NAOT-LLVM: only Vector128<T> and Vector<T> (of the same size) are SIMD types, and only with the "simd128"
+    // instruction set.
+    // TODO-LLVM: support the other System.Numerics vector types.
+    if ((isNumericsNamespace(namespaceName) && (strcmp(className, "Vector`1") != 0)) ||
+        !compOpportunisticallyDependsOn(InstructionSet_Vector128))
     {
         return TYP_UNDEF;
     }

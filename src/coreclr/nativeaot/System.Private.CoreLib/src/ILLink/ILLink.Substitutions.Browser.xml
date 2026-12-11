@@ -1,6 +1,7 @@
 <linker>
   <assembly fullname="System.Private.CoreLib">
-    <type fullname="System.Numerics.Vector">
+    <!-- NAOT-LLVM: Vector<T> is accelerated with WasmEnableSIMD=true (see ILLink.Substitutions.Wasm.xml). -->
+    <type fullname="System.Numerics.Vector" feature="System.Runtime.Intrinsics.Wasm.PackedSimd.IsSupported" featurevalue="false">
       <method signature="System.Boolean get_IsHardwareAccelerated()" body="stub" value="false" />
     </type>
     <type fullname="System.Runtime.CompilerServices.RuntimeFeature">
