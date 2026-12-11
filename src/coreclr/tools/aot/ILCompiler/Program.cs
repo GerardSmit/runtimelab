@@ -633,7 +633,14 @@ namespace ILCompiler
             }
 
             string ilDump = Get(_command.IlDump);
-            DebugInformationProvider debugInfoProvider = Get(_command.EnableDebugInfo) ?
+            // NAOT-LLVM: The line numbers of stack traces are read from the managed debug info, with or without native (DWARF) debug info.
+            bool needsManagedDebugInfo = isLlvmCodegen && stackTraceLineNumbers;
+            if (isLlvmCodegen)
+            {
+                ((LLVMCodegenCompilationBuilder)builder).UseNativeDebugInfo(Get(_command.EnableDebugInfo));
+            }
+
+            DebugInformationProvider debugInfoProvider = (Get(_command.EnableDebugInfo) || needsManagedDebugInfo) ?
                 (ilDump == null ? new DebugInformationProvider() : new ILAssemblyGeneratingMethodDebugInfoProvider(ilDump, new EcmaOnlyDebugInformationProvider())) :
                 new NullDebugInformationProvider();
 
