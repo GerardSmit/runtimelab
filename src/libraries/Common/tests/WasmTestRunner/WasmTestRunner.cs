@@ -19,6 +19,10 @@ public class WasmTestRunner : WasmApplicationEntryPoint
 #if TARGET_WASI
     public static int Main(string[] args)
     {
+#if SINGLE_FILE_TEST_RUNNER
+        // NAOT-LLVM: write the result XML to a file instead of to stdout.
+        WasiTestResultsFile.Install();
+#endif
         return PollWasiEventLoopUntilResolved((Thread)null!, MainAsync(args));
 
         [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "PollWasiEventLoopUntilResolved")]

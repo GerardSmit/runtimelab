@@ -712,7 +712,7 @@ jobs:
             artifacts/bin/${{ matrix.name }}/**/xharness-output/**
             artifacts/bin/${{ matrix.name }}/**/testResults.xml
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3
 
   publish:
     name: Publish to GitHub Packages

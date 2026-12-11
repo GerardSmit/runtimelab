@@ -121,6 +121,10 @@
     <Compile Include="$(CommonTestPath)WasmTestRunner\WasmTestRunner.cs"
              Link="Common\WasmTestRunner\WasmTestRunner.cs"
              Condition="'$(TargetsSingleThreadedWasm)' == 'true' and '$(IsFunctionalTest)' != 'true'" />
+    <!-- NAOT-LLVM: writes the result XML to a file, see the file. -->
+    <Compile Include="$(CommonTestPath)WasmTestRunner\WasiTestResultsFile.cs"
+             Link="Common\WasmTestRunner\WasiTestResultsFile.cs"
+             Condition="'$(TargetsWasi)' == 'true' and '$(TargetsSingleThreadedWasm)' == 'true' and '$(IsFunctionalTest)' != 'true'" />
   </ItemGroup>
 
   <ItemGroup>
