@@ -89,7 +89,7 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     # picked up by the default item globs of the project.
     $AppDir = Join-Path $WorkDir $SourceName
     New-Item -ItemType Directory -Force $AppDir | Out-Null
-    Copy-Item (Join-Path $PSScriptRoot $SourceName "*") $AppDir
+    Copy-Item -Recurse (Join-Path $PSScriptRoot $SourceName "*") $AppDir
 
     $PublishDir = Join-Path $WorkDir "publish" $SourceName
 
@@ -150,6 +150,8 @@ else
     {
         # The JS interop, with the application started by the JS runtime of the packages.
         Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs"
+        # A Blazor application, driven in a headless Chrome.
+        Test-Application "smoke-test-blazor" "BlazorSmokeTest" "run-in-browser.mjs"
     }
 }
 
