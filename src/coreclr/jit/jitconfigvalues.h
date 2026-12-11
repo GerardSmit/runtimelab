@@ -916,6 +916,8 @@ RELEASE_CONFIG_INTEGER(JitGcStress, "JitGcStress", 0)
 
 CONFIG_STRING(JitDumpSymbol, "JitDumpSymbol")
 CONFIG_STRING(JitEnableLssaRange, "JitEnableLssaRange")
+// Fail fast when a frame would overflow the shadow stack, or a localloc the native stack. 0 turns the checks off.
+RELEASE_CONFIG_INTEGER(JitStackOverflowChecks, "JitStackOverflowChecks", 1)
 #elif defined(TARGET_WASM)
 // Set this to 1 to turn NYI_WASM into R2R unsupported failures instead of asserts.
 RELEASE_CONFIG_INTEGER(JitWasmNyiToR2RUnsupported, "JitWasmNyiToR2RUnsupported", 0)

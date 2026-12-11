@@ -402,6 +402,7 @@ public:
 #endif
 
 #ifdef HOST_WASM
+    void                InitializeShadowStack();
     void*               GetShadowStackBottom();
     void*               GetShadowStackTop(PInvokeTransitionFrame* pTransitionFrame);
     void*               InlineTryFastReversePInvoke_Wasm(size_t alignment);
