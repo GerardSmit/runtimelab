@@ -238,7 +238,8 @@ static int InitializeRuntime()
 
     void * osModule = PalGetModuleHandleFromPointer((void*)&NATIVEAOT_ENTRYPOINT);
 
-#if !defined HOST_WASM
+// NAOT-LLVM: code compiled by the LLVM backend is not managed by a native code manager.
+#if !defined(HOST_WASM) && !defined(TARGET_LLVM)
     // TODO: pass struct with parameters instead of the large signature of RhRegisterOSModule
     if (!RhRegisterOSModule(
         osModule,

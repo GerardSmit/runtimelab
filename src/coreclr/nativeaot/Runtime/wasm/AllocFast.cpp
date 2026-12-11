@@ -125,12 +125,12 @@ FCIMPL1(Object*, RhpNewFinalizable, MethodTable* pEEType)
 }
 FCIMPLEND
 
-FCIMPL2(Array*, RhpNewArrayFast, MethodTable* pArrayEEType, int numElements)
+FCIMPL2(Array*, RhpNewArrayFast, MethodTable* pArrayEEType, intptr_t numElements)
 {
     Thread* pCurThread = ThreadStore::GetCurrentThread();
     gc_alloc_context* acontext = pCurThread->GetAllocContext();
 
-    if (numElements < 0)
+    if ((numElements < 0) || (numElements > INT32_MAX))
     {
         ThrowOverflowException(pShadowStack, pArrayEEType);
         return nullptr;
@@ -164,14 +164,14 @@ FCIMPL2(Array*, RhpNewArrayFast, MethodTable* pArrayEEType, int numElements)
 }
 FCIMPLEND
 
-FCIMPL2(Array*, RhpNewPtrArrayFast, MethodTable* pArrayEEType, int numElements)
+FCIMPL2(Array*, RhpNewPtrArrayFast, MethodTable* pArrayEEType, intptr_t numElements)
 {
     // TODO: Implement. We call RhpNewArrayFast for now.
     return (Array*)RhpNewArrayFast(pShadowStack, pArrayEEType, numElements);
 }
 FCIMPLEND
 
-FCIMPL2(String*, RhNewString, MethodTable* pArrayEEType, int numElements)
+FCIMPL2(String*, RhNewString, MethodTable* pArrayEEType, intptr_t numElements)
 {
     // TODO: Implement. We call RhpNewArray for now since there's a bunch of TODOs in the places that matter anyway.
     return (String*)RhpNewArrayFast(pShadowStack, pArrayEEType, numElements);
@@ -258,12 +258,12 @@ FCIMPL1(Object*, RhpNewFastMisalign, MethodTable* pEEType)
 }
 FCIMPLEND
 
-FCIMPL2(Array*, RhpNewArrayFastAlign8, MethodTable* pArrayEEType, int numElements)
+FCIMPL2(Array*, RhpNewArrayFastAlign8, MethodTable* pArrayEEType, intptr_t numElements)
 {
     Thread* pCurThread = ThreadStore::GetCurrentThread();
     gc_alloc_context* acontext = pCurThread->GetAllocContext();
 
-    if (numElements < 0)
+    if ((numElements < 0) || (numElements > INT32_MAX))
     {
         ThrowOverflowException(pShadowStack, pArrayEEType);
         return nullptr;

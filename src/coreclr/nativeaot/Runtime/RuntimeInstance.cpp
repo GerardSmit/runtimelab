@@ -65,7 +65,7 @@ FCIMPL1(uint8_t *, RhGetRuntimeVersion, int32_t* pcbLength)
 }
 FCIMPLEND
 
-#ifndef TARGET_WASM
+#ifndef TARGET_LLVM
 FCIMPL1(uint8_t *, RhFindMethodStartAddress, void * codeAddr)
 {
     uint8_t *startAddress = dac_cast<uint8_t *>(GetRuntimeInstance()->FindMethodStartAddress(dac_cast<PTR_VOID>(codeAddr)));
@@ -76,7 +76,14 @@ FCIMPL1(uint8_t *, RhFindMethodStartAddress, void * codeAddr)
 #endif
 }
 FCIMPLEND
-#endif // !TARGET_WASM
+#else // !TARGET_LLVM
+FCIMPL1(void*, RhFindMethodStartAddress, void* addr)
+{
+    // NAOT-LLVM: our stack trace "IP"s are method-level and so do not require adjustment.
+    return addr;
+}
+FCIMPLEND
+#endif // !TARGET_LLVM
 
 PTR_uint8_t RuntimeInstance::FindMethodStartAddress(PTR_VOID ControlPC)
 {

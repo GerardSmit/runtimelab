@@ -148,10 +148,3 @@ EM_JS(int32_t, RhpGetBiasedWasmFunctionIndexForFunctionPointer, (JSPointerType f
     return wasmFuncIndex;
 });
 #endif // HOST_BROWSER
-
-FCIMPL1(void*, RhFindMethodStartAddress, void* addr)
-{
-    // Our stack trace "IP"s are method-level and so do not require adjustment.
-    return addr;
-}
-FCIMPLEND

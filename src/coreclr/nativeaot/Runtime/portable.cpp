@@ -31,7 +31,7 @@
 
 #include "GCMemoryHelpers.inl"
 
-#if defined(FEATURE_PORTABLE_HELPERS) && !defined(HOST_WASM)
+#if defined(FEATURE_PORTABLE_HELPERS) && !defined(TARGET_LLVM)
 EXTERN_C void* RhpGcAlloc(MethodTable *pEEType, uint32_t uFlags, intptr_t numElements, void * pTransitionFrame);
 
 static Object* AllocateObject(MethodTable* pEEType, uint32_t uFlags, intptr_t numElements)
@@ -275,11 +275,11 @@ FCIMPLEND
 EXTERN_C void * ReturnFromUniversalTransitionTailCall;
 void * ReturnFromUniversalTransitionTailCall;
 
-#endif // defined(FEATURE_PORTABLE_HELPERS) && !defined(HOST_WASM)
+#endif // defined(FEATURE_PORTABLE_HELPERS) && !defined(TARGET_LLVM)
 
 #if defined(FEATURE_PORTABLE_HELPERS)
 
-#ifndef HOST_WASM
+#ifndef TARGET_LLVM
 #if !defined (HOST_ARM64)
 FCIMPL2(void, RhpAssignRef, Object ** dst, Object * ref)
 {
@@ -297,7 +297,7 @@ FCIMPL2(void, RhpCheckedAssignRef, Object ** dst, Object * ref)
 }
 FCIMPLEND
 #endif
-#endif // !HOST_WASM
+#endif // !TARGET_LLVM
 
 FCIMPL3(Object *, RhpCheckedLockCmpXchg, Object ** location, Object * value, Object * comparand)
 {

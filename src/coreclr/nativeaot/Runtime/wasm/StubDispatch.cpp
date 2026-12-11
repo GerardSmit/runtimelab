@@ -46,4 +46,9 @@ FCIMPL2(PCODE, RhpResolveInterfaceDispatch, Object* pObject, DispatchCell* pCell
 FCIMPLEND
 
 // The helper used for resolving the targets of generic virtual methods (CORINFO_HELP_GVMLOOKUP_FOR_SLOT).
+#ifdef _MSC_VER
+// NAOT-LLVM: MSVC does not support symbol aliases; let the linker substitute the resolver instead.
+#pragma comment(linker, "/alternatename:RhpDispatchResolve=RhpResolveInterfaceDispatch")
+#else
 extern "C" PCODE RhpDispatchResolve(void*, Object*, DispatchCell*) __attribute__((alias ("RhpResolveInterfaceDispatch")));
+#endif

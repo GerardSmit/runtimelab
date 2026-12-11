@@ -76,7 +76,7 @@ static TADDR ReturnAddressToCanonicalPC(TADDR returnAddress)
     return PCODEToPINSTR(dac_cast<PCODE>(returnAddress));
 }
 
-#ifndef HOST_WASM // TODO-LLVM: consider excluding this whole file from the portable runtime build...
+#ifndef TARGET_LLVM // TODO-LLVM: consider excluding this whole file from the portable runtime build...
 StackFrameIterator::StackFrameIterator(Thread * pThreadToWalk, PInvokeTransitionFrame* pInitialTransitionFrame)
 {
     STRESS_LOG0(LF_STACKWALK, LL_INFO10000, "----Init---- [ GC ]\n");
@@ -101,7 +101,7 @@ StackFrameIterator::StackFrameIterator(Thread * pThreadToWalk, PInvokeTransition
 
     PrepareToYieldFrame();
 }
-#endif // !HOST_WASM
+#endif // !TARGET_LLVM
 
 StackFrameIterator::StackFrameIterator(Thread * pThreadToWalk, PTR_PAL_LIMITED_CONTEXT pCtx)
 {
@@ -110,12 +110,14 @@ StackFrameIterator::StackFrameIterator(Thread * pThreadToWalk, PTR_PAL_LIMITED_C
     PrepareToYieldFrame();
 }
 
+#if !defined(TARGET_LLVM) // NAOT-LLVM: LLVM targets do not walk native contexts.
 StackFrameIterator::StackFrameIterator(Thread* pThreadToWalk, NATIVE_CONTEXT* pCtx)
 {
     STRESS_LOG0(LF_STACKWALK, LL_INFO10000, "----Init with native ctx---- [ hijack ]\n");
     InternalInit(pThreadToWalk, pCtx, 0);
     PrepareToYieldFrame();
 }
+#endif // !TARGET_LLVM
 
 void StackFrameIterator::ResetNextExInfoForSP(uintptr_t SP)
 {
@@ -625,7 +627,7 @@ void StackFrameIterator::InternalInit(Thread * pThreadToWalk, PTR_PAL_LIMITED_CO
 #endif // TARGET_ARM
 }
 
-#if !defined(HOST_WASM)
+#if !defined(TARGET_LLVM)
 // Prepare to start a stack walk from the context listed in the supplied NATIVE_CONTEXT.
 // NOTE: When a return address hijack is executed, the PC in the NATIVE_CONTEXT
 // matches the hijacked return address.  This PC is not guaranteed to be in managed code
@@ -884,7 +886,7 @@ void StackFrameIterator::EnsureInitializedToManagedFrame()
         FAILFAST_OR_DAC_FAIL_UNCONDITIONALLY("Unadjusted initial PC points to an unexpected assembly thunk kind.");
     }
 }
-#endif // !HOST_WASM
+#endif // !TARGET_LLVM
 
 PTR_VOID StackFrameIterator::HandleExCollide(PTR_ExInfo pExInfo)
 {
@@ -1597,7 +1599,7 @@ public:
         pRegisterSet->pA7 = GET_POINTER_TO_FIELD(m_intArgRegs[7]);
     }
 
-#elif defined(TARGET_WASM)
+#elif defined(TARGET_LLVM)
 private:
     // WASMTODO: #error NYI for this arch
     uintptr_t m_stackPassedArgs[1];        // Placeholder
@@ -1683,7 +1685,10 @@ void StackFrameIterator::UnwindUniversalTransitionThunk()
 #define STACK_ALIGN_SIZE 4
 #elif defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
 #define STACK_ALIGN_SIZE 16
-#elif defined(TARGET_WASM)
+// NAOT-LLVM: the LLVM targets are defined by their pointer size, not by a concrete architecture.
+#elif defined(TARGET_LLVM) && defined(TARGET_64BIT)
+#define STACK_ALIGN_SIZE 8
+#elif defined(TARGET_LLVM)
 #define STACK_ALIGN_SIZE 4
 #endif
 

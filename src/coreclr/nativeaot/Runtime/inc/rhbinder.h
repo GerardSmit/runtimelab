@@ -256,11 +256,11 @@ class Thread;
 //in order to satisfy the runtime requirements of StackFrameIterator
 struct PInvokeTransitionFrame
 {
-#ifndef HOST_WASM
+#ifndef TARGET_LLVM
     Thread*     m_pThread; // Cached so that GetThread is only called once per method
     uint32_t    m_Flags; // PInvokeTransitionFrameFlags.
     TgtPTR_Void m_RIP; // PInvokeTransitionFrameFlags.
-#endif // HOST_WASM
+#endif // TARGET_LLVM
 };
 #else // FEATURE_PORTABLE_HELPERS
 struct PInvokeTransitionFrame

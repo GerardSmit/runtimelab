@@ -41,7 +41,7 @@ GPTR_DECL(MethodTable, g_pFreeObjectEEType);
 
 GPTR_IMPL(Thread, g_pFinalizerThread);
 
-#if defined(HOST_WASM) && !defined(FEATURE_WASM_MANAGED_THREADS)
+#if defined(TARGET_LLVM) && !defined(FEATURE_WASM_MANAGED_THREADS)
 void FinalizeFinalizableObjects();
 #endif
 
@@ -99,7 +99,8 @@ bool InitializeGC()
     if (!GCHandleUtilities::GetGCHandleManager()->Initialize())
         return false;
 
-#ifdef TARGET_WINDOWS
+// NAOT-LLVM: single-threaded LLVM targets do not have a finalizer thread.
+#if defined(TARGET_WINDOWS) && !(defined(TARGET_LLVM) && !defined(FEATURE_WASM_MANAGED_THREADS))
     // By now finalizer thread should have initialized FLS slot for thread cleanup notifications.
     // And ensured that COM is initialized (must happen before allocating FLS slot).
     // Make sure that this was done.
@@ -136,7 +137,7 @@ EXTERN_C void QCALLTYPE RhCollect(uint32_t uGeneration, uint32_t uMode, UInt32_B
 
     pCurThread->EnablePreemptiveMode();
 
-#if defined(HOST_WASM) && !defined(FEATURE_WASM_MANAGED_THREADS)
+#if defined(TARGET_LLVM) && !defined(FEATURE_WASM_MANAGED_THREADS)
     FinalizeFinalizableObjects();
 #endif
 }
@@ -684,7 +685,7 @@ EXTERN_C void* RhpGcAlloc(MethodTable* pEEType, uint32_t uFlags, intptr_t numEle
         ASSERT(pThread->IsHijacked());
         pTransitionFrame->m_RIP = pThread->GetHijackedReturnAddress();
     }
-#elif !defined(HOST_WASM)
+#elif !defined(TARGET_LLVM)
 
     // NOTE: The x64 fixup above would not be sufficient on ARM64 and similar architectures since
     //       m_RIP is used to restore LR in POP_COOP_PINVOKE_FRAME.

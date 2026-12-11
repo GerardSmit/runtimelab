@@ -9,6 +9,23 @@
 // Floating point and 64-bit integer math helpers.
 //
 
+// NAOT-LLVM: LLVM lowers "llvm.roundeven" (used for Math.Round) to the C23 "roundeven" functions on targets
+// without a rounding instruction (e. g. baseline x64). The Microsoft CRT does not provide them.
+#if defined(TARGET_LLVM) && defined(TARGET_WINDOWS)
+#include <math.h>
+
+EXTERN_C double roundeven(double x)
+{
+    // The default floating point environment rounds to nearest, ties to even.
+    return nearbyint(x);
+}
+
+EXTERN_C float roundevenf(float x)
+{
+    return nearbyintf(x);
+}
+#endif // TARGET_LLVM && TARGET_WINDOWS
+
 FCIMPL1_D(uint64_t, RhpDbl2ULng, double val)
 {
 #if defined(HOST_X86) || defined(HOST_AMD64)

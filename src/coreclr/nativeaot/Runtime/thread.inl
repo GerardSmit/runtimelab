@@ -75,9 +75,9 @@ inline void Thread::SetDeferredTransitionFrame(PInvokeTransitionFrame* pTransiti
 {
     ASSERT(ThreadStore::GetCurrentThread() == this);
     ASSERT(Thread::IsCurrentThreadInCooperativeMode());
-#ifndef HOST_WASM
+#ifndef TARGET_LLVM
     ASSERT(!Thread::IsHijackTarget(pTransitionFrame->m_RIP));
-#endif // !HOST_WASM
+#endif // !TARGET_LLVM
     m_pDeferredTransitionFrame = pTransitionFrame;
 }
 
@@ -176,7 +176,7 @@ FORCEINLINE void Thread::InlineReversePInvokeReturn(ReversePInvokeFrame* pFrame)
 FORCEINLINE void Thread::InlinePInvoke(PInvokeTransitionFrame* pFrame)
 {
     ASSERT(!IsDoNotTriggerGcSet() || ThreadStore::IsTrapThreadsRequested());
-#ifndef HOST_WASM
+#ifndef TARGET_LLVM
     pFrame->m_pThread = this;
 #endif
     // set our mode to preemptive
@@ -205,7 +205,7 @@ FORCEINLINE bool Thread::InlineTryFastReversePInvoke(ReversePInvokeFrame* pFrame
     // remember the current transition frame, so it will be restored when we return from reverse pinvoke
     pFrame->m_savedPInvokeTransitionFrame = m_pTransitionFrame;
 
-#ifndef HOST_WASM
+#ifndef TARGET_LLVM
     // If the thread is already in cooperative mode, this is a bad transition that will be a fail fast unless we are in
     // a do not trigger mode.  The exception to the rule allows us to have [UnmanagedCallersOnly] methods that are called via
     // the "restricted GC callouts" as well as from native, which is necessary because the methods are CCW vtable
@@ -225,7 +225,7 @@ FORCEINLINE bool Thread::InlineTryFastReversePInvoke(ReversePInvokeFrame* pFrame
 
     if (IsCurrentThreadInCooperativeMode())
         return false; // bad transition
-#endif // !HOST_WASM
+#endif // !TARGET_LLVM
 
     // this is an ordinary transition to managed code
     // GC threads should not do that

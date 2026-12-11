@@ -90,6 +90,11 @@
       <_CoreClrBuildArg Condition="'$(ClrCdacSubset)' == 'true'" Include= "-component cdac" />
     </ItemGroup>
 
+    <!-- NAOT-LLVM: builds the runtime flavor for non-WASM targets with managed code compiled by the LLVM backend. -->
+    <ItemGroup Condition="'$(NativeAotLlvm)' == 'true' and ('$(ClrNativeAotSubset)' == 'true' or '$(ClrFullNativeBuild)' == 'true')">
+      <_CoreClrBuildArg Include="-cmakeargs &quot;-DCLR_CMAKE_BUILD_LLVM_RUNTIME=1&quot;" />
+    </ItemGroup>
+
     <PropertyGroup Condition="('$(TargetsAndroid)' == 'true' or '$(TargetsLinuxBionic)' == 'true') and '$(HostCrossOS)' == '' and '$(ANDROID_NDK_ROOT)' != ''">
       <_AndroidToolChainPath>$([MSBuild]::NormalizePath('$(ANDROID_NDK_ROOT)', 'build', 'cmake', 'android.toolchain.cmake'))</_AndroidToolChainPath>
     </PropertyGroup>
