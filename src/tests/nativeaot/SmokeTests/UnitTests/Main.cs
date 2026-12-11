@@ -6,13 +6,13 @@ using System.Runtime.CompilerServices;
 
 bool success = true;
 
-#if !CODEGEN_WASM
+#if !CODEGEN_WASM || WASM_THREADS
 success &= RunTest(BasicThreading.Run);
 #endif
 success &= RunTest(Delegates.Run);
 success &= RunTest(Generics.Run);
 success &= RunTest(Interfaces.Run);
-#if !CODEGEN_WASM
+#if !CODEGEN_WASM || WASM_THREADS
 success &= RunTest(Threading.Run);
 #endif
 success &= RunTest(Devirtualization.Run);

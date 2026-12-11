@@ -1,0 +1,349 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
+
+// Managed threads on a threaded WebAssembly build (WasmEnableThreads).
+public static class Program
+{
+    private static int s_failed;
+
+    public static int Main()
+    {
+        Run(nameof(StartAndJoin), StartAndJoin);
+        Run(nameof(ThreadStaticsArePerThread), ThreadStaticsArePerThread);
+        Run(nameof(InterlockedAcrossThreads), InterlockedAcrossThreads);
+        Run(nameof(LockAcrossThreads), LockAcrossThreads);
+        Run(nameof(VolatileHandshake), VolatileHandshake);
+        Run(nameof(MonitorWaitPulse), MonitorWaitPulse);
+        Run(nameof(GCWhileOtherThreadsAllocate), GCWhileOtherThreadsAllocate);
+        Run(nameof(GCWhileOtherThreadSpins), GCWhileOtherThreadSpins);
+        Run(nameof(FinalizerThread), FinalizerThread);
+        Run(nameof(ThreadPoolTasks), ThreadPoolTasks);
+
+        Console.WriteLine(s_failed == 0 ? "All passed" : $"{s_failed} failed");
+        return s_failed == 0 ? 100 : 1;
+    }
+
+    private static void Run(string name, Func<bool> test)
+    {
+        bool passed;
+        try
+        {
+            passed = test();
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"{name}: exception: {e}");
+            passed = false;
+        }
+
+        Console.WriteLine($"{name}: {(passed ? "Ok" : "FAILED")}");
+        if (!passed)
+        {
+            s_failed++;
+        }
+    }
+
+    private static bool StartAndJoin()
+    {
+        int mainThreadId = Environment.CurrentManagedThreadId;
+        int otherThreadId = 0;
+        bool ran = false;
+        var thread = new Thread(() =>
+        {
+            otherThreadId = Environment.CurrentManagedThreadId;
+            ran = true;
+        });
+        thread.Start();
+        thread.Join();
+        return ran && otherThreadId != 0 && otherThreadId != mainThreadId && !thread.IsAlive;
+    }
+
+    [ThreadStatic]
+    private static int t_value;
+
+    [ThreadStatic]
+    private static object t_object;
+
+    private static bool ThreadStaticsArePerThread()
+    {
+        t_value = 42;
+        t_object = "main";
+
+        int otherBefore = -1;
+        object otherObjectBefore = "unset";
+        var thread = new Thread(() =>
+        {
+            otherBefore = t_value;
+            otherObjectBefore = t_object;
+            t_value = 7;
+            t_object = "other";
+        });
+        thread.Start();
+        thread.Join();
+
+        return otherBefore == 0 && otherObjectBefore == null && t_value == 42 && (string)t_object == "main";
+    }
+
+    private static Thread[] StartThreads(int count, Action<int> body)
+    {
+        var threads = new Thread[count];
+        for (int i = 0; i < count; i++)
+        {
+            int index = i;
+            threads[i] = new Thread(() => body(index));
+            threads[i].Start();
+        }
+        return threads;
+    }
+
+    private static void JoinAll(Thread[] threads)
+    {
+        foreach (Thread thread in threads)
+        {
+            thread.Join();
+        }
+    }
+
+    private static bool InterlockedAcrossThreads()
+    {
+        const int Iterations = 100_000;
+        int counter = 0;
+        long longCounter = 0;
+        JoinAll(StartThreads(4, _ =>
+        {
+            for (int i = 0; i < Iterations; i++)
+            {
+                Interlocked.Increment(ref counter);
+                Interlocked.Add(ref longCounter, 2);
+            }
+        }));
+        return counter == 4 * Iterations && longCounter == 8L * Iterations;
+    }
+
+    private static bool LockAcrossThreads()
+    {
+        const int Iterations = 50_000;
+        var gate = new object();
+        var newLock = new Lock();
+        long plain = 0;
+        long plain2 = 0;
+        JoinAll(StartThreads(4, _ =>
+        {
+            for (int i = 0; i < Iterations; i++)
+            {
+                lock (gate)
+                {
+                    plain++;
+                }
+                lock (newLock)
+                {
+                    plain2 += 3;
+                }
+            }
+        }));
+        return plain == 4 * Iterations && plain2 == 12L * Iterations;
+    }
+
+    private static volatile int s_flag;
+    private static int s_payload;
+
+    private static bool VolatileHandshake()
+    {
+        const int Rounds = 10_000;
+        bool ok = true;
+        var producer = new Thread(() =>
+        {
+            for (int i = 1; i <= Rounds; i++)
+            {
+                while (s_flag != 0)
+                {
+                }
+                s_payload = i;
+                s_flag = 1;
+            }
+        });
+        producer.Start();
+        for (int i = 1; i <= Rounds; i++)
+        {
+            while (s_flag != 1)
+            {
+            }
+            if (s_payload != i)
+            {
+                ok = false;
+            }
+            s_flag = 0;
+        }
+        producer.Join();
+        return ok;
+    }
+
+    private static bool MonitorWaitPulse()
+    {
+        var gate = new object();
+        var queue = new Queue<int>();
+        const int Count = 1000;
+        long sum = 0;
+        var consumer = new Thread(() =>
+        {
+            for (int received = 0; received < Count; received++)
+            {
+                int item;
+                lock (gate)
+                {
+                    while (queue.Count == 0)
+                    {
+                        Monitor.Wait(gate);
+                    }
+                    item = queue.Dequeue();
+                }
+                sum += item;
+            }
+        });
+        consumer.Start();
+        for (int i = 1; i <= Count; i++)
+        {
+            lock (gate)
+            {
+                queue.Enqueue(i);
+                Monitor.Pulse(gate);
+            }
+        }
+        consumer.Join();
+        return sum == (long)Count * (Count + 1) / 2;
+    }
+
+    private sealed class Node
+    {
+        public Node Next;
+        public int Value;
+        public byte[] Payload;
+    }
+
+    // Each thread builds and checks linked lists while the GC runs: the lists only survive if
+    // every thread's shadow stack is reported.
+    private static bool GCWhileOtherThreadsAllocate()
+    {
+        const int Lists = 200;
+        const int Length = 500;
+        int failures = 0;
+        bool stop = false;
+        var collector = new Thread(() =>
+        {
+            while (!Volatile.Read(ref stop))
+            {
+                GC.Collect();
+                Thread.Sleep(1);
+            }
+        });
+        collector.Start();
+
+        JoinAll(StartThreads(4, index =>
+        {
+            for (int list = 0; list < Lists; list++)
+            {
+                Node head = null;
+                for (int i = 0; i < Length; i++)
+                {
+                    head = new Node { Next = head, Value = i + index, Payload = new byte[16 + (i % 64)] };
+                }
+
+                int expected = Length - 1;
+                for (Node node = head; node != null; node = node.Next, expected--)
+                {
+                    if (node.Value != expected + index || node.Payload.Length != 16 + (expected % 64))
+                    {
+                        Interlocked.Increment(ref failures);
+                        break;
+                    }
+                }
+                if (expected != -1)
+                {
+                    Interlocked.Increment(ref failures);
+                }
+            }
+        }));
+
+        Volatile.Write(ref stop, true);
+        collector.Join();
+        Console.WriteLine($"  GCs during the test: {GC.CollectionCount(0)}");
+        return failures == 0;
+    }
+
+    // A thread in a loop without calls or allocations must still let the GC suspend it.
+    private static bool GCWhileOtherThreadSpins()
+    {
+        bool stop = false;
+        long iterations = 0;
+        var spinner = new Thread(() =>
+        {
+            long local = 0;
+            while (!Volatile.Read(ref stop))
+            {
+                local++;
+            }
+            iterations = local;
+        });
+        spinner.Start();
+        Thread.Sleep(10);
+        for (int i = 0; i < 10; i++)
+        {
+            GC.Collect();
+        }
+        Volatile.Write(ref stop, true);
+        spinner.Join();
+        return iterations > 0;
+    }
+
+    private static int s_finalized;
+    private static int s_finalizerThreadId;
+
+    private sealed class Finalizable
+    {
+        ~Finalizable()
+        {
+            s_finalizerThreadId = Environment.CurrentManagedThreadId;
+            Interlocked.Increment(ref s_finalized);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AllocateFinalizables()
+    {
+        for (int i = 0; i < 100; i++)
+        {
+            new Finalizable();
+        }
+    }
+
+    private static bool FinalizerThread()
+    {
+        AllocateFinalizables();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        return s_finalized == 100 && s_finalizerThreadId != Environment.CurrentManagedThreadId;
+    }
+
+    private static bool ThreadPoolTasks()
+    {
+        var tasks = new Task<int>[8];
+        for (int i = 0; i < tasks.Length; i++)
+        {
+            int n = i;
+            tasks[i] = Task.Run(() => n * n);
+        }
+        Task.WaitAll(tasks);
+        int sum = 0;
+        foreach (Task<int> task in tasks)
+        {
+            sum += task.Result;
+        }
+        return sum == 140 && Parallel.For(0, 100, _ => { }).IsCompleted;
+    }
+}
