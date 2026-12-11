@@ -5,6 +5,7 @@
 //
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace System.Runtime.InteropServices.JavaScript
@@ -31,6 +32,12 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 args[i] = Marshal.PtrToStringUTF8((nint)argv[i]);
             }
+
+            // As with the other runtimes, the command line starts with the name of the entry assembly.
+            string[] commandLineArgs = new string[argc + 1];
+            commandLineArgs[0] = Marshal.PtrToStringUTF8((nint)assemblyName) ?? "";
+            args.CopyTo(commandLineArgs, 1);
+            CommandLineArgs(null) = commandLineArgs;
 
             Task<int> task = AsyncEntryPointThunk(0, args, false);
             if (task.IsCompleted)
@@ -62,6 +69,9 @@ namespace System.Runtime.InteropServices.JavaScript
                 SystemJS_RejectMainPromise(pMessage, message.Length, pStackTrace, stackTrace.Length);
             }
         }
+
+        [UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = "s_commandLineArgs")]
+        private static extern ref string[] CommandLineArgs([UnsafeAccessorType("System.Environment, System.Private.CoreLib")] object environment);
 
         [DllImport("libSystem.Native.Browser")]
         private static extern void SystemJS_ResolveMainPromise(int exitCode);
