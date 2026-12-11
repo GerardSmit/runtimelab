@@ -1257,16 +1257,6 @@ NamedIntrinsic HWIntrinsicInfo::lookupId(Compiler*         comp,
     bool     isSupportedProp           = false;
     uint32_t vectorByteLength          = 0;
 
-#ifdef TARGET_LLVM
-    // NAOT-LLVM: only the cross-platform Vector128 APIs are accelerated; PackedSimd and WasmBase are
-    // reported as unsupported (CoreLib also has their PlatformNotSupported implementations).
-    // TODO-LLVM: support PackedSimd.
-    if ((isa == InstructionSet_PackedSimd) || (isa == InstructionSet_WasmBase))
-    {
-        isIsaSupported = false;
-    }
-#endif // TARGET_LLVM
-
     if (strncmp(methodName, "get_Is", 6) == 0)
     {
         if (strcmp(methodName + 6, "HardwareAccelerated") == 0)

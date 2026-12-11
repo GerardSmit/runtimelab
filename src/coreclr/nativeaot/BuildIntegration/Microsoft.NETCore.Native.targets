@@ -375,6 +375,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(IlcMaxLlvmModuleCount)' != ''" Include="--codegenopt:MaxLlvmModuleCount=$(IlcMaxLlvmModuleCount)" />
       <IlcArg Condition="'$(IlcWasmGlobalBase)' != ''" Include="--wasm-global-base:$(IlcWasmGlobalBase)" />
       <IlcArg Condition="'$(IlcWasmMethodLevelVirtualUnwindModel)' != ''" Include="--wasm-method-level-virtual-unwind-model:$(IlcWasmMethodLevelVirtualUnwindModel)" />
+      <!-- Let the IL scanner fold "PackedSimd.IsSupported" like the Jit does without "simd128" (see ILLink.Substitutions.Wasm.xml). -->
+      <IlcArg Condition="'$(NativeCodeGen)' == 'llvm' and '$(WasmEnableSIMD)' != 'true'" Include="--feature:System.Runtime.Intrinsics.Wasm.PackedSimd.IsSupported=false" />
 
       <!-- The managed debugging support in libraries is unused - trim it -->
       <IlcArg Condition="'$(DebuggerSupport)' != 'true'" Include="--feature:System.Diagnostics.Debugger.IsSupported=false" />

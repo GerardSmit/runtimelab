@@ -136,7 +136,7 @@ void Rationalizer::RewriteNodeAsCall(GenTree**             use,
         }
         else
         {
-            arg = NewCallArg::Primitive(operand, sigTyp);
+            arg = NewCallArg::Primitive(operand, corTyp); // NAOT-LLVM: keep the CorInfoType (native ints).
         }
 
         call->gtArgs.PushBack(m_compiler, arg);

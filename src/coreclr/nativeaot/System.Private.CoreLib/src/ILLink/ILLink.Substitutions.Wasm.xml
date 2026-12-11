@@ -1,0 +1,9 @@
+<linker>
+  <assembly fullname="System.Private.CoreLib">
+    <!-- NAOT-LLVM: PackedSimd is supported with the "simd128" instruction set only (WasmEnableSIMD=true). The build
+         passes this feature switch without it, so that the IL scanner drops the SIMD paths like the Jit does. -->
+    <type fullname="System.Runtime.Intrinsics.Wasm.PackedSimd" feature="System.Runtime.Intrinsics.Wasm.PackedSimd.IsSupported" featurevalue="false">
+      <method signature="System.Boolean get_IsSupported()" body="stub" value="false" />
+    </type>
+  </assembly>
+</linker>

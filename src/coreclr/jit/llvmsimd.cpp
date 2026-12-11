@@ -10,11 +10,22 @@
 // maps these to Wasm "v128" values and instructions.
 //
 // The importer only expands the intrinsics for which "IsHWIntrinsicSupported" returns "true"; the rest is left
-// as calls to the managed implementations. The nodes handled here are the ones the importer, and the upstream
-// Wasm support in "gtNewSimd*Node", create for those intrinsics.
+// as calls to the managed implementations. The nodes handled here are the "PackedSimd" ones, created for the
+// "PackedSimd" APIs themselves and by the upstream Wasm support in "gtNewSimd*Node" for the cross-platform APIs,
+// plus the few "Vector" nodes that the importer keeps as such.
+//
+// Operations are expressed with generic LLVM IR where LLVM selects the matching Wasm instruction for it, and with
+// the "llvm.wasm.*" intrinsics otherwise (pairwise addition, narrowing, Q15 multiplication, dot product, rounding
+// average, bitmask and swizzle). Note that the bitcode is compiled by the (newer) LLVM of the Emscripten or WASI
+// SDK, so only intrinsics that this LLVM still understands can be used.
+//
+// The "PackedSimd" methods are implemented as calls to themselves, which the Jit must replace. This is why every
+// "PackedSimd" intrinsic is reported as supported, and why every one, for every base type its API offers, must be
+// handled by "buildHWIntrinsic". A node that is not is a compilation failure ("NYI"), never a recursive call.
 //
 
 #include "llvm.h"
+#include "llvm/IR/IntrinsicsWebAssembly.h"
 
 void Llvm::setSimdAccessAlignment(Value* loadOrStore)
 {
@@ -60,6 +71,13 @@ void Llvm::buildCnsVec(GenTreeVecCon* node)
 //
 bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const
 {
+    // All of PackedSimd is supported, see the header. WasmBase is imported as GT_INTRINSIC nodes.
+    CORINFO_InstructionSet isa = HWIntrinsicInfo::lookupIsa(intrinsic);
+    if ((isa == InstructionSet_PackedSimd) || (isa == InstructionSet_WasmBase))
+    {
+        return true;
+    }
+
     switch (intrinsic)
     {
         // Reinterpretations, constants and element access.
@@ -87,11 +105,32 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
         case NI_Vector_WithElement:
         case NI_Vector_LoadUnsafe:
         case NI_Vector_StoreUnsafe:
+        case NI_Vector_LoadAligned:
+        case NI_Vector_LoadAlignedNonTemporal:
+        case NI_Vector_StoreAligned:
+        case NI_Vector_StoreAlignedNonTemporal:
+        case NI_Vector_AsVector:
+        case NI_Vector_AsVector128:
+        case NI_Vector_get_E:
+        case NI_Vector_get_Epsilon:
+        case NI_Vector_get_Indices:
+        case NI_Vector_get_NaN:
+        case NI_Vector_get_NegativeInfinity:
+        case NI_Vector_get_NegativeOne:
+        case NI_Vector_get_NegativeZero:
+        case NI_Vector_get_Pi:
+        case NI_Vector_get_PositiveInfinity:
+        case NI_Vector_get_SignSequence:
+        case NI_Vector_get_Tau:
+        case NI_Vector_CreateAlternatingSequence:
+        case NI_Vector_CreateGeometricSequence:
+        case NI_Vector_CreateSequence:
             return true;
 
         // Element-wise arithmetic and bitwise operations.
         case NI_Vector_op_Addition:
         case NI_Vector_op_Subtraction:
+        case NI_Vector_op_Multiply:
         case NI_Vector_op_UnaryNegation:
         case NI_Vector_op_UnaryPlus:
         case NI_Vector_op_BitwiseAnd:
@@ -100,14 +139,42 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
         case NI_Vector_op_OnesComplement:
         case NI_Vector_AndNot:
         case NI_Vector_ConditionalSelect:
+        case NI_Vector_Abs:
+        case NI_Vector_AddSaturate:
+        case NI_Vector_SubtractSaturate:
+        case NI_Vector_MultiplyAddEstimate:
             return true;
-
-        case NI_Vector_op_Multiply:
-            // Wasm has no byte multiplication; upstream imports it as a widening sequence we do not support yet.
-            return !varTypeIsByte(simdBaseType);
 
         case NI_Vector_op_Division:
             return varTypeIsFloating(simdBaseType);
+
+        // Shifts by a scalar count (the importer leaves per-element shifts as calls).
+        case NI_Vector_op_LeftShift:
+        case NI_Vector_op_RightShift:
+        case NI_Vector_op_UnsignedRightShift:
+        case NI_Vector_ShiftLeft:
+            return true;
+
+        // Minimum and maximum.
+        case NI_Vector_Max:
+        case NI_Vector_MaxMagnitude:
+        case NI_Vector_MaxMagnitudeNumber:
+        case NI_Vector_MaxNative:
+        case NI_Vector_MaxNumber:
+        case NI_Vector_Min:
+        case NI_Vector_MinMagnitude:
+        case NI_Vector_MinMagnitudeNumber:
+        case NI_Vector_MinNative:
+        case NI_Vector_MinNumber:
+            return true;
+
+        // Rounding and square root.
+        case NI_Vector_Ceiling:
+        case NI_Vector_Floor:
+        case NI_Vector_Round:
+        case NI_Vector_Truncate:
+        case NI_Vector_Sqrt:
+            return true;
 
         // Comparisons.
         case NI_Vector_op_Equality:
@@ -126,10 +193,60 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
         case NI_Vector_LessThanOrEqual:
         case NI_Vector_LessThanOrEqualAll:
         case NI_Vector_LessThanOrEqualAny:
+        case NI_Vector_ExtractMostSignificantBits:
+        case NI_Vector_IsEvenInteger:
+        case NI_Vector_IsFinite:
+        case NI_Vector_IsInfinity:
+        case NI_Vector_IsInteger:
+        case NI_Vector_IsNaN:
+        case NI_Vector_IsNegative:
+        case NI_Vector_IsNegativeInfinity:
+        case NI_Vector_IsNormal:
+        case NI_Vector_IsOddInteger:
+        case NI_Vector_IsPositive:
+        case NI_Vector_IsPositiveInfinity:
+        case NI_Vector_IsSubnormal:
+        case NI_Vector_IsZero:
             return true;
 
-        // TODO-LLVM: the rest of the Vector128 API surface (Min/Max, Abs, shifts, Sum, Shuffle, Narrow/Widen,
-        // conversions, ExtractMostSignificantBits, ...), System.Numerics vectors and PackedSimd.
+        // Horizontal operations and permutations.
+        case NI_Vector_Sum:
+        case NI_Vector_Dot:
+        case NI_Vector_Shuffle:
+        case NI_Vector_ShuffleNative:
+        case NI_Vector_ShuffleNativeFallback:
+        case NI_Vector_ConcatLowerLower:
+        case NI_Vector_ConcatLowerUpper:
+        case NI_Vector_ConcatUpperLower:
+        case NI_Vector_ConcatUpperUpper:
+        case NI_Vector_Reverse:
+        case NI_Vector_UnzipEven:
+        case NI_Vector_UnzipOdd:
+        case NI_Vector_ZipLower:
+        case NI_Vector_ZipUpper:
+            return true;
+
+        // Narrowing, widening and conversions. The importer leaves the ones Wasm has no instructions
+        // for (64 bit integer <-> floating point) as calls, like FusedMultiplyAdd.
+        case NI_Vector_Narrow:
+        case NI_Vector_NarrowWithSaturation:
+        case NI_Vector_WidenLower:
+        case NI_Vector_WidenUpper:
+        case NI_Vector_ConvertToDouble:
+        case NI_Vector_ConvertToSingle:
+        case NI_Vector_ConvertToInt32:
+        case NI_Vector_ConvertToInt32Native:
+        case NI_Vector_ConvertToUInt32:
+        case NI_Vector_ConvertToUInt32Native:
+        case NI_Vector_ConvertToInt64:
+        case NI_Vector_ConvertToInt64Native:
+        case NI_Vector_ConvertToUInt64:
+        case NI_Vector_ConvertToUInt64Native:
+        case NI_Vector_FusedMultiplyAdd:
+            return true;
+
+        // TODO-LLVM: the APIs on the other vector sizes (Vector64/256/512, Vector2/3/4) and the System.Numerics
+        // vector types other than Vector<T>.
         default:
             return false;
     }
@@ -161,6 +278,15 @@ Value* Llvm::consumeSimdScalarOperand(GenTree* operand, var_types simdBaseType)
 
     Value* value = consumeValue(operand, getLlvmTypeForVarType(genActualType(operand)));
     return _builder.CreateZExtOrTrunc(value, elementType);
+}
+
+// Consume the address operand of a memory access intrinsic, checking it for null like an indirection.
+Value* Llvm::consumeSimdAddress(GenTreeHWIntrinsic* node, unsigned index)
+{
+    GenTree* addr = node->Op(index);
+    Value* addrValue = consumeValue(addr, getPtrLlvmType());
+    emitNullCheckForAddress(addr, addrValue DEBUGARG(node));
+    return addrValue;
 }
 
 // Returns the "<N x i1>" result of comparing two "<N x T>" vectors.
@@ -205,6 +331,104 @@ Value* Llvm::buildSimdAllLanes(Value* maskValue, bool any)
     return any ? _builder.CreateOrReduce(maskValue) : _builder.CreateAndReduce(maskValue);
 }
 
+// Returns the lower ("upper": upper) half of the elements of a "<N x T>" vector, as a "<N/2 x T>" vector.
+Value* Llvm::buildSimdHalf(Value* vectorValue, bool upper)
+{
+    unsigned elementCount = llvm::cast<llvm::FixedVectorType>(vectorValue->getType())->getNumElements();
+    llvm::SmallVector<int, 16> mask;
+    for (unsigned i = 0; i < elementCount / 2; i++)
+    {
+        mask.push_back(upper ? (elementCount / 2 + i) : i);
+    }
+
+    return _builder.CreateShuffleVector(vectorValue, mask);
+}
+
+// Sign- or zero-extends the lower ("upper": upper) half of an "<N x iK>" vector to an "<N/2 x i2K>" one.
+Value* Llvm::buildSimdWiden(Value* vectorValue, bool upper, bool isSigned)
+{
+    llvm::FixedVectorType* vectorType = llvm::cast<llvm::FixedVectorType>(vectorValue->getType());
+    unsigned elementBits = vectorType->getScalarSizeInBits();
+    Type* wideType = llvm::FixedVectorType::get(_builder.getIntNTy(elementBits * 2), vectorType->getNumElements() / 2);
+
+    Value* halfValue = buildSimdHalf(vectorValue, upper);
+    return isSigned ? _builder.CreateSExt(halfValue, wideType) : _builder.CreateZExt(halfValue, wideType);
+}
+
+// Returns the "<2N x T>" vector made of the elements of an "<N x T>" one followed by zeroes.
+Value* Llvm::buildSimdConcatWithZero(Value* halfValue)
+{
+    unsigned elementCount = llvm::cast<llvm::FixedVectorType>(halfValue->getType())->getNumElements();
+    llvm::SmallVector<int, 16> mask;
+    for (unsigned i = 0; i < elementCount * 2; i++)
+    {
+        mask.push_back(i);
+    }
+
+    return _builder.CreateShuffleVector(halfValue, llvm::Constant::getNullValue(halfValue->getType()), mask);
+}
+
+//------------------------------------------------------------------------
+// buildSimdByteShuffle: Select bytes from one or two "<16 x i8>" vectors.
+//
+// Arguments:
+//    indicesNode - The node for the byte indices
+//    lowerValue  - The first (or only) source vector
+//    upperValue  - The second source vector, "nullptr" for a single source
+//
+// Return Value:
+//    The selected bytes, with zero for the indices that are out of range: 16 or more for a single source
+//    ("i8x16.swizzle" semantics), 32 or more for two sources.
+//
+Value* Llvm::buildSimdByteShuffle(GenTree* indicesNode, Value* lowerValue, Value* upperValue)
+{
+    const unsigned byteCount = 16;
+    Value* zeroValue = llvm::Constant::getNullValue(lowerValue->getType());
+    unsigned limit = (upperValue == nullptr) ? byteCount : (2 * byteCount);
+
+    if (indicesNode->IsCnsVec())
+    {
+        // Constant indices: a "shufflevector", for which LLVM selects "i8x16.shuffle".
+        const uint8_t* indices = indicesNode->AsVecCon()->gtSimdVal.u8;
+        llvm::SmallVector<int, 16> mask;
+        llvm::SmallVector<uint8_t, 16> keepMask;
+        bool needsZeroing = false;
+        for (unsigned i = 0; i < byteCount; i++)
+        {
+            bool inRange = indices[i] < limit;
+            if (upperValue == nullptr)
+            {
+                // Select from the zero vector for the out-of-range indices.
+                mask.push_back(inRange ? indices[i] : byteCount);
+            }
+            else
+            {
+                mask.push_back(inRange ? indices[i] : 0);
+                needsZeroing |= !inRange;
+            }
+            keepMask.push_back(inRange ? UINT8_MAX : 0);
+        }
+
+        Value* result = _builder.CreateShuffleVector(lowerValue, (upperValue == nullptr) ? zeroValue : upperValue, mask);
+        if (needsZeroing)
+        {
+            result = _builder.CreateAnd(result, llvm::ConstantDataVector::get(m_context->Context, ArrayRef<uint8_t>(keepMask)));
+        }
+        return result;
+    }
+
+    Value* indicesValue = consumeSimdOperand(indicesNode, TYP_UBYTE);
+    Value* result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_swizzle, {}, {lowerValue, indicesValue});
+    if (upperValue != nullptr)
+    {
+        // Indices below 16 wrap around to 240 or more here, selecting zero from the upper source.
+        Value* upperIndicesValue = _builder.CreateSub(indicesValue, _builder.CreateVectorSplat(byteCount, _builder.getInt8(16)));
+        Value* upperResult = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_swizzle, {}, {upperValue, upperIndicesValue});
+        result = _builder.CreateOr(result, upperResult);
+    }
+    return result;
+}
+
 void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
 {
     NamedIntrinsic id = node->GetHWIntrinsicId();
@@ -217,7 +441,9 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
     bool isUnsigned = varTypeIsUnsigned(simdBaseType);
     llvm::FixedVectorType* vectorType = getLlvmVectorType(simdBaseType);
     llvm::VectorType* intVectorType = llvm::VectorType::getInteger(vectorType);
+    Type* elementType = vectorType->getElementType();
     unsigned elementCount = vectorType->getNumElements();
+    unsigned elementBits = genTypeSize(simdBaseType) * BITS_PER_BYTE;
     Type* simdLlvmType = getLlvmTypeForVarType(TYP_SIMD16);
 
     auto simdOp = [&](unsigned index) {
@@ -226,11 +452,17 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
     auto intSimdOp = [&](unsigned index) {
         return _builder.CreateBitCast(consumeSimdOperand(node->Op(index), simdBaseType), intVectorType);
     };
+    auto byteSimdOp = [&](unsigned index) {
+        return consumeSimdOperand(node->Op(index), TYP_UBYTE);
+    };
     auto indexOp = [&](unsigned index) {
         return consumeValue(node->Op(index), Type::getInt32Ty(m_context->Context));
     };
     auto maskToVector = [&](Value* mask) {
         return _builder.CreateSExt(mask, intVectorType);
+    };
+    auto wideVectorType = [&]() {
+        return llvm::FixedVectorType::get(_builder.getIntNTy(elementBits * 2), elementCount / 2);
     };
 
     Value* result = nullptr;
@@ -282,6 +514,21 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
             break;
         }
 
+        // Permutations.
+        case NI_PackedSimd_Swizzle:
+            assert(varTypeIsByte(simdBaseType));
+            result = buildSimdByteShuffle(node->Op(2), byteSimdOp(1), nullptr);
+            break;
+
+        case NI_PackedSimd_Shuffle:
+        {
+            assert(varTypeIsByte(simdBaseType));
+            Value* lowerValue = byteSimdOp(1);
+            Value* upperValue = byteSimdOp(2);
+            result = buildSimdByteShuffle(node->Op(3), lowerValue, upperValue);
+            break;
+        }
+
         // Arithmetic.
         case NI_PackedSimd_Add:
             result = isFloating ? _builder.CreateFAdd(simdOp(1), simdOp(2)) : _builder.CreateAdd(simdOp(1), simdOp(2));
@@ -299,6 +546,119 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
         case NI_PackedSimd_Negate:
             result = isFloating ? _builder.CreateFNeg(simdOp(1)) : _builder.CreateNeg(simdOp(1));
             break;
+        case NI_PackedSimd_Abs:
+            result = isFloating ? _builder.CreateUnaryIntrinsic(llvm::Intrinsic::fabs, simdOp(1))
+                                : _builder.CreateBinaryIntrinsic(llvm::Intrinsic::abs, simdOp(1), _builder.getFalse());
+            break;
+
+        case NI_PackedSimd_Min:
+        case NI_PackedSimd_Max:
+        {
+            // The floating point "f32x4.min/max" propagate NaNs and order -0.0 before +0.0, like "llvm.minimum/maximum".
+            bool isMax = id == NI_PackedSimd_Max;
+            llvm::Intrinsic::ID intrinsicId;
+            if (isFloating)
+            {
+                intrinsicId = isMax ? llvm::Intrinsic::maximum : llvm::Intrinsic::minimum;
+            }
+            else if (isUnsigned)
+            {
+                intrinsicId = isMax ? llvm::Intrinsic::umax : llvm::Intrinsic::umin;
+            }
+            else
+            {
+                intrinsicId = isMax ? llvm::Intrinsic::smax : llvm::Intrinsic::smin;
+            }
+            result = _builder.CreateBinaryIntrinsic(intrinsicId, simdOp(1), simdOp(2));
+            break;
+        }
+
+        case NI_PackedSimd_PseudoMin: // op2 < op1 ? op2 : op1, like "f32x4.pmin".
+        case NI_PackedSimd_PseudoMax: // op1 < op2 ? op2 : op1, like "f32x4.pmax".
+        {
+            assert(isFloating);
+            Value* op1Value = simdOp(1);
+            Value* op2Value = simdOp(2);
+            Value* condValue = (id == NI_PackedSimd_PseudoMin) ? _builder.CreateFCmpOLT(op2Value, op1Value)
+                                                               : _builder.CreateFCmpOLT(op1Value, op2Value);
+            result = _builder.CreateSelect(condValue, op2Value, op1Value);
+            break;
+        }
+
+        case NI_PackedSimd_Sqrt:
+        case NI_PackedSimd_Ceiling:
+        case NI_PackedSimd_Floor:
+        case NI_PackedSimd_Truncate:
+        case NI_PackedSimd_RoundToNearest:
+        {
+            assert(isFloating);
+            llvm::Intrinsic::ID intrinsicId;
+            switch (id)
+            {
+                case NI_PackedSimd_Sqrt:
+                    intrinsicId = llvm::Intrinsic::sqrt;
+                    break;
+                case NI_PackedSimd_Ceiling:
+                    intrinsicId = llvm::Intrinsic::ceil;
+                    break;
+                case NI_PackedSimd_Floor:
+                    intrinsicId = llvm::Intrinsic::floor;
+                    break;
+                case NI_PackedSimd_Truncate:
+                    intrinsicId = llvm::Intrinsic::trunc;
+                    break;
+                default: // Round half to even, like "f32x4.nearest".
+                    intrinsicId = llvm::Intrinsic::nearbyint;
+                    break;
+            }
+            result = _builder.CreateUnaryIntrinsic(intrinsicId, simdOp(1));
+            break;
+        }
+
+        case NI_PackedSimd_AddSaturate:
+            result = _builder.CreateBinaryIntrinsic(isUnsigned ? llvm::Intrinsic::uadd_sat : llvm::Intrinsic::sadd_sat,
+                                                    simdOp(1), simdOp(2));
+            break;
+        case NI_PackedSimd_SubtractSaturate:
+            result = _builder.CreateBinaryIntrinsic(isUnsigned ? llvm::Intrinsic::usub_sat : llvm::Intrinsic::ssub_sat,
+                                                    simdOp(1), simdOp(2));
+            break;
+
+        case NI_PackedSimd_AverageRounded: // (op1 + op2 + 1) >> 1, without overflow.
+            assert(isUnsigned);
+            result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_avgr_unsigned, {vectorType}, {simdOp(1), simdOp(2)});
+            break;
+
+        case NI_PackedSimd_MultiplyRoundedSaturateQ15:
+            assert(simdBaseType == TYP_SHORT);
+            result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_q15mulr_sat_signed, {}, {simdOp(1), simdOp(2)});
+            break;
+
+        case NI_PackedSimd_Dot: // Sums of the products of adjacent pairs of 16 bit elements, as 32 bit elements.
+            assert(simdBaseType == TYP_SHORT);
+            result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_dot, {}, {simdOp(1), simdOp(2)});
+            break;
+
+        case NI_PackedSimd_MultiplyWideningLower:
+        case NI_PackedSimd_MultiplyWideningUpper:
+        {
+            // LLVM selects "extmul" for multiplications of extended halves.
+            assert(!isFloating && !varTypeIsLong(simdBaseType));
+            bool upper = id == NI_PackedSimd_MultiplyWideningUpper;
+            Value* op1Value = buildSimdWiden(simdOp(1), upper, !isUnsigned);
+            Value* op2Value = buildSimdWiden(simdOp(2), upper, !isUnsigned);
+            result = _builder.CreateMul(op1Value, op2Value);
+            break;
+        }
+
+        case NI_PackedSimd_AddPairwiseWidening:
+        {
+            assert(varTypeIsByte(simdBaseType) || varTypeIsShort(simdBaseType));
+            llvm::Intrinsic::ID intrinsicId =
+                isUnsigned ? llvm::Intrinsic::wasm_extadd_pairwise_unsigned : llvm::Intrinsic::wasm_extadd_pairwise_signed;
+            result = _builder.CreateIntrinsic(intrinsicId, {wideVectorType()}, {simdOp(1)});
+            break;
+        }
 
         // Bitwise operations; these are done on integer vectors since LLVM does not allow them on FP ones.
         case NI_PackedSimd_And:
@@ -342,6 +702,35 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
             break;
         }
 
+        case NI_PackedSimd_PopCount:
+            assert(varTypeIsByte(simdBaseType));
+            result = _builder.CreateUnaryIntrinsic(llvm::Intrinsic::ctpop, simdOp(1));
+            break;
+
+        // Shifts by a scalar count; Wasm takes the count modulo the element width.
+        case NI_PackedSimd_ShiftLeft:
+        case NI_PackedSimd_ShiftRightArithmetic: // Arithmetic even for unsigned elements.
+        case NI_PackedSimd_ShiftRightLogical:
+        {
+            Value* vectorValue = intSimdOp(1);
+            Value* countValue = _builder.CreateAnd(indexOp(2), elementBits - 1);
+            countValue = _builder.CreateZExtOrTrunc(countValue, intVectorType->getElementType());
+            countValue = _builder.CreateVectorSplat(elementCount, countValue);
+            switch (id)
+            {
+                case NI_PackedSimd_ShiftLeft:
+                    result = _builder.CreateShl(vectorValue, countValue);
+                    break;
+                case NI_PackedSimd_ShiftRightArithmetic:
+                    result = _builder.CreateAShr(vectorValue, countValue);
+                    break;
+                default:
+                    result = _builder.CreateLShr(vectorValue, countValue);
+                    break;
+            }
+            break;
+        }
+
         // Comparisons, producing all-bits-set or zero elements.
         case NI_PackedSimd_CompareEqual:
         case NI_PackedSimd_CompareNotEqual:
@@ -365,6 +754,147 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
         case NI_PackedSimd_AnyTrue: // Any bit is set.
             result = buildSimdAllLanes(_builder.CreateIsNotNull(intSimdOp(1)), /* any */ true);
             break;
+        case NI_PackedSimd_Bitmask: // The most significant bits of the elements.
+            result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_bitmask, {intVectorType}, {intSimdOp(1)});
+            break;
+
+        // Widening, narrowing and conversions. Note the base type is that of the source elements.
+        case NI_PackedSimd_SignExtendWideningLower: // Sign extension even for unsigned elements.
+        case NI_PackedSimd_SignExtendWideningUpper:
+        case NI_PackedSimd_ZeroExtendWideningLower: // Zero extension even for signed elements.
+        case NI_PackedSimd_ZeroExtendWideningUpper:
+        {
+            assert(!isFloating && !varTypeIsLong(simdBaseType));
+            bool upper = (id == NI_PackedSimd_SignExtendWideningUpper) || (id == NI_PackedSimd_ZeroExtendWideningUpper);
+            bool isSigned = (id == NI_PackedSimd_SignExtendWideningLower) || (id == NI_PackedSimd_SignExtendWideningUpper);
+            result = buildSimdWiden(simdOp(1), upper, isSigned);
+            break;
+        }
+
+        case NI_PackedSimd_ConvertNarrowingSaturateSigned:
+        case NI_PackedSimd_ConvertNarrowingSaturateUnsigned:
+        {
+            // Signed source elements, saturated to the signed or unsigned range of the half as wide ones.
+            assert((simdBaseType == TYP_SHORT) || (simdBaseType == TYP_INT));
+            Type* narrowVectorType = llvm::FixedVectorType::get(_builder.getIntNTy(elementBits / 2), elementCount * 2);
+            llvm::Intrinsic::ID intrinsicId = (id == NI_PackedSimd_ConvertNarrowingSaturateSigned)
+                                                  ? llvm::Intrinsic::wasm_narrow_signed
+                                                  : llvm::Intrinsic::wasm_narrow_unsigned;
+            Value* op1Value = simdOp(1);
+            Value* op2Value = simdOp(2);
+            result = _builder.CreateIntrinsic(intrinsicId, {narrowVectorType, vectorType}, {op1Value, op2Value});
+            break;
+        }
+
+        case NI_PackedSimd_ConvertToSingle:
+        {
+            Type* floatVectorType = getLlvmVectorType(TYP_FLOAT);
+            switch (simdBaseType)
+            {
+                case TYP_INT:
+                    result = _builder.CreateSIToFP(simdOp(1), floatVectorType);
+                    break;
+                case TYP_UINT:
+                    result = _builder.CreateUIToFP(simdOp(1), floatVectorType);
+                    break;
+                case TYP_DOUBLE: // Upper elements are zero, like "f32x4.demote_f64x2_zero".
+                {
+                    Type* halfFloatVectorType = llvm::FixedVectorType::get(_builder.getFloatTy(), 2);
+                    result = buildSimdConcatWithZero(_builder.CreateFPTrunc(simdOp(1), halfFloatVectorType));
+                    break;
+                }
+                default:
+                    unreached();
+            }
+            break;
+        }
+
+        case NI_PackedSimd_ConvertToDoubleLower:
+        {
+            Type* doubleVectorType = getLlvmVectorType(TYP_DOUBLE);
+            Value* halfValue = buildSimdHalf(simdOp(1), /* upper */ false);
+            switch (simdBaseType)
+            {
+                case TYP_INT:
+                    result = _builder.CreateSIToFP(halfValue, doubleVectorType);
+                    break;
+                case TYP_UINT:
+                    result = _builder.CreateUIToFP(halfValue, doubleVectorType);
+                    break;
+                case TYP_FLOAT:
+                    result = _builder.CreateFPExt(halfValue, doubleVectorType);
+                    break;
+                default:
+                    unreached();
+            }
+            break;
+        }
+
+        case NI_PackedSimd_ConvertToInt32Saturate:
+        case NI_PackedSimd_ConvertToUInt32Saturate:
+        {
+            // Truncating, saturating conversions (NaN converts to zero), with zero upper elements for doubles.
+            assert(isFloating);
+            llvm::Intrinsic::ID intrinsicId = (id == NI_PackedSimd_ConvertToInt32Saturate) ? llvm::Intrinsic::fptosi_sat
+                                                                                         : llvm::Intrinsic::fptoui_sat;
+            Type* intResultType = llvm::FixedVectorType::get(_builder.getInt32Ty(), elementCount);
+            result = _builder.CreateIntrinsic(intResultType, intrinsicId, {simdOp(1)});
+            if (simdBaseType == TYP_DOUBLE)
+            {
+                result = buildSimdConcatWithZero(result);
+            }
+            break;
+        }
+
+        // Memory accesses. These use alignment 1, like vector loads and stores, see "setSimdAccessAlignment".
+        case NI_PackedSimd_LoadScalarVector128: // An element, with zero upper elements.
+        {
+            Value* addrValue = consumeSimdAddress(node, 1);
+            Value* elementValue = _builder.CreateAlignedLoad(elementType, addrValue, llvm::Align(1));
+            result = _builder.CreateInsertElement(llvm::Constant::getNullValue(vectorType), elementValue,
+                                                  _builder.getInt32(0));
+            break;
+        }
+
+        case NI_PackedSimd_LoadScalarAndSplatVector128:
+        {
+            Value* addrValue = consumeSimdAddress(node, 1);
+            Value* elementValue = _builder.CreateAlignedLoad(elementType, addrValue, llvm::Align(1));
+            result = _builder.CreateVectorSplat(elementCount, elementValue);
+            break;
+        }
+
+        case NI_PackedSimd_LoadWideningVector128: // Eight bytes of elements, extended per their signedness.
+        {
+            assert(!isFloating && !varTypeIsLong(simdBaseType));
+            Value* addrValue = consumeSimdAddress(node, 1);
+            Type* halfVectorType = llvm::FixedVectorType::get(elementType, elementCount / 2);
+            Value* halfValue = _builder.CreateAlignedLoad(halfVectorType, addrValue, llvm::Align(1));
+            result = isUnsigned ? _builder.CreateZExt(halfValue, wideVectorType())
+                                : _builder.CreateSExt(halfValue, wideVectorType());
+            break;
+        }
+
+        case NI_PackedSimd_LoadScalarAndInsert: // (address, vector, index)
+        {
+            Value* addrValue = consumeSimdAddress(node, 1);
+            Value* vectorValue = simdOp(2);
+            Value* indexValue = indexOp(3);
+            Value* elementValue = _builder.CreateAlignedLoad(elementType, addrValue, llvm::Align(1));
+            result = _builder.CreateInsertElement(vectorValue, elementValue, indexValue);
+            break;
+        }
+
+        case NI_PackedSimd_StoreSelectedScalar: // (address, vector, index)
+        {
+            assert(node->TypeIs(TYP_VOID));
+            Value* addrValue = consumeSimdAddress(node, 1);
+            Value* vectorValue = simdOp(2);
+            Value* indexValue = indexOp(3);
+            _builder.CreateAlignedStore(_builder.CreateExtractElement(vectorValue, indexValue), addrValue,
+                                        llvm::Align(1));
+            return;
+        }
 
         default:
             // The importer should only create the nodes we support - see "IsHWIntrinsicSupported".

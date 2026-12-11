@@ -18,6 +18,9 @@
   <ItemGroup Condition="'$(TargetsBrowser)'=='true'">
     <ILLinkSubstitutionsXmls Include="ILLink\ILLink.Substitutions.Browser.xml" />
   </ItemGroup>
+  <ItemGroup Condition="'$(TargetsWasm)'=='true'">
+    <ILLinkSubstitutionsXmls Include="ILLink\ILLink.Substitutions.Wasm.xml" />
+  </ItemGroup>
 
   <!-- Note that various places in SPCL depend on this resource name i.e. TplEventSource -->
   <ItemGroup Label="Embedded Resources">

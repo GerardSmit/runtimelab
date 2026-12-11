@@ -6894,11 +6894,13 @@ GenTree* Compiler::impPrimitiveNamedIntrinsic(NamedIntrinsic        intrinsic,
                 result = new (this, GT_INTRINSIC) GenTreeIntrinsic(retType, op1, NI_PRIMITIVE_LeadingZeroCount,
                                                                    nullptr R2RARG(CORINFO_CONST_LOOKUP{IAT_VALUE}));
             }
-// TODO-LLVM: Support the same intrinsics as upstream.
-#elif defined(TARGET_WASM) && !defined(TARGET_LLVM)
+#elif defined(TARGET_WASM)
             impPopStack();
-            result = new (this, GT_INTRINSIC) GenTreeIntrinsic(retType, op1, NI_PRIMITIVE_LeadingZeroCount,
-                                                               nullptr R2RARG(CORINFO_CONST_LOOKUP{IAT_VALUE}));
+            // NAOT-LLVM: use the type of the operand, the cast below converts to "retType" (value numbering assumes
+            // that the result type of the intrinsic only depends on its operand).
+            result = new (this, GT_INTRINSIC)
+                GenTreeIntrinsic(genActualType(baseType), op1, NI_PRIMITIVE_LeadingZeroCount,
+                                 nullptr R2RARG(CORINFO_CONST_LOOKUP{IAT_VALUE}));
 #elif defined(FEATURE_HW_INTRINSICS)
 #if defined(TARGET_XARCH)
             if (compOpportunisticallyDependsOn(InstructionSet_AVX2))
@@ -7149,11 +7151,13 @@ GenTree* Compiler::impPrimitiveNamedIntrinsic(NamedIntrinsic        intrinsic,
                 result = new (this, GT_INTRINSIC) GenTreeIntrinsic(retType, op1, NI_PRIMITIVE_PopCount,
                                                                    nullptr R2RARG(CORINFO_CONST_LOOKUP{IAT_VALUE}));
             }
-// TODO-LLVM: Support the same intrinsics as upstream.
-#elif defined(TARGET_WASM) && !defined(TARGET_LLVM)
+#elif defined(TARGET_WASM)
             impPopStack();
+            // NAOT-LLVM: use the type of the operand, the cast below converts to "retType" (value numbering assumes
+            // that the result type of the intrinsic only depends on its operand).
             result = new (this, GT_INTRINSIC)
-                GenTreeIntrinsic(retType, op1, NI_PRIMITIVE_PopCount, nullptr R2RARG(CORINFO_CONST_LOOKUP{IAT_VALUE}));
+                GenTreeIntrinsic(genActualType(baseType), op1, NI_PRIMITIVE_PopCount,
+                                 nullptr R2RARG(CORINFO_CONST_LOOKUP{IAT_VALUE}));
 #elif defined(FEATURE_HW_INTRINSICS)
 #if defined(TARGET_XARCH)
             // Pop the value from the stack
@@ -7215,7 +7219,7 @@ GenTree* Compiler::impPrimitiveNamedIntrinsic(NamedIntrinsic        intrinsic,
                     result       = gtNewIconNode(BitOperations::TrailingZeroCount(cns), baseType);
                 }
 
-                baseType = retType;
+                // NAOT-LLVM: let the cast below convert the constant to "retType" (e. g. ulong -> int).
                 break;
             }
 
@@ -7237,11 +7241,13 @@ GenTree* Compiler::impPrimitiveNamedIntrinsic(NamedIntrinsic        intrinsic,
                 result = new (this, GT_INTRINSIC) GenTreeIntrinsic(retType, op1, NI_PRIMITIVE_TrailingZeroCount,
                                                                    nullptr R2RARG(CORINFO_CONST_LOOKUP{IAT_VALUE}));
             }
-// TODO-LLVM: Support the same intrinsics as upstream.
-#elif defined(TARGET_WASM) && !defined(TARGET_LLVM)
+#elif defined(TARGET_WASM)
             impPopStack();
-            result = new (this, GT_INTRINSIC) GenTreeIntrinsic(retType, op1, NI_PRIMITIVE_TrailingZeroCount,
-                                                               nullptr R2RARG(CORINFO_CONST_LOOKUP{IAT_VALUE}));
+            // NAOT-LLVM: use the type of the operand, the cast below converts to "retType" (value numbering assumes
+            // that the result type of the intrinsic only depends on its operand).
+            result = new (this, GT_INTRINSIC)
+                GenTreeIntrinsic(genActualType(baseType), op1, NI_PRIMITIVE_TrailingZeroCount,
+                                 nullptr R2RARG(CORINFO_CONST_LOOKUP{IAT_VALUE}));
 #elif defined(FEATURE_HW_INTRINSICS)
 #if defined(TARGET_XARCH)
             if (compOpportunisticallyDependsOn(InstructionSet_AVX2))
