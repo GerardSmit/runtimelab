@@ -454,13 +454,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     </ItemGroup>
   </Target>
 
-  <Target Name="CompileWasmObjects"
-      Inputs="@(LlvmObjects)"
-      Outputs="@(LlvmObjects->'%(NativeObject)')"
+  <Target Name="_WriteCompileWasmArgs"
       DependsOnTargets="InitializeTheListOfLlvmObjects"
       Condition="'$(NativeCodeGen)' == 'llvm'">
-
-    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName($(NativeBinary)))" />
 
     <PropertyGroup>
       <CompileWasmArgs>-mllvm -combiner-global-alias-analysis=false -mllvm -disable-lsr</CompileWasmArgs> <!-- CQ workarounds. -->
@@ -476,20 +472,24 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CompileWasmArgs Condition="'$(IlcLlvmExceptionHandlingModel)' == 'cpp'">$(CompileWasmArgs) -mllvm -enable-emscripten-cxx-exceptions</CompileWasmArgs>
     </PropertyGroup>
 
-    <!-- Invoke the compilers in parallel. -->
-    <ItemGroup>
-      <ExecProjects Include="$(MSBuildProjectFullPath)">
-        <AdditionalProperties>
-          ExecCommand=$(CppCompiler) &quot;%(LlvmObjects.Identity)&quot; -o &quot;%(LlvmObjects.NativeObject)&quot; $(CompileWasmArgs)
-        </AdditionalProperties>
-      </ExecProjects>
-    </ItemGroup>
-
-    <MSBuild Projects="@(ExecProjects)" Targets="CompileSingleWasmObject" BuildInParallel="true" />
+    <!-- ILC leaves unchanged modules alone, so a change of the compiler or its arguments has to be an input too. -->
+    <PropertyGroup>
+      <_CompileWasmArgsFile>$(NativeIntermediateOutputPath)$(TargetName).clang.txt</_CompileWasmArgsFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_CompileWasmArgsFile)" Lines="$(CppCompiler) $(CompileWasmArgs)" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
 
-  <Target Name="CompileSingleWasmObject">
-    <Exec Command="$(ExecCommand)" EnvironmentVariables="@(EmscriptenEnvVars)" />
+  <!-- Only the modules which are newer than their object are compiled: MSBuild reduces "LlvmObjects" to those. -->
+  <Target Name="CompileWasmObjects"
+      Inputs="@(LlvmObjects);$(_CompileWasmArgsFile)"
+      Outputs="@(LlvmObjects->'%(NativeObject)')"
+      DependsOnTargets="InitializeTheListOfLlvmObjects;_WriteCompileWasmArgs"
+      Condition="'$(NativeCodeGen)' == 'llvm'">
+
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName($(NativeBinary)))" />
+
+    <!-- Invoke the compiler on all of the modules in parallel. -->
+    <CompileLlvmModules Modules="@(LlvmObjects)" Compiler="$(CppCompiler)" Arguments="$(CompileWasmArgs)" EnvironmentVariables="@(EmscriptenEnvVars)" />
   </Target>
 
   <Target Name="LinkNativeSingle" Condition="'$(_targetOS)' != 'browser' and '$(_targetOS)' != 'wasi'"
@@ -567,6 +567,7 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <!-- NativeAOT-LLVM: separate target to avoid conflicts -->
   <UsingTask TaskName="RelocateMstat" AssemblyFile="$(IlcBuildTasksPath)" />
+  <UsingTask TaskName="CompileLlvmModules" AssemblyFile="$(IlcBuildTasksPath)" />
   <Target Name="LinkNativeLlvm"
       Inputs="@(NativeObjects);@(NativeLibrary)"
       Outputs="$(NativeBinary)"
