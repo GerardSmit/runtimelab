@@ -290,9 +290,13 @@ function(add_component componentName)
   list (FIND definedComponents "${componentName}" componentIndex)
   if (${componentIndex} EQUAL -1)
     list (APPEND definedComponents "${componentName}")
+    # NAOT-LLVM: components may install the same file (the JIT interface library is part of each JIT component), and
+    # installing two of them at the same time fails on Windows. Install one component at a time.
+    set_property(GLOBAL PROPERTY JOB_POOLS clr_component_install=1)
     add_custom_target("${componentTargetName}"
       COMMAND "${CMAKE_COMMAND}" "-DCMAKE_INSTALL_COMPONENT=${componentName}" "-DBUILD_TYPE=$<CONFIG>" -P "${CMAKE_BINARY_DIR}/cmake_install.cmake"
-      ${exclude_from_all_flag})
+      ${exclude_from_all_flag}
+      JOB_POOL clr_component_install)
     set_property(GLOBAL PROPERTY CLR_CMAKE_COMPONENTS ${definedComponents})
   endif()
 endfunction()
