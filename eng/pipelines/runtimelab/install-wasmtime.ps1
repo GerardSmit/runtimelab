@@ -16,16 +16,9 @@ Set-Location $InstallDir
 $UsePreRelease = $false
 $WasmtimeVersion = $UsePreRelease ? "dev" : "v$(Get-RepoToolVersion "src/mono/wasi/wasmtime-version.txt")"
 
-if ($IsWindows)
-{
-    $WasmtimeBaseName = "wasmtime-$WasmtimeVersion-x86_64-windows"
-    $WasmtimeArchive = "$WasmtimeBaseName.zip"
-}
-else
-{
-    $WasmtimeBaseName = "wasmtime-$WasmtimeVersion-x86_64-linux"
-    $WasmtimeArchive = "$WasmtimeBaseName.tar.xz"
-}
+$WasmtimeHostOS = $IsWindows ? "windows" : ($IsMacOS ? "macos" : "linux")
+$WasmtimeBaseName = "wasmtime-$WasmtimeVersion-$(Get-HostArchName "x86_64" "aarch64")-$WasmtimeHostOS"
+$WasmtimeArchive = $IsWindows ? "$WasmtimeBaseName.zip" : "$WasmtimeBaseName.tar.xz"
 
 Invoke-WebRequest -Uri https://github.com/bytecodealliance/wasmtime/releases/download/$WasmtimeVersion/$WasmtimeArchive -OutFile $WasmtimeArchive
 if ($IsWindows)

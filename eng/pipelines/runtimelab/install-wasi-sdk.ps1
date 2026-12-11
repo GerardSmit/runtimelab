@@ -15,14 +15,8 @@ New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $InstallDir = (Resolve-Path $InstallDir).Path
 Set-Location -Path $InstallDir
 
-if ($IsWindows)
-{
-    $WasiSdkHost = "x86_64-windows"
-}
-else
-{
-    $WasiSdkHost = "x86_64-linux"
-}
+$WasiSdkHostOS = $IsWindows ? "windows" : ($IsMacOS ? "macos" : "linux")
+$WasiSdkHost = "$(Get-HostArchName "x86_64" "arm64")-$WasiSdkHostOS"
 $WasiSdkDirName = "wasi-sdk-$WasiSdkFullVersion-$WasiSdkHost"
 $WasiSdkGzFile = "$WasiSdkDirName.tar.gz"
 
