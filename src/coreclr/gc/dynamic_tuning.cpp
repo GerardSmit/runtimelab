@@ -1676,7 +1676,7 @@ void gc_heap::init_static_data()
 
         gen0_max_size = max (gen0_min_size, gen0_max_size);
 
-        if (heap_hard_limit)
+        if (heap_hard_limit && HARD_LIMIT_SIZES_SEGMENTS) // NAOT-LLVM: see HARD_LIMIT_SIZES_SEGMENTS
         {
             size_t gen0_max_size_seg = soh_segment_size / 4;
             dprintf (GTC_LOG, ("limit gen0 max %zd->%zd", gen0_max_size, gen0_max_size_seg));

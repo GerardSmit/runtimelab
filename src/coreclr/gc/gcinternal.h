@@ -4443,6 +4443,16 @@ extern initial_memory_details memory_details;
 
 #endif //SERVER_GC
 
+// NAOT-LLVM: with a hard limit, segments are normally sized so that the initial ones can hold the whole limit,
+// and no more segments are acquired. On WASM, reserving memory allocates it, so that would cost about three
+// times the limit at startup. Instead the segments are sized as without a limit, the heap acquires more of them
+// as it grows, and the limit is enforced when memory is committed.
+#if defined(HOST_WASM) || defined(__wasm__)
+#define HARD_LIMIT_SIZES_SEGMENTS 0
+#else
+#define HARD_LIMIT_SIZES_SEGMENTS 1
+#endif // defined(HOST_WASM) || defined(__wasm__)
+
 #ifdef USE_REGIONS
 extern GCSpinLock write_barrier_spin_lock;
 

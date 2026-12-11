@@ -371,7 +371,7 @@ HRESULT GCHeap::Initialize()
 
 #ifndef USE_REGIONS
 
-    if (gc_heap::heap_hard_limit)
+    if (gc_heap::heap_hard_limit && HARD_LIMIT_SIZES_SEGMENTS) // NAOT-LLVM: see HARD_LIMIT_SIZES_SEGMENTS
     {
         if (gc_heap::heap_hard_limit_oh[soh])
         {
