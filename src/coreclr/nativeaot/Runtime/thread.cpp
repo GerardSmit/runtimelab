@@ -108,6 +108,11 @@ void Thread::WaitForGC(PInvokeTransitionFrame* pTransitionFrame)
 
         // must be in cooperative mode when checking the trap flag
         VolatileStoreWithoutBarrier(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr);
+#ifdef FEATURE_WASM_MANAGED_THREADS
+        // NAOT-LLVM: WASM has no process-wide barrier to order this store before the trap flag read
+        // for the suspending thread, so this thread orders them itself.
+        PalMemoryBarrier();
+#endif
     }
     while (ThreadStore::IsTrapThreadsRequested());
 

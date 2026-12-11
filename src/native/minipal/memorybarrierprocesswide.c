@@ -153,7 +153,13 @@ void minipal_memory_barrier_process_wide(void)
     assert(s_initializedMemoryBarrierSuccessfullyInitialized);
 
 #ifdef HOST_WASM
+#ifdef __wasm_atomics__
+    // NAOT-LLVM: there is no way to interrupt the other threads; they order their own accesses (see
+    // "Thread::InlinePInvokeReturn"), and this orders ours.
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+#else
     // browser/wasm is currently single threaded
+#endif // __wasm_atomics__
 #elif defined(HOST_APPLE)
     mach_msg_type_number_t cThreads;
     thread_act_t *pThreads;

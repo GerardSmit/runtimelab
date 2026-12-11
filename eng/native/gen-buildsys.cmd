@@ -117,6 +117,14 @@ shift
 goto loop
 :end_loop
 
+:: NAOT-LLVM: a threaded WASI build (WasmEnableThreads) needs the shared memory toolchain (wasm32-wasip1-threads).
+if /i "%__Os%" == "wasi" (
+    set "__WasiThreads=0"
+    if not "!__ExtraCmakeParams:USE_PTHREADS=!" == "!__ExtraCmakeParams!" set "__WasiThreads=1"
+    if not "!__ExtraCmakeParams:WASM_ENABLE_THREADS=!" == "!__ExtraCmakeParams!" set "__WasiThreads=1"
+    if "!__WasiThreads!" == "1" set "__ExtraCmakeParams=!__ExtraCmakeParams:%WASI_SDK_PATH%/share/cmake/wasi-sdk-p2.cmake=%__repoRoot%/eng/native/wasi-sdk-p1-threads.cmake!"
+)
+
 set __ExtraCmakeParams="-DCMAKE_INSTALL_PREFIX=%__CMakeBinDir%" "-DCLR_CMAKE_HOST_ARCH=%__Arch%" %__ExtraCmakeParams%
 
 set __CmdLineOptionsUpToDateFile=%__IntermediatesDir%\cmake_cmd_line.txt

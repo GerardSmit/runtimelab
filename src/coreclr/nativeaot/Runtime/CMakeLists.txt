@@ -284,9 +284,12 @@ if (CLR_CMAKE_TARGET_ARCH_ARM64 OR CLR_CMAKE_TARGET_ARCH_AMD64)
 endif (CLR_CMAKE_TARGET_ARCH_ARM64 OR CLR_CMAKE_TARGET_ARCH_AMD64)
 
 if (CLR_CMAKE_TARGET_ARCH_WASM)
-  list(REMOVE_ITEM COMMON_RUNTIME_SOURCES FinalizerHelpers.cpp)
+  # NAOT-LLVM: a threaded build (WasmEnableThreads) runs finalizers on a finalizer thread, like other targets.
+  if (NOT CMAKE_USE_PTHREADS)
+    list(REMOVE_ITEM COMMON_RUNTIME_SOURCES FinalizerHelpers.cpp)
+    list(APPEND COMMON_RUNTIME_SOURCES ${ARCH_SOURCES_DIR}/FinalizerHelpers.SingleThreaded.cpp)
+  endif()
   list(APPEND COMMON_RUNTIME_SOURCES
-    ${ARCH_SOURCES_DIR}/FinalizerHelpers.SingleThreaded.cpp
     ${ARCH_SOURCES_DIR}/PalWasm.cpp
     ${ARCH_SOURCES_DIR}/AllocFast.cpp
     ${ARCH_SOURCES_DIR}/AsyncHelpers.cpp
