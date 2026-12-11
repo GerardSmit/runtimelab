@@ -42,7 +42,8 @@ function findChrome() {
         ? [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]
             .filter(Boolean).map(dir => join(dir, "Google", "Chrome", "Application", "chrome.exe"))
         : ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]
-            .flatMap(name => process.env.PATH.split(delimiter).map(dir => join(dir, name)));
+            .flatMap(name => process.env.PATH.split(delimiter).map(dir => join(dir, name)))
+            .concat("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
     const chrome = candidates.find(existsSync);
     if (!chrome) {
         throw new Error("Chrome not found, set CHROME_PATH");
