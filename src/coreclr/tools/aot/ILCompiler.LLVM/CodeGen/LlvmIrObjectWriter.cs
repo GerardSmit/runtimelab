@@ -47,7 +47,10 @@ namespace ILCompiler.ObjectWriter
         private readonly Dictionary<string, ISymbolNode> _referencedNames = [];
         private readonly Utf8StringBuilder _utf8StringBuilder = new();
         private readonly List<string> _usedGlobals = [];
+        private bool _referencesImageBase;
         private int _nextGlobalIndex;
+        // The private global and offset of each data symbol defined in this module (the symbols are aliases into them).
+        private readonly Dictionary<ISymbolNode, (string Global, int Offset)> _dataSymbolLocations = [];
 
         private LlvmIrObjectWriter(LLVMCodegenCompilation compilation)
         {
@@ -63,7 +66,7 @@ namespace ILCompiler.ObjectWriter
             NodeFactory factory = compilation.NodeFactory;
 
             // The data of all nodes is computed up front: "IMAGE_REL_SYMBOL_SIZE" needs the size of nodes emitted later.
-            List<(ObjectNode Node, ObjectData Contents)> emittedNodes = [];
+            List<(ObjectNode Node, ObjectData Contents, string GlobalName)> emittedNodes = [];
             foreach (DependencyNode depNode in nodes)
             {
                 ObjectNode node = depNode as ObjectNode;
@@ -81,10 +84,19 @@ namespace ILCompiler.ObjectWriter
                 dumper?.DumpObjectNode(factory, node, nodeContents);
                 if (node is ISymbolNode symbol)
                     writer._symbolDataSizes[symbol] = nodeContents.Data.Length;
-                emittedNodes.Add((node, nodeContents));
+
+                // Image-relative references need the global behind a symbol, which may be emitted later.
+                string globalName = null;
+                if (node.GetSection(factory).Type != SectionType.Executable)
+                {
+                    globalName = $"@__ilc_data_{writer._nextGlobalIndex++}";
+                    foreach (ISymbolDefinitionNode definedSymbol in nodeContents.DefinedSymbols)
+                        writer._dataSymbolLocations[definedSymbol] = (globalName, definedSymbol.Offset);
+                }
+                emittedNodes.Add((node, nodeContents, globalName));
             }
 
-            foreach ((ObjectNode node, ObjectData nodeContents) in emittedNodes)
+            foreach ((ObjectNode node, ObjectData nodeContents, string globalName) in emittedNodes)
             {
                 if (node is ExternMethodCellNode methodCell)
                 {
@@ -98,7 +110,7 @@ namespace ILCompiler.ObjectWriter
                 }
                 else
                 {
-                    writer.EmitData(section, nodeContents);
+                    writer.EmitData(section, nodeContents, globalName);
                 }
             }
 
@@ -148,6 +160,10 @@ namespace ILCompiler.ObjectWriter
                 output.Write(declaration);
                 output.Write('\n');
             }
+            if (_referencesImageBase)
+            {
+                output.Write("@__ImageBase = external dso_local constant i8\n");
+            }
             output.Write('\n');
             output.Write(_body);
 
@@ -183,6 +199,26 @@ namespace ILCompiler.ObjectWriter
             string name = GetSymbolName(symbol);
             _referencedNames.TryAdd(name, symbol);
             return name;
+        }
+
+        // LLVM lowers "symbol - __ImageBase" to an image-relative relocation only for global objects, not for aliases.
+        private string ImageRelativeTargetExpression(ISymbolNode target, long addend)
+        {
+            if (!_dataSymbolLocations.TryGetValue(target, out (string Global, int Offset) location))
+            {
+                return SymbolAddressExpression(target, addend);
+            }
+
+            ReferenceSymbol(target); // Keeps the target from being declared as external.
+            addend += location.Offset + target.Offset;
+            return addend == 0 ? location.Global : $"getelementptr (i8, ptr {location.Global}, {_intPtrType} {addend})";
+        }
+
+        // The linker-defined start of the Windows image, for image-relative addresses.
+        private string ReferenceImageBase()
+        {
+            _referencesImageBase = true;
+            return "@__ImageBase";
         }
 
         private void DefineName(string name)
@@ -230,9 +266,8 @@ namespace ILCompiler.ObjectWriter
                 throw new NotSupportedException($"Size of a symbol that is not emitted: {target}");
         }
 
-        private void EmitData(ObjectNodeSection section, ObjectData data)
+        private void EmitData(ObjectNodeSection section, ObjectData data, string globalName)
         {
-            string globalName = $"@__ilc_data_{_nextGlobalIndex++}";
             byte[] bytes = (byte[])data.Data.Clone();
 
             // Build the initializer as a packed struct of byte arrays and pointers.
@@ -265,6 +300,9 @@ namespace ILCompiler.ObjectWriter
                     case RelocType.IMAGE_REL_BASED_HIGHLOW when _pointerSize == 4:
                         size = _pointerSize;
                         break;
+                    case RelocType.IMAGE_REL_BASED_ABSOLUTE when _factory.Target.IsWindows:
+                        size = 4; // Image-relative (RVA), e. g. in the Win32 resources.
+                        break;
                     default:
                         throw new NotSupportedException($"Unsupported data relocation type: {reloc.RelocType}");
                 }
@@ -279,8 +317,19 @@ namespace ILCompiler.ObjectWriter
                         addend = Relocation.ReadValue(reloc.RelocType, location);
                     }
                 }
-                types.Add("ptr");
-                values.Add("ptr " + SymbolAddressExpression(reloc.Target, addend));
+
+                if (reloc.RelocType == RelocType.IMAGE_REL_BASED_ABSOLUTE)
+                {
+                    // The form clang uses for image-relative addresses, which LLVM emits as an "ADDR32NB" relocation.
+                    types.Add("i32");
+                    values.Add($"i32 trunc (i64 sub (i64 ptrtoint (ptr {ImageRelativeTargetExpression(reloc.Target, addend)} to i64), " +
+                        $"i64 ptrtoint (ptr {ReferenceImageBase()} to i64)) to i32)");
+                }
+                else
+                {
+                    types.Add("ptr");
+                    values.Add("ptr " + SymbolAddressExpression(reloc.Target, addend));
+                }
                 position = reloc.Offset + size;
             }
             AppendBytes(types, values, bytes, position, bytes.Length - position);
