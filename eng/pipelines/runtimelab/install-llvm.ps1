@@ -31,7 +31,7 @@ if (!$Arch)
     $Arch = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant()
 }
 
-$LlvmProjectTag = "llvmorg-18.1.3"
+$LlvmProjectTag = "llvmorg-22.1.8"
 if ($NoClone)
 {
     if (!(Test-Path $Path))

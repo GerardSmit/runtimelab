@@ -25,12 +25,14 @@
 #pragma warning(disable : 4702)
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/Module.h"
 #pragma warning(pop)
 
 // Forward-declare some LLVM types to avoid including the corresponding header into each compilation unit.
 namespace llvm
 {
     class DIBuilder;
+    class DbgRecord;
 };
 
 using llvm::LLVMContext;
@@ -702,7 +704,6 @@ private:
 
     Value* gepOrAddr(Value* addr, unsigned offset);
     Value* gepOrAddrInBounds(Value* addr, unsigned offset);
-    Value* emitAddLoadStoreOffset(Value* addr, unsigned offset);
     llvm::Constant* getIntPtrConst(target_size_t value, Type* llvmType = nullptr);
     Value* getShadowStack();
     Value* getShadowStackForCallee(bool isTailCall = false);
@@ -738,6 +739,7 @@ private:
     Value* getOrCreateAllocaForLocalInFunclet(unsigned lclNum);
 
     void displayValue(Value* value);
+    void displayValue(llvm::DbgRecord* record);
 
 public:
     bool IsLlvmIntrinsic(NamedIntrinsic intrinsicName) const;

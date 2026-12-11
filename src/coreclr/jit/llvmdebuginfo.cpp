@@ -550,7 +550,7 @@ private:
         if (pInfo->TypeOfThisPointer != NO_DEBUG_TYPE)
         {
             DIType* objPtrType = GetEmittedType(pInfo->TypeOfThisPointer);
-            debugParameters.push_back(m_diBuilder.createObjectPointerType(objPtrType));
+            debugParameters.push_back(m_diBuilder.createObjectPointerType(objPtrType, /* Implicit */ true));
         }
         for (size_t i = 0; i < pInfo->NumberOfArguments; i++)
         {
@@ -913,19 +913,11 @@ void Llvm::declareDebugVariables(unsigned funcIdx, DISubprogram* diFunction)
         }
 
         DIExpression* debugExpression = m_diBuilder->createExpression(AsRef(diExpression));
-        Instruction* debugInst;
-        if (_builder.GetInsertPoint() == _builder.GetInsertBlock()->end())
-        {
-            debugInst = m_diBuilder->insertDeclare(
-                addressValue, debugVariable, debugExpression, debugLocation, _builder.GetInsertBlock());
-        }
-        else
-        {
-            debugInst = m_diBuilder->insertDeclare(
-                addressValue, debugVariable, debugExpression, debugLocation, &*_builder.GetInsertPoint());
-        }
+        llvm::DbgRecord* debugRecord;
+        debugRecord = llvm::cast<llvm::DbgRecord*>(m_diBuilder->insertDeclare(
+            addressValue, debugVariable, debugExpression, debugLocation, _builder.GetInsertPoint()));
         JITDUMP("Declaring V%02u:\n", lclNum);
-        JITDUMPEXEC(displayValue(debugInst));
+        JITDUMPEXEC(displayValue(debugRecord));
     }
 }
 
@@ -948,18 +940,10 @@ void Llvm::assignDebugVariable(unsigned lclNum, Value* value)
             debugLocation = debugLocation->getInlinedAt();
         }
 
-        Instruction* debugInst;
-        if (_builder.GetInsertPoint() == _builder.GetInsertBlock()->end())
-        {
-            debugInst = m_diBuilder->insertDbgValueIntrinsic(
-                value, debugVariable, diExpression, debugLocation, _builder.GetInsertBlock());
-        }
-        else
-        {
-            debugInst = m_diBuilder->insertDbgValueIntrinsic(
-                value, debugVariable, diExpression, debugLocation, &*_builder.GetInsertPoint());
-        }
-        DBEXEC(CurrentBlock() == nullptr, JITDUMPEXEC(displayValue(debugInst)));
+        llvm::DbgRecord* debugRecord;
+        debugRecord = llvm::cast<llvm::DbgRecord*>(m_diBuilder->insertDbgValueIntrinsic(
+            value, debugVariable, diExpression, debugLocation, _builder.GetInsertPoint()));
+        DBEXEC(CurrentBlock() == nullptr, JITDUMPEXEC(displayValue(debugRecord)));
     }
 }
 

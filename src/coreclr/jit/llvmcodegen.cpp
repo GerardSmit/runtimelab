@@ -594,7 +594,7 @@ void Llvm::generateUnwindBlocks()
             // Emit this intrinsic so that we get "typed" WASM "catch" instructions, which will not catch any foreign
             // exceptions, like "catch_all" would. While foreign exceptions propagating through managed code are UB in
             // the general case, "exit" C call and thus "Environment.Exit" use them and so are exempted.
-            _builder.CreateIntrinsic(llvm::Intrinsic::wasm_get_exception, {}, catchPadInst);
+            _builder.CreateIntrinsic(llvm::Intrinsic::wasm_get_exception, {catchPadInst});
         }
 
         // Eagerly initialize the unwind block to emit the calls below.
@@ -1470,8 +1470,8 @@ void Llvm::buildDivMod(GenTree* node)
     {
         // Check for "INT_MIN / -1" (which throws ArithmeticException).
         int64_t minDividend = node->TypeIs(TYP_LONG) ? INT64_MIN : INT32_MIN;
-        Value* isDivisorMinusOneValue = _builder.CreateICmpEQ(divisorValue, llvm::ConstantInt::get(llvmType, -1));
-        Value* isDividendMinValue = _builder.CreateICmpEQ(dividendValue, llvm::ConstantInt::get(llvmType, minDividend));
+        Value* isDivisorMinusOneValue = _builder.CreateICmpEQ(divisorValue, llvm::ConstantInt::getSigned(llvmType, -1));
+        Value* isDividendMinValue = _builder.CreateICmpEQ(dividendValue, llvm::ConstantInt::getSigned(llvmType, minDividend));
         Value* isOverflowValue = _builder.CreateAnd(isDivisorMinusOneValue, isDividendMinValue);
         emitJumpToThrowHelper(isOverflowValue, CORINFO_HELP_OVERFLOW DEBUGARG(node));
     }
@@ -1612,7 +1612,7 @@ void Llvm::buildCast(GenTreeCast* cast)
             {
                 // This "add" checking technique was taken from the IR clang generates for "(l <= x) && (x <= u)".
                 int64_t addDelta = -lowerBound;
-                Value* deltaValue = llvm::ConstantInt::get(castFromLlvmType, addDelta);
+                Value* deltaValue = llvm::ConstantInt::getSigned(castFromLlvmType, addDelta);
                 checkedValue = _builder.CreateAdd(checkedValue, deltaValue);
 
                 upperBound += addDelta;
@@ -1836,7 +1836,9 @@ void Llvm::buildIntegralConst(GenTreeIntConCommon* node)
     }
     else
     {
-        llvm::APInt llvmConst(genTypeSize(constType) * BITS_PER_BYTE, node->IntegralValue());
+        // The value of a small constant may be sign- or zero-extended; only its low bits matter.
+        llvm::APInt llvmConst(genTypeSize(constType) * BITS_PER_BYTE, node->IntegralValue(), /* isSigned */ false,
+                              /* implicitTrunc */ true);
         constValue = llvm::Constant::getIntegerValue(constLlvmType, llvmConst);
     }
 
@@ -2679,62 +2681,7 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
 
 void Llvm::emitMemSet(Value* addr, uint8_t value, unsigned size)
 {
-    static const unsigned LLVM_MAX_UNROLL_SIZE = 64;
-
-    llvm::Align align(1);
-    if (size > LLVM_MAX_UNROLL_SIZE)
-    {
-        _builder.CreateMemSet(addr, _builder.getInt8(value), size, align);
-        return;
-    }
-
-    // TODO-LLVM: remove this manual unrolling once https://github.com/llvm/llvm-project/issues/79692 is fixed.
-    unsigned offset = 0;
-    Value* int64Value = nullptr;
-    for (; size - offset >= 8; offset += 8)
-    {
-        if (int64Value == nullptr)
-        {
-            int64Value = _builder.getInt64(0x0101010101010101ULL * value);
-        }
-        Value* addrAtOffset = emitAddLoadStoreOffset(addr, offset);
-        _builder.CreateAlignedStore(int64Value, addrAtOffset, llvm::commonAlignment(align, offset));
-    }
-
-    Value* int32Value = nullptr;
-    for (; size - offset >= 4; offset += 4)
-    {
-        if (int32Value == nullptr)
-        {
-            int32Value = _builder.getInt32(0x01010101u * value);
-        }
-        Value* addrAtOffset = emitAddLoadStoreOffset(addr, offset);
-        _builder.CreateAlignedStore(int32Value, addrAtOffset, llvm::commonAlignment(align, offset));
-    }
-
-    Value* int16Value = nullptr;
-    for (; size - offset >= 2; offset += 2)
-    {
-        if (int16Value == nullptr)
-        {
-            int16Value = _builder.getInt16(0x0101 * value);
-        }
-        Value* addrAtOffset = emitAddLoadStoreOffset(addr, offset);
-        _builder.CreateAlignedStore(int16Value, addrAtOffset, llvm::commonAlignment(align, offset));
-    }
-
-    Value* int8Value = nullptr;
-    for (; size - offset >= 1; offset += 1)
-    {
-        if (int8Value == nullptr)
-        {
-            int8Value = _builder.getInt8(value);
-        }
-        Value* addrAtOffset = emitAddLoadStoreOffset(addr, offset);
-        _builder.CreateAlignedStore(int8Value, addrAtOffset, llvm::commonAlignment(align, offset));
-    }
-
-    assert(offset == size);
+    _builder.CreateMemSet(addr, _builder.getInt8(value), size, llvm::Align(1));
 }
 
 void Llvm::emitJumpToThrowHelper(Value* jumpCondValue, CorInfoHelpFunc helperFunc DEBUGARG(GenTree* nodeThrowing))
@@ -3251,7 +3198,7 @@ void Llvm::emitUnwindToOuterHandler()
     if (m_ehModel == CORINFO_LLVM_EH_WASM)
     {
         Function* wasmRethrowLlvmFunc =
-            llvm::Intrinsic::getDeclaration(&m_context->Module, llvm::Intrinsic::wasm_rethrow);
+            llvm::Intrinsic::getOrInsertDeclaration(&m_context->Module, llvm::Intrinsic::wasm_rethrow);
         emitCallOrInvoke(wasmRethrowLlvmFunc, {}, CSF_NONE);
         _builder.CreateUnreachable();
     }
@@ -3336,7 +3283,7 @@ llvm::CatchPadInst* Llvm::getCatchPadForHandler(unsigned hndIndex)
     }
 
     llvm::BasicBlock* catchPadLlvmBlock = catchSwitchLlvmBlock->getNextNode();
-    llvm::CatchPadInst* catchPadInst = llvm::cast<llvm::CatchPadInst>(catchPadLlvmBlock->getFirstNonPHI());
+    llvm::CatchPadInst* catchPadInst = llvm::cast<llvm::CatchPadInst>(catchPadLlvmBlock->getFirstNonPHIIt());
     return catchPadInst;
 }
 
@@ -3449,21 +3396,6 @@ Value* Llvm::gepOrAddrInBounds(Value* addr, unsigned offset)
     }
 
     return _builder.CreateInBoundsGEP(Type::getInt8Ty(m_context->Context), addr, _builder.getInt32(offset));
-}
-
-Value* Llvm::emitAddLoadStoreOffset(Value* addr, unsigned offset)
-{
-    // TODO-LLVM: replace this with getelementptr 'nusw' once we move to LLVM 20+.
-    assert(addr->getType()->isPointerTy());
-    if (offset == 0)
-    {
-        return addr;
-    }
-
-    addr = _builder.CreatePtrToInt(addr, getIntPtrLlvmType());
-    addr = _builder.CreateNUWAdd(addr, getIntPtrConst(offset));
-    addr = _builder.CreateIntToPtr(addr, getPtrLlvmType());
-    return addr;
 }
 
 Value* Llvm::getShadowStack()
@@ -3856,6 +3788,12 @@ void Llvm::displayValue(Value* value)
 {
     // TODO-LLVM: support JitStdOutFile here.
     value->print(llvm::outs());
+    printf("\n");
+}
+
+void Llvm::displayValue(llvm::DbgRecord* record)
+{
+    record->print(llvm::outs());
     printf("\n");
 }
 
