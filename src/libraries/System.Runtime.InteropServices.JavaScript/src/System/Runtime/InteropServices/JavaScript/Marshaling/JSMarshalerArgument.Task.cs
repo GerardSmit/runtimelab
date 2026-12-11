@@ -47,7 +47,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 return;
             }
             var ctx = ToManagedContext;
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (ctx)
 #endif
             {
@@ -107,7 +107,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 return;
             }
             var ctx = ToManagedContext;
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (ctx)
 #endif
             {
@@ -217,6 +217,10 @@ namespace System.Runtime.InteropServices.JavaScript
             // AsyncTaskScheduler will make sure that the resolve message is always sent after this call is completed
             // that is: synchronous marshaling and eventually message to the target thread, which need to arrive before the resolve message
             task.ContinueWith(Complete, taskHolder, ctx.AsyncTaskScheduler!);
+#elif JS_INTEROP_ON_MAIN_THREAD
+            // NAOT-LLVM: like above, the promise is resolved after this call, from the event loop of the main
+            // thread, see "JSMainThread.NativeAOT.cs".
+            task.ContinueWith(Complete, taskHolder, JSMainThread.TaskScheduler);
 #else
             task.ContinueWith(Complete, taskHolder, TaskScheduler.Current);
 #endif
@@ -303,6 +307,10 @@ namespace System.Runtime.InteropServices.JavaScript
             // AsyncTaskScheduler will make sure that the resolve message is always sent after this call is completed
             // that is: synchronous marshaling and eventually message to the target thread, which need to arrive before the resolve message
             task.ContinueWith(Complete, taskHolder, ctx.AsyncTaskScheduler!);
+#elif JS_INTEROP_ON_MAIN_THREAD
+            // NAOT-LLVM: like above, the promise is resolved after this call, from the event loop of the main
+            // thread, see "JSMainThread.NativeAOT.cs".
+            task.ContinueWith(Complete, taskHolder, JSMainThread.TaskScheduler);
 #else
             task.ContinueWith(Complete, taskHolder, TaskScheduler.Current);
 #endif
@@ -382,6 +390,10 @@ namespace System.Runtime.InteropServices.JavaScript
             // AsyncTaskScheduler will make sure that the resolve message is always sent after this call is completed
             // that is: synchronous marshaling and eventually message to the target thread, which need to arrive before the resolve message
             task.ContinueWith(Complete, new HolderAndMarshaler<T>(taskHolder, marshaler), ctx.AsyncTaskScheduler!);
+#elif JS_INTEROP_ON_MAIN_THREAD
+            // NAOT-LLVM: like above, the promise is resolved after this call, from the event loop of the main
+            // thread, see "JSMainThread.NativeAOT.cs".
+            task.ContinueWith(Complete, new HolderAndMarshaler<T>(taskHolder, marshaler), JSMainThread.TaskScheduler);
 #else
             task.ContinueWith(Complete, new HolderAndMarshaler<T>(taskHolder, marshaler), TaskScheduler.Current);
 #endif
