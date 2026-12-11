@@ -26,6 +26,7 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
+#include "llvm/Support/Path.h"
 #pragma warning(pop)
 
 // Forward-declare some LLVM types to avoid including the corresponding header into each compilation unit.

@@ -17,10 +17,59 @@
 
   </ItemGroup>
 
+  <!-- NAOT-LLVM: a browser app cannot read the host file system, so the files to compare are put into
+       its virtual one at link time. -->
+  <ItemGroup Condition="'$(TargetOS)' == 'browser'">
+    <LinkerArg Include="--embed-file &quot;$(OutDir.Replace('\', '/'))baseline@/baseline&quot;" />
+    <LinkerArg Include="--embed-file &quot;$(OutDir.Replace('\', '/'))compare@/compare&quot;" />
+  </ItemGroup>
+
+  <!-- NAOT-LLVM: ILC also writes the method code into .bc modules next to the object file, so the
+       second compilation gets its own directory and all of the files it produces are compared. -->
+  <Target Name="IlcCompileSingleThreadedLlvm"
+      Inputs="$(NativeIntermediateOutputPath)%(ManagedBinary.Filename)$(IlcOutputFileExt)"
+      Outputs="$(NativeIntermediateOutputPath)singlethreaded\%(ManagedBinary.Filename)$(IlcOutputFileExt)"
+      AfterTargets="IlcCompile"
+      Condition="'$(NativeCodeGen)' == 'llvm'">
+
+    <PropertyGroup>
+      <OldObjectFileName>$(NativeIntermediateOutputPath)%(ManagedBinary.Filename)$(IlcOutputFileExt)</OldObjectFileName>
+      <SingleThreadedDir>$(NativeIntermediateOutputPath)singlethreaded\</SingleThreadedDir>
+      <NewObjectFileName>$(SingleThreadedDir)%(ManagedBinary.Filename)$(IlcOutputFileExt)</NewObjectFileName>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <IlcArg Remove="-o:$(OldObjectFileName)" />
+      <IlcArg Include="-o:$(NewObjectFileName)" />
+      <IlcArg Include="--parallelism:1" />
+    </ItemGroup>
+
+    <MakeDir Directories="$(SingleThreadedDir)" />
+    <WriteLinesToFile File="%(ManagedBinary.IlcRspFile)-singlethreaded" Lines="@(IlcArg)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+
+    <Message Text="Compiling single-threaded baseline" Importance="High" />
+
+    <Exec Command="&quot;$(IlcToolsPath)\ilc&quot; @&quot;%(ManagedBinary.IlcRspFile)-singlethreaded&quot;"
+          EnvironmentVariables="$(_IlcEnvironmentVariables)" />
+
+    <!-- The list of files ILC produced, with full paths. -->
+    <ReadLinesFromFile File="$(NativeIntermediateOutputPath)$(TargetName).results.txt">
+      <Output TaskParameter="Lines" ItemName="_BaselineFile" />
+    </ReadLinesFromFile>
+    <ReadLinesFromFile File="$(SingleThreadedDir)$(TargetName).results.txt">
+      <Output TaskParameter="Lines" ItemName="_CompareFile" />
+    </ReadLinesFromFile>
+
+    <RemoveDir Directories="$(OutDir)baseline;$(OutDir)compare" />
+    <Copy SourceFiles="@(_BaselineFile)" DestinationFolder="$(OutDir)baseline" />
+    <Copy SourceFiles="@(_CompareFile)" DestinationFolder="$(OutDir)compare" />
+  </Target>
+
   <Target Name="IlcCompileSingleThreaded"
       Inputs="$(NativeIntermediateOutputPath)%(ManagedBinary.Filename)$(IlcOutputFileExt)"
       Outputs="$(NativeIntermediateOutputPath)%(ManagedBinary.Filename)$(IlcOutputFileExt)-singlethreaded"
-      AfterTargets="IlcCompile">
+      AfterTargets="IlcCompile"
+      Condition="'$(NativeCodeGen)' != 'llvm'">
 
     <PropertyGroup>
       <OldObjectFileName>$(NativeIntermediateOutputPath)%(ManagedBinary.Filename)$(IlcOutputFileExt)</OldObjectFileName>
