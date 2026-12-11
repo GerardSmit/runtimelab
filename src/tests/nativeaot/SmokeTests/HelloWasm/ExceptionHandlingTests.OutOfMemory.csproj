@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <Nullable>enable</Nullable>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="ExceptionHandlingTests.OutOfMemory.cs" />
+  </ItemGroup>
+
+  <!-- Keep the linear memory small so that exhausting the GC heap is quick. -->
+  <PropertyGroup Condition="'$(TargetOS)' == 'browser'">
+    <EmccMaximumHeapSize>134217728</EmccMaximumHeapSize>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetOS)' == 'wasi'">
+    <LinkerArg Include="-Wl,--max-memory=134217728" />
+  </ItemGroup>
+</Project>

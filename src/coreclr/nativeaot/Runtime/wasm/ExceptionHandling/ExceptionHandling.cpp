@@ -10,8 +10,7 @@
 //  1) Unmanaged thread locals are currently much more efficient than managed ones.
 //  2) Push/pop functions do not need the shadow stack argument.
 //
-// TODO-LLVM-Cleanup: replace with with PLATFORM_THREAD_LOCAL after merge.
-__thread SparseVirtualUnwindFrame* t_pLastSparseVirtualUnwindFrame = nullptr;
+PLATFORM_THREAD_LOCAL SparseVirtualUnwindFrame* t_pLastSparseVirtualUnwindFrame = nullptr;
 
 FCIMPL_NO_SS(void, RhpPushSparseVirtualUnwindFrame, SparseVirtualUnwindFrame* pFrame, void* pUnwindTable, size_t unwindIndex)
 {
