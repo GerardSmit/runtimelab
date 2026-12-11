@@ -624,6 +624,11 @@ private:
     Value* consumeSimdScalarOperand(GenTree* operand, var_types simdBaseType);
     Value* buildSimdCompare(NamedIntrinsic id, var_types simdBaseType, Value* op1Value, Value* op2Value);
     Value* buildSimdAllLanes(Value* maskValue, bool any);
+    Value* buildSimdHalf(Value* vectorValue, bool upper);
+    Value* buildSimdWiden(Value* vectorValue, bool upper, bool isSigned);
+    Value* buildSimdConcatWithZero(Value* halfValue);
+    Value* buildSimdByteShuffle(GenTree* indicesNode, Value* lowerValue, Value* upperValue);
+    Value* consumeSimdAddress(GenTreeHWIntrinsic* node, unsigned index);
 
 public:
     bool IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const;

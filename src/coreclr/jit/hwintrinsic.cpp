@@ -1258,10 +1258,9 @@ NamedIntrinsic HWIntrinsicInfo::lookupId(Compiler*         comp,
     uint32_t vectorByteLength          = 0;
 
 #ifdef TARGET_LLVM
-    // NAOT-LLVM: only the cross-platform Vector128 APIs are accelerated; PackedSimd and WasmBase are
-    // reported as unsupported (CoreLib also has their PlatformNotSupported implementations).
-    // TODO-LLVM: support PackedSimd.
-    if ((isa == InstructionSet_PackedSimd) || (isa == InstructionSet_WasmBase))
+    // NAOT-LLVM: PackedSimd is supported with the "simd128" instruction set, see "Llvm::IsHWIntrinsicSupported".
+    // TODO-LLVM: support WasmBase (its scalar intrinsics are imported as GT_INTRINSIC nodes).
+    if (isa == InstructionSet_WasmBase)
     {
         isIsaSupported = false;
     }
