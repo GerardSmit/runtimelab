@@ -139,8 +139,8 @@ namespace ILCompiler.DependencyAnalysis
 
         private static bool TryGetNativeSequencePoints(NodeFactory factory, MethodDesc method, out ISymbolNode methodSymbol, out IEnumerable<NativeSequencePoint> sequencePoints)
         {
-            // NAOT-LLVM: stack trace IPs on WASM are not code addresses.
-            if (factory.Target.IsWasm)
+            // NAOT-LLVM: stack trace IPs of LLVM targets are not code addresses.
+            if (factory.Target.IsLlvmCodegen)
                 return TryGetWasmNativeSequencePoints(factory, method, out methodSymbol, out sequencePoints);
 
             methodSymbol = factory.MethodEntrypoint(method);

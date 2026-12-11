@@ -26,10 +26,10 @@ namespace Internal.Runtime.Augments
 
         public abstract DiagnosticMethodInfo TryGetDiagnosticMethodInfoFromStartAddress(IntPtr methodStartAddress);
 
-#if TARGET_WASM
+#if TARGET_LLVM
         /// <summary>
         /// NAOT-LLVM: convert the given stack trace IP into the IP of its method and the offset within it. Stack trace
-        /// IPs on WASM are not code addresses, so the usual "IP - method start" computation does not apply.
+        /// IPs of LLVM targets are not code addresses, so the usual "IP - method start" computation does not apply.
         /// </summary>
         public abstract IntPtr ConvertStackTraceIpToMethodStartAddress(IntPtr stackTraceIp, out int offset);
 #endif

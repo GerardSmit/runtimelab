@@ -339,7 +339,7 @@ namespace Internal.StackTraceMetadata
                 return GetDiagnosticMethodInfoFromStartAddressIfAvailable(methodStartAddress);
             }
 
-#if TARGET_WASM
+#if TARGET_LLVM
             public override IntPtr ConvertStackTraceIpToMethodStartAddress(IntPtr stackTraceIp, out int offset)
             {
                 return StackTraceMetadata.ConvertStackTraceIpToMethodStartAddress(stackTraceIp, out offset);

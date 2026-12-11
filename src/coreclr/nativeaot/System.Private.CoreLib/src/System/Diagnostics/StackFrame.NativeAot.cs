@@ -68,7 +68,7 @@ namespace System.Diagnostics
                 return false;
             }
 
-#if TARGET_WASM // NAOT-LLVM: see "InitializeForIpAddress".
+#if TARGET_LLVM // NAOT-LLVM: see "InitializeForIpAddress".
             startAddress = _methodStartAddress;
 #else
             startAddress = _ipAddress - _nativeOffset;
@@ -85,7 +85,7 @@ namespace System.Diagnostics
             if (_method != null)
                 return true;
 
-#if TARGET_WASM // NAOT-LLVM: see "InitializeForIpAddress".
+#if TARGET_LLVM // NAOT-LLVM: see "InitializeForIpAddress".
             IntPtr methodStartAddress = _methodStartAddress;
 #else
             IntPtr methodStartAddress = _ipAddress - _nativeOffset;
@@ -123,7 +123,7 @@ namespace System.Diagnostics
             }
             else if (_ipAddress != IntPtr.Zero)
             {
-#if TARGET_WASM
+#if TARGET_LLVM
                 // NAOT-LLVM: stack trace IPs are not code addresses; the "native offset" is the index of the call site.
                 StackTraceMetadataCallbacks stackTraceCallbacks = RuntimeAugments.StackTraceCallbacksIfAvailable;
                 IntPtr methodStartAddress = RuntimeImports.RhFindMethodStartAddress(ipAddress);
@@ -140,7 +140,7 @@ namespace System.Diagnostics
 #endif
                 _ilOffset = StackFrame.OFFSET_UNKNOWN;
 
-#if !TARGET_WASM
+#if !TARGET_LLVM
                 StackTraceMetadataCallbacks stackTraceCallbacks = RuntimeAugments.StackTraceCallbacksIfAvailable;
 #endif
                 if (stackTraceCallbacks != null)
