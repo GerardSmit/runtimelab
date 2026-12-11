@@ -341,6 +341,13 @@ BasicBlock* Compiler::fgCreateGCPoll(GCPollType pollType, BasicBlock* block)
         //
         // Here we introduce the read really late after all major optimizations are done, and the location
         // is formally unknown, so noone could optimize the load, thus no special flags are needed.
+#ifdef TARGET_LLVM
+        // NAOT-LLVM: LLVM optimizes the code after us and could hoist the load out of a loop.
+        if (JitConfig.JitWasmThreads() != 0)
+        {
+            value->gtFlags |= GTF_IND_VOLATILE;
+        }
+#endif // TARGET_LLVM
 
         // Compare for equal to zero
         GenTree* trapRelop = gtNewOperNode(GT_EQ, TYP_INT, value, gtNewIconNode(0, TYP_INT));

@@ -913,6 +913,8 @@ RELEASE_CONFIG_INTEGER(JitVerifyLlvmIR, "JitVerifyLlvmIR", 0)
 RELEASE_CONFIG_INTEGER(JitCheckLlvmIR, "JitCheckLlvmIR", 0)
 RELEASE_CONFIG_INTEGER(JitRunLssaTests, "JitRunLssaTests", 0)
 RELEASE_CONFIG_INTEGER(JitGcStress, "JitGcStress", 0)
+// Code for a threaded runtime (WasmEnableThreads): atomic volatile accesses and GC polls in loops.
+RELEASE_CONFIG_INTEGER(JitWasmThreads, "JitWasmThreads", 0)
 
 CONFIG_STRING(JitDumpSymbol, "JitDumpSymbol")
 CONFIG_STRING(JitEnableLssaRange, "JitEnableLssaRange")

@@ -2123,15 +2123,19 @@ void Llvm::buildStoreInd(GenTreeStoreInd* storeIndOp)
 // Notes:
 //    Volatile accesses are marked "volatile", which keeps LLVM from removing
 //    or duplicating them, e. g. hoisting a volatile read out of a loop, and
-//    from reordering them with other volatile accesses. TODO-LLVM: .NET
+//    from reordering them with other volatile accesses. With threads, .NET
 //    volatile accesses also have acquire/release semantics with respect to
-//    other memory accesses. Targets with a weak memory model, and threaded
-//    Wasm, need atomic orderings for that.
+//    other memory accesses, so aligned scalar ones become atomic (WASM atomic
+//    accesses are sequentially consistent). Unaligned ones cannot be atomic:
+//    WASM atomic accesses trap on misaligned addresses.
 //
 void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStore)
 {
     bool isUnaligned = indir->IsUnaligned();
     bool isVolatile = indir->IsVolatile();
+    bool isAtomic = isVolatile && !isUnaligned && (JitConfig.JitWasmThreads() != 0) &&
+                    (varTypeIsIntegralOrI(indir) || varTypeIsFloating(indir) || varTypeIsGC(indir)) &&
+                    (genTypeSize(indir) <= TARGET_POINTER_SIZE * 2);
 
     if (llvm::LoadInst* load = llvm::dyn_cast<llvm::LoadInst>(loadOrStore))
     {
@@ -2140,6 +2144,10 @@ void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStor
             load->setAlignment(llvm::Align(1));
         }
         load->setVolatile(isVolatile);
+        if (isAtomic)
+        {
+            load->setAtomic(llvm::AtomicOrdering::Acquire);
+        }
     }
     else
     {
@@ -2149,6 +2157,10 @@ void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStor
             store->setAlignment(llvm::Align(1));
         }
         store->setVolatile(isVolatile);
+        if (isAtomic)
+        {
+            store->setAtomic(llvm::AtomicOrdering::Release);
+        }
     }
 }
 
@@ -2375,7 +2387,10 @@ void Llvm::buildCmpXchg(GenTreeCmpXchg* cmpXchgNode)
 void Llvm::buildMemoryBarrier(GenTree* node)
 {
     assert(node->OperIs(GT_MEMORYBARRIER));
-    _builder.CreateFence(llvm::AtomicOrdering::AcquireRelease);
+    // "Interlocked.MemoryBarrier" is a full barrier, which only matters (and only lowers to "atomic.fence") with threads.
+    llvm::AtomicOrdering order = (JitConfig.JitWasmThreads() != 0) ? llvm::AtomicOrdering::SequentiallyConsistent
+                                                                   : llvm::AtomicOrdering::AcquireRelease;
+    _builder.CreateFence(order);
 }
 
 void Llvm::buildCatchArg(GenTree* catchArg)
