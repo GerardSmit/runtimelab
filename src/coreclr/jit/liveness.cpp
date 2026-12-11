@@ -949,7 +949,8 @@ void Liveness<TLiveness>::MarkUseDef(GenTreeLclVarCommon* tree)
         if (TLiveness::IsLIR && (varDsc->lvType != TYP_STRUCT) && !varTypeIsMultiReg(varDsc))
         {
 #if defined(TARGET_LLVM)
-            assert(!tree->OperIs(GT_LCL_ADDR) || varDsc->lvHasLocalAddr);
+            // The async liveness runs before lowering, which is what sets "lvHasLocalAddr".
+            assert(!tree->OperIs(GT_LCL_ADDR) || varDsc->lvHasLocalAddr || TLiveness::TrackAddressExposedLocals);
 #else
             // If this is an enregisterable variable that is not marked doNotEnregister and not defined via address,
             // we should only see direct references (not ADDRs).

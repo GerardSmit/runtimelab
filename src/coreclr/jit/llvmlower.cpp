@@ -109,6 +109,25 @@ void Llvm::AddUnhandledExceptionHandler()
 #endif // DEBUG
 }
 
+//------------------------------------------------------------------------
+// NeedsSingleEntryTryRegions: Must all try regions be entered via their first block?
+//
+// The resumption of a runtime async method transfers control into the middle of
+// the try regions enclosing the suspension point. Native WASM exception handling
+// pads cannot be entered this way: a protected region inside a loop makes its
+// pad part of that loop, the resumption's rethrow of the callee's exception
+// unwinds to it from the outside, and LLVM does not fix up irreducible control
+// flow where the second entry into a loop is an unwind edge. The other models
+// catch using ordinary control flow and so do not have this problem.
+//
+// Return Value:
+//    Whether "fgWasmRepairTryEntries" needs to be run on this method.
+//
+bool Llvm::NeedsSingleEntryTryRegions() const
+{
+    return (m_ehModel == CORINFO_LLVM_EH_WASM) && (_compiler->compHndBBtabCount != 0);
+}
+
 void Llvm::Lower()
 {
     initializeFunclets();
@@ -166,6 +185,7 @@ void Llvm::initializeFunclets()
 //    - This pointer (if required)
 //    - Return buffer (if required)
 //    - Generic context (if required)
+//    - Async continuation (if required)
 //    - Rest of the args passed as LLVM parameters
 //
 void Llvm::initializeLlvmArgInfo()
@@ -202,6 +222,11 @@ void Llvm::initializeLlvmArgInfo()
         _compiler->lvaGetDesc(m_info->compTypeCtxtArg)->lvCorInfoType = CORINFO_TYPE_PTR;
     }
 
+    if (_compiler->lvaAsyncContinuationArg != BAD_VAR_NUM)
+    {
+        _compiler->lvaGetDesc(_compiler->lvaAsyncContinuationArg)->lvCorInfoType = CORINFO_TYPE_CLASS;
+    }
+
     for (unsigned lclNum = 0; lclNum < m_info->compArgsCount; lclNum++)
     {
         LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
@@ -233,7 +258,8 @@ void Llvm::lowerBlock(BasicBlock* block)
     LIR::Range& blockRange = LIR::AsRange(block);
 
     // Explicit void-returning tailcalls omit the importation of GT_RETURN. Compensate for this quirk.
-    if (block->KindIs(BBJ_RETURN) && (blockRange.IsEmpty() || !blockRange.LastNode()->OperIs(GT_RETURN)))
+    if (block->KindIs(BBJ_RETURN) &&
+        (blockRange.IsEmpty() || !blockRange.LastNode()->OperIs(GT_RETURN, GT_RETURN_SUSPEND)))
     {
         noway_assert(_compiler->info.compRetType == TYP_VOID);
         blockRange.InsertAtEnd(new (_compiler, GT_RETURN) GenTreeOp(GT_RETURN, TYP_VOID));
@@ -302,6 +328,10 @@ void Llvm::lowerNode(GenTree* node)
 
         case GT_RETURN:
             lowerReturn(node->AsUnOp());
+            break;
+
+        case GT_RETURN_SUSPEND:
+            lowerReturnSuspend(node->AsUnOp());
             break;
 
         default:
@@ -458,6 +488,14 @@ void Llvm::lowerCall(GenTreeCall* callNode)
     else if (callNode->IsDelegateInvoke())
     {
         lowerDelegateInvoke(callNode);
+    }
+    else if ((callNode->gtCallType == CT_USER_FUNC) && (callNode->gtControlExpr == nullptr) &&
+             (callNode->gtEntryPoint.handle == nullptr) && !callNode->IsUnmanaged())
+    {
+        // Direct calls synthesized by the Jit (the async transformation creates a number of them) do not
+        // come with an entry point, as upstream only needs it recorded for R2R. Codegen always needs it.
+        assert(!callNode->IsVirtual());
+        m_info->compCompHnd->getFunctionEntryPoint(callNode->gtCallMethHnd, &callNode->gtEntryPoint);
     }
 
     lowerCallReturn(callNode);
@@ -684,6 +722,40 @@ void Llvm::lowerReturn(GenTreeUnOp* retNode)
     }
 }
 
+//------------------------------------------------------------------------
+// lowerReturnSuspend: Lower a GT_RETURN_SUSPEND by making it a terminator.
+//
+// Mirrors "Lowering::LowerReturnSuspend". The async transformation can leave
+// the suspension in a block that is not (yet) a BBJ_RETURN one, with dead
+// code after it.
+//
+// Arguments:
+//    retNode - The GT_RETURN_SUSPEND node
+//
+void Llvm::lowerReturnSuspend(GenTreeUnOp* retNode)
+{
+    assert(retNode->OperIs(GT_RETURN_SUSPEND) && retNode->gtGetOp1()->TypeIs(TYP_REF));
+    m_anyReturnsViaLowering = true;
+
+    LIR::Range& blockRange = CurrentRange();
+    while (blockRange.LastNode() != retNode)
+    {
+        blockRange.Remove(blockRange.LastNode(), /* markOperandsUnused */ true);
+    }
+
+    BasicBlock* block = CurrentBlock();
+    if (!block->KindIs(BBJ_RETURN))
+    {
+        for (BasicBlock* succBlock : block->Succs())
+        {
+            _compiler->fgRemoveAllRefPreds(succBlock, block);
+        }
+
+        block->SetKindAndTargetEdge(BBJ_RETURN);
+        _compiler->fgInvalidateDfsTree();
+    }
+}
+
 void Llvm::lowerVirtualStubCall(GenTreeCall* callNode)
 {
     assert(callNode->IsVirtualStub() && !callNode->NeedsNullCheck());
@@ -834,6 +906,9 @@ void Llvm::lowerCallToShadowStack(GenTreeCall* callNode)
         helperInfo = &getHelperFuncInfo(_compiler->eeGetHelperNum(callNode->gtCallMethHnd));
     }
 
+    CORINFO_SIG_INFO calleeSig = {};
+    bool haveCalleeSig = false;
+    unsigned userArgIdx = 0;
     int sigArgIdx = 0;
     for (CallArg& callArg : callNode->gtArgs.Args())
     {
@@ -860,6 +935,28 @@ void Llvm::lowerCallToShadowStack(GenTreeCall* callNode)
                 // Calls created by the rationalizer from hardware intrinsics only have the "var_types" signature.
                 argSigType = CORINFO_TYPE_VALUECLASS;
             }
+            else if ((callArg.GetSignatureType() == TYP_I_IMPL) && (callNode->gtCallType == CT_USER_FUNC))
+            {
+                // Some user calls are synthesized by the Jit, without the precise signature types (the async
+                // transformation does this for its helpers). Recover them from the callee's signature.
+                assert(callArg.GetWellKnownArg() == WellKnownArg::None);
+                if (!haveCalleeSig)
+                {
+                    m_info->compCompHnd->getMethodSig(callNode->gtCallMethHnd, &calleeSig);
+                    haveCalleeSig = true;
+                }
+
+                noway_assert(userArgIdx < calleeSig.numArgs);
+                CORINFO_ARG_LIST_HANDLE sigArg = calleeSig.args;
+                for (unsigned i = 0; i < userArgIdx; i++)
+                {
+                    sigArg = m_info->compCompHnd->getArgNext(sigArg);
+                }
+
+                CORINFO_CLASS_HANDLE sigArgClass;
+                argSigType = strip(m_info->compCompHnd->getArgType(&calleeSig, sigArg, &sigArgClass));
+                assert(JITtype2varType(argSigType) != TYP_STRUCT);
+            }
             else
             {
                 assert(callArg.GetSignatureType() != TYP_I_IMPL);
@@ -884,6 +981,10 @@ void Llvm::lowerCallToShadowStack(GenTreeCall* callNode)
         callArg.AbiInfo.IsPointer = argType == CORINFO_TYPE_PTR;
         callArg.AbiInfo.ArgType = JITtype2varType(argType);
 
+        if (callArg.GetWellKnownArg() == WellKnownArg::None)
+        {
+            userArgIdx++;
+        }
         sigArgIdx++;
     }
 }
@@ -897,6 +998,15 @@ void Llvm::lowerCallReturn(GenTreeCall* callNode)
     if (callNode->IsHelperCall())
     {
         sigRetType = getHelperFuncInfo(callNode->GetHelperNum()).GetSigReturnType();
+    }
+    else if ((callNode->gtCorInfoType == CORINFO_TYPE_UNDEF) && callNode->TypeIs(TYP_I_IMPL) &&
+             (callNode->gtCallType == CT_USER_FUNC))
+    {
+        // As with the arguments, recover the precise type for the user calls synthesized by the Jit.
+        CORINFO_SIG_INFO calleeSig;
+        m_info->compCompHnd->getMethodSig(callNode->gtCallMethHnd, &calleeSig);
+        sigRetType = calleeSig.retType;
+        assert(genActualType(JITtype2varType(sigRetType)) == TYP_I_IMPL);
     }
     else if (callNode->gtCorInfoType == CORINFO_TYPE_UNDEF)
     {
@@ -1655,7 +1765,7 @@ bool Llvm::addVirtualUnwindFrameForExceptionHandling()
                     if (block->KindIs(BBJ_RETURN))
                     {
                         GenTree* lastNode = block->lastNode();
-                        assert(lastNode->OperIs(GT_RETURN));
+                        assert(lastNode->OperIs(GT_RETURN, GT_RETURN_SUSPEND));
 
                         GenTreeCall* popCall =
                             m_compiler->gtNewHelperCallNode(CORINFO_HELP_LLVM_EH_POP_VIRTUAL_UNWIND_FRAME, TYP_VOID);

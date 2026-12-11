@@ -97,7 +97,7 @@ namespace ILCompiler.DependencyAnalysis.Wasm
 
             WasmValueType wasmReturnType = GetWasmReturnType(signature.ReturnType, out bool isReturnByRef);
 
-            int maxWasmSigLength = signature.Length + 4;
+            int maxWasmSigLength = signature.Length + 5;
             Span<WasmValueType> wasmParamTypes =
                 maxWasmSigLength > 100 ? new WasmValueType[maxWasmSigLength] : stackalloc WasmValueType[maxWasmSigLength];
 
@@ -120,6 +120,11 @@ namespace ILCompiler.DependencyAnalysis.Wasm
             if (method.RequiresInstArg())
             {
                 wasmParamTypes[index++] = wasmPointerType;
+            }
+
+            if (method.IsAsyncCall())
+            {
+                wasmParamTypes[index++] = wasmPointerType; // Continuation.
             }
 
             foreach (TypeDesc type in signature)

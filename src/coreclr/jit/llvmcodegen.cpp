@@ -712,6 +712,7 @@ void Llvm::generateBlock(BasicBlock* block)
     JITDUMPEXEC(block->dspBlockHeader(_compiler, /* showKind */ true, /* showFlags */ true));
 
     setCurrentEmitContextForBlock(block);
+    m_lastAsyncCallContinuationValue = nullptr;
 
     if (block == _compiler->fgFirstBB)
     {
@@ -1161,6 +1162,18 @@ void Llvm::visitNode(GenTree* node)
         case GT_RETURN:
         case GT_RETFILT:
             buildReturn(node);
+            break;
+        case GT_RETURN_SUSPEND:
+            buildReturnSuspend(node->AsUnOp());
+            break;
+        case GT_ASYNC_CONTINUATION:
+            buildAsyncContinuation(node);
+            break;
+        case GT_ASYNC_RESUME_INFO:
+            buildAsyncResumeInfo(node->AsVal());
+            break;
+        case GT_RECORD_ASYNC_RESUME:
+            // Used for reporting the native offsets of resumption points; we do not have those.
             break;
         case GT_STOREIND:
             buildStoreInd(node->AsStoreInd());
@@ -1871,7 +1884,20 @@ void Llvm::buildCall(GenTreeCall* call)
 
     if (JitConfig.JitGcStress())
     {
+        // For async calls, this must come before the continuation is taken out of its slot below: the stress
+        // helper protects the slot, while it can only keep alive one GC value passed to it (the return value).
         callValue = emitGcStressCall(call, callValue);
+    }
+
+    if (call->IsAsync())
+    {
+        // Async callees return the continuation (when they suspend) out-of-band, in a thread-local slot that is
+        // not a GC root and is expected to be null on entry to any async call. So we take the value out of it
+        // right here, before any (real) safe point, and hand it to the ASYNC_CONTINUATION node that follows.
+        // TODO-LLVM-CQ: only clear the slot when it is not null. Suspensions are (assumed to be) rare.
+        Value* continuationAddrValue = getOrCreateAsyncContinuationAddressValue();
+        m_lastAsyncCallContinuationValue = _builder.CreateLoad(getPtrLlvmType(), continuationAddrValue);
+        _builder.CreateStore(llvm::Constant::getNullValue(getPtrLlvmType()), continuationAddrValue);
     }
 
     mapGenTreeToValue(call, callValue);
@@ -2200,6 +2226,81 @@ void Llvm::buildReturn(GenTree* node)
     }
 
     _builder.CreateRet(retValValue);
+}
+
+//------------------------------------------------------------------------
+// buildReturnSuspend: Generate code for a GT_RETURN_SUSPEND node.
+//
+// Publishes the continuation for our caller to pick up and returns a zero
+// in place of the normal return value (which the caller will ignore).
+//
+// Arguments:
+//    node - The GT_RETURN_SUSPEND node
+//
+void Llvm::buildReturnSuspend(GenTreeUnOp* node)
+{
+    assert(m_anyReturnsViaLowering && (getCurrentLlvmFunctionIndex() == ROOT_FUNC_IDX));
+
+    Value* continuationValue = consumeValue(node->gtGetOp1(), getPtrLlvmType());
+    _builder.CreateStore(continuationValue, getOrCreateAsyncContinuationAddressValue());
+
+    Type* retLlvmType = getCurrentLlvmFunction()->getReturnType();
+    if (retLlvmType->isVoidTy())
+    {
+        _builder.CreateRetVoid();
+    }
+    else
+    {
+        _builder.CreateRet(llvm::Constant::getNullValue(retLlvmType));
+    }
+}
+
+//------------------------------------------------------------------------
+// buildAsyncContinuation: Generate code for a GT_ASYNC_CONTINUATION node.
+//
+// The node represents the continuation returned by the preceding async
+// call in the block. That value has already been obtained by "buildCall".
+//
+// Arguments:
+//    node - The GT_ASYNC_CONTINUATION node
+//
+void Llvm::buildAsyncContinuation(GenTree* node)
+{
+    noway_assert(m_lastAsyncCallContinuationValue != nullptr);
+    mapGenTreeToValue(node, m_lastAsyncCallContinuationValue);
+    m_lastAsyncCallContinuationValue = nullptr;
+}
+
+//------------------------------------------------------------------------
+// buildAsyncResumeInfo: Generate code for a GT_ASYNC_RESUME_INFO node.
+//
+// Produces the address of the method's "CORINFO_AsyncResumeInfo", which
+// the suspension code stores into the continuation.
+//
+// Arguments:
+//    node - The GT_ASYNC_RESUME_INFO node
+//
+void Llvm::buildAsyncResumeInfo(GenTreeVal* node)
+{
+    if (m_asyncResumeInfoValue == nullptr)
+    {
+        void* resumeStubEntryPoint = nullptr;
+        m_info->compCompHnd->getAsyncResumptionStub(&resumeStubEntryPoint);
+        assert(resumeStubEntryPoint != nullptr);
+
+        // TODO-LLVM: we do not have a "DiagnosticIP" to provide (it is used for async stack traces and the like).
+        // And so we do not need to differentiate between the resumption points either.
+        static_assert(sizeof(CORINFO_AsyncResumeInfo) == 2 * TARGET_POINTER_SIZE);
+        llvm::Constant* fields[] = {getOrCreateSymbol(CORINFO_GENERIC_HANDLE(resumeStubEntryPoint)),
+                                    llvm::Constant::getNullValue(getPtrLlvmType())};
+        llvm::Constant* resumeInfoValue = llvm::ConstantArray::get(llvm::ArrayType::get(getPtrLlvmType(), 2), fields);
+
+        m_asyncResumeInfoValue =
+            new llvm::GlobalVariable(m_context->Module, resumeInfoValue->getType(), /* isConstant */ true,
+                                     llvm::GlobalValue::InternalLinkage, resumeInfoValue, "AsyncResumeInfo");
+    }
+
+    mapGenTreeToValue(node, m_asyncResumeInfoValue);
 }
 
 void Llvm::buildJTrue(GenTree* node)
@@ -2943,6 +3044,11 @@ FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig)
         llvmParamTypes.Push(getPtrLlvmType());
     }
 
+    if (pSig->isAsyncCall())
+    {
+        llvmParamTypes.Push(getPtrLlvmType()); // The continuation.
+    }
+
     CORINFO_ARG_LIST_HANDLE sigArgs = pSig->args;
     for (unsigned i = 0; i < pSig->numArgs; i++, sigArgs = m_info->compCompHnd->getArgNext(sigArgs))
     {
@@ -3267,6 +3373,17 @@ Value* Llvm::getOrCreateExceptionThrownAddressValue()
     }
 
     return m_exceptionThrownAddressValue;
+}
+
+Value* Llvm::getOrCreateAsyncContinuationAddressValue()
+{
+    if (m_asyncContinuationAddressValue == nullptr)
+    {
+        // Defined by the runtime in "Runtime\wasm\AsyncHelpers.cpp".
+        m_asyncContinuationAddressValue = getOrCreateDataSymbol("RhpAsyncContinuation", /* isThreadLocal */ true);
+    }
+
+    return m_asyncContinuationAddressValue;
 }
 
 llvm::GlobalVariable* Llvm::getOrCreateDataSymbol(StringRef symbolName, bool isThreadLocal)

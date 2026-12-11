@@ -408,12 +408,18 @@ jobs:
       - name: Smoke test the packages
         run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages
 
+      - name: Test runtime async
+        run: |
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Debug
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release -GcStress
+
       - name: Upload the logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: logs-smoke-windows-${{ matrix.target_os }}
-          path: artifacts/naot-llvm-smoke-test/**/*.binlog
+          path: artifacts/naot-llvm-*/**/*.binlog
           retention-days: 7
 
   smoke-linux:
@@ -456,12 +462,18 @@ jobs:
       - name: Smoke test the packages
         run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages
 
+      - name: Test runtime async
+        run: |
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Debug
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release -GcStress
+
       - name: Upload the logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: logs-smoke-linux-${{ matrix.target_os }}
-          path: artifacts/naot-llvm-smoke-test/**/*.binlog
+          path: artifacts/naot-llvm-*/**/*.binlog
           retention-days: 7
 
   # The NativeAOT runtime tests (src/tests/nativeaot). They build against the in-tree layout:

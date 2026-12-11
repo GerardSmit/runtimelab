@@ -328,6 +328,9 @@ private:
     CorInfoLlvmEHModel m_ehModel;
     EHRegionInfo* m_EHRegionsInfo;
     Value* m_exceptionThrownAddressValue = nullptr;
+    Value* m_asyncContinuationAddressValue = nullptr;
+    Value* m_asyncResumeInfoValue = nullptr;
+    Value* m_lastAsyncCallContinuationValue = nullptr; // Returned by the last async call in the current block.
 
     // Codegen emit context.
     unsigned m_currentLlvmFunctionIndex = ROOT_FUNC_IDX;
@@ -451,6 +454,7 @@ private:
 
 public:
     void AddUnhandledExceptionHandler();
+    bool NeedsSingleEntryTryRegions() const;
     void Lower();
 
 private:
@@ -470,6 +474,7 @@ private:
     void lowerStoreBlk(GenTreeBlk* storeBlkNode);
     void lowerArrLength(GenTreeArrCommon* node);
     void lowerReturn(GenTreeUnOp* retNode);
+    void lowerReturnSuspend(GenTreeUnOp* retNode);
 
     void lowerVirtualStubCall(GenTreeCall* callNode);
     void insertNullCheckForCall(GenTreeCall* callNode);
@@ -607,6 +612,9 @@ private:
     void buildMemoryBarrier(GenTree* node);
     void buildCatchArg(GenTree* catchArg);
     void buildReturn(GenTree* node);
+    void buildReturnSuspend(GenTreeUnOp* node);
+    void buildAsyncContinuation(GenTree* node);
+    void buildAsyncResumeInfo(GenTreeVal* node);
     void buildJTrue(GenTree* node);
     void buildSwitch(GenTreeUnOp* switchNode);
     void buildNullCheck(GenTreeIndir* nullCheckNode);
@@ -684,6 +692,7 @@ private:
     llvm::CatchPadInst* getCatchPadForHandler(unsigned hndIndex);
     llvm::BasicBlock* getOrCreateExceptionThrownReturnBlock();
     Value* getOrCreateExceptionThrownAddressValue();
+    Value* getOrCreateAsyncContinuationAddressValue();
 
     llvm::GlobalVariable* getOrCreateDataSymbol(StringRef symbolName, bool isThreadLocal = false);
     llvm::GlobalValue* getOrCreateSymbol(CORINFO_GENERIC_HANDLE symbolHandle, bool isThreadLocal = false);

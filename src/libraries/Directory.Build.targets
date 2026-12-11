@@ -129,9 +129,8 @@
 
   <!-- Define a shared predicate for platforms that support runtime async. -->
   <PropertyGroup Condition="'$(RuntimeAsyncSupported)' == ''">
-    <RuntimeAsyncSupported Condition="'$(TargetOS)' != 'browser'
-      and '$(TargetOS)' != 'wasi'
-      and '$(TargetOS)' != 'android'
+    <!-- NAOT-LLVM: runtime async is supported on browser and wasi. -->
+    <RuntimeAsyncSupported Condition="'$(TargetOS)' != 'android'
       and '$(TargetsAppleMobile)' != 'true'
       and '$(RuntimeFlavor)' != 'Mono'">true</RuntimeAsyncSupported>
   </PropertyGroup>

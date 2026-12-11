@@ -15,8 +15,7 @@
     <IlcOrderFile>order.txt</IlcOrderFile>
     <StackTraceLineNumberSupport>true</StackTraceLineNumberSupport>
 
-    <!-- NAOT-LLVM: runtime async is not supported by the LLVM backend yet. -->
-    <Features Condition="'$(TargetArchitecture)' != 'wasm'">$(Features);runtime-async=on</Features>
+    <Features>$(Features);runtime-async=on</Features>
   </PropertyGroup>
 
   <ItemGroup>

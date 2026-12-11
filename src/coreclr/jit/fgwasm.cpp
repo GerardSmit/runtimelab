@@ -3350,6 +3350,7 @@ void Compiler::fgWasmEhTransformTry(ArrayStack<BasicBlock*>* catchRetBlocks,
     }
 }
 
+#ifndef TARGET_LLVM // NAOT-LLVM: virtual IPs are specific to the upstream Wasm backend.
 //-----------------------------------------------------------------------------
 // fgWasmVirtualIP: set up virtual IP mapping for EH and calls
 //
@@ -3757,3 +3758,4 @@ PhaseStatus Compiler::fgWasmVirtualIP()
 
     return updatesAdded == 0 ? PhaseStatus::MODIFIED_NOTHING : PhaseStatus::MODIFIED_EVERYTHING;
 }
+#endif // !TARGET_LLVM
