@@ -428,6 +428,12 @@ internal unsafe partial class Program
 
         TestUnsafe();
 
+        TestUnalignedAccess();
+
+        TestPackedStructFields();
+
+        TestVolatileReadInLoop();
+
         TestReadByteArray();
 
         TestDoublePrint();
@@ -663,6 +669,142 @@ internal unsafe partial class Program
         Span<byte> s = stackalloc byte[System.Runtime.CompilerServices.Unsafe.SizeOf<Test>()];
         var xxx = System.Runtime.CompilerServices.Unsafe.AsPointer(ref MemoryMarshal.GetReference(s));
     }
+
+    private static unsafe void TestUnalignedAccess()
+    {
+        StartTest("Unaligned reads and writes");
+
+        byte* buffer = stackalloc byte[64];
+        bool result = true;
+        for (int offset = 1; offset < 8; offset += 2)
+        {
+            for (int i = 0; i < 64; i++)
+            {
+                buffer[i] = 0;
+            }
+
+            byte* p = buffer + offset;
+            WriteUnalignedValues(p);
+
+            result &= p[0] == 0x08 && p[7] == 0x01; // Little endian "long" at offset 0.
+            result &= ReadUnalignedLong(p) == 0x0102030405060708;
+            result &= Unsafe.ReadUnaligned<int>(p + 8) == -2;
+            result &= Unsafe.ReadUnaligned<short>(p + 12) == 0x1234;
+            result &= Unsafe.ReadUnaligned<double>(p + 14) == 1.5;
+            result &= Unsafe.ReadUnaligned<float>(p + 22) == -2.5f;
+            result &= Unsafe.ReadUnaligned<nint>(p + 26) == 42;
+        }
+
+        EndTest(result);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void WriteUnalignedValues(byte* p)
+    {
+        Unsafe.WriteUnaligned(p, 0x0102030405060708L);
+        Unsafe.WriteUnaligned(p + 8, -2);
+        Unsafe.WriteUnaligned(p + 12, (short)0x1234);
+        Unsafe.WriteUnaligned(p + 14, 1.5);
+        Unsafe.WriteUnaligned(p + 22, -2.5f);
+        Unsafe.WriteUnaligned(p + 26, (nint)42);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe long ReadUnalignedLong(byte* p) => Unsafe.ReadUnaligned<long>(p);
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private struct PackedStruct
+    {
+        public byte B;
+        public int I;    // Offset 1.
+        public long L;   // Offset 5.
+        public short S;  // Offset 13.
+        public double D; // Offset 15.
+    }
+
+    private static unsafe void TestPackedStructFields()
+    {
+        StartTest("Pack=1 struct fields at odd offsets");
+
+        bool result = true;
+
+        // A local only accessed through its fields.
+        PackedStruct local = CreatePackedStruct();
+        result &= CheckPackedStruct(local.B, local.I, local.L, local.S, local.D);
+
+        // An address-exposed local.
+        PackedStruct exposed = default;
+        FillPackedStruct(ref exposed);
+        JitUse(&exposed);
+        result &= CheckPackedStruct(exposed.B, exposed.I, exposed.L, exposed.S, exposed.D);
+
+        // A local reinterpreted at an odd offset.
+        PackedStruct reinterpreted = CreatePackedStruct();
+        result &= Unsafe.As<byte, int>(ref Unsafe.AddByteOffset(ref reinterpreted.B, 1)) == reinterpreted.I;
+
+        // Heap fields.
+        PackedStruct[] array = new PackedStruct[2];
+        FillPackedStruct(ref array[1]);
+        result &= CheckPackedStruct(array[1].B, array[1].I, array[1].L, array[1].S, array[1].D);
+
+        EndTest(result);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static PackedStruct CreatePackedStruct()
+    {
+        PackedStruct value = default;
+        FillPackedStruct(ref value);
+        return value;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void FillPackedStruct(ref PackedStruct value)
+    {
+        value.B = 0x7F;
+        value.I = -123456789;
+        value.L = 0x1122334455667788;
+        value.S = -1234;
+        value.D = 3.25;
+    }
+
+    private static bool CheckPackedStruct(byte b, int i, long l, short s, double d) =>
+        b == 0x7F && i == -123456789 && l == 0x1122334455667788 && s == -1234 && d == 3.25;
+
+    private static int s_volatileFlag;
+    private static int s_volatileReadCount;
+
+    private static void TestVolatileReadInLoop()
+    {
+        StartTest("Volatile.Read in a loop");
+
+        s_volatileFlag = 0;
+        s_volatileReadCount = 0;
+
+        int iterations = SpinUntilFlagSet(ref s_volatileFlag, 100);
+
+        EndTest(iterations == 100 && s_volatileReadCount == 100);
+    }
+
+    // The flag is written through a different reference than the one the loop reads.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SpinUntilFlagSet(ref int flag, int limit)
+    {
+        int iterations = 0;
+        while (Volatile.Read(ref flag) == 0)
+        {
+            iterations++;
+            if (CountVolatileRead(limit))
+            {
+                Volatile.Write(ref s_volatileFlag, 1);
+            }
+        }
+
+        return iterations;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool CountVolatileRead(int limit) => ++s_volatileReadCount == limit;
 
     class ShortAndByte { internal short aShort; internal byte aByte; }
     private static void TestDifferentSizeIntOperator()

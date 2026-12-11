@@ -632,6 +632,8 @@ private:
     void buildCallFinally(BasicBlock* block);
 
     void setSimdAccessAlignment(Value* loadOrStore);
+    void setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStore);
+    void setLocalFieldAccessAlignment(Value* lclAddrValue, unsigned lclOffs, Instruction* loadOrStore);
 #ifdef FEATURE_SIMD
     void buildCnsVec(GenTreeVecCon* node);
 #endif // FEATURE_SIMD
