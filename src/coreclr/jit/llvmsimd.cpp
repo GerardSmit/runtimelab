@@ -105,6 +105,26 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
         case NI_Vector_WithElement:
         case NI_Vector_LoadUnsafe:
         case NI_Vector_StoreUnsafe:
+        case NI_Vector_LoadAligned:
+        case NI_Vector_LoadAlignedNonTemporal:
+        case NI_Vector_StoreAligned:
+        case NI_Vector_StoreAlignedNonTemporal:
+        case NI_Vector_AsVector:
+        case NI_Vector_AsVector128:
+        case NI_Vector_get_E:
+        case NI_Vector_get_Epsilon:
+        case NI_Vector_get_Indices:
+        case NI_Vector_get_NaN:
+        case NI_Vector_get_NegativeInfinity:
+        case NI_Vector_get_NegativeOne:
+        case NI_Vector_get_NegativeZero:
+        case NI_Vector_get_Pi:
+        case NI_Vector_get_PositiveInfinity:
+        case NI_Vector_get_SignSequence:
+        case NI_Vector_get_Tau:
+        case NI_Vector_CreateAlternatingSequence:
+        case NI_Vector_CreateGeometricSequence:
+        case NI_Vector_CreateSequence:
             return true;
 
         // Element-wise arithmetic and bitwise operations.
@@ -128,10 +148,11 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
         case NI_Vector_op_Division:
             return varTypeIsFloating(simdBaseType);
 
-        // Shifts by a scalar count.
+        // Shifts by a scalar count (the importer leaves per-element shifts as calls).
         case NI_Vector_op_LeftShift:
         case NI_Vector_op_RightShift:
         case NI_Vector_op_UnsignedRightShift:
+        case NI_Vector_ShiftLeft:
             return true;
 
         // Minimum and maximum.
@@ -173,6 +194,19 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
         case NI_Vector_LessThanOrEqualAll:
         case NI_Vector_LessThanOrEqualAny:
         case NI_Vector_ExtractMostSignificantBits:
+        case NI_Vector_IsEvenInteger:
+        case NI_Vector_IsFinite:
+        case NI_Vector_IsInfinity:
+        case NI_Vector_IsInteger:
+        case NI_Vector_IsNaN:
+        case NI_Vector_IsNegative:
+        case NI_Vector_IsNegativeInfinity:
+        case NI_Vector_IsNormal:
+        case NI_Vector_IsOddInteger:
+        case NI_Vector_IsPositive:
+        case NI_Vector_IsPositiveInfinity:
+        case NI_Vector_IsSubnormal:
+        case NI_Vector_IsZero:
             return true;
 
         // Horizontal operations and permutations.
@@ -181,10 +215,19 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
         case NI_Vector_Shuffle:
         case NI_Vector_ShuffleNative:
         case NI_Vector_ShuffleNativeFallback:
+        case NI_Vector_ConcatLowerLower:
+        case NI_Vector_ConcatLowerUpper:
+        case NI_Vector_ConcatUpperLower:
+        case NI_Vector_ConcatUpperUpper:
+        case NI_Vector_Reverse:
+        case NI_Vector_UnzipEven:
+        case NI_Vector_UnzipOdd:
+        case NI_Vector_ZipLower:
+        case NI_Vector_ZipUpper:
             return true;
 
         // Narrowing, widening and conversions. The importer leaves the ones Wasm has no instructions
-        // for (64 bit integer <-> floating point) as calls.
+        // for (64 bit integer <-> floating point) as calls, like FusedMultiplyAdd.
         case NI_Vector_Narrow:
         case NI_Vector_NarrowWithSaturation:
         case NI_Vector_WidenLower:
@@ -195,10 +238,15 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
         case NI_Vector_ConvertToInt32Native:
         case NI_Vector_ConvertToUInt32:
         case NI_Vector_ConvertToUInt32Native:
+        case NI_Vector_ConvertToInt64:
+        case NI_Vector_ConvertToInt64Native:
+        case NI_Vector_ConvertToUInt64:
+        case NI_Vector_ConvertToUInt64Native:
+        case NI_Vector_FusedMultiplyAdd:
             return true;
 
-        // TODO-LLVM: the rest of the Vector128 API surface (Concat*, Zip*, Unzip*, Reverse, Is*, sequences, ...)
-        // and the System.Numerics vectors.
+        // TODO-LLVM: the APIs on the other vector sizes (Vector64/256/512, Vector2/3/4) and the System.Numerics
+        // vector types other than Vector<T>.
         default:
             return false;
     }

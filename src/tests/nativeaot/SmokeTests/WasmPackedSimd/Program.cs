@@ -28,6 +28,7 @@ public static unsafe partial class Program
         TestPackedSimd();
         TestVectorApis();
         TestCoreLib();
+        TestExtended();
 
         Console.WriteLine(s_failures == 0
             ? $"WasmPackedSimd: all {s_checks} checks passed"
