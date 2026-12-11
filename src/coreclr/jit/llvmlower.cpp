@@ -56,13 +56,13 @@ void Llvm::AddUnhandledExceptionHandler()
     firstTryBlock->clearHndIndex();
 
     filterBlock->SetFlags(BBF_DONT_REMOVE | BBF_IMPORTED);
-    filterBlock->bbCatchTyp = BBCT_FILTER;
+    filterBlock->SetCatchType(BBCT_FILTER);
     filterBlock->clearTryIndex();
     filterBlock->setHndIndex(newEhIndex);
     filterBlock->bbRefs = 1; // Artificial ref count to satisfy assert in fgRemoveEmptyTryCatchOrTryFault.
 
     handlerBlock->SetFlags(BBF_DONT_REMOVE | BBF_IMPORTED);
-    handlerBlock->bbCatchTyp = BBCT_FILTER_HANDLER;
+    handlerBlock->SetCatchType(BBCT_FILTER_HANDLER);
     handlerBlock->clearTryIndex();
     handlerBlock->setHndIndex(newEhIndex);
     handlerBlock->bbRefs = 1; // Artificial ref count to satisfy assert in fgRemoveEmptyTryCatchOrTryFault.
@@ -426,12 +426,12 @@ void Llvm::lowerCall(GenTreeCall* callNode)
     // TODO-LLVM-CQ: enable fast shadow tail calls. Requires correct ABI handling.
     assert(!callNode->IsTailCall());
 
-    if (callNode->IsHelperCall(_compiler, CORINFO_HELP_RETHROW))
+    if (callNode->IsHelperCall(CORINFO_HELP_RETHROW))
     {
         lowerRethrow(callNode);
     }
     // "gtFoldExprConst" can attach a superflous argument to the overflow helper. Remove it.
-    else if (callNode->IsHelperCall(_compiler, CORINFO_HELP_OVERFLOW) && !callNode->gtArgs.IsEmpty())
+    else if (callNode->IsHelperCall(CORINFO_HELP_OVERFLOW) && !callNode->gtArgs.IsEmpty())
     {
         // TODO-LLVM: fix upstream to not attach this argument.
         CallArg* arg = callNode->gtArgs.GetArgByIndex(0);
@@ -442,10 +442,12 @@ void Llvm::lowerCall(GenTreeCall* callNode)
     // Doing this early simplifies code below.
     callNode->gtArgs.MoveLateToEarly();
 
-    if (callNode->NeedsNullCheck() || callNode->IsVirtualStub())
+    if (callNode->NeedsNullCheck() || callNode->IsVirtualStub() ||
+        callNode->IsHelperCall(CORINFO_HELP_GVMLOOKUP_FOR_SLOT))
     {
         // Virtual stub calls: our stubs don't handle null "this", as we presume doing
         // the check here has better chances for its elimination as redundant (by LLVM).
+        // The same applies to the generic virtual method lookup, which shares the stub.
         insertNullCheckForCall(callNode);
     }
 
@@ -484,7 +486,7 @@ void Llvm::lowerCall(GenTreeCall* callNode)
 
 void Llvm::lowerRethrow(GenTreeCall* callNode)
 {
-    assert(callNode->IsHelperCall(_compiler, CORINFO_HELP_RETHROW));
+    assert(callNode->IsHelperCall(CORINFO_HELP_RETHROW));
 
     // Language in ECMA 335 I.12.4.2.8.2.2 clearly states that rethrows nested inside finallys are
     // legal, however, neither C# nor the old verification system allow this. CoreCLR behavior was
@@ -618,7 +620,7 @@ void Llvm::lowerArrLength(GenTreeArrCommon* node)
     GenTree* addr;
     noway_assert(arr->gtNext == node);
 
-    if ((arr->gtOper == GT_CNS_INT) && (arr->AsIntCon()->gtIconVal == 0))
+    if ((arr->gtOper == GT_CNS_INT) && (arr->AsIntCon()->IconValue() == 0))
     {
         // If the array is NULL, then we should get a NULL reference
         // exception when computing its length.  We need to maintain
@@ -684,7 +686,7 @@ void Llvm::lowerReturn(GenTreeUnOp* retNode)
 
 void Llvm::lowerVirtualStubCall(GenTreeCall* callNode)
 {
-    assert(callNode->IsVirtualStub() && (callNode->gtControlExpr == nullptr) && !callNode->NeedsNullCheck());
+    assert(callNode->IsVirtualStub() && !callNode->NeedsNullCheck());
     //
     // We transform:
     //  Call(SS, pCell, @this, args...)
@@ -708,7 +710,7 @@ void Llvm::lowerVirtualStubCall(GenTreeCall* callNode)
     // Discard the now-not-needed address in that case.
     if (callNode->gtCallType == CT_INDIRECT)
     {
-        GenTree* addr = callNode->gtCallAddr;
+        GenTree* addr = callNode->gtControlExpr;
         if (addr->OperIs(GT_LCL_VAR))
         {
             CurrentRange().Remove(addr);
@@ -721,7 +723,7 @@ void Llvm::lowerVirtualStubCall(GenTreeCall* callNode)
 
     // Finally, retarget our call. It is no longer VSD.
     callNode->gtCallType = CT_INDIRECT;
-    callNode->gtCallAddr = stubCall;
+    callNode->gtControlExpr = stubCall;
     callNode->gtStubCallStubAddr = nullptr;
     callNode->gtCallCookie = nullptr;
     callNode->gtFlags &= ~GTF_CALL_VIRT_STUB;
@@ -938,7 +940,7 @@ void Llvm::lowerAddressToAddressMode(GenTreeIndir* indir)
         addrModeNodes.Push(baseAddr);
 
         baseAddr = baseAddr->gtGetOp1();
-        fieldSeq = offsetNode->AsIntCon()->gtFieldSeq;
+        fieldSeq = offsetNode->AsIntCon()->GetFieldSeq();
         offset = newOffset;
 
         // If we have found a field sequence, abort, since the offset it contains is relative to this exact "baseAddr".
@@ -1023,7 +1025,9 @@ bool Llvm::isAddressInBounds(GenTree* addr, FieldSeq* fieldSeq, target_size_t of
 
         CORINFO_CLASS_HANDLE fieldStructType;
         CorInfoType fieldType = m_info->compCompHnd->getFieldType(fieldSeq->GetFieldHandle(), &fieldStructType);
-        target_size_t fieldSize = _compiler->compGetTypeSize(fieldType, fieldStructType);
+        target_size_t fieldSize = (fieldType == CORINFO_TYPE_VALUECLASS)
+                                      ? m_info->compCompHnd->getClassSize(fieldStructType)
+                                      : genTypeSize(genActualType(JITtype2varType(fieldType)));
 
         // Note the "<=" that allows one-past-the-end access.
         return fieldAccessOffset <= fieldSize;

@@ -307,7 +307,6 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         { FUNC(CORINFO_HELP_NEWARR_1_ALIGN8) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR, CORINFO_TYPE_INT }, HFIF_SS_ARG },
 
         // NYI in NativeAOT.
-        { FUNC(CORINFO_HELP_STRCNS) },
         { FUNC(CORINFO_HELP_INITCLASS) },
         { FUNC(CORINFO_HELP_INITINSTCLASS) },
 
@@ -362,9 +361,6 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         { FUNC(CORINFO_HELP_FIELD_ACCESS_EXCEPTION) },
         { FUNC(CORINFO_HELP_CLASS_ACCESS_EXCEPTION) },
 
-        // Not used with funclet-based EH.
-        { FUNC(CORINFO_HELP_ENDCATCH) },
-
         // Implemented in "CoreLib\src\Internal\Runtime\CompilerHelpers\SynchronizedMethodHelpers.cs".
         { FUNC(CORINFO_HELP_MON_ENTER) CORINFO_TYPE_VOID, { CORINFO_TYPE_CLASS, CORINFO_TYPE_BYREF }, HFIF_SS_ARG },
         { FUNC(CORINFO_HELP_MON_EXIT) CORINFO_TYPE_VOID, { CORINFO_TYPE_CLASS, CORINFO_TYPE_BYREF }, HFIF_SS_ARG },
@@ -383,8 +379,6 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         // Write barriers, implemented in "Runtime\wasn\WriteBarriers.cpp".
         { FUNC(CORINFO_HELP_ASSIGN_REF) CORINFO_TYPE_VOID, { CORINFO_TYPE_PTR, CORINFO_TYPE_CLASS }, HFIF_NO_RPI_OR_GC | HFIF_NO_VIRTUAL_UNWIND },
         { FUNC(CORINFO_HELP_CHECKED_ASSIGN_REF) CORINFO_TYPE_VOID, { CORINFO_TYPE_PTR, CORINFO_TYPE_CLASS }, HFIF_NO_RPI_OR_GC | HFIF_NO_VIRTUAL_UNWIND },
-        { FUNC(CORINFO_HELP_ASSIGN_REF_ENSURE_NONHEAP) }, // NYI in NativeAOT.
-        { FUNC(CORINFO_HELP_ASSIGN_BYREF) }, // Not used on WASM.
         { FUNC(CORINFO_HELP_BULK_WRITEBARRIER) },
 
         // Not used in NativeAOT (or at all in some cases).
@@ -415,6 +409,7 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         { FUNC(CORINFO_HELP_GETDYNAMIC_NONGCTHREADSTATIC_BASE_NOCTOR_OPTIMIZED) },
         { FUNC(CORINFO_HELP_GETDYNAMIC_NONGCTHREADSTATIC_BASE_NOCTOR_OPTIMIZED2) },
         { FUNC(CORINFO_HELP_GETDYNAMIC_NONGCTHREADSTATIC_BASE_NOCTOR_OPTIMIZED2_NOJITOPT) },
+        { FUNC(CORINFO_HELP_GETDIRECTONTHREADLOCALDATA_NONGCTHREADSTATIC_BASE) },
 
         // NYI in NativeAOT.
         { FUNC(CORINFO_HELP_DBG_IS_JUST_MY_CODE) },
@@ -456,7 +451,7 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         { FUNC(CORINFO_HELP_TYPEHANDLE_TO_RUNTIMETYPEHANDLE) CORINFO_TYPE_VALUECLASS, { CORINFO_TYPE_PTR }, HFIF_SS_ARG },
 
         // Implemented in "CoreLib\src\Internal\Runtime\CompilerHelpers\TypedReferenceHelpers.cs".
-        { FUNC(CORINFO_HELP_TYPEHANDLE_TO_RUNTIMETYPEHANDLE_MAYBENULL) CORINFO_TYPE_VALUECLASS, { CORINFO_TYPE_RT_HANDLE }, HFIF_SS_ARG },
+        { FUNC(CORINFO_HELP_TYPEHANDLE_TO_RUNTIMETYPEHANDLE_MAYBENULL) CORINFO_TYPE_VALUECLASS, { CORINFO_TYPE_PTR }, HFIF_SS_ARG },
 
         // Not used in NativeAOT.
         { FUNC(CORINFO_HELP_VIRTUAL_FUNC_PTR) },
@@ -522,7 +517,10 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         { FUNC(CORINFO_HELP_JIT_REVERSE_PINVOKE_EXIT_TRACK_TRANSITIONS) },
 
         // Implemented in "CoreLib\src\System\Runtime\TypeLoaderExports.cs".
-        { FUNC(CORINFO_HELP_GVMLOOKUP_FOR_SLOT) CORINFO_TYPE_NATIVEINT, { CORINFO_TYPE_CLASS, CORINFO_TYPE_RT_HANDLE }, HFIF_SS_ARG }, // Oddity: IntPtr used for a pointer.
+        { FUNC(CORINFO_HELP_GVMLOOKUP_FOR_SLOT) CORINFO_TYPE_PTR, { CORINFO_TYPE_CLASS, CORINFO_TYPE_PTR }, HFIF_SS_ARG },
+        { FUNC(CORINFO_HELP_INTERFACEDISPATCH_FOR_SLOT) }, // Not used on WASM: codegen resolves and then calls the target.
+
+        { FUNC(CORINFO_HELP_INTERFACELOOKUP_FOR_SLOT) },
 
         // Not used in NativeAOT (stack probing - not used for LLVM).
         { FUNC(CORINFO_HELP_STACK_PROBE) },
@@ -591,10 +589,6 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
 CorInfoType Llvm::getLlvmArgTypeForArg(CorInfoType argSigType, CORINFO_CLASS_HANDLE argSigClass, bool* pIsByRef)
 {
     assert(argSigType != CORINFO_TYPE_UNDEF);
-    if (argSigType == CORINFO_TYPE_REFANY)
-    {
-        argSigType = CORINFO_TYPE_VALUECLASS;
-    }
     //
     // WASM C ABI is documented here: https://github.com/WebAssembly/tool-conventions/blob/main/BasicCABI.md.
     // In essence, structs are passed by reference except if they are trivial wrappers of a primitive (scalar).
@@ -622,10 +616,6 @@ CorInfoType Llvm::getLlvmArgTypeForArg(CorInfoType argSigType, CORINFO_CLASS_HAN
 CorInfoType Llvm::getLlvmReturnType(CorInfoType sigRetType, CORINFO_CLASS_HANDLE sigRetClass, bool* pIsByRef)
 {
     assert(sigRetType != CORINFO_TYPE_UNDEF);
-    if (sigRetType == CORINFO_TYPE_REFANY)
-    {
-        sigRetType = CORINFO_TYPE_VALUECLASS;
-    }
 
     CorInfoType returnType = sigRetType;
     if (sigRetType == CORINFO_TYPE_VALUECLASS)

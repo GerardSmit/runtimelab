@@ -6,6 +6,12 @@
 #error The file should not be included for this platform.
 #endif
 
+#ifdef TARGET_WASM32
+#define CORINFO_ARCH_TARGET      CORINFO_ARCH_WASM32
+#else
+#error NYI: WASM64
+#endif
+
 // clang-format off
 
   #define CPU_LOAD_STORE_ARCH      1
@@ -51,6 +57,9 @@
   #define FIRST_FP_ARGREG          REG_F0
   #define LAST_FP_ARGREG           REG_F0
 
+#if defined(TARGET_LLVM)
+  #define HAS_FIXED_REGISTER_SET   1       // We set this for LLVM for now to avoid more code changes.
+#endif
   #define REGNUM_BITS              6       // number of bits in a REG_*
   #define REGMASK_BITS             32      // number of bits in a REGNUM_MASK
 #if defined(TARGET_LLVM_WASM32)            // morph phase uses this

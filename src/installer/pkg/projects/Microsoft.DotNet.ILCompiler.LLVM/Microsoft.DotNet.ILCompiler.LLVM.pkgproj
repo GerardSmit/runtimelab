@@ -21,6 +21,13 @@
       <File Include="$(CoreCLRILCompilerDir)*" TargetPath="tools" />
     </ItemGroup>
 
+    <!-- The upstream CoreCLR browser/WASI host files (libBrowserHost.a, libWasiHost.a, etc.) come from the 'host' subset,
+         which is neither built nor used by NativeAOT-LLVM. -->
+    <ItemGroup Condition="'$(PackageTargetRuntime)' != '' and '$(BuildingIlcHostPackage)' != 'true'">
+      <LibrariesRuntimeFiles Remove="@(LibrariesRuntimeFiles)"
+        Condition="$([System.String]::new('%(LibrariesRuntimeFiles.Identity)').StartsWith('$(HostSharedFrameworkDir)'))" />
+    </ItemGroup>
+
     <ItemGroup Condition="'$(PackageTargetRuntime)' != '' and '$(BuildingIlcHostPackage)' != 'true'">
       <File Include="@(LibrariesRuntimeFiles)" TargetPath="runtimes/$(PackageTargetRuntime)/lib/%(LibrariesRuntimeFiles.NativeSubDirectory)" 
         Condition="'%(LibrariesRuntimeFiles.IsNative)' != 'true'" />

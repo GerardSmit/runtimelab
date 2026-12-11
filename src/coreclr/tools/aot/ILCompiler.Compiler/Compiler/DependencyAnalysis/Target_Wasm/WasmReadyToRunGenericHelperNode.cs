@@ -8,6 +8,11 @@ using ILCompiler.DependencyAnalysis.Wasm;
 
 using Internal.TypeSystem;
 
+// NAOT LLVM: Upstream methods throw in all methods so this assumes they are never called.
+#if !READYTORUN
+using WasmEmitter = ILCompiler.DependencyAnalysis.Wasm.LlvmWasmEmitter;
+#endif
+
 namespace ILCompiler.DependencyAnalysis
 {
     public partial class ReadyToRunGenericHelperNode : IWasmFunctionNode
@@ -25,7 +30,7 @@ namespace ILCompiler.DependencyAnalysis
                 case ReadyToRunHelperId.FieldHandle:
                 case ReadyToRunHelperId.MethodDictionary:
                 case ReadyToRunHelperId.MethodEntry:
-                case ReadyToRunHelperId.VirtualDispatchCell:
+                case ReadyToRunHelperId.DispatchCell:
                 case ReadyToRunHelperId.DefaultConstructor:
                 case ReadyToRunHelperId.ObjectAllocator:
                 case ReadyToRunHelperId.TypeHandleForCasting:
@@ -171,7 +176,7 @@ namespace ILCompiler.DependencyAnalysis
                 case ReadyToRunHelperId.FieldHandle:
                 case ReadyToRunHelperId.MethodDictionary:
                 case ReadyToRunHelperId.MethodEntry:
-                case ReadyToRunHelperId.VirtualDispatchCell:
+                case ReadyToRunHelperId.DispatchCell:
                 case ReadyToRunHelperId.DefaultConstructor:
                 case ReadyToRunHelperId.ObjectAllocator:
                 case ReadyToRunHelperId.TypeHandleForCasting:

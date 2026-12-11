@@ -3,7 +3,6 @@
 
 using System.Runtime;
 
-using Internal.DeveloperExperience;
 using Internal.Runtime.Augments;
 
 namespace System.Diagnostics
@@ -28,25 +27,23 @@ namespace System.Diagnostics
             return OFFSET_UNKNOWN;
         }
 
-#pragma warning disable IDE0060 // Remove unused parameter 'includeFileInfo'
-        private unsafe string CreateStackTraceString(bool includeFileInfo, out bool isStackTraceHidden)
-#pragma warning restore IDE0060
+        private void InitializeMethodNameForWasm()
         {
-            if (RuntimeAugments.PreciseVirtualUnwind)
+            if (_ipAddress == Exception.EdiSeparator)
             {
-                IntPtr ip = _ipAddress;
-                string result = DeveloperExperience.GetMethodName(ip, out _, out isStackTraceHidden);
-                if (result == null)
-                {
-                    // In the current setup, we hide frames without stack trace metadata on the unwinder level.
-                    // TODO-LLVM: re-enable once we pick up a fix for https://github.com/dotnet/runtime/issues/121093.
-                    // Debug.Fail("Unexpected null method name with precise virtual unwinding enabled");
-                    return UnknownStackFrameString;
-                }
-                return result;
+                return;
             }
 
-            return CreateStackTraceStringForNativeUnwind(out isStackTraceHidden);
+            if (RuntimeAugments.PreciseVirtualUnwind)
+            {
+                // In the current setup, we hide frames without stack trace metadata on the unwinder level.
+                // TODO-LLVM: re-enable once we pick up a fix for https://github.com/dotnet/runtime/issues/121093.
+                // Debug.Assert(_methodName != null, "Unexpected null method name with precise virtual unwinding enabled");
+                _methodName ??= UnknownStackFrameString;
+                return;
+            }
+
+            InitializeMethodNameForNativeUnwind();
         }
     }
 }

@@ -10,6 +10,12 @@
 #include <windows.h>
 #endif
 
+#if defined(TARGET_WASI)
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#endif
+
 //
 // This is the mechanism whereby multiple linked modules contribute their global data for initialization at
 // startup of the application.
@@ -108,7 +114,7 @@ extern "C" bool RhRegisterOSModule(void * pModule,
     void * pvUnboxingStubsStartRange, uint32_t cbUnboxingStubsRange,
     void ** pClasslibFunctions, uint32_t nClasslibFunctions);
 
-void* PalGetModuleHandleFromPointer(void* pointer);
+void* PalGetModuleHandleFromPointer(void* pointer, bool pinModule = false);
 
 #if defined(HOST_X86) && defined(HOST_WINDOWS)
 #define STRINGIFY(s) #s
@@ -128,6 +134,7 @@ void* PalGetModuleHandleFromPointer(void* pointer);
 MANAGED_RUNTIME_EXPORT(GetRuntimeException)
 MANAGED_RUNTIME_EXPORT(RuntimeFailFast)
 MANAGED_RUNTIME_EXPORT(AppendExceptionStackFrame)
+MANAGED_RUNTIME_EXPORT(ResolveDispatch)
 MANAGED_RUNTIME_EXPORT(GetSystemArrayEEType)
 MANAGED_RUNTIME_EXPORT(OnFirstChanceException)
 MANAGED_RUNTIME_EXPORT(OnUnhandledException)
@@ -151,7 +158,7 @@ static const pfn c_classlibFunctions[] = {
     &MANAGED_RUNTIME_EXPORT_NAME(RuntimeFailFast),
     (pfn)&ThreadEntryPoint,
     &MANAGED_RUNTIME_EXPORT_NAME(AppendExceptionStackFrame),
-    nullptr, // &CheckStaticClassConstruction,
+    &MANAGED_RUNTIME_EXPORT_NAME(ResolveDispatch),
     &MANAGED_RUNTIME_EXPORT_NAME(GetSystemArrayEEType),
     &MANAGED_RUNTIME_EXPORT_NAME(OnFirstChanceException),
     &MANAGED_RUNTIME_EXPORT_NAME(OnUnhandledException),
@@ -272,6 +279,18 @@ int main(int argc, char* argv[])
     int exitCode = __managed__Main(argc, argv);
     _cexit();
     ExitProcess(exitCode);
+#elif defined(TARGET_WASI)
+    int exitCode = __managed__Main(argc, argv);
+
+    // NAOT-LLVM: "wasi:cli/exit" only signals success or failure, so the host collapses all non-zero exit codes
+    // into one. Like the other runtimes, print the actual exit code for the test launchers when asked to.
+    const char* printExitCode = getenv("DOTNET_WASI_PRINT_EXIT_CODE");
+    if ((printExitCode != nullptr) && (strcmp(printExitCode, "1") == 0))
+    {
+        fprintf(stderr, "WASM EXIT %d\n", exitCode);
+    }
+
+    return exitCode;
 #else
     return __managed__Main(argc, argv);
 #endif

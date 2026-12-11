@@ -6,7 +6,14 @@ project(PortableRuntime)
 add_definitions(-DFEATURE_PORTABLE_HELPERS)
 
 add_subdirectory(${CLR_SRC_NATIVE_DIR}/minipal minipal)
-add_library(PortableRuntime STATIC ${COMMON_RUNTIME_SOURCES} ${PORTABLE_RUNTIME_SOURCES})
+# The GC is compiled the same way as for the full runtime, see Full/CMakeLists.txt.
+add_library(PortableRuntime.GC.Workstation OBJECT ${GC_WKS_SVR_SOURCES})
+set_target_properties(PortableRuntime.GC.Workstation PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 0)
+
+add_library(PortableRuntime STATIC
+    ${COMMON_RUNTIME_SOURCES}
+    ${PORTABLE_RUNTIME_SOURCES}
+    $<TARGET_OBJECTS:PortableRuntime.GC.Workstation>)
 
 add_library(standalonegc-disabled STATIC ${STANDALONEGC_DISABLED_SOURCES})
 

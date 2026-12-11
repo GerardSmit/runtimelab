@@ -10,10 +10,10 @@ const DotNetEntropyLib = {
             const batchedQuotaMax = 65536;
 
             // Chrome doesn't want SharedArrayBuffer to be passed to crypto APIs
-            const needTempBuf = typeof SharedArrayBuffer !== 'undefined' && Module.HEAPU8.buffer instanceof SharedArrayBuffer;
+            const needTempBuf = typeof SharedArrayBuffer !== 'undefined' && HEAPU8.buffer instanceof SharedArrayBuffer;
             // if we need a temporary buffer, make one that is big enough and write into it from the beginning
             // otherwise, use the wasm instance memory and write at the given 'buffer' pointer offset.
-            const buf = needTempBuf ? new ArrayBuffer(bufferLength) : Module.HEAPU8.buffer;
+            const buf = needTempBuf ? new ArrayBuffer(bufferLength) : HEAPU8.buffer;
             const offset = needTempBuf ? 0 : buffer;
             // for modern web browsers
             // map the work array to the memory buffer passed with the length
@@ -23,7 +23,7 @@ const DotNetEntropyLib = {
             }
             if (needTempBuf) {
                 // copy data out of the temporary buffer into the wasm instance memory
-                const heapView = new Uint8Array(Module.HEAPU8.buffer, buffer, bufferLength);
+                const heapView = new Uint8Array(HEAPU8.buffer, buffer, bufferLength);
                 heapView.set(new Uint8Array(buf));
             }
         }

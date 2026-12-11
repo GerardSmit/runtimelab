@@ -20,7 +20,8 @@
 // Returns:
 //   Suitable phase status
 //
-/* static */ PhaseStatus ProfileSynthesis::AdjustThrowEdgeLikelihoods(Compiler* compiler)
+// static
+PhaseStatus ProfileSynthesis::AdjustThrowEdgeLikelihoods(Compiler* compiler)
 {
     const FlowGraphDfsTree* dfsTree = compiler->m_dfsTree;
     assert(dfsTree != nullptr);
@@ -249,13 +250,15 @@ void ProfileSynthesis::Run(ProfileSynthesisOption option)
     m_comp->fgPgoSynthesized = true;
     m_comp->fgPgoConsistent  = !m_approximate;
 
-    // If a method has just one edge, we simulate having PGO data for it since we typically
-    // don't instrument such methods. To avoid giving excessive inlining boost to large and/or
-    // infrequently executed methods, we apply the following heuristics to exclude:
-    //
+    // We don't normally instrument single-edge methods, so treat their synthetic profiles as trusted.
+    // For roots, require observed hotness or an explicit speed preference to avoid over-inlining.
     const bool preferSize   = m_comp->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_SIZE_OPT);
     const bool isCctor      = (m_comp->info.compFlags & FLG_CCTOR) == FLG_CCTOR;
-    m_comp->fgPgoSingleEdge = !isCctor && !preferSize && (m_comp->opts.callInstrCount < 10);
+    const bool eligibleRoot = ((m_comp->info.compFlags & CORINFO_FLG_AGGRESSIVE_OPT) != 0) ||
+                              m_comp->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_SPEED_OPT) ||
+                              m_comp->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_TIER1);
+    m_comp->fgPgoSingleEdge =
+        !isCctor && !preferSize && (m_comp->compIsForInlining() || eligibleRoot) && (m_comp->opts.callInstrCount < 10);
 
     if (m_comp->fgPgoSingleEdge)
     {
@@ -382,7 +385,7 @@ void ProfileSynthesis::AssignLikelihoods()
 // AssignLikelihoodJump: update edge likelihood for a block that always
 //   transfers control to its target block
 //
-// Arguments;
+// Arguments:
 //   block -- block in question
 //
 void ProfileSynthesis::AssignLikelihoodJump(BasicBlock* block)
@@ -395,7 +398,7 @@ void ProfileSynthesis::AssignLikelihoodJump(BasicBlock* block)
 // AssignLikelihoodCond: update edge likelihood for a block that
 //   ends in a conditional branch
 //
-// Arguments;
+// Arguments:
 //   block -- block in question (BBJ_COND)
 //
 void ProfileSynthesis::AssignLikelihoodCond(BasicBlock* block)
@@ -518,7 +521,7 @@ void ProfileSynthesis::AssignLikelihoodCond(BasicBlock* block)
 // AssignLikelihoodSwitch: update edge likelihood for a block that
 //   ends in a switch
 //
-// Arguments;
+// Arguments:
 //   block -- block in question (BBJ_SWITCH)
 //
 void ProfileSynthesis::AssignLikelihoodSwitch(BasicBlock* block)
@@ -669,8 +672,6 @@ void ProfileSynthesis::BlendLikelihoods()
 
     for (BasicBlock* const block : m_comp->Blocks())
     {
-        weight_t sum = SumOutgoingLikelihoods(block, &likelihoods);
-
         switch (block->GetKind())
         {
             case BBJ_THROW:
@@ -785,22 +786,25 @@ void ProfileSynthesis::ReverseLikelihoods()
     WeightVector likelihoods(m_comp->getAllocator(CMK_Pgo));
     for (BasicBlock* const block : m_comp->Blocks())
     {
-        for (BasicBlock* const succ : block->Succs())
+        SumOutgoingLikelihoods(block, &likelihoods);
+
+        if (likelihoods.size() < 2)
         {
-            weight_t sum = SumOutgoingLikelihoods(block, &likelihoods);
+            continue;
+        }
 
-            if (likelihoods.size() < 2)
-            {
-                continue;
-            }
+        for (size_t i = 0; i < likelihoods.size() / 2; i++)
+        {
+            size_t   j     = likelihoods.size() - i - 1;
+            weight_t t     = likelihoods[i];
+            likelihoods[i] = likelihoods[j];
+            likelihoods[j] = t;
+        }
 
-            for (size_t i = 0; i < likelihoods.size() / 2; i++)
-            {
-                size_t   j     = likelihoods.size() - i - 1;
-                weight_t t     = likelihoods[i];
-                likelihoods[i] = likelihoods[j];
-                likelihoods[j] = t;
-            }
+        size_t k = 0;
+        for (FlowEdge* const succEdge : block->SuccEdges())
+        {
+            succEdge->setLikelihood(likelihoods[k++]);
         }
     }
 #endif // DEBUG
@@ -827,7 +831,7 @@ void ProfileSynthesis::RandomizeLikelihoods()
     {
         unsigned const N = block->NumSucc();
         likelihoods.clear();
-        likelihoods.reserve(N);
+        likelihoods.resize(N, 0);
 
         weight_t sum = 0;
         unsigned i   = 0;
@@ -864,8 +868,11 @@ void ProfileSynthesis::ComputeCyclicProbabilities()
 }
 
 //------------------------------------------------------------------------
-// FindCyclicProbabilities: for a given loop, compute how much flow returns
+// ComputeCyclicProbabilities: for a given loop, compute how much flow returns
 //   to the loop head given one external count.
+//
+// Arguments:
+//   loop -- loop to compute cyclic probabilities for
 //
 void ProfileSynthesis::ComputeCyclicProbabilities(FlowGraphNaturalLoop* loop)
 {
@@ -926,7 +933,7 @@ void ProfileSynthesis::ComputeCyclicProbabilities(FlowGraphNaturalLoop* loop)
                 //
                 assert(m_cyclicProbabilities[nestedLoop->GetIndex()] != 0);
 
-                // Sum entry edges, multply by Cp
+                // Sum entry edges, multiply by Cp
                 //
                 weight_t newWeight = 0.0;
 
@@ -1357,7 +1364,7 @@ void ProfileSynthesis::GaussSeidelSolver()
         //
         // Likewise we can stop at the postorder num of the last block that is
         // part of any improper SCC, if we knew what that was,
-        // and ony run through the tail blocks on the last iteration.
+        // and only run through the tail blocks on the last iteration.
         //
         // (or more generally we can go SCC by SCC...)
         //

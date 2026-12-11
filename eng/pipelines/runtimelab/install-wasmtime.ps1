@@ -7,10 +7,14 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
+. $PSScriptRoot/ci-variables.ps1
+
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Set-Location $InstallDir
 
+# Use the same wasmtime version as the rest of the repository.
 $UsePreRelease = $false
-$WasmtimeVersion = $UsePreRelease ? "dev" : "v31.0.0"
+$WasmtimeVersion = $UsePreRelease ? "dev" : "v$(Get-RepoToolVersion "src/mono/wasi/wasmtime-version.txt")"
 
 if ($IsWindows)
 {
@@ -35,6 +39,5 @@ else
 
 if ($CI)
 {
-    Write-Host "Adding to PATH: '$pwd/$WasmtimeBaseName'"
-    Write-Output "##vso[task.prependpath]$pwd/$WasmtimeBaseName"
+    Add-CIPath "$pwd/$WasmtimeBaseName"
 }

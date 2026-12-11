@@ -33,7 +33,8 @@ namespace Internal.Runtime
         BlobIdResourceData                          = 25,
         BlobIdStackTraceEmbeddedMetadata            = 26,
         BlobIdStackTraceMethodRvaToTokenMapping     = 27,
-        BlobIdWasmPreciseVirtualUnwindInfo          = 28,
+        BlobIdStackTraceLineNumbers                 = 28,
+        BlobIdStackTraceDocuments                   = 29,
 
         //Native layout blobs:
         NativeLayoutInfo                            = 30,
@@ -44,8 +45,6 @@ namespace Internal.Runtime
         GenericMethodsHashtable                     = 35,
         ExactMethodInstantiationsHashtable          = 36,
 
-        // Type map blobs:
-        ExternalTypeMap                             = 40,
-        ProxyTypeMap                                = 41,
+        BlobIdWasmPreciseVirtualUnwindInfo          = 37,
     }
 }

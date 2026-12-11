@@ -22,6 +22,7 @@ namespace Internal.TypeSystem
         tvOSSimulator,
         FreeBSD,
         NetBSD,
+        OpenBSD,
         SunOS,
         Browser,
         Wasi
@@ -297,7 +298,7 @@ namespace Internal.TypeSystem
         }
 
         /// <summary>
-        /// Returns True if compiling for WebAssembly
+        /// Returns True if compiling for WebAssembly (Wasm32 or Wasm64)
         /// </summary>
         public bool IsWasm
         {

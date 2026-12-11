@@ -9,6 +9,11 @@ using ILCompiler.DependencyAnalysis.Wasm;
 using Internal.IL;
 using Internal.TypeSystem;
 
+// NAOT LLVM: Upstream methods throw in all methods so this assumes they are never called.
+#if !READYTORUN
+using WasmEmitter = ILCompiler.DependencyAnalysis.Wasm.LlvmWasmEmitter;
+#endif
+
 namespace ILCompiler.DependencyAnalysis
 {
     public partial class ReadyToRunHelperNode : IWasmFunctionNode
@@ -163,7 +168,7 @@ namespace ILCompiler.DependencyAnalysis
 
                         encoder.EmitLocalGet(0); // Shadow stack.
                         encoder.EmitLocalGet(ObjThisArg); // "this".
-                        encoder.EmitNaturalConst(factory.InterfaceDispatchCell(targetMethod));
+                        encoder.EmitNaturalConst(factory.DispatchCell(targetMethod));
                         encoder.EmitCall(factory.MethodEntrypoint(helperMethod));
                     }
                     else if (!relocsOnly)

@@ -271,61 +271,9 @@ FCIMPLEND
 #endif // !HOST_64BIT
 #endif // FEATURE_64BIT_ALIGNMENT
 
-FCIMPL0(void, RhpInitialDynamicInterfaceDispatch)
-{
-    ASSERT_UNCONDITIONALLY("NYI");
-}
-FCIMPLEND
-
-FCIMPL0(void, RhpInterfaceDispatch1)
-{
-    ASSERT_UNCONDITIONALLY("NYI");
-}
-FCIMPLEND
-
-FCIMPL0(void, RhpInterfaceDispatch2)
-{
-    ASSERT_UNCONDITIONALLY("NYI");
-}
-FCIMPLEND
-
-FCIMPL0(void, RhpInterfaceDispatch4)
-{
-    ASSERT_UNCONDITIONALLY("NYI");
-}
-FCIMPLEND
-
-FCIMPL0(void, RhpInterfaceDispatch8)
-{
-    ASSERT_UNCONDITIONALLY("NYI");
-}
-FCIMPLEND
-
-FCIMPL0(void, RhpInterfaceDispatch16)
-{
-    ASSERT_UNCONDITIONALLY("NYI");
-}
-FCIMPLEND
-
-FCIMPL0(void, RhpInterfaceDispatch32)
-{
-    ASSERT_UNCONDITIONALLY("NYI");
-}
-FCIMPLEND
-
-FCIMPL0(void, RhpInterfaceDispatch64)
-{
-    ASSERT_UNCONDITIONALLY("NYI");
-}
-FCIMPLEND
-
-// @TODO Implement UniversalTransition
-EXTERN_C void * ReturnFromUniversalTransition;
-void * ReturnFromUniversalTransition;
-
-// @TODO Implement UniversalTransition_DebugStepTailCall
-EXTERN_C void * ReturnFromUniversalTransition_DebugStepTailCall;
-void * ReturnFromUniversalTransition_DebugStepTailCall;
+// @TODO Implement UniversalTransitionTailCall
+EXTERN_C void * ReturnFromUniversalTransitionTailCall;
+void * ReturnFromUniversalTransitionTailCall;
 
 #endif // defined(FEATURE_PORTABLE_HELPERS) && !defined(HOST_WASM)
 

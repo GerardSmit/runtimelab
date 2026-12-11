@@ -29,7 +29,7 @@ namespace System.Threading.Tests
         }
 
         // Uses 3 events to coordinate between two threads. Very little validation.
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsThreadingSupported))]
+        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsMultithreadingSupported))]
         public static void RunManualResetEventSlimTest1_SimpleWait()
         {
             ManualResetEventSlim ev1 = new ManualResetEventSlim(false);
@@ -50,7 +50,7 @@ namespace System.Threading.Tests
         }
 
         // Tests timeout on an event that is never set.
-        [Fact]
+        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsMultithreadingSupported))]
         public static void RunManualResetEventSlimTest2_TimeoutWait()
         {
             for (int i = 0; i < 2; i++)
@@ -66,6 +66,21 @@ namespace System.Threading.Tests
 
                 ev.Dispose();
             }
+        }
+
+        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        public static void Wait_SingleThreaded()
+        {
+            using ManualResetEventSlim setEvent = new(true);
+            setEvent.Wait();
+            Assert.True(setEvent.Wait(1));
+            Assert.True(setEvent.Wait(TimeSpan.Zero));
+
+            using ManualResetEventSlim unsetEvent = new(false);
+            Assert.False(unsetEvent.Wait(0));
+            Assert.False(unsetEvent.Wait(TimeSpan.Zero));
+            Assert.Throws<PlatformNotSupportedException>(() => unsetEvent.Wait(1));
+            Assert.Throws<PlatformNotSupportedException>(() => unsetEvent.Wait());
         }
 
         // Tests timeout on an event that is never set.

@@ -15,6 +15,7 @@ using ILLink.Shared;
 using Internal.IL;
 using Internal.IL.Stubs;
 using Internal.JitInterface;
+using Internal.Text;
 using Internal.TypeSystem;
 
 namespace ILCompiler
@@ -38,6 +39,7 @@ namespace ILCompiler
             LLVMCodegenConfigProvider options,
             IInliningPolicy inliningPolicy,
             InstructionSetSupport instructionSetSupport,
+            ProfileDataManager profileDataManager,
             MethodImportationErrorProvider errorProvider,
             ReadOnlyFieldPolicy readOnlyFieldPolicy,
             MethodLayoutAlgorithm methodLayoutAlgorithm,
@@ -46,7 +48,7 @@ namespace ILCompiler
             int parallelism,
             string orderFile)
             : base(dependencyGraph, nodeFactory, roots, ilProvider, debugInformationProvider, logger, inliningPolicy, instructionSetSupport,
-                null /* ProfileDataManager */, errorProvider, readOnlyFieldPolicy, baseOptions, methodLayoutAlgorithm, fileLayoutAlgorithm, parallelism, orderFile)
+                profileDataManager, errorProvider, readOnlyFieldPolicy, baseOptions, methodLayoutAlgorithm, fileLayoutAlgorithm, parallelism, orderFile)
         {
             _parallelOptions = new() { MaxDegreeOfParallelism = parallelism };
             NodeFactory = nodeFactory;
@@ -148,7 +150,7 @@ namespace ILCompiler
                 {
                     // To compute dependencies of the shadow method that tracks dictionary
                     // dependencies we need to ensure there is code for the canonical method body.
-                    var dependencyMethod = (ShadowConcreteMethodNode)dependency;
+                    var dependencyMethod = (ShadowMethodNode)dependency;
                     methodCodeNodeNeedingCode = (LLVMMethodCodeNode)dependencyMethod.CanonicalMethodNode;
                 }
 
@@ -203,6 +205,20 @@ namespace ILCompiler
         {
             MethodDesc method = methodCodeNodeNeedingCode.Method;
 
+            if (Logger.IsVerbose)
+            {
+                Logger.LogMessage($"Compiling {method}...");
+            }
+
+            // TODO-LLVM: runtime-async. The LLVM backend does not implement the async calling convention and the
+            // suspension/resumption transformation yet; fail cleanly instead of producing invalid code.
+            if (method.IsAsyncCall())
+            {
+                throw new CodeGenerationFailedException(method, new NotSupportedException(
+                    "Runtime-async methods are not supported by NativeAOT-LLVM yet. " +
+                    "Compile the containing assembly without the 'runtime-async=on' compiler feature."));
+            }
+
             TypeSystemException exception = _methodImportationErrorProvider.GetCompilationError(method);
 
             // If we previously failed to import the method, do not try to import it again and go
@@ -254,7 +270,7 @@ namespace ILCompiler
         public override ISymbolNode GetExternalMethodCell(MethodDesc method)
         {
             string name = PInvokeILProvider.GetDirectCallExternName(method);
-            return NodeFactory.ExternMethodCell(name, method);
+            return NodeFactory.ExternMethodCell(new Utf8String(name), method);
         }
 
         public override CorInfoLlvmEHModel GetLlvmExceptionHandlingModel() => Options.ExceptionHandlingModel;

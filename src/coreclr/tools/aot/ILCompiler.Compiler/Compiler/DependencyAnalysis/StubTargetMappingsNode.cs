@@ -12,12 +12,8 @@ namespace ILCompiler.DependencyAnalysis
     /// Base class for the stub target mappings nodes. Represents an array of { Stub, Target }
     /// tuples, used by the runtime to implement portable mapping of stubs to their targets.
     /// </summary>
-    internal abstract class StubTargetMappingsNode : ObjectNode, ISymbolDefinitionNode, INodeWithSize
+    internal abstract class StubTargetMappingsNode : ObjectNode, ISymbolDefinitionNode
     {
-        private int? _size;
-
-        int INodeWithSize.Size => _size.Value;
-
         public void AppendMangledName(NameMangler nameMangler, Utf8StringBuilder sb) => sb.Append(nameMangler.CompilationUnitPrefix).Append(GetNodeName());
 
         public int Offset => 0;
@@ -27,11 +23,11 @@ namespace ILCompiler.DependencyAnalysis
 
         public override bool StaticDependenciesAreComputed => true;
 
-        public override ObjectData GetData(NodeFactory factory, bool relocsOnly)
+        public override ObjectData GetData(NodeFactory factory, bool relocsOnly = false)
         {
             // This node does not trigger generation of other nodes.
             if (relocsOnly)
-                return new ObjectData(Array.Empty<byte>(), Array.Empty<Relocation>(), 1, new[] { this });
+                return new ObjectData(Array.Empty<byte>(), Array.Empty<Relocation>(), 1, new ISymbolDefinitionNode[] { this });
 
             ObjectDataBuilder builder = new(factory, relocsOnly);
             builder.RequireInitialPointerAlignment();
@@ -45,8 +41,6 @@ namespace ILCompiler.DependencyAnalysis
                     builder.EmitPointerReloc(target);
                 }
             }
-
-            _size = builder.CountBytes;
 
             return builder.ToObjectData();
         }

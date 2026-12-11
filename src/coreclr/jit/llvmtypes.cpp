@@ -96,7 +96,9 @@ StructDesc* Llvm::getStructDesc(CORINFO_CLASS_HANDLE structHandle)
 
 Type* Llvm::getLlvmTypeForStruct(ClassLayout* classLayout)
 {
-    if (classLayout->IsBlockLayout())
+    // Layouts of stack-allocated objects are not layouts of structs; in particular, a class
+    // with a single field must not be treated like a trivial struct.
+    if (classLayout->IsBlockLayout() || !classLayout->IsValueClass())
     {
         return llvm::ArrayType::get(Type::getInt8Ty(m_context->Context), classLayout->GetSize());
     }

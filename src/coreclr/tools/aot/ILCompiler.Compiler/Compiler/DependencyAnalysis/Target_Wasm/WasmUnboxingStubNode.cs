@@ -3,6 +3,11 @@
 
 using ILCompiler.DependencyAnalysis.Wasm;
 
+// NAOT LLVM: Upstream methods throw in all methods so this assumes they are never called.
+#if !READYTORUN
+using WasmEmitter = ILCompiler.DependencyAnalysis.Wasm.LlvmWasmEmitter;
+#endif
+
 namespace ILCompiler.DependencyAnalysis
 {
     public partial class UnboxingStubNode

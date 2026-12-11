@@ -1,0 +1,279 @@
+# Builds the NativeAOT-LLVM compiler and runtime packages, smoke tests them, and publishes them to
+# this repository owner's GitHub Packages NuGet feed (https://nuget.pkg.github.com/<owner>/index.json).
+#
+# Package set (all with the same version):
+#   Microsoft.DotNet.ILCompiler.LLVM                        build integration (targets)
+#   runtime.<host rid>.Microsoft.DotNet.ILCompiler.LLVM     ILC and the LLVM RyuJit, per build machine OS
+#   runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM   runtime and framework for browser-wasm
+#   runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM      runtime and framework for wasi-wasm
+#
+# See docs/using-nativeaot/github-packages.md for how to consume the packages.
+name: NativeAOT-LLVM
+
+on:
+  push:
+    branches:
+      - feature/NativeAOT-LLVM
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.devcontainer/**'
+      - 'LICENSE.TXT'
+      - 'PATENTS.TXT'
+      - 'THIRD-PARTY-NOTICES.TXT'
+  pull_request:
+    branches:
+      - feature/NativeAOT-LLVM
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the packages to GitHub Packages
+        type: boolean
+        default: false
+      linux_host:
+        description: Also build the linux-x64 host (compiler) package
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nativeaot-llvm-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  NUGET_XMLDOC_MODE: skip
+  BUILD_CONFIG: Release
+
+jobs:
+  # All jobs must agree on the build ID: it determines the version of the packages.
+  build-id:
+    name: Compute build ID
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.id.outputs.id }}
+    steps:
+      - id: id
+        run: echo "id=$(date -u +%Y%m%d).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: ${{ matrix.target_os }}-wasm (windows-x64 host)
+    needs: build-id
+    runs-on: windows-2025
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        target_os: [browser, wasi]
+    env:
+      NAOT_TOOLS_DIR: C:\naot-tools
+      OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      TARGET_OS: ${{ matrix.target_os }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Enable long paths
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Restore the LLVM build from cache
+        id: llvm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.NAOT_TOOLS_DIR }}\llvm
+          key: llvm-windows-x64-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1') }}
+
+      - name: Build LLVM
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        run: |
+          ./eng/pipelines/runtimelab/install-llvm.ps1 -CI -CloneDir "$env:NAOT_TOOLS_DIR\llvm" -Configs Release
+          # Only the LLVM headers and the build tree are needed afterwards; keep the cache small.
+          Get-ChildItem "$env:NAOT_TOOLS_DIR\llvm\llvm-project" -Force |
+            Where-Object { $_.Name -notin 'llvm', 'cmake', 'third-party', 'build-release' } |
+            Remove-Item -Recurse -Force
+
+      # Saved right away (and not at the end of the job), so that a failure later on does not lose the build.
+      - name: Save the LLVM build to cache
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.NAOT_TOOLS_DIR }}\llvm
+          key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
+
+      - name: Set the LLVM environment
+        run: |
+          $LlvmCmakeConfig = "$env:NAOT_TOOLS_DIR\llvm\llvm-project\build-release\lib\cmake\llvm"
+          if (!(Test-Path "$LlvmCmakeConfig\LLVMConfig.cmake")) { throw "LLVMConfig.cmake not found in '$LlvmCmakeConfig'" }
+          "LLVM_CMAKE_CONFIG=$LlvmCmakeConfig" >> $env:GITHUB_ENV
+          "LLVM_CMAKE_CONFIG_RELEASE=$LlvmCmakeConfig" >> $env:GITHUB_ENV
+
+      - name: Install Emscripten
+        if: matrix.target_os == 'browser'
+        run: ./eng/pipelines/runtimelab/install-emscripten.ps1 -InstallDir "$env:NAOT_TOOLS_DIR\wasm-tools" -CI
+
+      # The install scripts change the current directory, so each one gets its own step.
+      - name: Install the WASI SDK
+        if: matrix.target_os == 'wasi'
+        run: ./eng/pipelines/runtimelab/install-wasi-sdk.ps1 -InstallDir "$env:NAOT_TOOLS_DIR\wasm-tools" -CI
+
+      - name: Install wasmtime
+        if: matrix.target_os == 'wasi'
+        run: ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "$env:NAOT_TOOLS_DIR\wasm-tools" -CI
+
+      - name: Build the ${{ matrix.target_os }}-wasm runtime and libraries
+        run: ./build.cmd clr.aot+libs -a wasm -os $env:TARGET_OS -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
+
+      - name: Build the ILC and RyuJit cross-compilers
+        run: ./build.cmd clr.llvmjit+clr.aot -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
+
+      - name: Build the target packages
+        run: ./build.cmd nativeaot.packages -a wasm -os $env:TARGET_OS -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
+
+      - name: Build the host packages
+        run: ./build.cmd libs+nativeaot.packages -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
+
+      - name: Smoke test the packages
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -Config $env:BUILD_CONFIG
+
+      # Both jobs of the matrix produce the host packages; only one of them may publish them.
+      - name: Remove duplicate packages
+        run: ./eng/pipelines/runtimelab/remove-duplicate-packages.ps1 -Config $env:BUILD_CONFIG -HostArch x64 -TargetOS $env:TARGET_OS -TargetArch wasm
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-windows-${{ matrix.target_os }}
+          path: |
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/*.nupkg
+            !artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/*.symbols.nupkg
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-windows-${{ matrix.target_os }}
+          path: artifacts/log/**
+          retention-days: 7
+
+  # The compiler package for Linux build machines. It does not contain anything target-specific.
+  linux:
+    name: linux-x64 host
+    needs: build-id
+    if: github.event_name != 'workflow_dispatch' || inputs.linux_host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    # The same image the upstream builds use: it comes with the cross-compilation rootfs that keeps
+    # the produced binaries compatible with old glibc versions.
+    container:
+      image: mcr.microsoft.com/dotnet-buildtools/prereqs:azurelinux-3.0-net11.0-cross-amd64
+      env:
+        ROOTFS_DIR: /crossrootfs/x64
+    env:
+      NAOT_TOOLS_DIR: /__w/naot-tools
+      OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Mark the repository as safe
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Restore the LLVM build from cache
+        id: llvm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.NAOT_TOOLS_DIR }}/llvm
+          key: llvm-linux-x64-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1') }}
+
+      - name: Build LLVM
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        run: |
+          pwsh ./eng/pipelines/runtimelab/install-llvm.ps1 -CI -CloneDir "$NAOT_TOOLS_DIR/llvm" -Configs Release -Arch x64
+          cd "$NAOT_TOOLS_DIR/llvm/llvm-project"
+          find . -mindepth 1 -maxdepth 1 ! -name llvm ! -name cmake ! -name third-party ! -name build-release -exec rm -rf {} +
+
+      - name: Save the LLVM build to cache
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.NAOT_TOOLS_DIR }}/llvm
+          key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
+
+      - name: Set the LLVM environment
+        run: |
+          LLVM_CMAKE_CONFIG="$NAOT_TOOLS_DIR/llvm/llvm-project/build-release/lib/cmake/llvm"
+          test -f "$LLVM_CMAKE_CONFIG/LLVMConfig.cmake"
+          echo "LLVM_CMAKE_CONFIG=$LLVM_CMAKE_CONFIG" >> "$GITHUB_ENV"
+          echo "LLVM_DIR=$LLVM_CMAKE_CONFIG" >> "$GITHUB_ENV"
+
+      - name: Build the ILC and RyuJit cross-compilers
+        run: ./build.sh clr.llvmjit+clr.aot -a x64 -c $BUILD_CONFIG -cross /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+
+      - name: Build the host packages
+        run: ./build.sh libs+nativeaot.packages -a x64 -c $BUILD_CONFIG -cross /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-linux
+          path: artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-linux
+          path: artifacts/log/**
+          retention-days: 7
+
+  publish:
+    name: Publish to GitHub Packages
+    needs: [windows, linux]
+    # The Linux host package is optional: publish the rest even if that job failed or was skipped.
+    if: >-
+      always() && needs.windows.result == 'success' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/feature/NativeAOT-LLVM') ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          path: packages
+          merge-multiple: true
+
+      - name: List the packages
+        run: ls -l packages
+
+      - name: Push to GitHub Packages
+        env:
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for package in packages/*.nupkg; do
+            case "$package" in *.symbols.nupkg) continue ;; esac
+            dotnet nuget push "$package" \
+              --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+              --api-key "$NUGET_AUTH_TOKEN" \
+              --skip-duplicate
+          done

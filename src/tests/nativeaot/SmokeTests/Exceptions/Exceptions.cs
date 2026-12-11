@@ -28,7 +28,7 @@ public class BringUpTest
     {
 #if !CODEGEN_WASM // FEATURE_SVR_GC is not defined for WASM
         // This test also doubles as server GC test
-        if (!System.Runtime.GCSettings.IsServerGC)
+        if (Environment.ProcessorCount > 1 && !System.Runtime.GCSettings.IsServerGC)
             return 42;
 #endif
         if (string.Empty.Length > 0)
@@ -164,7 +164,17 @@ public class BringUpTest
 
         TestUnwindInFunclet();
 
-        throw new Exception("UnhandledException");
+        if (!OperatingSystem.IsAndroid())
+        {
+            // Environment.Exit doesn't propagate to MonoRunner.java
+            throw new Exception("UnhandledException");
+
+            return Fail;
+        }
+        else
+        {
+            return Pass;
+        }
     }
 
     static void UnhandledExceptionEventHandler(object sender, UnhandledExceptionEventArgs e)

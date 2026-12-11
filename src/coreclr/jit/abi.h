@@ -337,8 +337,12 @@ public:
 
 class WasmClassifier
 {
+#if TARGET_LLVM
     const ClassifierInfo& m_info;
-    unsigned              m_stackArgSize = 0;
+#else
+    unsigned m_localIndex = 0;
+#endif
+    unsigned m_stackArgSize = 0;
 
 public:
     WasmClassifier(const ClassifierInfo& info);
@@ -347,6 +351,10 @@ public:
     {
         return m_stackArgSize;
     }
+
+#if !defined(TARGET_LLVM)
+    static var_types ToJitType(CorInfoWasmType wasmType);
+#endif
 
     ABIPassingInformation Classify(Compiler*    comp,
                                    var_types    type,
@@ -368,7 +376,7 @@ typedef Arm32Classifier PlatformClassifier;
 typedef RiscV64Classifier PlatformClassifier;
 #elif defined(TARGET_LOONGARCH64)
 typedef LoongArch64Classifier PlatformClassifier;
-#elif defined(TARGET_LLVM)
+#elif defined(TARGET_LLVM) || defined(TARGET_WASM)
 typedef WasmClassifier PlatformClassifier;
 #endif
 

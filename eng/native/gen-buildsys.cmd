@@ -10,23 +10,21 @@ if %1=="/?" goto :USAGE
 
 set __Os=%5
 set "__repoRoot=%~dp0..\.."
-REM a parameter ending with \" seems to be causing a problem for python or emscripten so convert to forward slashes.
-set "__repoRoot=!__repoRoot:\=/!"
 :: normalize
 for %%i in ("%__repoRoot%") do set "__repoRoot=%%~fi"
 
 :: Set up the EMSDK environment before setlocal so that it propagates to the caller.
-if /i "%__Os%" == "browser" (
-    if "%EMSDK%" == "" (
-        if not exist "%__repoRoot%\src\mono\browser\emsdk" (
-            echo Error: Should set EMSDK environment variable pointing to emsdk root.
-            exit /B 1
-        )
-        set EMSDK_QUIET=1 && call "%__repoRoot%\src\mono\browser\emsdk\emsdk_env"
-    ) else (
-        set EMSDK_QUIET=1 && call "%EMSDK%\emsdk_env"
-    )
+:: NAOT-LLVM: unlike upstream, which provisions its own (differently laid out) Emscripten SDK and locates
+:: it via EMSDK_PATH, we use a regular emsdk installation, pointed to by the EMSDK environment variable.
+if /i not "%__Os%" == "browser" goto :AfterEmsdkEnv
+if "%EMSDK%" == "" (
+    echo Error: Should set EMSDK environment variable pointing to emsdk root.
+    exit /B 1
 )
+set "EMSDK_QUIET=1"
+call "%EMSDK%\emsdk_env.bat"
+
+:AfterEmsdkEnv
 
 setlocal enabledelayedexpansion
 
@@ -66,18 +64,20 @@ if /i "%__Arch%" == "wasm" (
 
         set __ExtraCmakeParams=%__ExtraCmakeParams% "-DCMAKE_TOOLCHAIN_FILE=%EMSDK%/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"
         set CMakeToolPrefix=emcmake
+        rem Use WASM-specific tryrun cache to speed up CMake configure
+        set __ExtraCmakeParams="-C %__repoRoot%/eng/native/tryrun.browser.cmake" !__ExtraCmakeParams!
     )
     if /i "%__Os%" == "wasi" (
         if "%WASI_SDK_PATH%" == "" (
-            if not exist "%__repoRoot%\artifacts\wasi-sdk" (
+            call "%__repoRoot%\eng\wasm\wasm-tool-cache.cmd" wasi-sdk "%__repoRoot%\eng\wasm\wasi-sdk-version.txt" "%__repoRoot%"
+            if "!WASM_TOOL_CACHE_RESULT!" == "" (
                 echo Error: Should set WASI_SDK_PATH environment variable pointing to WASI SDK root.
                 exit /B 1
             )
-
-            set "WASI_SDK_PATH=%__repoRoot%\artifacts\wasi-sdk"
+            set "WASI_SDK_PATH=!WASM_TOOL_CACHE_RESULT!"
         )
         set __CmakeGenerator=Ninja
-        set __ExtraCmakeParams=%__ExtraCmakeParams% -DCLR_CMAKE_TARGET_OS=wasi "-DCMAKE_TOOLCHAIN_FILE=!WASI_SDK_PATH!/share/cmake/wasi-sdk-p2.cmake" "-DCMAKE_CROSSCOMPILING_EMULATOR=node --experimental-wasm-bigint --experimental-wasi-unstable-preview1"
+        set __ExtraCmakeParams=%__ExtraCmakeParams% -DCLR_CMAKE_TARGET_OS=wasi "-DCMAKE_TOOLCHAIN_FILE=!WASI_SDK_PATH!/share/cmake/wasi-sdk-p2.cmake"
     )
 ) else (
     set __ExtraCmakeParams=%__ExtraCmakeParams%  "-DCMAKE_SYSTEM_VERSION=10.0"
@@ -85,7 +85,7 @@ if /i "%__Arch%" == "wasm" (
 
 if /i "%__Os%" == "android" (
     :: Keep in sync with $(AndroidApiLevelMin) in Directory.Build.props in the repository rooot
-    set __ANDROID_API_LEVEL=21
+    set __ANDROID_API_LEVEL=24
     if "%ANDROID_NDK_ROOT%" == "" (
         echo Error: You need to set the ANDROID_NDK_ROOT environment variable pointing to the Android NDK root.
         exit /B 1

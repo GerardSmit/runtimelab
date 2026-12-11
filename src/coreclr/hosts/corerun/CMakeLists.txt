@@ -13,6 +13,14 @@ endif()
 # Required to expose symbols for global symbol discovery.
 set(CLR_CMAKE_KEEP_NATIVE_SYMBOLS TRUE)
 
+if (CLR_CMAKE_HOST_APPLE)
+    # Prevent exporting symbols except for GetCurrentClrDetails from corerun. This is necessary
+    # to avoid a problem with local typeinfo for standard C++ EH types like std::bad_alloc,
+    # std::out_of_range etc. being exposed for binding for external shared libraries and causing
+    # mismatch in catch type matching.
+    add_link_options(LINKER:-exported_symbol,_GetCurrentClrDetails)
+endif()
+
 add_executable_clr(corerun
   corerun.cpp
   dotenv.cpp
@@ -36,9 +44,11 @@ if(CLR_CMAKE_HOST_WIN32)
         target_link_options(corerun PRIVATE "/CETCOMPAT")
     endif()
 else()
-    target_link_libraries(corerun PRIVATE ${CMAKE_DL_LIBS})
-    # Required to expose symbols for global symbol discovery
-    target_link_libraries(corerun PRIVATE -rdynamic)
+    if (NOT CLR_CMAKE_TARGET_ARCH_WASM)
+        target_link_libraries(corerun PRIVATE ${CMAKE_DL_LIBS})
+        # Required to expose symbols for global symbol discovery
+        target_link_libraries(corerun PRIVATE -rdynamic)
+    endif()
 
     # Android implements pthread natively.
     # WASM, linking against pthreads indicates Node.js workers are
@@ -52,8 +62,17 @@ else()
         target_include_directories(corerun PRIVATE ./wasm/)
         target_link_libraries(corerun PRIVATE
             coreclr_static
+            System.IO.Compression.Native-Static
             System.Native-Static
             System.Native.TimeZoneData.Invariant)
+        if (TARGET coreclr_gen_static)
+            target_link_libraries(corerun PRIVATE coreclr_gen_static)
+        endif()
+
+        # additional requirements for System.IO.Compression.Native
+        include(${CLR_SRC_NATIVE_DIR}/libs/System.IO.Compression.Native/extra_libs.cmake)
+        append_extra_compression_libs(NATIVE_LIBS)
+
         # linker options for NodeJs, link in JavaScript helper, access to local filesystem
         if (CLR_CMAKE_TARGET_BROWSER)
             target_link_libraries(corerun PRIVATE
@@ -61,44 +80,64 @@ else()
             set(JS_SYSTEM_NATIVE_BROWSER
                 "${STATIC_LIB_DESTINATION}/libSystem.Native.Browser.js")
             set(JS_SYSTEM_BROWSER_UTILS
-                "${STATIC_LIB_DESTINATION}/libSystem.Browser.Utils.js")
-            set(JS_CORE_RUN_PRE
-                "${CMAKE_CURRENT_SOURCE_DIR}/wasm/libCorerun.pre.js")
+                "${STATIC_LIB_DESTINATION}/libSystem.Native.Browser.Utils.js")
+            set(JS_CORE_RUN_EXTPOST
+                "${CMAKE_CURRENT_SOURCE_DIR}/wasm/libCorerun.extpost.js")
+            set(JS_CORE_RUN
+                "${CMAKE_CURRENT_SOURCE_DIR}/wasm/libCorerun.js")
             set_target_properties(corerun PROPERTIES
-                LINK_DEPENDS "${JS_CORE_RUN_PRE};${JS_SYSTEM_NATIVE_BROWSER};${JS_SYSTEM_BROWSER_UTILS};"
-                LINK_FLAGS "--pre-js ${JS_CORE_RUN_PRE} --js-library ${JS_SYSTEM_NATIVE_BROWSER} --js-library ${JS_SYSTEM_BROWSER_UTILS}"
+                LINK_DEPENDS "${JS_CORE_RUN};${JS_CORE_RUN_EXTPOST};${JS_SYSTEM_NATIVE_BROWSER};${JS_SYSTEM_BROWSER_UTILS};"
+                LINK_FLAGS "--js-library ${JS_SYSTEM_NATIVE_BROWSER} --js-library ${JS_SYSTEM_BROWSER_UTILS} --js-library ${JS_CORE_RUN} --extern-post-js ${JS_CORE_RUN_EXTPOST}"
                 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-            target_link_options(corerun PRIVATE
-                -sEXIT_RUNTIME=0
-                -sINITIAL_MEMORY=134217728
-                -sMAXIMUM_MEMORY=2147483648
-                -sALLOW_MEMORY_GROWTH=1
-                -sSTACK_SIZE=5MB
-                -sEXPORTED_RUNTIME_METHODS=cwrap,ccall,HEAP8,HEAPU8,HEAP16,HEAPU16,HEAP32,HEAPU32,HEAP64,HEAPU64,HEAPF32,HEAPF64,safeSetTimeout,maybeExit,exitJS,abort,lengthBytesUTF8,UTF8ToString,stringToUTF8Array
-                -sEXPORTED_FUNCTIONS=_main,_GetDotNetRuntimeContractDescriptor
-                -sENVIRONMENT=node,shell,web
-                -Wl,-error-limit=0)
-
             if (CORERUN_IN_BROWSER)
-                # Node.js doesn't have good support for WASM_BIGINT
-                # so it only is added when running in the browser.
-                target_link_options(corerun PRIVATE
-                    -sWASM_BIGINT=1)
-
-                # Include the virtual file system data for the
-                # browser scenario.
+                target_link_options(corerun PRIVATE -sWASM_BIGINT=1)
+                # Include the virtual file system data for the browser scenario.
                 set(WASM_PRELOAD_DIR "${CMAKE_INSTALL_PREFIX}/IL")
                 if (EXISTS "${WASM_PRELOAD_DIR}")
-                    target_link_options(corerun PRIVATE
-                        --preload-file ${WASM_PRELOAD_DIR}@/)
+                    target_link_options(corerun PRIVATE --preload-file ${WASM_PRELOAD_DIR}@/)
                 endif()
             else()
-                # If not running in the browser, add
-                # Node.js file system support.
-                target_link_options(corerun PRIVATE
-                    -lnoderawfs.js
-                    -lnodefs.js)
+                # Node.js doesn't have good support for WASM_BIGINT, so disable it for the Node/shell.
+                target_link_options(corerun PRIVATE -sWASM_BIGINT=0)
+
+                # remove HEAP64 and HEAPU64 from CMAKE_EMCC_EXPORTED_RUNTIME_METHODS
+                string(REPLACE "HEAP64," "" CMAKE_EMCC_EXPORTED_RUNTIME_METHODS "${CMAKE_EMCC_EXPORTED_RUNTIME_METHODS}")
+                string(REPLACE "HEAPU64," "" CMAKE_EMCC_EXPORTED_RUNTIME_METHODS "${CMAKE_EMCC_EXPORTED_RUNTIME_METHODS}")
+
+                # Add Node.js host file system support.
+                target_link_options(corerun PRIVATE -sNODERAWFS=1 -lnodefs.js)
             endif()
+            target_link_options(corerun PRIVATE
+                -sINITIAL_MEMORY=134217728
+                -sMAXIMUM_MEMORY=4294967296
+                -sALLOW_MEMORY_GROWTH=1
+                -sGROWABLE_ARRAYBUFFERS=0
+                -sALLOW_TABLE_GROWTH=1
+                -sSTACK_SIZE=5MB
+                -sMODULARIZE=1
+                -sEXPORT_ES6=1
+                -sEXIT_RUNTIME=1
+                -sEXPORTED_RUNTIME_METHODS=CORERUN,ENV,${CMAKE_EMCC_EXPORTED_RUNTIME_METHODS}
+                -sEXPORTED_FUNCTIONS=_main,${CMAKE_EMCC_EXPORTED_FUNCTIONS}
+                -sEXPORT_NAME=createDotnetRuntime
+                -sENVIRONMENT=node,shell,web
+                -lexports.js
+                -Wl,--error-limit=0)
+        elseif (CLR_CMAKE_TARGET_WASI)
+            # wasm-component-ld wraps wasi:io@0.2.x imports into the WASI
+            # component-model; the default lld produces a plain core module
+            # the component-host can't instantiate. Absolute path is
+            # required because clang only recognizes well-known linker
+            # names (lld/bfd/gold/etc.) by short name.
+            get_filename_component(_wasi_sdk_bin "${CMAKE_C_COMPILER}" DIRECTORY)
+            set(_wasi_http_world_wit
+                "${CLR_DIR}/../libraries/System.Net.Http/src/System/Net/Http/WasiHttpHandler/WasiHttpWorld_component_type.wit")
+            target_link_options(corerun PRIVATE
+                "-fuse-ld=${_wasi_sdk_bin}/wasm-component-ld"
+                -Wl,-z,stack-size=8388608
+                -Wl,--initial-memory=134217728
+                -Wl,--max-memory=4294967296
+                "-Wl,--component-type,${_wasi_http_world_wit}")
         endif()
 
         if (CORERUN_IN_BROWSER)

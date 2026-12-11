@@ -1,4 +1,5 @@
 ﻿@page "/counter"
+@inject IJSRuntime JS
 
 <PageTitle>Counter</PageTitle>
 
@@ -11,8 +12,16 @@
 @code {
     private int currentCount = 0;
 
-    private void IncrementCount()
+    private async Task IncrementCount()
     {
         currentCount++;
+        try
+        {
+            await JS.InvokeVoidAsync("console.log", $"Button clicked at {DateTime.Now}");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error logging button click: {ex.Message}");
+        }
     }
 }

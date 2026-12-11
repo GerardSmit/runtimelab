@@ -3,8 +3,9 @@
 
 using System.Runtime;
 using System.Runtime.CompilerServices;
+using System.Text;
 
-using Internal.DeveloperExperience;
+using Internal.Runtime.Augments;
 
 namespace System.Diagnostics
 {
@@ -71,15 +72,13 @@ namespace System.Diagnostics
             InitializeForIpAddress(ip, needFileInfo);
         }
 
-        private string CreateStackTraceStringForNativeUnwind(out bool isStackTraceHidden)
+        private void InitializeMethodNameForNativeUnwind()
         {
-            Debug.Assert(_ipAddress != Exception.EdiSeparator);
-            isStackTraceHidden = false;
-
             // An unknown frame?
             if (_eips is null)
             {
-                return UnknownStackFrameString;
+                _methodName ??= UnknownStackFrameString;
+                return;
             }
 
             // A JS frame?
@@ -93,16 +92,24 @@ namespace System.Diagnostics
                 {
                     jsFrame = jsFrame.Slice(atIndex + At.Length);
                 }
-                return jsFrame.ToString();
+                _methodName = jsFrame.ToString();
+                return;
             }
 
             // A known WASM frame?
-            string methodName = DeveloperExperience.GetMethodName(_ipAddress, out _, out isStackTraceHidden);
-            if (methodName is null)
+            if (_methodName is null)
             {
                 // A WASM frame not recorded in our stack trace data (e. g. a runtime helper).
                 Exception.GetBrowserFrameInfoWithoutBias(_eips[_eipIndex], out int wasmFunctionIndex);
-                methodName = $"wasm-function[{wasmFunctionIndex}]";
+                _methodName = $"wasm-function[{wasmFunctionIndex}]";
+            }
+        }
+
+        private void AppendWasmFunctionOffset(StringBuilder builder)
+        {
+            if (RuntimeAugments.PreciseVirtualUnwind || _eips is null || !Exception.GetJSFrame(_eips, _eipIndex).IsEmpty)
+            {
+                return;
             }
 
             // Add in the "true" IP, the file-relative offset, if available. This allows easily mapping back to
@@ -110,9 +117,8 @@ namespace System.Diagnostics
             int wasmFunctionOffset = Exception.GetWasmFunctionOffset(_eips, _eipIndex);
             if (wasmFunctionOffset != 0)
             {
-                return $"{methodName}:0x{wasmFunctionOffset:x}";
+                builder.Append($":0x{wasmFunctionOffset:x}");
             }
-            return methodName;
         }
     }
 }

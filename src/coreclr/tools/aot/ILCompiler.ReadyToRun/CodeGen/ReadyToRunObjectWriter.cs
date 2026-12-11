@@ -179,29 +179,23 @@ namespace ILCompiler.DependencyAnalysis
             {
                 var stopwatch = Stopwatch.StartNew();
 
-                Debug.Assert(format == ReadyToRunContainerFormat.PE);
-
-                int? timeDateStamp;
-
-                if (_nodeFactory.CompilationModuleGroup.IsCompositeBuildMode && _componentModule == null)
+                ObjectWriter.ObjectWriter objectWriter = format switch
                 {
-                    timeDateStamp = null;
-                }
-                else
+                    ReadyToRunContainerFormat.PE => CreatePEObjectWriter(),
+                    ReadyToRunContainerFormat.MachO => CreateMachObjectWriter(),
+                    ReadyToRunContainerFormat.Wasm => CreateWasmObjectWriter(),
+                    _ => throw new UnreachableException()
+                };
+
+                long outputFileSize;
+                // Close and flush the output stream before generating symbol files (PDB / PerfMap),
+                // which read the finished image back from disk. Leaving the stream open here would
+                // let the PDB writer observe an incomplete file (e.g. a zeroed CodeView/RSDS GUID).
+                using (FileStream stream = new FileStream(_objectFilePath, FileMode.Create))
                 {
-                    PEReader inputPeReader = (_componentModule != null ? _componentModule.PEReader : _nodeFactory.CompilationModuleGroup.CompilationModuleSet.First().PEReader);
-                    timeDateStamp = inputPeReader.PEHeaders.CoffHeader.TimeDateStamp;
+                    objectWriter.EmitObject(stream, _nodes, dumper: null, logger);
+                    outputFileSize = stream.Length;
                 }
-
-                PEObjectWriter objectWriter = new(_nodeFactory, ObjectWritingOptions.None, _outputInfoBuilder, _objectFilePath, _customPESectionAlignment, timeDateStamp);
-
-                if (_nodeFactory.CompilationModuleGroup.IsCompositeBuildMode && _componentModule == null)
-                {
-                    objectWriter.AddExportedSymbol("RTR_HEADER");
-                }
-
-                using FileStream stream = new FileStream(_objectFilePath, FileMode.Create);
-                objectWriter.EmitObject(stream, _nodes, dumper: null, logger);
 
                 if (_outputInfoBuilder is not null)
                 {
@@ -211,7 +205,7 @@ namespace ILCompiler.DependencyAnalysis
 
                 if (_mapFileBuilder != null)
                 {
-                    _mapFileBuilder.SetFileSize(stream.Length);
+                    _mapFileBuilder.SetFileSize(outputFileSize);
                 }
 
                 if (_outputInfoBuilder is not null)
@@ -283,6 +277,41 @@ namespace ILCompiler.DependencyAnalysis
             }
         }
 
+        private PEObjectWriter CreatePEObjectWriter()
+        {
+            int? timeDateStamp;
+
+            if (_nodeFactory.CompilationModuleGroup.IsCompositeBuildMode && _componentModule == null)
+            {
+                timeDateStamp = null;
+            }
+            else
+            {
+                PEReader inputPeReader = (_componentModule != null ? _componentModule.PEReader : _nodeFactory.CompilationModuleGroup.CompilationModuleSet.First().PEReader);
+                timeDateStamp = inputPeReader.PEHeaders.CoffHeader.TimeDateStamp;
+            }
+
+            PEObjectWriter objectWriter = new(_nodeFactory, ObjectWritingOptions.None, _outputInfoBuilder, _objectFilePath, _customPESectionAlignment, timeDateStamp);
+
+            if (_nodeFactory.CompilationModuleGroup.IsCompositeBuildMode && _componentModule == null)
+            {
+                string configuredSymbolName = _nodeFactory.CompositeImageSettings?.ReadyToRunHeaderSymbolName;
+                string symbolName = string.IsNullOrWhiteSpace(configuredSymbolName) ? "RTR_HEADER" : configuredSymbolName;
+                objectWriter.AddExportedSymbol(symbolName);
+            }
+            return objectWriter;
+        }
+
+        private MachObjectWriter CreateMachObjectWriter()
+        {
+            return new MachObjectWriter(_nodeFactory, ObjectWritingOptions.None, _outputInfoBuilder, baseSymbolName: "__mh_dylib_header");
+        }
+
+        private WasmObjectWriter CreateWasmObjectWriter()
+        {
+            return new WasmObjectWriter(_nodeFactory, ObjectWritingOptions.None,  _outputInfoBuilder);
+        }
+
         public static void EmitObject(
             string objectFilePath,
             EcmaModule componentModule,
@@ -302,7 +331,7 @@ namespace ILCompiler.DependencyAnalysis
             int customPESectionAlignment,
             Logger logger)
         {
-            Console.WriteLine($@"Emitting R2R PE file: {objectFilePath}");
+            Console.WriteLine($@"Emitting R2R {format} file: {objectFilePath}");
             ReadyToRunObjectWriter objectWriter = new ReadyToRunObjectWriter(
                 objectFilePath,
                 componentModule,

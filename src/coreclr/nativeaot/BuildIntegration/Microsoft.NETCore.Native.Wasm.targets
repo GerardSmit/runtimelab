@@ -27,6 +27,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <_EmscriptenScriptsPath Condition="'$(EMSDK)' != ''">$([MSBuild]::NormalizeDirectory('$(EMSDK)', 'upstream', 'emscripten'))</_EmscriptenScriptsPath>
       <_EmscriptenScriptsPath Condition="'$(EMSDK)' == ''">$([MSBuild]::NormalizeDirectory('$(EmscriptenSdkToolsPath)', 'emscripten'))</_EmscriptenScriptsPath>
       <_EmccScriptExt Condition="$([System.OperatingSystem]::IsWindows())">.bat</_EmccScriptExt>
+      <!-- Newer versions of Emscripten come with ".exe" launchers instead of the ".bat" scripts. -->
+      <_EmccScriptExt Condition="$([System.OperatingSystem]::IsWindows()) and Exists('$(_EmscriptenScriptsPath)emcc.exe')">.exe</_EmccScriptExt>
 
       <CppCompiler Condition="'$(CppCompiler)' == ''">&quot;$(_NativeWasmSdkBinPath)clang&quot;</CppCompiler>
       <CppLinker Condition="'$(CppLinker)' == ''">&quot;$(_EmscriptenScriptsPath)emcc$(_EmccScriptExt)&quot;</CppLinker>
@@ -38,11 +40,11 @@ The .NET Foundation licenses this file to you under the MIT license.
     <Error Text="Wasi SDK not found, not compiling to WebAssembly. To enable WebAssembly compilation, install Wasi SDK and ensure the WASI_SDK_PATH environment variable points to the directory containing share/wasi-sysroot"
            Condition="'$(WASI_SDK_PATH)' == ''" />
 
-    <!-- Verify the SDK version. We only issue a warning since it's **possible** a newer SDK might work. -->
+    <!-- Verify the SDK version. We only issue a warning since it's **possible** a newer SDK might work. The version may carry build metadata ("33.0+m"). -->
     <PropertyGroup>
-      <_ExpectedWasiSdkVersions>29.0</_ExpectedWasiSdkVersions>
+      <_ExpectedWasiSdkVersions>33.0</_ExpectedWasiSdkVersions>
       <_ActualWasiSdkVersion>?</_ActualWasiSdkVersion>
-      <_ActualWasiSdkVersion Condition="Exists('$(WASI_SDK_PATH)/VERSION')">$([System.IO.File]::ReadAllText('$(WASI_SDK_PATH)/VERSION').Split()[0])</_ActualWasiSdkVersion>
+      <_ActualWasiSdkVersion Condition="Exists('$(WASI_SDK_PATH)/VERSION')">$([System.IO.File]::ReadAllText('$(WASI_SDK_PATH)/VERSION').Split()[0].Split('+')[0])</_ActualWasiSdkVersion>
     </PropertyGroup>
 
     <Warning Text="Wasi SDK version $(_ActualWasiSdkVersion) is being used. This differs from the expected $(_ExpectedWasiSdkVersions) and might result in build or runtime failures."
@@ -72,5 +74,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <WasmComponentTypeWit Include="$(IlcFrameworkNativePath)*.wit" />
     </ItemGroup>
   </Target>
+
+  <!-- Aggregate executables ("IncludeInAggregateExecutable") are not supported for WASM. -->
+  <Target Name="CreateShimExes" />
 
 </Project>

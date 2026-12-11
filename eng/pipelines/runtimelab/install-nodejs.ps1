@@ -1,4 +1,5 @@
 $InstallPath = $Args[0]
+. $PSScriptRoot/ci-variables.ps1
 $NodeJSVersion = "v20.2.0"
 
 $HostArch = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant()
@@ -68,8 +69,5 @@ if (!(Test-Path $NpmExePath))
     exit 1
 }
 
-Write-Host Setting NODEJS_EXECUTABLE to $NodeJSExePath
-Write-Host "##vso[task.setvariable variable=NODEJS_EXECUTABLE]$NodeJSExePath"
-
-Write-Host Setting NPM_EXECUTABLE to $NpmExePath
-Write-Host "##vso[task.setvariable variable=NPM_EXECUTABLE]$NpmExePath"
+Set-CIVariable "NODEJS_EXECUTABLE" $NodeJSExePath
+Set-CIVariable "NPM_EXECUTABLE" $NpmExePath

@@ -501,10 +501,10 @@ namespace System.Security.Cryptography.Pkcs
 
         private X509Certificate2? FindSignerCertificate()
         {
-            return FindSignerCertificate(SignerIdentifier, _document.Certificates);
+            return _document.FindCertificate(SignerIdentifier);
         }
 
-        private static X509Certificate2? FindSignerCertificate(
+        internal static X509Certificate2? FindSignerCertificate(
             SubjectIdentifier signerIdentifier,
             X509Certificate2Collection? extraStore)
         {
@@ -690,7 +690,7 @@ namespace System.Security.Cryptography.Pkcs
             }
             else
             {
-#if NET9_0_OR_GREATER
+#if NET
                 return writer.Encode((state, verify), static (state, encoded) => state.verify(state.state, encoded));
 #else
                 return verify(state, writer.Encode());

@@ -123,7 +123,6 @@ namespace System.Threading.Tasks
         // The delegate to invoke for a delegate-backed Task.
         // This field also may be used by async state machines to cache an Action.
         internal Delegate? m_action;
-
         private protected object? m_stateObject; // A state object that can be optionally supplied, passed to action.
         internal TaskScheduler? m_taskScheduler; // The task scheduler this task runs under.
 
@@ -172,12 +171,23 @@ namespace System.Threading.Tasks
 
         // A private flag that would be set (only) by the debugger
         // When true the Async Causality logging trace is enabled as well as a dictionary to relate operation ids with Tasks
+        // The debugger sets this field together with the AsyncInstrumentation.Flags.Synchronize bit in
+        // AsyncInstrumentation's active flags (this field first, then the Synchronize bit) so the next instrumentation
+        // checkpoint re-syncs and observes the AsyncDebugger client. Do not change this field's name or the way the
+        // Synchronize bit is composed without coordinating with the debugger; see AsyncInstrumentation.SynchronizeFlags.
         internal static bool s_asyncDebuggingEnabled; // false by default
 
         // This dictionary relates the task id, from an operation id located in the Async Causality log to the actual
         // task. This is to be used by the debugger ONLY. Task in this dictionary represent current active tasks.
         private static Dictionary<int, Task>? s_currentActiveTasks;
 
+#if !MONO
+        // Dictionary that relates a runtime-async Task's ID to the timestamp when the current inflight invocation started.
+        // Needed because Continuations that are inflight have already been dequeued from the chain.
+        private static Dictionary<int, long>? s_runtimeAsyncTaskTimestamps;
+        // Dictionary to store the timestamp when the logical invocation to which the Continuation belongs started.
+        private static Dictionary<object, long>? s_runtimeAsyncContinuationTimestamps;
+#endif
         // These methods are a way to access the dictionary both from this class and for other classes that also
         // activate dummy tasks. Specifically the AsyncTaskMethodBuilder and AsyncTaskMethodBuilder<>
         internal static bool AddToActiveTasks(Task task)
@@ -210,6 +220,140 @@ namespace System.Threading.Tasks
                 activeTasks.Remove(taskId);
             }
         }
+
+#if !MONO
+        private static Dictionary<object, long> GetOrCreateRuntimeAsyncContinuationTimestamps()
+        {
+            return Volatile.Read(ref s_runtimeAsyncContinuationTimestamps) ??
+                Interlocked.CompareExchange(ref s_runtimeAsyncContinuationTimestamps, new Dictionary<object, long>(ReferenceEqualityComparer.Instance), null) ??
+                s_runtimeAsyncContinuationTimestamps!;
+        }
+
+        private static Dictionary<int, long> GetOrCreateRuntimeAsyncTaskTimestamps()
+        {
+            return Volatile.Read(ref s_runtimeAsyncTaskTimestamps) ??
+                Interlocked.CompareExchange(ref s_runtimeAsyncTaskTimestamps, new Dictionary<int, long>(), null) ??
+                s_runtimeAsyncTaskTimestamps!;
+        }
+
+        internal static void ReplaceOrAddRuntimeAsyncContinuationTimestamp(Continuation curContinuation, Continuation newContinuation)
+        {
+            var continuationTimestamps = GetOrCreateRuntimeAsyncContinuationTimestamps();
+            lock (continuationTimestamps)
+            {
+                if (continuationTimestamps.TryGetValue(curContinuation, out long timestampVal))
+                {
+                    continuationTimestamps.Remove(curContinuation);
+                    continuationTimestamps[newContinuation] = timestampVal;
+                }
+                else
+                {
+                    continuationTimestamps.TryAdd(newContinuation, Stopwatch.GetTimestamp());
+                }
+            }
+        }
+
+        internal static void TryAddRuntimeAsyncContinuationChainTimestamps(Continuation continuationChain)
+        {
+            var continuationTimestamps = GetOrCreateRuntimeAsyncContinuationTimestamps();
+            long timestamp = Stopwatch.GetTimestamp();
+            lock (continuationTimestamps)
+            {
+                Continuation? nc = continuationChain;
+                while (nc != null)
+                {
+                    continuationTimestamps.TryAdd(nc, timestamp);
+                    nc = nc.Next;
+                }
+            }
+        }
+
+        internal static void RemoveRuntimeAsyncContinuationTimestamp(Continuation continuation)
+        {
+            var continuationTimestamps = s_runtimeAsyncContinuationTimestamps;
+            if (continuationTimestamps is null)
+                return;
+
+            lock (continuationTimestamps)
+            {
+                continuationTimestamps.Remove(continuation);
+            }
+        }
+
+        internal static void RemoveRuntimeAsyncContinuationChainTimestamps(Continuation continuation, uint count)
+        {
+            var continuationTimestamps = s_runtimeAsyncContinuationTimestamps;
+            if (continuationTimestamps is null)
+                return;
+
+            lock (continuationTimestamps)
+            {
+                Continuation? nc = continuation;
+                for (uint i = 0; i < count && nc != null; i++)
+                {
+                    continuationTimestamps.Remove(nc);
+                    nc = nc.Next;
+                }
+            }
+        }
+
+        internal static void UpdateRuntimeAsyncTaskTimestamp(Task task, Continuation timestampSource)
+        {
+            long timestamp = 0;
+            var continuationTimestamps = s_runtimeAsyncContinuationTimestamps;
+            if (continuationTimestamps != null)
+            {
+                lock (continuationTimestamps)
+                {
+                    continuationTimestamps.TryGetValue(timestampSource, out timestamp);
+                }
+            }
+
+            if (timestamp == 0)
+            {
+                timestamp = Stopwatch.GetTimestamp();
+            }
+
+            var runtimeAsyncTaskTimestamps = GetOrCreateRuntimeAsyncTaskTimestamps();
+            lock (runtimeAsyncTaskTimestamps)
+            {
+                runtimeAsyncTaskTimestamps[task.Id] = timestamp;
+            }
+        }
+
+        internal static void RemoveRuntimeAsyncTask(Task task)
+        {
+            RemoveFromActiveTasks(task);
+
+            Dictionary<int, long>? runtimeAsyncTaskTimestamps = s_runtimeAsyncTaskTimestamps;
+            if (runtimeAsyncTaskTimestamps is null)
+                return;
+
+            lock (runtimeAsyncTaskTimestamps)
+            {
+                runtimeAsyncTaskTimestamps.Remove(task.Id);
+            }
+        }
+
+        internal static void RemoveRuntimeAsyncTask(Task task, Continuation continuationChain)
+        {
+            RemoveRuntimeAsyncTask(task);
+
+            Dictionary<object, long>? continuationTimestamps = s_runtimeAsyncContinuationTimestamps;
+            if (continuationTimestamps is null)
+                return;
+
+            lock (continuationTimestamps)
+            {
+                Continuation? nc = continuationChain;
+                while (nc != null)
+                {
+                    continuationTimestamps.Remove(nc);
+                    nc = nc.Next;
+                }
+            }
+        }
+#endif
 
         // We moved a number of Task properties into this class.  The idea is that in most cases, these properties never
         // need to be accessed during the life cycle of a Task, so we don't want to instantiate them every time.  Once
@@ -296,6 +440,7 @@ namespace System.Threading.Tasks
         // Constructs the task as already completed
         internal Task(bool canceled, TaskCreationOptions creationOptions, CancellationToken ct)
         {
+            _ = s_asyncDebuggingEnabled; // Debugger depends on Task cctor being run when any Task gets created
             int optionFlags = (int)creationOptions;
             if (canceled)
             {
@@ -315,6 +460,7 @@ namespace System.Threading.Tasks
         /// <summary>Constructor for use with promise-style tasks that aren't configurable.</summary>
         internal Task()
         {
+            _ = s_asyncDebuggingEnabled; // Debugger depends on Task cctor being run when any Task gets created
             m_stateFlags = (int)TaskStateFlags.WaitingForActivation | (int)InternalTaskOptions.PromiseTask;
         }
 
@@ -323,6 +469,7 @@ namespace System.Threading.Tasks
         // (action,TCO).  It should always be true.
         internal Task(object? state, TaskCreationOptions creationOptions, bool promiseStyle)
         {
+            _ = s_asyncDebuggingEnabled; // Debugger depends on Task cctor being run when any Task gets created
             Debug.Assert(promiseStyle, "Promise CTOR: promiseStyle was false");
 
             // Check the creationOptions. We allow the AttachedToParent option to be specified for promise tasks.
@@ -503,6 +650,7 @@ namespace System.Threading.Tasks
         internal Task(Delegate action, object? state, Task? parent, CancellationToken cancellationToken,
             TaskCreationOptions creationOptions, InternalTaskOptions internalOptions, TaskScheduler? scheduler)
         {
+            _ = s_asyncDebuggingEnabled; // Debugger depends on Task cctor being run when any Task gets created
             if (action == null)
             {
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.action);
@@ -1467,7 +1615,11 @@ namespace System.Threading.Tasks
         internal static readonly Task<VoidTaskResult> s_cachedCompleted = new Task<VoidTaskResult>(false, default, (TaskCreationOptions)InternalTaskOptions.DoNotDispose, default);
 
         /// <summary>Gets a task that's already been completed successfully.</summary>
-        public static Task CompletedTask => s_cachedCompleted;
+        public static Task CompletedTask
+        {
+            [Intrinsic]
+            get => s_cachedCompleted;
+        }
 
         /// <summary>
         /// Provides an event that can be used to wait for completion.
@@ -2264,12 +2416,13 @@ namespace System.Threading.Tasks
         }
 
         /// <summary>
-        /// ThreadPool's entry point into the Task.  The base behavior is simply to
-        /// use the entry point that's not protected from double-invoke; derived internal tasks
-        /// can override to customize their behavior, which is usually done by promises
-        /// that want to reuse the same object as a queued work item.
+        /// This is used internally to execute the Task directly. ThreadPool uses this,
+        /// and it is also used to invoke runtime async tasks directly.
+        /// The base behavior is simply to use the entry point that's not protected from
+        /// double-invoke; derived internal tasks can override to customize their behavior,
+        /// which is usually done by promises that want to reuse the same object as a queued work item.
         /// </summary>
-        internal virtual void ExecuteFromThreadPool(Thread threadPoolThread) => ExecuteEntryUnsafe(threadPoolThread);
+        internal virtual void ExecuteDirectly(Thread? threadPoolThread) => ExecuteEntryUnsafe(threadPoolThread);
 
         internal void ExecuteEntryUnsafe(Thread? threadPoolThread) // used instead of ExecuteEntry() when we don't have to worry about double-execution prevent
         {
@@ -2969,9 +3122,6 @@ namespace System.Threading.Tasks
         // to be able to see the method on the stack and inspect arguments).
         private bool InternalWaitCore(int millisecondsTimeout, CancellationToken cancellationToken)
         {
-#if TARGET_WASI
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
-#endif
             // If the task has already completed, there's nothing to wait for.
             bool returnValue = IsCompleted;
             if (returnValue)
@@ -3057,6 +3207,19 @@ namespace System.Threading.Tasks
         /// <returns>true if the task is completed; otherwise, false.</returns>
         private bool SpinThenBlockingWait(int millisecondsTimeout, CancellationToken cancellationToken)
         {
+            if (!RuntimeFeature.IsMultithreadingSupported)
+            {
+                if (IsCompleted)
+                {
+                    return true;
+                }
+                if (millisecondsTimeout == 0)
+                {
+                    return false;
+                }
+                RuntimeFeature.ThrowIfMultithreadingIsNotSupported();
+            }
+
             bool infiniteWait = millisecondsTimeout == Timeout.Infinite;
             uint startTimeTicks = infiniteWait ? 0 : (uint)Environment.TickCount;
             bool returnValue = SpinWait(millisecondsTimeout);
@@ -3140,13 +3303,15 @@ namespace System.Threading.Tasks
         {
             if (IsCompleted) return true;
 
+            Debug.Assert(RuntimeFeature.IsMultithreadingSupported);
+
             if (millisecondsTimeout == 0)
             {
                 // For 0-timeouts, we just return immediately.
                 return false;
             }
 
-            int spinCount = Threading.SpinWait.SpinCountforSpinBeforeWait;
+            int spinCount = Threading.SpinWait.SpinCountForSpinBeforeWait;
             SpinWait spinner = default;
             while (spinner.Count < spinCount)
             {
@@ -3467,10 +3632,22 @@ namespace System.Threading.Tasks
 
             switch (continuationObject)
             {
+#if !MONO
+                // Runtime async continuation is very cheap to check for since
+                // it is sealed. Its semantics cannot be described by
+                // ITaskCompletionAction because it should be inlined when
+                // there is only one, but run in parallel when there are
+                // multiple.
+                case RuntimeAsyncTaskContinuation tc:
+                    tc.Execute(canInline: canInlineContinuations);
+                    LogFinishCompletionNotification();
+                    return;
+#endif
+
                 // Handle the single IAsyncStateMachineBox case.  This could be handled as part of the ITaskCompletionAction
                 // but we want to ensure that inlining is properly handled in the face of schedulers, so its behavior
-                // needs to be customized ala raw Actions.  This is also the most important case, as it represents the
-                // most common form of continuation, so we check it first.
+                // needs to be customized ala raw Actions.  This is also one of the most important cases, as it represents the
+                // most common form of continuation, so we check it early.
                 case IAsyncStateMachineBox stateMachineBox:
                     AwaitTaskContinuation.RunOrScheduleAction(stateMachineBox, canInlineContinuations);
                     LogFinishCompletionNotification();
@@ -3547,6 +3724,12 @@ namespace System.Threading.Tasks
                                 log.RunningContinuationList(Id, i, currentContinuation);
                             switch (currentContinuation)
                             {
+#if !MONO
+                                case RuntimeAsyncTaskContinuation tc:
+                                    tc.Execute(canInline: false);
+                                    break;
+#endif
+
                                 case IAsyncStateMachineBox stateMachineBox:
                                     AwaitTaskContinuation.RunOrScheduleAction(stateMachineBox, allowInlining: false);
                                     break;
@@ -3580,6 +3763,12 @@ namespace System.Threading.Tasks
 
                 switch (currentContinuation)
                 {
+#if !MONO
+                    case RuntimeAsyncTaskContinuation tc:
+                        tc.Execute(canInlineContinuations);
+                        break;
+#endif
+
                     case IAsyncStateMachineBox stateMachineBox:
                         AwaitTaskContinuation.RunOrScheduleAction(stateMachineBox, canInlineContinuations);
                         break;
@@ -4614,7 +4803,7 @@ namespace System.Threading.Tasks
 
         // Record a continuation task or action.
         // Return true if and only if we successfully queued a continuation.
-        private bool AddTaskContinuation(object tc, bool addBeforeOthers)
+        internal bool AddTaskContinuation(object tc, bool addBeforeOthers)
         {
             Debug.Assert(tc != null);
 
@@ -4706,9 +4895,6 @@ namespace System.Threading.Tasks
         [MethodImpl(MethodImplOptions.NoOptimization)]  // this is needed for the parallel debugger
         public static void WaitAll(params Task[] tasks)
         {
-#if TARGET_WASI
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
-#endif
             if (tasks is null)
             {
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.tasks);
@@ -4734,9 +4920,6 @@ namespace System.Threading.Tasks
         [UnsupportedOSPlatform("browser")]
         public static void WaitAll(params ReadOnlySpan<Task> tasks)
         {
-#if TARGET_WASI
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
-#endif
             bool waitResult = WaitAllCore(tasks, Timeout.Infinite, default);
             Debug.Assert(waitResult, "expected wait to succeed");
         }
@@ -4774,9 +4957,6 @@ namespace System.Threading.Tasks
         [MethodImpl(MethodImplOptions.NoOptimization)]  // this is needed for the parallel debugger
         public static bool WaitAll(Task[] tasks, TimeSpan timeout)
         {
-#if TARGET_WASI
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
-#endif
             long totalMilliseconds = (long)timeout.TotalMilliseconds;
             if (totalMilliseconds is < -1 or > int.MaxValue)
             {
@@ -4821,9 +5001,6 @@ namespace System.Threading.Tasks
         [MethodImpl(MethodImplOptions.NoOptimization)]  // this is needed for the parallel debugger
         public static bool WaitAll(Task[] tasks, int millisecondsTimeout)
         {
-#if TARGET_WASI
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
-#endif
             if (tasks is null)
             {
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.tasks);
@@ -4858,9 +5035,6 @@ namespace System.Threading.Tasks
         [MethodImpl(MethodImplOptions.NoOptimization)]  // this is needed for the parallel debugger
         public static void WaitAll(Task[] tasks, CancellationToken cancellationToken)
         {
-#if TARGET_WASI
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
-#endif
             if (tasks is null)
             {
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.tasks);
@@ -4907,9 +5081,6 @@ namespace System.Threading.Tasks
         [MethodImpl(MethodImplOptions.NoOptimization)]  // this is needed for the parallel debugger
         public static bool WaitAll(Task[] tasks, int millisecondsTimeout, CancellationToken cancellationToken)
         {
-#if TARGET_WASI
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
-#endif
             if (tasks is null)
             {
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.tasks);
@@ -4932,9 +5103,6 @@ namespace System.Threading.Tasks
         [UnsupportedOSPlatform("browser")]
         public static void WaitAll(IEnumerable<Task> tasks, CancellationToken cancellationToken = default)
         {
-#if TARGET_WASI
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
-#endif
             if (tasks is null)
             {
                 ThrowHelper.ThrowArgumentNullException(ExceptionArgument.tasks);
@@ -4953,9 +5121,6 @@ namespace System.Threading.Tasks
         [UnsupportedOSPlatform("browser")]
         private static bool WaitAllCore(ReadOnlySpan<Task> tasks, int millisecondsTimeout, CancellationToken cancellationToken)
         {
-#if TARGET_WASI
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
-#endif
             if (millisecondsTimeout < -1)
             {
                 ThrowHelper.ThrowArgumentOutOfRangeException(ExceptionArgument.millisecondsTimeout);
@@ -4975,8 +5140,6 @@ namespace System.Threading.Tasks
 
             // If any of the waited-upon tasks end as Faulted or Canceled, set these to true.
             bool exceptionSeen = false, cancellationSeen = false;
-
-            bool returnValue = true;
 
             // Collects incomplete tasks in "waitedOnTaskList"
             for (int i = tasks.Length - 1; i >= 0; i--)
@@ -5016,27 +5179,35 @@ namespace System.Threading.Tasks
 
             if (waitedOnTaskList != null)
             {
-                // Block waiting for the tasks to complete.
-                returnValue = WaitAllBlockingCore(waitedOnTaskList, millisecondsTimeout, cancellationToken);
-
-                // If the wait didn't time out, ensure exceptions are propagated, and if a debugger is
-                // attached and one of these tasks requires it, that we notify the debugger of a wait completion.
-                if (returnValue)
+                if (!RuntimeFeature.IsMultithreadingSupported)
                 {
-                    // Add any exceptions for this task to the collection, and if it's wait
-                    // notification bit is set, store it to operate on at the end.
-                    foreach (Task task in waitedOnTaskList)
-                    {
-                        if (task.IsFaulted) exceptionSeen = true;
-                        else if (task.IsCanceled) cancellationSeen = true;
-                        if (task.IsWaitNotificationEnabled) AddToList(task, ref notificationTasks, initSize: 1);
-                    }
+                    if (millisecondsTimeout != 0)
+                        RuntimeFeature.ThrowIfMultithreadingIsNotSupported();
+
+                    return false;
+                }
+
+                // Block waiting for the tasks to complete.
+                if (!WaitAllBlockingCore(waitedOnTaskList, millisecondsTimeout, cancellationToken))
+                {
+                    return false;
+                }
+
+                // The wait didn't time out, so ensure exceptions are propagated, and if a debugger is
+                // attached and one of these tasks requires it, that we notify the debugger of a wait completion.
+                // Add any exceptions for this task to the collection, and if it's wait
+                // notification bit is set, store it to operate on at the end.
+                foreach (Task task in waitedOnTaskList)
+                {
+                    if (task.IsFaulted) exceptionSeen = true;
+                    else if (task.IsCanceled) cancellationSeen = true;
+                    if (task.IsWaitNotificationEnabled) AddToList(task, ref notificationTasks, initSize: 1);
                 }
             }
 
-            // Now that we're done and about to exit, if the wait completed and if we have
+            // Now that we're done and about to exit, if we have
             // any tasks with a notification bit set, signal the debugger if any requires it.
-            if (returnValue && notificationTasks != null)
+            if (notificationTasks != null)
             {
                 // Loop through each task tha that had its bit set, and notify the debugger
                 // about the first one that requires it.  The debugger will reset the bit
@@ -5049,7 +5220,7 @@ namespace System.Threading.Tasks
             }
 
             // If one or more threw exceptions, aggregate and throw them.
-            if (returnValue && (exceptionSeen || cancellationSeen))
+            if (exceptionSeen || cancellationSeen)
             {
                 // If the WaitAll was canceled and tasks were canceled but not faulted,
                 // prioritize throwing an OCE for canceling the WaitAll over throwing an
@@ -5064,7 +5235,7 @@ namespace System.Threading.Tasks
                 ThrowHelper.ThrowAggregateException(exceptions);
             }
 
-            return returnValue;
+            return true;
         }
 
         /// <summary>Adds an element to the list, initializing the list if it's null.</summary>
@@ -5086,11 +5257,9 @@ namespace System.Threading.Tasks
         [UnsupportedOSPlatform("browser")]
         private static bool WaitAllBlockingCore(List<Task> tasks, int millisecondsTimeout, CancellationToken cancellationToken)
         {
-#if TARGET_WASI
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
-#endif
             Debug.Assert(tasks != null, "Expected a non-null list of tasks");
             Debug.Assert(tasks.Count > 0, "Expected at least one task");
+            Debug.Assert(RuntimeFeature.IsMultithreadingSupported);
 
             bool waitCompleted = false;
             var mres = new SetOnCountdownMres(tasks.Count);
@@ -5357,6 +5526,14 @@ namespace System.Threading.Tasks
 
             if (signaledTaskIndex == -1 && tasks.Length != 0)
             {
+                if (!RuntimeFeature.IsMultithreadingSupported)
+                {
+                    if (millisecondsTimeout != 0)
+                        RuntimeFeature.ThrowIfMultithreadingIsNotSupported();
+
+                    return -1;
+                }
+
                 Task<Task> firstCompleted = TaskFactory.CommonCWAnyLogic(tasks, isSyncBlocking: true);
                 bool waitCompleted = firstCompleted.Wait(millisecondsTimeout, cancellationToken);
                 if (waitCompleted)
@@ -5387,6 +5564,7 @@ namespace System.Threading.Tasks
         /// <param name="result">The result to store into the completed task.</param>
         /// <returns>The successfully completed task.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)] // method looks long, but for a given TResult it results in a relatively small amount of asm
+        [Intrinsic]
         public static unsafe Task<TResult> FromResult<TResult>(TResult result)
         {
             // The goal of this function is to be give back a cached task if possible, or to otherwise give back a new task.
@@ -6267,7 +6445,7 @@ namespace System.Threading.Tasks
                 int count = taskCollection.Count;
                 if (count == 0)
                 {
-                    return new Task<TResult[]>(false, Array.Empty<TResult>(), TaskCreationOptions.None, default);
+                    return new Task<TResult[]>(false, [], TaskCreationOptions.None, default);
                 }
 
                 taskArray = new Task<TResult>[count];
@@ -6301,7 +6479,7 @@ namespace System.Threading.Tasks
             }
 
             return taskList.Count == 0 ?
-                new Task<TResult[]>(false, Array.Empty<TResult>(), TaskCreationOptions.None, default) :
+                new Task<TResult[]>(false, [], TaskCreationOptions.None, default) :
                 new WhenAllPromise<TResult>(taskList.ToArray());
         }
 
@@ -6378,7 +6556,7 @@ namespace System.Threading.Tasks
         {
             if (tasks.IsEmpty)
             {
-                return new Task<TResult[]>(false, Array.Empty<TResult>(), TaskCreationOptions.None, default);
+                return new Task<TResult[]>(false, [], TaskCreationOptions.None, default);
             }
 
             Task<TResult>[] tasksCopy = tasks.ToArray();
@@ -7069,6 +7247,8 @@ namespace System.Threading.Tasks
 
             return new UnwrapPromise<TResult>(outerTask, lookForOce);
         }
+
+        internal object? ContinuationForDiagnostics => m_continuationObject != this ? m_continuationObject : null;
 
         internal virtual Delegate[]? GetDelegateContinuationsForDebugger()
         {

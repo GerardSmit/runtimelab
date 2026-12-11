@@ -12,6 +12,8 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
+[assembly: DisableRuntimeMarshalling]
+
 public class StaticLibrary
 {
     static int s_primitiveInt = 10;
