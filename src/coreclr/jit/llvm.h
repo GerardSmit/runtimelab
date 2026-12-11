@@ -463,6 +463,7 @@ private:
 public:
     void AddUnhandledExceptionHandler();
     bool NeedsSingleEntryTryRegions() const;
+    void MarkLoopsForGcPolls();
     void Lower();
 
 private:

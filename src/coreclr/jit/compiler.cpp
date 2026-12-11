@@ -4979,29 +4979,7 @@ void Compiler::compCompile(void** methodCodePtr, uint32_t* methodCodeSize, JitFl
     DoPhase(this, PHASE_EXPAND_STACK_ARR, &Compiler::fgExpandStackArrayAllocations);
 
 #ifdef TARGET_LLVM
-    // NAOT-LLVM: threads running managed code cannot be hijacked for a GC suspension, so with threads
-    // every loop polls for it once per iteration (on its back edges).
-    if (JitConfig.JitGcPollLoops() != 0)
-    {
-        FlowGraphDfsTree* dfsTree = fgComputeDfs();
-        for (BasicBlock* const block : Blocks())
-        {
-            if (!dfsTree->Contains(block) || !block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH))
-            {
-                continue;
-            }
-
-            for (BasicBlock* const succ : block->Succs())
-            {
-                if (dfsTree->Contains(succ) && dfsTree->IsAncestor(succ, block))
-                {
-                    block->SetFlags(BBF_NEEDS_GCPOLL);
-                    optMethodFlags |= OMF_NEEDS_GCPOLLS;
-                    break;
-                }
-            }
-        }
-    }
+    m_llvm->MarkLoopsForGcPolls(); // NAOT-LLVM: no hijacking on WASM, so threaded code polls in loops.
 #endif // TARGET_LLVM
 
     // Insert GC Polls

@@ -128,6 +128,41 @@ bool Llvm::NeedsSingleEntryTryRegions() const
     return (m_ehModel == CORINFO_LLVM_EH_WASM) && (_compiler->compHndBBtabCount != 0);
 }
 
+//------------------------------------------------------------------------
+// MarkLoopsForGcPolls: Mark every loop back edge for a GC poll.
+//
+// Threads running managed code cannot be hijacked for a GC suspension, so
+// with threads ("JitGcPollLoops") every loop polls for it once per iteration.
+// The back edges are the DFS retreating edges; "fgInsertGCPolls" then inserts
+// the polls into the marked blocks.
+//
+void Llvm::MarkLoopsForGcPolls()
+{
+    if (JitConfig.JitGcPollLoops() == 0)
+    {
+        return;
+    }
+
+    FlowGraphDfsTree* dfsTree = _compiler->fgComputeDfs();
+    for (BasicBlock* const block : _compiler->Blocks())
+    {
+        if (!dfsTree->Contains(block) || !block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH))
+        {
+            continue;
+        }
+
+        for (BasicBlock* const succ : block->Succs())
+        {
+            if (dfsTree->Contains(succ) && dfsTree->IsAncestor(succ, block))
+            {
+                block->SetFlags(BBF_NEEDS_GCPOLL);
+                _compiler->optMethodFlags |= OMF_NEEDS_GCPOLLS;
+                break;
+            }
+        }
+    }
+}
+
 void Llvm::Lower()
 {
     initializeFunclets();
