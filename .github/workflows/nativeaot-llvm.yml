@@ -124,9 +124,12 @@ jobs:
           retention-days: 14
 
       # The runtime tests build against the in-tree layout (artifacts/bin), not against the packages.
+      # The library tests also build CoreLib, which compiles a file that the native build generates.
       # A tarball keeps the file modes.
       - name: Archive the in-tree build
-        run: tar -cf artifacts/bin.tar artifacts/bin
+        run: >-
+          tar -cf artifacts/bin.tar artifacts/bin
+          artifacts/obj/coreclr/$TARGET_OS.wasm.$BUILD_CONFIG/nativeaot/Runtime/Portable/AsmOffsetsPortable.cs
 
       - name: Upload the in-tree build
         uses: actions/upload-artifact@v4
