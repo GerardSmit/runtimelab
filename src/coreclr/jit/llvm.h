@@ -479,6 +479,7 @@ private:
     void lowerCall(GenTreeCall* callNode);
     void lowerRethrow(GenTreeCall* callNode);
     void lowerIndir(GenTreeIndir* indirNode);
+    void lowerIndirAlignment(GenTreeIndir* indir);
     void lowerStoreBlk(GenTreeBlk* storeBlkNode);
     void lowerArrLength(GenTreeArrCommon* node);
     void lowerReturn(GenTreeUnOp* retNode);
