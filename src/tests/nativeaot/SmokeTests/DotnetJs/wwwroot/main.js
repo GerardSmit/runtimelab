@@ -67,6 +67,11 @@ if (cancelResult !== 0) {
     result = 21;
 }
 
+if (!await exports.DotnetJs.App.Program.Interop.AwaitResumesOnMainThread()) {
+    console.log("Unexpected result from AwaitResumesOnMainThread");
+    result = 27;
+}
+
 var jsObject = { x: 42 };
 var jsObjectResult = exports.DotnetJs.App.Program.Interop.JSObject(jsObject);
 if (!jsObjectResult) {

@@ -23,6 +23,28 @@ partial class Program
         if (mathResult != 7)
             return 12;
 
+#if WASM_THREADS
+        // The JS interop of other threads runs on the main thread, also while it waits for them.
+        int threadResult = 0;
+        Exception threadException = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                threadResult = Interop.Math(1, 2, 3);
+            }
+            catch (Exception e)
+            {
+                threadException = e;
+            }
+        });
+        thread.Start();
+        thread.Join();
+        Console.WriteLine($"JS interop on another thread: {threadResult} {threadException}");
+        if (threadResult != 7)
+            return 26;
+#endif
+
         return 100;
     }
 
@@ -86,13 +108,23 @@ partial class Program
             }
             catch (Exception e)
             {
-                Console.WriteLine($"Unexpected Exception of type '{e.GetType().FullName}' with message '{e.Message}'");
+                Console.WriteLine($"Unexpected Exception {e}");
                 return 1;
             }
 
             return 2;
         }
         
+        [JSExport]
+        internal static async Task<bool> AwaitResumesOnMainThread()
+        {
+            // On a threaded build, the work runs on a thread pool thread, and the continuation back on the main thread.
+            int threadId = Environment.CurrentManagedThreadId;
+            int workThreadId = await Task.Run(() => Environment.CurrentManagedThreadId);
+            Console.WriteLine($"Awaited work on thread {workThreadId} from thread {threadId}, resumed on thread {Environment.CurrentManagedThreadId}");
+            return Environment.CurrentManagedThreadId == threadId && Math(1, 2, 3) == 7;
+        }
+
         [JSExport]
         internal static bool JSObject(JSObject jsObject)
         {
