@@ -814,6 +814,16 @@ bool Llvm::IsVirtualUnwindFrameVisible()
     return CallEEApi<EEAI_IsVirtualUnwindFrameVisible, bool>(m_pEECorInfo);
 }
 
+bool Llvm::IsStackTraceCallSiteTrackingEnabled()
+{
+    return CallEEApi<EEAI_IsStackTraceCallSiteTrackingEnabled, bool>(m_pEECorInfo);
+}
+
+unsigned Llvm::GetStackTraceCallSiteIndex(unsigned ilOffset)
+{
+    return CallEEApi<EEAI_GetStackTraceCallSiteIndex, unsigned>(m_pEECorInfo, ilOffset);
+}
+
 void Llvm::GetJitTestInfo(CorInfoLlvmJitTestKind kind, CORINFO_LLVM_JIT_TEST_INFO* pInfo)
 {
     CallEEApi<EEAI_GetJitTestInfo, CORINFO_GENERIC_HANDLE>(m_pEECorInfo, kind, pInfo);

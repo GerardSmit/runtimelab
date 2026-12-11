@@ -1842,10 +1842,21 @@ private:
 
     void RewriteShadowFrameReferences()
     {
+        bool recordCallSites = m_llvm->m_preciseVirtualUnwindFrameHasCallSite;
+        assert(!recordCallSites || (m_llvm->m_preciseVirtualUnwindFrameLclNum != BAD_VAR_NUM));
+        unsigned lastILOffset = BAD_IL_OFFSET;
+        unsigned lastCallSiteIndex = 0;
+
         for (BasicBlock* block : m_compiler->Blocks())
         {
             m_llvm->m_currentBlock = block;
             m_llvm->m_currentRange = &LIR::AsRange(block);
+
+            // The call site index stored in the frame is only known within a block. Blocks which do not start
+            // with an IL offset (e. g. those split off from a statement) keep using the index stored before them.
+            const unsigned UNKNOWN_CALL_SITE_INDEX = UINT_MAX;
+            unsigned currentCallSiteIndex = UNKNOWN_CALL_SITE_INDEX;
+            unsigned storedCallSiteIndex = UNKNOWN_CALL_SITE_INDEX;
 
             GenTree* node = m_llvm->CurrentRange().FirstNode();
             while (node != nullptr)
@@ -1854,6 +1865,30 @@ private:
                 {
                     node = RewriteLocal(node->AsLclVarCommon());
                     continue;
+                }
+                if (recordCallSites)
+                {
+                    if (node->OperIs(GT_IL_OFFSET))
+                    {
+                        // Inlined code is attributed to the call site in the root method.
+                        DebugInfo debugInfo = node->AsILOffset()->gtStmtDI.GetRoot();
+                        if (debugInfo.IsValid() && (debugInfo.GetLocation().GetOffset() != BAD_IL_OFFSET))
+                        {
+                            unsigned ilOffset = debugInfo.GetLocation().GetOffset();
+                            if (ilOffset != lastILOffset)
+                            {
+                                lastILOffset = ilOffset;
+                                lastCallSiteIndex = m_llvm->GetStackTraceCallSiteIndex(ilOffset);
+                            }
+                            currentCallSiteIndex = lastCallSiteIndex;
+                        }
+                    }
+                    else if ((currentCallSiteIndex != storedCallSiteIndex) &&
+                             (currentCallSiteIndex != UNKNOWN_CALL_SITE_INDEX) && m_llvm->mayVirtuallyUnwind(node))
+                    {
+                        InsertCallSiteIndexStore(node, currentCallSiteIndex);
+                        storedCallSiteIndex = currentCallSiteIndex;
+                    }
                 }
                 if (node->IsCall())
                 {
@@ -1868,6 +1903,18 @@ private:
 
         m_llvm->m_currentBlock = nullptr;
         m_llvm->m_currentRange = nullptr;
+    }
+
+    void InsertCallSiteIndexStore(GenTree* insertBefore, unsigned callSiteIndex)
+    {
+        // The call site index is the first field of the precise virtual unwind frame.
+        unsigned lclNum = m_llvm->m_preciseVirtualUnwindFrameLclNum;
+        GenTree* value = m_compiler->gtNewIconNode(static_cast<ssize_t>(callSiteIndex), TYP_I_IMPL);
+        GenTreeLclFld* store = m_compiler->gtNewStoreLclFldNode(lclNum, TYP_I_IMPL, 0, value);
+        m_llvm->CurrentRange().InsertBefore(insertBefore, value, store);
+        JITDUMP("Recording call site index %u before [%06u]\n", callSiteIndex, Compiler::dspTreeID(insertBefore));
+
+        RewriteLocal(store);
     }
 
     GenTree* RewriteLocal(GenTreeLclVarCommon* lclNode)

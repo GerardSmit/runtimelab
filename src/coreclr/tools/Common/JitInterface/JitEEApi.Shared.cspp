@@ -54,6 +54,8 @@ enum EEApiId
     EEAI_GetSparseVirtualUnwindInfo,
     EEAI_GetPreciseVirtualUnwindInfo,
     EEAI_IsVirtualUnwindFrameVisible,
+    EEAI_IsStackTraceCallSiteTrackingEnabled,
+    EEAI_GetStackTraceCallSiteIndex,
     EEAI_GetJitTestInfo,
     EEAI_Count
 };

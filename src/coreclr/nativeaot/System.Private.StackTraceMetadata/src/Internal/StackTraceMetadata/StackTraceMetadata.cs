@@ -339,6 +339,13 @@ namespace Internal.StackTraceMetadata
                 return GetDiagnosticMethodInfoFromStartAddressIfAvailable(methodStartAddress);
             }
 
+#if TARGET_WASM
+            public override IntPtr ConvertStackTraceIpToMethodStartAddress(IntPtr stackTraceIp, out int offset)
+            {
+                return StackTraceMetadata.ConvertStackTraceIpToMethodStartAddress(stackTraceIp, out offset);
+            }
+#endif
+
             public override string TryGetMethodStackFrameInfo(IntPtr methodStartAddress, int offset, bool needsFileInfo, out string owningType, out string genericArgs, out string methodSignature, out bool isStackTraceHidden, out string fileName, out int lineNumber)
             {
                 string methodName = GetMethodNameFromStartAddressIfAvailable(methodStartAddress, out owningType, out genericArgs, out methodSignature, out isStackTraceHidden, out int hashCode);

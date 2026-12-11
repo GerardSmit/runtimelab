@@ -240,7 +240,8 @@ namespace ILCompiler
             var stackTraceDocumentsNode = new StackTraceDocumentsNode();
             header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdStackTraceDocuments), stackTraceDocumentsNode);
 
-            if (!isWasm)
+            // NAOT-LLVM: on WASM, line numbers are only supported with precise virtual unwinding.
+            if (!isWasm || nodeFactory.TypeSystemContext.WasmMethodLevelVirtualUnwindModel == DependencyAnalysis.Wasm.WasmMethodLevelVirtualUnwindModel.Precise)
             {
                 var stackTraceLineNumbersNode = new StackTraceLineNumbersNode(commonFixupsTableNode, stackTraceDocumentsNode);
                 header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdStackTraceLineNumbers), stackTraceLineNumbersNode);

@@ -353,6 +353,7 @@ private:
     unsigned m_shadowStackLclNum = BAD_VAR_NUM;
     unsigned m_sparseVirtualUnwindFrameLclNum = BAD_VAR_NUM;
     unsigned m_preciseVirtualUnwindFrameLclNum = BAD_VAR_NUM;
+    bool m_preciseVirtualUnwindFrameHasCallSite = false;
     unsigned _llvmArgCount = 0;
 
 #ifdef DEBUG
@@ -423,6 +424,8 @@ private:
     CORINFO_GENERIC_HANDLE GetPreciseVirtualUnwindInfo(
         unsigned* pAbsoluteValue, unsigned shadowFrameSize, CORINFO_LLVM_EH_CLAUSE* pClauses, int clauseCount);
     bool IsVirtualUnwindFrameVisible();
+    bool IsStackTraceCallSiteTrackingEnabled();
+    unsigned GetStackTraceCallSiteIndex(unsigned ilOffset);
     void GetJitTestInfo(CorInfoLlvmJitTestKind kind, CORINFO_LLVM_JIT_TEST_INFO* pInfo);
 
     void ImposeOptimizationRequirement(GenTree* node, NodeOptimizationRequirement requirement);

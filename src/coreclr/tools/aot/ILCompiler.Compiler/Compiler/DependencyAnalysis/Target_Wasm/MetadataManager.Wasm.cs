@@ -28,6 +28,14 @@ namespace ILCompiler
             return false;
         }
 
+        public bool HasStackTraceLineNumbersWithPreciseVirtualUnwind(IWasmMethodCodeNode methodNode)
+        {
+            const MethodStackTraceVisibilityFlags flags =
+                MethodStackTraceVisibilityFlags.HasMetadata | MethodStackTraceVisibilityFlags.HasLineNumbers;
+            return HasStackTraceIpWithPreciseVirtualUnwind(methodNode) &&
+                (_stackTraceEmissionPolicy.GetMethodVisibility(methodNode.Method) & flags) == flags;
+        }
+
         public bool RequiresStackTraceIpWithPreciseVirtualUnwind(NodeFactory factory, IWasmMethodCodeNode methodNode)
         {
             Debug.Assert(methodNode.Marked);

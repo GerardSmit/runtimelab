@@ -505,6 +505,8 @@
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\WasmAbi.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\WasmMethodLevelVirtualUnwindModel.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\WasmPreciseVirtualUnwindInfoNode.cs" />
+    <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\WasmStackTraceCallSitesNode.cs" />
+    <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\StackTraceLineNumbersNode.Wasm.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\WasmFunctionType.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\LlvmWasmEmitter.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\NodeFactory.Wasm.cs" />

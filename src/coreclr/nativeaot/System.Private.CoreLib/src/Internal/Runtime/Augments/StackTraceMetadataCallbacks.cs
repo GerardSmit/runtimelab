@@ -25,5 +25,13 @@ namespace Internal.Runtime.Augments
         public abstract string TryGetMethodStackFrameInfo(IntPtr methodStartAddress, int offset, bool needsFileInfo, out string owningType, out string genericArgs, out string methodSignature, out bool isStackTraceHidden, out string fileName, out int lineNumber);
 
         public abstract DiagnosticMethodInfo TryGetDiagnosticMethodInfoFromStartAddress(IntPtr methodStartAddress);
+
+#if TARGET_WASM
+        /// <summary>
+        /// NAOT-LLVM: convert the given stack trace IP into the IP of its method and the offset within it. Stack trace
+        /// IPs on WASM are not code addresses, so the usual "IP - method start" computation does not apply.
+        /// </summary>
+        public abstract IntPtr ConvertStackTraceIpToMethodStartAddress(IntPtr stackTraceIp, out int offset);
+#endif
     }
 }

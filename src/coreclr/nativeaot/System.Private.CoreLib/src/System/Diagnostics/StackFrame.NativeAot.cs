@@ -68,8 +68,12 @@ namespace System.Diagnostics
                 return false;
             }
 
+#if TARGET_WASM // NAOT-LLVM: see "InitializeForIpAddress".
+            startAddress = _methodStartAddress;
+#else
             startAddress = _ipAddress - _nativeOffset;
             Debug.Assert(RuntimeImports.RhFindMethodStartAddress(_ipAddress) == startAddress);
+#endif
             return true;
         }
 
@@ -81,8 +85,12 @@ namespace System.Diagnostics
             if (_method != null)
                 return true;
 
+#if TARGET_WASM // NAOT-LLVM: see "InitializeForIpAddress".
+            IntPtr methodStartAddress = _methodStartAddress;
+#else
             IntPtr methodStartAddress = _ipAddress - _nativeOffset;
             Debug.Assert(RuntimeImports.RhFindMethodStartAddress(_ipAddress) == methodStartAddress);
+#endif
             methodStartAddress = ReflectionAugments.ConvertStackTraceIpToFunctionPointer(methodStartAddress);
             _method = ReflectionAugments.GetMethodBaseFromStartAddressIfAvailable(methodStartAddress);
             if (_method == null)
@@ -115,12 +123,26 @@ namespace System.Diagnostics
             }
             else if (_ipAddress != IntPtr.Zero)
             {
+#if TARGET_WASM
+                // NAOT-LLVM: stack trace IPs are not code addresses; the "native offset" is the index of the call site.
+                StackTraceMetadataCallbacks stackTraceCallbacks = RuntimeAugments.StackTraceCallbacksIfAvailable;
+                IntPtr methodStartAddress = RuntimeImports.RhFindMethodStartAddress(ipAddress);
+                _nativeOffset = 0;
+                if (stackTraceCallbacks != null)
+                {
+                    methodStartAddress = stackTraceCallbacks.ConvertStackTraceIpToMethodStartAddress(ipAddress, out _nativeOffset);
+                }
+                _methodStartAddress = methodStartAddress;
+#else
                 IntPtr methodStartAddress = RuntimeImports.RhFindMethodStartAddress(ipAddress);
 
                 _nativeOffset = (int)((nint)_ipAddress - (nint)methodStartAddress);
+#endif
                 _ilOffset = StackFrame.OFFSET_UNKNOWN;
 
+#if !TARGET_WASM
                 StackTraceMetadataCallbacks stackTraceCallbacks = RuntimeAugments.StackTraceCallbacksIfAvailable;
+#endif
                 if (stackTraceCallbacks != null)
                 {
                     _methodName = stackTraceCallbacks.TryGetMethodStackFrameInfo(methodStartAddress, _nativeOffset, needFileInfo, out _methodOwningType, out _methodGenericArgs, out _methodSignature, out _isStackTraceHidden, out _fileName, out _lineNumber);

@@ -11,6 +11,11 @@ namespace System.Diagnostics
     {
         private const string UnknownStackFrameString = "<unknown>";
 
+        /// <summary>
+        /// The method-level IP of this frame (the IP of a frame may represent a call site within the method).
+        /// </summary>
+        private IntPtr _methodStartAddress;
+
 #pragma warning disable CA1822 // Member 'GetNativeIPAddress' does not access instance data and can be marked as static
         internal IntPtr GetNativeIPAddress()
 #pragma warning restore CA1822
@@ -19,11 +24,18 @@ namespace System.Diagnostics
             return 0;
         }
 
-        private static int GetNativeOffsetImpl()
+        private int GetNativeOffsetImpl()
         {
+            // With precise virtual unwinding, the "native offset" is the (1-based) index of the call site the frame is at,
+            // or zero for frames that do not record their call site.
+            if (RuntimeAugments.PreciseVirtualUnwind)
+            {
+                return _nativeOffset;
+            }
+
             // We could in principle make this work on Browser with the native unwind scheme. However, it would involve
-            // parsing the WASM binary, which is not easy to obtain, and in general, we don't want to keep it in memory,
-            // and it would not be possible at all with precise virtual unwinding. So, we return OFFSET_UNKNOWN.
+            // parsing the WASM binary, which is not easy to obtain, and in general, we don't want to keep it in memory.
+            // So, we return OFFSET_UNKNOWN.
             return OFFSET_UNKNOWN;
         }
 

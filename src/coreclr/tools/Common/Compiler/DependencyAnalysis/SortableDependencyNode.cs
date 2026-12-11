@@ -106,6 +106,7 @@ namespace ILCompiler.DependencyAnalysis
             StackTraceEmbeddedMetadataNode,
             StackTraceMethodMappingNode,
             WasmPreciseVirtualUnwindInfoNode,
+            WasmStackTraceCallSitesNode,
             ArrayOfEmbeddedDataNode,
             InterfaceDispatchCellInfoSection,
             InterfaceDispatchCellSection,
