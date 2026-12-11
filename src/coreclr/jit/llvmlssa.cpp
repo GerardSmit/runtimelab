@@ -1981,9 +1981,22 @@ private:
                     unreached();
             }
 
+            // Local fields carry no "unaligned" flag, derive it from the offset within the (aligned) shadow frame.
+            bool isUnaligned = false;
+            if (lclNode->OperIsLocalField() && !varTypeIsStruct(lclNode))
+            {
+                unsigned frameOffset = lclBaseOffset + lclNode->GetLclOffs();
+                unsigned accessAlignment = genTypeSize(lclNode);
+                isUnaligned = ((frameOffset % accessAlignment) != 0) || (accessAlignment > m_shadowFrameAlignment);
+            }
+
             lclNode->ChangeOper(indirOper);
             lclNode->AsIndir()->SetAddr(lclAddress);
             lclNode->gtFlags |= GTF_IND_NONFAULTING;
+            if (isUnaligned)
+            {
+                lclNode->gtFlags |= GTF_IND_UNALIGNED;
+            }
 
             if (GenTree::OperIsStore(indirOper))
             {

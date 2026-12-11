@@ -1314,8 +1314,9 @@ void Llvm::buildLocalField(GenTreeLclFld* lclFld)
     Value* structAddrValue = getLocalAddr(lclNum);
     Value* fieldAddressValue = gepOrAddrInBounds(structAddrValue, lclFld->GetLclOffs());
 
-    Value* loadValue = _builder.CreateLoad(llvmLoadType, fieldAddressValue);
+    llvm::LoadInst* loadValue = _builder.CreateLoad(llvmLoadType, fieldAddressValue);
     setSimdAccessAlignment(loadValue);
+    setLocalFieldAccessAlignment(structAddrValue, lclFld->GetLclOffs(), loadValue);
     mapGenTreeToValue(lclFld, loadValue);
 }
 
@@ -1323,7 +1324,8 @@ void Llvm::buildStoreLocalField(GenTreeLclFld* lclFld)
 {
     GenTree* data = lclFld->Data();
     ClassLayout* layout = lclFld->TypeIs(TYP_STRUCT) ? lclFld->GetLayout() : nullptr;
-    Value* addrValue = gepOrAddrInBounds(getLocalAddr(lclFld->GetLclNum()), lclFld->GetLclOffs());
+    Value* lclAddrValue = getLocalAddr(lclFld->GetLclNum());
+    Value* addrValue = gepOrAddrInBounds(lclAddrValue, lclFld->GetLclOffs());
 
     if (lclFld->TypeIs(TYP_STRUCT) && genActualTypeIsInt(data))
     {
@@ -1334,7 +1336,42 @@ void Llvm::buildStoreLocalField(GenTreeLclFld* lclFld)
         Type* llvmStoreType =
             (layout != nullptr) ? getLlvmTypeForStruct(layout) : getLlvmTypeForVarType(lclFld->TypeGet());
         Value* dataValue = consumeValue(data, llvmStoreType);
-        setSimdAccessAlignment(_builder.CreateStore(dataValue, addrValue));
+        llvm::StoreInst* storeInst = _builder.CreateStore(dataValue, addrValue);
+        setSimdAccessAlignment(storeInst);
+        setLocalFieldAccessAlignment(lclAddrValue, lclFld->GetLclOffs(), storeInst);
+    }
+}
+
+//------------------------------------------------------------------------
+// setLocalFieldAccessAlignment: Limit the alignment of a local field access.
+//
+// "GT_LCL_FLD" nodes carry no "unaligned" flag. The access is only as
+// aligned as the field's offset within the local allows, which is not
+// necessarily the natural alignment of the accessed type (e. g. fields
+// of "Pack=1" structs, or reinterpretations of a local).
+//
+// Arguments:
+//    lclAddrValue - The address of the local
+//    lclOffs      - Offset of the field within the local
+//    loadOrStore  - The load or store instruction accessing the field
+//
+void Llvm::setLocalFieldAccessAlignment(Value* lclAddrValue, unsigned lclOffs, Instruction* loadOrStore)
+{
+    llvm::Align lclAlign = llvm::Align(1);
+    if (llvm::AllocaInst* allocaInst = llvm::dyn_cast<llvm::AllocaInst>(lclAddrValue))
+    {
+        lclAlign = allocaInst->getAlign();
+    }
+
+    llvm::Align fieldAlign = llvm::commonAlignment(lclAlign, lclOffs);
+    if (llvm::LoadInst* load = llvm::dyn_cast<llvm::LoadInst>(loadOrStore))
+    {
+        load->setAlignment(std::min(load->getAlign(), fieldAlign));
+    }
+    else
+    {
+        llvm::StoreInst* store = llvm::cast<llvm::StoreInst>(loadOrStore);
+        store->setAlignment(std::min(store->getAlign(), fieldAlign));
     }
 }
 
@@ -1907,8 +1944,9 @@ void Llvm::buildInd(GenTreeIndir* indNode)
 {
     Type* loadLlvmType = getLlvmTypeForVarType(indNode->TypeGet());
     Value* addrValue = consumeAddressAndEmitNullCheck(indNode);
-    Value* loadValue = _builder.CreateLoad(loadLlvmType, addrValue);
+    llvm::LoadInst* loadValue = _builder.CreateLoad(loadLlvmType, addrValue);
     setSimdAccessAlignment(loadValue);
+    setIndirAccessProperties(indNode, loadValue);
 
     mapGenTreeToValue(indNode, loadValue);
 }
@@ -1942,11 +1980,55 @@ void Llvm::buildStoreInd(GenTreeStoreInd* storeIndOp)
             break;
 
         case GCInfo::WBF_NoBarrier:
-            setSimdAccessAlignment(_builder.CreateStore(dataValue, addrValue));
-            break;
+        {
+            llvm::StoreInst* storeInst = _builder.CreateStore(dataValue, addrValue);
+            setSimdAccessAlignment(storeInst);
+            setIndirAccessProperties(storeIndOp, storeInst);
+        }
+        break;
 
         default:
             unreached();
+    }
+}
+
+//------------------------------------------------------------------------
+// setIndirAccessProperties: Apply the "unaligned" and "volatile" flags of
+// an indirection to the LLVM load or store that implements it.
+//
+// Arguments:
+//    indir       - The "GT_IND" or "GT_STOREIND" node
+//    loadOrStore - The load or store instruction built for it
+//
+// Notes:
+//    Volatile accesses are marked "volatile", which keeps LLVM from removing
+//    or duplicating them, e. g. hoisting a volatile read out of a loop, and
+//    from reordering them with other volatile accesses. TODO-LLVM: .NET
+//    volatile accesses also have acquire/release semantics with respect to
+//    other memory accesses. Targets with a weak memory model, and threaded
+//    Wasm, need atomic orderings for that.
+//
+void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStore)
+{
+    bool isUnaligned = indir->IsUnaligned();
+    bool isVolatile = indir->IsVolatile();
+
+    if (llvm::LoadInst* load = llvm::dyn_cast<llvm::LoadInst>(loadOrStore))
+    {
+        if (isUnaligned)
+        {
+            load->setAlignment(llvm::Align(1));
+        }
+        load->setVolatile(isVolatile);
+    }
+    else
+    {
+        llvm::StoreInst* store = llvm::cast<llvm::StoreInst>(loadOrStore);
+        if (isUnaligned)
+        {
+            store->setAlignment(llvm::Align(1));
+        }
+        store->setVolatile(isVolatile);
     }
 }
 
