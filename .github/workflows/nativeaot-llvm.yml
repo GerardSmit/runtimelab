@@ -693,7 +693,9 @@ jobs:
         run: echo "$CHROMEWEBDRIVER" >> "$GITHUB_PATH"
 
       # The compiler of the host job is the published one, which a local build does not look for.
+      # Shorter than the job's timeout, so that the logs are still uploaded when the tests hang.
       - name: Build and run the tests
+        timeout-minutes: 100
         run: >-
           ./dotnet.sh build /t:Test "$TEST_PROJECT" -c $BUILD_CONFIG
           /p:TargetOS=$TARGET_OS /p:TargetArchitecture=wasm /p:TestNativeAot=true
