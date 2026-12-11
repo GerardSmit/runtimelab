@@ -54,7 +54,15 @@ namespace ILCompiler.DependencyAnalysis
 
         public override bool StaticDependenciesAreComputed => CompilationCompleted;
 
-        public override IEnumerable<DependencyListEntry> GetStaticDependencies(NodeFactory factory) => _dependencies;
+        public override IEnumerable<DependencyListEntry> GetStaticDependencies(NodeFactory factory)
+        {
+            if (factory.TypeSystemContext.IsWasmThunkTarget(_method))
+            {
+                AddDependency(((LLVMCodegenNodeFactory)factory).WasmThunkPool(_method), "Thunks for the thunk target");
+            }
+
+            return _dependencies;
+        }
 
         public void SetCode(ObjectNode.ObjectData data)
         {

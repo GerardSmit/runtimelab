@@ -14,6 +14,9 @@ namespace ILCompiler.DependencyAnalysis
         // TODO-LLVM: factor out into the CompilerTypeSystemContext like the virtual unwind mode.
         public virtual bool TargetsEmulatedEH() => throw new NotSupportedException();
 
+        // The list of the thunk pools for the runtime (see "WasmThunkPoolNode" in ILCompiler.LLVM). Not used by the scanner.
+        protected virtual WasmThunkPoolDirectoryNodeBase CreateWasmThunkPoolDirectoryNode() => null;
+
         private void AddWasmSpecificSections(ReadyToRunHeaderNode header)
         {
             if (!_context.Target.IsWasm)
@@ -24,6 +27,17 @@ namespace ILCompiler.DependencyAnalysis
                 WasmPreciseVirtualUnwindInfoNode node = new WasmPreciseVirtualUnwindInfoNode();
                 header.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdWasmPreciseVirtualUnwindInfo), node);
             }
+
+            if (CreateWasmThunkPoolDirectoryNode() is WasmThunkPoolDirectoryNodeBase thunkPoolDirectory)
+            {
+                header.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdWasmThunkPools), thunkPoolDirectory);
+            }
         }
+    }
+
+    public abstract class WasmThunkPoolDirectoryNodeBase : ObjectNode, ISymbolDefinitionNode
+    {
+        public int Offset => 0;
+        public abstract void AppendMangledName(NameMangler nameMangler, Internal.Text.Utf8StringBuilder sb);
     }
 }

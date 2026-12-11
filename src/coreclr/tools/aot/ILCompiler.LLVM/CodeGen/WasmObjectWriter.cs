@@ -859,7 +859,9 @@ namespace ILCompiler.ObjectWriter
                     case IWasmFunctionNode wasmFunctionNode:
                         return wasmFunctionNode.GetWasmFunctionType(factory);
                     case IMethodNode methodNode:
-                        return WasmAbi.GetWasmFunctionType(methodNode.Method);
+                        // Reverse P/Invoke methods use the native ABI.
+                        return WasmAbi.GetWasmFunctionType(methodNode.Method,
+                            methodNode.Method.IsUnmanagedCallersOnly ? WasmFunctionAbiOptions.IsNative : 0);
                     default:
                         // The below is rather fragile, but handling this precisely would require modifying producers of
                         // these nodes to provide more information (namely, the signature for function symbols).

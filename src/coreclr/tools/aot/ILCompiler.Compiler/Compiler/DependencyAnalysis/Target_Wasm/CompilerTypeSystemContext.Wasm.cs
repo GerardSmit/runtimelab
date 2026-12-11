@@ -6,6 +6,7 @@ using System.Diagnostics;
 
 using ILCompiler.DependencyAnalysis.Wasm;
 
+using Internal.IL.Stubs;
 using Internal.TypeSystem;
 
 namespace ILCompiler
@@ -36,6 +37,19 @@ namespace ILCompiler
                 throw new InvalidOperationException("WASM global base cannot be 0 (null)");
             }
             _wasmGlobalBase = globalBase;
+        }
+
+        /// <summary>
+        /// Returns whether the method is called through runtime-allocated thunks that pass it a context, which
+        /// it reads with "RhGetCurrentThunkContext". On WASM, these thunks are compiled ahead of time.
+        /// </summary>
+        public bool IsWasmThunkTarget(MethodDesc method)
+        {
+            // The reverse delegate marshalling stubs ("Marshal.GetFunctionPointerForDelegate") and the instantiating
+            // stubs of shared default interface methods on IDynamicInterfaceCastable implementations.
+            return method is DelegateMarshallingMethodThunk
+                    { Kind: DelegateMarshallingMethodThunkKind.ReverseOpenStatic or DelegateMarshallingMethodThunkKind.ReverseClosed }
+                || method is DefaultInterfaceMethodImplementationInstantiationThunk { UseContextFromRuntime: true };
         }
     }
 }

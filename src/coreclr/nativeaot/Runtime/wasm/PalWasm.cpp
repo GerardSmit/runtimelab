@@ -133,3 +133,13 @@ UInt32_BOOL PalVirtualProtect(_In_ void* pAddress, size_t size, uint32_t protect
     RhFailFast();
     return UInt32_FALSE;
 }
+
+// Defined in PalUnix.cpp and read by "RhGetCurrentThunkContext".
+extern PLATFORM_THREAD_LOCAL intptr_t tls_thunkData;
+
+// Called by the ahead-of-time compiled thunks (see "WasmThunkPoolNode" in the compiler) before they call their
+// target. This is the equivalent of what "RhCommonStub" does on other targets.
+EXTERN_C void RhpSetThunkContext(intptr_t context)
+{
+    tls_thunkData = context;
+}
