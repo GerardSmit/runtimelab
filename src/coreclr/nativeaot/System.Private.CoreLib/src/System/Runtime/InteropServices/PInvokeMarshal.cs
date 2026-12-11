@@ -111,7 +111,11 @@ namespace System.Runtime.InteropServices
 
             public PInvokeDelegateThunk(Delegate del)
             {
+#if TARGET_WASM // NAOT-LLVM: WASM thunks are compiled ahead of time for each target, see ThunkPool.Wasm.cs.
+                Thunk = ThunksHeap.AllocateThunk(s_thunkPoolHeap, del);
+#else
                 Thunk = RuntimeAugments.AllocateThunk(s_thunkPoolHeap);
+#endif
                 if (Thunk == IntPtr.Zero)
                 {
                     throw new OutOfMemoryException();

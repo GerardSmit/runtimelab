@@ -46,5 +46,6 @@ namespace Internal.Runtime
         ExactMethodInstantiationsHashtable          = 36,
 
         BlobIdWasmPreciseVirtualUnwindInfo          = 37,
+        BlobIdWasmThunkPools                        = 38,
     }
 }

@@ -329,18 +329,14 @@ namespace PInvokeTests
             TestSafeHandle();
             TestStringArray();
             TestSizeParamIndex();
-#if !CODEGEN_WASM // TODO-LLVM: GetFunctionPointerForDelegate NYI on WASM.
             TestDelegate();
-#endif
             TestStruct();
             TestLayoutClassPtr();
             TestLayoutClass();
             TestAsAny();
             TestMarshalStructAPIs();
             TestWithoutPreserveSig();
-#if !CODEGEN_WASM // TODO-LLVM: GetFunctionPointerForDelegate NYI on WASM.
             TestForwardDelegateWithUnmanagedCallersOnly();
-#endif
             TestDecimal();
             TestDifferentModopts();
             TestFunctionPointers();
@@ -930,13 +926,11 @@ namespace PInvokeTests
             }
             ThrowIfNotEquals(true, pass, "Struct marshalling scenario6 failed.");
 
-#if !CODEGEN_WASM // TODO-LLVM: GetFunctionPointerForDelegate NYI on WASM.
             Callbacks callbacks = new Callbacks();
             callbacks.callback0 = new Callback0(callbackFunc0);
             callbacks.callback1 = new Callback1(callbackFunc1);
             callbacks.callback2 = new Callback2(callbackFunc2);
             ThrowIfNotEquals(true,  RegisterCallbacks(ref callbacks), "Scenario 7: Struct with delegate marshalling failed");
-#endif
         }
 
         private static void TestLayoutClassPtr()

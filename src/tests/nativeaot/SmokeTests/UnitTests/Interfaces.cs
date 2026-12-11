@@ -51,9 +51,7 @@ public class Interfaces
         TestRuntime108229Regression.Run();
         TestRuntime109893Regression.Run();
         TestCovariantReturns.Run();
-#if !CODEGEN_WASM
         TestDynamicInterfaceCastable.Run();
-#endif
         TestStaticInterfaceMethodsAnalysis.Run();
         TestStaticInterfaceMethods.Run();
         TestSimpleStaticDefaultInterfaceMethods.Run();
@@ -67,9 +65,7 @@ public class Interfaces
         TestDefaultDynamicStaticNonGeneric.Run();
         TestDefaultDynamicStaticGeneric.Run();
         TestDynamicStaticGenericVirtualMethods.Run();
-#if !CODEGEN_WASM
         TestRuntime109496Regression.Run();
-#endif
         TestRuntime113664Regression.Run();
         TestRuntime125577Regression.Run();
 
@@ -1162,7 +1158,6 @@ public class Interfaces
                     throw new Exception();
             }
 
-#if !CODEGEN_WASM
             {
                 IInterface o = (IInterface)new CastableClass<IInterface, IInterfaceCastableImpl<Atom>>();
                 if (o.GetCookie() != "Atom")
@@ -1174,7 +1169,6 @@ public class Interfaces
                 if (o.GetCookie() != "Atom")
                     throw new Exception();
             }
-#endif
         }
     }
 

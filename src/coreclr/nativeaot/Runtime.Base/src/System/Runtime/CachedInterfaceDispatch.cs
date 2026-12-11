@@ -185,6 +185,7 @@ namespace System.Runtime
                                                                                     DispatchResolve.ResolveFlags.IDynamicInterfaceCastable,
                                                                                     ppGenericContext);
 
+#if !TARGET_WASM // NAOT-LLVM: WASM function pointers are table indices and cannot carry flags, see ThunkPool.Wasm.cs.
             if ((result & (nint)DispatchMapCodePointerFlags.RequiresInstantiatingThunkFlag) != 0)
             {
                 result &= ~(nint)DispatchMapCodePointerFlags.RequiresInstantiatingThunkFlag;
@@ -193,6 +194,7 @@ namespace System.Runtime
             {
                 *ppGenericContext = null;
             }
+#endif
 
             return result;
         }

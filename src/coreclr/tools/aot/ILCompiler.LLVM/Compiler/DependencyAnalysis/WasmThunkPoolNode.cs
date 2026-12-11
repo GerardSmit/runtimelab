@@ -1,0 +1,229 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+
+using ILCompiler.DependencyAnalysis.Wasm;
+
+using Internal.Text;
+using Internal.TypeSystem;
+
+//
+// On other targets, the runtime maps thunks from a template at run time (see "ThunkPool.cs"). Each thunk loads
+// its own context and jumps to a common stub, which is signature-agnostic. WASM can do neither: code cannot be
+// created at run time, and the caller and callee signatures must match. We therefore compile the thunks ahead
+// of time, in fixed-size pools. A pool belongs to one thunk target - a method that reads its context with
+// "RhGetCurrentThunkContext" - and its thunks have the signature of the target. Thunk N loads the context from
+// slot N of its pool, stores it with "RhpSetThunkContext" and calls the target, forwarding all its arguments.
+// The runtime (see "ThunkPool.Wasm.cs") finds the pools through the "BlobIdWasmThunkPools" blob and hands out
+// the slots.
+//
+// The thunk targets are the reverse delegate marshalling stubs ("Marshal.GetFunctionPointerForDelegate") and the
+// instantiating stubs of shared default interface methods on IDynamicInterfaceCastable implementations, which
+// get their generic context from the runtime.
+//
+// The pool layout (keep in sync with "ThunkPool.Wasm.cs"):
+//   nint Target;           // The function pointer of the target.
+//   nint Count;            // The number of thunks in the pool.
+//   nint Thunks[Count];    // The function pointers of the thunks.
+//   nint Contexts[Count];  // The context slots, written at run time.
+//
+namespace ILCompiler.DependencyAnalysis
+{
+    internal sealed class WasmThunkPoolNode : ObjectNode, ISymbolDefinitionNode
+    {
+        // TODO-LLVM: make this configurable. Pools cannot grow at run time; allocating a thunk from an exhausted
+        // pool throws.
+        public const int ThunkCount = 32;
+        private const int HeaderSlotCount = 2;
+
+        private readonly MethodDesc _target;
+        private readonly WasmThunkNode[] _thunks;
+
+        public WasmThunkPoolNode(MethodDesc target)
+        {
+            _target = target;
+            _thunks = new WasmThunkNode[ThunkCount];
+            for (int i = 0; i < _thunks.Length; i++)
+            {
+                _thunks[i] = new WasmThunkNode(this, i);
+            }
+        }
+
+        public MethodDesc Target => _target;
+
+        public int Offset => 0;
+        public override bool IsShareable => false;
+        public override bool StaticDependenciesAreComputed => true;
+        public override int ClassCode => 1218417351;
+
+        public override ObjectNodeSection GetSection(NodeFactory factory) => ObjectNodeSection.DataSection;
+
+        public static int GetContextSlotOffset(NodeFactory factory, int index) =>
+            (HeaderSlotCount + ThunkCount + index) * factory.Target.PointerSize;
+
+        public void AppendMangledName(NameMangler nameMangler, Utf8StringBuilder sb)
+        {
+            sb.Append(nameMangler.CompilationUnitPrefix).Append("__WasmThunkPool_"u8).Append(nameMangler.GetMangledMethodName(_target));
+        }
+
+        protected override string GetName(NodeFactory factory) => this.GetMangledName(factory.NameMangler);
+
+        public override ObjectData GetData(NodeFactory factory, bool relocsOnly)
+        {
+            ObjectDataBuilder builder = new ObjectDataBuilder(factory, relocsOnly);
+            builder.RequireInitialAlignment(factory.Target.PointerSize);
+            builder.AddSymbol(this);
+
+            builder.EmitPointerReloc(GetTargetNode(factory));
+            builder.EmitNaturalInt(ThunkCount);
+            foreach (WasmThunkNode thunk in _thunks)
+            {
+                builder.EmitPointerReloc(thunk);
+            }
+            builder.EmitZeros(ThunkCount * factory.Target.PointerSize);
+
+            Debug.Assert(relocsOnly || builder.CountBytes == GetContextSlotOffset(factory, ThunkCount));
+            return builder.ToObjectData();
+        }
+
+        public IMethodNode GetTargetNode(NodeFactory factory) => factory.MethodEntrypoint(_target);
+
+        public override int CompareToImpl(ISortableNode other, CompilerComparer comparer)
+        {
+            return comparer.Compare(_target, ((WasmThunkPoolNode)other)._target);
+        }
+    }
+
+    internal sealed class WasmThunkNode : ObjectNode, ISymbolDefinitionNode, IWasmFunctionNode
+    {
+        private readonly WasmThunkPoolNode _pool;
+        private readonly int _index;
+
+        public WasmThunkNode(WasmThunkPoolNode pool, int index)
+        {
+            _pool = pool;
+            _index = index;
+        }
+
+        public int Offset => 0;
+        public override bool IsShareable => false;
+        public override bool StaticDependenciesAreComputed => true;
+        public override int ClassCode => -1704394931;
+
+        public override ObjectNodeSection GetSection(NodeFactory factory) => ObjectNodeSection.TextSection;
+
+        public WasmFunctionType GetWasmFunctionType(NodeFactory factory)
+        {
+            MethodDesc target = _pool.Target;
+            return WasmAbi.GetWasmFunctionType(target, target.IsUnmanagedCallersOnly ? WasmFunctionAbiOptions.IsNative : 0);
+        }
+
+        public void AppendMangledName(NameMangler nameMangler, Utf8StringBuilder sb)
+        {
+            sb.Append(nameMangler.CompilationUnitPrefix).Append("__WasmThunk_"u8).Append(_index.ToStringInvariant()).Append("_"u8);
+            sb.Append(nameMangler.GetMangledMethodName(_pool.Target));
+        }
+
+        protected override string GetName(NodeFactory factory) => this.GetMangledName(factory.NameMangler);
+
+        public override ObjectData GetData(NodeFactory factory, bool relocsOnly)
+        {
+            LlvmWasmEmitter encoder = new LlvmWasmEmitter(factory, relocsOnly);
+            IMethodNode target = _pool.GetTargetNode(factory);
+            ISymbolNode setThunkContext = ((LLVMCodegenNodeFactory)factory).WasmSetThunkContextHelper;
+
+            if (relocsOnly)
+            {
+                encoder.Builder.EmitPointerReloc(target);
+                encoder.Builder.EmitPointerReloc(setThunkContext);
+            }
+            else
+            {
+                encoder.DefineLocals();
+
+                // RhpSetThunkContext(Contexts[index]).
+                encoder.EmitNaturalConst(_pool, WasmThunkPoolNode.GetContextSlotOffset(factory, _index));
+                encoder.EmitLoad(encoder.GetNaturalIntType());
+                encoder.EmitCall(setThunkContext);
+
+                // return Target(<all arguments>).
+                int argCount = GetWasmFunctionType(factory).Parameters.Length;
+                for (uint argIndex = 0; argIndex < argCount; argIndex++)
+                {
+                    encoder.EmitLocalGet(argIndex);
+                }
+                encoder.EmitCall(target);
+                encoder.EmitEnd();
+            }
+
+            encoder.Builder.AddSymbol(this);
+            return encoder.Builder.ToObjectData();
+        }
+
+        public override int CompareToImpl(ISortableNode other, CompilerComparer comparer)
+        {
+            WasmThunkNode otherThunk = (WasmThunkNode)other;
+            int result = comparer.Compare(_pool.Target, otherThunk._pool.Target);
+            return result != 0 ? result : _index.CompareTo(otherThunk._index);
+        }
+    }
+
+    /// <summary>
+    /// The native "void RhpSetThunkContext(intptr_t context)" runtime helper, called by <see cref="WasmThunkNode"/>.
+    /// </summary>
+    internal sealed class WasmSetThunkContextHelperNode() : ExternFunctionSymbolNode(new Utf8String("RhpSetThunkContext")), IWasmFunctionNode
+    {
+        public WasmFunctionType GetWasmFunctionType(NodeFactory factory)
+        {
+            return new WasmFunctionType(WasmValueType.Invalid, [WasmAbi.GetNaturalIntType(factory.Target)]);
+        }
+
+        public override int ClassCode => 1001735367;
+    }
+
+    /// <summary>
+    /// The list of all thunk pools in the image, exposed to the runtime as the "BlobIdWasmThunkPools" blob.
+    /// Format: nint Count; WasmThunkPool* Pools[Count].
+    /// </summary>
+    internal sealed class WasmThunkPoolDirectoryNode : WasmThunkPoolDirectoryNodeBase
+    {
+        public override bool IsShareable => false;
+        public override bool StaticDependenciesAreComputed => true;
+
+        public override int ClassCode => -1395584121;
+
+        public override ObjectNodeSection GetSection(NodeFactory factory) => ObjectNodeSection.ReadOnlyDataSection;
+
+        public override void AppendMangledName(NameMangler nameMangler, Utf8StringBuilder sb)
+        {
+            sb.Append(nameMangler.CompilationUnitPrefix).Append("__WasmThunkPools"u8);
+        }
+
+        protected override string GetName(NodeFactory factory) => this.GetMangledName(factory.NameMangler);
+
+        public override ObjectData GetData(NodeFactory factory, bool relocsOnly)
+        {
+            if (relocsOnly)
+            {
+                return new ObjectData([], [], 1, [this]); // This is a summary node that has no dependencies of its own.
+            }
+
+            List<WasmThunkPoolNode> pools = ((LLVMCodegenNodeFactory)factory).GetMarkedWasmThunkPools();
+            pools.Sort(CompilerComparer.Instance);
+
+            ObjectDataBuilder builder = new ObjectDataBuilder(factory, relocsOnly);
+            builder.RequireInitialAlignment(factory.Target.PointerSize);
+            builder.AddSymbol(this);
+            builder.EmitNaturalInt(pools.Count);
+            foreach (WasmThunkPoolNode pool in pools)
+            {
+                builder.EmitPointerReloc(pool);
+            }
+
+            return builder.ToObjectData();
+        }
+    }
+}

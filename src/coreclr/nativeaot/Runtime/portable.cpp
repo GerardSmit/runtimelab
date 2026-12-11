@@ -372,7 +372,7 @@ FCIMPLEND
 
 FCIMPL0(void *, RhGetCommonStubAddress)
 {
-    ASSERT_UNCONDITIONALLY("NYI");
+    // NAOT-LLVM: there is no common stub; the thunks are compiled ahead of time and call their targets directly.
     return NULL;
 }
 FCIMPLEND

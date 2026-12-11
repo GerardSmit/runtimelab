@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
@@ -20,6 +21,7 @@ namespace ILCompiler.DependencyAnalysis
         private readonly Dictionary<string, ExternMethodCellNode> _externMethodCells = new();
         private readonly NodeCache<ExternMethodCellNode, ExternWasmMethodNode> _externWasmMethods =
             new(methodCell => new ExternWasmMethodNode(methodCell));
+        private readonly ConcurrentDictionary<MethodDesc, WasmThunkPoolNode> _wasmThunkPools = new();
 
         public LLVMCodegenNodeFactory(
             LLVMCodegenConfigProvider options,
@@ -74,6 +76,30 @@ namespace ILCompiler.DependencyAnalysis
         }
 
         internal ExternWasmMethodNode ExternWasmMethod(ExternMethodCellNode methodCell) => _externWasmMethods.GetOrAdd(methodCell);
+
+        internal ISymbolNode WasmSetThunkContextHelper { get; } = new WasmSetThunkContextHelperNode();
+
+        /// <summary>
+        /// Gets the pool of statically compiled thunks for a thunk target. See <see cref="WasmThunkPoolNode"/>.
+        /// </summary>
+        internal WasmThunkPoolNode WasmThunkPool(MethodDesc target) =>
+            _wasmThunkPools.GetOrAdd(target, static target => new WasmThunkPoolNode(target));
+
+        internal List<WasmThunkPoolNode> GetMarkedWasmThunkPools()
+        {
+            List<WasmThunkPoolNode> pools = new();
+            foreach (WasmThunkPoolNode pool in _wasmThunkPools.Values)
+            {
+                if (pool.Marked)
+                {
+                    pools.Add(pool);
+                }
+            }
+
+            return pools;
+        }
+
+        protected override WasmThunkPoolDirectoryNodeBase CreateWasmThunkPoolDirectoryNode() => new WasmThunkPoolDirectoryNode();
 
         protected override IMethodNode CreateMethodEntrypointNode(MethodDesc method)
         {
