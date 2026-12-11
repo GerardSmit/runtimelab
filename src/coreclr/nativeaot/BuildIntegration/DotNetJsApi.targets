@@ -74,6 +74,15 @@
     <UnmanagedEntryPointsAssembly Include="System.Runtime.InteropServices.JavaScript" />
   </ItemGroup>
 
+  <!-- The JS runtime finds a [JSExport] by the name of its exported wrapper, in the referenced assemblies
+       as well as in the application. The ones of the application are always compiled. -->
+  <Target Name="ExportJSExportsOfReferences" AfterTargets="ComputeIlcCompileInputs">
+    <ItemGroup>
+      <_JSExportsAssembly Include="@(IlcReference->'%(Filename)')" Exclude="@(DefaultFrameworkAssemblies->'%(Filename)');@(UnmanagedEntryPointsAssembly)" />
+      <UnmanagedEntryPointsAssembly Include="@(_JSExportsAssembly->Distinct())" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="PrepareDotNetJsApiForLinking">
     <PropertyGroup>
       <_EmccExportedLibraryFunction>&quot;[@(EmccExportedLibraryFunction -> '%27%(Identity)%27', ',')]&quot;</_EmccExportedLibraryFunction>
