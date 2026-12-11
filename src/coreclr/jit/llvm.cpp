@@ -880,6 +880,9 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     const char* dataLayout)
 {
     SingleThreadedCompilationContext* context = new SingleThreadedCompilationContext(flags, path);
+    // The module is named after its output path, which LLVM also records in the bitcode by default. Record just the
+    // file name so that the output does not depend on the directory the compilation happens in.
+    context->Module.setSourceFileName(llvm::sys::path::filename(path));
     context->Module.setTargetTriple(llvm::Triple(triple));
     context->Module.setDataLayout(dataLayout);
 
