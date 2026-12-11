@@ -1054,6 +1054,10 @@ if (MSVC)
   set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
   set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF)
   set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_CHECKED OFF)
+  # NAOT-LLVM: link-time code generation takes minutes, builds whose output is not shipped can turn it off.
+  if (NAOT_LLVM_NO_LTCG)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
+  endif()
 
   if (CLR_CMAKE_HOST_ARCH_AMD64)
     # The generator expression in the following command means that the /homeparams option is added only for debug builds for C and C++ source files

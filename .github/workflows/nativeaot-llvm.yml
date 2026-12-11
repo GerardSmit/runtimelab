@@ -198,8 +198,15 @@ jobs:
           "LLVM_CMAKE_CONFIG=$LlvmCmakeConfig" >> $env:GITHUB_ENV
           "LLVM_CMAKE_CONFIG_RELEASE=$LlvmCmakeConfig" >> $env:GITHUB_ENV
 
+      # Pull requests never publish the compiler, so they build it without link-time code generation (and
+      # without the profile-guided optimization which needs it): that saves minutes of linking.
       - name: Build the ILC and RyuJit cross-compilers
-        run: ./build.cmd clr.llvmjit+clr.aot -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
+        run: |
+          $FastLinkArgs = @()
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            $FastLinkArgs = '/p:NoPgoOptimize=true', '-cmakeargs', '-DNAOT_LLVM_NO_LTCG=ON'
+          }
+          ./build.cmd clr.llvmjit+clr.aot -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID @FastLinkArgs
 
       # The host packages only hold the compiler and its build integration, so they need no libraries.
       - name: Build the host packages
@@ -253,7 +260,7 @@ jobs:
       NAOT_TOOLS_DIR: /__w/naot-tools
       OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
       # The compiler cache, set up the way eng/pipelines/coreclr/templates/setup-sccache.yml does it for
-      # the upstream builds. Kept smaller than upstream's 5 GB: every run saves a new cache entry, and the
+      # the upstream builds. Kept smaller than upstream's 5 GB: every push saves a new cache entry, and the
       # repository's cache storage is limited.
       SCCACHE_VERSION: 0.15.0
       SCCACHE_DIR: /__w/sccache
@@ -325,9 +332,11 @@ jobs:
         if: always()
         run: sccache --show-stats || true
 
+      # Only pushes save the cache: pull requests can restore the entries of the base branch, while their
+      # own would only be visible to themselves and would push the LLVM builds out of the cache storage.
       # Saved even when the build failed: the objects compiled before the failure are still valid.
       - name: Save the compiler cache
-        if: always()
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/feature/NativeAOT-LLVM'
         uses: actions/cache/save@v4
         with:
           path: ${{ env.SCCACHE_DIR }}
