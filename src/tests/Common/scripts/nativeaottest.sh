@@ -14,7 +14,19 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &> /dev/null && pwd)
 source $SCRIPT_DIR/../../../../eng/testing/FindWasmHostExecutable.sh "$1/native/$2"
 
 if [ -n "${WASM_HOST_EXECUTABLE}" ]; then
-  $WASM_HOST_EXECUTABLE "$WASM_BINARY_TO_EXECUTE" "${@:3}"
+  if [[ "$WASM_BINARY_TO_EXECUTE" != *.wasm ]]; then
+    $WASM_HOST_EXECUTABLE "$WASM_BINARY_TO_EXECUTE" "${@:3}"
+    exit $?
+  fi
+
+  # "wasi:cli/exit" only signals success or failure, so we ask the test to print its exit code instead.
+  __WasiStdErrFile="$WASM_BINARY_TO_EXECUTE.stderr"
+  $WASM_HOST_EXECUTABLE --env DOTNET_WASI_PRINT_EXIT_CODE=1 "$WASM_BINARY_TO_EXECUTE" "${@:3}" 2> "$__WasiStdErrFile"
+  __WasiExitCode=$?
+  cat "$__WasiStdErrFile" 1>&2
+  __WasiPrintedExitCode=$(awk '/^WASM EXIT -?[0-9]+/ { val = $3 } END { print val }' "$__WasiStdErrFile")
+  rm -f "$__WasiStdErrFile"
+  exit ${__WasiPrintedExitCode:-$__WasiExitCode}
 else
   exename=$(basename $2 .dll)
   chmod +x $1/native/$exename

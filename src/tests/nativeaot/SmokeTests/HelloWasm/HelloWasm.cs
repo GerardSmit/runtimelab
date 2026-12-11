@@ -5126,7 +5126,8 @@ class EventLoopTestClass
             await timer.WaitForNextTickAsync();
         }
         TimeSpan elapsed = Stopwatch.GetElapsedTime(startTime);
-        EndEventLoopTest(elapsed >= delay, "Event loop integration (timers)");
+        // The timers of the JS hosts have a resolution of a millisecond and may fire that much early.
+        EndEventLoopTest(elapsed >= delay - TimeSpan.FromMilliseconds(1), "Event loop integration (timers)");
     }
 
     private static void EndEventLoopTest(bool success, string test)

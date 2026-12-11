@@ -1,4 +1,4 @@
-# Builds the NativeAOT-LLVM compiler and runtime packages, smoke tests them, and publishes them to
+# Builds the NativeAOT-LLVM compiler and runtime packages, tests them, and publishes them to
 # this repository owner's GitHub Packages NuGet feed (https://nuget.pkg.github.com/<owner>/index.json).
 #
 # Package set (all with the same version):
@@ -6,6 +6,19 @@
 #   runtime.<host rid>.Microsoft.DotNet.ILCompiler.LLVM     ILC and the LLVM RyuJit, per build machine OS
 #   runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM   runtime and framework for browser-wasm
 #   runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM      runtime and framework for wasi-wasm
+#
+# Jobs:
+#   target                  per target, on Linux: the runtime and framework, the target package
+#   host-windows/-linux     per host OS: LLVM (cached), ILC and the LLVM RyuJit, the host packages
+#   smoke-windows/-linux    per host OS and target, after target and host-<os>: test-packages.ps1
+#   runtime-tests-...       per host OS and target, after target and host-<os>: src/tests/nativeaot
+#   publish                 after target, the host jobs and the smoke tests (not the runtime tests)
+#
+# The target packages do not depend on the host OS, so they are built once, on Linux. The host
+# packages are built once per host OS. Every host package is then tested against every target
+# package: the smoke tests consume the packages the way a user's project does, the runtime tests
+# need the in-tree layout instead, which they get from the target job (artifacts/bin) and the host
+# job (the compiler).
 #
 # See docs/using-nativeaot/github-packages.md for how to consume the packages.
 name: NativeAOT-LLVM
@@ -34,7 +47,7 @@ on:
         type: boolean
         default: false
       linux_host:
-        description: Also build the linux-x64 host (compiler) package
+        description: Also build and test the linux-x64 host (compiler) package
         type: boolean
         default: true
 
@@ -62,19 +75,83 @@ jobs:
       - id: id
         run: echo "id=$(date -u +%Y%m%d).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
-  windows:
-    name: ${{ matrix.target_os }}-wasm (windows-x64 host)
+  # The runtime and framework for a WebAssembly target. Building them needs neither LLVM nor the
+  # compiler, so they are built on their own, in parallel with the host jobs.
+  target:
+    name: ${{ matrix.target_os }}-wasm target
     needs: build-id
-    runs-on: windows-2025
-    timeout-minutes: 340
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         target_os: [browser, wasi]
     env:
-      NAOT_TOOLS_DIR: C:\naot-tools
       OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
       TARGET_OS: ${{ matrix.target_os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Ninja
+        run: command -v ninja || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: ${{ matrix.target_os }}
+          install-dir: ${{ runner.temp }}/wasm-tools
+
+      - name: Build the ${{ matrix.target_os }}-wasm runtime and libraries
+        run: ./build.sh clr.aot+libs -a wasm -os $TARGET_OS -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+
+      - name: Build the target package
+        run: ./build.sh nativeaot.packages -a wasm -os $TARGET_OS -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+
+      # The build integration package is built here as well; the one of the Windows host job is published.
+      - name: Upload the target package
+        uses: actions/upload-artifact@v4
+        with:
+          name: target-${{ matrix.target_os }}-wasm
+          path: |
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/runtime.${{ matrix.target_os }}-wasm.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            !artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/*.symbols.nupkg
+          if-no-files-found: error
+          retention-days: 14
+
+      # The runtime tests build against the in-tree layout (artifacts/bin), not against the packages.
+      # A tarball keeps the file modes.
+      - name: Archive the in-tree build
+        run: tar -cf artifacts/bin.tar artifacts/bin
+
+      - name: Upload the in-tree build
+        uses: actions/upload-artifact@v4
+        with:
+          name: intree-${{ matrix.target_os }}-wasm
+          path: artifacts/bin.tar
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload the build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-target-${{ matrix.target_os }}
+          path: artifacts/log/**
+          retention-days: 7
+
+  # The compiler for Windows build machines, and the build integration package.
+  host-windows:
+    name: win-x64 host
+    needs: build-id
+    runs-on: windows-2025
+    timeout-minutes: 300
+    env:
+      NAOT_TOOLS_DIR: C:\naot-tools
+      OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
     defaults:
       run:
         shell: pwsh
@@ -117,58 +194,45 @@ jobs:
           "LLVM_CMAKE_CONFIG=$LlvmCmakeConfig" >> $env:GITHUB_ENV
           "LLVM_CMAKE_CONFIG_RELEASE=$LlvmCmakeConfig" >> $env:GITHUB_ENV
 
-      - name: Install Emscripten
-        if: matrix.target_os == 'browser'
-        run: ./eng/pipelines/runtimelab/install-emscripten.ps1 -InstallDir "$env:NAOT_TOOLS_DIR\wasm-tools" -CI
-
-      # The install scripts change the current directory, so each one gets its own step.
-      - name: Install the WASI SDK
-        if: matrix.target_os == 'wasi'
-        run: ./eng/pipelines/runtimelab/install-wasi-sdk.ps1 -InstallDir "$env:NAOT_TOOLS_DIR\wasm-tools" -CI
-
-      - name: Install wasmtime
-        if: matrix.target_os == 'wasi'
-        run: ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "$env:NAOT_TOOLS_DIR\wasm-tools" -CI
-
-      - name: Build the ${{ matrix.target_os }}-wasm runtime and libraries
-        run: ./build.cmd clr.aot+libs -a wasm -os $env:TARGET_OS -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
-
       - name: Build the ILC and RyuJit cross-compilers
         run: ./build.cmd clr.llvmjit+clr.aot -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
-
-      - name: Build the target packages
-        run: ./build.cmd nativeaot.packages -a wasm -os $env:TARGET_OS -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
 
       - name: Build the host packages
         run: ./build.cmd libs+nativeaot.packages -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID
 
-      - name: Smoke test the packages
-        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -Config $env:BUILD_CONFIG
-
-      # Both jobs of the matrix produce the host packages; only one of them may publish them.
-      - name: Remove duplicate packages
-        run: ./eng/pipelines/runtimelab/remove-duplicate-packages.ps1 -Config $env:BUILD_CONFIG -HostArch x64 -TargetOS $env:TARGET_OS -TargetArch wasm
-
-      - name: Upload the packages
+      - name: Upload the host packages
         uses: actions/upload-artifact@v4
         with:
-          name: packages-windows-${{ matrix.target_os }}
+          name: host-win-x64
           path: |
-            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/*.nupkg
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
             !artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/*.symbols.nupkg
           if-no-files-found: error
           retention-days: 14
+
+      # The in-tree compiler, for the runtime tests.
+      - name: Archive the compiler
+        run: tar -cf artifacts/ilc.tar "artifacts/bin/coreclr/windows.x64.$env:BUILD_CONFIG/ilc-published"
+
+      - name: Upload the compiler
+        uses: actions/upload-artifact@v4
+        with:
+          name: ilc-win-x64
+          path: artifacts/ilc.tar
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Upload the build logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-windows-${{ matrix.target_os }}
+          name: logs-host-windows
           path: artifacts/log/**
           retention-days: 7
 
-  # The compiler package for Linux build machines. It does not contain anything target-specific.
-  linux:
+  # The compiler for Linux build machines.
+  host-linux:
     name: linux-x64 host
     needs: build-id
     if: github.event_name != 'workflow_dispatch' || inputs.linux_host
@@ -183,6 +247,13 @@ jobs:
     env:
       NAOT_TOOLS_DIR: /__w/naot-tools
       OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      # The compiler cache, set up the way eng/pipelines/coreclr/templates/setup-sccache.yml does it for
+      # the upstream builds. Kept smaller than upstream's 5 GB: every run saves a new cache entry, and the
+      # repository's cache storage is limited.
+      SCCACHE_VERSION: 0.15.0
+      SCCACHE_DIR: /__w/sccache
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: 0
     defaults:
       run:
         shell: bash
@@ -193,6 +264,23 @@ jobs:
 
       - name: Mark the repository as safe
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-linux-x64-${{ github.run_id }}
+          restore-keys: sccache-linux-x64-
+
+      # eng/native/build-commons.sh uses sccache as the compiler launcher when USE_SCCACHE is set.
+      - name: Install sccache
+        run: |
+          set -euo pipefail
+          ./eng/common/dotnet.sh package download "sccache@$SCCACHE_VERSION" -o .packages -v quiet
+          SCCACHE_TOOLS_DIR="$GITHUB_WORKSPACE/.packages/sccache/$SCCACHE_VERSION/tools"
+          chmod +x "$SCCACHE_TOOLS_DIR/sccache"
+          echo "$SCCACHE_TOOLS_DIR" >> "$GITHUB_PATH"
+          echo "USE_SCCACHE=true" >> "$GITHUB_ENV"
 
       - name: Restore the LLVM build from cache
         id: llvm-cache
@@ -228,28 +316,304 @@ jobs:
       - name: Build the host packages
         run: ./build.sh libs+nativeaot.packages -a x64 -c $BUILD_CONFIG -cross /p:OfficialBuildId=$OFFICIAL_BUILD_ID
 
-      - name: Upload the packages
+      - name: Show the compiler cache statistics
+        if: always()
+        run: sccache --show-stats || true
+
+      # Saved even when the build failed: the objects compiled before the failure are still valid.
+      - name: Save the compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-linux-x64-${{ github.run_id }}
+
+      # The build integration package is included for the Linux test jobs; the publish job takes the
+      # one of the Windows host job.
+      - name: Upload the host packages
         uses: actions/upload-artifact@v4
         with:
-          name: packages-linux
-          path: artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+          name: host-linux-x64
+          path: |
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            !artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/*.symbols.nupkg
           if-no-files-found: error
           retention-days: 14
+
+      - name: Archive the compiler
+        run: tar -cf artifacts/ilc.tar "artifacts/bin/coreclr/linux.x64.$BUILD_CONFIG/ilc-published"
+
+      - name: Upload the compiler
+        uses: actions/upload-artifact@v4
+        with:
+          name: ilc-linux-x64
+          path: artifacts/ilc.tar
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Upload the build logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-linux
+          name: logs-host-linux
+          path: artifacts/log/**
+          retention-days: 7
+
+  # Publishes a small application against the packages, the way a user's project consumes them, and runs it.
+  smoke-windows:
+    name: ${{ matrix.target_os }}-wasm smoke test (win-x64 host)
+    needs: [target, host-windows]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target_os: [browser, wasi]
+    env:
+      TARGET_OS: ${{ matrix.target_os }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Enable long paths
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: ${{ matrix.target_os }}
+          install-dir: ${{ runner.temp }}/wasm-tools
+          test-tools: 'true'
+
+      - name: Download the host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-win-x64
+          path: packages
+
+      - name: Download the target package
+        uses: actions/download-artifact@v4
+        with:
+          name: target-${{ matrix.target_os }}-wasm
+          path: packages
+
+      - name: Smoke test the packages
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-smoke-windows-${{ matrix.target_os }}
+          path: artifacts/naot-llvm-smoke-test/**/*.binlog
+          retention-days: 7
+
+  smoke-linux:
+    name: ${{ matrix.target_os }}-wasm smoke test (linux-x64 host)
+    needs: [target, host-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target_os: [browser, wasi]
+    env:
+      TARGET_OS: ${{ matrix.target_os }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: ${{ matrix.target_os }}
+          install-dir: ${{ runner.temp }}/wasm-tools
+          test-tools: 'true'
+
+      - name: Download the host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-linux-x64
+          path: packages
+
+      - name: Download the target package
+        uses: actions/download-artifact@v4
+        with:
+          name: target-${{ matrix.target_os }}-wasm
+          path: packages
+
+      - name: Smoke test the packages
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-smoke-linux-${{ matrix.target_os }}
+          path: artifacts/naot-llvm-smoke-test/**/*.binlog
+          retention-days: 7
+
+  # The NativeAOT runtime tests (src/tests/nativeaot). They build against the in-tree layout:
+  # artifacts/bin of the target job plus the compiler of the host job.
+  # Not a publish gate (yet): HelloWasm is known to fail on browser.
+  runtime-tests-windows:
+    name: ${{ matrix.target_os }}-wasm runtime tests (win-x64 host)
+    needs: [target, host-windows]
+    runs-on: windows-2025
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        target_os: [browser, wasi]
+    env:
+      TARGET_OS: ${{ matrix.target_os }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Enable long paths
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: ${{ matrix.target_os }}
+          install-dir: ${{ runner.temp }}/wasm-tools
+          test-tools: 'true'
+          jco: 'true'
+
+      - name: Download the in-tree build
+        uses: actions/download-artifact@v4
+        with:
+          name: intree-${{ matrix.target_os }}-wasm
+          path: ${{ runner.temp }}/intree
+
+      - name: Download the compiler
+        uses: actions/download-artifact@v4
+        with:
+          name: ilc-win-x64
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the in-tree build
+        run: tar -xf "$env:RUNNER_TEMP/intree/bin.tar"
+
+      - name: Extract the compiler
+        run: tar -xf "$env:RUNNER_TEMP/ilc/ilc.tar"
+
+      - name: Build the runtime tests
+        run: ./src/tests/build.cmd nativeaot $env:BUILD_CONFIG wasm $env:TARGET_OS ci tree nativeaot /p:LibrariesConfiguration=$env:BUILD_CONFIG
+
+      - name: Run the runtime tests
+        run: ./src/tests/run.cmd runnativeaottests $env:BUILD_CONFIG wasm $env:TARGET_OS
+
+      # The output of a test only goes to its own log, next to the test.
+      - name: Show the output of the failed tests
+        if: failure()
+        run: |
+          Get-ChildItem artifacts/tests/coreclr -Recurse -Filter *.cmd.log |
+            Where-Object { !(Select-String -Path $_.FullName -Pattern 'END EXECUTION - PASSED' -Quiet) } |
+            ForEach-Object {
+              Write-Host "::group::$($_.FullName)"
+              Get-Content $_.FullName -Tail 200
+              Write-Host "::endgroup::"
+            }
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-runtime-tests-windows-${{ matrix.target_os }}
+          path: artifacts/log/**
+          retention-days: 7
+
+  runtime-tests-linux:
+    name: ${{ matrix.target_os }}-wasm runtime tests (linux-x64 host)
+    needs: [target, host-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        target_os: [browser, wasi]
+    env:
+      TARGET_OS: ${{ matrix.target_os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Ninja
+        run: command -v ninja || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: ${{ matrix.target_os }}
+          install-dir: ${{ runner.temp }}/wasm-tools
+          test-tools: 'true'
+          jco: 'true'
+
+      - name: Download the in-tree build
+        uses: actions/download-artifact@v4
+        with:
+          name: intree-${{ matrix.target_os }}-wasm
+          path: ${{ runner.temp }}/intree
+
+      - name: Download the compiler
+        uses: actions/download-artifact@v4
+        with:
+          name: ilc-linux-x64
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the in-tree build and the compiler
+        run: |
+          tar -xf "$RUNNER_TEMP/intree/bin.tar"
+          tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
+
+      - name: Build the runtime tests
+        run: ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm $TARGET_OS ci tree nativeaot /p:LibrariesConfiguration=$BUILD_CONFIG
+
+      - name: Run the runtime tests
+        run: ./src/tests/run.sh --runnativeaottests $BUILD_CONFIG wasm $TARGET_OS
+
+      # The output of a test only goes to its own log, next to the test.
+      - name: Show the output of the failed tests
+        if: failure()
+        run: |
+          logs=$(find artifacts/tests/coreclr -name '*.sh.log' -exec grep -L 'END EXECUTION - PASSED' {} + || true)
+          for log in $logs; do
+            echo "::group::$log"
+            tail -n 200 "$log"
+            echo "::endgroup::"
+          done
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-runtime-tests-linux-${{ matrix.target_os }}
           path: artifacts/log/**
           retention-days: 7
 
   publish:
     name: Publish to GitHub Packages
-    needs: [windows, linux]
-    # The Linux host package is optional: publish the rest even if that job failed or was skipped.
+    needs: [target, host-windows, host-linux, smoke-windows, smoke-linux]
+    # The Linux host package is optional: publish the rest even if its build or tests failed or were skipped.
     if: >-
-      always() && needs.windows.result == 'success' &&
+      always() &&
+      needs.target.result == 'success' && needs.host-windows.result == 'success' && needs.smoke-windows.result == 'success' &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/feature/NativeAOT-LLVM') ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
@@ -257,21 +621,59 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Download the target packages
+        uses: actions/download-artifact@v4
         with:
-          pattern: packages-*
-          path: packages
+          pattern: target-*
+          path: downloads/target
           merge-multiple: true
 
-      - name: List the packages
-        run: ls -l packages
+      - name: Download the win-x64 host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-win-x64
+          path: downloads/host-win-x64
+
+      - name: Download the linux-x64 host packages
+        if: needs.smoke-linux.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: host-linux-x64
+          path: downloads/host-linux-x64
+
+      # Exactly one copy of every package: the build integration package comes from the Windows host job.
+      - name: Collect the packages
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p packages
+          add() {
+            for package in "$@"; do
+              if [ -e "packages/$(basename "$package")" ]; then
+                echo "::error::Duplicate package: $(basename "$package")"
+                exit 1
+              fi
+              cp "$package" packages/
+            done
+          }
+          add downloads/target/runtime.*.nupkg
+          add downloads/host-win-x64/*.nupkg
+          add downloads/host-linux-x64/runtime.linux-x64.*.nupkg
+          for id in Microsoft.DotNet.ILCompiler.LLVM runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM \
+                    runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM; do
+            matches=(packages/"$id".[0-9]*.nupkg)
+            if [ ${#matches[@]} -ne 1 ]; then
+              echo "::error::Expected one $id package, found ${#matches[@]}"
+              exit 1
+            fi
+          done
+          ls -l packages
 
       - name: Push to GitHub Packages
         env:
           NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           for package in packages/*.nupkg; do
-            case "$package" in *.symbols.nupkg) continue ;; esac
             dotnet nuget push "$package" \
               --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
               --api-key "$NUGET_AUTH_TOKEN" \

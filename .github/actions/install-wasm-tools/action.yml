@@ -1,0 +1,67 @@
+name: Install the WebAssembly tools
+description: >-
+  Installs the toolchain of a NativeAOT-LLVM WebAssembly target with the scripts in
+  eng/pipelines/runtimelab, and optionally the hosts that run the compiled code.
+  Works on Windows and Linux runners.
+
+inputs:
+  target-os:
+    description: browser or wasi
+    required: true
+  install-dir:
+    description: The directory to install the tools in
+    required: true
+  test-tools:
+    description: >-
+      Also set up what running the compiled code needs: Node.js (the one that comes with
+      Emscripten) for browser, wasmtime for wasi
+    default: 'false'
+  jco:
+    description: Also install Node.js and jco, which the wasi SharedLibrary runtime test uses
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # The install scripts change the current directory, so each one gets its own step.
+    - name: Install Emscripten
+      if: inputs.target-os == 'browser'
+      shell: pwsh
+      run: ./eng/pipelines/runtimelab/install-emscripten.ps1 -InstallDir "${{ inputs.install-dir }}" -CI
+
+    # The Node.js that Emscripten is tested with; the upstream install-nodejs.ps1 version is too old
+    # for the code that this Emscripten version generates.
+    - name: Use the Node.js of Emscripten
+      if: inputs.target-os == 'browser' && inputs.test-tools == 'true'
+      shell: pwsh
+      run: |
+        $Pattern = $IsWindows ? 'node/*/node.exe' : 'node/*/bin/node'
+        $Node = Resolve-Path (Join-Path $env:EMSDK $Pattern) | Select-Object -First 1 -ExpandProperty Path
+        if (!$Node) { throw "Node.js not found in '$env:EMSDK/node'" }
+        Write-Host "Using Node.js '$Node'"
+        "NODEJS_EXECUTABLE=$Node" >> $env:GITHUB_ENV
+        Split-Path $Node >> $env:GITHUB_PATH
+
+    - name: Install the WASI SDK
+      if: inputs.target-os == 'wasi'
+      shell: pwsh
+      run: ./eng/pipelines/runtimelab/install-wasi-sdk.ps1 -InstallDir "${{ inputs.install-dir }}" -CI
+
+    - name: Install wasmtime
+      if: inputs.target-os == 'wasi' && inputs.test-tools == 'true'
+      shell: pwsh
+      run: ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "${{ inputs.install-dir }}" -CI
+
+    - name: Install Node.js
+      if: inputs.target-os == 'wasi' && inputs.jco == 'true'
+      shell: pwsh
+      run: |
+        ./eng/pipelines/runtimelab/install-nodejs.ps1 "${{ inputs.install-dir }}"
+        # npm runs under the node of PATH.
+        Split-Path $env:NODEJS_EXECUTABLE >> $env:GITHUB_PATH
+
+    # Installed at the root of the repository, where the tests' Node.js module resolution finds it.
+    - name: Install jco
+      if: inputs.target-os == 'wasi' && inputs.jco == 'true'
+      shell: pwsh
+      run: ./eng/pipelines/runtimelab/install-jco.ps1 "${{ github.workspace }}"
