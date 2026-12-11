@@ -747,7 +747,22 @@ internal unsafe partial class Program
         FillPackedStruct(ref array[1]);
         result &= CheckPackedStruct(array[1].B, array[1].I, array[1].L, array[1].S, array[1].D);
 
+        // Fields at loop-invariant addresses.
+        AddToPackedStructInLoop(ref array[0], 4);
+        result &= array[0].I == 6 && array[0].L == 6 && array[0].D == 6;
+
         EndTest(result);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AddToPackedStructInLoop(ref PackedStruct value, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            value.I += i;
+            value.L += i;
+            value.D += i;
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

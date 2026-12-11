@@ -586,7 +586,43 @@ void Llvm::lowerRethrow(GenTreeCall* callNode)
 
 void Llvm::lowerIndir(GenTreeIndir* indirNode)
 {
+    lowerIndirAlignment(indirNode);
     lowerAddressToAddressMode(indirNode);
+}
+
+//------------------------------------------------------------------------
+// lowerIndirAlignment: Mark an indirection at a misaligned offset as unaligned.
+//
+// LLVM assumes loads and stores are naturally aligned unless told otherwise.
+// Fields of "Pack=1" structs accessed through a byref or on the heap are
+// imported as plain indirections, without "GTF_IND_UNALIGNED". As in the
+// ARM check in "fgMorphFinalizeIndir", the base address is assumed to be
+// aligned and only the constant offset is checked.
+//
+// The offset is still visible here: "gtSetEvalOrder" marks the address of an
+// indirection with "GTF_ADDRMODE_NO_CSE", so neither CSE nor loop hoisting
+// moves it into a temp.
+//
+// Arguments:
+//    indir - The indirection
+//
+void Llvm::lowerIndirAlignment(GenTreeIndir* indir)
+{
+    if (!indir->OperIs(GT_IND, GT_STOREIND) || indir->TypeIs(TYP_STRUCT) || indir->IsUnaligned())
+    {
+        return;
+    }
+
+    GenTree* addr = indir->Addr();
+    target_ssize_t offset;
+    _compiler->gtPeelOffsets(&addr, &offset);
+
+    unsigned accessSize = genTypeSize(indir);
+    if (((offset % accessSize) != 0) ||
+        (addr->IsCnsIntOrI() && ((addr->AsIntConCommon()->IconValue() % accessSize) != 0)))
+    {
+        indir->gtFlags |= GTF_IND_UNALIGNED;
+    }
 }
 
 void Llvm::lowerStoreBlk(GenTreeBlk* storeBlkNode)
