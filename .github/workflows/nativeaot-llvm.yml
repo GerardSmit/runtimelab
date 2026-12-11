@@ -9,8 +9,8 @@
 #
 # Jobs:
 #   target                  per target, on Linux: the runtime and framework, the target package
-#   host-windows/-linux     per host OS: LLVM (cached), ILC and the LLVM RyuJit, the host packages
-#   smoke-windows/-linux    per host OS and target, after target and host-<os>: test-packages.ps1
+#   host-windows/-linux/-macos  per host OS: LLVM (cached), ILC and the LLVM RyuJit, the host packages
+#   smoke-windows/-linux/-macos  per host OS and target, after target and host-<os>: test-packages.ps1
 #   runtime-tests-...       per host OS and target, after target and host-<os>: src/tests/nativeaot
 #   library-tests-linux     after target and host-linux: the library tests, one job per test project
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests)
@@ -365,6 +365,82 @@ jobs:
           path: artifacts/log/**
           retention-days: 7
 
+  # The compiler for macOS build machines (Apple silicon).
+  host-macos:
+    name: osx-arm64 host
+    needs: build-id
+    runs-on: macos-15
+    timeout-minutes: 300
+    env:
+      OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set the tools directory
+        run: echo "NAOT_TOOLS_DIR=$HOME/naot-tools" >> "$GITHUB_ENV"
+
+      - name: Install Ninja
+        run: command -v ninja || brew install ninja
+
+      - name: Restore the LLVM build from cache
+        id: llvm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/naot-tools/llvm
+          key: llvm-osx-arm64-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1') }}
+
+      - name: Build LLVM
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        run: |
+          pwsh ./eng/pipelines/runtimelab/install-llvm.ps1 -CI -CloneDir "$NAOT_TOOLS_DIR/llvm" -Configs Release
+          cd "$NAOT_TOOLS_DIR/llvm/llvm-project"
+          find . -mindepth 1 -maxdepth 1 ! -name llvm ! -name cmake ! -name third-party ! -name build-release -exec rm -rf {} +
+
+      - name: Save the LLVM build to cache
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/naot-tools/llvm
+          key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
+
+      - name: Set the LLVM environment
+        run: |
+          LLVM_CMAKE_CONFIG="$NAOT_TOOLS_DIR/llvm/llvm-project/build-release/lib/cmake/llvm"
+          test -f "$LLVM_CMAKE_CONFIG/LLVMConfig.cmake"
+          echo "LLVM_CMAKE_CONFIG=$LLVM_CMAKE_CONFIG" >> "$GITHUB_ENV"
+
+      - name: Build the ILC and RyuJit cross-compilers
+        run: ./build.sh clr.llvmjit+clr.aot -a arm64 -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+
+      - name: Build the host packages
+        run: ./build.sh nativeaot.packages -a arm64 -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+
+      # The build integration package is included for the macOS test jobs; the publish job takes the
+      # one of the Windows host job.
+      - name: Upload the host packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-osx-arm64
+          path: |
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/runtime.osx-arm64.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            !artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/*.symbols.nupkg
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-host-macos
+          path: artifacts/log/**
+          retention-days: 7
+
   # Publishes a small application against the packages, the way a user's project consumes them, and runs it.
   smoke-windows:
     name: ${{ matrix.target_os }}-wasm smoke test (win-x64 host)
@@ -474,6 +550,60 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: logs-smoke-linux-${{ matrix.target_os }}
+          path: artifacts/naot-llvm-*/**/*.binlog
+          retention-days: 7
+
+  smoke-macos:
+    name: ${{ matrix.target_os }}-wasm smoke test (osx-arm64 host)
+    needs: [target, host-macos]
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target_os: [browser, wasi]
+    env:
+      TARGET_OS: ${{ matrix.target_os }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: ${{ matrix.target_os }}
+          install-dir: ${{ runner.temp }}/wasm-tools
+          test-tools: 'true'
+
+      - name: Download the host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-osx-arm64
+          path: packages
+
+      - name: Download the target package
+        uses: actions/download-artifact@v4
+        with:
+          name: target-${{ matrix.target_os }}-wasm
+          path: packages
+
+      - name: Smoke test the packages
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages
+
+      - name: Test runtime async
+        run: |
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Debug
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release -GcStress
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-smoke-macos-${{ matrix.target_os }}
           path: artifacts/naot-llvm-*/**/*.binlog
           retention-days: 7
 
@@ -717,8 +847,8 @@ jobs:
 
   publish:
     name: Publish to GitHub Packages
-    needs: [target, host-windows, host-linux, smoke-windows, smoke-linux]
-    # The Linux host package is optional: publish the rest even if its build or tests failed or were skipped.
+    needs: [target, host-windows, host-linux, host-macos, smoke-windows, smoke-linux, smoke-macos]
+    # The Linux and macOS host packages are optional: publish the rest even if their build or tests failed or were skipped.
     if: >-
       always() &&
       needs.target.result == 'success' && needs.host-windows.result == 'success' && needs.smoke-windows.result == 'success' &&
@@ -749,6 +879,13 @@ jobs:
           name: host-linux-x64
           path: downloads/host-linux-x64
 
+      - name: Download the osx-arm64 host packages
+        if: needs.smoke-macos.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: host-osx-arm64
+          path: downloads/host-osx-arm64
+
       # Exactly one copy of every package: the build integration package comes from the Windows host job.
       - name: Collect the packages
         run: |
@@ -767,6 +904,7 @@ jobs:
           add downloads/target/runtime.*.nupkg
           add downloads/host-win-x64/*.nupkg
           add downloads/host-linux-x64/runtime.linux-x64.*.nupkg
+          add downloads/host-osx-arm64/runtime.osx-arm64.*.nupkg
           for id in Microsoft.DotNet.ILCompiler.LLVM runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM \
                     runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM; do
             matches=(packages/"$id".[0-9]*.nupkg)
