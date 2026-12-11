@@ -13,6 +13,19 @@
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &> /dev/null && pwd)
 source $SCRIPT_DIR/../../../../eng/testing/FindWasmHostExecutable.sh "$1/native/$2"
 
+# NAOT-LLVM: with WASM_TEST_BROWSER set (to Chrome, for instance), a browser test which is a plain Emscripten program
+# (<test>.js) runs in that browser instead of NodeJS. XHarness serves it with the cross-origin isolation headers which
+# the shared memory of threads needs. The tests which come with a JS host of their own (main.js) still run in NodeJS.
+if [ -n "${WASM_TEST_BROWSER:-}" ] && [[ "$WASM_BINARY_TO_EXECUTE" == *.js && "$WASM_BINARY_TO_EXECUTE" != */main.js ]]; then
+  cp "$SCRIPT_DIR/nativeaottest-browser.html" "$1/native/"
+  "$SCRIPT_DIR/../../../../dotnet.sh" xharness wasm test-browser --app="$1/native" --browser="$WASM_TEST_BROWSER" \
+    --html-file=nativeaottest-browser.html --output-directory="$1/native/xharness-output" \
+    --expected-exit-code="$CLRTestExpectedExitCode" --web-server-use-cop -- "$(basename "$WASM_BINARY_TO_EXECUTE")" "${@:3}"
+  __XHarnessExitCode=$?
+  [ $__XHarnessExitCode -eq 0 ] && exit "$CLRTestExpectedExitCode"
+  exit $__XHarnessExitCode
+fi
+
 if [ -n "${WASM_HOST_EXECUTABLE}" ]; then
   if [[ "$WASM_BINARY_TO_EXECUTE" != *.wasm ]]; then
     $WASM_HOST_EXECUTABLE "$WASM_BINARY_TO_EXECUTE" "${@:3}"

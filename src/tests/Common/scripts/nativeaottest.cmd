@@ -9,6 +9,16 @@
 @rem 3. - n. Additional arguments that were passed to the test .cmd
 
 call %~dp0..\..\..\..\eng\testing\FindWasmHostExecutable.cmd %1\native\%2 || exit /b
+@rem NAOT-LLVM: with WASM_TEST_BROWSER set (to Chrome, for instance), a browser test which is a plain Emscripten program
+@rem (<test>.js) runs in that browser instead of NodeJS. XHarness serves it with the cross-origin isolation headers which
+@rem the shared memory of threads needs. The tests which come with a JS host of their own (main.js) still run in NodeJS.
+for %%i in ("!WASM_BINARY_TO_EXECUTE!") do set __WasmProgram=%%~nxi
+if defined WASM_TEST_BROWSER if /i "!__WasmProgram:~-3!" == ".js" if /i not "!__WasmProgram!" == "main.js" (
+  copy /y "%~dp0nativeaottest-browser.html" "%1\native\" > nul
+  call "%~dp0..\..\..\..\dotnet.cmd" xharness wasm test-browser --app="%1\native" --browser=%WASM_TEST_BROWSER% --html-file=nativeaottest-browser.html --output-directory="%1\native\xharness-output" --expected-exit-code=%CLRTestExpectedExitCode% --web-server-use-cop -- !__WasmProgram! %3 %4 %5 %6 %7 %8 %9
+  if !ERRORLEVEL! == 0 exit /b %CLRTestExpectedExitCode%
+  exit /b !ERRORLEVEL!
+)
 if defined WASM_HOST_EXECUTABLE (
   if /i not "!WASM_BINARY_TO_EXECUTE:~-5!" == ".wasm" (
     !WASM_HOST_EXECUTABLE! !WASM_BINARY_TO_EXECUTE! %3 %4 %5 %6 %7 %8 %9
