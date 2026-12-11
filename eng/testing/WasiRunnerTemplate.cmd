@@ -10,7 +10,8 @@ if [%3] NEQ [] (
     set SCENARIO=%3
 )
 
-set PATH=%PREPEND_PATH%;%PATH%
+:: NAOT-LLVM: a PATH that starts with an empty entry breaks the lookup of commands on recent versions of Windows.
+if defined PREPEND_PATH set PATH=%PREPEND_PATH%;%PATH%
 
 if [%HELIX_WORKITEM_UPLOAD_ROOT%] == [] (
     set "XHARNESS_OUT=%EXECUTION_DIR%xharness-output"

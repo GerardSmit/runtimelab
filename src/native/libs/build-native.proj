@@ -139,6 +139,8 @@
       <NativeAsset Include="$(NativeBinDir)*.jar" />
       <NativeAsset Include="$(NativeBinDir)*.dat" />
       <NativeAsset Include="$(NativeBinDir)*.js" Condition="'$(TargetOS)' == 'browser'" />
+      <!-- NAOT-LLVM: the wasi:http world (System.Native installs it next to the libraries), which ILC links in with "WasmComponentTypeWit". -->
+      <NativeAsset Include="$(NativeBinDir)*.wit" Condition="'$(TargetOS)' == 'wasi'" />
       <FileWrites Include="@(NativeAsset)" />
     </ItemGroup>
 

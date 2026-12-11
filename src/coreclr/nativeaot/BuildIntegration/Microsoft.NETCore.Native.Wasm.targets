@@ -66,7 +66,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     </PropertyGroup>
 
     <ItemGroup>
-      <DirectPInvoke Include="libSystem.Globalization.Native" />
+      <!-- The library is not linked in with invariant globalization ("Microsoft.NETCore.Native.targets"). As on other
+           Unix targets, its P/Invokes then stay lazy and throw when called (e.g. reflection over "Interop.Globalization"). -->
+      <DirectPInvoke Include="libSystem.Globalization.Native" Condition="'$(InvariantGlobalization)' != 'true'" />
       <DirectPInvoke Include="libSystem.Native" />
     </ItemGroup>
 
