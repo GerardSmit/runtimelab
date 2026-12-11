@@ -13,8 +13,11 @@ The following packages are published, all with the same version:
 | `Microsoft.DotNet.ILCompiler.LLVM` | Build integration (MSBuild targets) |
 | `runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler (ILC and the LLVM RyuJit) for Windows x64 build machines |
 | `runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for Linux x64 build machines |
+| `runtime.osx-arm64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for macOS arm64 (Apple silicon) build machines |
 | `runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `browser-wasm` |
 | `runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `wasi-wasm` |
+
+The `osx-arm64` package is built on a self-hosted Mac by a [separate workflow](../../.github/workflows/nativeaot-llvm-macos.yml), after the other packages are published, and is added to the GitHub release of a tag. It can therefore appear later than the rest, and a version is missing when the Mac was not available for it.
 
 ## Releases and nightly builds
 

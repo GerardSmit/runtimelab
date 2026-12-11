@@ -10,7 +10,8 @@ if ($IsWindows)
 }
 else
 {
-    $NodeJSInstallName = "node-$NodeJSVersion-linux-$HostArch"
+    $NodeJSHostOS = $IsMacOS ? "darwin" : "linux"
+    $NodeJSInstallName = "node-$NodeJSVersion-$NodeJSHostOS-$HostArch"
     $NodeJSZipName = "$NodeJSInstallName.tar.xz"
 }
 

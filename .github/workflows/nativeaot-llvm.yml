@@ -20,6 +20,9 @@
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests);
 #                           for a tag also the GitHub release
 #
+# The osx-arm64 host package is built, tested and published by the NativeAOT-LLVM macOS workflow
+# (nativeaot-llvm-macos.yml) after a push run of this one, on a self-hosted Mac.
+#
 # The target packages do not depend on the host OS, so they are built once, on Linux. The host
 # packages are built once per host OS. Every host package is then tested against every target
 # package: the smoke tests consume the packages the way a user's project does, the runtime tests
@@ -106,6 +109,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./eng/pipelines/runtimelab/find-build-outputs.sh
+
+      # For the NativeAOT-LLVM macOS workflow, which builds the osx-arm64 host package after this run.
+      - name: Write the build ID and the version argument
+        run: |
+          mkdir build-id
+          echo "${{ steps.plan.outputs.id }}" > build-id/build-id
+          echo "${{ steps.plan.outputs.version-arg }}" > build-id/version-arg
+
+      - name: Upload the build ID
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-id
+          path: build-id
+          retention-days: 14
 
   # The runtime and framework for a WebAssembly target. Building them needs neither LLVM nor the
   # compiler, so they are built on their own, in parallel with the host jobs.
