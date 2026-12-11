@@ -245,8 +245,14 @@ namespace ILCompiler.DependencyAnalysis
 
         public static uint GetUnwindInfoViaAbsoluteValueLimit(CompilerTypeSystemContext context)
         {
-            // So that it cannot overlap with any valid pointers.
-            return context.WasmGlobalBase;
+            // So that it cannot overlap with any valid pointers: below the lowest data address of a WASM module,
+            // or within the null page area that operating systems never map (64K on Windows, at least 4K elsewhere).
+            if (context.Target.IsWasm)
+            {
+                return context.WasmGlobalBase;
+            }
+
+            return context.Target.IsWindows ? 64 * 1024u : 4 * 1024u;
         }
 
         public static WasmMethodPreciseVirtualUnwindInfoNode Create(

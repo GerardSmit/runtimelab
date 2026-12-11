@@ -100,7 +100,7 @@ namespace Internal.IL
             _compilation = compilation;
             _factory = (ILScanNodeFactory)compilation.NodeFactory;
 
-            if (_factory.Target.IsWasm)
+            if (_factory.Target.IsLlvmCodegen)
             {
                 // ThrowNullReferenceException is needed by the explicit null checks we generate with LLVM.
                 _unconditionalDependencies.Add(GetHelperEntrypoint(ReadyToRunHelper.ThrowNullRef), "Explicit null checks");
@@ -715,7 +715,7 @@ namespace Internal.IL
                     return;
                 }
 
-                if (_factory.Target.IsWasm && IsInterlockedMethod(method))
+                if (_factory.Target.IsLlvmCodegen && IsInterlockedMethod(method))
                 {
                     _dependencies.Add(GetHelperEntrypoint(ReadyToRunHelper.ThrowMisalign), "Alignment check for an atomic");
                 }
@@ -1714,7 +1714,7 @@ namespace Internal.IL
                         }
                     }
                     if (_compilation.TypeSystemContext.Target.Architecture == TargetArchitecture.ARM64 ||
-                        _compilation.TypeSystemContext.Target.IsWasm)
+                        _compilation.TypeSystemContext.Target.IsLlvmCodegen)
                     {
                         if (opcode == ILOpcode.div)
                         {
@@ -1740,7 +1740,7 @@ namespace Internal.IL
                         }
                     }
                     if (_compilation.TypeSystemContext.Target.Architecture == TargetArchitecture.ARM64 ||
-                        _compilation.TypeSystemContext.Target.IsWasm)
+                        _compilation.TypeSystemContext.Target.IsLlvmCodegen)
                     {
                         if (opcode == ILOpcode.rem)
                         {

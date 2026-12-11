@@ -43,8 +43,10 @@ namespace ILCompiler
             {
                 InstructionSet instructionSet = _instructionSetMap[intrinsicId];
 
-                bool isSupported = _isaSupport.IsInstructionSetSupported(instructionSet);
-                bool isOptimisticallySupported = _isaSupport.OptimisticFlags.HasInstructionSet(instructionSet);
+                // NAOT-LLVM: LLVM codegen supports no platform instruction sets, whatever the target architecture is.
+                bool isLlvm = _context.Target.IsLlvmCodegen;
+                bool isSupported = !isLlvm && _isaSupport.IsInstructionSetSupported(instructionSet);
+                bool isOptimisticallySupported = !isLlvm && _isaSupport.OptimisticFlags.HasInstructionSet(instructionSet);
 
                 // If this is an instruction set that is optimistically supported, but is not one of the
                 // intrinsics that are known to be always available, emit IL that checks the support level

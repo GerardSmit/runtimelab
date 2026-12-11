@@ -67,6 +67,17 @@ namespace ILCompiler
                     mangledName = "RhDebugBreak";
                     break;
 
+                // NAOT-LLVM: the runtime of the LLVM targets implements the write barriers in C++, with the same names for all architectures.
+                case ReadyToRunHelper.WriteBarrier when context.Target.IsLlvmCodegen:
+                    mangledName = "RhpAssignRef";
+                    break;
+                case ReadyToRunHelper.CheckedWriteBarrier when context.Target.IsLlvmCodegen:
+                    mangledName = "RhpCheckedAssignRef";
+                    break;
+                case ReadyToRunHelper.ByRefWriteBarrier when context.Target.IsLlvmCodegen:
+                    mangledName = "RhpByRefAssignRef";
+                    break;
+
                 case ReadyToRunHelper.WriteBarrier:
                     mangledName = context.Target.Architecture switch
                     {

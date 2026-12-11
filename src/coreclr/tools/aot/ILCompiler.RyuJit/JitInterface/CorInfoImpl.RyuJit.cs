@@ -30,7 +30,7 @@ namespace Internal.JitInterface
     {
         private const CORINFO_RUNTIME_ABI TargetABI = CORINFO_RUNTIME_ABI.CORINFO_NATIVEAOT_ABI;
 
-        private int SizeOfReversePInvokeTransitionFrame => (_compilation.TypeSystemContext.Target.IsWasm ? 1 : 2) * PointerSize;
+        private int SizeOfReversePInvokeTransitionFrame => (_compilation.TypeSystemContext.Target.IsLlvmCodegen ? 1 : 2) * PointerSize;
 
         private RyuJitCompilation _compilation;
         private MethodDebugInformation _debugInfo;
@@ -2081,7 +2081,7 @@ namespace Internal.JitInterface
         {
             get
             {
-                if (_compilation.TypeSystemContext.Target.IsWasm)
+                if (_compilation.TypeSystemContext.Target.IsLlvmCodegen)
                 {
                     return 0; // Shadow stack top pointer used as the transition frame.
                 }
@@ -2251,9 +2251,11 @@ namespace Internal.JitInterface
                     else if (field.IsThreadStatic)
                     {
                         var target = MethodBeingCompiled.Context.Target;
-                        if ((target.IsWindows && target.Architecture is TargetArchitecture.X64 or TargetArchitecture.ARM64) ||
+                        // NAOT-LLVM: the LLVM code generator does not implement inlined thread static access.
+                        if (!target.IsLlvmCodegen &&
+                            ((target.IsWindows && target.Architecture is TargetArchitecture.X64 or TargetArchitecture.ARM64) ||
                             ((target.OperatingSystem == TargetOS.Linux) &&
-                            (target.Architecture is TargetArchitecture.X64 or TargetArchitecture.ARM64)))
+                            (target.Architecture is TargetArchitecture.X64 or TargetArchitecture.ARM64))))
                         {
                             ISortableSymbolNode index = _compilation.NodeFactory.TypeThreadStaticIndex(field.OwningType);
                             if (index is TypeThreadStaticIndexNode ti)

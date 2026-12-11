@@ -111,8 +111,8 @@ namespace ILCompiler
             FlowAnnotations = flowAnnotations;
         }
 
-        public bool GenerateUnboxingStubTargetMappings => _typeSystemContext.Target.IsWasm;
-        public bool GenerateUnboxingAndInstantiatingStubTargetMappings => _typeSystemContext.Target.IsWasm;
+        public bool GenerateUnboxingStubTargetMappings => _typeSystemContext.Target.IsLlvmCodegen;
+        public bool GenerateUnboxingAndInstantiatingStubTargetMappings => _typeSystemContext.Target.IsLlvmCodegen;
         public StackTraceEmissionPolicy StackTraceEmissionPolicy => _stackTraceEmissionPolicy;
 
         public bool IsDataDehydrated => (_options & MetadataManagerOptions.DehydrateData) != 0;

@@ -19,7 +19,7 @@ namespace ILCompiler.DependencyAnalysis
 
         private void AddWasmSpecificSections(ReadyToRunHeaderNode header)
         {
-            if (!_context.Target.IsWasm)
+            if (!_context.Target.IsLlvmCodegen)
                 return;
 
             if (_context.WasmMethodLevelVirtualUnwindModel == WasmMethodLevelVirtualUnwindModel.Precise)

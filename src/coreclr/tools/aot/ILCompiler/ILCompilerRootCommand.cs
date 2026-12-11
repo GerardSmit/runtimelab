@@ -166,6 +166,8 @@ namespace ILCompiler
             new("--targetarch") { Description = "Target architecture for cross compilation" };
         public Option<string> TargetOS { get; } =
             new("--targetos") { Description = "Target OS for cross compilation" };
+        public Option<string> Codegen { get; } = // NAOT-LLVM: LLVM codegen is selectable for non-WASM targets.
+            new("--codegen") { Description = "Code generator (ryujit or llvm); WASM targets always use llvm", HelpName = "arg" };
         public Option<string> JitPath { get; } =
             new("--jitpath") { Description = "Path to JIT compiler library" };
         public Option<string> SingleMethodTypeName { get; } =
@@ -270,6 +272,7 @@ namespace ILCompiler
             InitializeWasmOptions();
             Options.Add(TargetArchitecture);
             Options.Add(TargetOS);
+            Options.Add(Codegen);
             Options.Add(JitPath);
             Options.Add(SingleMethodTypeName);
             Options.Add(SingleMethodName);

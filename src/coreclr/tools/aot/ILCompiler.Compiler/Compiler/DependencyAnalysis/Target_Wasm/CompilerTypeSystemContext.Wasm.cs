@@ -25,22 +25,27 @@ namespace ILCompiler
             bool stackTraceLineNumbersEnabled,
             uint globalBase)
         {
-            Debug.Assert(Target.IsWasm);
+            Debug.Assert(Target.IsLlvmCodegen);
 
-            // WASI does not have a native virtual unwind API and so the precise model needs to be used for stack trace support.
+            // Only the browser has a native virtual unwind API (JavaScript stack traces) for code compiled by LLVM.
+            // Elsewhere (WASI and native targets), the precise model needs to be used for stack trace support.
             // The native model (Browser) only identifies the function of a frame, with the location within it given as an
             // offset into the final (linked) WASM binary, which the compiler cannot know. Line numbers in stack traces thus
             // need the precise model, where frames record their current call site (see "WasmStackTraceCallSites").
-            virtualUnwindModel ??= stackTracesEnabled && (Target.OperatingSystem == TargetOS.Wasi || stackTraceLineNumbersEnabled)
+            virtualUnwindModel ??= stackTracesEnabled && (Target.OperatingSystem != TargetOS.Browser || stackTraceLineNumbersEnabled)
                 ? WasmMethodLevelVirtualUnwindModel.Precise
                 : WasmMethodLevelVirtualUnwindModel.Native;
             _wasmMethodLevelVirtualUnwindModel = virtualUnwindModel.Value;
 
-            if (globalBase == 0)
+            // The global base is the lowest data address of a WASM module. It has no meaning for native targets.
+            if (Target.IsWasm)
             {
-                throw new InvalidOperationException("WASM global base cannot be 0 (null)");
+                if (globalBase == 0)
+                {
+                    throw new InvalidOperationException("WASM global base cannot be 0 (null)");
+                }
+                _wasmGlobalBase = globalBase;
             }
-            _wasmGlobalBase = globalBase;
         }
 
         /// <summary>
