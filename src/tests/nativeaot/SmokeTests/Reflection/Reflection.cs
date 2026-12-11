@@ -3015,11 +3015,8 @@ internal static class ReflectionTest
         {
             ReflectionInLambda();
             ReflectionInLocalFunction();
-            // Thread.Start not supported for Wasm.
-#if !CODEGEN_WASM
             ReflectionInAsync();
             ReflectionInLambdaAsync();
-#endif
         }
     }
 
