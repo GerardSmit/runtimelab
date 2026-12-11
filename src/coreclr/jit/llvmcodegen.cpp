@@ -741,7 +741,7 @@ void Llvm::generateBlock(BasicBlock* block)
             break;
         case BBJ_EHFAULTRET:
             // "fgCreateMonitorTree" forgets to insert RETFILT nodes for some faults. Compensate.
-            if (_builder.GetInsertBlock()->getTerminator() == nullptr)
+            if (!_builder.GetInsertBlock()->hasTerminator())
             {
                 emitUnwindToOuterHandlerFromFault();
             }
@@ -1470,8 +1470,8 @@ void Llvm::buildDivMod(GenTree* node)
     {
         // Check for "INT_MIN / -1" (which throws ArithmeticException).
         int64_t minDividend = node->TypeIs(TYP_LONG) ? INT64_MIN : INT32_MIN;
-        Value* isDivisorMinusOneValue = _builder.CreateICmpEQ(divisorValue, llvm::ConstantInt::get(llvmType, -1));
-        Value* isDividendMinValue = _builder.CreateICmpEQ(dividendValue, llvm::ConstantInt::get(llvmType, minDividend));
+        Value* isDivisorMinusOneValue = _builder.CreateICmpEQ(divisorValue, llvm::ConstantInt::getSigned(llvmType, -1));
+        Value* isDividendMinValue = _builder.CreateICmpEQ(dividendValue, llvm::ConstantInt::getSigned(llvmType, minDividend));
         Value* isOverflowValue = _builder.CreateAnd(isDivisorMinusOneValue, isDividendMinValue);
         emitJumpToThrowHelper(isOverflowValue, CORINFO_HELP_OVERFLOW DEBUGARG(node));
     }
@@ -1612,7 +1612,7 @@ void Llvm::buildCast(GenTreeCast* cast)
             {
                 // This "add" checking technique was taken from the IR clang generates for "(l <= x) && (x <= u)".
                 int64_t addDelta = -lowerBound;
-                Value* deltaValue = llvm::ConstantInt::get(castFromLlvmType, addDelta);
+                Value* deltaValue = llvm::ConstantInt::getSigned(castFromLlvmType, addDelta);
                 checkedValue = _builder.CreateAdd(checkedValue, deltaValue);
 
                 upperBound += addDelta;
@@ -1836,7 +1836,9 @@ void Llvm::buildIntegralConst(GenTreeIntConCommon* node)
     }
     else
     {
-        llvm::APInt llvmConst(genTypeSize(constType) * BITS_PER_BYTE, node->IntegralValue());
+        // The value of a small constant may be sign- or zero-extended; only its low bits matter.
+        llvm::APInt llvmConst(genTypeSize(constType) * BITS_PER_BYTE, node->IntegralValue(), /* isSigned */ false,
+                              /* implicitTrunc */ true);
         constValue = llvm::Constant::getIntegerValue(constLlvmType, llvmConst);
     }
 
@@ -3428,7 +3430,7 @@ void Llvm::setCurrentEmitContextForBlock(BasicBlock* block)
 void Llvm::setCurrentEmitContextBlocks(LlvmBlockRange* llvmBlocks)
 {
     llvm::BasicBlock* insertLlvmBlock = llvmBlocks->LastBlock;
-    if (insertLlvmBlock->getTerminator() != nullptr)
+    if (insertLlvmBlock->hasTerminator())
     {
         _builder.SetInsertPoint(insertLlvmBlock->getTerminator());
     }
