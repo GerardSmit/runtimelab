@@ -47,6 +47,8 @@
     <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
     <StackTraceLineNumberSupport>true</StackTraceLineNumberSupport>
+    <!-- NAOT-LLVM: SIMD is opt-in for applications; test with it, as the other runtimes do on Wasm. -->
+    <WasmEnableSIMD Condition="'$(WasmEnableSIMD)' == '' and '$(TargetsWasm)' == 'true'">true</WasmEnableSIMD>
 
     <!-- Use the SDK's ILCompilerTargetsPath hook to import ILC targets in the correct order
          (before ILLink), matching how the shipping SDK imports them. -->
@@ -119,6 +121,10 @@
     <Compile Include="$(CommonTestPath)WasmTestRunner\WasmTestRunner.cs"
              Link="Common\WasmTestRunner\WasmTestRunner.cs"
              Condition="'$(TargetsSingleThreadedWasm)' == 'true' and '$(IsFunctionalTest)' != 'true'" />
+    <!-- NAOT-LLVM: writes the result XML to a file, see the file. -->
+    <Compile Include="$(CommonTestPath)WasmTestRunner\WasiTestResultsFile.cs"
+             Link="Common\WasmTestRunner\WasiTestResultsFile.cs"
+             Condition="'$(TargetsWasi)' == 'true' and '$(TargetsSingleThreadedWasm)' == 'true' and '$(IsFunctionalTest)' != 'true'" />
   </ItemGroup>
 
   <ItemGroup>

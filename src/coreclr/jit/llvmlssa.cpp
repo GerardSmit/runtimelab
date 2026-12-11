@@ -1883,6 +1883,16 @@ private:
                             currentCallSiteIndex = lastCallSiteIndex;
                         }
                     }
+                    else if (node->OperIs(GT_RECORD_ASYNC_RESUME))
+                    {
+                        // The suspension code starts with the IL offset of the async call that suspended. Record its
+                        // call site so that codegen can use it for the diagnostic IP of this resumption point. Without
+                        // a known call site, the resumption point will be attributed to the method as a whole.
+                        unsigned stateNum = static_cast<unsigned>(node->AsVal()->gtVal1);
+                        unsigned callSiteIndex =
+                            (currentCallSiteIndex != UNKNOWN_CALL_SITE_INDEX) ? currentCallSiteIndex : 0;
+                        RecordAsyncResumeCallSiteIndex(stateNum, callSiteIndex);
+                    }
                     else if ((currentCallSiteIndex != storedCallSiteIndex) &&
                              (currentCallSiteIndex != UNKNOWN_CALL_SITE_INDEX) && m_llvm->mayVirtuallyUnwind(node))
                     {
@@ -1915,6 +1925,21 @@ private:
         JITDUMP("Recording call site index %u before [%06u]\n", callSiteIndex, Compiler::dspTreeID(insertBefore));
 
         RewriteLocal(store);
+    }
+
+    void RecordAsyncResumeCallSiteIndex(unsigned stateNum, unsigned callSiteIndex)
+    {
+        assert(m_compiler->compSuspensionPoints != nullptr);
+        unsigned stateCount = static_cast<unsigned>(m_compiler->compSuspensionPoints->size());
+        assert(stateNum < stateCount);
+
+        if (m_llvm->m_asyncResumeCallSiteIndices == nullptr)
+        {
+            m_llvm->m_asyncResumeCallSiteIndices = new (m_compiler->getAllocator(CMK_Codegen)) unsigned[stateCount]();
+        }
+
+        m_llvm->m_asyncResumeCallSiteIndices[stateNum] = callSiteIndex;
+        JITDUMP("Recording call site index %u for async resumption point %u\n", callSiteIndex, stateNum);
     }
 
     GenTree* RewriteLocal(GenTreeLclVarCommon* lclNode)

@@ -318,6 +318,7 @@ private:
     // Shared between LSSA and codegen.
     bool m_anyAddressExposedOrPinnedShadowLocals = false;
     GenTree* m_prologEnd = nullptr; // First 'user' node after the prolog.
+    unsigned* m_asyncResumeCallSiteIndices = nullptr; // Indexed by the async state number.
 
     // Codegen members.
     llvm::IRBuilder<> _builder;
@@ -331,7 +332,7 @@ private:
     EHRegionInfo* m_EHRegionsInfo;
     Value* m_exceptionThrownAddressValue = nullptr;
     Value* m_asyncContinuationAddressValue = nullptr;
-    Value* m_asyncResumeInfoValue = nullptr;
+    Value** m_asyncResumeInfoValues = nullptr; // Indexed by the async state number.
     Value* m_lastAsyncCallContinuationValue = nullptr; // Returned by the last async call in the current block.
 
     // Codegen emit context.
@@ -428,6 +429,7 @@ private:
     bool IsVirtualUnwindFrameVisible();
     bool IsStackTraceCallSiteTrackingEnabled();
     unsigned GetStackTraceCallSiteIndex(unsigned ilOffset);
+    CORINFO_GENERIC_HANDLE GetStackTraceIpForCallSite(unsigned callSiteIndex, unsigned* pOffset);
     void GetJitTestInfo(CorInfoLlvmJitTestKind kind, CORINFO_LLVM_JIT_TEST_INFO* pInfo);
 
     void ImposeOptimizationRequirement(GenTree* node, NodeOptimizationRequirement requirement);

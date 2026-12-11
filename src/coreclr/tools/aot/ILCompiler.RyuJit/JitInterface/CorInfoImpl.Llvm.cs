@@ -362,6 +362,34 @@ namespace Internal.JitInterface
             return (uint)_this._stackTraceCallSites.GetCallSiteIndex((int)ilOffset);
         }
 
+        [UnmanagedCallersOnly]
+        private static IntPtr getStackTraceIpForCallSite(IntPtr thisHandle, uint callSiteIndex, uint* pOffset)
+        {
+            CorInfoImpl _this = GetThis(thisHandle);
+            Debug.Assert(_this.GetVirtualUnwindModelImpl() == CorInfoLlvmVirtualUnwindModel.CILVUM_Precise);
+
+            // The stack trace IP of a frame at an unknown call site is the address of its method's unwind info, while
+            // that of a frame at a known call site is the address of the call site's entry in the table of call sites
+            // (see "WasmStackTraceCallSites"). Hidden frames do not have stack trace IPs.
+            *pOffset = 0;
+            IWasmMethodCodeNode methodNode = (IWasmMethodCodeNode)_this._methodCodeNode;
+            WasmMethodPreciseVirtualUnwindInfoNode unwindInfo = methodNode.PreciseVirtualUnwindInfo;
+            MetadataManager mdManager = _this._compilation.NodeFactory.MetadataManager;
+            if (unwindInfo == null || !mdManager.HasStackTraceIpWithPreciseVirtualUnwind(methodNode))
+            {
+                return 0;
+            }
+
+            if (callSiteIndex == 0)
+            {
+                return _this.ObjectToHandle(unwindInfo);
+            }
+
+            Debug.Assert(unwindInfo.CallSites == _this._stackTraceCallSites && callSiteIndex <= unwindInfo.CallSiteCount);
+            *pOffset = (callSiteIndex - 1) * (uint)_this._compilation.NodeFactory.Target.PointerSize;
+            return _this.ObjectToHandle(unwindInfo.CallSiteTable);
+        }
+
         public struct CORINFO_LLVM_JIT_TEST_INFO
         {
             public byte* ExpectedLssaAllocation;
@@ -486,6 +514,7 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_IsVirtualUnwindFrameVisible] = (delegate* unmanaged<IntPtr, int>)&isVirtualUnwindFrameVisible;
             jitImports[(int)EEApiId.EEAI_IsStackTraceCallSiteTrackingEnabled] = (delegate* unmanaged<IntPtr, int>)&isStackTraceCallSiteTrackingEnabled;
             jitImports[(int)EEApiId.EEAI_GetStackTraceCallSiteIndex] = (delegate* unmanaged<IntPtr, uint, uint>)&getStackTraceCallSiteIndex;
+            jitImports[(int)EEApiId.EEAI_GetStackTraceIpForCallSite] = (delegate* unmanaged<IntPtr, uint, uint*, IntPtr>)&getStackTraceIpForCallSite;
             jitImports[(int)EEApiId.EEAI_GetJitTestInfo] = (delegate* unmanaged<IntPtr, CorInfoLlvmJitTestKind, CORINFO_LLVM_JIT_TEST_INFO*, void>)&getJitTestInfo;
             jitImports[(int)EEApiId.EEAI_Count] = (void*)0x1234;
 

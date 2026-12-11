@@ -2358,33 +2358,57 @@ void Llvm::buildAsyncContinuation(GenTree* node)
 //------------------------------------------------------------------------
 // buildAsyncResumeInfo: Generate code for a GT_ASYNC_RESUME_INFO node.
 //
-// Produces the address of the method's "CORINFO_AsyncResumeInfo", which
-// the suspension code stores into the continuation.
+// Produces the address of the "CORINFO_AsyncResumeInfo" of the resumption
+// point, which the suspension code stores into the continuation.
 //
 // Arguments:
 //    node - The GT_ASYNC_RESUME_INFO node
 //
 void Llvm::buildAsyncResumeInfo(GenTreeVal* node)
 {
-    if (m_asyncResumeInfoValue == nullptr)
+    unsigned stateNum = static_cast<unsigned>(node->gtVal1);
+    unsigned stateCount = static_cast<unsigned>(_compiler->compSuspensionPoints->size());
+    assert(stateNum < stateCount);
+
+    if (m_asyncResumeInfoValues == nullptr)
+    {
+        m_asyncResumeInfoValues = new (_compiler->getAllocator(CMK_Codegen)) Value*[stateCount]();
+    }
+
+    if (m_asyncResumeInfoValues[stateNum] == nullptr)
     {
         void* resumeStubEntryPoint = nullptr;
         m_info->compCompHnd->getAsyncResumptionStub(&resumeStubEntryPoint);
         assert(resumeStubEntryPoint != nullptr);
 
-        // TODO-LLVM: we do not have a "DiagnosticIP" to provide (it is used for async stack traces and the like).
-        // And so we do not need to differentiate between the resumption points either.
+        // The "DiagnosticIP" (used for async stack traces) is the stack trace IP the frame would have while suspended
+        // at this point. We only have such IPs in the precise virtual unwinding model, where they are the addresses
+        // of the call site table entries for methods with line numbers, and of the unwind info for other methods.
+        llvm::Constant* diagnosticIp = llvm::Constant::getNullValue(getPtrLlvmType());
+        if (m_preciseVirtualUnwindFrameLclNum != BAD_VAR_NUM)
+        {
+            unsigned callSiteIndex =
+                (m_asyncResumeCallSiteIndices != nullptr) ? m_asyncResumeCallSiteIndices[stateNum] : 0;
+            unsigned offset = 0;
+            CORINFO_GENERIC_HANDLE ipSymbol = GetStackTraceIpForCallSite(callSiteIndex, &offset);
+            if (ipSymbol != nullptr)
+            {
+                diagnosticIp = llvm::ConstantExpr::getGetElementPtr(Type::getInt8Ty(m_context->Context),
+                                                                    getOrCreateSymbol(ipSymbol),
+                                                                    getIntPtrConst(offset));
+            }
+        }
+
         static_assert(sizeof(CORINFO_AsyncResumeInfo) == 2 * TARGET_POINTER_SIZE);
-        llvm::Constant* fields[] = {getOrCreateSymbol(CORINFO_GENERIC_HANDLE(resumeStubEntryPoint)),
-                                    llvm::Constant::getNullValue(getPtrLlvmType())};
+        llvm::Constant* fields[] = {getOrCreateSymbol(CORINFO_GENERIC_HANDLE(resumeStubEntryPoint)), diagnosticIp};
         llvm::Constant* resumeInfoValue = llvm::ConstantArray::get(llvm::ArrayType::get(getPtrLlvmType(), 2), fields);
 
-        m_asyncResumeInfoValue =
+        m_asyncResumeInfoValues[stateNum] =
             new llvm::GlobalVariable(m_context->Module, resumeInfoValue->getType(), /* isConstant */ true,
                                      llvm::GlobalValue::InternalLinkage, resumeInfoValue, "AsyncResumeInfo");
     }
 
-    mapGenTreeToValue(node, m_asyncResumeInfoValue);
+    mapGenTreeToValue(node, m_asyncResumeInfoValues[stateNum]);
 }
 
 void Llvm::buildJTrue(GenTree* node)

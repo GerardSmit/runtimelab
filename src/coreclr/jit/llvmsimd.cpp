@@ -18,8 +18,8 @@
 // plus the few "Vector" nodes that the importer keeps as such.
 //
 // Operations are expressed with generic LLVM IR where LLVM selects the matching Wasm instruction for it, and with
-// the "llvm.wasm.*" intrinsics otherwise (pairwise addition, narrowing, Q15 multiplication, dot product, rounding
-// average, bitmask and swizzle). Note that the bitcode is compiled by the (newer) LLVM of the Emscripten or WASI
+// the "llvm.wasm.*" intrinsics otherwise (pairwise addition, narrowing, Q15 multiplication, rounding average,
+// bitmask and swizzle). Note that the bitcode is compiled by the (newer) LLVM of the Emscripten or WASI
 // SDK, so only intrinsics that this LLVM still understands can be used.
 //
 // The "PackedSimd" methods are implemented as calls to themselves, which the Jit must replace. This is why every
@@ -687,9 +687,19 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
             break;
 
         case NI_PackedSimd_Dot: // Sums of the products of adjacent pairs of 16 bit elements, as 32 bit elements.
+        {
+            // LLVM selects "i32x4.dot_i16x8_s" for this. "llvm.wasm.dot" is not used because constant folding it
+            // crashes LLVM 23 when an element of an operand is undefined.
             assert(simdBaseType == TYP_SHORT);
-            result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_dot, {}, {simdOp(1), simdOp(2)});
+            llvm::FixedVectorType* productsType = llvm::FixedVectorType::get(_builder.getInt32Ty(), elementCount);
+            Value* op1Value = _builder.CreateSExt(simdOp(1), productsType);
+            Value* op2Value = _builder.CreateSExt(simdOp(2), productsType);
+            Value* products = _builder.CreateMul(op1Value, op2Value);
+            Value* evenProducts = _builder.CreateShuffleVector(products, {0, 2, 4, 6});
+            Value* oddProducts = _builder.CreateShuffleVector(products, {1, 3, 5, 7});
+            result = _builder.CreateAdd(evenProducts, oddProducts);
             break;
+        }
 
         case NI_PackedSimd_MultiplyWideningLower:
         case NI_PackedSimd_MultiplyWideningUpper:

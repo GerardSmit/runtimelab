@@ -825,6 +825,11 @@ unsigned Llvm::GetStackTraceCallSiteIndex(unsigned ilOffset)
     return CallEEApi<EEAI_GetStackTraceCallSiteIndex, unsigned>(m_pEECorInfo, ilOffset);
 }
 
+CORINFO_GENERIC_HANDLE Llvm::GetStackTraceIpForCallSite(unsigned callSiteIndex, unsigned* pOffset)
+{
+    return CallEEApi<EEAI_GetStackTraceIpForCallSite, CORINFO_GENERIC_HANDLE>(m_pEECorInfo, callSiteIndex, pOffset);
+}
+
 void Llvm::GetJitTestInfo(CorInfoLlvmJitTestKind kind, CORINFO_LLVM_JIT_TEST_INFO* pInfo)
 {
     CallEEApi<EEAI_GetJitTestInfo, CORINFO_GENERIC_HANDLE>(m_pEECorInfo, kind, pInfo);

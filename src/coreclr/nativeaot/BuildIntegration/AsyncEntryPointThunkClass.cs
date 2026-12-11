@@ -63,6 +63,11 @@ namespace System.Runtime.InteropServices.JavaScript
             Exception exception = task.Exception?.InnerException ?? task.Exception;
             string message = exception?.Message ?? "The entry point was canceled.";
             string stackTrace = exception?.StackTrace ?? "";
+
+            // The JS host logs the rejection reason at the debug level only, so report the exception
+            // like the runtime reports an unhandled exception on the other platforms.
+            Console.Error.WriteLine($"Unhandled exception. {(object)exception ?? message}");
+
             fixed (char* pMessage = message)
             fixed (char* pStackTrace = stackTrace)
             {

@@ -1,9 +1,11 @@
 import { loaderConfig } from "./config";
 import { GlobalizationMode } from "./types";
 import { ENVIRONMENT_IS_WEB } from "./per-module";
+import RuntimeFlavor from "consts:runtimeFlavor";
 
 export function getIcuResourceName(): string | null {
-    if (loaderConfig.resources?.icu && loaderConfig.globalizationMode !== GlobalizationMode.Invariant) {
+    // NAOT-LLVM: NativeAOT links the ICU data into the native module, so there is no ICU asset to load.
+    if ((loaderConfig.resources?.icu || RuntimeFlavor === "NativeAOT") && loaderConfig.globalizationMode !== GlobalizationMode.Invariant) {
         const culture = loaderConfig.applicationCulture || (ENVIRONMENT_IS_WEB ? (globalThis.navigator && globalThis.navigator.languages && globalThis.navigator.languages[0]) : Intl.DateTimeFormat().resolvedOptions().locale);
         if (!loaderConfig.applicationCulture) {
             loaderConfig.applicationCulture = culture;
@@ -13,7 +15,11 @@ export function getIcuResourceName(): string | null {
             loaderConfig.environmentVariables!["LANG"] = `${culture}.UTF-8`;
         }
 
-        const icuFiles = loaderConfig.resources.icu;
+        if (RuntimeFlavor === "NativeAOT") {
+            return null;
+        }
+
+        const icuFiles = loaderConfig.resources!.icu!;
         let icuFile = null;
         if (loaderConfig.globalizationMode === GlobalizationMode.Custom) {
             // custom ICU file is saved in the resources with fingerprinting and does not require mapping
