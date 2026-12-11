@@ -13,6 +13,7 @@ The following packages are published, all with the same version (`11.0.<patch>-s
 | `Microsoft.DotNet.ILCompiler.LLVM` | Build integration (MSBuild targets) |
 | `runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler (ILC and the LLVM RyuJit) for Windows x64 build machines |
 | `runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for Linux x64 build machines |
+| `runtime.linux-arm64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for Linux arm64 build machines |
 | `runtime.osx-arm64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for macOS arm64 (Apple silicon) build machines |
 | `runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `browser-wasm` |
 | `runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `wasi-wasm` |
