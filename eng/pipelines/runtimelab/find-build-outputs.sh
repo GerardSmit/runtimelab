@@ -10,8 +10,8 @@
 #   id                                      the build ID of this run
 #   version-arg                             for a release tag, the MSBuild argument which sets its version
 #   target-key, host-key                    the keys of this run's sources
-#   target-run, host-windows-run,           the run to take the output from, empty if it must be built
-#   host-linux-run
+#   target-run, target-wasi-threads-run,    the run to take the output from, empty if it must be built
+#   host-windows-run, host-linux-run
 set -euo pipefail
 export LC_ALL=C.UTF-8 # for grep -P
 
@@ -72,6 +72,12 @@ if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             break
         fi
     done
+
+    # The threaded WASI runtime (WasmEnableThreads) is only built for the tests, so it is reused on its own.
+    run[target-wasi-threads]=$(runs_with "build-output-target-wasi-threads-$target_key" | sed -n 1p)
+    if [ -n "${run[target-wasi-threads]}" ]; then
+        id[target-wasi-threads]=$(build_id_of "${run[target-wasi-threads]}" "build-output-target-wasi-threads-$target_key")
+    fi
 fi
 
 # All packages of a run need the same version, so the parts which are built take over the build ID of the
@@ -83,7 +89,7 @@ build_id=${id[host-windows]:-${id[target]:-${id[host-linux]:-$(date -u +%Y%m%d).
     echo "version-arg=$version_arg"
     echo "target-key=$target_key"
     echo "host-key=$host_key"
-    for part in target host-windows host-linux; do
+    for part in target target-wasi-threads host-windows host-linux; do
         if [ "${id[$part]:-}" = "$build_id" ]; then
             echo "$part-run=${run[$part]}"
         else

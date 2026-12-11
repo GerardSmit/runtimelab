@@ -4978,6 +4978,10 @@ void Compiler::compCompile(void** methodCodePtr, uint32_t* methodCodeSize, JitFl
     // Expand stack allocated arrays
     DoPhase(this, PHASE_EXPAND_STACK_ARR, &Compiler::fgExpandStackArrayAllocations);
 
+#ifdef TARGET_LLVM
+    m_llvm->MarkLoopsForGcPolls(); // NAOT-LLVM: no hijacking on WASM, so threaded code polls in loops.
+#endif // TARGET_LLVM
+
     // Insert GC Polls
     DoPhase(this, PHASE_INSERT_GC_POLLS, &Compiler::fgInsertGCPolls);
 

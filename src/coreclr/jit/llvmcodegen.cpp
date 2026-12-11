@@ -2123,15 +2123,22 @@ void Llvm::buildStoreInd(GenTreeStoreInd* storeIndOp)
 // Notes:
 //    Volatile accesses are marked "volatile", which keeps LLVM from removing
 //    or duplicating them, e. g. hoisting a volatile read out of a loop, and
-//    from reordering them with other volatile accesses. TODO-LLVM: .NET
-//    volatile accesses also have acquire/release semantics with respect to
-//    other memory accesses. Targets with a weak memory model, and threaded
-//    Wasm, need atomic orderings for that.
+//    from reordering them with other volatile accesses. Where other threads
+//    can observe the order of memory accesses ("orderedVolatileAccesses"),
+//    .NET volatile accesses also have acquire/release semantics, so aligned
+//    scalar ones become atomic acquire loads and release stores.
+//
+//    Unaligned volatile accesses stay plain: WASM atomic accesses trap on
+//    misaligned addresses. TODO-LLVM: targets with a weak memory model need
+//    a barrier for them instead.
 //
 void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStore)
 {
     bool isUnaligned = indir->IsUnaligned();
     bool isVolatile = indir->IsVolatile();
+    bool isAtomic = isVolatile && !isUnaligned && orderedVolatileAccesses() &&
+                    (varTypeIsIntegralOrI(indir) || varTypeIsFloating(indir) || varTypeIsGC(indir)) &&
+                    (genTypeSize(indir) <= TARGET_POINTER_SIZE * 2);
 
     if (llvm::LoadInst* load = llvm::dyn_cast<llvm::LoadInst>(loadOrStore))
     {
@@ -2140,6 +2147,10 @@ void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStor
             load->setAlignment(llvm::Align(1));
         }
         load->setVolatile(isVolatile);
+        if (isAtomic)
+        {
+            load->setAtomic(llvm::AtomicOrdering::Acquire);
+        }
     }
     else
     {
@@ -2149,7 +2160,26 @@ void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStor
             store->setAlignment(llvm::Align(1));
         }
         store->setVolatile(isVolatile);
+        if (isAtomic)
+        {
+            store->setAtomic(llvm::AtomicOrdering::Release);
+        }
     }
+}
+
+//------------------------------------------------------------------------
+// orderedVolatileAccesses: Do volatile accesses need acquire/release
+// ordering, and memory barriers a full fence?
+//
+// Return Value:
+//    Whether other threads can observe the order of this thread's memory
+//    accesses: threaded WASM (the "JitOrderedVolatile" codegen option,
+//    passed with WasmEnableThreads). TODO-LLVM: targets with a weak memory
+//    model need this too.
+//
+bool Llvm::orderedVolatileAccesses() const
+{
+    return JitConfig.JitOrderedVolatile() != 0;
 }
 
 void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
@@ -2375,7 +2405,11 @@ void Llvm::buildCmpXchg(GenTreeCmpXchg* cmpXchgNode)
 void Llvm::buildMemoryBarrier(GenTree* node)
 {
     assert(node->OperIs(GT_MEMORYBARRIER));
-    _builder.CreateFence(llvm::AtomicOrdering::AcquireRelease);
+    // "Interlocked.MemoryBarrier" is a full barrier. It only matters where other threads can observe the
+    // order of memory accesses; on single-threaded WASM, no fence instruction is emitted either way.
+    llvm::AtomicOrdering order = orderedVolatileAccesses() ? llvm::AtomicOrdering::SequentiallyConsistent
+                                                           : llvm::AtomicOrdering::AcquireRelease;
+    _builder.CreateFence(order);
 }
 
 void Llvm::buildCatchArg(GenTree* catchArg)

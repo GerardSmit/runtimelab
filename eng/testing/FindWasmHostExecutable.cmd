@@ -28,6 +28,8 @@ if exist "%__WasmBinaryPathWithoutExtension%.js" (
 if "%__WasmBinaryExtension%" == ".wasm" (
   :: Assume wasmtime is in PATH.
   set WASM_HOST_EXECUTABLE=wasmtime run -S http --dir=.
+  :: NAOT-LLVM: a threaded build (WasmEnableThreads) is a WASI preview 1 module that needs wasi-threads.
+  if "%WASM_ENABLE_THREADS%" == "true" set WASM_HOST_EXECUTABLE=wasmtime run -W threads=y,shared-memory=y -S threads=y --dir=.
 ) else (
   if "%NODEJS_EXECUTABLE%" == "" (
     :: When running tests locally, assume NodeJS is in PATH.

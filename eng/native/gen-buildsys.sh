@@ -117,7 +117,12 @@ if [[ "$host_arch" == "wasm" ]]; then
                 exit 1
             fi
         fi
-        cmake_extra_defines_wasm=("-DCLR_CMAKE_TARGET_OS=wasi" "-DCMAKE_TOOLCHAIN_FILE=${WASI_SDK_PATH}/share/cmake/wasi-sdk-p2.cmake")
+        wasi_toolchain="${WASI_SDK_PATH}/share/cmake/wasi-sdk-p2.cmake"
+        # NAOT-LLVM: a threaded build (WasmEnableThreads) needs the shared memory toolchain (wasm32-wasip1-threads).
+        if [[ "${__UnprocessedCMakeArgs[*]}" == *USE_PTHREADS=1* || "${__UnprocessedCMakeArgs[*]}" == *WASM_ENABLE_THREADS=1* ]]; then
+            wasi_toolchain="$scriptroot/wasi-sdk-p1-threads.cmake"
+        fi
+        cmake_extra_defines_wasm=("-DCLR_CMAKE_TARGET_OS=wasi" "-DCMAKE_TOOLCHAIN_FILE=${wasi_toolchain}")
     else
         echo "target_os was not specified"
         exit 1

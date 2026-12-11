@@ -46,7 +46,8 @@ internal static class Threading
         Console.WriteLine("    ThreadPoolTests.RunMoreThanMaxJobsMakesOneJobWaitForStarvationDetection");
         ThreadPoolTests.RunMoreThanMaxJobsMakesOneJobWaitForStarvationDetection();
 
-        if (!OperatingSystem.IsAndroid())
+        // NAOT-LLVM: these need a second processor, and WASI reports one unless DOTNET_PROCESSOR_COUNT is set.
+        if (!OperatingSystem.IsAndroid() && Environment.ProcessorCount > 1)
         {
             // Disabled on Android due to https://github.com/dotnet/runtime/issues/121216
             Console.WriteLine("    ThreadPoolTests.ThreadPoolCanPickUpOneJobWhenThreadIsAvailable");

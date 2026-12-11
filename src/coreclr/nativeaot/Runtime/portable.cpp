@@ -377,9 +377,18 @@ FCIMPL0(void *, RhGetCommonStubAddress)
 }
 FCIMPLEND
 
+EXTERN_C void FASTCALL RhpGcPoll2(PInvokeTransitionFrame* pFrame);
+
 FCIMPL0(void, RhpGcPoll)
 {
-    // TODO: implement
+#ifdef FEATURE_WASM_MANAGED_THREADS
+    // NAOT-LLVM: threads cannot be hijacked, so the compiler inserts polls into loops. The shadow stack
+    // top is the transition frame: everything below it is reported conservatively.
+    if (ThreadStore::IsTrapThreadsRequested())
+    {
+        RhpGcPoll2((PInvokeTransitionFrame*)pShadowStack);
+    }
+#endif // FEATURE_WASM_MANAGED_THREADS
 }
 FCIMPLEND
 

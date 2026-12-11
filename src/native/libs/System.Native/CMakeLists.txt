@@ -48,13 +48,18 @@ else() # WASI
         pal_dynamicload_wasm.c
         pal_interfaceaddresses.c
         pal_mount_wasi.c
-        pal_networking.c
         pal_networkstatistics_wasm.c
         pal_process_wasi.c
         pal_signal_wasm.c
-        pal_threading_wasi.c
         pal_uid_wasi.c
     )
+    if (CLR_CMAKE_WASM_ENABLE_THREADS)
+        # NAOT-LLVM: threaded WASI (WasmEnableThreads) has real threads, but it is WASI preview 1, which
+        # has almost no sockets and no name resolution.
+        list (APPEND NATIVE_SOURCES pal_networking_browser.c pal_threading.c)
+    else ()
+        list (APPEND NATIVE_SOURCES pal_networking.c pal_threading_wasi.c)
+    endif ()
 endif()
 
 if (CLR_CMAKE_TARGET_APPLE OR CLR_CMAKE_TARGET_ANDROID OR CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI OR CLR_CMAKE_TARGET_OPENBSD OR CLR_CMAKE_TARGET_HAIKU)

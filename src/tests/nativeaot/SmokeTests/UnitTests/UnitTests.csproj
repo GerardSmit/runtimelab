@@ -16,6 +16,8 @@
     <StackTraceLineNumberSupport>true</StackTraceLineNumberSupport>
 
     <Features>$(Features);runtime-async=on</Features>
+    <!-- The threading tests need a threaded runtime on WebAssembly (WasmEnableThreads). -->
+    <DefineConstants Condition="'$(WasmEnableThreads)' == 'true'">$(DefineConstants);WASM_THREADS</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

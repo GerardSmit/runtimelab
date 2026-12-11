@@ -14,6 +14,8 @@
 #   host-windows/-linux     per host OS: LLVM (cached), ILC and the LLVM RyuJit, the host packages
 #   smoke-windows/-linux    per host OS and target, after target and host-<os>: test-packages.ps1
 #   runtime-tests-...       per host OS and target, after target and host-<os>: src/tests/nativeaot
+#   target-wasi-threads     on Linux: the runtime of a threaded WASI build (WasmEnableThreads), not packaged
+#   runtime-tests-wasi-threads  after target-wasi-threads and host-linux: the threads smoke tests
 #   library-tests-linux     after target and host-linux: the library tests, one job per test project
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests);
 #                           for a tag also the GitHub release
@@ -735,6 +737,148 @@ jobs:
           path: artifacts/log/**
           retention-days: 7
 
+
+  # The runtime of a threaded WASI build (WasmEnableThreads, wasi-threads), for the threads tests.
+  # It is not packaged.
+  target-wasi-threads:
+    name: wasi-wasm target (threads)
+    needs: build-id
+    if: needs.build-id.outputs.target-wasi-threads-run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Ninja
+        run: command -v ninja || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: wasi
+          install-dir: ${{ runner.temp }}/wasm-tools
+
+      - name: Build the threaded wasi-wasm runtime and libraries
+        run: ./build.sh clr.aot+libs -a wasm -os wasi -c $BUILD_CONFIG /p:WasmEnableThreads=true /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+
+      - name: Archive the in-tree build
+        run: tar -cf artifacts/bin.tar artifacts/bin
+
+      - name: Upload the in-tree build
+        uses: actions/upload-artifact@v4
+        with:
+          name: intree-wasi-wasm-threads
+          path: artifacts/bin.tar
+          if-no-files-found: error
+          retention-days: 3
+
+      # Lets later runs of the same sources reuse the artifacts. Last, so that they are complete.
+      - name: Write the build ID of the output
+        run: echo "$OFFICIAL_BUILD_ID" > build-id
+
+      - name: Mark the output as reusable
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output-target-wasi-threads-${{ needs.build-id.outputs.target-key }}
+          path: build-id
+          retention-days: 3
+
+      - name: Upload the build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-target-wasi-threads
+          path: artifacts/log/**
+          retention-days: 7
+
+  # The threads smoke tests (WasmThreads, and UnitTests with its threading tests) and the stack overflow
+  # checks on the threaded runtime.
+  # TODO-LLVM: wasmtime 47 drops wasi-threads (-S threads); keep this job on a wasmtime that still has it
+  # (46 or older) when the pin moves past it, see https://github.com/GerardSmit/runtimelab/issues/132.
+  runtime-tests-wasi-threads:
+    name: wasi-wasm threads tests (linux-x64 host)
+    needs: [build-id, target-wasi-threads, host-linux]
+    if: >-
+      !cancelled() &&
+      (needs.target-wasi-threads.result == 'success' || needs.build-id.outputs.target-wasi-threads-run != '') &&
+      (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Makes eng/testing/FindWasmHostExecutable.sh run the tests with wasi-threads.
+      WASM_ENABLE_THREADS: 'true'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Ninja
+        run: command -v ninja || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: wasi
+          install-dir: ${{ runner.temp }}/wasm-tools
+          test-tools: 'true'
+
+      - name: Download the in-tree build
+        uses: actions/download-artifact@v4
+        with:
+          name: intree-wasi-wasm-threads
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-wasi-threads-run || github.run_id }}
+          path: ${{ runner.temp }}/intree
+
+      - name: Download the compiler
+        uses: actions/download-artifact@v4
+        with:
+          name: ilc-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the in-tree build and the compiler
+        run: |
+          tar -xf "$RUNNER_TEMP/intree/bin.tar"
+          tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
+
+      - name: Build the threads tests
+        run: >-
+          ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm wasi ci
+          tree nativeaot/SmokeTests/WasmThreads tree nativeaot/SmokeTests/UnitTests
+          test nativeaot/SmokeTests/HelloWasm/StackOverflowTests.csproj
+          /p:LibrariesConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true
+
+      - name: Run the threads tests
+        run: ./src/tests/run.sh --runnativeaottests $BUILD_CONFIG wasm wasi
+
+      # The output of a test only goes to its own log, next to the test.
+      - name: Show the output of the failed tests
+        if: failure()
+        run: |
+          logs=$(find artifacts/tests/coreclr -name '*.sh.log' -exec grep -L 'END EXECUTION - PASSED' {} + || true)
+          for log in $logs; do
+            echo "::group::$log"
+            tail -n 200 "$log"
+            echo "::endgroup::"
+          done
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-runtime-tests-wasi-threads
+          path: artifacts/log/**
+          retention-days: 7
 
   # The library tests which dotnet/runtime runs for WebAssembly with AOT: the smoke set for browser (in Chrome)
   # and the limited set for WASI, together with the tests of the JS interop in NodeJS.

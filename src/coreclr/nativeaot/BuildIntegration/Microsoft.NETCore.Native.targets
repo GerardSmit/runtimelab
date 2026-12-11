@@ -143,6 +143,9 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <IlcLlvmTarget Condition="'$(_targetOS)' == 'browser'">wasm32-unknown-emscripten</IlcLlvmTarget>
     <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi'">wasm32-unknown-wasip2</IlcLlvmTarget>
+    <!-- Threads on WASI use wasi-threads, which is only defined for WASI preview 1 and links with wasm-ld. -->
+    <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">wasm32-unknown-wasip1-threads</IlcLlvmTarget>
+    <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">lld</LinkerFlavor>
     <IlcWasmStackSize>1048576</IlcWasmStackSize> <!-- 1MB -->
     <IlcWasmStackSize Condition="'$(EmccStackSize)' != ''">$(EmccStackSize)</IlcWasmStackSize>
     <IlcWasmGlobalBase>1024</IlcWasmGlobalBase>
@@ -174,6 +177,8 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <!-- The properties below need to be defined only after we've found the correct runtime package reference -->
   <Target Name="SetupProperties" DependsOnTargets="$(IlcSetupPropertiesDependsOn)">
+    <Error Condition="'$(NativeCodeGen)' == 'llvm' and '$(WasmEnableThreads)' == 'true' and '$(_targetOS)' == 'browser'"
+           Text="WasmEnableThreads is only supported for WASI. Threads on the browser are not implemented yet, see https://github.com/GerardSmit/runtimelab/issues/123." />
     <ItemGroup>
       <_NETCoreAppFrameworkReference Include="@(ResolvedFrameworkReference)" Condition="'%(ResolvedFrameworkReference.RuntimePackName)' == 'Microsoft.NETCore.App.Runtime.NativeAOT.$(RuntimeIdentifier)'" />
     </ItemGroup>
@@ -377,6 +382,8 @@ The .NET Foundation licenses this file to you under the MIT license.
 
       <IlcArg Include="--codegenopt:LlvmExceptionHandlingModel=$(IlcLlvmExceptionHandlingModel)" />
       <IlcArg Condition="'$(IlcLlvmTarget)' != ''" Include="--codegenopt:Target=$(IlcLlvmTarget)" />
+      <IlcArg Condition="'$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitOrderedVolatile=1" />
+      <IlcArg Condition="'$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitGcPollLoops=1" />
       <IlcArg Condition="'$(IlcMaxLlvmModuleCount)' != ''" Include="--codegenopt:MaxLlvmModuleCount=$(IlcMaxLlvmModuleCount)" />
       <IlcArg Condition="'$(IlcWasmGlobalBase)' != ''" Include="--wasm-global-base:$(IlcWasmGlobalBase)" />
       <IlcArg Condition="'$(IlcWasmMethodLevelVirtualUnwindModel)' != ''" Include="--wasm-method-level-virtual-unwind-model:$(IlcWasmMethodLevelVirtualUnwindModel)" />
@@ -648,6 +655,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-Wl,--warn-unresolved-symbols" />
       <CustomLinkerArg Include="-Wl,--fatal-warnings" Condition="'$(IlcTreatWarningsAsErrors)' == 'true'" />
       <CustomLinkerArg Include="-mexec-model=reactor" Condition="'$(NativeLib)' == 'Shared'" />
+      <!-- wasi-threads instantiates the module once per thread over the same shared memory, so the memory is imported. -->
+      <CustomLinkerArg Include="-pthread;-Wl,--import-memory;-Wl,--export-memory" Condition="'$(WasmEnableThreads)' == 'true'" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(IlcGenerateMstatFile)' == 'true'">
