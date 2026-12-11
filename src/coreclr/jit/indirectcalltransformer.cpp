@@ -547,14 +547,14 @@ private:
         }
 
     private:
-        // Wasm stores function pointers as indices in a function table
-#if defined(TARGET_LLVM_WASM32)
+#if defined(TARGET_LLVM) && !defined(TARGET_64BIT)
+        // WASM stores function pointers as indices in a function table, so the low bits cannot be used.
+        // TODO-LLVM: make this a runtime (triple-based) choice once the 32 bit LLVM Jit targets native platforms.
         const int FAT_POINTER_MASK = 0x80000000;
-#elif defined(TARGET_LLVM_WASM64)
-        const int FAT_POINTER_MASK = 0x8000000000000000;
 #else
+        // Function pointers are code addresses (the LLVM Jit aligns all functions on 64 bit targets).
         const int FAT_POINTER_MASK = 0x2;
-#endif // TARGET_LLVM_WASM32
+#endif // TARGET_LLVM && !TARGET_64BIT
 
         GenTree*  m_fptrAddress;
         var_types m_pointerType;

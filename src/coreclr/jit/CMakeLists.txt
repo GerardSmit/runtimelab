@@ -847,9 +847,10 @@ if (CLR_CMAKE_BUILD_LLVM_JIT)
     target_compile_definitions(clrjit_universal_llvm32_${ARCH_HOST_NAME} PRIVATE TARGET_LLVM TARGET_LLVM_WASM32)
     install_clr(TARGETS clrjit_universal_llvm32_${ARCH_HOST_NAME} DESTINATIONS . COMPONENT llvmjit)
 
-    # Uncomment to enable 8 byte pointer size version of the wasm clrjit.dll.
-    # create_standalone_jit(TARGET clrjit_universal_wasm64_${ARCH_HOST_NAME} OS universal ARCH wasm64 DESTINATIONS .)
-    # install_clr(TARGETS clrjit_universal_wasm64_${ARCH_HOST_NAME} DESTINATIONS . COMPONENT llvmjit)
+    # The 8 byte pointer size version of the LLVM clrjit. Used for native (non-WASM) 64 bit LLVM targets.
+    create_standalone_jit(TARGET clrjit_universal_llvm64_${ARCH_HOST_NAME} OS universal ARCH wasm64 CMAKE_CXX_STANDARD 17 DESTINATIONS .)
+    target_compile_definitions(clrjit_universal_llvm64_${ARCH_HOST_NAME} PRIVATE TARGET_LLVM TARGET_LLVM_WASM64)
+    install_clr(TARGETS clrjit_universal_llvm64_${ARCH_HOST_NAME} DESTINATIONS . COMPONENT llvmjit)
 endif (CLR_CMAKE_BUILD_LLVM_JIT)
 
 if (CLR_CMAKE_TARGET_UNIX)

@@ -979,7 +979,16 @@ Value* Llvm::consumeValue(GenTree* node, Type* targetLlvmType)
 
         // int and smaller int conversions
         assert(targetLlvmType->isIntegerTy() && nodeValue->getType()->isIntegerTy() &&
-               nodeValue->getType()->getPrimitiveSizeInBits() <= 32 && targetLlvmType->getPrimitiveSizeInBits() <= 32);
+               nodeValue->getType()->getPrimitiveSizeInBits() <= TARGET_POINTER_BITS &&
+               targetLlvmType->getPrimitiveSizeInBits() <= TARGET_POINTER_BITS);
+#ifdef TARGET_64BIT
+        if ((nodeValue->getType()->getPrimitiveSizeInBits() == 32) && (targetLlvmType->getPrimitiveSizeInBits() == 64))
+        {
+            // Implicit widening of "int" to "native int", which IL defines as sign-extending.
+            finalValue = _builder.CreateSExt(nodeValue, targetLlvmType);
+        }
+        else
+#endif // TARGET_64BIT
         if (nodeValue->getType()->getPrimitiveSizeInBits() < targetLlvmType->getPrimitiveSizeInBits())
         {
             var_types trueNodeType = TYP_UNDEF;
@@ -1268,7 +1277,10 @@ void Llvm::buildLocalVar(GenTreeLclVar* lclVar)
     // Implicit truncating from long to int.
     if ((varDsc->TypeGet() == TYP_LONG) && lclVar->TypeIs(TYP_INT))
     {
-        llvmRef = _builder.CreateTrunc(llvmRef, Type::getInt32Ty(m_context->Context));
+        // On 64 bit targets, native int locals (e. g. "ptr" parameters) may be represented as LLVM pointers.
+        Type* int32Type = Type::getInt32Ty(m_context->Context);
+        llvmRef = llvmRef->getType()->isPointerTy() ? _builder.CreatePtrToInt(llvmRef, int32Type)
+                                                    : _builder.CreateTrunc(llvmRef, int32Type);
     }
 
     mapGenTreeToValue(lclVar, llvmRef);
