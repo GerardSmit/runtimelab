@@ -94,6 +94,16 @@ foreach ($Config in $Configs | % { if ($_ -eq "Checked") { "Debug" } else { $_ }
         $RuntimeLibrary = $LlvmConfig -eq "Release" ? "MultiThreaded" : "MultiThreadedDebug"
         $CmakeConfigureCommandLine += "-DCMAKE_MSVC_RUNTIME_LIBRARY=$RuntimeLibrary", "-Thost=x64"
     }
+    elseif ($IsMacOS)
+    {
+        # The JIT links LLVM statically and ships in the host packages: target the same macOS version as
+        # the runtime (configurecompiler.cmake), and do not pick up libraries installed by Homebrew.
+        $CmakeConfigureCommandLine +=
+            "-DCMAKE_OSX_ARCHITECTURES=$($Arch -eq "x64" ? "x86_64" : $Arch)",
+            "-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0",
+            "-DLLVM_ENABLE_ZSTD=OFF",
+            "-DLLVM_ENABLE_LIBXML2=OFF"
+    }
     elseif ($env:ROOTFS_DIR)
     {
         # This logic was copied from gen-buildsys.sh. Maybe we should just call it here directly?

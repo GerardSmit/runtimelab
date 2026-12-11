@@ -33,7 +33,7 @@ For the runtime libraries:
   ./emsdk install <version>
   ./emsdk activate <version>
   ```
-- To build for WASI, download and install WASI-SDK from https://github.com/WebAssembly/wasi-sdk/releases (only Windows and Linux are supported currently) and set the `WASI_SDK_PATH` environment variable to the location where it is installed, e.g. `set WASI_SDK_PATH=c:\github\wasi-sdk`. The version to use is the one in `eng/wasm/wasi-sdk-version.txt` (shared with the rest of the repository). The build checks the `VERSION` file of the SDK and provisions its own copy if it does not match; `eng/pipelines/runtimelab/install-wasi-sdk.ps1` automates the installation.
+- To build for WASI, download and install WASI-SDK from https://github.com/WebAssembly/wasi-sdk/releases (Windows, Linux and macOS are supported) and set the `WASI_SDK_PATH` environment variable to the location where it is installed, e.g. `set WASI_SDK_PATH=c:\github\wasi-sdk`. The version to use is the one in `eng/wasm/wasi-sdk-version.txt` (shared with the rest of the repository). The build checks the `VERSION` file of the SDK and provisions its own copy if it does not match; `eng/pipelines/runtimelab/install-wasi-sdk.ps1` automates the installation.
 - Run `build clr.aot+libs -c [Debug|Release] -a wasm -os [browser|wasi]`. This will create the architecture-dependent libraries needed for linking and runtime execution, as well as the managed binaries to be used as input to ILC.
 
 For the compilers:

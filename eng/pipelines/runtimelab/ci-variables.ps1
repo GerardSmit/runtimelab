@@ -31,6 +31,18 @@ function Add-CIPath([string]$Path)
     }
 }
 
+# The "<arch>" of the machine, as the WebAssembly tools name it in their downloads.
+function Get-HostArchName([string]$X64Name, [string]$Arm64Name)
+{
+    $HostArch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+    switch ($HostArch)
+    {
+        "X64" { return $X64Name }
+        "Arm64" { return $Arm64Name }
+        default { throw "Unsupported host architecture: $HostArch" }
+    }
+}
+
 # The versions of the WebAssembly tools are shared with the rest of the repository (and so with
 # what the .NET SDK of the same version uses): each one lives in a single-line text file.
 function Get-RepoToolVersion([string]$RelativePath)

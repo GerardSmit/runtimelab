@@ -2,7 +2,7 @@ name: Install the WebAssembly tools
 description: >-
   Installs the toolchain of a NativeAOT-LLVM WebAssembly target with the scripts in
   eng/pipelines/runtimelab, and optionally the hosts that run the compiled code.
-  Works on Windows and Linux runners.
+  Works on Windows, Linux and macOS runners.
 
 inputs:
   target-os:
