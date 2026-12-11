@@ -13,13 +13,20 @@ namespace ILCompiler.DependencyAnalysis
         protected override void EmitCode(NodeFactory factory, ref WasmEmitter encoder, bool relocsOnly)
         {
             throw new NotImplementedException();
+        }
 #else
-        protected override void EmitCode(NodeFactory factory, ref LlvmWasmEmitter encoder, bool relocsOnly)
+        protected override void EmitCode(NodeFactory factory, ref LlvmWasmEmitter encoder, bool relocsOnly) =>
+            EmitStubCode(factory, ref encoder, relocsOnly);
+
+        protected override void EmitCode(NodeFactory factory, ref LlvmIrEmitter encoder, bool relocsOnly) =>
+            EmitStubCode(factory, ref encoder, relocsOnly);
+
+        private void EmitStubCode<TEmitter>(NodeFactory factory, ref TEmitter encoder, bool relocsOnly) where TEmitter : IStubEmitter
         {
             // Note: this node is currently never emitted on WASM.
             System.Diagnostics.Debug.Assert(relocsOnly || ShouldSkipEmittingObjectNode(factory));
-            encoder.Builder.EmitPointerReloc(_target);
-#endif
+            encoder.EmitPointerReloc(_target);
         }
+#endif
     }
 }

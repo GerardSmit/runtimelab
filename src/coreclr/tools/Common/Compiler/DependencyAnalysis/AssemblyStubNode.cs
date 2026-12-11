@@ -39,6 +39,18 @@ namespace ILCompiler.DependencyAnalysis
                 factory.Target.MinimumFunctionAlignment :
                 factory.Target.MinimumCodeAlignment;
 
+#if !READYTORUN
+            // NAOT-LLVM: stubs of the LLVM targets are emitted as LLVM IR by the object writer, which calls "EmitLlvmIr". Here, we only
+            // compute their dependencies. The WASM targets are special in that their stubs are encoded into object data like on others.
+            if (factory.Target.IsLlvmCodegen && factory.Target.Architecture is not (TargetArchitecture.Wasm32 or TargetArchitecture.Wasm64))
+            {
+                Wasm.LlvmIrEmitter llvmEmitter = new Wasm.LlvmIrEmitter(factory, relocsOnly);
+                EmitCode(factory, ref llvmEmitter, relocsOnly);
+                llvmEmitter.Builder.AddSymbol(this);
+                return llvmEmitter.Builder.ToObjectData();
+            }
+#endif
+
             switch (factory.Target.Architecture)
             {
                 case TargetArchitecture.X64:
@@ -112,6 +124,12 @@ namespace ILCompiler.DependencyAnalysis
         protected abstract void EmitCode(NodeFactory factory, ref Wasm.WasmEmitter instructionEncoder, bool relocsOnly);
 #else
         protected abstract void EmitCode(NodeFactory factory, ref Wasm.LlvmWasmEmitter instructionEncoder, bool relocsOnly);
+
+        // NAOT-LLVM: emits the stub into a LLVM IR function. The module is responsible for the symbol (it has the stub's name).
+        public void EmitLlvmIr(NodeFactory factory, ref Wasm.LlvmIrEmitter instructionEncoder) =>
+            EmitCode(factory, ref instructionEncoder, relocsOnly: false);
+
+        protected abstract void EmitCode(NodeFactory factory, ref Wasm.LlvmIrEmitter instructionEncoder, bool relocsOnly);
 #endif
     }
 }

@@ -4754,7 +4754,7 @@ namespace Internal.JitInterface
             if (_compilation.TypeSystemContext.Target.IsLlvmCodegen)
             {
                 // NAOT-LLVM: The LLVM JIT binaries are built as the abstract WASM32/WASM64 machine, whatever the actual target is.
-                return (uint)(_compilation.TypeSystemContext.Target.PointerSize == 8 ? ImageFileMachine.WASM64 : ImageFileMachine.WASM32);
+                return (uint)(_compilation.TypeSystemContext.Target.PointerSize == 8 ? CorInfoArch.CORINFO_ARCH_WASM64 : CorInfoArch.CORINFO_ARCH_WASM32);
             }
 
             switch (arch)

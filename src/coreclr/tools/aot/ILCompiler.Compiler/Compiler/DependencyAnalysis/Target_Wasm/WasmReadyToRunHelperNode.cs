@@ -16,7 +16,7 @@ using WasmEmitter = ILCompiler.DependencyAnalysis.Wasm.LlvmWasmEmitter;
 
 namespace ILCompiler.DependencyAnalysis
 {
-    public partial class ReadyToRunHelperNode : IWasmFunctionNode
+    public partial class ReadyToRunHelperNode : IWasmFunctionNode, ILlvmFunctionNode
     {
         public WasmFunctionType GetWasmFunctionType(NodeFactory factory)
         {
@@ -37,10 +37,33 @@ namespace ILCompiler.DependencyAnalysis
             }
         }
 
-        protected override void EmitCode(NodeFactory factory, ref WasmEmitter encoder, bool relocsOnly)
+        public LlvmFunctionType GetLlvmFunctionType(NodeFactory factory)
         {
-            WasmValueType wasmPointerType = encoder.GetNaturalIntType();
+            // The types of the arguments and results match the corresponding "CORINFO_HELP_READYTORUN_*" helpers in the Jit.
+            switch (_id)
+            {
+                case ReadyToRunHelperId.GetNonGCStaticBase:
+                case ReadyToRunHelperId.GetThreadStaticBase:
+                case ReadyToRunHelperId.GetGCStaticBase:
+                    return new LlvmFunctionType(LlvmValueType.Ptr, [LlvmValueType.Ptr]);
+                case ReadyToRunHelperId.DelegateCtor:
+                    // (Shadow stack, this, targetObj).
+                    return new LlvmFunctionType(LlvmValueType.Void, [LlvmValueType.Ptr, LlvmValueType.Ptr, LlvmValueType.Ptr]);
+                case ReadyToRunHelperId.ResolveVirtualFunction:
+                    return new LlvmFunctionType(LlvmValueType.Ptr, [LlvmValueType.Ptr, LlvmValueType.Ptr]);
+                default:
+                    throw new NotImplementedException();
+            }
+        }
 
+        protected override void EmitCode(NodeFactory factory, ref WasmEmitter encoder, bool relocsOnly) =>
+            EmitStubCode<WasmEmitter>(factory, ref encoder, relocsOnly);
+
+        protected override void EmitCode(NodeFactory factory, ref LlvmIrEmitter encoder, bool relocsOnly) =>
+            EmitStubCode<LlvmIrEmitter>(factory, ref encoder, relocsOnly);
+
+        private void EmitStubCode<TEmitter>(NodeFactory factory, ref TEmitter encoder, bool relocsOnly) where TEmitter : IStubEmitter
+        {
             switch (_id)
             {
                 case ReadyToRunHelperId.GetNonGCStaticBase:
@@ -50,17 +73,17 @@ namespace ILCompiler.DependencyAnalysis
 
                     if (hasLazyStaticConstructor)
                     {
-                        encoder.DefineLocals([(2, wasmPointerType)]);
+                        encoder.DefineNaturalLocals(2);
                         const uint NonGcStaticBaseLocal = 1;
                         const uint CctorContextLocal = 2;
 
                         encoder.EmitNaturalConst(factory.TypeNonGCStaticsSymbol(target));
-                        encoder.EmitCctorCheck(factory, NonGcStaticBaseLocal, CctorContextLocal);
+                        StubEmitterHelpers.EmitCctorCheck(ref encoder, factory, NonGcStaticBaseLocal, CctorContextLocal);
                         encoder.EmitLocalGet(NonGcStaticBaseLocal);
                     }
                     else
                     {
-                        encoder.DefineLocals();
+                        encoder.DefineNaturalLocals(0);
                         encoder.EmitNaturalConst(factory.TypeNonGCStaticsSymbol(target));
                     }
                     encoder.EmitEnd();
@@ -72,15 +95,15 @@ namespace ILCompiler.DependencyAnalysis
                     MetadataType target = (MetadataType)Target;
                     bool hasLazyStaticConstructor = factory.PreinitializationManager.HasLazyStaticConstructor(target);
 
-                    encoder.DefineLocals([(1, wasmPointerType)]);
+                    encoder.DefineNaturalLocals(1);
                     const uint TypeTlsInfoLocal = 1;
 
                     encoder.EmitLocalGet(0); // Shadow stack.
                     encoder.EmitNaturalConst(factory.TypeThreadStaticIndex(target));
                     encoder.EmitLocalTee(TypeTlsInfoLocal);
-                    encoder.EmitLoad(wasmPointerType); // Address of the TypeManager slot.
+                    encoder.EmitLoadNatural(); // Address of the TypeManager slot.
                     encoder.EmitLocalGet(TypeTlsInfoLocal);
-                    encoder.EmitLoad(WasmValueType.I32, (uint)factory.Target.PointerSize); // Index of the type in the ThreadStatic section.
+                    encoder.EmitLoadInt32((uint)factory.Target.PointerSize); // Index of the type in the ThreadStatic section.
 
                     if (hasLazyStaticConstructor)
                     {
@@ -103,16 +126,16 @@ namespace ILCompiler.DependencyAnalysis
 
                     if (hasLazyStaticConstructor)
                     {
-                        encoder.DefineLocals([(2, wasmPointerType)]);
+                        encoder.DefineNaturalLocals(2);
                         encoder.EmitNaturalConst(factory.TypeNonGCStaticsSymbol(target));
-                        encoder.EmitCctorCheck(factory, nonGcStaticBaseLocal: 1, cctorContextLocal: 2);
+                        StubEmitterHelpers.EmitCctorCheck(ref encoder, factory, nonGcStaticBaseLocal: 1, cctorContextLocal: 2);
                     }
                     else
                     {
-                        encoder.DefineLocals();
+                        encoder.DefineNaturalLocals(0);
                     }
                     encoder.EmitNaturalConst(factory.TypeGCStaticsSymbol(target));
-                    encoder.EmitLoad(wasmPointerType);
+                    encoder.EmitLoadNatural();
                     encoder.EmitEnd();
                 }
                 break;
@@ -122,7 +145,7 @@ namespace ILCompiler.DependencyAnalysis
                     DelegateCreationInfo target = (DelegateCreationInfo)Target;
                     const uint TargetObjArg = 2;
 
-                    encoder.DefineLocals();
+                    encoder.DefineNaturalLocals(0);
                     encoder.EmitLocalGet(0); // Shadow stack.
                     encoder.EmitLocalGet(1); // Delegate's "this".
                     encoder.EmitLocalGet(TargetObjArg); // Target object.
@@ -158,7 +181,7 @@ namespace ILCompiler.DependencyAnalysis
                 {
                     MethodDesc targetMethod = (MethodDesc)Target;
 
-                    encoder.DefineLocals();
+                    encoder.DefineNaturalLocals(0);
                     const uint ObjThisArg = 1;
 
                     if (targetMethod.OwningType.IsInterface)
@@ -184,17 +207,17 @@ namespace ILCompiler.DependencyAnalysis
             }
         }
 
-        private static void EmitVTableLookup(NodeFactory factory, ref WasmEmitter encoder, uint thisObjLocal, MethodDesc method)
+        private static void EmitVTableLookup<TEmitter>(NodeFactory factory, ref TEmitter encoder, uint thisObjLocal, MethodDesc method)
+            where TEmitter : IStubEmitter
         {
             Debug.Assert(!method.CanMethodBeInSealedVTable(factory));
             int slot = VirtualMethodSlotHelper.GetVirtualMethodSlot(factory, method, method.OwningType);
             int slotOffset = EETypeNode.GetVTableOffset(factory.Target.PointerSize) + (slot * factory.Target.PointerSize);
             Debug.Assert(slot != -1);
 
-            WasmValueType wasmPointerType = encoder.GetNaturalIntType();
             encoder.EmitLocalGet(thisObjLocal);
-            encoder.EmitLoad(wasmPointerType); // [this] -> MethodTable*.
-            encoder.EmitLoad(wasmPointerType, checked((uint)slotOffset)); // MethodTable*[slot] -> value.
+            encoder.EmitLoadNatural(); // [this] -> MethodTable*.
+            encoder.EmitLoadNatural(checked((uint)slotOffset)); // MethodTable*[slot] -> value.
         }
     }
 }

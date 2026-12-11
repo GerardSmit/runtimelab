@@ -72,6 +72,14 @@ namespace ILCompiler
                             throw new ArgumentException("LLVM module count must be positive");
                         }
                         break;
+                    case "ObjectWriter":
+                        UseLlvmIrObjectWriter = value switch
+                        {
+                            "llvm-ir" => true,
+                            "wasm" => false,
+                            _ => throw new ArgumentException("Invalid ObjectWriter value")
+                        };
+                        break;
                     default:
                         break;
                 }
@@ -92,5 +100,10 @@ namespace ILCompiler
         // The number of modules (more precisely, the number of groups of types that the methods are split into). Many
         // small modules let the native build recompile only the ones that an edit changed.
         public int MaxLlvmModuleCount { get; private set; } = 64;
+
+        // Whether to emit the compiler's data and stubs as (target-independent) LLVM IR instead of a WASM object file.
+        // Always used for non-WASM targets; "null" means "the target's default". Note that the WASM build integration
+        // does not compile the resulting ".data.ll" file, it must be compiled and linked manually.
+        public bool? UseLlvmIrObjectWriter { get; private set; }
     }
 }

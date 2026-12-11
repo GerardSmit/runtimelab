@@ -12,16 +12,22 @@ namespace ILCompiler.DependencyAnalysis
 {
     public partial class UnboxingStubNode
     {
-        protected override void EmitCode(NodeFactory factory, ref WasmEmitter encoder, bool relocsOnly)
+        protected override void EmitCode(NodeFactory factory, ref WasmEmitter encoder, bool relocsOnly) =>
+            EmitStubCode<WasmEmitter>(factory, ref encoder, relocsOnly);
+
+        protected override void EmitCode(NodeFactory factory, ref LlvmIrEmitter encoder, bool relocsOnly) =>
+            EmitStubCode<LlvmIrEmitter>(factory, ref encoder, relocsOnly);
+
+        private void EmitStubCode<TEmitter>(NodeFactory factory, ref TEmitter encoder, bool relocsOnly) where TEmitter : IStubEmitter
         {
             IMethodNode target = GetUnderlyingMethodEntrypoint(factory);
             if (relocsOnly)
             {
-                encoder.Builder.EmitPointerReloc(target);
+                encoder.EmitPointerReloc(target);
                 return;
             }
 
-            encoder.DefineLocals();
+            encoder.DefineNaturalLocals(0);
 
             uint argCount = (uint)WasmAbi.GetWasmFunctionType(target.Method).Parameters.Length;
             for (uint argIndex = 0; argIndex < argCount; argIndex++)
