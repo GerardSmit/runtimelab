@@ -1405,6 +1405,13 @@ bool gc_heap::compute_hard_limit()
         }
     }
 
+#if defined(HOST_WASM) || defined(__wasm__)
+    // NAOT-LLVM: never_decommit_p makes every segment commit its whole size up front. The initial segments are
+    // each at least as large as the hard limit, so that would fail initialization. Commit as memory is used
+    // instead, which the WASM OS layer supports: committing is a no-op and decommitting zeroes the memory.
+    never_decommit_p = (heap_hard_limit == 0);
+#endif // defined(HOST_WASM) || defined(__wasm__)
+
     return true;
 }
 

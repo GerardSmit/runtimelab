@@ -5,8 +5,8 @@ using System;
 using System.Runtime.CompilerServices;
 
 // Exceptions must remain catchable when the GC heap is exhausted, which means that the exception dispatcher
-// must not depend on allocating on the GC heap. The project limits the size of the linear memory so that the
-// heap can be exhausted quickly.
+// must not depend on allocating on the GC heap. The project sets a GC heap hard limit so that the heap can be
+// exhausted quickly.
 internal static class Program
 {
     private const int Pass = 100;
