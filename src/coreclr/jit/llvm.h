@@ -633,6 +633,8 @@ private:
     Value* buildSimdWiden(Value* vectorValue, bool upper, bool isSigned);
     Value* buildSimdConcatWithZero(Value* halfValue);
     Value* buildSimdByteShuffle(GenTree* indicesNode, Value* lowerValue, Value* upperValue);
+    void buildSimdResize(GenTreeHWIntrinsic* node);
+    Value* buildSimdResize(Value* vectorValue, unsigned resultSize);
     Value* consumeSimdAddress(GenTreeHWIntrinsic* node, unsigned index);
 
 public:

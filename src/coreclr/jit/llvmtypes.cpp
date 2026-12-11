@@ -192,9 +192,12 @@ Type* Llvm::getLlvmTypeForVarType(var_types type)
         case TYP_BYREF:
             return getPtrLlvmType();
 #ifdef FEATURE_SIMD
+        case TYP_SIMD8:
+        case TYP_SIMD12:
         case TYP_SIMD16:
             // Note: the element type is not part of "var_types"; users bitcast this to "<N x T>" as needed.
-            return llvm::FixedVectorType::get(Type::getInt8Ty(m_context->Context), 16);
+            // Vector2 and Vector3 (TYP_SIMD8 and TYP_SIMD12) are operated on as TYP_SIMD16 (see llvmsimd.cpp).
+            return llvm::FixedVectorType::get(Type::getInt8Ty(m_context->Context), genTypeSize(type));
 #endif // FEATURE_SIMD
         default:
             unreached();

@@ -7,7 +7,10 @@
 //
 // SIMD values ("TYP_SIMD16", i. e. Vector128<T>) are represented as "<16 x i8>" LLVM values, which the operations
 // below bitcast to "<N x T>" vectors of the node's base type as needed. With the "simd128" target feature, LLVM
-// maps these to Wasm "v128" values and instructions.
+// maps these to Wasm "v128" values and instructions. Vector2 and Vector3 ("TYP_SIMD8" and "TYP_SIMD12") are
+// "<8 x i8>" and "<12 x i8>" values. The managed implementations of their APIs use Vector128<float>, so they are
+// mostly converted to and from "TYP_SIMD16" (see "buildSimdResize"); element accesses (created for their fields)
+// widen their operand and narrow their result the same way.
 //
 // The importer only expands the intrinsics for which "IsHWIntrinsicSupported" returns "true"; the rest is left
 // as calls to the managed implementations. The nodes handled here are the "PackedSimd" ones, created for the
@@ -51,7 +54,7 @@ void Llvm::setSimdAccessAlignment(Value* loadOrStore)
 #ifdef FEATURE_SIMD
 void Llvm::buildCnsVec(GenTreeVecCon* node)
 {
-    assert(node->TypeIs(TYP_SIMD16));
+    assert(node->TypeIs(TYP_SIMD8, TYP_SIMD12, TYP_SIMD16));
 
     ArrayRef<uint8_t> bytes(node->gtSimdVal.u8, genTypeSize(node));
     mapGenTreeToValue(node, llvm::ConstantDataVector::get(m_context->Context, bytes));
@@ -111,6 +114,10 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
         case NI_Vector_StoreAlignedNonTemporal:
         case NI_Vector_AsVector:
         case NI_Vector_AsVector128:
+        case NI_Vector_AsVector128Unsafe:
+        case NI_Vector_AsVector2:
+        case NI_Vector_AsVector3:
+        case NI_Vector_AsVector4:
         case NI_Vector_get_E:
         case NI_Vector_get_Epsilon:
         case NI_Vector_get_Indices:
@@ -245,8 +252,7 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
         case NI_Vector_FusedMultiplyAdd:
             return true;
 
-        // TODO-LLVM: the APIs on the other vector sizes (Vector64/256/512, Vector2/3/4) and the System.Numerics
-        // vector types other than Vector<T>.
+        // TODO-LLVM: the APIs on the other vector sizes (Vector64/256/512).
         default:
             return false;
     }
@@ -261,8 +267,12 @@ llvm::FixedVectorType* Llvm::getLlvmVectorType(var_types simdBaseType)
 
 Value* Llvm::consumeSimdOperand(GenTree* operand, var_types simdBaseType)
 {
-    assert(operand->TypeIs(TYP_SIMD16));
-    Value* value = consumeValue(operand, getLlvmTypeForVarType(TYP_SIMD16));
+    Value* value = consumeValue(operand, getLlvmTypeForVarType(operand->TypeGet()));
+    if (!operand->TypeIs(TYP_SIMD16))
+    {
+        // A Vector2 or Vector3 operand, see "buildSimdResize".
+        value = buildSimdResize(value, genTypeSize(TYP_SIMD16));
+    }
     return _builder.CreateBitCast(value, getLlvmVectorType(simdBaseType));
 }
 
@@ -369,6 +379,39 @@ Value* Llvm::buildSimdConcatWithZero(Value* halfValue)
 }
 
 //------------------------------------------------------------------------
+// buildSimdResize: Generate code for the conversions between Vector128<float> and Vector2/Vector3.
+//
+// Arguments:
+//    node - The "AsVector128Unsafe", "AsVector2" or "AsVector3" node
+//
+// Notes:
+//    Vector2 and Vector3 values ("TYP_SIMD8" and "TYP_SIMD12") are "<8 x i8>" and "<12 x i8>" LLVM values. The
+//    conversions keep the leading bytes; the upper elements of "AsVector128Unsafe" are undefined ("poison"). The
+//    zeroing "AsVector128" is imported as "AsVector128Unsafe" followed by inserting the zeroes.
+//
+void Llvm::buildSimdResize(GenTreeHWIntrinsic* node)
+{
+    assert(node->GetSimdBaseType() == TYP_FLOAT);
+    GenTree* operand = node->Op(1);
+    Value* operandValue = consumeValue(operand, getLlvmTypeForVarType(operand->TypeGet()));
+    mapGenTreeToValue(node, buildSimdResize(operandValue, genTypeSize(node)));
+}
+
+// Returns the "<resultSize x i8>" vector made of the leading bytes of "vectorValue" (an "<N x i8>" vector),
+// followed by undefined ("poison") bytes if it is larger.
+Value* Llvm::buildSimdResize(Value* vectorValue, unsigned resultSize)
+{
+    unsigned size = llvm::cast<llvm::FixedVectorType>(vectorValue->getType())->getNumElements();
+    llvm::SmallVector<int, 16> mask;
+    for (unsigned i = 0; i < resultSize; i++)
+    {
+        mask.push_back((i < size) ? static_cast<int>(i) : llvm::PoisonMaskElem);
+    }
+
+    return _builder.CreateShuffleVector(vectorValue, mask);
+}
+
+//------------------------------------------------------------------------
 // buildSimdByteShuffle: Select bytes from one or two "<16 x i8>" vectors.
 //
 // Arguments:
@@ -432,9 +475,18 @@ Value* Llvm::buildSimdByteShuffle(GenTree* indicesNode, Value* lowerValue, Value
 void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
 {
     NamedIntrinsic id = node->GetHWIntrinsicId();
+    if ((id == NI_Vector_AsVector128Unsafe) || (id == NI_Vector_AsVector2) || (id == NI_Vector_AsVector3))
+    {
+        buildSimdResize(node);
+        return;
+    }
+
     var_types simdBaseType = node->GetSimdBaseType();
     unsigned operandCount = static_cast<unsigned>(node->GetOperandCount());
-    assert(node->GetSimdSize() == 16);
+    // Element accesses of Vector2 and Vector3 values (created for their fields) are the only nodes of other sizes.
+    assert((node->GetSimdSize() == 16) ||
+           ((simdBaseType == TYP_FLOAT) &&
+            ((id == NI_Vector_GetElement) || (id == NI_Vector_ToScalar) || (id == NI_Vector_WithElement))));
     assert(varTypeIsArithmetic(simdBaseType));
 
     bool isFloating = varTypeIsFloating(simdBaseType);
@@ -906,6 +958,10 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
     if (node->TypeIs(TYP_SIMD16))
     {
         result = _builder.CreateBitCast(result, simdLlvmType);
+    }
+    else if (varTypeIsSIMD(node))
+    {
+        result = buildSimdResize(_builder.CreateBitCast(result, simdLlvmType), genTypeSize(node));
     }
     else
     {
