@@ -10,7 +10,11 @@ namespace ILCompiler.DependencyAnalysis
     // TODO-Wasm: Some instances of AssemblyStubNode will need to implement INodeWithTypeSignature
     // if they need to be callable from Wasm, though it may not make sense for the base
     // class to implement INodeWithTypeSignature.
+#if READYTORUN
     public abstract class AssemblyStubNode : ObjectNode, ISymbolDefinitionNode, IPCodeSymbolNode
+#else
+    public abstract class AssemblyStubNode : ObjectNode, ISymbolDefinitionNode, IPCodeSymbolNode, Wasm.ILlvmIrFunctionNode // NAOT-LLVM
+#endif
     {
         public AssemblyStubNode()
         {
@@ -125,7 +129,7 @@ namespace ILCompiler.DependencyAnalysis
 #else
         protected abstract void EmitCode(NodeFactory factory, ref Wasm.LlvmWasmEmitter instructionEncoder, bool relocsOnly);
 
-        // NAOT-LLVM: emits the stub into a LLVM IR function. The module is responsible for the symbol (it has the stub's name).
+        // NAOT-LLVM: emits the stub into a LLVM IR function (see "Wasm.ILlvmIrFunctionNode").
         public void EmitLlvmIr(NodeFactory factory, ref Wasm.LlvmIrEmitter instructionEncoder) =>
             EmitCode(factory, ref instructionEncoder, relocsOnly: false);
 

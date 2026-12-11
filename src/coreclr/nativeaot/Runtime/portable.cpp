@@ -392,4 +392,27 @@ FCIMPL0(void, RhpGcPoll)
 }
 FCIMPLEND
 
+#ifdef TARGET_LLVM
+#ifdef TARGET_WINDOWS
+// NAOT-LLVM: the Windows runtime reads the thunk context in assembly helpers, which LLVM targets do not have.
+static PLATFORM_THREAD_LOCAL intptr_t tls_thunkData;
+
+FCIMPL0(intptr_t, RhGetCurrentThunkContext)
+{
+    return tls_thunkData;
+}
+FCIMPLEND
+#else // TARGET_WINDOWS
+// Defined in PalUnix.cpp and read by "RhGetCurrentThunkContext".
+extern PLATFORM_THREAD_LOCAL intptr_t tls_thunkData;
+#endif // TARGET_WINDOWS
+
+// Called by the ahead-of-time compiled thunks (see "WasmThunkPoolNode" in the compiler) before they call their
+// target. This is the equivalent of what "RhCommonStub" does on other targets.
+EXTERN_C void RhpSetThunkContext(intptr_t context)
+{
+    tls_thunkData = context;
+}
+#endif // TARGET_LLVM
+
 #endif

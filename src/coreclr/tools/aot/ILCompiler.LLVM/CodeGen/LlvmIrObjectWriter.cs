@@ -411,7 +411,7 @@ namespace ILCompiler.ObjectWriter
 
         private void EmitFunction(ObjectNode node, ObjectData data)
         {
-            if (node is not AssemblyStubNode stub)
+            if (node is not ILlvmIrFunctionNode function)
             {
                 throw new NotSupportedException($"Unsupported code node: {node}");
             }
@@ -427,7 +427,7 @@ namespace ILCompiler.ObjectWriter
             DefineName(name);
 
             LlvmIrEmitter emitter = new LlvmIrEmitter(_factory, this, type, name, StubAlignment);
-            stub.EmitLlvmIr(_factory, ref emitter);
+            function.EmitLlvmIr(_factory, ref emitter);
             _body.Append(emitter.GetFunctionText());
 
             foreach (ISymbolDefinitionNode definedSymbol in data.DefinedSymbols)

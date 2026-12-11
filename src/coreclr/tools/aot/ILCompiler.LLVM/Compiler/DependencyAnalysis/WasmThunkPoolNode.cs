@@ -97,7 +97,7 @@ namespace ILCompiler.DependencyAnalysis
         }
     }
 
-    internal sealed class WasmThunkNode : ObjectNode, ISymbolDefinitionNode, IWasmFunctionNode
+    internal sealed class WasmThunkNode : ObjectNode, ISymbolDefinitionNode, IWasmFunctionNode, ILlvmFunctionNode, ILlvmIrFunctionNode
     {
         private readonly WasmThunkPoolNode _pool;
         private readonly int _index;
@@ -129,38 +129,56 @@ namespace ILCompiler.DependencyAnalysis
 
         protected override string GetName(NodeFactory factory) => this.GetMangledName(factory.NameMangler);
 
+        // NAOT-LLVM: the type of the thunk in LLVM IR, which is that of its target.
+        public LlvmFunctionType GetLlvmFunctionType(NodeFactory factory) => LlvmAbi.GetFunctionType(_pool.Target, out _);
+
         public override ObjectData GetData(NodeFactory factory, bool relocsOnly)
         {
+            // NAOT-LLVM: on the other LLVM targets, the object writer emits the thunk as LLVM IR ("EmitLlvmIr").
+            // Here, we only compute its dependencies.
+            if (!factory.Target.IsWasm)
+            {
+                LlvmIrEmitter llvmEmitter = new LlvmIrEmitter(factory, relocsOnly);
+                EmitThunk(factory, ref llvmEmitter, argCount: 0, relocsOnly: true);
+                llvmEmitter.Builder.AddSymbol(this);
+                return llvmEmitter.Builder.ToObjectData();
+            }
+
             LlvmWasmEmitter encoder = new LlvmWasmEmitter(factory, relocsOnly);
+            EmitThunk(factory, ref encoder, GetWasmFunctionType(factory).Parameters.Length, relocsOnly);
+            encoder.Builder.AddSymbol(this);
+            return encoder.Builder.ToObjectData();
+        }
+
+        public void EmitLlvmIr(NodeFactory factory, ref LlvmIrEmitter encoder) =>
+            EmitThunk(factory, ref encoder, GetLlvmFunctionType(factory).Parameters.Length, relocsOnly: false);
+
+        private void EmitThunk<TEmitter>(NodeFactory factory, ref TEmitter encoder, int argCount, bool relocsOnly) where TEmitter : IStubEmitter
+        {
             IMethodNode target = _pool.GetTargetNode(factory);
             ISymbolNode setThunkContext = ((LLVMCodegenNodeFactory)factory).WasmSetThunkContextHelper;
 
             if (relocsOnly)
             {
-                encoder.Builder.EmitPointerReloc(target);
-                encoder.Builder.EmitPointerReloc(setThunkContext);
+                encoder.EmitPointerReloc(target);
+                encoder.EmitPointerReloc(setThunkContext);
+                return;
             }
-            else
+
+            encoder.DefineNaturalLocals(0);
+
+            // RhpSetThunkContext(Contexts[index]).
+            encoder.EmitNaturalConst(_pool, WasmThunkPoolNode.GetContextSlotOffset(factory, _index));
+            encoder.EmitLoadNatural();
+            encoder.EmitCall(setThunkContext);
+
+            // return Target(<all arguments>).
+            for (uint argIndex = 0; argIndex < argCount; argIndex++)
             {
-                encoder.DefineLocals();
-
-                // RhpSetThunkContext(Contexts[index]).
-                encoder.EmitNaturalConst(_pool, WasmThunkPoolNode.GetContextSlotOffset(factory, _index));
-                encoder.EmitLoad(encoder.GetNaturalIntType());
-                encoder.EmitCall(setThunkContext);
-
-                // return Target(<all arguments>).
-                int argCount = GetWasmFunctionType(factory).Parameters.Length;
-                for (uint argIndex = 0; argIndex < argCount; argIndex++)
-                {
-                    encoder.EmitLocalGet(argIndex);
-                }
-                encoder.EmitCall(target);
-                encoder.EmitEnd();
+                encoder.EmitLocalGet(argIndex);
             }
-
-            encoder.Builder.AddSymbol(this);
-            return encoder.Builder.ToObjectData();
+            encoder.EmitCall(target);
+            encoder.EmitEnd();
         }
 
         public override int CompareToImpl(ISortableNode other, CompilerComparer comparer)
@@ -174,11 +192,16 @@ namespace ILCompiler.DependencyAnalysis
     /// <summary>
     /// The native "void RhpSetThunkContext(intptr_t context)" runtime helper, called by <see cref="WasmThunkNode"/>.
     /// </summary>
-    internal sealed class WasmSetThunkContextHelperNode() : ExternFunctionSymbolNode(new Utf8String("RhpSetThunkContext")), IWasmFunctionNode
+    internal sealed class WasmSetThunkContextHelperNode() : ExternFunctionSymbolNode(new Utf8String("RhpSetThunkContext")), IWasmFunctionNode, ILlvmFunctionNode
     {
         public WasmFunctionType GetWasmFunctionType(NodeFactory factory)
         {
             return new WasmFunctionType(WasmValueType.Invalid, [WasmAbi.GetNaturalIntType(factory.Target)]);
+        }
+
+        public LlvmFunctionType GetLlvmFunctionType(NodeFactory factory)
+        {
+            return new LlvmFunctionType(LlvmValueType.Void, [LlvmAbi.GetNaturalIntType(factory.Target)]);
         }
 
         public override int ClassCode => 1001735367;

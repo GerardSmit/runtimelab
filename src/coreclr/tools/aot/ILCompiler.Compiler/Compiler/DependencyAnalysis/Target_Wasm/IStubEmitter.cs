@@ -41,6 +41,12 @@ namespace ILCompiler.DependencyAnalysis.Wasm
         void EmitReturnAfterAlwaysThrowCall(WasmValueType callerReturnType, WasmValueType calleeReturnType, bool isEnd);
     }
 
+    // Code nodes that the LLVM IR object writer emits as functions, with the type of their (first) symbol.
+    public interface ILlvmIrFunctionNode
+    {
+        void EmitLlvmIr(NodeFactory factory, ref LlvmIrEmitter encoder);
+    }
+
     public static class StubEmitterHelpers
     {
         public static void EmitCctorCheck<TEmitter>(
