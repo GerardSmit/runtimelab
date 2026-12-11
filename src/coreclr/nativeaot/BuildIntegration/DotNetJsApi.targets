@@ -15,9 +15,6 @@
          entry point). -->
     <IlcIsLibLikeApp>true</IlcIsLibLikeApp>
 
-    <!-- The JS runtime is the one of CoreCLR ("src/native/libs/Common/JavaScript"), built for NativeAOT. -->
-    <_DotNetJsDir>$(IlcSdkPath)dotnetjs\</_DotNetJsDir>
-
     <!-- The diagnostics module of the JS runtime is what reports the exit of the application to a test
          harness, among other things. It is loaded under the same conditions as with the other runtimes. -->
     <DotNetJsEmitDiagnosticModule Condition="'$(DotNetJsEmitDiagnosticModule)' == '' and ('$(EnableDiagnostics)' == 'true' or '$(WasmEmitSymbolMap)' == 'true' or '$(WasmTestSupport)' == 'true')">true</DotNetJsEmitDiagnosticModule>
@@ -89,6 +86,9 @@
 
   <Target Name="PrepareDotNetJsApiForLinking">
     <PropertyGroup>
+      <!-- The JS runtime is the one of CoreCLR ("src/native/libs/Common/JavaScript"), built for NativeAOT.
+           With the packages, its location is only known after "SetupProperties". -->
+      <_DotNetJsDir>$(IlcSdkPath)dotnetjs\</_DotNetJsDir>
       <_EmccExportedLibraryFunction>&quot;[@(EmccExportedLibraryFunction -> '%27%(Identity)%27', ',')]&quot;</_EmccExportedLibraryFunction>
       <_EmccExportedRuntimeMethods>&quot;[@(EmccExportedRuntimeMethod -> '%27%(Identity)%27', ',')]&quot;</_EmccExportedRuntimeMethods>
     </PropertyGroup>
