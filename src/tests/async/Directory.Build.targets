@@ -1,7 +1,13 @@
 <Project>
   <PropertyGroup>
     <!-- disable building for configurations that do not yet support runtime async. -->
-    <DisableProjectBuild Condition="'$(RuntimeFlavor)' == 'mono' or '$(TargetArchitecture)' == 'wasm'">true</DisableProjectBuild>
+    <!-- NAOT-LLVM: NativeAOT supports runtime async on WebAssembly. The tests block on their tasks (Task.Wait) while
+         the continuations run on the thread pool, which needs threads. -->
+    <DisableProjectBuild Condition="'$(RuntimeFlavor)' == 'mono' or ('$(TargetArchitecture)' == 'wasm' and ('$(TestBuildMode)' != 'nativeaot' or '$(WasmEnableThreads)' != 'true'))">true</DisableProjectBuild>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetArchitecture)' == 'wasm' and '$(TestBuildMode)' == 'nativeaot'">
+    <!-- TODO-LLVM: the LLVM Jit does not support 'jmp' (https://github.com/GerardSmit/runtimelab/issues/209). -->
+    <CLRTestTargetUnsupported Condition="'$(MSBuildProjectName)' == 'async-versions'">true</CLRTestTargetUnsupported>
   </PropertyGroup>
   <Import Project="$([MSBuild]::GetPathOfFileAbove(Directory.Build.targets, $(MSBuildThisFileDirectory)..))" />
 </Project>

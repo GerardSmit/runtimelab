@@ -51,15 +51,21 @@ public sealed class BasicTestMethod : ITestInfo
 
         TestNameExpression = displayNameExpression ?? $"$\"{externAlias}::{ContainingType}.{Method}({string.Join(", ", argumentsForName)})\"";
 
+        // NAOT-LLVM: wait for tests that return a task, so that their failures are reported.
+        string wait = ReturnsTask(method) ? ".GetAwaiter().GetResult()" : "";
         if (method.IsStatic)
         {
-            _executionStatement = $"{externAlias}::{ContainingType}.{Method}({args});";
+            _executionStatement = $"{externAlias}::{ContainingType}.{Method}({args}){wait};";
         }
         else
         {
-            _executionStatement = $"using ({externAlias}::{ContainingType} obj = new()) obj.{Method}({args});";
+            _executionStatement = $"using ({externAlias}::{ContainingType} obj = new()) obj.{Method}({args}){wait};";
         }
     }
+
+    private static bool ReturnsTask(IMethodSymbol method) =>
+        method.ReturnType is INamedTypeSymbol { Name: "Task" or "ValueTask" } returnType &&
+        returnType.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks";
 
     public string TestNameExpression { get; }
     public string DisplayNameForFiltering { get; }
