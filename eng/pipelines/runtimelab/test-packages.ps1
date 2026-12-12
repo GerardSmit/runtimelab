@@ -148,6 +148,8 @@ else
     Test-Application "smoke-test" "SmokeTest"
     if ($TargetOS -eq "browser")
     {
+        # The same application in a headless Chrome, whose APIs are stricter about the memory of the module than Node's.
+        Test-Application "smoke-test" "SmokeTest" "run-in-browser.mjs"
         # The JS interop, with the application started by the JS runtime of the packages.
         Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs"
         # A Blazor application, driven in a headless Chrome.
