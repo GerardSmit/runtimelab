@@ -741,12 +741,18 @@ namespace ILCompiler
                 !method.Signature.IsStatic && method.OwningType.IsValueType);
         }
 
+        // NAOT-LLVM: the metadata can be computed ahead of the nodes that use it, on another thread.
+        private readonly object _metadataLock = new object();
+
         protected void EnsureMetadataGenerated(NodeFactory factory)
         {
-            if (_metadataBlob != null)
-                return;
+            lock (_metadataLock)
+            {
+                if (_metadataBlob != null)
+                    return;
 
-            ComputeMetadata(factory, out _metadataBlob, out _typeMappings, out _methodMappings, out _methodHandleMap, out _fieldMappings, out _fieldHandleMap, out _stackTraceMappings, out _reflectionStackTraceMappings);
+                ComputeMetadata(factory, out _metadataBlob, out _typeMappings, out _methodMappings, out _methodHandleMap, out _fieldMappings, out _fieldHandleMap, out _stackTraceMappings, out _reflectionStackTraceMappings);
+            }
         }
 
         void ICompilationRootProvider.AddCompilationRoots(IRootingServiceProvider rootProvider)

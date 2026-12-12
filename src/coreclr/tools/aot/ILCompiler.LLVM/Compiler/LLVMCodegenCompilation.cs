@@ -66,7 +66,8 @@ namespace ILCompiler
 
             // NAOT-LLVM: the data does not depend on the modules of the methods, so it is written while they are finished.
             NodeFactory.SetMarkingComplete();
-            Parallel.ForEach([FinishModules, () => EmitObject(dumper)], _parallelOptions, action => action());
+            // The metadata is the largest single piece of data: compute it next to the others instead of when the writer asks for it.
+            Parallel.ForEach([FinishModules, () => EmitObject(dumper), PrecomputeMetadata], _parallelOptions, action => action());
 
             // The list is complete only now: the module of the debug info is added after the others are finished,
             // and the object writer adds its files. Remove .tmp, then .o.
@@ -76,6 +77,11 @@ namespace ILCompiler
         private void StartCompilation(string outputFile)
         {
             _outputFile = outputFile;
+        }
+
+        private void PrecomputeMetadata()
+        {
+            NodeFactory.MetadataManager.GetMetadataBlob(NodeFactory);
         }
 
         private void FinishModules()
