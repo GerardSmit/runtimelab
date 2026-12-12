@@ -816,8 +816,8 @@ jobs:
           path: artifacts/log/**
           retention-days: 7
 
-  # The threads smoke tests (WasmThreads, and UnitTests with its threading tests) and the stack overflow
-  # checks on the threaded runtime.
+  # The threads smoke tests (WasmThreads, and UnitTests with its threading tests), the stack overflow
+  # checks and the runtime async tests (src/tests/async, which block on tasks) on the threaded runtime.
   # TODO-LLVM: wasmtime 47 drops wasi-threads (-S threads); keep this job on a wasmtime that still has it
   # (46 or older) when the pin moves past it, see https://github.com/GerardSmit/runtimelab/issues/132.
   runtime-tests-wasi-threads:
@@ -874,7 +874,7 @@ jobs:
         run: >-
           ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm wasi ci
           tree nativeaot/SmokeTests/WasmThreads tree nativeaot/SmokeTests/UnitTests
-          test nativeaot/SmokeTests/HelloWasm/StackOverflowTests.csproj
+          test nativeaot/SmokeTests/HelloWasm/StackOverflowTests.csproj tree async
           /p:LibrariesConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true
 
       - name: Run the threads tests
@@ -958,8 +958,9 @@ jobs:
           path: artifacts/log/**
           retention-days: 7
 
-  # The threads smoke test in Chrome, which XHarness serves with the cross-origin isolation headers that
-  # shared memory needs, and the JS host test (dotnet.js, JS interop and HTTP from other threads) in NodeJS.
+  # The threads smoke test and the runtime async tests (src/tests/async) in Chrome, which XHarness serves
+  # with the cross-origin isolation headers that shared memory needs, and the JS host test (dotnet.js, JS
+  # interop and HTTP from other threads) in NodeJS.
   runtime-tests-browser-threads:
     name: browser-wasm threads tests on Chrome (linux-x64 host)
     needs: [build-id, target-browser-threads, host-linux]
@@ -1020,7 +1021,7 @@ jobs:
       - name: Build the threads tests
         run: >-
           ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm browser ci
-          tree nativeaot/SmokeTests/WasmThreads tree nativeaot/SmokeTests/DotnetJs
+          tree nativeaot/SmokeTests/WasmThreads tree nativeaot/SmokeTests/DotnetJs tree async
           /p:LibrariesConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true
 
       - name: Run the threads tests
