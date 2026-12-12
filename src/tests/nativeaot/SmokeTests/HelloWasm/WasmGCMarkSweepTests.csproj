@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <!-- The opt-in collector does not support threads. -->
+    <CLRTestTargetUnsupported Condition="'$(WasmEnableThreads)' == 'true'">true</CLRTestTargetUnsupported>
+    <WasmGCMarkSweep>true</WasmGCMarkSweep>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="WasmGCMarkSweepTests.cs" />
+  </ItemGroup>
+</Project>

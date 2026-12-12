@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <Nullable>enable</Nullable>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <CLRTestTargetUnsupported Condition="'$(WasmEnableThreads)' == 'true'">true</CLRTestTargetUnsupported>
+    <WasmGCMarkSweep>true</WasmGCMarkSweep>
+    <!-- The mark-and-sweep collector has no hard limit: cap the linear memory instead, so that the C allocator
+         runs out while the collector allocates blocks and its metadata. -->
+    <WasiMaximumMemory>134217728</WasiMaximumMemory>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="ExceptionHandlingTests.OutOfMemory.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <LinkerArg Include="-sMAXIMUM_MEMORY=134217728" Condition="'$(TargetOS)' == 'browser'" />
+  </ItemGroup>
+</Project>

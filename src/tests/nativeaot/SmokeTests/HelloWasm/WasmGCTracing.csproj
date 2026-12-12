@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <DefineConstants Condition="'$(WasmEnableThreads)' == 'true'">$(DefineConstants);WASM_THREADS</DefineConstants>
+    <!-- Links and selects the opt-in collector on single-threaded builds. -->
+    <WasmGCMarkSweep Condition="'$(WasmEnableThreads)' != 'true'">true</WasmGCMarkSweep>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="WasmGCTracing.cs" />
+  </ItemGroup>
+</Project>

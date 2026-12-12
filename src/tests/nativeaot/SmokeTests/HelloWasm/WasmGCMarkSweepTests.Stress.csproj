@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <CLRTestTargetUnsupported Condition="'$(WasmEnableThreads)' == 'true'">true</CLRTestTargetUnsupported>
+    <DefineConstants>$(DefineConstants);STRESS</DefineConstants>
+    <WasmGCMarkSweep>true</WasmGCMarkSweep>
+    <WasmEnableSIMD>true</WasmEnableSIMD>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="WasmGCMarkSweepTests.cs" />
+    <!-- A collection at the first visit of every safe point, with the heap verified before and after each one. -->
+    <IlcArg Include="--codegenopt:JitGcStress=1" />
+    <IlcArg Include="--runtimeopt:HeapVerify=1" />
+  </ItemGroup>
+</Project>
