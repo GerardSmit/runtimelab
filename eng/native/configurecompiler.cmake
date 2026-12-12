@@ -191,9 +191,11 @@ elseif (CLR_CMAKE_HOST_UNIX)
   # Use uppercase CMAKE_BUILD_TYPE for the string comparisons below
   string(TOUPPER ${CMAKE_BUILD_TYPE} UPPERCASE_CMAKE_BUILD_TYPE)
 
-  if (CMAKE_USE_PTHREADS AND CLR_CMAKE_HOST_BROWSER)
+  # NAOT-LLVM: the native libraries of a threaded browser build (WasmEnableThreads) get CLR_CMAKE_WASM_ENABLE_THREADS
+  # instead; Emscripten only links pthreads when every object is compiled with them.
+  if ((CMAKE_USE_PTHREADS OR CLR_CMAKE_WASM_ENABLE_THREADS) AND CLR_CMAKE_HOST_BROWSER)
     add_compile_options(-pthread)
-  endif(CMAKE_USE_PTHREADS AND CLR_CMAKE_HOST_BROWSER)
+  endif((CMAKE_USE_PTHREADS OR CLR_CMAKE_WASM_ENABLE_THREADS) AND CLR_CMAKE_HOST_BROWSER)
 endif(MSVC)
 
 if (CLR_CMAKE_ENABLE_SANITIZERS)

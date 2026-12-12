@@ -23,9 +23,16 @@ namespace System.Runtime.InteropServices.JavaScript
             // What is left to do is to apply the properties of the host and its runtime configuration.
             try
             {
+#if JS_INTEROP_ON_MAIN_THREAD
+                // A threaded runtime runs the finalizers on the finalizer thread, and the release of JS objects
+                // on the main thread, see "JSMainThread.NativeAOT.cs". The continuations of the code which runs
+                // there run there too.
+                JSMainThread.InstallSynchronizationContext();
+#else
                 // Finalizers release JS objects, which must not happen while a call between JS and
                 // managed code is being marshalled. Like for the other runtimes, they run from the event loop.
                 RhSetFinalizationScheduler(&ScheduleFinalization);
+#endif
 
                 for (int i = 0; i < propertyCount; i++)
                 {
@@ -56,6 +63,7 @@ namespace System.Runtime.InteropServices.JavaScript
             return exitCode;
         }
 
+#if !JS_INTEROP_ON_MAIN_THREAD
         [LibraryImport("*")]
         private static partial void RhSetFinalizationScheduler(delegate* unmanaged<void> scheduleFinalization);
 
@@ -67,6 +75,19 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             SystemJS_ScheduleFinalization();
         }
+#else
+        // The JS runtime links to the callbacks of the JS timers and the JS thread pool. A threaded CoreLib has
+        // neither: its timers and its thread pool run on threads of their own, so nothing schedules these.
+        [UnmanagedCallersOnly(EntryPoint = "SystemJS_ExecuteTimerCallback")]
+        public static void ExecuteTimerCallback()
+        {
+        }
+
+        [UnmanagedCallersOnly(EntryPoint = "SystemJS_ExecuteBackgroundJobCallback")]
+        public static void ExecuteBackgroundJobCallback()
+        {
+        }
+#endif
 
         [UnmanagedCallersOnly(EntryPoint = "SystemJS_ExecuteFinalizationCallback")]
         public static void ExecuteFinalizationCallback()

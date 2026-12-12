@@ -47,7 +47,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         internal void AssertNotDisposed()
         {
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (ProxyContext)
 #endif
             {

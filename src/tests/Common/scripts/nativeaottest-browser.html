@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- Licensed to the .NET Foundation under one or more agreements. -->
+<!-- The .NET Foundation licenses this file to you under the MIT license. -->
+<!--
+  Runs a NativeAOT test which is a plain Emscripten program (<test>.js and <test>.wasm) in a browser, for
+  XHarness ("xharness wasm test-browser", see nativeaottest.cmd and nativeaottest.sh). The first "arg" of
+  the query names the program, the others are its arguments. XHarness reads the exit
+  code from the "WASM EXIT" message and the "tests_done" element.
+-->
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>NativeAOT test</title>
+</head>
+<body>
+  <script>
+    (function () {
+      // XHarness adds arguments of its own ("-verbosity <level>") after the ones of the command line.
+      const args = new URLSearchParams(location.search).getAll("arg");
+      const verbosity = args.lastIndexOf("-verbosity");
+      if (verbosity >= 0) {
+        args.splice(verbosity, 2);
+      }
+      const program = args.shift();
+      let exited = false;
+
+      function reportExit(exitCode) {
+        if (exited) {
+          return;
+        }
+        exited = true;
+        console.log("WASM EXIT " + exitCode);
+        const testsDone = document.createElement("label");
+        testsDone.id = "tests_done";
+        testsDone.textContent = "" + exitCode;
+        document.body.appendChild(testsDone);
+      }
+
+      globalThis.Module = {
+        arguments: args,
+        print: (text) => console.log(text),
+        printErr: (text) => console.error(text),
+        // Emscripten only reports the exit when it does not keep the runtime alive, like a threaded build
+        // (WasmEnableThreads) does not.
+        onExit: reportExit,
+        onAbort: (what) => {
+          console.error("Aborted: " + what);
+          reportExit(1);
+        },
+      };
+
+      globalThis.addEventListener("error", (e) => {
+        console.error("Unhandled error: " + (e.error?.stack ?? e.message));
+        reportExit(1);
+      });
+
+      const script = document.createElement("script");
+      script.src = program;
+      script.onerror = () => {
+        console.error("Could not load " + program);
+        reportExit(1);
+      };
+      document.body.appendChild(script);
+    })();
+  </script>
+</body>
+</html>

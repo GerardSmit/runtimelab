@@ -160,6 +160,10 @@ The .NET Foundation licenses this file to you under the MIT license.
     <IlcWasmStackSize Condition="'$(_targetArchitecture)' == 'wasm'">1048576</IlcWasmStackSize> <!-- 1MB -->
     <IlcWasmStackSize Condition="'$(_targetArchitecture)' == 'wasm' and '$(EmccStackSize)' != ''">$(EmccStackSize)</IlcWasmStackSize>
     <IlcWasmGlobalBase Condition="'$(_targetArchitecture)' == 'wasm'">1024</IlcWasmGlobalBase>
+    <!-- The number of workers loaded for threads before Main runs on a threaded browser build: a number, or a JS expression.
+         By default the "pthreadPoolInitialSize" of the dotnet.js config, else room for a thread pool thread per core and
+         the runtime's own threads. -->
+    <WasmPThreadPoolInitialSize Condition="'$(WasmPThreadPoolInitialSize)' == ''">(typeof dotnetInternals=='object'&amp;&amp;dotnetInternals?.[2]?.pthreadPoolInitialSize)||Math.max(globalThis.navigator?.hardwareConcurrency??0,4)+8</WasmPThreadPoolInitialSize>
     <IlcLlvmExceptionHandlingModel Condition="'$(WasmEnableExceptionHandling)' == 'true'">wasm</IlcLlvmExceptionHandlingModel>
     <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == '' and '$(_targetOS)' == 'browser'">cpp</IlcLlvmExceptionHandlingModel>
     <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == ''">emulated</IlcLlvmExceptionHandlingModel>
@@ -213,8 +217,6 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <!-- The properties below need to be defined only after we've found the correct runtime package reference -->
   <Target Name="SetupProperties" DependsOnTargets="$(IlcSetupPropertiesDependsOn)">
-    <Error Condition="'$(NativeCodeGen)' == 'llvm' and '$(WasmEnableThreads)' == 'true' and '$(_targetOS)' == 'browser'"
-           Text="WasmEnableThreads is only supported for WASI. Threads on the browser are not implemented yet, see https://github.com/GerardSmit/runtimelab/issues/123." />
     <ItemGroup>
       <_NETCoreAppFrameworkReference Include="@(ResolvedFrameworkReference)" Condition="'%(ResolvedFrameworkReference.RuntimePackName)' == 'Microsoft.NETCore.App.Runtime.NativeAOT.$(RuntimeIdentifier)'" />
     </ItemGroup>
@@ -710,6 +712,14 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-s ASSERTIONS=1" Condition="'$(EmccEnableAssertions)' == 'true'" />
       <CustomLinkerArg Include="-pthread" Condition="'$(WasmEnableThreads)' == 'true'"/>
       <CustomLinkerArg Include="-Wno-pthreads-mem-growth" Condition="'$(WasmEnableThreads)' == 'true'"/>
+      <!-- Browsers start a worker only once the main thread returns to the event loop, so the threads which a
+           synchronous Main starts and waits for need workers that are loaded before it runs. -->
+      <!-- Escaped, since MSBuild takes an expression with a "?" or "*" for a wildcard, and drops it when no file matches. -->
+      <CustomLinkerArg Include="$([MSBuild]::Escape('&quot;-sPTHREAD_POOL_SIZE=$(WasmPThreadPoolInitialSize)&quot;'))" Condition="'$(WasmEnableThreads)' == 'true'" />
+      <!-- The runtime starts its own threads (the finalizer thread) with the default stack size, which is 64 KB. -->
+      <CustomLinkerArg Include="-s DEFAULT_PTHREAD_STACK_SIZE=$(IlcWasmStackSize)" Condition="'$(WasmEnableThreads)' == 'true'" />
+      <!-- Like a process, the program ends its threads when Main returns, and reports its exit code (Module.onExit). -->
+      <CustomLinkerArg Include="-s EXIT_RUNTIME=1" Condition="'$(WasmEnableThreads)' == 'true'" />
 
       <!-- See https://github.com/dotnet/runtimelab/issues/2357 for why we don't run wasm-opt (it would mangle our strack trace info). -->
       <CustomLinkerArg Condition="'$(Optimize)' == 'true'" Include="-O1" />

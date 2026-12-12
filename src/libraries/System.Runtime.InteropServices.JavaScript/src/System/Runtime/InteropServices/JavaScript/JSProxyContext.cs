@@ -30,7 +30,7 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             get
             {
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
                 lock (this)
 #endif
                 {
@@ -292,7 +292,7 @@ namespace System.Runtime.InteropServices.JavaScript
 
         public nint AllocJSVHandle()
         {
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (this)
 #endif
             {
@@ -310,7 +310,7 @@ namespace System.Runtime.InteropServices.JavaScript
 
         public void FreeJSVHandle(nint jsvHandle)
         {
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (this)
 #endif
             {
@@ -332,7 +332,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 return IntPtr.Zero;
             }
 
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (this)
 #endif
             {
@@ -349,7 +349,7 @@ namespace System.Runtime.InteropServices.JavaScript
 
         public PromiseHolder CreatePromiseHolder()
         {
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (this)
 #endif
             {
@@ -361,7 +361,7 @@ namespace System.Runtime.InteropServices.JavaScript
 
         public PromiseHolder GetPromiseHolder(nint gcHandle)
         {
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (this)
 #endif
             {
@@ -384,7 +384,7 @@ namespace System.Runtime.InteropServices.JavaScript
 
         public void ReleasePromiseHolder(nint holderGCHandle)
         {
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (this)
 #endif
             {
@@ -426,7 +426,7 @@ namespace System.Runtime.InteropServices.JavaScript
         public unsafe void ReleaseJSOwnedObjectByGCHandle(nint gcHandle)
         {
             ToManagedCallback? holderCallback = null;
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (this)
 #endif
             {
@@ -471,7 +471,7 @@ namespace System.Runtime.InteropServices.JavaScript
 
         public JSObject CreateCSOwnedProxy(nint jsHandle)
         {
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (this)
 #endif
             {
@@ -495,7 +495,7 @@ namespace System.Runtime.InteropServices.JavaScript
             }
             var ctx = jso.ProxyContext;
 
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (ctx)
 #endif
             {
@@ -546,7 +546,7 @@ namespace System.Runtime.InteropServices.JavaScript
 
         private void Dispose(bool disposing)
         {
-#if FEATURE_WASM_MANAGED_THREADS
+#if FEATURE_WASM_MANAGED_THREADS || JS_INTEROP_ON_MAIN_THREAD // NAOT-LLVM: see "JSMainThread.NativeAOT.cs".
             lock (this)
 #endif
             {
