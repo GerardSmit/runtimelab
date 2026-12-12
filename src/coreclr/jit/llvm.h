@@ -320,6 +320,8 @@ private:
     // Shared between LSSA and codegen.
     bool m_anyAddressExposedOrPinnedShadowLocals = false;
     GenTree* m_prologEnd = nullptr; // First 'user' node after the prolog.
+    unsigned m_shadowFrameAlignment = TARGET_POINTER_SIZE;
+    GenTree* m_reversePInvokeShadowStackDef = nullptr; // Defines the shadow stack from the reverse P/Invoke helper.
     unsigned* m_asyncResumeCallSiteIndices = nullptr; // Indexed by the async state number.
 
     // Codegen members.
@@ -578,7 +580,7 @@ private:
     void initializeLocals();
     void initializeBlocks();
     void generateLateProlog();
-    void emitShadowStackOverflowCheck(Value* shadowStack);
+    void emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, bool mayStartAboveLimit);
     void generateUnwindBlocks();
     void generateBlocks();
     void generateBlock(BasicBlock* block);

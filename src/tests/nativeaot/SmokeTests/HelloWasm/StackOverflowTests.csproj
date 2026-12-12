@@ -17,7 +17,7 @@
     <CLRTestBatchPreCommands><![CDATA[
 $(CLRTestBatchPreCommands)
 IF NOT "!CLRCustomTestLauncher!"=="" (
-  for %%m in (recurse stackalloc) do (
+  for %%m in (recurse stackalloc padding callback) do (
     call %CLRCustomTestLauncher% %scriptPath% %ExePath% %%m > "%%m.out" 2>&1
     set __OverflowExitCode=!ERRORLEVEL!
     type "%%m.out"
@@ -37,7 +37,7 @@ IF NOT "!CLRCustomTestLauncher!"=="" (
     <CLRTestBashPreCommands><![CDATA[
 $(CLRTestBashPreCommands)
 if [ -n "$CLRCustomTestLauncher" ]; then
-  for __mode in recurse stackalloc; do
+  for __mode in recurse stackalloc padding callback; do
     $CLRCustomTestLauncher $PWD/ $ExePath $__mode > "$__mode.out" 2>&1
     __OverflowExitCode=$?
     cat "$__mode.out"
