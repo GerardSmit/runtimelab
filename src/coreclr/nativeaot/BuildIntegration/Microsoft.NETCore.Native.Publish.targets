@@ -63,8 +63,8 @@
       </ResolvedFileToPublish>
 
       <!-- NAOT-LLVM: for Browser, the linker produces additional files next to the "main" binary. -->
-      <_WasmBrowserPublishFile Include="$(NativeOutputPath)$(TargetName).js" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true' and '$(NativeLib)' != 'Static' and '$(NativeBinaryExt)' != '.js'" />
-      <_WasmBrowserPublishFile Include="$(NativeOutputPath)$(TargetName).wasm" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true' and '$(NativeLib)' != 'Static'" />
+      <_WasmBrowserPublishFile Include="$(NativeOutputPath)$(NativeBinaryPrefix)$(TargetName).js" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true' and '$(NativeLib)' != 'Static' and '$(NativeBinaryExt)' != '.js'" />
+      <_WasmBrowserPublishFile Include="$(NativeOutputPath)$(NativeBinaryPrefix)$(TargetName).wasm" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true' and '$(NativeLib)' != 'Static'" />
       <_WasmBrowserPublishFile Include="$(NativeOutputPath)dotnet.js;$(NativeOutputPath)dotnet.runtime.js;$(NativeOutputPath)dotnet.native.js;$(NativeOutputPath)dotnet.native.wasm" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == 'true'" />
       <_WasmBrowserPublishFile Include="$(NativeOutputPath)dotnet.workers.js" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == 'true' and '$(WasmCloudflareWorkers)' == 'true'" />
       <_WasmBrowserPublishFile Include="$(NativeOutputPath)dotnet.diagnostics.js" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == 'true' and '$(DotNetJsEmitDiagnosticModule)' == 'true'" />

@@ -737,6 +737,28 @@ jobs:
       - name: Run the runtime tests
         run: ./src/tests/run.sh --runnativeaottests $BUILD_CONFIG wasm $TARGET_OS
 
+      # The tests of the packages publish applications from the packages the build produced.
+      - name: Download the host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
+          path: artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping
+
+      - name: Download the target package
+        uses: actions/download-artifact@v4
+        with:
+          name: target-${{ matrix.target_os }}-wasm
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-run || github.run_id }}
+          path: artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping
+
+      - name: Run the packaging tests
+        env:
+          BuildPackagingTests: 'true'
+        run: ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm $TARGET_OS ci test nativeaot/SmokeTests/HelloWasm/PackagingTests.csproj /p:LibrariesConfiguration=$BUILD_CONFIG
+
       # The output of a test only goes to its own log, next to the test.
       - name: Show the output of the failed tests
         if: failure()

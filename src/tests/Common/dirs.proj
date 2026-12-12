@@ -34,8 +34,8 @@
       <DisabledProjects Include="$(TestRoot)nativeaot\**\PackagingTests.csproj" />
     </ItemGroup>
 
-  <!-- TODO: LLVM why is this failing now for all Wasm cases.-->
-    <ItemGroup>
+    <!-- NAOT-LLVM: PackagingTests publish applications from the packages, which only some jobs build (the "BuildPackagingTests=true" environment variable). -->
+    <ItemGroup Condition="'$(BuildPackagingTests)' != 'true'">
       <DisabledProjects Include="$(TestRoot)nativeaot\**\PackagingTests.csproj" />
     </ItemGroup>
 
