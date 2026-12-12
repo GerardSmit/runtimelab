@@ -20,18 +20,25 @@ param(
     [switch]$NoPublish,
     # "console" runs the workloads of gc-bench; "blazor" runs gc-bench-blazor in a headless Chrome
     # (browser only), once for startup ("startup" workload) and once with the grid page ("grid").
-    [ValidateSet("console","blazor")][string]$App = "console",
+    # "workers" runs gc-bench-workers, a JSON API on Cloudflare Workers, in workerd ("WORKERD" or
+    # workerd on the path); its "api" workload is the number of requests, 10000 by default.
+    [ValidateSet("console","blazor","workers")][string]$App = "console",
     # WASI only: publish with "WasmEnableThreads" and run with threads and shared memory, against
     # packages built with "/p:WasmEnableThreads=true".
     [switch]$Threads
 )
 $ErrorActionPreference = "Stop"
-$SourceName = $App -eq "blazor" ? "gc-bench-blazor" : "gc-bench"
-$ProjectName = $App -eq "blazor" ? "GcBenchBlazor" : "GcBench"
+$SourceName = @{ console = "gc-bench"; blazor = "gc-bench-blazor"; workers = "gc-bench-workers" }[$App]
+$ProjectName = @{ console = "GcBench"; blazor = "GcBenchBlazor"; workers = "GcBenchWorkers" }[$App]
 if ($App -eq "blazor")
 {
     $TargetOS = "browser"
     if (!$PSBoundParameters.ContainsKey("Workloads")) { $Workloads = @("startup", "grid") }
+}
+if ($App -eq "workers")
+{
+    $TargetOS = "browser"
+    if (!$PSBoundParameters.ContainsKey("Workloads")) { $Workloads = @("api") }
 }
 
 $RepoRoot = [IO.Path]::GetFullPath("../../..", $PSScriptRoot)
@@ -156,6 +163,11 @@ foreach ($Workload in $Workloads)
             $ArgList = @((Join-Path $PublishDir "measure-in-browser.mjs"))
             if ($Workload -eq "startup") { $ArgList += "--no-grid" }
         }
+        elseif ($App -eq "workers")
+        {
+            $FileName = Get-NodeExecutable
+            $ArgList = @((Join-Path $PublishDir "run-in-workerd.mjs"), "$(10000 * $Scale)")
+        }
         else
         {
             $FileName = Get-NodeExecutable
@@ -197,7 +209,7 @@ foreach ($Workload in $Workloads)
                 $Row[$Key] = $Value
             }
         }
-        if ($App -eq "blazor")
+        if ($App -ne "console")
         {
             $Row["workload"] = $Workload
         }

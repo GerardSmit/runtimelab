@@ -42,7 +42,7 @@ internal static unsafe class Program
             $"RESULT workload={workload} scale={scale} check={check} ms={sw.ElapsedMilliseconds} " +
             $"gc0={GC.CollectionCount(0)} gc1={GC.CollectionCount(1)} gc2={GC.CollectionCount(2)} " +
             $"pause_total_ms={GC.GetTotalPauseDuration().TotalMilliseconds:F1} " +
-            $"pause_max_ms={stats.MaxPauseMs:F2} pause_p95_ms={stats.Percentile(0.95):F2} pauses_seen={stats.PauseCount} " +
+            $"pause_max_ms={stats.MaxPauseMs:F2} pause_p95_ms={stats.Percentile(0.95):F2} pause_p99_ms={stats.Percentile(0.99):F2} pauses_seen={stats.PauseCount} " +
             $"pinned_max={stats.MaxPinned} promoted_max_kb={stats.MaxPromotedBytes / 1024} " +
             $"heap_peak_kb={stats.MaxHeapSize / 1024} committed_peak_kb={stats.MaxCommitted / 1024} " +
             $"frag_peak_kb={stats.MaxFragmented / 1024} heap_end_kb={(info?.HeapSizeBytes ?? 0) / 1024} " +

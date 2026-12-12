@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <CLRTestTargetUnsupported Condition="'$(WasmEnableThreads)' == 'true'">true</CLRTestTargetUnsupported>
+    <WasmGCMarkSweep>true</WasmGCMarkSweep>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="NoGCRegionCallback.cs" />
+  </ItemGroup>
+</Project>

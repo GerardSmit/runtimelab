@@ -32,5 +32,12 @@ classified by the conservative scan at exit (`GCROOTSTATS ...`).
 `measure-in-browser.mjs` serves it, drives it in a headless Chrome and reports the WebAssembly memory and JS
 heap after startup and after the grid.
 
+`gc-bench-workers` (`-App workers`) is a JSON API on Cloudflare Workers. `run-in-workerd.mjs` serves it in
+workerd ("npm install workerd"; `WORKERD` names the binary) and sends 10000 requests to one isolate (times
+`-Scale`), printing the linear memory every 1000 requests and, at the end, the time each request spent in .NET
+and the GC numbers. workerd rounds the clock to whole milliseconds, so the mean time is the most precise. With
+`GCBENCH_URL` set it drives a deployed Worker instead (see its `wrangler.toml`); the clock doesn't advance there,
+so take the CPU time from `wrangler tail`.
+
 `run-gc-tests.ps1` runs the tests of `src/tests/GC` built for WASI, with settings such as heap verification
 (`-Environment DOTNET_HeapVerify=1`).

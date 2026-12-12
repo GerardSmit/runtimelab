@@ -1,0 +1,16 @@
+# Deploys the published workload as a test Worker: "wrangler deploy" in the publish directory, then
+# "GCBENCH_URL=https://<worker URL> node run-in-workerd.mjs 2000" with "wrangler tail --format json" running for the CPU
+# times. Delete the Worker afterwards with "wrangler delete".
+name = "naot-llvm-test-gcbench-app"
+main = "workers-entry.mjs"
+compatibility_date = "2026-12-01"
+no_bundle = true
+workers_dev = true
+
+[[rules]]
+type = "ESModule"
+globs = ["**/*.js", "**/*.mjs"]
+
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
