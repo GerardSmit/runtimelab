@@ -35,7 +35,7 @@ namespace System.Runtime.InteropServices.JavaScript
             var signature = GetMethodSignature(signatures, null, null);
 
             // The JS side uses the WASM export of the wrapper if there is one, and the method handle otherwise.
-            int methodHandle = RegisterWrapperForReflectionInvoke(assemblyName, nameSpace, shortClassName, $"__Wrapper_{methodName}_{signatureHash}");
+            int methodHandle = RegisterWrapperForReflectionInvoke(assemblyName, nameSpace, shortClassName, methodName, $"__Wrapper_{methodName}_{signatureHash}");
             JavaScriptImports.BindCSFunction(methodHandle, assemblyName, nameSpace, shortClassName, methodName, signatureHash, (IntPtr)signature.Header);
 
             FreeMethodSignatureBuffer(signature);
@@ -43,25 +43,38 @@ namespace System.Runtime.InteropServices.JavaScript
             return signature;
         }
 
-        // Returns zero when the wrapper is not available to reflection.
-        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "It's kept from trimming by DynamicDependencyAttribute in the generated code.")]
-        [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "It's kept from trimming by DynamicDependencyAttribute in the generated code.")]
-        private static unsafe int RegisterWrapperForReflectionInvoke(string assemblyName, string nameSpace, string shortClassName, string wrapperName)
+        // NAOT-LLVM: The wrapper is found with reflection only when the handle is first called: the JS side calls the
+        // WASM export of the wrapper instead when there is one, which is the case for the assemblies built with the
+        // JSExport generator of NativeAOT-LLVM. Looking it up while binding would cost each start of the runtime the
+        // setup of reflection (about 10 ms on a new Cloudflare Workers isolate) for nothing.
+        private static unsafe int RegisterWrapperForReflectionInvoke(string assemblyName, string nameSpace, string shortClassName, string methodName, string wrapperName)
         {
-            shortClassName = shortClassName.Replace('/', '+');
-            string typeName = string.IsNullOrEmpty(nameSpace) ? shortClassName : $"{nameSpace}.{shortClassName}";
-            MethodInfo? wrapper = Assembly.Load(new AssemblyName(assemblyName))
-                .GetType(typeName)?.GetMethod(wrapperName, BindingFlags.Static | BindingFlags.NonPublic);
-            if (wrapper is null)
-            {
-                return 0;
-            }
-
+            MethodInfo? wrapper = null;
             var ctx = JSProxyContext.CurrentThreadContext;
             int methodHandle = ctx.NextJSExportHandle++;
             ctx.JSExportByHandle[methodHandle] = (IntPtr args) =>
+            {
+                wrapper ??= FindWrapperForReflectionInvoke(assemblyName, nameSpace, shortClassName, wrapperName);
+                if (wrapper is null)
+                {
+                    // Like an unknown handle in "CallJSExport": the exception goes to the JS caller.
+                    ((JSMarshalerArgument*)args)[0].ToJS(new MissingMethodException(
+                        $"[JSExport] {nameSpace}.{shortClassName}.{methodName} has no WASM export and no wrapper available to reflection in assembly '{assemblyName}'."));
+                    return;
+                }
                 wrapper.Invoke(null, new object?[] { Pointer.Box((void*)args, typeof(JSMarshalerArgument*)) });
+            };
             return methodHandle;
+        }
+
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "It's kept from trimming by DynamicDependencyAttribute in the generated code.")]
+        [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "It's kept from trimming by DynamicDependencyAttribute in the generated code.")]
+        private static MethodInfo? FindWrapperForReflectionInvoke(string assemblyName, string nameSpace, string shortClassName, string wrapperName)
+        {
+            shortClassName = shortClassName.Replace('/', '+');
+            string typeName = string.IsNullOrEmpty(nameSpace) ? shortClassName : $"{nameSpace}.{shortClassName}";
+            return Assembly.Load(new AssemblyName(assemblyName))
+                .GetType(typeName)?.GetMethod(wrapperName, BindingFlags.Static | BindingFlags.NonPublic);
         }
     }
 }
