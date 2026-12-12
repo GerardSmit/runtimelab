@@ -14,6 +14,11 @@
 
     <!-- The application is started from JS, through the JS runtime ("dotnet.js"). -->
     <DotNetJsApi>true</DotNetJsApi>
+
+    <!-- Runs wasm-opt over the linked module, which needs the stack trace data left out. The other smoke tests
+         cover the module as linked. -->
+    <WasmOptimizeModule>true</WasmOptimizeModule>
+    <StackTraceSupport>false</StackTraceSupport>
   </PropertyGroup>
 
   <ItemGroup>

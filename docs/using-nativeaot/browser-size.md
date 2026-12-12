@@ -100,6 +100,15 @@ The compiler favors smaller code over faster code, for example by inlining less.
 
 Leaves the debug information out of `dotnet.native.wasm`. The saving is small, but native debugging of the app is no longer possible.
 
+### Optimize the module with wasm-opt
+
+```xml
+<WasmOptimizeModule>true</WasmOptimizeModule>
+<StackTraceSupport>false</StackTraceSupport>
+```
+
+Runs `wasm-opt -Oz` over the linked `dotnet.native.wasm` (set `WasmOptimizeModuleFlags` for other passes). It inlines and merges small functions, so the browser compiles about 40% fewer functions at startup: the Blazor template renders about 8% sooner on a first visit, and the module is about 19% smaller before compression (about 1% after brotli). wasm-opt rewrites the code that the stack trace data refers to, so it needs `StackTraceSupport=false`, and the native debug information no longer matches the module.
+
 ## Cloudflare Workers
 
 ```xml
@@ -134,7 +143,7 @@ A Cloudflare Worker with the options of `WasmCloudflareWorkers` loads in about 3
 ## What not to do
 
 - `<IlcArg Include="--reflectiondata:none" />` and `JsonSerializerIsReflectionEnabledByDefault=false` break Blazor, which needs reflection data at run time.
-- wasm-opt is not recommended. It rewrites the code that the stack trace data refers to, so stack traces stop matching, and it saves about 1% after brotli. The "plus wasm-opt" row in the table shows the combined result for reference.
+- Do not run wasm-opt over a module that has stack trace data: it rewrites the code that the data refers to, so stack traces stop matching. Use `WasmOptimizeModule` with `StackTraceSupport=false` instead.
 
 ## Measuring
 
