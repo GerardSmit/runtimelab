@@ -11,14 +11,16 @@ using System.Text;
 using ILCompiler.DependencyAnalysis;
 using ILCompiler.DependencyAnalysis.Wasm;
 using ILCompiler.DependencyAnalysisFramework;
+using Internal.JitInterface;
 using ObjectData = ILCompiler.DependencyAnalysis.ObjectNode.ObjectData;
 
 using Internal.Text;
 using Internal.TypeSystem;
 
 //
-// A target-independent object writer that emits the compiler's data and stubs as textual LLVM IR.
-// The resulting module is compiled to a native object file by a stock LLVM toolchain (e. g. clang),
+// A target-independent object writer that emits the compiler's data and stubs as LLVM IR, which the LLVM Jit library
+// converts to bitcode (the text is only an in-memory intermediate and is never written to a file, as it has no
+// compatibility guarantee across LLVM versions). The resulting module is compiled to a native object file by a stock LLVM toolchain (e. g. clang),
 // for whatever target triple the compilation was configured with. This allows NativeAOT-LLVM to
 // target any architecture and object file format that LLVM supports, without a per-target writer.
 //
@@ -29,7 +31,7 @@ using Internal.TypeSystem;
 //   once, against "IStubEmitter", and emitted as LLVM IR functions by "LlvmIrEmitter" (the same code produces
 //   WASM bytecode via "LlvmWasmEmitter" for the WASM object writer). The function types come from "LlvmAbi", which
 //   mirrors what the LLVM Jit uses for the same functions, so the (cross-module) calls and definitions match.
-// - TODO-LLVM: debug info, and an LLVM bitcode (instead of textual IR) output for faster compilation.
+// - TODO-LLVM: debug info.
 //
 namespace ILCompiler.ObjectWriter
 {
@@ -116,10 +118,10 @@ namespace ILCompiler.ObjectWriter
 
             LLVMCompilationResults compilationResults = compilation.GetCompilationResults();
 
-            // Remove .tmp, then .o.
-            string irFilePath = Path.ChangeExtension(Path.ChangeExtension(objectFilePath, null), ".data.ll");
-            writer.WriteModule(irFilePath);
-            compilationResults.Add(irFilePath);
+            // Remove .tmp, then .o. Like the modules of the methods, the file is left alone if its content is unchanged.
+            string bitcodeFilePath = Path.ChangeExtension(Path.ChangeExtension(objectFilePath, null), ".data.bc");
+            writer.WriteModule(bitcodeFilePath);
+            compilationResults.Add(bitcodeFilePath);
 
             // Keep an (empty) file at the requested object path so that incremental build logic is satisfied.
             File.WriteAllBytes(objectFilePath, []);
@@ -129,7 +131,7 @@ namespace ILCompiler.ObjectWriter
 
         private void WriteModule(string path)
         {
-            using StreamWriter output = new StreamWriter(path, false, new UTF8Encoding(false));
+            StringWriter output = new StringWriter { NewLine = "\n" };
             output.Write("; ModuleID = 'ILC data'\n");
             output.Write($"target datalayout = \"{_compilation.Options.DataLayout}\"\n");
             output.Write($"target triple = \"{_compilation.Options.Target}\"\n\n");
@@ -177,6 +179,9 @@ namespace ILCompiler.ObjectWriter
             {
                 output.Write($"attributes #{i} = {{ {attributeGroups[i]} }}\n");
             }
+
+            // NAOT-LLVM: the Jit library owns the LLVM version, so it writes the bitcode.
+            CorInfoImpl.JitConvertIRToBitcode(Encoding.UTF8.GetBytes(output.ToString()), path);
         }
 
         //

@@ -9,7 +9,10 @@
 #pragma warning (disable : 4244)
 #pragma warning (disable : 4459)
 #pragma warning (disable : 4267)
+#include "llvm/AsmParser/Parser.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/IR/Verifier.h"
 #pragma warning(pop)
@@ -1005,6 +1008,46 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     return true;
 }
 
+// NAOT-LLVM: converts a module in textual LLVM IR, written by the compiler for its data, to bitcode, so that every
+// output of the compiler is bitcode. The IR is not kept. Returns true on success, otherwise writes a message to "errorBuffer".
+static bool ConvertIRToBitcode(const char* ir, int irLength, const char* path, char* errorBuffer, int errorBufferSize)
+{
+    std::string error;
+    {
+        llvm::LLVMContext llvmContext;
+        llvm::SMDiagnostic diagnostic;
+        std::unique_ptr<Module> module = llvm::parseAssemblyString(StringRef(ir, irLength), diagnostic, llvmContext);
+        if (module == nullptr)
+        {
+            llvm::raw_string_ostream errorStream(error);
+            diagnostic.print("ILC data", errorStream, /* ShowColors */ false);
+            error = "Failed to parse the LLVM IR of '" + std::string(path) + "': " + errorStream.str();
+        }
+        else
+        {
+            // As for the modules of the methods, do not record the directory.
+            module->setSourceFileName(llvm::sys::path::filename(path));
+
+            llvm::SmallVector<char, 0> bitCode;
+            llvm::raw_svector_ostream bitCodeStream(bitCode);
+            llvm::WriteBitcodeToFile(*module, bitCodeStream);
+            error = WriteFileIfChanged(path, bitCodeStream.str());
+        }
+    }
+
+    if (!error.empty())
+    {
+        if (errorBuffer != nullptr && errorBufferSize > 0)
+        {
+            strncpy(errorBuffer, error.c_str(), errorBufferSize - 1);
+            errorBuffer[errorBufferSize - 1] = 0;
+        }
+        return false;
+    }
+
+    return true;
+}
+
 extern "C" DLLEXPORT int registerLlvmCallbacks(void** jitImports, void** jitExports)
 {
     assert((jitImports != nullptr) && (jitImports[EEAI_Count] == (void*)0x1234));
@@ -1016,6 +1059,7 @@ extern "C" DLLEXPORT int registerLlvmCallbacks(void** jitImports, void** jitExpo
     jitExports[CJAI_FinishSingleThreadedCompilation] = (void*)&FinishSingleThreadedCompilation;
     jitExports[CJAI_EmitDebugTypeInfo] = (void*)&SingleThreadedCompilationContext::EmitDebugTypeInfo;
     jitExports[CJAI_EmitDebugMethodDecl] = (void*)&SingleThreadedCompilationContext::EmitDebugMethodDecl;
+    jitExports[CJAI_ConvertIRToBitcode] = (void*)&ConvertIRToBitcode;
     jitExports[CJAI_Count] = (void*)0x1234;
 
     for (int i = 0; i < CJAI_Count; i++)

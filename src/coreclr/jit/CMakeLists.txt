@@ -105,7 +105,7 @@ function(create_standalone_jit)
     target_include_directories(${TARGETDETAILS_TARGET} PRIVATE ${LLVM_INCLUDE_DIRS})
     separate_arguments(LLVM_DEFINITIONS)
     target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE ${LLVM_DEFINITIONS})
-    llvm_map_components_to_libnames(llvm_libs core bitwriter)
+    llvm_map_components_to_libnames(llvm_libs core bitwriter asmparser)
     target_link_libraries(${TARGETDETAILS_TARGET} PRIVATE ${llvm_libs})
 
     # NAOT-LLVM: SIMD support is compiled in, but only active when the compiler is given the

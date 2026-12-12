@@ -593,6 +593,25 @@ namespace Internal.JitInterface
             return ((delegate* unmanaged<void*, CORINFO_LLVM_METHOD_DECL_DEBUG_INFO*, CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE>)pExport)(_pNativeContext, pInfo);
         }
 
+        // Converts a module in textual LLVM IR to bitcode and writes it to the file, leaving a file with the same content alone.
+        internal static void JitConvertIRToBitcode(ReadOnlySpan<byte> ir, string outputFileName)
+        {
+            const int ErrorBufferSize = 4096;
+            byte* errorBuffer = stackalloc byte[ErrorBufferSize];
+            errorBuffer[0] = 0;
+
+            fixed (byte* pIr = ir)
+            fixed (byte* pOutputFileName = StringToUTF8(outputFileName))
+            {
+                var pExport = (delegate* unmanaged<byte*, int, byte*, byte*, int, byte>)GetJitExport(CorJitApiId.CJAI_ConvertIRToBitcode);
+                if (pExport(pIr, ir.Length, pOutputFileName, errorBuffer, ErrorBufferSize) == 0)
+                {
+                    string message = Marshal.PtrToStringUTF8((IntPtr)errorBuffer);
+                    throw new InternalCompilerErrorException(string.IsNullOrEmpty(message) ? "Failed to convert the LLVM IR to bitcode" : message);
+                }
+            }
+        }
+
         private static void* GetJitExport(CorJitApiId id) => s_jitExports[(int)id];
     }
 }
