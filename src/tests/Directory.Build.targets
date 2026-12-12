@@ -603,6 +603,18 @@
     <LinkerArg Include="-Wl,-rpath,'$ORIGIN/..'" Condition="'$(SetIlcRPath)' != 'false' and '$(TargetOS)' != 'windows' and '$(TargetOS)' != 'osx' and '$(TargetsAppleMobile)' != 'true' and '$(TargetsWasm)' != 'true'" />
   </ItemGroup>
 
+  <!-- NAOT-LLVM: the WebAssembly hosts do not pass the environment variables of the test's script to the module, so
+       compile the runtime settings the test sets ("DOTNET_<name>" CLRTestEnvironmentVariable items) into it instead.
+       The runtime reads them like the environment variables. -->
+  <Target Name="AddWasmTestRuntimeSettings"
+          BeforeTargets="WriteIlcRspFileForCompilation"
+          Condition="'$(TestBuildMode)' == 'nativeaot' and '$(TargetArchitecture)' == 'wasm'">
+    <ItemGroup>
+      <IlcArg Include="--runtimeopt:$([System.String]::Copy('%(CLRTestEnvironmentVariable.Identity)').Substring(7))=%(CLRTestEnvironmentVariable.Value)"
+              Condition="'%(CLRTestEnvironmentVariable.Identity)' != '' and $([System.String]::Copy('%(CLRTestEnvironmentVariable.Identity)').StartsWith('DOTNET_'))" />
+    </ItemGroup>
+  </Target>
+
   <Import Project="$(RepositoryEngineeringDir)nativeSanitizers.targets" Condition="'$(TestBuildMode)' == 'nativeaot'" />
 
   <Import Project="$(RepoRoot)eng/liveILLink.targets" />
