@@ -7,10 +7,15 @@
 //   the loader gets the imported module instead of fetching and compiling "dotnet.native.wasm", and its checks of the
 //   engine's features, which compile small modules from bytes, are let through.
 // - The JS modules of the runtime are bundled with the Worker, so they are imported statically and given to the loader.
-// - The global scope may not set timers or generate random values, so the runtime starts in the first request.
 // - A promise settles only in the request that created it, and the timers of a request are cancelled when it ends.
 //   The runtime runs its thread pool work items and timers from timers, so each request has to stay alive until the
 //   jobs that are due right away have run ("keepAliveForRuntimeJobs").
+//
+// The runtime can start in the global scope, while Workers evaluate the module (a top-level await), or in the first
+// request. In the global scope, the CPU time of the start counts towards the Worker's startup and not towards the first
+// request of each new isolate; calling the request handler once there also compiles its code before the first request.
+// The global scope may not do I/O, set timers or generate cryptographically secure random values, so Main and the
+// code called there must not await I/O or timers; otherwise start the runtime in the first request.
 //
 // Usage, in the module the Worker starts from:
 //   import { dotnet } from "./dotnet.js";
@@ -18,20 +23,21 @@
 //   import * as runtimeModule from "./dotnet.runtime.js";
 //   import wasmModule from "./dotnet.native.wasm";
 //   import { startDotnetOnWorkers, keepAliveForRuntimeJobs } from "./dotnet.workers.js";
-//   let exports;
+//   const exports = await startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName: "MyApp" });
 //   export default {
 //       async fetch(request, env, ctx) {
-//           exports ??= await startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName: "MyApp" });
 //           const response = new Response(await exports.MyApp.Handler.HandleAsync(request.url));
 //           keepAliveForRuntimeJobs(ctx);
 //           return response;
 //       }
 //   };
+// To start in the first request instead, keep the exports in a variable that the handler sets:
+//   exports ??= await startDotnetOnWorkers(...);
 
-// Starts the runtime, runs Main and returns the JS exports of the main assembly. Call it from a request handler, and
-// keep the result rather than the promise: a later request cannot wait for a promise of the first one.
+// Starts the runtime, runs Main and returns the JS exports of the main assembly. Call it in the global scope or from a
+// request handler, and keep the result rather than the promise: a later request cannot wait for a promise of the first.
 export async function startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName, args = [] }) {
-    const { Module, validate, instantiate } = WebAssembly;
+    const { Module, validate, compile } = WebAssembly;
     WebAssembly.validate = () => true;
     WebAssembly.Module = function (bytes) {
         try {
@@ -42,9 +48,6 @@ export async function startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule
         }
     };
     WebAssembly.Module.prototype = Module.prototype;
-    const instantiateApplication = async (_, imports) => ({ module: wasmModule, instance: await instantiate(wasmModule, imports) });
-    const { instantiateStreaming, compile } = WebAssembly;
-    WebAssembly.instantiateStreaming = instantiateApplication;
     WebAssembly.compile = async () => wasmModule;
 
     try {
@@ -56,16 +59,17 @@ export async function startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule
                     for (const asset of config.resources.jsModuleRuntime ?? []) asset.moduleExports = runtimeModule;
                 },
             })
-            // The bytes of the module are not used: an empty response stands in for them.
+            // The bytes of the module are not used: an empty response stands in for them. It is not a Response, which
+            // the global scope may not create; the loader then reads its bytes, and compiling them gives the module.
             .withResourceLoader((type, name, defaultUri) => name.endsWith(".wasm")
-                ? new Response(new Uint8Array(0), { headers: { "Content-Type": "application/wasm" } })
+                ? { ok: true, arrayBuffer: async () => new ArrayBuffer(0) }
                 : defaultUri)
             .create();
-        Object.assign(WebAssembly, { Module, validate, instantiateStreaming, compile });
+        Object.assign(WebAssembly, { Module, validate, compile });
         await runMain(mainAssemblyName, args);
         return await getAssemblyExports(`${mainAssemblyName}.dll`);
     } finally {
-        Object.assign(WebAssembly, { Module, validate, instantiateStreaming, compile });
+        Object.assign(WebAssembly, { Module, validate, compile });
     }
 }
 

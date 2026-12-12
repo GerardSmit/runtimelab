@@ -10,7 +10,7 @@
     <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
     <UseAppHost>false</UseAppHost>
 
-    <!-- Started from JS, on Cloudflare Workers ("workers-entry.mjs"). -->
+    <!-- Started from JS, on Cloudflare Workers ("workers-entry.mjs" and "workers-entry-first-request.mjs"). -->
     <DotNetJsApi>true</DotNetJsApi>
     <WasmCloudflareWorkers>true</WasmCloudflareWorkers>
   </PropertyGroup>
@@ -21,7 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="workers-entry.mjs;workerd.capnp;run-in-workerd.mjs" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="workers-entry.mjs;workers-entry-first-request.mjs;workerd.capnp;run-in-workerd.mjs" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
