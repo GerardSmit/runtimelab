@@ -61,7 +61,29 @@ try {
     console.log(`Thrown expected exception: ${e.message}`);
 }
 
-const cancelResult = await exports.DotnetJs.App.Program.Interop.AsyncWithCancel();
+// The request is sent to a local server which holds it until the test cancels it, no external network is involved.
+const http = await import('node:http');
+const heldSockets = new Set();
+const server = http.createServer((request, response) => { heldSockets.add(response); });
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const url = `http://127.0.0.1:${server.address().port}/delay`;
+
+let timeoutHandle;
+const timeout = new Promise((_, reject) => {
+    timeoutHandle = setTimeout(() => reject(new Error('AsyncWithCancel did not complete within 60 seconds')), 60000);
+});
+let cancelResult;
+try {
+    cancelResult = await Promise.race([exports.DotnetJs.App.Program.Interop.AsyncWithCancel(url), timeout]);
+} catch (e) {
+    console.log(`AsyncWithCancel failed: ${e.message}`);
+    cancelResult = -1;
+} finally {
+    clearTimeout(timeoutHandle);
+    for (const response of heldSockets) { response.destroy(); }
+    server.closeAllConnections();
+    server.close();
+}
 if (cancelResult !== 0) {
     console.log(`Unexpected result from AsyncWithCancel: ${cancelResult}`);
     result = 21;

@@ -85,12 +85,13 @@ partial class Program
         }
 
         [JSExport]
-        internal static async Task<int> AsyncWithCancel()
+        internal static async Task<int> AsyncWithCancel(string url)
         {
+            // The URL is a local server which does not answer before the request is cancelled.
             Console.WriteLine("Fire HTTP");
             using var cts = new CancellationTokenSource();
             using var http = new HttpClient();
-            var responseTask = http.GetStringAsync("https://httpbin.org/delay/10", cts.Token); // HTTP server with 10 seconds delay
+            var responseTask = http.GetStringAsync(url, cts.Token);
 
             Console.WriteLine("Wait");
             await Task.Delay(10);
