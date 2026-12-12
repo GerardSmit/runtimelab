@@ -1,0 +1,108 @@
+# Runs the GC tests of src/tests/GC, built for WASI with
+#   src\tests\build.cmd nativeaot Release wasm wasi tree GC [/p:IlcJitGcStress=true]
+# under wasmtime with extra GC settings (heap verification, a small gen0 budget) and reports each
+# test's result. The regular test scripts do not pass environment variables to the WASI module,
+# which is why this script runs the modules itself.
+[CmdletBinding(PositionalBinding=$false)]
+param(
+    [string]$TestRoot = $null,
+    # A name for this run, used in the output file name.
+    [string]$Label = "plain",
+    # Environment variables for the tests, e.g. "DOTNET_HeapVerify=1".
+    [string[]]$Environment = @(),
+    [int]$TimeoutSeconds = 600,
+    # Only run the tests whose path matches this pattern.
+    [string]$Filter = "*"
+)
+$ErrorActionPreference = "Stop"
+
+$RepoRoot = [IO.Path]::GetFullPath("../../..", $PSScriptRoot)
+if (!$TestRoot)
+{
+    $TestRoot = Join-Path $RepoRoot "artifacts" "tests" "coreclr" "wasi.wasm.Release" "GC"
+}
+
+$Wasmtime = (Get-Command wasmtime).Source
+$Modules = Get-ChildItem $TestRoot -Recurse -Filter "*.wasm" | Where-Object { $_.Directory.Name -eq "native" -and $_.FullName -like $Filter } | Sort-Object FullName
+
+$Results = @()
+foreach ($Module in $Modules)
+{
+    $Name = [IO.Path]::GetRelativePath($TestRoot, $Module.FullName)
+    $StartInfo = [Diagnostics.ProcessStartInfo]::new($Wasmtime)
+    foreach ($Arg in @("run", "-W", "exceptions=y", "-W", "timeout=$($TimeoutSeconds)s", "-S", "http", "--dir", "$($Module.Directory.Parent.FullName)::/", "--env", "DOTNET_WASI_PRINT_EXIT_CODE=1"))
+    {
+        $StartInfo.ArgumentList.Add($Arg)
+    }
+    foreach ($Var in $Environment)
+    {
+        $StartInfo.ArgumentList.Add("--env")
+        $StartInfo.ArgumentList.Add($Var)
+    }
+    $StartInfo.ArgumentList.Add($Module.FullName)
+    # The arguments the test project asks for (CLRTestExecutionArguments), from its source project:
+    # <test root>/A/B/<name>/native/<name>.wasm is built from src/tests/GC/A/B/<name>.csproj.
+    $SourceDir = Join-Path $RepoRoot "src" "tests" "GC" ([IO.Path]::GetRelativePath($TestRoot, $Module.Directory.Parent.Parent.FullName))
+    $Project = Join-Path $SourceDir "$($Module.BaseName).csproj"
+    if (Test-Path $Project)
+    {
+        $ProjectText = Get-Content -Raw $Project
+        # And the environment variables it sets (CLRTestEnvironmentVariable).
+        foreach ($EnvMatch in [regex]::Matches($ProjectText, '<CLRTestEnvironmentVariable\s+Include="([^"]+)"\s+Value="([^"]*)"'))
+        {
+            $StartInfo.ArgumentList.Insert($StartInfo.ArgumentList.Count - 1, "--env")
+            $StartInfo.ArgumentList.Insert($StartInfo.ArgumentList.Count - 1, "$($EnvMatch.Groups[1].Value)=$($EnvMatch.Groups[2].Value)")
+        }
+        $ArgsMatch = [regex]::Match($ProjectText, '<CLRTestExecutionArguments>([^<]*)</CLRTestExecutionArguments>')
+        if ($ArgsMatch.Success)
+        {
+            foreach ($TestArg in ($ArgsMatch.Groups[1].Value.Trim() -split '\s+' | Where-Object { $_ }))
+            {
+                $StartInfo.ArgumentList.Add($TestArg)
+            }
+        }
+    }
+    $StartInfo.WorkingDirectory = $Module.Directory.Parent.FullName
+    $StartInfo.RedirectStandardOutput = $true
+    $StartInfo.RedirectStandardError = $true
+    $StartInfo.UseShellExecute = $false
+
+    $Stopwatch = [Diagnostics.Stopwatch]::StartNew()
+    $Process = [Diagnostics.Process]::Start($StartInfo)
+    $StdErrTask = $Process.StandardError.ReadToEndAsync()
+    $Output = $Process.StandardOutput.ReadToEnd()
+    $Process.WaitForExit()
+    $StdErr = $StdErrTask.Result
+    $Stopwatch.Stop()
+
+    $ExitCode = $Process.ExitCode
+    # The runtime prints the exit code to stderr.
+    $Marker = [regex]::Matches($Output + "`n" + $StdErr, '(?m)^WASM EXIT (-?\d+)\s*$') | Select-Object -Last 1
+    if ($Marker)
+    {
+        $ExitCode = [int]$Marker.Groups[1].Value
+    }
+    $Status = $ExitCode -eq 100 ? "PASS" : ($StdErr -match "wasm trap: interrupt" ? "TIMEOUT" : "FAIL")
+
+    # The first line that says why it failed, for the summary.
+    $Reason = ""
+    if ($Status -ne "PASS")
+    {
+        $Reason = (($StdErr + "`n" + $Output) -split "`n" | Where-Object { $_ -match "trap|Assert|Exception|fail|Fail|error|Error|corrupt|Corrupt|OutOfMemory" } | Select-Object -First 1)
+        $Reason = "$Reason".Trim()
+        if ($Reason.Length -gt 200) { $Reason = $Reason.Substring(0, 200) }
+        $LogDir = Join-Path $RepoRoot "artifacts" "naot-llvm-gc-tests" $Label
+        New-Item -ItemType Directory -Force $LogDir | Out-Null
+        ($Output + "`n--- stderr ---`n" + $StdErr) | Out-File (Join-Path $LogDir (($Name -replace '[\\/]', '_') + ".log"))
+    }
+
+    Write-Host ("{0,-8} {1,7:F1}s {2} {3}" -f $Status, $Stopwatch.Elapsed.TotalSeconds, $Name, $Reason)
+    $Results += [pscustomobject]@{ test = $Name; status = $Status; exit = $ExitCode; seconds = [math]::Round($Stopwatch.Elapsed.TotalSeconds, 1); reason = $Reason }
+}
+
+$CsvPath = Join-Path $RepoRoot "artifacts" "naot-llvm-gc-tests" "$Label.csv"
+New-Item -ItemType Directory -Force (Split-Path $CsvPath) | Out-Null
+$Results | Export-Csv -NoTypeInformation $CsvPath
+$Summary = $Results | Group-Object status | ForEach-Object { "$($_.Name)=$($_.Count)" }
+Write-Host "Summary ($Label): $($Summary -join ' ') of $($Results.Count); results in $CsvPath"
+exit 0

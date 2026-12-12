@@ -29,6 +29,9 @@
 #include "GcEnum.h"
 #include "NativeContext.h"
 #include "minipal/time.h"
+#ifdef HOST_WASM
+#include "wasm/GcRootStats.h"
+#endif
 
 #ifndef DACCESS_COMPILE
 
@@ -432,6 +435,11 @@ void Thread::GcScanRootsWorker_Wasm(ScanFunc * pfnEnumCallback, ScanContext * pv
     // Wasm does not permit iteration of stack frames so is uses a shadow stack instead
     PTR_OBJECTREF pShadowStackBottom = (PTR_OBJECTREF)GetShadowStackBottom();
     PTR_OBJECTREF pShadowStackTop = (PTR_OBJECTREF)GetShadowStackTop(GetTransitionFrame());
+    // NAOT-LLVM: DOTNET_WasmGcRootStats=1 classifies the scanned words, to measure what conservative scanning costs.
+    if (g_pRhConfig->GetWasmGcRootStats())
+    {
+        WasmGcRootStats_RecordRange(pShadowStackBottom, pShadowStackTop, pvCallbackData);
+    }
     EnumGcRefsInRegionConservatively(pShadowStackBottom, pShadowStackTop, pfnEnumCallback, pvCallbackData);
 
     // TODO-LLVM-Upstream: unify this method with the general "GcScanRootsWorker" below.

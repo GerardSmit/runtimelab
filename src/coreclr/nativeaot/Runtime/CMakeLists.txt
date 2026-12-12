@@ -295,6 +295,7 @@ if (CLR_CMAKE_TARGET_ARCH_WASM)
     ${ARCH_SOURCES_DIR}/AsyncHelpers.cpp
     ${ARCH_SOURCES_DIR}/ExceptionHandling/ExceptionHandling.cpp
     ${ARCH_SOURCES_DIR}/GcStress.cpp
+    ${ARCH_SOURCES_DIR}/GcRootStats.cpp
     ${ARCH_SOURCES_DIR}/PInvoke.cpp
     ${ARCH_SOURCES_DIR}/StackOverflow.cpp
     ${ARCH_SOURCES_DIR}/StubDispatch.cpp
