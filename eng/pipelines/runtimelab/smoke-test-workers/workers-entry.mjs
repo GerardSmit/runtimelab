@@ -6,15 +6,13 @@ import { dotnet } from "./dotnet.js";
 import * as nativeModule from "./dotnet.native.js";
 import * as runtimeModule from "./dotnet.runtime.js";
 import wasmModule from "./dotnet.native.wasm";
-import { startDotnetOnWorkers, keepAliveForRuntimeJobs } from "./dotnet.workers.js";
+import { startDotnetOnWorkers, runWithRuntimeJobs } from "./dotnet.workers.js";
 
 let program;
 
 export default {
-    async fetch(request, env, ctx) {
+    fetch: (request, env, ctx) => runWithRuntimeJobs(ctx, async () => {
         program ??= (await startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName: "WorkersSmokeTest" })).WorkersSmokeTest.Program;
-        const response = new Response(await program.HandleAsync(request.url));
-        keepAliveForRuntimeJobs(ctx);
-        return response;
-    }
+        return new Response(await program.HandleAsync(request.url));
+    })
 };

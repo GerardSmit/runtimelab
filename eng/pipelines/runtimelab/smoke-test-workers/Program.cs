@@ -14,7 +14,7 @@ using System.Threading.Tasks;
 
 namespace WorkersSmokeTest;
 
-// A request handler on Cloudflare Workers: a hello route, and a route that fetches another resource with HttpClient
+// A request handler on Cloudflare Workers: a hello route, a route that awaits timers, and a route that fetches another resource with HttpClient
 // (which uses the Workers' fetch) and returns a JSON summary of it. "workers-entry.mjs" is the JS side.
 internal static partial class Program
 {
@@ -26,6 +26,16 @@ internal static partial class Program
     internal static async Task<string> HandleAsync(string url)
     {
         Uri uri = new(url);
+        if (uri.AbsolutePath == "/delay")
+        {
+            // Awaits timers of different lengths in a row, each of which a concurrent request may have replaced.
+            int ms = int.Parse(uri.Query.TrimStart('?').Replace("ms=", ""), CultureInfo.InvariantCulture);
+            await Task.Delay(ms);
+            await Task.Delay(1);
+            await Task.Delay(ms * 2);
+            return "Delayed";
+        }
+
         if (uri.AbsolutePath != "/fetch")
         {
             // Workers applications default to invariant globalization.
