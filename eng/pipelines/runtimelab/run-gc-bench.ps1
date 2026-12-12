@@ -20,7 +20,10 @@ param(
     [switch]$NoPublish,
     # "console" runs the workloads of gc-bench; "blazor" runs gc-bench-blazor in a headless Chrome
     # (browser only), once for startup ("startup" workload) and once with the grid page ("grid").
-    [ValidateSet("console","blazor")][string]$App = "console"
+    [ValidateSet("console","blazor")][string]$App = "console",
+    # WASI only: publish with "WasmEnableThreads" and run with threads and shared memory, against
+    # packages built with "/p:WasmEnableThreads=true".
+    [switch]$Threads
 )
 $ErrorActionPreference = "Stop"
 $SourceName = $App -eq "blazor" ? "gc-bench-blazor" : "gc-bench"
@@ -64,6 +67,24 @@ if (!$NoPublish)
     "<Project />" > (Join-Path $WorkDir "Directory.Build.props")
     "<Project />" > (Join-Path $WorkDir "Directory.Build.targets")
     "<Project />" > (Join-Path $WorkDir "Directory.Packages.props")
+    if ($Threads)
+    {
+        # The threaded runtime package keeps its files under "runtimes/multithread.wasi-wasm", where
+        # the build integration does not look, so use an unpacked copy laid out like the regular one.
+        $ThreadedPackage = Join-Path $PackagesPath "runtime.multithread.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM.$PackageVersion.nupkg"
+        $ThreadedRuntime = Join-Path $WorkDir "threaded-runtime"
+        Expand-Archive $ThreadedPackage $ThreadedRuntime
+        Move-Item (Join-Path $ThreadedRuntime "runtimes" "multithread.wasi-wasm") (Join-Path $ThreadedRuntime "runtimes" "wasi-wasm")
+        @"
+<Project>
+  <Target Name="UseThreadedRuntimePackage" AfterTargets="ImportRuntimeIlcPackageTarget">
+    <PropertyGroup>
+      <RuntimePackagePath>$ThreadedRuntime</RuntimePackagePath>
+    </PropertyGroup>
+  </Target>
+</Project>
+"@ > (Join-Path $WorkDir "Directory.Build.targets")
+    }
     @"
 <?xml version="1.0" encoding="utf-8"?>
 <configuration>
@@ -82,7 +103,7 @@ if (!$NoPublish)
     Push-Location $AppDir
     try
     {
-        & $Dotnet publish "$ProjectName.csproj" -r "$TargetOS-wasm" -c Release -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" @PublishArgs
+        & $Dotnet publish "$ProjectName.csproj" -r "$TargetOS-wasm" -c Release -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" @PublishArgs @($Threads ? "-p:WasmEnableThreads=true" : @())
         if ($LastExitCode -ne 0)
         {
             Write-Error "Publishing the GC workloads failed"
@@ -96,7 +117,7 @@ if (!$NoPublish)
     if (($TargetOS -eq "wasi") -and ($App -eq "console"))
     {
         # Compile ahead of time so that the CPU time of a run does not include compiling the module.
-        & wasmtime compile -W exceptions=y -o (Join-Path $PublishDir "GcBench.cwasm") (Join-Path $PublishDir "GcBench.wasm")
+        & wasmtime compile -W exceptions=y @($Threads ? @("-W", "threads=y,shared-memory=y") : @()) -o (Join-Path $PublishDir "GcBench.cwasm") (Join-Path $PublishDir "GcBench.wasm")
         if ($LastExitCode -ne 0)
         {
             Write-Error "wasmtime compile failed"
@@ -125,6 +146,7 @@ foreach ($Workload in $Workloads)
         {
             $FileName = (Get-Command wasmtime).Source
             $ArgList = @("run", "-W", "exceptions=y", "--allow-precompiled", "--env", "DOTNET_WASI_PRINT_EXIT_CODE=1")
+            if ($Threads) { $ArgList += @("-W", "threads=y,shared-memory=y", "-S", "threads=y") }
             foreach ($Var in $Environment) { $ArgList += @("--env", $Var) }
             $ArgList += @((Join-Path $PublishDir "GcBench.cwasm"), $Workload, "$Scale")
         }
@@ -145,15 +167,17 @@ foreach ($Workload in $Workloads)
         $StartInfo.RedirectStandardOutput = $true
         $StartInfo.RedirectStandardError = $true
         $StartInfo.UseShellExecute = $false
+        $Stopwatch = [Diagnostics.Stopwatch]::StartNew()
         $Process = [Diagnostics.Process]::Start($StartInfo)
         $StdErrTask = $Process.StandardError.ReadToEndAsync()
         $Output = $Process.StandardOutput.ReadToEnd()
         $Process.WaitForExit()
+        $Wall = $Stopwatch.Elapsed.TotalMilliseconds
         $Cpu = $Process.TotalProcessorTime.TotalMilliseconds
         $PeakWorkingSet = $Process.PeakWorkingSet64
         $StdErr = $StdErrTask.Result
 
-        $Row = [ordered]@{ label = $Label; os = $TargetOS; run = $i; host_cpu_ms = [math]::Round($Cpu); host_peak_ws_mb = [math]::Round($PeakWorkingSet / 1MB) }
+        $Row = [ordered]@{ label = $Label; os = $TargetOS; run = $i; host_cpu_ms = [math]::Round($Cpu); host_wall_ms = [math]::Round($Wall); host_peak_ws_mb = [math]::Round($PeakWorkingSet / 1MB) }
         $ResultLine = ($Output -split "`n") | Where-Object { $_ -like "RESULT *" } | Select-Object -Last 1
         if (($App -eq "blazor") -and !$ResultLine -and ($Output -match "PASSED"))
         {
@@ -189,7 +213,7 @@ foreach ($Workload in $Workloads)
                 $Row["$Prefix$Key"] = $Value
             }
         }
-        Write-Host ("{0} {1} #{2}: cpu={3} ms, {4}" -f $Label, $Workload, $i, $Row.host_cpu_ms, $ResultLine)
+        Write-Host ("{0} {1} #{2}: cpu={3} ms, wall={4} ms, {5}" -f $Label, $Workload, $i, $Row.host_cpu_ms, $Row.host_wall_ms, $ResultLine)
         $Results += [pscustomobject]$Row
     }
 }
