@@ -44,7 +44,7 @@ namespace Internal.JitInterface
         private void GetDebugInfoForCurrentMethod(CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo)
         {
             *pInfo = default;
-            if (_debugInfo == null)
+            if (_debugInfo == null || !_compilation.EmitsNativeDebugInfo)
             {
                 // The Jit may call us more than once (e. g. due to internal fallbacks).
                 return;
@@ -93,7 +93,7 @@ namespace Internal.JitInterface
         private void GetDebugInfoForInlinee(CORINFO_METHOD_STRUCT_* inlinee, CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo)
         {
             *pInfo = default;
-            if (_debugInfo == null)
+            if (_debugInfo == null || !_compilation.EmitsNativeDebugInfo)
             {
                 return;
             }

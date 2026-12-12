@@ -30,6 +30,12 @@ namespace ILCompiler
             return this;
         }
 
+        public LLVMCodegenCompilationBuilder UseNativeDebugInfo(bool emit)
+        {
+            _config.EmitNativeDebugInfo = emit;
+            return this;
+        }
+
         protected override RyuJitCompilation CreateCompilation(RyuJitCompilationOptions options, CorJitFlag[] jitFlags)
         {
             ObjectDataInterner interner = _metadataManager.CreateObjectInternerForAddressExposureTracking() ?? ObjectDataInterner.Null;
@@ -105,5 +111,7 @@ namespace ILCompiler
         // Always used for non-WASM targets; "null" means "the target's default". Note that the WASM build integration
         // does not compile the resulting ".data.ll" file, it must be compiled and linked manually.
         public bool? UseLlvmIrObjectWriter { get; private set; }
+
+        public bool EmitNativeDebugInfo { get; set; } = true;
     }
 }

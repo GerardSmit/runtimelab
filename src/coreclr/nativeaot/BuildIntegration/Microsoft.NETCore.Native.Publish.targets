@@ -67,6 +67,8 @@
       <_WasmBrowserPublishFile Include="$(NativeOutputPath)$(TargetName).wasm" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true' and '$(NativeLib)' != 'Static'" />
       <_WasmBrowserPublishFile Include="$(NativeOutputPath)dotnet.js;$(NativeOutputPath)dotnet.runtime.js;$(NativeOutputPath)dotnet.native.js;$(NativeOutputPath)dotnet.native.wasm" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == 'true'" />
       <_WasmBrowserPublishFile Include="$(NativeOutputPath)dotnet.diagnostics.js" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == 'true' and '$(DotNetJsEmitDiagnosticModule)' == 'true'" />
+      <!-- NAOT-LLVM: The debug info is published for the debugger of the browser, which downloads it only when debugging. -->
+      <_WasmBrowserPublishFile Include="$(NativeDebugInfoFile)" Condition="'$(_targetOS)' == 'browser' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true' and '$(NativeLib)' != 'Static' and '$(NativeDebugSymbols)' == 'true' and '$(WasmSeparateDebugInfo)' != 'false'" />
       <ResolvedFileToPublish Include="@(_WasmBrowserPublishFile)">
         <RelativePath>$(_DotNetJsPublishDir)%(_WasmBrowserPublishFile.Filename)%(_WasmBrowserPublishFile.Extension)</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>

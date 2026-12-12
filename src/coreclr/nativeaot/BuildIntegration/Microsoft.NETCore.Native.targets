@@ -31,7 +31,7 @@ The .NET Foundation licenses this file to you under the MIT license.
     <NativeOutputPath Condition="'$(NativeOutputPath)' == ''">$(OutputPath)native\</NativeOutputPath>
     <NativeCompilationDuringPublish Condition="'$(NativeCompilationDuringPublish)' == ''">true</NativeCompilationDuringPublish>
     <IlcBuildTasksPath Condition="'$(IlcBuildTasksPath)' == ''">$(MSBuildThisFileDirectory)..\tools\netstandard\ILCompiler.Build.Tasks.dll</IlcBuildTasksPath>
-    <NativeDebugSymbols Condition="$(DebugType) != 'none' and $(DebugType) != ''">true</NativeDebugSymbols>
+    <NativeDebugSymbols Condition="'$(NativeDebugSymbols)' == '' and $(DebugType) != 'none' and $(DebugType) != ''">true</NativeDebugSymbols>
     <!-- Workaround for https://github.com/dotnet/runtimelab/issues/771 -->
     <ErrorOnDuplicatePublishOutputFiles>false</ErrorOnDuplicatePublishOutputFiles>
     <PublishTrimmed Condition="'$(PublishTrimmed)' == ''">true</PublishTrimmed>
@@ -115,6 +115,7 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <NativeObject>$(NativeIntermediateOutputPath)$(TargetName)$(NativeObjectExt)</NativeObject>
     <NativeBinary Condition="'$(NativeBinary)' == ''">$(NativeOutputPath)$(NativeBinaryPrefix)$(TargetName)$(NativeBinaryExt)</NativeBinary>
+    <NativeDebugInfoFile Condition="'$(NativeDebugInfoFile)' == ''">$(NativeOutputPath)$(TargetName).debug.wasm</NativeDebugInfoFile>
     <NativeImportLibrary Condition="'$(NativeImportLibrary)' == '' and '$(_targetOS)' == 'win' and '$(NativeLib)' == 'Shared'">$(NativeOutputPath)$(NativeBinaryPrefix)$(TargetName)$(LibFileExt)</NativeImportLibrary>
     <_LinkNativeOutputs>$(NativeBinary)</_LinkNativeOutputs>
     <_LinkNativeOutputs Condition="'$(_targetOS)' == 'win' and '$(NativeLib)' == 'Shared' and '$(NativeImportLibrary)' != ''">$(NativeBinary);$(NativeImportLibrary)</_LinkNativeOutputs>
@@ -683,6 +684,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="&quot;$(IlcSdkPath.Replace('\', '/'))libStackTraceIpCanary.o&quot;" Condition="'$(_targetOS)' == 'browser'" />
       <CustomLinkerArg Include="-o &quot;$(NativeBinary.Replace(&quot;\&quot;, &quot;/&quot;))&quot;" />
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' == 'true'" Include="-g3" />
+      <!-- NAOT-LLVM: The DWARF of a browser app goes to a file of its own, which the debugger of the browser finds through the "external_debug_info" section of the module, so it is not downloaded by the app. -->
+      <CustomLinkerArg Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' == 'browser' and '$(WasmSeparateDebugInfo)' != 'false'" Include="-gseparate-dwarf=&quot;$(NativeDebugInfoFile.Replace('\', '/'))&quot;" />
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true'" Include="-Wl,--strip-all" />
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true'" Include="-Wl,--compress-relocations" />
       <CustomLinkerArg Condition="'$(IlcLlvmTarget)' != ''" Include="-target $(IlcLlvmTarget)" />
@@ -747,6 +750,10 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <WriteLinesToFile File="$(NativeIntermediateOutputPath)link.rsp" Lines="@(CustomLinkerArg)" Overwrite="true" Encoding="utf-8" Condition="'$(NativeLib)' != 'Static'" />
     <Exec Command="$(CppLinker) @$(NativeIntermediateOutputPath)link.rsp $(EmccExtraArgs)" EnvironmentVariables="@(EmscriptenEnvVars)" Condition="'$(NativeLib)' != 'Static'" />
+
+    <!-- NAOT-LLVM: Emscripten keeps the names of the functions in the module next to its DWARF going to a file of its own, but a download should not carry them. -->
+    <Exec Command="&quot;$(_NativeWasmSdkBinPath)llvm-objcopy&quot; --remove-section=name &quot;$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))&quot;"
+          Condition="'$(NativeLib)' != 'Static' and '$(_targetOS)' == 'browser' and '$(NativeDebugSymbols)' == 'true' and '$(WasmSeparateDebugInfo)' != 'false'" />
 
     <ItemGroup Condition="'$(NativeLib)' == 'Static'">
       <CustomLibArg Include="-crs &quot;$(NativeBinary)&quot;" />

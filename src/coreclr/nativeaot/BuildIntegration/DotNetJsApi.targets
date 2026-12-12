@@ -7,6 +7,7 @@
   <PropertyGroup>
     <LinkNativeDependsOn>$(LinkNativeDependsOn);PrepareDotNetJsApiForLinking</LinkNativeDependsOn>
     <NativeBinary>$(NativeOutputPath)dotnet.native.js</NativeBinary>
+    <NativeDebugInfoFile>$(NativeOutputPath)dotnet.native.debug.wasm</NativeDebugInfoFile>
     <IlcExportUnmanagedEntrypoints>true</IlcExportUnmanagedEntrypoints><!-- For JSExports -->
 
     <!-- The JS runtime starts the application through an exported function ("BrowserHost_ExecuteAssembly"),
@@ -174,6 +175,11 @@
            loader is given to it separately, for it to write the boot config into. -->
       <_WasmDotnetJsForPublish Include="$(NativeOutputPath)dotnet.js" />
       <ResolvedFileToPublish Remove="@(_WasmBrowserPublishFile)" />
+      <!-- The debug info is not a boot resource: it is not named by the boot config. The debugger of the browser fetches it. -->
+      <ResolvedFileToPublish Include="$(NativeDebugInfoFile)" Condition="'$(NativeDebugSymbols)' == 'true' and '$(WasmSeparateDebugInfo)' != 'false'">
+        <RelativePath>wwwroot/$([MSBuild]::ValueOrDefault('$(WasmRuntimeAssetsLocation)', '_framework'))/dotnet.native.debug.wasm</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
     </ItemGroup>
   </Target>
 

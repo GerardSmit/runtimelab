@@ -87,9 +87,11 @@ namespace ILCompiler
             _compilationContexts = null;
         }
 
+        public override bool EmitsNativeDebugInfo => Options.EmitNativeDebugInfo;
+
         private void EmitTypeDebugInfo()
         {
-            if (_debugInformationProvider is NullDebugInformationProvider)
+            if (_debugInformationProvider is NullDebugInformationProvider || !EmitsNativeDebugInfo)
             {
                 return;
             }

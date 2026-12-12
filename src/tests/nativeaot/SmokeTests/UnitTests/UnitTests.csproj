@@ -14,6 +14,8 @@
 
     <IlcOrderFile>order.txt</IlcOrderFile>
     <StackTraceLineNumberSupport>true</StackTraceLineNumberSupport>
+    <!-- NAOT-LLVM: The line numbers of stack traces must not depend on the native (DWARF) debug info. -->
+    <NativeDebugSymbols>false</NativeDebugSymbols>
 
     <Features>$(Features);runtime-async=on</Features>
     <!-- The threading tests need a threaded runtime on WebAssembly (WasmEnableThreads). -->
