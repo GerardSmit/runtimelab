@@ -32,9 +32,8 @@ namespace System.Reflection.Runtime.TypeInfos.NativeFormat
                 // by name to ensure we get the right one.
 
                 ScopeDefinitionHandle scopeDefinitionHandle = NamespaceChain.DefiningScope;
-                RuntimeAssemblyName runtimeAssemblyName = scopeDefinitionHandle.ToRuntimeAssemblyName(_reader);
-
-                return RuntimeAssemblyInfo.GetRuntimeAssembly(runtimeAssemblyName);
+                // NAOT-LLVM: looked up once per defining scope.
+                return GetAssemblyOfDefiningScope(_reader, scopeDefinitionHandle);
             }
         }
 
