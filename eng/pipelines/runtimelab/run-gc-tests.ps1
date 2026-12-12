@@ -104,7 +104,7 @@ foreach ($Module in $Modules)
     $Reason = ""
     if ($Status -ne "PASS")
     {
-        $Reason = (X|Assert|Exception|fail|Fail|error|Error|corrupt|Corrupt|OutOfMemory" } | Select-Object -First 1)
+        $Reason = (($StdErr + "`n" + $Output) -split "`n" | Where-Object { $_ -notmatch "^WARNING" -and $_ -match "trap|Assert|Exception|fail|Fail|error|Error|corrupt|Corrupt|OutOfMemory" } | Select-Object -First 1)
         $Reason = "$Reason".Trim()
         if ($Reason.Length -gt 200) { $Reason = $Reason.Substring(0, 200) }
         $LogDir = Join-Path $RepoRoot "artifacts" "naot-llvm-gc-tests" $Label

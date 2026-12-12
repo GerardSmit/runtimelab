@@ -853,6 +853,8 @@ jobs:
           ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm wasi ci tree GC
           /p:LibrariesConfiguration=$BUILD_CONFIG ${{ matrix.build-args }}
 
+      # NAOT-LLVM: both excluded tests start threads: FinalizeTimeout runs in gc-tests-wasi-threads,
+      # ReliabilityFramework is tracked by https://github.com/GerardSmit/runtimelab/issues/230.
       - name: Run the GC tests, plain
         if: matrix.label == 'default'
         shell: pwsh
@@ -878,8 +880,10 @@ jobs:
             artifacts/naot-llvm-gc-tests/**
           retention-days: 7
 
-  # The two GC tests that start threads (they fail with PlatformNotSupportedException in the single-threaded
-  # build), on the threaded WASI runtime. Same triggers as gc-tests-wasi.
+  # FinalizeTimeout starts a thread (PlatformNotSupportedException in the single-threaded build), so it runs on
+  # the threaded WASI runtime. ReliabilityFramework also starts threads, but its module imports wasi-http, which
+  # a wasi-threads core module cannot have, see https://github.com/GerardSmit/runtimelab/issues/230.
+  # Same triggers as gc-tests-wasi.
   # TODO-LLVM: wasmtime 47 drops wasi-threads (-S threads), see https://github.com/GerardSmit/runtimelab/issues/132.
   gc-tests-wasi-threads:
     name: wasi-wasm GC tests, threads (linux-x64 host)
@@ -935,15 +939,7 @@ jobs:
         run: >-
           ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm wasi ci
           test GC/Scenarios/FinalizeTimeout/FinalizeTimeout.csproj
-          test GC/Stress/Framework/ReliabilityFramework.csproj
           /p:LibrariesConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true
-
-      - name: Show the imports of the GC tests that start threads
-        run: |
-          wasmtime --version
-          for m in $(find artifacts/tests/coreclr -name '*.wasm' -path '*/native/*'); do
-            echo "$m"; strings -a "$m" | grep -o 'wasi[:_][a-z0-9_:/@.-]*' | sort -u | head -40
-          done
 
       - name: Run the GC tests that start threads
         shell: pwsh
