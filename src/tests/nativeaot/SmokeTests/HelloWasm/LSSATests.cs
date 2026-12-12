@@ -203,7 +203,12 @@ public unsafe class LSSATests
         }
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining), LSSATest("BB01: STORE SS00 USR02 USR02/2")]
+    // With precise virtual unwinding the frame stays live where the method may throw, so 'x' is zero-init-ed.
+    [MethodImpl(MethodImplOptions.NoInlining), LSSATest("BB01: STORE SS00 USR02 USR02/2", PreciseVirtualUnwindAllocation = """
+     BB01:
+       ZEROINIT SS00
+       STORE SS00 USR02 USR02/2
+     """)]
     private static void Optimized_ExplicitInit_NotExposed(ref int valueRef, object* pObj)
     {
         valueRef++;
@@ -215,7 +220,13 @@ public unsafe class LSSATests
         SafePoint(x, x);
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining), LSSATest("BB01: STORE SS00 USR03 USR03/4")]
+    // With precise virtual unwinding the frame stays live where the method may throw, so 'x' is zero-init-ed.
+    [MethodImpl(MethodImplOptions.NoInlining), LSSATest("BB01: STORE SS00 USR03 USR03/4", PreciseVirtualUnwindAllocation = """
+     BB01:
+       ZEROINIT SS00
+     BB02:
+       STORE SS00 USR03 USR03/4
+     """)]
     private static unsafe object Optimized_ExplicitInit_NotExposed_SingleDefSimpleFlow(bool flag, object* pObjOne, object* pObjTwo)
     {
         // Test that this object does not get zero-init-ed. There are no safe points between its spill and the prolog.
@@ -233,7 +244,13 @@ public unsafe class LSSATests
         return x;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining), LSSATest("BB01: STORE SS00 USR03 USR03/4")]
+    // With precise virtual unwinding the frame stays live where the method may throw, so 'x' is zero-init-ed.
+    [MethodImpl(MethodImplOptions.NoInlining), LSSATest("BB01: STORE SS00 USR03 USR03/4", PreciseVirtualUnwindAllocation = """
+     BB01:
+       ZEROINIT SS00
+     BB02:
+       STORE SS00 USR03 USR03/4
+     """)]
     private static unsafe object Optimized_ExplicitInit_NotExposed_SingleDefComplexFlow(int value, object* pObjOne, object* pObjTwo)
     {
         // Test that this object does not get zero-init-ed. There are no safe points between its spill and the prolog.
@@ -269,6 +286,13 @@ public unsafe class LSSATests
        STORE SS00 USR03 USR03/3
      BB02:
        STORE SS00 USR03 USR03/2
+     """, PreciseVirtualUnwindAllocation = """
+     BB01:
+       ZEROINIT SS00
+     BB02:
+       STORE SS00 USR03 USR03/3
+     BB03:
+       STORE SS00 USR03 USR03/2
      """)]
     private static unsafe object Optimized_ExplicitInit_NotExposed_MultipleDefsSimpleFlow(bool flag, object* pObjOne, object* pObjTwo)
     {
@@ -294,6 +318,15 @@ public unsafe class LSSATests
      BB02:
        STORE SS00 USR04 USR04/3
      BB03:
+       STORE SS00 USR04 USR04/2
+     """, PreciseVirtualUnwindAllocation = """
+     BB01:
+       ZEROINIT SS00
+     BB02:
+       STORE SS00 USR04 USR04/4
+     BB03:
+       STORE SS00 USR04 USR04/3
+     BB04:
        STORE SS00 USR04 USR04/2
      """)]
     private static unsafe object Optimized_ExplicitInit_NotExposed_MultipleDefsComplexFlow(int value, object* pObjOne, object* pObjTwo, object* pObjThree)
@@ -333,6 +366,12 @@ public unsafe class LSSATests
      BB01:
        STORE SS00 USR03 USR03/3
        STORE SS00 USR03 USR03/4
+     """, PreciseVirtualUnwindAllocation = """
+     BB01:
+       ZEROINIT SS00
+     BB02:
+       STORE SS00 USR03 USR03/3
+       STORE SS00 USR03 USR03/4
      """)]
     private static unsafe object Optimized_ExplicitInit_NotExposed_DefSafePointDef(bool flag, object* pObjOne, object* pObjTwo)
     {
@@ -349,7 +388,13 @@ public unsafe class LSSATests
         return x;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining), LSSATest("BB01: STORE SS00 USR02 USR02/2")]
+    // TODO-LLVM: shadow tail calls are not made with precise virtual unwinding (https://github.com/GerardSmit/runtimelab/issues/200).
+    [MethodImpl(MethodImplOptions.NoInlining), LSSATest("BB01: STORE SS00 USR02 USR02/2", PreciseVirtualUnwindAllocation = """
+     BB01:
+       ZEROINIT SS00
+     BB02:
+       STORE SS00 USR02 USR02/2
+     """)]
     private static unsafe void Optimized_ExplicitInit_NotExposed_ShadowTailCall(bool flag, object* pObj)
     {
         if (flag)
