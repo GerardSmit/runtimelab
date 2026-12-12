@@ -18,6 +18,7 @@ import { forceDisposeProxies, getProxyCounts, releaseCSOwnedObject } from "./gc-
 import { cancelPromise } from "./cancelable-promise";
 import { loadLazyAssembly, loadSatelliteAssemblies } from "./lazy";
 import { jsInteropState } from "./marshal";
+import { isPerfMeasureEnabled } from "./perf-measure"; // NAOT-LLVM
 import { initializeScheduling, abortInteropTimers } from "./scheduling";
 import { wsAbort, wsClose, wsCreate, wsGetState, wsOpen, wsReceive, wsSend } from "./web-socket";
 import {
@@ -98,7 +99,8 @@ export function dotnetInitializeModule(internals: InternalExchange): void {
     initializeMarshalersToCs();
     initializeScheduling();
     jsInteropState.isInitialized = true;
-    jsInteropState.enablePerfMeasure = globalThis.performance && typeof globalThis.performance.measure === "function";
+    // NAOT-LLVM: see isPerfMeasureEnabled.
+    jsInteropState.enablePerfMeasure = isPerfMeasureEnabled(runtimeApi.getConfig?.());
 
     function runtimeExportsToTable(map: RuntimeExports): RuntimeExportsTable {
         // keep in sync with runtimeExportsFromTable()

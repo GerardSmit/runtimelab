@@ -26,5 +26,10 @@ if (await interop.SquareLater(7) !== 49) {
     result = 14;
 }
 
+// The interop only adds performance.measure entries when asked for (DOTNET_WASM_PERFORMANCE_MEASURE=1).
+if (performance.getEntriesByType("measure").length !== 0) {
+    result = 15;
+}
+
 console.log(result === 100 ? "PASSED" : `FAILED: ${result}`);
 exit(result);
