@@ -1,8 +1,8 @@
 # Runs the GC tests of src/tests/GC, built for WASI with
 #   src\tests\build.cmd nativeaot Release wasm wasi tree GC [/p:IlcJitGcStress=true]
-# under wasmtime with extra GC settings (heap verification, a small gen0 budget) and reports each
-# test's result. The regular test scripts do not pass environment variables to the WASI module,
-# which is why this script runs the modules itself.
+# (src/tests/build.sh on Linux) under wasmtime with extra GC settings (heap verification, a small gen0
+# budget) and reports each test's result. The regular test scripts do not pass environment variables to
+# the WASI module, which is why this script runs the modules itself. CI runs it from nativeaot-llvm.yml.
 [CmdletBinding(PositionalBinding=$false)]
 param(
     [string]$TestRoot = $null,
@@ -11,8 +11,14 @@ param(
     # Environment variables for the tests, e.g. "DOTNET_HeapVerify=1".
     [string[]]$Environment = @(),
     [int]$TimeoutSeconds = 600,
-    # Only run the tests whose path matches this pattern.
-    [string]$Filter = "*"
+    # Only run the tests whose path matches one of these patterns.
+    [string[]]$Filter = @("*"),
+    # Do not run the tests whose path matches one of these patterns. Name the issue that tracks each one.
+    [string[]]$Exclude = @(),
+    # The tests are built with /p:WasmEnableThreads=true: run them with wasi-threads.
+    [switch]$Threads,
+    # Exit with 1 if a test fails, for CI.
+    [switch]$FailOnError
 )
 $ErrorActionPreference = "Stop"
 
@@ -23,14 +29,26 @@ if (!$TestRoot)
 }
 
 $Wasmtime = (Get-Command wasmtime).Source
-$Modules = Get-ChildItem $TestRoot -Recurse -Filter "*.wasm" | Where-Object { $_.Directory.Name -eq "native" -and $_.FullName -like $Filter } | Sort-Object FullName
+function Test-PathPattern([string]$Path, [string[]]$Patterns)
+{
+    foreach ($Pattern in $Patterns) { if ($Path -like $Pattern) { return $true } }
+    return $false
+}
+$Modules = Get-ChildItem $TestRoot -Recurse -Filter "*.wasm" | Where-Object {
+    $_.Directory.Name -eq "native" -and (Test-PathPattern $_.FullName $Filter) -and !(Test-PathPattern $_.FullName $Exclude)
+} | Sort-Object FullName
+if (!$Modules) { throw "No test modules found in '$TestRoot' for the filter" }
 
 $Results = @()
 foreach ($Module in $Modules)
 {
     $Name = [IO.Path]::GetRelativePath($TestRoot, $Module.FullName)
     $StartInfo = [Diagnostics.ProcessStartInfo]::new($Wasmtime)
-    foreach ($Arg in @("run", "-W", "exceptions=y", "-W", "timeout=$($TimeoutSeconds)s", "-S", "http", "--dir", "$($Module.Directory.Parent.FullName)::/", "--env", "DOTNET_WASI_PRINT_EXIT_CODE=1"))
+    # A threaded build is a core module (WASI preview 1 with wasi-threads), which cannot use wasi-http.
+    # NAOT-LLVM: wasmtime's timeout (epoch interruption) traps the threads it starts, so a threaded run has none;
+    # the CI step has a time limit instead.
+    $HostArgs = $Threads ? @("-W", "threads=y,shared-memory=y", "-S", "threads=y") : @("-W", "timeout=$($TimeoutSeconds)s", "-S", "http")
+    foreach ($Arg in @("run", "-W", "exceptions=y") + $HostArgs + @("--dir", "$($Module.Directory.Parent.FullName)::/", "--env", "DOTNET_WASI_PRINT_EXIT_CODE=1"))
     {
         $StartInfo.ArgumentList.Add($Arg)
     }
@@ -88,7 +106,7 @@ foreach ($Module in $Modules)
     $Reason = ""
     if ($Status -ne "PASS")
     {
-        $Reason = (($StdErr + "`n" + $Output) -split "`n" | Where-Object { $_ -match "trap|Assert|Exception|fail|Fail|error|Error|corrupt|Corrupt|OutOfMemory" } | Select-Object -First 1)
+        $Reason = (($StdErr + "`n" + $Output) -split "`n" | Where-Object { $_ -notmatch "^WARNING" -and $_ -match "trap|Assert|Exception|fail|Fail|error|Error|corrupt|Corrupt|OutOfMemory" } | Select-Object -First 1)
         $Reason = "$Reason".Trim()
         if ($Reason.Length -gt 200) { $Reason = $Reason.Substring(0, 200) }
         $LogDir = Join-Path $RepoRoot "artifacts" "naot-llvm-gc-tests" $Label
@@ -105,4 +123,8 @@ New-Item -ItemType Directory -Force (Split-Path $CsvPath) | Out-Null
 $Results | Export-Csv -NoTypeInformation $CsvPath
 $Summary = $Results | Group-Object status | ForEach-Object { "$($_.Name)=$($_.Count)" }
 Write-Host "Summary ($Label): $($Summary -join ' ') of $($Results.Count); results in $CsvPath"
+if ($FailOnError -and ($Results | Where-Object { $_.status -ne "PASS" }))
+{
+    exit 1
+}
 exit 0
