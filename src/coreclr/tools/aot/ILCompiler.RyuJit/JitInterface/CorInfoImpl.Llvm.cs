@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -46,14 +47,32 @@ namespace Internal.JitInterface
             return nullTerminated;
         }
 
+        // The Jit asks for the names of the same methods and symbols many times, and the name of a symbol is built from
+        // several lookups in the name mangler, which all compiling threads share. Each module therefore remembers the
+        // names it has handed out; one thread at a time compiles the methods of a module, so this needs no lock.
+        private Dictionary<object, byte[]> _mangledNames;
+
+        private byte[] GetCachedMangledName(object key, Func<CorInfoImpl, object, byte[]> getName)
+        {
+            _mangledNames ??= new Dictionary<object, byte[]>();
+            if (!_mangledNames.TryGetValue(key, out byte[] name))
+            {
+                name = getName(this, key);
+                _mangledNames.Add(key, name);
+            }
+
+            return name;
+        }
+
         [UnmanagedCallersOnly]
         public static byte* getMangledMethodName(IntPtr thisHandle, CORINFO_METHOD_STRUCT_* ftn)
         {
             CorInfoImpl _this = GetThis(thisHandle);
             MethodDesc method = _this.HandleToObject(ftn);
-            Utf8String mangledName = _this._compilation.NameMangler.GetMangledMethodName(method);
+            byte[] mangledName = _this.GetCachedMangledName(method, static (_this, method) =>
+                AppendNullByte(_this._compilation.NameMangler.GetMangledMethodName((MethodDesc)method).AsSpan()));
 
-            return (byte*)_this.GetPin(AppendNullByte(mangledName.AsSpan()));
+            return (byte*)_this.GetPin(mangledName);
         }
 
         [UnmanagedCallersOnly]
@@ -61,12 +80,14 @@ namespace Internal.JitInterface
         {
             CorInfoImpl _this = GetThis(thisHandle);
             var node = (ISymbolNode)_this.HandleToObject(symbolHandle);
+            byte[] mangledName = _this.GetCachedMangledName(node, static (_this, node) =>
+            {
+                Utf8StringBuilder sb = new Utf8StringBuilder();
+                ((ISymbolNode)node).AppendMangledName(_this._compilation.NameMangler, sb);
+                return AppendNullByte(sb.AsSpan());
+            });
 
-            Utf8StringBuilder sb = new Utf8StringBuilder();
-            node.AppendMangledName(_this._compilation.NameMangler, sb);
-
-            sb.Append("\0");
-            return (byte*)_this.GetPin(sb.UnderlyingArray);
+            return (byte*)_this.GetPin(mangledName);
         }
 
         [UnmanagedCallersOnly]

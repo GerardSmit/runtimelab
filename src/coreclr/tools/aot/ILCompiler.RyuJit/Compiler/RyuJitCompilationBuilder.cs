@@ -24,8 +24,8 @@ namespace ILCompiler
         protected string _orderFile;
         protected string _jitPath;
 
-        protected RyuJitCompilationBuilder(CompilerTypeSystemContext context, CompilationModuleGroup group, NodeMangler mangler)
-            : base(context, group, new NativeAotNameMangler(mangler))
+        protected RyuJitCompilationBuilder(CompilerTypeSystemContext context, CompilationModuleGroup group, NameMangler mangler)
+            : base(context, group, mangler)
         {
         }
 
