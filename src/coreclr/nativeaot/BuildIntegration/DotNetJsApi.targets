@@ -7,6 +7,19 @@
     <InvariantGlobalization Condition="'$(InvariantGlobalization)' == '' and '$(WasmCloudflareWorkers)' == 'true'">true</InvariantGlobalization>
   </PropertyGroup>
 
+  <!-- NAOT-LLVM: The other size defaults of a Cloudflare Workers application: no time zone data (a Worker runs in UTC),
+       and the feature switches a Blazor WebAssembly application turns off in Release. An application sets them to
+       turn a feature back on. -->
+  <PropertyGroup Condition="'$(WasmCloudflareWorkers)' == 'true'">
+    <InvariantTimezone Condition="'$(InvariantTimezone)' == ''">true</InvariantTimezone>
+    <UseSystemResourceKeys Condition="'$(UseSystemResourceKeys)' == ''">true</UseSystemResourceKeys>
+    <DebuggerSupport Condition="'$(DebuggerSupport)' == ''">false</DebuggerSupport>
+    <MetricsSupport Condition="'$(MetricsSupport)' == ''">false</MetricsSupport>
+    <HttpActivityPropagationSupport Condition="'$(HttpActivityPropagationSupport)' == ''">false</HttpActivityPropagationSupport>
+    <NullabilityInfoContextSupport Condition="'$(NullabilityInfoContextSupport)' == ''">false</NullabilityInfoContextSupport>
+    <XmlResolverIsNetworkingEnabledByDefault Condition="'$(XmlResolverIsNetworkingEnabledByDefault)' == ''">false</XmlResolverIsNetworkingEnabledByDefault>
+  </PropertyGroup>
+
   <PropertyGroup>
     <LinkNativeDependsOn>$(LinkNativeDependsOn);PrepareDotNetJsApiForLinking</LinkNativeDependsOn>
     <NativeBinary>$(NativeOutputPath)dotnet.native.js</NativeBinary>
