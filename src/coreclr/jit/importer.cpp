@@ -14188,6 +14188,13 @@ void Compiler::impInlineInitVars(InlineInfo* pInlineInfo)
 
     CORINFO_ARG_LIST_HANDLE argLst;
     argLst = methInfo->args.args;
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: an explicit 'this' is also the first argument of the signature, which we handled above.
+    if ((thisArg != nullptr) && methInfo->args.hasExplicitThis())
+    {
+        argLst = info.compCompHnd->getArgNext(argLst);
+    }
+#endif // TARGET_LLVM
 
     // TODO-ARGS: We can presumably just use type info stored in CallArgs
     // instead of reiterating the signature.

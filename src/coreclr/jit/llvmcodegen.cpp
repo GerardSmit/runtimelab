@@ -3427,7 +3427,8 @@ FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig)
         llvmParamTypes.Push(getPtrLlvmType()); // The shadow stack.
     }
 
-    if (pSig->hasImplicitThis())
+    // An explicit 'this' is the first argument of the signature, but it is passed as 'this'.
+    if (pSig->hasThis())
     {
         llvmParamTypes.Push(getPtrLlvmType());
     }
@@ -3448,7 +3449,13 @@ FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig)
     }
 
     CORINFO_ARG_LIST_HANDLE sigArgs = pSig->args;
-    for (unsigned i = 0; i < pSig->numArgs; i++, sigArgs = m_info->compCompHnd->getArgNext(sigArgs))
+    unsigned firstArg = 0;
+    if (pSig->hasExplicitThis())
+    {
+        sigArgs = m_info->compCompHnd->getArgNext(sigArgs);
+        firstArg = 1;
+    }
+    for (unsigned i = firstArg; i < pSig->numArgs; i++, sigArgs = m_info->compCompHnd->getArgNext(sigArgs))
     {
         CORINFO_CLASS_HANDLE argSigClass;
         CorInfoType argSigType = strip(m_info->compCompHnd->getArgType(pSig, sigArgs, &argSigClass));
