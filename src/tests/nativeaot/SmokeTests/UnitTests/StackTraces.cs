@@ -14,6 +14,7 @@ class StackTraces
     {
         TestStackTraceHidden.Run();
         TestLineNumbers.Run();
+        TestLineNumbersAtJoins.Run();
 
         return 100;
     }
@@ -125,6 +126,127 @@ class StackTraces
 
             [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "That's the point")]
             static MethodInfo GetMethodSecretly(Type type, string name) => type.GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic);
+        }
+    }
+
+    class TestLineNumbersAtJoins
+    {
+        // The frame of a caller must report the line of the statement it is executing, also when that statement
+        // continues in a block where several paths join (the arms of a conditional expression jump to the rest of
+        // the statement). The calls on the line before store a different line, so a frame which keeps that one
+        // reports the wrong line.
+
+        [MethodImpl(MethodImplOptions.NoOptimization)]
+        static void ConditionalJoinNoOpt(bool flag)
+        {
+#line 10 "Joins.cs"
+            CheckCallerLine(10, 0);
+            CheckCallerLine(11, flag ? 1 : 2);
+#line default
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ConditionalJoin(bool flag, int value)
+        {
+#line 20 "Joins.cs"
+            CheckCallerLine(20, value);
+            CheckCallerLine(21, flag ? value * 3 : value + 7);
+#line default
+        }
+
+        [MethodImpl(MethodImplOptions.NoOptimization)]
+        static void IfElseJoinNoOpt(bool flag)
+        {
+            int value;
+#line 30 "Joins.cs"
+            CheckCallerLine(30, 0);
+            if (flag)
+            {
+                value = 1;
+            }
+            else
+            {
+                value = 2;
+            }
+            CheckCallerLine(39, value);
+#line default
+        }
+
+        [MethodImpl(MethodImplOptions.NoOptimization)]
+        static void LoopJoinNoOpt(int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+#line 40 "Joins.cs"
+                CheckCallerLine(40, i);
+                CheckCallerLine(41, (i & 1) == 0 ? 1 : 2);
+#line default
+            }
+#line 50 "Joins.cs"
+            CheckCallerLine(50, count > 1 ? 1 : 2);
+#line default
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void LoopJoin(int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+#line 60 "Joins.cs"
+                CheckCallerLine(60, i);
+                CheckCallerLine(61, (i & 1) == 0 ? i * 3 : i + 7);
+#line default
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoOptimization)]
+        static void ThrowAtJoinNoOpt(bool flag)
+        {
+            Exception exception = null;
+            try
+            {
+#line 70 "Joins.cs"
+                CheckCallerLine(70, 0);
+                ThrowIfPositive(flag ? 1 : 2);
+#line default
+            }
+            catch (Exception ex)
+            {
+                exception = ex;
+            }
+
+            StackFrame frame = new StackTrace(exception, fNeedFileInfo: true).GetFrame(1);
+            if (frame.GetFileLineNumber() != 71 || !frame.GetFileName().EndsWith("Joins.cs", StringComparison.Ordinal))
+                throw new Exception($"Expected line 71, got {frame}: {exception}");
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void CheckCallerLine(int expectedLine, int value)
+        {
+            StackFrame frame = new StackFrame(1, needFileInfo: true);
+            if (frame.GetFileLineNumber() != expectedLine || !frame.GetFileName().EndsWith("Joins.cs", StringComparison.Ordinal))
+                throw new Exception($"Expected line {expectedLine} for {value}, got {frame}");
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowIfPositive(int value)
+        {
+            if (value > 0)
+                throw new Exception(value.ToString());
+        }
+
+        public static void Run()
+        {
+            foreach (bool flag in new[] { true, false })
+            {
+                ConditionalJoinNoOpt(flag);
+                ConditionalJoin(flag, 5);
+                IfElseJoinNoOpt(flag);
+                ThrowAtJoinNoOpt(flag);
+            }
+
+            LoopJoinNoOpt(3);
+            LoopJoin(3);
         }
     }
 }

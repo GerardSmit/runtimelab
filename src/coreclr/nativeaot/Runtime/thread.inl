@@ -167,6 +167,18 @@ inline void VolatileStoreWithoutBarrier(PInvokeTransitionFrame** frameRef, PInvo
     *(PInvokeTransitionFrame* volatile*)frameRef = val;
 }
 
+// NAOT-LLVM: enters cooperative mode before the caller checks the trap flag. Every path that does that
+// check goes through here, so the store is ordered before the check the same way on each of them.
+FORCEINLINE void Thread::EnterCooperativeModeForTrapCheck()
+{
+    VolatileStoreWithoutBarrier(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr);
+#ifdef FEATURE_WASM_MANAGED_THREADS
+    // NAOT-LLVM: WASM has no process-wide barrier to order this store before the trap flag read
+    // for the suspending thread, so this thread orders them itself.
+    PalMemoryBarrier();
+#endif
+}
+
 FORCEINLINE void Thread::InlineReversePInvokeReturn(ReversePInvokeFrame* pFrame)
 {
     // set our mode to preemptive
@@ -188,12 +200,7 @@ EXTERN_C void FASTCALL RhpWaitForGC2(PInvokeTransitionFrame* pFrame);
 FORCEINLINE void Thread::InlinePInvokeReturn(PInvokeTransitionFrame* pFrame)
 {
     // must be in cooperative mode when checking the trap flag
-    VolatileStoreWithoutBarrier(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr);
-#ifdef FEATURE_WASM_MANAGED_THREADS
-    // NAOT-LLVM: WASM has no process-wide barrier to order this store before the trap flag read
-    // for the suspending thread, so this thread orders them itself.
-    PalMemoryBarrier();
-#endif
+    EnterCooperativeModeForTrapCheck();
     if (ThreadStore::IsTrapThreadsRequested())
     {
         RhpWaitForGC2(pFrame);
@@ -232,12 +239,7 @@ FORCEINLINE bool Thread::InlineTryFastReversePInvoke(ReversePInvokeFrame* pFrame
     ASSERT(!IsGCSpecial());
 
     // must be in cooperative mode when checking the trap flag
-    VolatileStoreWithoutBarrier(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr);
-#ifdef FEATURE_WASM_MANAGED_THREADS
-    // NAOT-LLVM: WASM has no process-wide barrier to order this store before the trap flag read
-    // for the suspending thread, so this thread orders them itself.
-    PalMemoryBarrier();
-#endif
+    EnterCooperativeModeForTrapCheck();
 
     // now check if we need to trap the thread
     if (ThreadStore::IsTrapThreadsRequested())

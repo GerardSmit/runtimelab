@@ -252,6 +252,7 @@ private:
     bool CacheTransitionFrameForSuspend();
     void ResetCachedTransitionFrame();
     void EnsureRuntimeInitialized();
+    void EnterCooperativeModeForTrapCheck();
 
     //
     // SyncState members

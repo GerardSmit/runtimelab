@@ -338,6 +338,7 @@
     <Compile Include="System\Diagnostics\StackFrame.NativeAot.Wasm.cs" />
     <Compile Include="System\Diagnostics\StackFrame.NativeAot.Wasi.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Diagnostics\StackFrame.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
+    <Compile Include="System\Threading\WasmJspi.Browser.cs" Condition="'$(TargetsBrowser)' == 'true' and '$(WasmEnableThreads)' != 'true'" />
   </ItemGroup>
 
   <!-- WASM-specific things. Keep in sync with Mono. -->

@@ -320,6 +320,8 @@ private:
     // Shared between LSSA and codegen.
     bool m_anyAddressExposedOrPinnedShadowLocals = false;
     GenTree* m_prologEnd = nullptr; // First 'user' node after the prolog.
+    unsigned m_shadowFrameAlignment = TARGET_POINTER_SIZE;
+    GenTree* m_reversePInvokeShadowStackDef = nullptr; // Defines the shadow stack from the reverse P/Invoke helper.
     unsigned* m_asyncResumeCallSiteIndices = nullptr; // Indexed by the async state number.
 
     // Codegen members.
@@ -493,6 +495,7 @@ private:
     void lowerUnmanagedCall(GenTreeCall* callNode);
     void lowerCallToShadowStack(GenTreeCall* callNode);
     void lowerCallReturn(GenTreeCall* callNode);
+    bool hasCalleeReturnType(GenTreeCall* callNode, CorInfoType* pRetType);
 
     void lowerAddressToAddressMode(GenTreeIndir* indir);
     bool isAddressInBounds(GenTree* addr, FieldSeq* fieldSeq, target_size_t offset);
@@ -578,7 +581,7 @@ private:
     void initializeLocals();
     void initializeBlocks();
     void generateLateProlog();
-    void emitShadowStackOverflowCheck(Value* shadowStack);
+    void emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, bool mayStartAboveLimit);
     void generateUnwindBlocks();
     void generateBlocks();
     void generateBlock(BasicBlock* block);
@@ -641,7 +644,11 @@ private:
     void buildCallFinally(BasicBlock* block);
 
     void setSimdAccessAlignment(Value* loadOrStore);
-    void setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStore);
+    Value* emitIndirAccess(GenTreeIndir* indir, Type* llvmType, Value* addrValue, Value* dataValue = nullptr);
+    Instruction* emitIndirLoadOrStore(
+        GenTreeIndir* indir, Type* llvmType, Value* addrValue, Value* dataValue, bool isUnaligned, bool isAtomic);
+    bool isIndirAddressAligned(GenTreeIndir* indir);
+    void emitVolatileBlockFence(bool isLoad);
     bool orderedVolatileAccesses() const;
     void setLocalFieldAccessAlignment(Value* lclAddrValue, unsigned lclOffs, Instruction* loadOrStore);
 #ifdef FEATURE_SIMD
@@ -675,9 +682,9 @@ private:
     bool isAddressAligned(GenTree* addr, unsigned alignment);
 
     Value* consumeInitVal(GenTree* initVal, uint8_t* pValue);
-    void consumeInitValAndEmitInitBlk(GenTree* initVal, Value* addrValue, ClassLayout* layout);
-    void storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layout);
-    void emitMemSet(Value* addr, uint8_t value, unsigned size);
+    void consumeInitValAndEmitInitBlk(GenTree* initVal, Value* addrValue, ClassLayout* layout, bool isVolatile = false);
+    void storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layout, bool isVolatile = false);
+    void emitMemSet(Value* addr, uint8_t value, unsigned size, bool isVolatile = false);
 
     void emitJumpToThrowHelper(Value* jumpCondValue, CorInfoHelpFunc helperFunc DEBUGARG(GenTree* nodeThrowing));
     Value* emitCheckedArithmeticOperation(

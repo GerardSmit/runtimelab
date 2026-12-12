@@ -1013,6 +1013,8 @@ void Llvm::lowerCallToShadowStack(GenTreeCall* callNode)
     }
 
     CORINFO_SIG_INFO calleeSig = {};
+    CORINFO_ARG_LIST_HANDLE calleeSigArg = nullptr;
+    unsigned calleeSigUserArgIdx = 0;
     bool haveCalleeSig = false;
     unsigned userArgIdx = 0;
     int sigArgIdx = 0;
@@ -1041,27 +1043,39 @@ void Llvm::lowerCallToShadowStack(GenTreeCall* callNode)
                 // Calls created by the rationalizer from hardware intrinsics only have the "var_types" signature.
                 argSigType = CORINFO_TYPE_VALUECLASS;
             }
-            else if ((callArg.GetSignatureType() == TYP_I_IMPL) && (callNode->gtCallType == CT_USER_FUNC))
+            else if ((callArg.GetWellKnownArg() == WellKnownArg::None) && !varTypeIsStruct(callArg.GetSignatureType()) &&
+                     (callNode->gtCallType == CT_USER_FUNC))
             {
-                // Some user calls are synthesized by the Jit, without the precise signature types (the async
-                // transformation does this for its helpers). Recover them from the callee's signature.
-                assert(callArg.GetWellKnownArg() == WellKnownArg::None);
+                // Calls imported from IL carry the precise type of each primitive argument. The calls the Jit
+                // synthesizes (the async transformation does this for its helpers) only have the "var_types" of
+                // their arguments, which tell neither pointers from native integers nor "bool" from "int". Take
+                // the types from the callee's signature.
                 if (!haveCalleeSig)
                 {
                     m_info->compCompHnd->getMethodSig(callNode->gtCallMethHnd, &calleeSig);
+                    calleeSigArg = calleeSig.args;
                     haveCalleeSig = true;
                 }
 
-                noway_assert(userArgIdx < calleeSig.numArgs);
-                CORINFO_ARG_LIST_HANDLE sigArg = calleeSig.args;
-                for (unsigned i = 0; i < userArgIdx; i++)
+                // The callee's parameters are the user arguments of the call, in order.
+                noway_assert(calleeSigUserArgIdx <= userArgIdx);
+                for (; calleeSigUserArgIdx < userArgIdx; calleeSigUserArgIdx++)
                 {
-                    sigArg = m_info->compCompHnd->getArgNext(sigArg);
+                    calleeSigArg = m_info->compCompHnd->getArgNext(calleeSigArg);
+                }
+                if (userArgIdx >= calleeSig.numArgs)
+                {
+                    NO_WAY("A synthesized call passes more arguments than its callee takes");
                 }
 
                 CORINFO_CLASS_HANDLE sigArgClass;
-                argSigType = strip(m_info->compCompHnd->getArgType(&calleeSig, sigArg, &sigArgClass));
-                assert(JITtype2varType(argSigType) != TYP_STRUCT);
+                argSigType = strip(m_info->compCompHnd->getArgType(&calleeSig, calleeSigArg, &sigArgClass));
+                var_types sigArgType = genActualType(JITtype2varType(argSigType));
+                var_types argType = genActualType(callArg.GetSignatureType());
+                if ((sigArgType != argType) && !(varTypeIsI(sigArgType) && varTypeIsI(argType)))
+                {
+                    NO_WAY("A synthesized call passes an argument of the wrong type");
+                }
             }
             else
             {
@@ -1093,6 +1107,39 @@ void Llvm::lowerCallToShadowStack(GenTreeCall* callNode)
         }
         sigArgIdx++;
     }
+
+    if (haveCalleeSig && (userArgIdx != calleeSig.numArgs))
+    {
+        NO_WAY("A synthesized call does not pass every parameter of its callee");
+    }
+}
+
+//------------------------------------------------------------------------
+// hasCalleeReturnType: Get the return type of a call from its callee's signature.
+//
+// Arguments:
+//    callNode   - A user call without a signature return type
+//    pRetType   - [out] The return type from the callee's signature
+//
+// Return Value:
+//    Whether the signature describes the value the call produces. It does not
+//    always: the allocating "String" constructors return the new string while
+//    their signature says "void".
+//
+bool Llvm::hasCalleeReturnType(GenTreeCall* callNode, CorInfoType* pRetType)
+{
+    CORINFO_SIG_INFO calleeSig;
+    m_info->compCompHnd->getMethodSig(callNode->gtCallMethHnd, &calleeSig);
+
+    var_types sigRetType = genActualType(JITtype2varType(calleeSig.retType));
+    var_types retType = genActualType(callNode->TypeGet());
+    if ((sigRetType != retType) && !(varTypeIsI(sigRetType) && varTypeIsI(retType)))
+    {
+        return false;
+    }
+
+    *pRetType = calleeSig.retType;
+    return true;
 }
 
 // Assigns "callNode->gtCorInfoType". After this method, "gtCorInfoType" switches meaning from
@@ -1105,19 +1152,16 @@ void Llvm::lowerCallReturn(GenTreeCall* callNode)
     {
         sigRetType = getHelperFuncInfo(callNode->GetHelperNum()).GetSigReturnType();
     }
-    else if ((callNode->gtCorInfoType == CORINFO_TYPE_UNDEF) && callNode->TypeIs(TYP_I_IMPL) &&
-             (callNode->gtCallType == CT_USER_FUNC))
-    {
-        // As with the arguments, recover the precise type for the user calls synthesized by the Jit.
-        CORINFO_SIG_INFO calleeSig;
-        m_info->compCompHnd->getMethodSig(callNode->gtCallMethHnd, &calleeSig);
-        sigRetType = calleeSig.retType;
-        assert(genActualType(JITtype2varType(sigRetType)) == TYP_I_IMPL);
-    }
     else if (callNode->gtCorInfoType == CORINFO_TYPE_UNDEF)
     {
-        assert(callNode->TypeGet() != TYP_I_IMPL);
-        sigRetType = toCorInfoType(callNode->TypeGet());
+        // As with the arguments, the calls the Jit synthesizes only have the "var_types" of their results, so the
+        // precise type comes from the callee's signature where that describes the result.
+        if (varTypeIsStruct(callNode) || (callNode->gtCallType != CT_USER_FUNC) ||
+            !hasCalleeReturnType(callNode, &sigRetType))
+        {
+            assert(callNode->TypeGet() != TYP_I_IMPL);
+            sigRetType = toCorInfoType(callNode->TypeGet());
+        }
     }
     else
     {

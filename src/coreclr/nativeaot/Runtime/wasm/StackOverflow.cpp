@@ -20,8 +20,8 @@
 extern "C" thread_local void* RhpShadowStackLimit = nullptr;
 extern "C" thread_local void* RhpNativeStackLimit = nullptr;
 
-// Above the shadow stack limit: room for what is stored on a frame before its check runs, the reverse P/Invoke
-// frame and the zeroed locals of methods called from native code.
+// Above the shadow stack limit: room for what is stored before a frame is checked, the transition frames of the
+// reverse P/Invoke helpers and the alignment padding before them.
 static const size_t SHADOW_STACK_GUARD_SIZE = 16 * 1024;
 
 // Below the native stack limit: room for the native code that runs on top of a "localloc", such as the GC or

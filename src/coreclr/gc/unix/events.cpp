@@ -132,7 +132,12 @@ public:
 #elif HAVE_PTHREAD_CONDATTR_SETCLOCK || _WASI_EMULATED_PROCESS_CLOCKS
         if (milliseconds != INFINITE)
         {
+#if HAVE_PTHREAD_CONDATTR_SETCLOCK
             clock_gettime(CLOCK_MONOTONIC, &endTime);
+#else
+            // NAOT-LLVM: without pthread_condattr_setclock the condition waits on its default clock.
+            clock_gettime(CLOCK_REALTIME, &endTime);
+#endif
             TimeSpecAdd(&endTime, milliseconds);
         }
 #else

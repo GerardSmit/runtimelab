@@ -3217,6 +3217,13 @@ namespace System.Threading.Tasks
                 {
                     return false;
                 }
+#if NATIVEAOT && TARGET_BROWSER && !FEATURE_WASM_MANAGED_THREADS
+                // NAOT-LLVM: With JSPI, the wait returns to the browser's event loop, which completes the task.
+                if (WasmJspi.IsSupported)
+                {
+                    return WasmJspi.Wait(this, millisecondsTimeout, cancellationToken);
+                }
+#endif
                 RuntimeFeature.ThrowIfMultithreadingIsNotSupported();
             }
 

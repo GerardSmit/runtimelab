@@ -110,12 +110,7 @@ void Thread::WaitForGC(PInvokeTransitionFrame* pTransitionFrame)
         GCHeapUtilities::GetGCHeap()->WaitUntilGCComplete();
 
         // must be in cooperative mode when checking the trap flag
-        VolatileStoreWithoutBarrier(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr);
-#ifdef FEATURE_WASM_MANAGED_THREADS
-        // NAOT-LLVM: WASM has no process-wide barrier to order this store before the trap flag read
-        // for the suspending thread, so this thread orders them itself.
-        PalMemoryBarrier();
-#endif
+        EnterCooperativeModeForTrapCheck();
     }
     while (ThreadStore::IsTrapThreadsRequested());
 
@@ -186,7 +181,7 @@ void Thread::DisablePreemptiveMode()
     ASSERT(ThreadStore::GetCurrentThread() == this);
 
     // must be in cooperative mode when checking the trap flag
-    VolatileStoreWithoutBarrier(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr);
+    EnterCooperativeModeForTrapCheck();
 
     if (ThreadStore::IsTrapThreadsRequested() && (this != ThreadStore::GetSuspendingThread()))
     {
@@ -436,10 +431,12 @@ void Thread::GcScanRootsWorker_Wasm(ScanFunc * pfnEnumCallback, ScanContext * pv
     PTR_OBJECTREF pShadowStackBottom = (PTR_OBJECTREF)GetShadowStackBottom();
     PTR_OBJECTREF pShadowStackTop = (PTR_OBJECTREF)GetShadowStackTop(GetTransitionFrame());
     // NAOT-LLVM: DOTNET_WasmGcRootStats=1 classifies the scanned words, to measure what conservative scanning costs.
+#ifdef HOST_WASM
     if (g_pRhConfig->GetWasmGcRootStats())
     {
         WasmGcRootStats_RecordRange(pShadowStackBottom, pShadowStackTop, pvCallbackData);
     }
+#endif // HOST_WASM
     EnumGcRefsInRegionConservatively(pShadowStackBottom, pShadowStackTop, pfnEnumCallback, pvCallbackData);
 
     // TODO-LLVM-Upstream: unify this method with the general "GcScanRootsWorker" below.
@@ -1315,7 +1312,7 @@ void Thread::ReversePInvokeAttachOrTrapThread(ReversePInvokeFrame * pFrame)
     pFrame->m_savedPInvokeTransitionFrame = m_pTransitionFrame;
 
     // must be in cooperative mode when checking the trap flag
-    VolatileStoreWithoutBarrier(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr);
+    EnterCooperativeModeForTrapCheck();
 
     // now check if we need to trap the thread
     if (ThreadStore::IsTrapThreadsRequested())
