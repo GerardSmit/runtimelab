@@ -19,6 +19,7 @@ namespace Internal.Runtime.CompilerHelpers
         static partial void InitializeMainThreadExceptionDispatch()
         {
             System.Runtime.EH.InitializeThread();
+            RuntimeExceptionHelpers.InitializeThread();
 
             // The first-chance exception callback runs the static constructor of "AppContext" if it has not run
             // yet, which allocates. Run it now so that the first exception does not have to.

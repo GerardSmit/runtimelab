@@ -1178,6 +1178,14 @@ size_t gc_heap::get_gen0_min_size()
 {
     size_t gen0size = static_cast<size_t>(GCConfig::GetGen0Size());
     bool is_config_invalid = ((gen0size == 0) || !g_theGCHeap->IsValidGen0MaxSize(gen0size));
+#ifdef GEN0_MIN_BUDGET_DEFAULT
+    // NAOT-LLVM: see GEN0_MIN_BUDGET_DEFAULT.
+    if (is_config_invalid)
+    {
+        gen0size = GEN0_MIN_BUDGET_DEFAULT;
+        is_config_invalid = false;
+    }
+#endif // GEN0_MIN_BUDGET_DEFAULT
     if (is_config_invalid)
     {
 #ifdef SERVER_GC
