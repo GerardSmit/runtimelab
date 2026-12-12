@@ -4,6 +4,7 @@
     <GeneratePackage>true</GeneratePackage>
     <PackageDescription>Provides a native AOT compiler and runtime for .NET</PackageDescription>
 
+    <BuildingNativeAotLlvmPackage>true</BuildingNativeAotLlvmPackage>
     <BuildingIlcHostPackage Condition="'$(TargetsWasm)' != 'true'">true</BuildingIlcHostPackage>
     <GetLlvmPackageFilesDependsOn Condition="'$(BuildingIlcHostPackage)' != 'true'">ResolveLibrariesFromLocalBuild</GetLlvmPackageFilesDependsOn>
   </PropertyGroup>
