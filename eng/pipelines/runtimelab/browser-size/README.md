@@ -1,0 +1,51 @@
+# Browser download size
+
+Tools for measuring what a NativeAOT-LLVM browser application downloads, where the bytes of
+`dotnet.native.wasm` come from, and what the size levers and the host's own APIs could save. They change no
+defaults and do not run in CI.
+
+## Measuring
+
+```powershell
+. D:\naot-tools\env.ps1   # or any shell with EMSDK, DOTNET_ROOT and Node set up
+pwsh eng/pipelines/runtimelab/browser-size/measure-browser-size.ps1 -Apps blazor,worker -Variants baseline,invariant,all
+```
+
+- `-Apps`: `blazor` is the Blazor project template (`../smoke-test-blazor`); `worker` is `worker-app`, a
+  Workers-style request handler (hello world plus a route that calls `HttpClient` and returns JSON).
+- `-Variants`: the size levers in `$Levers` of the script, for example `nodebug`, `size`
+  (`OptimizationPreference=Size`), `invariant`, `switches` (feature switches), `nostacktrace`,
+  `noreflection` (`--reflectiondata:none`), `wasmopt` (`wasm-opt -Oz` on the linked module), `all`, and
+  `upstream` (the same application on the runtime of the .NET SDK, for reference).
+- `-PackagesPath` defaults to the packages of this repository's build; `-WorkRoot` to
+  `artifacts/naot-llvm-browser-size`.
+
+Each run publishes with `IlcGenerateMstatFile=true`, which also makes the linker write a map of the module,
+and runs `analyze-wasm-size.mjs` over the module and the map. Its output (`size.txt`, `size.json` next to each
+publish) has:
+
+- the files a browser downloads, raw and brotli (quality 11);
+- the module's sections;
+- code per input library (managed, ICU, the runtime, the GC, libc, ...), the managed code per assembly and per
+  namespace (from the ILC symbol names);
+- data per input library, and the data ILC emits per kind: type structures (MethodTables), reflection
+  metadata, stack trace data, frozen objects, static data blobs, runtime and reflection maps, ...
+
+The brotli size of a part is that of its bytes compressed on their own, so the parts do not add up to the
+brotli size of the module.
+
+## Prototypes: synchronous calls over promises
+
+`run-prototypes.ps1` publishes and runs these in Node (`--experimental-wasm-jspi` on Node 24) and in a
+headless Chrome (`run-in-chrome.mjs`, which serves the page cross-origin isolated), and writes `prototypes.csv`:
+
+- `sync-over-async`: a synchronous raw deflate `Stream` over the host's `CompressionStream` and
+  `DecompressionStream` (`host-compression.lib.js`), next to `DeflateStream` (zlib). `HostAsyncMode=jspi`
+  links with `-sJSPI`, so the engine suspends the WebAssembly stack while the promise is pending;
+  `HostAsyncMode=asyncify` links with `-sASYNCIFY`. The variants `native` and `none` measure zlib alone and
+  neither.
+- `threads-roundtrip`: the mechanism a threaded build uses for JS interop from other threads, in plain C:
+  a worker thread proxies a call to the main thread through Emscripten's proxying queue and waits
+  (`Atomics.wait`) until it ran. It measures a JS call from the main thread and from a worker, a wait for a
+  promise that settles on the next turn of the main thread's event loop, and `CompressionStream` over 1 MB.
+  It runs in Chrome only, since the page must be cross-origin isolated for shared memory.
