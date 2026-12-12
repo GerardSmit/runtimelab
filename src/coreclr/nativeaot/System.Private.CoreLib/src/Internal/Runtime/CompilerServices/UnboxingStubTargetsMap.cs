@@ -50,7 +50,9 @@ namespace Internal.Runtime.CompilerServices
             {
                 lock (s_lock)
                 {
-                    if (mapRef._mappings == null)
+                    // Another thread may have created the map while this one waited for the lock.
+                    mappings = mapRef._mappings;
+                    if (mappings == null)
                     {
                         mappings = CreateMap(ref mapRef, id);
                     }

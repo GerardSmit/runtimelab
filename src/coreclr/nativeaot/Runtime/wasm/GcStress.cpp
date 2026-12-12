@@ -18,9 +18,17 @@
 
 extern "C" thread_local void* RhpAsyncContinuation;
 
+// Each safe point is stressed once. Threads can reach one safe point together, so the first of them to get
+// here claims it; the others go on without a collection.
+static bool TryClaimGcStressSite(uint8_t* pFlag)
+{
+    uint8_t unclaimed = 0;
+    return __atomic_compare_exchange_n(pFlag, &unclaimed, 1, /* weak */ false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+}
+
 FCIMPL2(void*, RhpGcStressOnce, void* obj, uint8_t* pFlag)
 {
-    if (*pFlag)
+    if (__atomic_load_n(pFlag, __ATOMIC_RELAXED))
     {
         // This helper will only stress each safe point once.
         return obj;
@@ -31,7 +39,8 @@ FCIMPL2(void*, RhpGcStressOnce, void* obj, uint8_t* pFlag)
     int32_t lastErrorOnEntry = PalGetLastError();
 
     Thread* pThread = ThreadStore::GetCurrentThread();
-    if (!pThread->IsSuppressGcStressSet() && !pThread->IsDoNotTriggerGcSet())
+    // A visit with stress suppressed leaves the site for a later one.
+    if (!pThread->IsSuppressGcStressSet() && !pThread->IsDoNotTriggerGcSet() && TryClaimGcStressSite(pFlag))
     {
         // GC-protect our exposed object, as well as the continuation of an async call that has just suspended:
         // it is still in its slot when the safe point after such a call is stressed, and the slot is not a root.
@@ -70,7 +79,6 @@ FCIMPL2(void*, RhpGcStressOnce, void* obj, uint8_t* pFlag)
             obj = objRefs[0];
             RhpAsyncContinuation = objRefs[1];
         }
-        *pFlag = true;
     }
 
     // Restore the saved error
