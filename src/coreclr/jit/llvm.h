@@ -493,6 +493,7 @@ private:
     void lowerUnmanagedCall(GenTreeCall* callNode);
     void lowerCallToShadowStack(GenTreeCall* callNode);
     void lowerCallReturn(GenTreeCall* callNode);
+    bool hasCalleeReturnType(GenTreeCall* callNode, CorInfoType* pRetType);
 
     void lowerAddressToAddressMode(GenTreeIndir* indir);
     bool isAddressInBounds(GenTree* addr, FieldSeq* fieldSeq, target_size_t offset);

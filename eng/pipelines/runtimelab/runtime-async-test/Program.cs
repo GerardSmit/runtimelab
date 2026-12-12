@@ -25,6 +25,7 @@ internal static class Program
         await Run(nameof(TestAwaitInLoops), TestAwaitInLoops);
         await Run(nameof(TestLocalsAcrossAwaits), TestLocalsAcrossAwaits);
         await Run(nameof(TestArgumentsAcrossAwaits), TestArgumentsAcrossAwaits);
+        await Run(nameof(TestNativeIntArguments), TestNativeIntArguments);
         await Run(nameof(TestReturnValues), TestReturnValues);
         await Run(nameof(TestTryCatchFinally), TestTryCatchFinally);
         await Run(nameof(TestAwaitsInHandlers), TestAwaitsInHandlers);
@@ -327,6 +328,61 @@ internal static class Program
 
         var valueCounter = new ValueCounter { Count = 10 };
         Check(await valueCounter.AddAsync(5) == 25);
+    }
+
+    private struct NativeInts
+    {
+        public nint A;
+        public nuint B;
+    }
+
+    // A struct that wraps a single native integer is passed as that integer.
+    private struct WrappedNativeInt
+    {
+        public nint Value;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task<nint> NativeIntArguments(
+        nint a, nuint b, NativeInts pair, WrappedNativeInt wrapped, bool yield, nint last)
+    {
+        if (yield) await Task.Yield();
+        Collect();
+        nint sum = a + (nint)b + pair.A + (nint)pair.B + wrapped.Value;
+        await Task.Delay(1);
+        return sum + last;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task<WrappedNativeInt> ReturnWrappedNativeInt(nint value, bool yield)
+    {
+        if (yield) await Task.Yield();
+        return new WrappedNativeInt { Value = value };
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task<T> PassThrough<T>(T value, bool yield)
+    {
+        if (yield) await Task.Yield();
+        Collect();
+        return value;
+    }
+
+    // Native integers and structs of them as the arguments and results of runtime async methods.
+    private static async Task TestNativeIntArguments()
+    {
+        nint large = nint.MaxValue - 100;
+        var pair = new NativeInts { A = -3, B = 5 };
+        var wrapped = new WrappedNativeInt { Value = 11 };
+        foreach (bool yield in new[] { false, true })
+        {
+            Check(await NativeIntArguments(large, 7, pair, wrapped, yield, -20) == large + 7 - 3 + 5 + 11 - 20);
+            Check((await ReturnWrappedNativeInt(-42, yield)).Value == -42);
+            Check(await PassThrough<nint>(nint.MinValue, yield) == nint.MinValue);
+            Check(await PassThrough<nuint>(nuint.MaxValue, yield) == nuint.MaxValue);
+            NativeInts passed = await PassThrough(pair, yield);
+            Check(passed.A == -3 && passed.B == 5);
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
