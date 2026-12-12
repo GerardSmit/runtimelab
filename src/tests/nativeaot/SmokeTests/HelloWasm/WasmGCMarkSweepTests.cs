@@ -3,10 +3,12 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime;
 using System.Runtime.CompilerServices;
 using System.Runtime.ConstrainedExecution;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 // The GC APIs on the opt-in mark-and-sweep collector (WasmGCMarkSweep=true). The Stress project
 // builds the same tests with GC stress and heap verification, with smaller sizes.
@@ -174,6 +176,10 @@ internal static unsafe class WasmGCMarkSweepTests
         source[0] = new Node { Value = -frame };
         source[^1] = new Node { Value = frame, Payload = new byte[123] };
         Array.Copy(source, 0, scene, scene.Length - source.Length, source.Length);
+        // Shift a live run across a scan chunk while the helper may be
+        // reading it. Each previous head survives only through the copy.
+        Array.Copy(scene, 1008, scene, 1009, 31);
+        Interlocked.Exchange(ref scene[1008], new Node { Value = frame });
         strong.Target = new Node { Value = frame, Next = new Node { Value = 37 } };
         weak.Target = scene[^1];
     }
@@ -197,7 +203,10 @@ internal static unsafe class WasmGCMarkSweepTests
             StartFrameCollection(full: true);
             int frame = 0;
             int state = 1;
-            for (int slice = 0; slice < 4096 && state == 1; slice++)
+            // A tight loop of nonblocking polls can finish before the
+            // background worker is scheduled. Bound the wait by time.
+            long start = Stopwatch.GetTimestamp();
+            while (state == 1 && Stopwatch.GetElapsedTime(start).TotalSeconds < 10)
             {
                 if (frame < 32)
                     UpdateFrame(scene, strong, weak, ++frame);
@@ -212,6 +221,8 @@ internal static unsafe class WasmGCMarkSweepTests
                   "A frame collection lost a scalar or bulk array write.");
             Check(weak.Target == scene[^1] && strong.Target is Node target &&
                   target.Value == frame && target.Next?.Value == 37, "A frame collection lost a changed handle.");
+            for (int i = 0; i < frame; i++)
+                Check(scene[1008 + i]?.Value == frame - i, "A frame collection lost an overlapping array copy.");
         }
         finally
         {
@@ -230,7 +241,8 @@ internal static unsafe class WasmGCMarkSweepTests
         int collections = GC.CollectionCount(0);
         StartFrameCollection();
         int pending = 1;
-        for (int i = 0; i < 4096 && pending == 1 && collections == GC.CollectionCount(0); i++)
+        long sweepStart = Stopwatch.GetTimestamp();
+        while (pending == 1 && collections == GC.CollectionCount(0) && Stopwatch.GetElapsedTime(sweepStart).TotalSeconds < 10)
             pending = WasmGCFrame(1);
         Check(pending == 1 && collections < GC.CollectionCount(0) && GC.GetGeneration(scene[2]!) == 1,
               "The sweep did not yield with a promoted survivor.");

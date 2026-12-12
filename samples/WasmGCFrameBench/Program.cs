@@ -93,10 +93,11 @@ internal static class Program
             throw new ArgumentException("Expected actors, timed frames, warmup frames and budget in microseconds.");
 
         GCLatencyMode mode = GCSettings.LatencyMode;
-        if (!GC.GetConfigurationVariables().TryGetValue("WasmMarkSweep", out object? active) || active is not true ||
-            mode is not (GCLatencyMode.Batch or GCLatencyMode.LowLatency))
+        bool workstation = Environment.GetEnvironmentVariable("DOTNET_GCWasmMarkSweep") == "0";
+        bool selected = GC.GetConfigurationVariables().TryGetValue("WasmMarkSweep", out object? active) && active is true;
+        if (selected == workstation || (selected && mode is not (GCLatencyMode.Batch or GCLatencyMode.LowLatency)))
         {
-            throw new InvalidOperationException("Run the Wasm mark-and-sweep collector in Batch or LowLatency.");
+            throw new InvalidOperationException("Expected Workstation or the Wasm collector in Batch or LowLatency.");
         }
 
         var elapsed = new long[frames];
@@ -134,7 +135,7 @@ internal static class Program
                 missed60++;
             if (status != 0)
             {
-                if (mode == GCLatencyMode.Batch || status is not (1 or 2))
+                if (workstation || mode == GCLatencyMode.Batch || status is not (1 or 2))
                     throw new InvalidOperationException($"Unexpected frame status {status} in {mode}.");
                 slices[work++] = end - before;
                 if (status == 2)
@@ -156,7 +157,8 @@ internal static class Program
         Validate(actors, warmup + frames - 1);
         Array.Sort(elapsed);
         Array.Sort(slices, 0, work);
-        Console.WriteLine($"RESULT mode={mode} actors={count} frames={frames} warmup={warmup} budgetUs={budget} checksum={hash:X8} " +
+        string name = workstation ? "Workstation" : mode.ToString();
+        Console.WriteLine($"RESULT mode={name} actors={count} frames={frames} warmup={warmup} budgetUs={budget} checksum={hash:X8} " +
             $"meanUs={Microseconds(total) / frames:F3} p50Us={Percentile(elapsed, frames, 500):F3} " +
             $"p99Us={Percentile(elapsed, frames, 990):F3} p999Us={Percentile(elapsed, frames, 999):F3} " +
             $"maxUs={Microseconds(elapsed[^1]):F3} missed60={missed60} " +
