@@ -28,6 +28,7 @@ public static partial class Program
         Run(nameof(StackLimitsOnOtherThreads), StackLimitsOnOtherThreads);
         Run(nameof(EnterCooperativeModeWhileCompacting), EnterCooperativeModeWhileCompacting);
         Run(nameof(VolatileFieldsOfPackedStructs), VolatileFieldsOfPackedStructs);
+        Run(nameof(VolatileFieldOfPackedLocal), VolatileFieldOfPackedLocal);
         Run(nameof(VolatileBlockOperations), VolatileBlockOperations);
 
         Console.WriteLine(s_failed == 0 ? "All passed" : $"{s_failed} failed");

@@ -236,6 +236,26 @@ public static unsafe partial class Program
         return ok;
     }
 
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private struct PackedLocal
+    {
+        public byte Tag;
+        public volatile int Value;
+    }
+
+    // The volatile field of a "Pack=1" local is at a misaligned offset from the address of the local. The offset
+    // is part of the local's address node, so it must still make the accesses plain and fenced instead of atomic.
+    private static bool VolatileFieldOfPackedLocal()
+    {
+        PackedLocal local = new PackedLocal { Tag = 1 };
+        local.Value = 5;
+        AddToPackedLocal(ref local);
+        return local.Tag == 1 && local.Value == 47;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AddToPackedLocal(ref PackedLocal local) => local.Value += 42;
+
     private static bool CheckBytes(byte* bytes, int start, int end, Func<int, byte> expected)
     {
         for (int i = start; i < end; i++)

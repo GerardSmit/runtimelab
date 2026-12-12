@@ -695,6 +695,12 @@ void Llvm::lowerIndirAlignment(GenTreeIndir* indir)
     target_ssize_t offset;
     _compiler->gtPeelOffsets(&addr, &offset);
 
+    // The address of a field of a local, e. g. of a "Pack=1" struct, carries its offset in the node.
+    if (addr->OperIs(GT_LCL_ADDR))
+    {
+        offset += addr->AsLclVarCommon()->GetLclOffs();
+    }
+
     unsigned accessSize = genTypeSize(indir);
     if (((offset % accessSize) != 0) ||
         (addr->IsCnsIntOrI() && ((addr->AsIntConCommon()->IconValue() % accessSize) != 0)))
