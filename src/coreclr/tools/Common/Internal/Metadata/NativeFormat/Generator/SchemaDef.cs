@@ -348,13 +348,17 @@ internal sealed class SchemaDef
                 new RecordDef(
                     name: "ConstantHandleArray",
                     members: new MemberDef[] {
-                        new MemberDef(name: "Value", flags: MemberDefFlags.RecordRef | MemberDefFlags.List)
+                        // NAOT-LLVM: hash the elements, as later versions of this schema do. Without them all arrays
+                        // hash alike, and so do the custom attributes that take an array, which makes pooling them
+                        // quadratic in large apps.
+                        new MemberDef(name: "Value", flags: MemberDefFlags.RecordRef | MemberDefFlags.List | MemberDefFlags.EnumerateForHashCode)
                     }
                 ),
                 new RecordDef(
                     name: "ConstantStringArray",
                     members: new MemberDef[] {
-                        new MemberDef(name: "Value", typeName: new string[] { "ConstantStringValue", "ConstantReferenceValue" }, flags: MemberDefFlags.RecordRef | MemberDefFlags.List)
+                        // NAOT-LLVM: as above.
+                        new MemberDef(name: "Value", typeName: new string[] { "ConstantStringValue", "ConstantReferenceValue" }, flags: MemberDefFlags.RecordRef | MemberDefFlags.List | MemberDefFlags.EnumerateForHashCode)
                     }
                 ),
                 new RecordDef(

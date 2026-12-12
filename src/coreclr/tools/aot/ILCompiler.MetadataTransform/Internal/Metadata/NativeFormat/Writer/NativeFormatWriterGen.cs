@@ -858,6 +858,10 @@ namespace Internal.Metadata.NativeFormat.Writer
                 return _hash;
             EnterGetHashCode();
             int hash = -1728604822;
+            for (int i = 0; i < Value.Count; i++)
+            {
+                hash = ((hash << 13) - (hash >> 19)) ^ (Value[i] == null ? 0 : Value[i].GetHashCode());
+            }
             LeaveGetHashCode();
             _hash = hash;
             return _hash;
@@ -1625,6 +1629,10 @@ namespace Internal.Metadata.NativeFormat.Writer
                 return _hash;
             EnterGetHashCode();
             int hash = -106723178;
+            for (int i = 0; i < Value.Count; i++)
+            {
+                hash = ((hash << 13) - (hash >> 19)) ^ (Value[i] == null ? 0 : Value[i].GetHashCode());
+            }
             LeaveGetHashCode();
             _hash = hash;
             return _hash;
