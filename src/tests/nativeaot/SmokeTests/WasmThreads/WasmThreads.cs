@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
-// Managed threads on a threaded WebAssembly build (WasmEnableThreads).
+// Managed threads on native LLVM and threaded WebAssembly builds.
 public static class Program
 {
     private static int s_failed;
@@ -21,6 +21,7 @@ public static class Program
         Run(nameof(VolatileHandshake), VolatileHandshake);
         Run(nameof(MonitorWaitPulse), MonitorWaitPulse);
         Run(nameof(GCWhileOtherThreadsAllocate), GCWhileOtherThreadsAllocate);
+        Run(nameof(OldToYoungReferences), OldToYoungReferences);
         Run(nameof(GCWhileOtherThreadSpins), GCWhileOtherThreadSpins);
         Run(nameof(FinalizerThread), FinalizerThread);
         Run(nameof(ThreadPoolTasks), ThreadPoolTasks);
@@ -277,6 +278,26 @@ public static class Program
         return failures == 0;
     }
 
+    // On 64-bit native targets the array spans several 2 MB card bundles. Young objects
+    // reachable only from the large array must survive ephemeral and background GCs.
+    private static bool OldToYoungReferences()
+    {
+        object[] values = new object[1024 * 1024];
+        GC.Collect();
+        for (int i = 0; i < values.Length; i++)
+        {
+            values[i] = i;
+        }
+        GC.Collect(0);
+        GC.Collect();
+        for (int i = 0; i < values.Length; i++)
+        {
+            if ((int)values[i] != i)
+                return false;
+        }
+        return true;
+    }
+
     // A thread in a loop without calls or allocations must still let the GC suspend it.
     private static bool GCWhileOtherThreadSpins()
     {
@@ -354,8 +375,7 @@ public static class Program
         private object _element;
     }
 
-    // The references are live across the recursive call, so they are on the shadow stack: each level uses a
-    // bit more than 1 KB of it.
+    // The references are live across the recursive call, so they are on the shadow stack.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int RecurseWhileSufficientStack(int depth)
     {
@@ -377,8 +397,8 @@ public static class Program
         return result;
     }
 
-    // Every thread gets its own shadow stack and stack limits. With a 1 MB stack, the shadow stack holds a bit
-    // less than 1024 levels, minus the 64 KB that TryEnsureSufficientExecutionStack keeps free.
+    // Every thread gets its own stack limits. Allow for frame overhead and the reserve
+    // kept free by TryEnsureSufficientExecutionStack.
     private static bool StackLimitsOnOtherThreads()
     {
         const int StackSize = 1024 * 1024;
@@ -395,6 +415,7 @@ public static class Program
         JoinAll(threads);
 
         Console.WriteLine($"  TryEnsureSufficientExecutionStack returned false at depths {depths[0]} and {depths[1]}");
-        return depths[0] >= 512 && depths[0] <= 1024 && depths[1] >= 512 && depths[1] <= 1024;
+        int maxDepth = StackSize / (256 * IntPtr.Size);
+        return depths[0] >= maxDepth / 2 && depths[0] <= maxDepth && depths[1] >= maxDepth / 2 && depths[1] <= maxDepth;
     }
 }

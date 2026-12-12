@@ -1,0 +1,152 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System.Collections.Generic;
+using ILCompiler.DependencyAnalysis.Llvm;
+using Internal.IL;
+using Internal.JitInterface;
+using Internal.TypeSystem;
+using Internal.TypeSystem.Ecma;
+using Xunit;
+using static ILCompiler.DependencyAnalysis.Llvm.LlvmValueType;
+
+namespace ILCompiler.Compiler.Tests
+{
+    public class LlvmNativeAbiTests
+    {
+        [Theory]
+        [InlineData(TargetArchitecture.X64, TargetOS.OSX, false)]
+        [InlineData(TargetArchitecture.ARM64, TargetOS.OSX, true)]
+        [InlineData(TargetArchitecture.X64, TargetOS.Linux, true)]
+        [InlineData(TargetArchitecture.ARM, TargetOS.Linux, false)]
+        [InlineData(TargetArchitecture.Wasm64, TargetOS.Wasi, false)]
+        public void RelativePointersMatchObjectFormat(TargetArchitecture architecture, TargetOS os, bool supported)
+        {
+            var target = new TargetDetails(architecture, os, TargetAbi.NativeAot, llvmCodegen: true);
+            Assert.Equal(supported, target.SupportsRelativePointers);
+        }
+
+        [Theory]
+        [InlineData(TargetArchitecture.X64, TargetOS.Windows, I32, I64, Void, Void, Void)]
+        [InlineData(TargetArchitecture.X64, TargetOS.Linux, Float, I64, DoubleI64, DoubleFloat, Void)]
+        [InlineData(TargetArchitecture.X64, TargetOS.OSX, Float, I64, DoubleI64, DoubleFloat, Void)]
+        [InlineData(TargetArchitecture.ARM64, TargetOS.OSX, Float, I64, I64I64, FloatFloatFloat, DoubleDoubleDouble)]
+        [InlineData(TargetArchitecture.ARM, TargetOS.Linux, Float, Void, Void, FloatFloatFloat, DoubleDoubleDouble)]
+        [InlineData(TargetArchitecture.Wasm32, TargetOS.Wasi, Float, Void, Void, Void, Void)]
+        public void ClassifyStructs(TargetArchitecture architecture, TargetOS os, LlvmValueType wrapper,
+                                    LlvmValueType pair, LlvmValueType mixed, LlvmValueType floats, LlvmValueType doubles)
+        {
+            ModuleDesc module = GetTypes(architecture, os);
+            Check(module, "FloatWrapper"u8, wrapper);
+            Check(module, "IntPair"u8, pair);
+            Check(module, "Mixed"u8, mixed);
+            Check(module, "FloatTriple"u8, floats);
+            Check(module, "DoubleTriple"u8, doubles);
+        }
+
+        [Theory]
+        [InlineData(TargetArchitecture.X64, TargetOS.Windows, Void, Void, Void, Void)]
+        [InlineData(TargetArchitecture.X64, TargetOS.Linux, I32, I32, I64I32, I64I64)]
+        [InlineData(TargetArchitecture.ARM64, TargetOS.Linux, I64, I32, I64I64, I64I64)]
+        [InlineData(TargetArchitecture.ARM64, TargetOS.OSX, I64, I32, I64I64, I64I64)]
+        [InlineData(TargetArchitecture.ARM, TargetOS.Linux, Void, I32, Void, Void)]
+        public void ClassifyOddSizes(TargetArchitecture architecture, TargetOS os, LlvmValueType three,
+                                      LlvmValueType threeReturn, LlvmValueType eleven, LlvmValueType fourteen)
+        {
+            ModuleDesc module = GetTypes(architecture, os);
+            Check(module, "ByteTriple"u8, three, threeReturn);
+            Check(module, "ByteEleven"u8, eleven);
+            Check(module, "ByteFourteen"u8, fourteen);
+        }
+
+        [Fact]
+        public void ArmSoftFloatDoesNotUseHfaRegisters()
+        {
+            ModuleDesc module = GetTypes(TargetArchitecture.ARM, TargetOS.Linux, TargetAbi.NativeAotArmel);
+            Check(module, "FloatWrapper"u8, Void, I32);
+            Check(module, "FloatTriple"u8, Void);
+        }
+
+        [Fact]
+        public void WindowsX86UsesStackArgumentsAndSmallRegisterReturns()
+        {
+            ModuleDesc module = GetTypes(TargetArchitecture.X86, TargetOS.Windows);
+            Check(module, "FloatWrapper"u8, Void, I32);
+            Check(module, "IntPair"u8, Void, I64);
+            Check(module, "ByteTriple"u8, Void);
+        }
+
+        [Theory]
+        [InlineData(TargetArchitecture.X86)]
+        [InlineData(TargetArchitecture.X64)]
+        public void VectorCallUsesHomogeneousRegisters(TargetArchitecture architecture)
+        {
+            ModuleDesc module = GetTypes(architecture, TargetOS.Windows);
+            TypeDesc triple = module.GetType("ILCompiler.Compiler.Tests.Assets.LlvmTypes"u8, "FloatTriple"u8);
+            TypeDesc mixed = module.GetType("ILCompiler.Compiler.Tests.Assets.LlvmTypes"u8, "Mixed"u8);
+            Assert.Equal(FloatFloatFloat, LlvmNativeAbi.ClassifyStruct(triple, isReturn: false, vectorCall: true));
+            Assert.Equal(FloatFloatFloat, LlvmNativeAbi.ClassifyStruct(triple, isReturn: true, vectorCall: true));
+            Assert.Equal(Void, LlvmNativeAbi.ClassifyStruct(mixed, isReturn: false, vectorCall: true));
+            Assert.Equal(Void, LlvmNativeAbi.ClassifyStruct(triple, isReturn: false));
+            Assert.Equal("<{ <4 x i32>, <4 x i32> }>", LlvmAbi.GetTypeName(Vector128x2));
+            Assert.Equal("<{ <2 x i32>, <2 x i32>, <2 x i32> }>", LlvmAbi.GetTypeName(Vector64x3));
+        }
+
+        [Fact]
+        public void WindowsX86DecorationsCountOriginalArguments()
+        {
+            ModuleDesc module = GetTypes(TargetArchitecture.X86, TargetOS.Windows);
+            TypeDesc methods = module.GetType("ILCompiler.Compiler.Tests.Assets.LlvmTypes"u8, "NativeMethods"u8);
+            MethodDesc fast = methods.GetMethod("Fast"u8, null);
+            MethodDesc std = methods.GetMethod("Std"u8, null);
+            Assert.Equal("\u0001@Fast@16", LlvmAbi.GetNativeImportName("Fast", fast, fast.Signature, direct: true));
+            Assert.Equal("@Fast@16", LlvmAbi.GetNativeImportName("Fast", fast, fast.Signature, direct: false));
+            Assert.Equal("\u0001_Std@16", LlvmAbi.GetNativeImportName("Std", std, std.Signature, direct: true));
+            Assert.Equal("Std", LlvmAbi.GetNativeImportName("Std", std, std.Signature, direct: false));
+        }
+
+        [Fact]
+        public void VarArgsPreserveTheFixedArgumentBoundary()
+        {
+            var module = (EcmaModule)GetTypes(TargetArchitecture.X64, TargetOS.Windows);
+            var reader = module.MetadataReader;
+            foreach (var handle in reader.MemberReferences)
+            {
+                if (!reader.StringComparer.Equals(reader.GetMemberReference(handle).Name, "SumArgs"))
+                    continue;
+
+                MethodDesc method = module.GetMethod(handle);
+                Assert.True(method.IsPInvoke);
+                Assert.Equal(1, method.Signature.LlvmFixedArgumentCount);
+                Assert.Equal(4, method.Signature.Length);
+                Assert.Equal(TypeFlags.Single, method.Signature[1].Category);
+                Assert.Equal(TypeFlags.SByte, method.Signature[2].Category);
+                Assert.Equal(TypeFlags.UInt16, method.Signature[3].Category);
+                return;
+            }
+            Assert.Fail("Expected a variable-argument MemberRef.");
+        }
+
+        private static void Check(ModuleDesc module, System.ReadOnlySpan<byte> name, LlvmValueType expected,
+                                  LlvmValueType? expectedReturn = null)
+        {
+            TypeDesc type = module.GetType("ILCompiler.Compiler.Tests.Assets.LlvmTypes"u8, name);
+            Assert.Equal(expected, LlvmNativeAbi.ClassifyStruct(type, isReturn: false));
+            Assert.Equal(expectedReturn ?? expected, LlvmNativeAbi.ClassifyStruct(type, isReturn: true));
+        }
+
+        private static ModuleDesc GetTypes(TargetArchitecture architecture, TargetOS os, TargetAbi abi = TargetAbi.NativeAot)
+        {
+            var target = new TargetDetails(architecture, os, abi, llvmCodegen: true);
+            var context = new CompilerTypeSystemContext(target, SharedGenericsMode.CanonicalReferenceTypes, DelegateFeature.All);
+            context.InputFilePaths = new Dictionary<string, string>
+            {
+                { "Test.CoreLib", "Test.CoreLib.dll" },
+                { "ILCompiler.Compiler.Tests.Assets", "ILCompiler.Compiler.Tests.Assets.dll" }
+            };
+            context.ReferenceFilePaths = new Dictionary<string, string>();
+            context.SetSystemModule(context.GetModuleForSimpleName("Test.CoreLib"));
+            return context.GetModuleForSimpleName("ILCompiler.Compiler.Tests.Assets");
+        }
+    }
+}

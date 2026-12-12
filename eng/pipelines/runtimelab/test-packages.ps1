@@ -2,7 +2,7 @@
 # against them, the same way a user's project consumes them, and runs the results.
 [CmdletBinding(PositionalBinding=$false)]
 param(
-    [ValidateSet("browser","wasi")][string]$TargetOS = "browser",
+    [ValidateSet("browser","wasi","win")][string]$TargetOS = "browser",
     [string]$Config = "Release",
     # Defaults to the packages produced by this repository's build.
     [string]$PackagesPath = $null,
@@ -30,7 +30,8 @@ if (!$IlcPackage)
     Write-Error "Microsoft.DotNet.ILCompiler.LLVM package not found in '$PackagesPath'"
 }
 $PackageVersion = $IlcPackage.BaseName.Substring("Microsoft.DotNet.ILCompiler.LLVM.".Length)
-Write-Host "Testing the $TargetOS-wasm packages of version $PackageVersion from '$PackagesPath'"
+$TargetRid = $TargetOS -eq "win" ? "win-x64" : "$TargetOS-wasm"
+Write-Host "Testing the $TargetRid packages of version $PackageVersion from '$PackagesPath'"
 
 # The applications are built outside of the repository's build infrastructure, with their own package cache,
 # so that neither the repo-level MSBuild files nor previously restored packages of the same version leak in.
@@ -96,13 +97,26 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     Push-Location $AppDir
     try
     {
-        & $Dotnet publish "$ProjectName.csproj" -r "$TargetOS-wasm" -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" "-p:GcStress=$GcStress" -bl:publish.binlog
+        & $Dotnet publish "$ProjectName.csproj" -r $TargetRid -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" "-p:GcStress=$GcStress" -bl:publish.binlog
         if ($LastExitCode -ne 0)
         {
             Write-Error "Publishing '$ProjectName' failed"
         }
 
-        if ($TargetOS -eq "browser")
+        if ($TargetOS -eq "win")
+        {
+            # The SDK also restores its own compiler. A successful publish can silently use that one.
+            if (!(Get-ChildItem (Join-Path $AppDir 'obj') -Recurse -Filter "$ProjectName.data.bc" -File))
+            {
+                Write-Error "Publishing '$ProjectName' did not produce LLVM bitcode"
+            }
+            if (!(Get-ChildItem (Join-Path $AppDir 'obj') -Recurse -Filter "$ProjectName.ilc.rsp" -File | Select-String '^--dehydrate$'))
+            {
+                Write-Error "The LLVM package did not honor IlcDehydrate"
+            }
+            $Output = & (Join-Path $PublishDir "$ProjectName.exe") 2>&1 | ForEach-Object { "$_" }
+        }
+        elseif ($TargetOS -eq "browser")
         {
             $Node = Get-NodeExecutable
             $FileToRun = Join-Path $PublishDir ($EntryFile ? $EntryFile : "$ProjectName.js")
@@ -131,7 +145,7 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
         {
             Write-Error "'$ProjectName' failed (expected the output to contain 'PASSED' and the exit code to be 100)"
         }
-        Write-Host "The $TargetOS-wasm test '$ProjectName' ($AppConfig) passed"
+        Write-Host "The $TargetRid test '$ProjectName' ($AppConfig) passed"
     }
     finally
     {

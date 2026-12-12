@@ -7,6 +7,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -19,13 +20,63 @@ internal static class Program
 {
     private const int Pass = 100;
 
+    // Keep this library out of the direct P/Invoke list. A native LLVM build must
+    // resolve it lazily, then reuse the fixup cell on the second invocation.
+    [DllImport("SmokeTestNative", EntryPoint = "GetCurrentProcessId", ExactSpelling = true)]
+    private static extern uint GetProcessId();
+
+#if NATIVE_LLVM
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int Callback(int value);
+
+    private static unsafe void CheckThunkGrowth()
+    {
+        // Keep enough distinct callbacks alive to fill several thunk blocks and force a new mapping.
+        Callback[] callbacks = new Callback[2048];
+        IntPtr[] addresses = new IntPtr[callbacks.Length];
+        for (int i = 0; i < callbacks.Length; i++)
+        {
+            int offset = i;
+            callbacks[i] = value => value + offset;
+            addresses[i] = Marshal.GetFunctionPointerForDelegate(callbacks[i]);
+        }
+        GC.Collect();
+        for (int i = callbacks.Length - 1; i >= 0; i--)
+        {
+            Check(((delegate* unmanaged[Cdecl]<int, int>)addresses[i])(23) == i + 23, "callback context after thunk growth");
+            Check(ReferenceEquals(Marshal.GetDelegateForFunctionPointer<Callback>(addresses[i]), callbacks[i]), "callback identity");
+        }
+        GC.KeepAlive(callbacks);
+    }
+#endif
+
     private static async Task<int> Main(string[] args)
     {
         Console.WriteLine($"Hello from NativeAOT-LLVM on {Environment.Version} ({RuntimeInformationText()})");
 
         Check(!RuntimeFeature.IsDynamicCodeSupported, "dynamic code must not be supported");
-        Check(!RuntimeFeature.IsMultithreadingSupported, "the single-threaded runtime must report no multithreading");
-        Check(Environment.ProcessorCount == 1, "a single processor is expected without multithreading");
+        if (OperatingSystem.IsWindows())
+        {
+            Check(RuntimeFeature.IsMultithreadingSupported, "native threading");
+#if NATIVE_LLVM
+            CheckThunkGrowth();
+#endif
+            int resolutions = 0;
+            NativeLibrary.SetDllImportResolver(typeof(Program).Assembly, (name, _, _) =>
+            {
+                if (name != "SmokeTestNative")
+                    return IntPtr.Zero;
+                resolutions++;
+                return NativeLibrary.Load("kernel32.dll");
+            });
+            Check(GetProcessId() == Environment.ProcessId && GetProcessId() == Environment.ProcessId && resolutions == 1, "lazy P/Invoke");
+            Check(System.Globalization.CultureInfo.GetCultureInfo("nl-NL").NumberFormat.NumberDecimalSeparator == ",", "globalization");
+        }
+        else
+        {
+            Check(!RuntimeFeature.IsMultithreadingSupported, "the single-threaded runtime must report no multithreading");
+            Check(Environment.ProcessorCount == 1, "a single processor is expected without multithreading");
+        }
 
         // Generics over value and reference types, LINQ, and string formatting.
         Dictionary<string, List<int>> groups = Enumerable.Range(1, 100)
@@ -52,17 +103,19 @@ internal static class Program
         }
         Check(finallyCount == 2, "exception handling");
 
-        // Starting a thread must fail cleanly rather than hang.
-        bool threadStartThrew = false;
-        try
+        if (!OperatingSystem.IsWindows())
         {
-            new Thread(() => { }).Start();
+            bool threadStartThrew = false;
+            try
+            {
+                new Thread(() => { }).Start();
+            }
+            catch (PlatformNotSupportedException)
+            {
+                threadStartThrew = true;
+            }
+            Check(threadStartThrew, "Thread.Start must throw PlatformNotSupportedException");
         }
-        catch (PlatformNotSupportedException)
-        {
-            threadStartThrew = true;
-        }
-        Check(threadStartThrew, "Thread.Start must throw PlatformNotSupportedException");
 
         // Trimming-safe JSON serialization via the source generator.
         string json = JsonSerializer.Serialize(new Message("wasm", 11), SmokeTestJsonContext.Default.Message);

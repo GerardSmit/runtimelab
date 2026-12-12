@@ -19,6 +19,8 @@ success &= RunTest(Devirtualization.Run);
 success &= RunTest(StackTraces.Run);
 success &= RunTest(Ordering.Run);
 success &= RunTest(MiscTests.Run);
+// NAOT-LLVM: Exercise lowering of scalar intrinsics and memory accesses in the native smoke suite.
+success &= RunTest(LlvmCodegenTests.Run);
 
 return success ? 0 : 1;
 

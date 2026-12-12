@@ -465,6 +465,70 @@ jobs:
           path: artifacts/log/**
           retention-days: 7
 
+  # Reuse the host compiler, but build a separate package with the native runtime and framework.
+  native-windows:
+    name: win-x64 native LLVM
+    needs: [build-id, host-windows]
+    if: >-
+      !cancelled() &&
+      (needs.host-windows.result == 'success' || needs.build-id.outputs.host-windows-run != '')
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
+    steps:
+      - name: Enable long paths
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ilc-win-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-windows-run || github.run_id }}
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the compiler
+        run: tar -xf "$env:RUNNER_TEMP/ilc/ilc.tar"
+
+      - name: Install clang matching the JIT's LLVM bitcode version
+        run: |
+          $installer = "$env:RUNNER_TEMP/LLVM-22.1.8-win64.exe"
+          curl.exe -fLsS --retry 3 https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe -o $installer
+          if ((Get-FileHash $installer).Hash -ne '16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c') { throw 'Unexpected LLVM installer hash' }
+          $result = Start-Process -FilePath $installer -ArgumentList /S -WindowStyle Hidden -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw 'LLVM installation failed' }
+
+      - name: Build and pack the LLVM runtime
+        run: |
+          $versionArgs = @($env:VERSION_ARG | Where-Object { $_ })
+          foreach ($subset in 'libs', 'clr.nativeaotruntime+clr.nativeaotlibs+nativeaot.build', 'nativeaot.packages') {
+            $properties = @("/p:OfficialBuildId=$env:OFFICIAL_BUILD_ID")
+            if ($subset -ne 'libs') { $properties += '/p:NativeAotLlvm=true' }
+            ./build.cmd $subset -a x64 -c $env:BUILD_CONFIG @properties @versionArgs
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Publish and run an application from the native packages
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS win -Config $env:BUILD_CONFIG
+
+      - name: Run the native LLVM smoke tests
+        run: ./eng/pipelines/runtimelab/test-native.ps1 -Config $env:BUILD_CONFIG
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-native-windows
+          path: |
+            artifacts/log/**
+            artifacts/naot-llvm-*/**/*.binlog
+          retention-days: 7
+
   # Publishes a small application against the packages, the way a user's project consumes them, and runs it.
   smoke-windows:
     name: ${{ matrix.target_os }}-wasm smoke test (win-x64 host)

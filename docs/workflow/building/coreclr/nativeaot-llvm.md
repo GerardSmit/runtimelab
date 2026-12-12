@@ -1,0 +1,43 @@
+# Building the experimental native LLVM backend
+
+The native backend uses ILC to generate LLVM bitcode, clang to compile it and the platform linker to produce an executable or library. ILC derives the triple and data layout from the target architecture and OS. Build the compiler, LLVM JIT and runtime libraries together. They share private interfaces, frame layouts and GC maps.
+
+## Windows x64
+
+Install the [Windows build prerequisites](../../requirements/windows-requirements.md) and clang 22. Make sure clang is on your path or installed in `%ProgramFiles%\LLVM\bin`. Run the following in PowerShell 7 from the repository root.
+
+```powershell
+./eng/pipelines/runtimelab/install-llvm.ps1 -Configs Release
+./build.cmd libs -a x64 -c Release
+./build.cmd clr.llvmjit+clr.aot -a x64 -c Release /p:NativeAotLlvm=true
+./build.cmd nativeaot.packages -a x64 -c Release /p:NativeAotLlvm=true
+./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS win
+./eng/pipelines/runtimelab/test-native.ps1
+```
+
+The LLVM build must include LLVMCore, LLVMBitWriter and LLVMAsmParser. If you already built these libraries, set `LLVM_CMAKE_CONFIG_RELEASE` to the directory containing LLVMConfig.cmake and omit the first command.
+
+The package test creates an isolated project and package cache. It uses the two locally built packages in `artifacts/packages/Release/Shipping`. The win-x64 package contains both the compiler and the target runtime. Set `PublishAot` to `true` and `NativeCodeGen` to `llvm` in a project referencing those packages, as in the [smoke test](../../../../eng/pipelines/runtimelab/smoke-test/SmokeTest.csproj). Publish with `dotnet publish -c Release -r win-x64`. Look for a `*.data.bc` file alongside the method bitcode under `obj` to confirm that the SDK used the LLVM compiler.
+
+The native test script builds the P/Invoke and shared library dependencies, then compiles and runs the smoke tests with the published compiler. It also reruns the exception, shared library, diagnostics and GC polling tests with emulated exception handling.
+
+## Native project settings
+
+| MSBuild property | Behavior |
+| --- | --- |
+| `IlcLlvmExceptionHandlingModel` | Windows x64 uses SEH and Linux x64 uses the system unwinder by default. Choose `emulated` for the thread-local exception flag. Other native targets default to `emulated`. |
+| `IlcLlvmMethodLevelVirtualUnwindModel` | Native targets default to `precise`, including builds with stack traces disabled. The legacy value `native` selects sparse frames and conservative scanning. This setting is independent of the exception transport. |
+| `IlcMaxLlvmModuleCount` | Limits compilation units. ILC partitions method and data bitcode separately. Ordered sections and image-relative references stay together. |
+| `NativeDebugSymbols` | Enables CodeView on Windows or DWARF on Unix. The platform linker produces the final debug artifacts. |
+| `IlcDehydrate` | Set to `true` for compressed initialization data on x64 or Arm64 targets with relative pointers. Mach-O x64 requires absolute pointers for cross-module references. |
+| `NativeLib` | Use `Shared` for a library with unmanaged exports or `Static` for an archive of the generated objects and library bootstrapper. |
+
+For static linking, retain the archive's module registration data with `/WHOLEARCHIVE` on Windows or `--whole-archive` with an ELF linker. Link the matching runtime, exception, GC and platform libraries from the SDK. The archive alone does not include them.
+
+## Runtime and platform coverage
+
+The runtime uses cooperative GC suspension, a guarded shadow stack per thread and a finalizer thread. The compiler spills live references before GC safe points. Precise frames describe reference slots, and the runtime pins reported roots while native aliases may exist. On Windows and Linux x64, eligible null and integer division checks use marked fault sites. Other operations retain explicit checks. Pass `--codegenopt:JitLlvmImplicitChecks=0` to ILC to diagnose a fault using explicit checks.
+
+The native ABI classifier covers x86, Windows and System V x64, Arm and Arm64. P/Invokes can use the platform loader or direct linking. Native delegate thunks grow on demand. The platform-specific SIMD implementations cover selected `Vector128`, x86 and Arm operations. Check `IsSupported` before using a platform intrinsic. `WasmEnableSIMD` applies only to WebAssembly.
+
+The Windows x64 workflow exercises packages and smoke tests. Cross-compiling an object checks its ABI and relocations, but running an application also requires a matching SDK, runtime and hardware. Treat other platforms as experimental.

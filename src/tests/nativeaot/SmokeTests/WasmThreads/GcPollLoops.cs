@@ -16,6 +16,15 @@ public static class Program
 
     public static int Main()
     {
+        // NAOT-LLVM: exercise explicit tail calls on native targets with musttail support.
+        if (System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture is
+            System.Runtime.InteropServices.Architecture.X64 or System.Runtime.InteropServices.Architecture.Arm64)
+        {
+            if (TailCalls.Direct(1_000_000) != 42)
+                return 1;
+            Console.WriteLine("Tail calls passed");
+        }
+
         Run("FinallyLoopMinOpts", arr => FinallyLoops.MinOpts(arr),
             () => Volatile.Read(ref FinallyLoops.Counter), stop => Volatile.Write(ref FinallyLoops.Stop, stop));
         Run("FinallyLoopOptimized", arr => FinallyLoops.Optimized(arr),
