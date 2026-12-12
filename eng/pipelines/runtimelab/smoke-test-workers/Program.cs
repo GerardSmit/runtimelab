@@ -20,7 +20,13 @@ internal static partial class Program
 {
     private static readonly HttpClient s_client = new();
 
-    private static int Main() => 0;
+    private static int Main()
+    {
+        // Seeds that need not be cryptographically secure, which the global scope of a Worker must still give.
+        _ = new Random().Next();
+        _ = "seed".GetHashCode();
+        return 0;
+    }
 
     [JSExport]
     internal static async Task<string> HandleAsync(string url)

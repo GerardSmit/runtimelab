@@ -128,7 +128,17 @@ The first three rows and the last two were measured in separate sessions, so com
 <WasmCloudflareWorkers>true</WasmCloudflareWorkers>
 ```
 
-Targets Cloudflare Workers. It turns on invariant globalization, invariant time zones and the feature switches above by default, so an app gets the savings without setting each property. An explicit value in the project file still wins. A Worker compiles its module when it loads and starts the runtime on its first request, so a smaller module also starts faster.
+Targets Cloudflare Workers. It turns on invariant globalization, invariant time zones and the feature switches above by default, so an app gets the savings without setting each property. An explicit value in the project file still wins. A Worker compiles its module when it loads, so a smaller module also starts faster.
+
+Start the runtime in the global scope of the Worker's module (a top-level `await startDotnetOnWorkers(...)`, see `dotnet.workers.js`) rather than in its first request. Cloudflare starts new isolates as the load grows, and each one starts the runtime. In the global scope, that work counts towards the Worker's startup time instead of the CPU time of the first request in the isolate. Call the request handler once there too, so that its code is compiled before the first request. Code that runs in the global scope cannot do I/O or wait on timers, and cannot get cryptographically secure random values.
+
+| Where the runtime starts (benchmark app on Cloudflare, about 500 requests) | Worker startup time | requests over 10 ms CPU | highest request CPU |
+| --- | --- | --- | --- |
+| first request | 19 ms | 23% | 179 ms |
+| global scope | 169 ms | 20% | 70 ms |
+| global scope, each route called once there | 61 to 120 ms | 1.6% | 14 ms |
+
+Issue #241 has the measurements.
 
 ## Reflection-based JSON
 
@@ -151,7 +161,7 @@ A smaller download also starts faster. On its first visit, the browser compiles 
 
 On a repeat visit, Chrome takes the compiled code from its cache if the module came from the HTTP cache. Serve the files whose names include a hash, such as `dotnet.native.<hash>.wasm`, with a long cache lifetime. Over a real network, the download adds to these times.
 
-A Cloudflare Worker with the options of `WasmCloudflareWorkers` loads in about 30 ms in workerd, and its first request, which starts the runtime, takes about 25 ms. Issue #211 has the breakdown.
+A Cloudflare Worker with the options of `WasmCloudflareWorkers` loads in about 30 ms in workerd, and its first request, which starts the runtime, takes about 25 ms. Issue #211 has the breakdown. Started in the global scope, the start moves out of the first request (see [Cloudflare Workers](#cloudflare-workers)).
 
 ## What not to do
 
