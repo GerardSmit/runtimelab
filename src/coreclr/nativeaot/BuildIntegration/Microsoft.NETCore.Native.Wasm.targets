@@ -70,6 +70,8 @@ The .NET Foundation licenses this file to you under the MIT license.
            Unix targets, its P/Invokes then stay lazy and throw when called (e.g. reflection over "Interop.Globalization"). -->
       <DirectPInvoke Include="libSystem.Globalization.Native" Condition="'$(InvariantGlobalization)' != 'true'" />
       <DirectPInvoke Include="libSystem.Native" />
+      <!-- NAOT-LLVM: as on the other Unix targets. Brotli and zstd are not part of the WebAssembly build of the library. -->
+      <DirectPInvoke Include="libSystem.IO.Compression.Native" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(_targetOS)' == 'wasi'">

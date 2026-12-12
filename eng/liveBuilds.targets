@@ -229,8 +229,9 @@
       <!-- Same situation on WASI with CoreCLR: System.IO.Compression.Native/CMakeLists.txt
            installs libSystem.IO.Compression.Native.a and libz.a directly into the
            CoreCLR sharedFramework directory for CLR_CMAKE_TARGET_WASI, where they are
-           picked up by RuntimeFiles. Exclude the libs.native copies to avoid duplicates. -->
-      <ExcludeNativeLibrariesRuntimeFiles Condition="'$(TargetsWasi)' == 'true' and '$(RuntimeFlavor)' == 'CoreCLR'"
+           picked up by RuntimeFiles. Exclude the libs.native copies to avoid duplicates.
+           This does not apply to NativeAOT (including the NativeAOT-LLVM package), which does not take the CoreCLR sharedFramework files. -->
+      <ExcludeNativeLibrariesRuntimeFiles Condition="'$(TargetsWasi)' == 'true' and '$(RuntimeFlavor)' == 'CoreCLR' and '$(BuildNativeAOTRuntimePack)' != 'true' and '$(BuildingNativeAotLlvmPackage)' != 'true'"
                                           Include="$(LibrariesNativeArtifactsPath)libSystem.IO.Compression.Native.a;
                                                    $(LibrariesNativeArtifactsPath)libz.a" />
       <LibrariesRuntimeFiles Include="
