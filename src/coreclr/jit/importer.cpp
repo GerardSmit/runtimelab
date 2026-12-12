@@ -6519,6 +6519,9 @@ void Compiler::impImportBlockCode(BasicBlock* block)
 
     int  prefixFlags = 0;
     bool explicitTailCall, constraintCall, readonlyCall;
+#ifdef TARGET_LLVM
+    bool isJmpCall = false; // NAOT-LLVM: see CEE_JMP.
+#endif // TARGET_LLVM
 
     unsigned numArgs = info.compArgsCount;
 
@@ -7340,6 +7343,27 @@ void Compiler::impImportBlockCode(BasicBlock* block)
                 {
                     BADCODE("Incompatible target for CEE_JMPs");
                 }
+
+#ifdef TARGET_LLVM
+                // NAOT-LLVM: we cannot jump to another function. Call the target with our own arguments instead and
+                // return what it returns, which only differs from the jump in the use of the stack. In an async
+                // version, this is the tail await of the target's async version, like "call; ret" would be.
+                for (unsigned ilArgNum = 0; ilArgNum < info.compILargsCount; ilArgNum++)
+                {
+                    impLoadArg(ilArgNum, opcodeOffs);
+                }
+
+                eeGetCallInfo(&resolvedToken, nullptr,
+                              CORINFO_CALLINFO_ALLOWINSTPARAM | CORINFO_CALLINFO_SECURITYCHECKS, &callInfo);
+                if (compIsAsyncVersion())
+                {
+                    prefixFlags |= PREFIX_IS_ASYNC_VERSION_TAIL_AWAIT;
+                }
+
+                isJmpCall = true;
+                opcode    = CEE_CALL;
+                goto CALL;
+#endif // TARGET_LLVM
 
                 op1 = new (this, GT_JMP) GenTreeVal(GT_JMP, TYP_VOID, (size_t)resolvedToken.hMethod);
 
@@ -9483,6 +9507,19 @@ void Compiler::impImportBlockCode(BasicBlock* block)
                            (compInlineResult->GetObservation() == InlineObservation::CALLSITE_TOO_MANY_LOCALS));
                     return;
                 }
+
+#ifdef TARGET_LLVM
+                if (isJmpCall)
+                {
+                    // NAOT-LLVM: return what the target of the jump returned.
+                    isJmpCall = false;
+                    if ((prefixFlags & PREFIX_IS_ASYNC_VERSION_TAIL_AWAIT) == 0)
+                    {
+                        prefixFlags &= ~PREFIX_TAILCALL;
+                        goto RET;
+                    }
+                }
+#endif // TARGET_LLVM
 
                 // For tail awaits we also import the ret right after.
                 // Also, we may have covariant cases like Task<int> return from a Task method,

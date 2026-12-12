@@ -294,6 +294,8 @@ internal unsafe partial class Program
 
         TestExplicitThisCalli();
 
+        TestJmp();
+
         TestValueTypeElementIndexing();
 
         TestArrayItfDispatch();
@@ -1927,6 +1929,21 @@ internal unsafe partial class Program
 
         StartTest("Testing ldvirtftn (interface)");
         EndTest(ILHelpers.ILHelpersTest.TestLdvirtftnInterface(obj));
+    }
+
+    private static void TestJmp()
+    {
+        StartTest("Testing jmp (static)");
+        EndTest(Jmp.JmpTest.TestStatic());
+
+        StartTest("Testing jmp (return buffer)");
+        EndTest(Jmp.JmpTest.TestReturnBuffer());
+
+        StartTest("Testing jmp (instance)");
+        EndTest(Jmp.JmpTest.TestInstance());
+
+        StartTest("Testing jmp (shared generic)");
+        EndTest(Jmp.JmpTest.TestSharedGeneric());
     }
 
     private static void TestExplicitThisCalli()

@@ -217,7 +217,9 @@
     {
         .entrypoint
         .maxstack 1
+        .locals init (int32 V_0)
 
+        // NAOT-LLVM: 'ret' cannot leave a protected region, so leave it with the result in a local.
         .try
         {
             call void AsyncVersions::JmpToSuspendingTest()
@@ -225,13 +227,19 @@
             call void AsyncVersions::TailToSuspendingTest()
             call void AsyncVersions::TailToCompletedTest()
             ldc.i4.s 100
-            ret
+            stloc.0
+            leave.s Done
         }
         catch [System.Runtime]System.Exception
         {
             pop
             ldc.i4.s 101
-            ret
+            stloc.0
+            leave.s Done
         }
+
+    Done:
+        ldloc.0
+        ret
     }
 }
