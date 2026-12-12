@@ -942,6 +942,7 @@ jobs:
           /p:LibrariesConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true
 
       - name: Run the GC tests that start threads
+        timeout-minutes: 10
         shell: pwsh
         run: ./eng/pipelines/runtimelab/run-gc-tests.ps1 -Label threads -Threads -FailOnError
 

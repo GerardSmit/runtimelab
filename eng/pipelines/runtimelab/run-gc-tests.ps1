@@ -45,8 +45,10 @@ foreach ($Module in $Modules)
     $Name = [IO.Path]::GetRelativePath($TestRoot, $Module.FullName)
     $StartInfo = [Diagnostics.ProcessStartInfo]::new($Wasmtime)
     # A threaded build is a core module (WASI preview 1 with wasi-threads), which cannot use wasi-http.
-    $HostArgs = $Threads ? @("-W", "threads=y,shared-memory=y", "-S", "threads=y") : @("-S", "http")
-    foreach ($Arg in @("run", "-W", "exceptions=y", "-W", "timeout=$($TimeoutSeconds)s") + $HostArgs + @("--dir", "$($Module.Directory.Parent.FullName)::/", "--env", "DOTNET_WASI_PRINT_EXIT_CODE=1"))
+    # NAOT-LLVM: wasmtime's timeout (epoch interruption) traps the threads it starts, so a threaded run has none;
+    # the CI step has a time limit instead.
+    $HostArgs = $Threads ? @("-W", "threads=y,shared-memory=y", "-S", "threads=y") : @("-W", "timeout=$($TimeoutSeconds)s", "-S", "http")
+    foreach ($Arg in @("run", "-W", "exceptions=y") + $HostArgs + @("--dir", "$($Module.Directory.Parent.FullName)::/", "--env", "DOTNET_WASI_PRINT_EXIT_CODE=1"))
     {
         $StartInfo.ArgumentList.Add($Arg)
     }
