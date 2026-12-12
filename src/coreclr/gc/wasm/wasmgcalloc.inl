@@ -335,7 +335,10 @@ Object* WasmGCHeap::FinishAllocation(uint8_t* object, size_t bytes, uint32_t fla
         if (block->dedicated)
             block->youngest = max_generation;
         else
+        {
             Small(block)->age.Set(object - block->first, max_generation);
+            Small(block)->SetOldStart(block->Index(object));
+        }
         m_newOldBytes += bytes;
     }
     if (m_noGc)
@@ -378,7 +381,7 @@ Object* WasmGCHeap::Alloc(gc_alloc_context* ac, size_t bytes, uint32_t flags)
         // A nursery is profitable when a substantial graph would otherwise
         // be retraced. Bound the tenure of dead objects by both growth and
         // bytes allocated since the last full collection.
-        bool nursery = !dedicated && !m_noGc && m_trackWrites &&
+        bool nursery = !m_noGc && m_trackWrites &&
                        m_live < m_lastFullLive + 2 * 1024 * 1024 &&
                        m_committed < m_full.committed + m_budget + 2 * 1024 * 1024 &&
                        m_totalAllocated - m_lastFullAt < m_fullInterval;
@@ -402,7 +405,9 @@ Object* WasmGCHeap::Alloc(gc_alloc_context* ac, size_t bytes, uint32_t flags)
         }
         if (!block && !collected)
         {
+            m_releaseEmpty = true;
             Collect(reason_alloc_loh);
+            m_releaseEmpty = false;
             block = NewBlock(bytes, bias);
         }
         if (!block)
@@ -750,6 +755,57 @@ void WasmGCHeap::ScanDirtyRun(Block* block, uint8_t* start, uint8_t* end)
     }
 }
 
+void WasmGCHeap::ScanMixedDirtyRun(Block* block, uint8_t* start, uint8_t* end)
+{
+    // Gen0 objects of this block are traced if they survive, so only the
+    // older objects on the dirty cards are roots. Stores that initialize
+    // Gen0 objects dirty most cards of such a block, so find the older
+    // objects through the old-start map instead of walking every object.
+    // Targets in this block can be Gen0 too, so unlike ScanDirtyRun this
+    // cannot skip its own block.
+    SmallBlock* small = Small(block);
+    size_t from = block->Index(start);
+    size_t to = block->Index(end);
+    auto scan = [&](size_t index) {
+        uint8_t* p = block->At(index);
+        if (!header(p)->ContainsGCPointers())
+            return true;
+        go_through_object(method_table(p), p, size(p), slot, start, true, end, {
+            if ((uint8_t*)slot >= end)
+                return false;
+            Mark((Object*)*slot, 0);
+        });
+        return true;
+    };
+
+    // The last older object starting before the run may extend into it.
+    for (size_t word = from / 32 + 1; word-- > 0;)
+    {
+        uint32_t bits = small->oldStarts[word];
+        if (word == from / 32)
+            bits &= (1u << (from % 32)) - 1;
+        if (!bits)
+            continue;
+        size_t index = word * 32 + 31 - __builtin_clz(bits);
+        uint8_t* p = block->At(index);
+        if (p + ObjectSize(p) > start && !scan(index))
+            return;
+        break;
+    }
+    for (size_t word = from / 32; word * 32 < to; ++word)
+    {
+        uint32_t bits = small->oldStarts[word];
+        if (word == from / 32)
+            bits &= ~((1u << (from % 32)) - 1);
+        for (; bits; bits &= bits - 1)
+        {
+            size_t index = word * 32 + __builtin_ctz(bits);
+            if (index >= to || !scan(index))
+                return;
+        }
+    }
+}
+
 void WasmGCHeap::ScanOlderBlocks()
 {
     // Every older reference to a nursery object was written since the last
@@ -767,8 +823,25 @@ void WasmGCHeap::ScanOlderBlocks()
         size_t firstCard = (size_t)block->first / CardSize;
         size_t lastCard = ((size_t)block->end - 1) / CardSize;
         bool mixed = block->youngest <= m_condemned;
-        if (!mixed && m_trackWrites && m_condemned == 0)
+        if (m_trackWrites && m_condemned == 0)
         {
+            // A nursery pass only traces older objects on dirty cards; the
+            // others hold no references into the nursery. A mixed block also
+            // marks all of its older objects live for the sweep.
+            if (mixed)
+            {
+                SmallBlock* small = Small(block);
+                unsigned added = 0;
+                for (size_t word = 0; word < BitmapWords; ++word)
+                {
+                    uint32_t starts = small->oldStarts[word];
+                    if (!starts)
+                        continue;
+                    added += __builtin_popcount(starts & ~small->live.bits[word]);
+                    small->live.bits[word] |= starts;
+                }
+                small->markedCount += added;
+            }
             size_t card = firstCard;
             while (card <= lastCard)
             {
@@ -779,32 +852,31 @@ void WasmGCHeap::ScanOlderBlocks()
                 while (card <= lastCard && m_cards[card])
                     ++card;
                 uint8_t* end = card > lastCard ? block->end : (uint8_t*)(card * CardSize);
-                ScanDirtyRun(block, start, end);
+                if (mixed)
+                    ScanMixedDirtyRun(block, start, end);
+                else
+                    ScanDirtyRun(block, start, end);
             }
             continue;
         }
 
-        bool dirty = !m_trackWrites || m_condemned != 0 || NextDirtyCard(m_cards, firstCard, lastCard) <= lastCard;
         for (uint8_t* p = block->first; p < block->end; p += ObjectSize(p))
         {
             if (Age(block, p) <= m_condemned || header(p)->IsFree())
                 continue;
             if (mixed && Small(block)->live.Set(block->Index(p)))
                 ++Small(block)->markedCount;
-            if (dirty)
-            {
-                go_through_object_cl(method_table(p), p, size(p), slot, { Mark((Object*)*slot, 0); });
-            }
+            go_through_object_cl(method_table(p), p, size(p), slot, { Mark((Object*)*slot, 0); });
         }
     }
 }
 
-void WasmGCHeap::Sweep(gc_reason reason)
+void WasmGCHeap::Sweep()
 {
     // Keep hot blocks for small refills. A dedicated request cannot use
     // those holes, so return empty blocks to libc before trying to grow
     // linear memory or retrying a failed large allocation.
-    uint64_t cacheLimit = reason == reason_alloc_loh ? 0 : m_budget + m_budget / 8;
+    uint64_t cacheLimit = m_releaseEmpty ? 0 : m_budget + m_budget / 8;
     size_t cached = 0;
     Block** link = &m_blocks;
     while (*link)
@@ -866,6 +938,7 @@ void WasmGCHeap::Sweep(gc_reason reason)
         block->markedCount = 0;
         // Coalescing adjacent holes invalidates object-start offsets.
         block->indexed = 0;
+        memset(block->oldStarts, 0, sizeof(block->oldStarts));
         Ages previous;
         // A nursery pass leaves every nonzero age intact. It only needs to
         // set age bits on the objects crossing from Gen0 to Gen1.
@@ -901,7 +974,10 @@ void WasmGCHeap::Sweep(gc_reason reason)
             {
                 liveBytes += bytes;
                 if (uniformAge)
+                {
                     block->age.Set(offset, uniformAge);
+                    block->SetOldStart(index);
+                }
                 return;
             }
             unsigned age = (preserve ? block->age : previous).Get(offset);
@@ -916,6 +992,8 @@ void WasmGCHeap::Sweep(gc_reason reason)
             }
             else if (!preserve)
                 block->age.Set(offset, age);
+            if (age)
+                block->SetOldStart(index);
             block->youngest = min((unsigned)block->youngest, age);
             block->oldest = max((unsigned)block->oldest, age);
         };
@@ -1042,6 +1120,7 @@ void WasmGCHeap::VerifyHeap(bool afterCollection)
         if (block->youngest > block->oldest)
             HeapCorrupt("block generations out of order", block);
         unsigned objects = 0;
+        unsigned oldObjects = 0;
         for (uint8_t* p = block->first; p < block->end; p += ObjectSize(p))
         {
             if (!method_table(p) || ObjectSize(p) < MinObject || p + ObjectSize(p) > block->end)
@@ -1049,6 +1128,14 @@ void WasmGCHeap::VerifyHeap(bool afterCollection)
             if (header(p)->IsFree())
                 continue;
             ++objects;
+            if (!block->dedicated)
+            {
+                size_t i = block->Index(p);
+                bool oldStart = (Small(block)->oldStarts[i / 32] >> (i % 32)) & 1;
+                if (oldStart != (Age(block, p) > 0))
+                    HeapCorrupt("old-object start map out of date", p);
+                oldObjects += oldStart;
+            }
             if (m_trackWrites && Age(block, p) == 0 && (block->first < m_youngLow || block->end > m_youngHigh))
                 HeapCorrupt("Gen0 object outside the young range", p);
             if (block->dedicated ? p != block->first : (Age(block, p) < block->youngest || Age(block, p) > block->oldest))
@@ -1061,6 +1148,11 @@ void WasmGCHeap::VerifyHeap(bool afterCollection)
         if (!block->dedicated)
         {
             SmallBlock* small = Small(block);
+            unsigned starts = 0;
+            for (size_t word = 0; word < BitmapWords; ++word)
+                starts += __builtin_popcount(small->oldStarts[word]);
+            if (starts != oldObjects)
+                HeapCorrupt("old-object start map marks free space", block);
             for (unsigned bin = 0; bin < BinCount; ++bin)
             {
                 for (uint8_t* hole = small->holes[bin]; hole; hole = NextHole(hole))

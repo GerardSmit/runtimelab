@@ -32,6 +32,7 @@ internal static unsafe class Program
             "retention" => RetentionWorkload.Run(scale, stats),
             "ui" => UiWorkload.Run(scale, stats),
             "pins" => PinWorkload.Run(scale, stats),
+            "api" => ApiWorkload.Run(scale, stats),
             _ => throw new ArgumentException($"Unknown workload '{workload}'"),
         };
         sw.Stop();
@@ -458,5 +459,90 @@ internal static class PinWorkload
             stats.Sample();
         }
         return check;
+    }
+}
+
+// The request loop of gc-bench-workers as a console workload: each request parses a JSON order, builds and
+// serializes a page of 50 orders, and replaces random entries in a 2,000-entry cache that all requests share;
+// every 50th request also allocates a large report. Reports the time per request, which the clock of workerd
+// is too coarse for.
+internal static class ApiWorkload
+{
+    private sealed record OrderLine(string Sku, int Quantity, double Price);
+    private sealed record OrderRequest(string Customer, string Currency, List<OrderLine> Lines, string? Note);
+    private sealed record Order(int Id, string Customer, string Currency, List<OrderLine> Lines, double Total, string Created);
+    private sealed record OrderPage(List<Order> Orders, double Total, int Cached);
+
+    private const string RequestJson =
+        """{"Customer":"customer-1234","Currency":"EUR","Lines":[{"Sku":"SKU-001","Quantity":3,"Price":12.5},""" +
+        """{"Sku":"SKU-002","Quantity":1,"Price":99.99},{"Sku":"SKU-003","Quantity":12,"Price":1.25},""" +
+        """{"Sku":"SKU-004","Quantity":2,"Price":45.0},{"Sku":"SKU-005","Quantity":5,"Price":7.75}],"Note":"Leave at the door"}""";
+
+    public static long Run(int scale, GcStats stats)
+    {
+        var random = new Random(42);
+        var cache = new Dictionary<int, Order>();
+        int requests = 10_000 * scale;
+        var times = new double[requests];
+        long check = 0;
+        for (int r = 0; r < requests; r++)
+        {
+            long start = Stopwatch.GetTimestamp();
+            check += Request(r, random, cache).Length;
+            times[r] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            stats.Sample();
+        }
+        Array.Sort(times);
+        Console.WriteLine($"INFO request_mean_ms={times.Average():F4} request_p50_ms={times[requests / 2]:F4} " +
+                          $"request_p99_ms={times[(int)(requests * 0.99)]:F3} request_max_ms={times[^1]:F2} " +
+                          $"requests_over_10ms={times.Count(t => t > 10)}");
+        return check;
+    }
+
+    private static string Request(int r, Random random, Dictionary<int, Order> cache)
+    {
+        // Hand-written parsing and formatting stand in for System.Text.Json, which the workload otherwise
+        // doesn't need; the allocation pattern (strings, lists and records per order) is the same.
+        var lines = new List<OrderLine>();
+        foreach (string part in RequestJson.Split("{\"Sku\":")[1..])
+        {
+            string[] fields = part.Split(',');
+            lines.Add(new OrderLine(fields[0].Trim('"'), int.Parse(fields[1].Split(':')[1]), double.Parse(fields[2].Split(':')[1].TrimEnd('}', ']'))));
+        }
+        var request = new OrderRequest("customer-1234", "EUR", lines, "Leave at the door");
+
+        var orders = new List<Order>(50);
+        for (int i = 0; i < 50; i++)
+        {
+            int id = random.Next(100_000);
+            var orderLines = request.Lines.Select(l => new OrderLine(l.Sku + "-" + id, l.Quantity + i % 3, l.Price * (1 + i % 5 / 10.0))).ToList();
+            orders.Add(new Order(id, $"{request.Customer}-{i}", request.Currency, orderLines, orderLines.Sum(l => l.Quantity * l.Price), DateTime.UnixEpoch.AddSeconds(id).ToString("O")));
+        }
+
+        for (int i = 0; i < 5; i++)
+        {
+            Order order = orders[random.Next(orders.Count)];
+            if (cache.Count >= 2000)
+                cache.Remove(cache.Keys.ElementAt(random.Next(cache.Count)));
+            cache[order.Id] = order;
+        }
+
+        if (r % 50 == 49)
+        {
+            var report = new byte[128 * 1024 + random.Next(64 * 1024)];
+            report[random.Next(report.Length)] = 1;
+        }
+
+        var json = new StringBuilder();
+        json.Append("{\"orders\":[");
+        foreach (Order o in orders)
+        {
+            json.Append("{\"id\":").Append(o.Id).Append(",\"customer\":\"").Append(o.Customer).Append("\",\"lines\":[");
+            foreach (OrderLine l in o.Lines)
+                json.Append("{\"sku\":\"").Append(l.Sku).Append("\",\"quantity\":").Append(l.Quantity).Append(",\"price\":").Append(l.Price).Append("},");
+            json.Append("],\"total\":").Append(o.Total).Append(",\"created\":\"").Append(o.Created).Append("\"},");
+        }
+        json.Append("],\"cached\":").Append(cache.Count).Append('}');
+        return json.ToString();
     }
 }

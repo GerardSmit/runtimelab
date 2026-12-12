@@ -30,7 +30,7 @@ class WasmGCHeap final : public IGCHeapInternal
 {
     static constexpr size_t BlockSize = 64 * 1024;
     static constexpr size_t WordBytes = sizeof(uint32_t);
-    // At least 3 KiB are occupied by the mark and age maps themselves.
+    // About 5 KiB are occupied by the mark, age and old-start maps themselves.
     // Size the maps for the payload only and verify the bound below.
     static constexpr size_t MaxPayload = 61 * 1024;
     static constexpr size_t BitmapWords = MaxPayload / (32 * WordBytes);
@@ -170,6 +170,12 @@ class WasmGCHeap final : public IGCHeapInternal
         SmallBlock* nextFree[BinCount];
         Ages age;
         Bitmap live;
+        // One bit per start of an object older than Gen0. A nursery pass
+        // marks these objects live with a word-wise OR instead of walking
+        // every object of a block that mixes them with Gen0 objects.
+        uint32_t oldStarts[BitmapWords];
+
+        void SetOldStart(size_t i) { oldStarts[i / 32] |= 1u << (i % 32); }
     };
 
     static SmallBlock* Small(Block* block)
@@ -282,6 +288,9 @@ class WasmGCHeap final : public IGCHeapInternal
     size_t m_lastPromoted = 0;
     // Small and dedicated allocations are counted apart for no-GC regions.
     uint64_t m_uohAllocated = 0;
+    // Set while retrying a failed dedicated allocation: the sweep then hands
+    // every empty block back to libc.
+    bool m_releaseEmpty = false;
 
     // A no-GC region ends when either budget is exceeded. Its blocks for
     // small objects exist before it starts. Large objects get a malloc
@@ -342,8 +351,9 @@ class WasmGCHeap final : public IGCHeapInternal
     void BeginCollection();
     void ScanOlderBlocks();
     void ScanDirtyRun(Block* block, uint8_t* start, uint8_t* end);
+    void ScanMixedDirtyRun(Block* block, uint8_t* start, uint8_t* end);
     uint8_t* Locate(Block* block, uint8_t* candidate);
-    void Sweep(gc_reason reason);
+    void Sweep();
     void EndCollection();
     uint8_t* WalkNext(uint8_t* p);
 

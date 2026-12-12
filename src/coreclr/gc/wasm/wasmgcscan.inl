@@ -79,7 +79,7 @@ void WasmGCHeap::Collect(gc_reason reason, unsigned generation)
 
     GCToEEInterface::DiagWalkSurvivors(this, false);
     GCScan::GcRuntimeStructuresValid(FALSE);
-    Sweep(reason);
+    Sweep();
     // A deferring nursery pass keeps every survivor in Gen0. Otherwise all
     // survivors of the collected generations are one generation older.
     if (!m_deferPromotion)

@@ -37,7 +37,8 @@ bool active = GC.GetConfigurationVariables().TryGetValue("WasmMarkSweep", out va
 
 * Each object has an age (Gen0, Gen1 or Gen2), stored two bits per minimum object size in its block. Survivors of the collected generations become one generation older. Explicit collections always promote. An automatic nursery collection can keep a small set of survivors in Gen0 for up to sixteen collections, to give short-lived objects another chance to die.
 * Once Gen2 holds at least 256 KiB, the write barrier marks a card (one byte per 1 KiB of linear memory) for stores of references to Gen0 objects. Gen0 objects only live in blocks that allocation contexts or Gen0 allocations used since the last promoting collection. The collector publishes the address range of those blocks as the barrier's ephemeral range and widens it when allocation starts in another block. Stores of references to any other block don't mark a card. Bulk copies mark the cards of the whole range.
-* A nursery collection scans the dirty cards of older blocks instead of tracing the mature graph. A Gen1 collection scans all Gen2 objects that contain references.
+* A nursery collection scans the dirty cards of older blocks instead of tracing the mature graph. In a block that holds both collected and older objects, a bitmap of the older objects' starts finds those on a dirty card without walking the block. A Gen1 collection scans all Gen2 objects that contain references.
+* Once the write barrier marks cards, every collection caused by allocation is a nursery collection, including one caused by an object with its own allocation. A full collection runs instead when, since the last one, the live data has grown by 2 MiB, the committed memory by the allocation budget plus 2 MiB, or the allocations by the larger of 256 MiB and 1024 times the live data (at most 4 GiB). Only a full collection frees dead Gen2 objects, including large and pinned ones.
 * The handle tables and the finalization queue are aged with the objects, like on the workstation heap. A nursery collection only scans the handles and queue entries that can refer to the generations it collects.
 
 ### Memory and fragmentation
@@ -45,7 +46,7 @@ bool active = GC.GetConfigurationVariables().TryGetValue("WasmMarkSweep", out va
 The collector never moves objects. This has the following consequences:
 
 * Linear memory never shrinks; WebAssembly has no way to return it. The C allocator reuses freed memory for later blocks and for other native allocations.
-* After a collection the collector keeps empty blocks worth up to 1.125 times the allocation budget (3 to 5 MiB, or the live size when that is bigger) for the next allocations, and hands the rest back to the C allocator. A collection caused by an object with its own allocation hands back every empty block before retrying.
+* After a collection the collector keeps empty blocks worth up to 1.125 times the allocation budget (3 to 5 MiB, or the live size when that is bigger) for the next allocations, and hands the rest back to the C allocator. When an object with its own allocation still finds no memory after that, a full collection hands back every empty block before the allocation is retried.
 * Fragmentation is bounded only by reuse: a hole can only take objects that fit into it. A block with a single live object stays allocated. Each object with its own allocation takes at least 32 KiB plus the C allocator's overhead.
 * The directory and the card table grow with the highest block address and don't shrink. The card table is at most 4 MiB.
 
