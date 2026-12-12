@@ -388,6 +388,10 @@ uint32_t gc_heap::background_gc_wait (alloc_wait_reason awr, int time_out_ms)
 
 
 /******************************************************************************/
+#if defined(TARGET_WASM) && !defined(FEATURE_WASM_MANAGED_THREADS)
+// NAOT-LLVM: an app that links the opt-in collector (libWasmGC.o) replaces this factory with one that can pick it.
+__attribute__((weak))
+#endif
 IGCHeapInternal* CreateGCHeap() {
     return new(nothrow) GCHeap();   // we return wks or svr
 }
