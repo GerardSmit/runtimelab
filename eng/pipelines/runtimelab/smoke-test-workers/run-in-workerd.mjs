@@ -1,9 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// Runs the published application in workerd, the runtime of Cloudflare Workers ("npm install workerd"), checks both
-// routes, and prints what limits a Worker: the time workerd takes to load it (which includes compiling the module),
-// the first request (which starts the .NET runtime and runs Main), and later requests.
+// Runs the published application in workerd, the runtime of Cloudflare Workers ("npm install workerd"), checks the
+// routes, including concurrent requests that await timers, and prints what limits a Worker: the time workerd takes to
+// load it (which includes compiling the module), the first request (which starts the .NET runtime and runs Main), and later requests.
 // Usage: node run-in-workerd.mjs [path to workerd]; "WORKERD" can name it too.
 
 import { spawn } from "node:child_process";
@@ -62,6 +62,17 @@ for (let i = 0; i < 20; i++) {
     summary = result.text;
     ok &&= result.status === 200 && summary.includes('"Length":1234');
     fetches.push(result.ms);
+}
+// Concurrent requests that await timers: each waits for a timer that another request may have replaced (or that belongs
+// to a request that has ended), and Workers cancel a request whose timer never fires as hung.
+for (let round = 0; round < 5; round++) {
+    const results = await Promise.all(Array.from({ length: 20 }, (_, i) => request(`/delay?ms=${5 + (i * 7) % 40}`)));
+    const failed = results.filter(r => r.status !== 200 || r.text !== "Delayed");
+    if (failed.length > 0) {
+        console.log(`Failed: ${failed.length} of 20 concurrent requests to /delay failed in round ${round}: ${failed[0].status} ${failed[0].text}`);
+        ok = false;
+        break;
+    }
 }
 console.log(`RESULT host=workerd load_ms=${loadMs.toFixed(0)} first_request_ms=${first.ms.toFixed(1)} hello_median_ms=${median(hello).toFixed(2)} fetch_median_ms=${median(fetches).toFixed(2)}`);
 console.log(summary);
