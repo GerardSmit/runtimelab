@@ -64,11 +64,9 @@ namespace ILCompiler
             _dependencyGraph.ComputeMarkedNodes();
             Console.WriteLine($"LLVM compilation to IR finished in {stopwatch.Elapsed.TotalSeconds:0.##} seconds");
 
-            stopwatch.Restart();
-            FinishCompilation();
-            Console.WriteLine($"LLVM generation of bitcode finished in {stopwatch.Elapsed.TotalSeconds:0.##} seconds");
-
-            Parallel.ForEach([EmitTypeDebugInfo, () => EmitObject(dumper)], _parallelOptions, action => action());
+            // NAOT-LLVM: the data does not depend on the modules of the methods, so it is written while they are finished.
+            NodeFactory.SetMarkingComplete();
+            Parallel.ForEach([FinishModules, () => EmitObject(dumper)], _parallelOptions, action => action());
         }
 
         private void StartCompilation(string outputFile)
@@ -76,15 +74,18 @@ namespace ILCompiler
             _outputFile = outputFile;
         }
 
-        private void FinishCompilation()
+        private void FinishModules()
         {
-            NodeFactory.SetMarkingComplete();
+            long start = Stopwatch.GetTimestamp();
             Parallel.ForEach(_compilationContexts, _parallelOptions, context =>
             {
                 context.Value.JitFinishSingleThreadedCompilation();
             });
 
             _compilationContexts = null;
+            Console.WriteLine($"LLVM generation of bitcode finished in {Stopwatch.GetElapsedTime(start).TotalSeconds:0.##} seconds");
+
+            EmitTypeDebugInfo();
         }
 
         public override bool EmitsNativeDebugInfo => Options.EmitNativeDebugInfo;
