@@ -220,6 +220,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- NAOT-LLVM: The JS runtime of DotNetJsApi applications calls the exports synchronously, which JSPI turns into promises. -->
     <Error Condition="'$(WasmEnableJspi)' == 'true' and ('$(_targetOS)' != 'browser' or '$(WasmEnableThreads)' == 'true' or '$(DotNetJsApi)' == 'true')"
            Text="WasmEnableJspi is only supported for single-threaded browser applications that are not started through the JS runtime (DotNetJsApi)." />
+    <!-- NAOT-LLVM: Workers run JS on a single thread and start applications through the JS runtime. -->
+    <Error Condition="'$(WasmCloudflareWorkers)' == 'true' and ('$(_targetOS)' != 'browser' or '$(DotNetJsApi)' != 'true' or '$(WasmEnableThreads)' == 'true')"
+           Text="WasmCloudflareWorkers needs a single-threaded browser application started through the JS runtime (DotNetJsApi)." />
     <ItemGroup>
       <_NETCoreAppFrameworkReference Include="@(ResolvedFrameworkReference)" Condition="'%(ResolvedFrameworkReference.RuntimePackName)' == 'Microsoft.NETCore.App.Runtime.NativeAOT.$(RuntimeIdentifier)'" />
     </ItemGroup>
