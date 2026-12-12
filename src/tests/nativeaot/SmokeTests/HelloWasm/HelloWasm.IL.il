@@ -486,3 +486,143 @@
     ret
   }
 }
+
+// The 'jmp' instruction: the method transfers control to a target with the same signature, which gets the same
+// arguments (including the hidden ones) and whose return value is returned.
+.class public value sealed Jmp.Large
+{
+  .field public int32 A
+  .field public int32 B
+  .field public int32 C
+  .field public int32 D
+}
+
+.class public Jmp.JmpTest
+{
+  .field public int32 Value
+
+  .method public specialname rtspecialname instance void .ctor(int32 'value')
+  {
+    ldarg.0
+    call instance void [mscorlib]System.Object::.ctor()
+    ldarg.0
+    ldarg.1
+    stfld int32 Jmp.JmpTest::Value
+    ret
+  }
+
+  .method public static int32 StaticTarget(int32 a, int32 b) noinlining
+  {
+    ldarg.0
+    ldc.i4 10
+    mul
+    ldarg.1
+    add
+    ret
+  }
+
+  .method public static int32 StaticSource(int32 a, int32 b) noinlining
+  {
+    jmp int32 Jmp.JmpTest::StaticTarget(int32, int32)
+  }
+
+  .method public static valuetype Jmp.Large LargeTarget(int32 a) noinlining
+  {
+    .locals init (valuetype Jmp.Large result)
+    ldloca result
+    ldarg.0
+    stfld int32 Jmp.Large::A
+    ldloca result
+    ldc.i4 4
+    stfld int32 Jmp.Large::D
+    ldloc result
+    ret
+  }
+
+  .method public static valuetype Jmp.Large LargeSource(int32 a) noinlining
+  {
+    jmp valuetype Jmp.Large Jmp.JmpTest::LargeTarget(int32)
+  }
+
+  .method public instance int32 InstanceTarget(int32 x) noinlining
+  {
+    ldarg.0
+    ldfld int32 Jmp.JmpTest::Value
+    ldarg.1
+    add
+    ret
+  }
+
+  .method public instance int32 InstanceSource(int32 x) noinlining
+  {
+    jmp instance int32 Jmp.JmpTest::InstanceTarget(int32)
+  }
+
+  .method public static string GenericTarget<T>(!!T 'value') noinlining
+  {
+    ldarg.0
+    box !!T
+    callvirt instance string [mscorlib]System.Object::ToString()
+    ldtoken !!T
+    call class [mscorlib]System.Type [mscorlib]System.Type::GetTypeFromHandle(valuetype [mscorlib]System.RuntimeTypeHandle)
+    callvirt instance string [mscorlib]System.Reflection.MemberInfo::get_Name()
+    call string [mscorlib]System.String::Concat(string, string)
+    ret
+  }
+
+  .method public static string GenericSource<T>(!!T 'value') noinlining
+  {
+    jmp string Jmp.JmpTest::GenericTarget<!!T>(!!0)
+  }
+
+  .method public static bool TestStatic()
+  {
+    ldc.i4 4
+    ldc.i4 2
+    call int32 Jmp.JmpTest::StaticSource(int32, int32)
+    ldc.i4 42
+    ceq
+    ret
+  }
+
+  .method public static bool TestReturnBuffer()
+  {
+    .locals init (valuetype Jmp.Large result)
+    ldc.i4 37
+    call valuetype Jmp.Large Jmp.JmpTest::LargeSource(int32)
+    stloc result
+    ldloc result
+    ldfld int32 Jmp.Large::A
+    ldc.i4 37
+    bne.un fail
+    ldloc result
+    ldfld int32 Jmp.Large::D
+    ldc.i4 4
+    bne.un fail
+    ldc.i4.1
+    ret
+  fail:
+    ldc.i4.0
+    ret
+  }
+
+  .method public static bool TestInstance()
+  {
+    ldc.i4 30
+    newobj instance void Jmp.JmpTest::.ctor(int32)
+    ldc.i4 12
+    callvirt instance int32 Jmp.JmpTest::InstanceSource(int32)
+    ldc.i4 42
+    ceq
+    ret
+  }
+
+  .method public static bool TestSharedGeneric()
+  {
+    ldstr "a"
+    call string Jmp.JmpTest::GenericSource<string>(!!0)
+    ldstr "aString"
+    call bool [mscorlib]System.String::op_Equality(string, string)
+    ret
+  }
+}
