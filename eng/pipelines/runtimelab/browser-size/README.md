@@ -40,6 +40,37 @@ publish) has:
 The brotli size of a part is that of its bytes compressed on their own, so the parts do not add up to the
 brotli size of the module.
 
+## Startup time
+
+`profile-startup.mjs` loads a published browser application in a headless Chrome until a JS expression becomes
+true (for example the first render) and reports where the time went:
+
+```powershell
+node eng/pipelines/runtimelab/browser-size/profile-startup.mjs --root <publish>/wwwroot --page "" `
+    --ready "document.querySelector('h1')?.textContent === 'Hello, Blazor!'" `
+    --wasm <publish>/wwwroot/_framework/dotnet.native.<hash>.wasm --linkmap <obj>/.../<app>.linkmap --runs 5
+```
+
+- the download of the JS files and the module (Resource Timing);
+- V8's compilation of the module, on all threads: streaming validation, instantiation, the lazy compilation of
+  each function on its first call, and the optimizing tier;
+- the functions compiled lazily before the page was ready: count, body size and compile time per assembly or
+  native library, per body size, and the slowest ones;
+- the main thread's CPU time per part: the JS of the loader, the runtime's native libraries (the GC, ICU, ...),
+  the managed code per assembly and namespace, class constructors. The `--linkmap` (written by a publish with
+  `IlcGenerateMstatFile=true`) names the module's functions.
+
+Options:
+
+- `--profile false` only times the startup, without the tracing and the profiler and their overhead.
+- `--warm n` measures a repeat visit: n visits before the measured one, with the files served cacheable, so
+  Chrome may take the compiled code from its cache.
+- `--focus <name>` reports the time below the first frame whose name contains the text: per caller (`--depth n`
+  shows the n frames above it), per direct callee and per leaf.
+- `--js-flags "<V8 flags>"` passes flags to V8, for example `--no-wasm-lazy-compilation` or `--liftoff-only`.
+- `--dump-lazy <file>` writes the lazily compiled functions (index, body size, compile ms, name), one per line.
+- `--runs`, `--top`, `--interval` (the profiler's sampling interval in microseconds).
+
 ## Prototypes: synchronous calls over promises
 
 `run-prototypes.ps1` publishes and runs these in Node (`--experimental-wasm-jspi` on Node 24) and in a

@@ -116,6 +116,21 @@ When an app uses the reflection-based serializer (Blazor does), the resolver kee
 
 With the reflection-based serializer, collections of value types (`DateOnly[]`, `List<int>`, `Dictionary<string, Guid>`) fail with "missing native code or metadata": their converters are generic types that would have to be created at run time. NativeAOT on other platforms has the same limitation. Use source generation for those types.
 
+## Startup time
+
+A smaller download also starts faster. On its first visit, the browser compiles each function of `dotnet.native.wasm` the first time it runs, and that compilation is the largest part of the startup. The Blazor template, served from the same machine to Chrome, renders in:
+
+| Change | first visit | repeat visit |
+| --- | --- | --- |
+| baseline | 447 ms | |
+| `InvariantGlobalization=true` | 323 ms | |
+| all of the options in the table above | 270 ms | 110 ms |
+| same app on the .NET SDK's own WebAssembly runtime | 778 ms | |
+
+On a repeat visit, Chrome takes the compiled code from its cache if the module came from the HTTP cache. Serve the files whose names include a hash, such as `dotnet.native.<hash>.wasm`, with a long cache lifetime. Over a real network, the download adds to these times.
+
+A Cloudflare Worker with the options of `WasmCloudflareWorkers` loads in about 30 ms in workerd, and its first request, which starts the runtime, takes about 25 ms. Issue #211 has the breakdown.
+
 ## What not to do
 
 - `<IlcArg Include="--reflectiondata:none" />` and `JsonSerializerIsReflectionEnabledByDefault=false` break Blazor, which needs reflection data at run time.
