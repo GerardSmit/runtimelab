@@ -1,0 +1,26 @@
+<Card Title="@Title">
+    <ul>
+        @foreach (var item in Items)
+        {
+            <li>@item &amp; escaped &lt;@(item.Length)&gt;</li>
+        }
+    </ul>
+    <p>Loaded: @_loaded</p>
+    @if (_loaded > 0)
+    {
+        <p>Delay finished</p>
+    }
+</Card>
+@code {
+    [Parameter] public string Title { get; set; } = "Home";
+    [Parameter] public List<string> Items { get; set; } = new();
+    [Parameter] public int DelayMs { get; set; } = 5;
+
+    private int _loaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.Delay(DelayMs);
+        _loaded = Items.Count;
+    }
+}
