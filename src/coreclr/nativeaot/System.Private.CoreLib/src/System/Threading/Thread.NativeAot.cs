@@ -414,6 +414,7 @@ namespace System.Threading
 #if TARGET_WASM
                 // NAOT-LLVM: Preallocate the exception dispatch data of this thread.
                 System.Runtime.EH.InitializeThread();
+                RuntimeExceptionHelpers.InitializeThread();
 #endif
                 System.Threading.ManagedThreadId.SetForCurrentThread(thread._managedThreadId);
                 thread.InitializeComOnNewThread();

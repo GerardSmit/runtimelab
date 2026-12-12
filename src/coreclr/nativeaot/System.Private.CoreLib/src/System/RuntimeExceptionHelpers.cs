@@ -37,6 +37,16 @@ namespace System
         [ThreadStatic]
         private static bool t_allocatingOutOfMemoryException;
 
+#if TARGET_WASM
+        // NAOT-LLVM: Thread statics are not inlined on Wasm, so the storage of this one is allocated on the GC heap
+        // when it is first accessed. That is in "GetRuntimeException" for the first out-of-memory exception, where the
+        // allocation fails and throws again, recursing until the stack is exhausted. Allocate it when the thread starts.
+        internal static void InitializeThread()
+        {
+            t_allocatingOutOfMemoryException = false;
+        }
+#endif
+
         // This is the classlib-provided "get exception" function that will be invoked whenever the runtime
         // needs to throw an exception back to a method in a non-runtime module. The classlib is expected
         // to convert every code in the ExceptionIDs enum to an exception object.

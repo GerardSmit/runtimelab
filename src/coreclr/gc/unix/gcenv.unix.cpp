@@ -1056,6 +1056,10 @@ size_t GCToOSInterface::GetVirtualMemoryMaxAddress()
     static const uint64_t _256GB = (1ull << 38);
     return _256GB;
 #endif // TARGET_RISCV64
+#elif defined(HOST_WASM)
+    // NAOT-LLVM: (size_t)-1 wraps to 0 when grow_brick_card_tables aligns it, and the card table then grows only
+    // to the end of each new segment instead of doubling. Return the last Wasm page boundary of the 4 GiB space.
+    return (size_t)0 - (64 * 1024);
 #else
     return (size_t)-1;
 #endif

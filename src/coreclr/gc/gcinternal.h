@@ -4434,6 +4434,14 @@ extern initial_memory_details memory_details;
 #define INITIAL_ALLOC ((size_t)(1024*1024*256))
 #define LHEAP_ALLOC   ((size_t)(1024*1024*128))
 
+#elif defined(HOST_WASM) || defined(__wasm__)
+
+// NAOT-LLVM: on WASM, reserving a segment allocates its memory, and linear memory never shrinks, so
+// the three initial segments (SOH, LOH and POH) are what every application costs at startup. 4 MiB
+// segments start at about 15 MiB instead of about 51 MiB. GCSegmentSize still overrides them.
+#define INITIAL_ALLOC ((size_t)(1024*1024*4))
+#define LHEAP_ALLOC   ((size_t)(1024*1024*4))
+
 #else
 
 #define INITIAL_ALLOC ((size_t)(1024*1024*16))
@@ -4451,6 +4459,14 @@ extern initial_memory_details memory_details;
 #define HARD_LIMIT_SIZES_SEGMENTS 0
 #else
 #define HARD_LIMIT_SIZES_SEGMENTS 1
+#endif // defined(HOST_WASM) || defined(__wasm__)
+
+// NAOT-LLVM: WASM does not expose the size of the CPU caches, from which the gen0 budget is normally
+// derived, and the 256 KiB that the GC layer reports for it makes the budget about 160 KiB: many times
+// more gen0 GCs than on other targets. On WASM the gen0 budget defaults to this size instead, used like
+// a configured GCgen0size, which still overrides it. It is a quarter of the initial SOH segment.
+#if defined(HOST_WASM) || defined(__wasm__)
+#define GEN0_MIN_BUDGET_DEFAULT ((size_t)(1024*1024))
 #endif // defined(HOST_WASM) || defined(__wasm__)
 
 #ifdef USE_REGIONS
