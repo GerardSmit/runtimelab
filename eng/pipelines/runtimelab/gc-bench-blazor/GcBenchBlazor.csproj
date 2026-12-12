@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <PublishTrimmed>true</PublishTrimmed>
+    <SelfContained>true</SelfContained>
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+    <UseAppHost>false</UseAppHost>
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+  </PropertyGroup>
+
+  <!-- "-p:GcOptions=GCSegmentSize=400000+GCgen0size=100000": GC settings compiled into the application. -->
+  <PropertyGroup>
+    <_GcOptionList>$([MSBuild]::Unescape($(GcOptions.Replace('+', '%3B'))))</_GcOptionList>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(GcOptions)' != ''">
+    <_GcOption Include="$(_GcOptionList)" />
+    <IlcArg Include="@(_GcOption->'--runtimeopt:%(Identity)')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The driver, which serves the application, renders the grid page in a headless browser and reports memory and GC numbers. -->
+    <Content Include="measure-in-browser.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

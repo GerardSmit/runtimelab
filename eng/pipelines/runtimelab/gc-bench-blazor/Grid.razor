@@ -1,0 +1,56 @@
+@page "/grid"
+@using System.Diagnostics
+@using System.Runtime
+
+<h1>Grid</h1>
+<button @onclick="RunAsync">Run</button>
+<p id="result">@_result</p>
+
+<table>
+    <tbody>
+        @foreach (Row row in _rows)
+        {
+            <tr class="@(row.Id % 2 == 0 ? "even" : "odd")">
+                <td>@row.Id</td>
+                <td>@row.Name</td>
+                <td>@row.Date.ToString("yyyy-MM-dd")</td>
+                <td>@row.Temperature C</td>
+                <td>@row.Summary</td>
+                <td>@row.Values.Sum()</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private sealed record Row(int Id, string Name, DateTime Date, int Temperature, string Summary, int[] Values);
+
+    private List<Row> _rows = new();
+    private string _result = "";
+
+    private static List<Row> CreateRows(int frame) =>
+        Enumerable.Range(0, 2000)
+            .Select(i => new Row(i, $"Row {i} / {frame}", DateTime.UnixEpoch.AddDays(i + frame), (i * 31 + frame) % 60 - 20,
+                (i + frame) % 3 == 0 ? "Sunny" : "Cloudy", Enumerable.Range(0, 16).Select(v => v * i + frame).ToArray()))
+            .ToList();
+
+    private async Task RunAsync()
+    {
+        const int Frames = 50;
+        int gc0 = GC.CollectionCount(0), gc1 = GC.CollectionCount(1), gc2 = GC.CollectionCount(2);
+        TimeSpan pause = GC.GetTotalPauseDuration();
+        var sw = Stopwatch.StartNew();
+        for (int frame = 0; frame < Frames; frame++)
+        {
+            _rows = CreateRows(frame);
+            StateHasChanged();
+            await Task.Yield();
+        }
+        sw.Stop();
+        GCMemoryInfo info = GC.GetGCMemoryInfo();
+        _result = $"RESULT frames={Frames} ms={sw.ElapsedMilliseconds} gc0={GC.CollectionCount(0) - gc0} gc1={GC.CollectionCount(1) - gc1} " +
+            $"gc2={GC.CollectionCount(2) - gc2} pause_ms={(GC.GetTotalPauseDuration() - pause).TotalMilliseconds:F1} " +
+            $"heap_kb={info.HeapSizeBytes / 1024} committed_kb={info.TotalCommittedBytes / 1024}";
+        Console.WriteLine(_result);
+    }
+}

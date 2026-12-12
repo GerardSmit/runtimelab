@@ -594,6 +594,8 @@
 
     <!-- Bump the generic cycle tolerance. There's at least one test with a cycle that is reachable at runtime to depth 6 -->
     <IlcArg Include="--maxgenericcycle:7" />
+    <!-- NAOT-LLVM: "/p:IlcJitGcStress=true" makes the LLVM JIT force a GC at each safe point, the first time it is reached. -->
+    <IlcArg Include="--codegenopt:JitGcStress=1" Condition="'$(IlcJitGcStress)' == 'true'" />
 
     <!-- NativeAOT compiled output is placed into a 'native' subdirectory: we need to set
          rpath so that the test can load its native library dependencies if there's any -->

@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <PublishTrimmed>true</PublishTrimmed>
+    <SelfContained>true</SelfContained>
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+    <UseAppHost>false</UseAppHost>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- "-p:GcStress=true": force a GC at each safe point, the first time it is reached. -->
+  <ItemGroup Condition="'$(GcStress)' == 'true'">
+    <IlcArg Include="--codegenopt:JitGcStress=1" />
+  </ItemGroup>
+
+  <!-- "-p:GcOptions=GCSegmentSize=400000+GCgen0size=100000": GC settings compiled into the
+       application (hex values, like the DOTNET_ environment variables), which works on WASI and
+       in the browser alike. -->
+  <PropertyGroup>
+    <_GcOptionList>$([MSBuild]::Unescape($(GcOptions.Replace('+', '%3B'))))</_GcOptionList>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(GcOptions)' != ''">
+    <_GcOption Include="$(_GcOptionList)" />
+    <IlcArg Include="@(_GcOption->'--runtimeopt:%(Identity)')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+  </ItemGroup>
+
+</Project>
