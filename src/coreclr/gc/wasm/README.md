@@ -23,6 +23,31 @@ bool active = GC.GetConfigurationVariables().TryGetValue("WasmMarkSweep", out va
               && value is true;
 ```
 
+## Low latency
+
+The default mode is `Batch`. To opt in for a latency-sensitive operation, save and restore the current mode.
+
+```csharp
+var saved = GCSettings.LatencyMode;
+try
+{
+    GCSettings.LatencyMode = GCLatencyMode.LowLatency;
+    ProcessRequests();
+}
+finally
+{
+    GCSettings.LatencyMode = saved;
+}
+```
+
+The types are in `System.Runtime`. To start in this mode, set `DOTNET_GCLatencyMode=2` in the guest environment of an app built with `WasmGCMarkSweep=true`. Startup values 0 and 1 select `Batch` and `Interactive`. Unsupported startup settings retain the workstation collector.
+
+`LowLatency` changes the choice of generation at the next automatic collection. A young collection must walk blocks containing both old and new objects. When allocations have made most of the heap mixed and these blocks cover more than twice the last live size, it can be cheaper to trace the reachable objects in a full collection. A full collection also reclaims large and pinned objects when allocations directly into Gen2 have consumed over half the budget.
+
+The policy uses bytes as a measure of work because some Wasm hosts keep clocks frozen during execution. Collections still run to completion on the application thread. There is no pause deadline, and a full collection can cost more on a highly connected graph. Measure tail latency and memory with the application's actual workload.
+
+`Batch` and `Interactive` use the ordinary policy. Explicit collections keep their requested generation. A no-GC region preserves the previous mode and rejects changes. As on workstation GC without background collection, setting `SustainedLowLatency` at run time leaves the current mode unchanged.
+
 ## Heap and collection
 
 * [Allocation](wasmgcalloc.inl) uses 64 KiB blocks from the C allocator, in the same linear memory as the program. Objects bigger than half a block's payload (about 30 KiB) get an allocation of their own, whose header records the age and mark of its one object.
@@ -70,5 +95,5 @@ This is an experimental, single-mutator, stop-the-world collector. All heap stat
 The HelloWasm smoke tests build the collector into these apps:
 
 * [WasmGCTracing](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCTracing.cs) covers selection, the card barriers, handles, bitmap boundaries, packed cycles, exact fits, reference runs, interior roots and alignment. `WasmGCTracing.Simd` runs it with the SIMD scans and heap verification.
-* [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCMarkSweepTests.cs) covers the `GC.Collect` modes, generations, finalization and resurrection, `GetGCMemoryInfo`, pinned handles, large and pinned objects, stale conservative roots, no-GC regions, the API contract and the fragmentation soak. `WasmGCMarkSweepTests.Stress` runs it with GC stress and heap verification.
+* [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCMarkSweepTests.cs) covers the `GC.Collect` modes, latency mode changes, automatic generation selection, generations, finalization and resurrection, `GetGCMemoryInfo`, pinned handles, large and pinned objects, stale conservative roots, no-GC regions, the API contract and the fragmentation soak. `WasmGCMarkSweepTests.Stress` runs it with GC stress and heap verification.
 * `WasmGCSegments.MarkSweep` covers startup, no-GC regions and block reuse; `NoGCRegionCallback.MarkSweep` the no-GC region callback; `ExceptionHandlingTests.OutOfMemory.MarkSweep` runs out of linear memory.

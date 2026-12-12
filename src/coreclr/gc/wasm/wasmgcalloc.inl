@@ -5,6 +5,7 @@ HRESULT WasmGCHeap::Initialize()
 {
     g_gc_pFreeObjectMethodTable = GCToEEInterface::GetFreeObjectMethodTable();
     g_num_processors = 1;
+    m_latency = (int)GCConfig::GetLatencyMode(pause_batch);
     m_available = GCToOSInterface::GetPhysicalMemoryLimit();
     m_started = GetHighPrecisionTimeStamp();
     if (!m_finalize.Initialize() || !NewBlock(0, false))
@@ -310,6 +311,10 @@ bool WasmGCHeap::ExpandContext(gc_alloc_context* ac, size_t needed)
 void WasmGCHeap::StartContext(gc_alloc_context* ac, Work hole, size_t needed)
 {
     uint8_t* object = hole.object;
+    // The first allocation into an old block makes it mixed. Count it
+    // even in Batch mode so a switch to LowLatency takes effect at once.
+    if (hole.owner->youngest != 0)
+        m_reusedOldBytes += BlockSize;
     hole.owner->youngest = 0;
     Small(hole.owner)->indexed = 0;
     AddYoungBlock(hole.owner);
@@ -341,6 +346,22 @@ Object* WasmGCHeap::FinishAllocation(uint8_t* object, size_t bytes, uint32_t fla
     if (m_noGc)
         CheckNoGCCallback();
     return (Object*)object;
+}
+
+bool WasmGCHeap::PreferFullCollection() const
+{
+    // A nursery cannot reclaim direct-to-old allocations. If they used
+    // most of the budget, counting them all as survivors would also
+    // inflate the next budget and postpone reclaiming them again.
+    if (m_newOldBytes > m_budget / 2)
+        return true;
+
+    // ScanOlderBlocks walks every object in a mixed block, including
+    // dead objects. When most of the heap became mixed and those blocks
+    // alone span twice the last live size, it can be cheaper to trace
+    // the reachable graph. Use bytes as a proxy for work because some
+    // Wasm hosts do not advance their clock while guest code is running.
+    return m_reusedOldBytes > m_committed / 2 && m_reusedOldBytes / 2 > m_live;
 }
 
 Object* WasmGCHeap::Alloc(gc_alloc_context* ac, size_t bytes, uint32_t flags)
@@ -381,7 +402,8 @@ Object* WasmGCHeap::Alloc(gc_alloc_context* ac, size_t bytes, uint32_t flags)
         bool nursery = !dedicated && !m_noGc && m_trackWrites &&
                        m_live < m_lastFullLive + 2 * 1024 * 1024 &&
                        m_committed < m_full.committed + m_budget + 2 * 1024 * 1024 &&
-                       m_totalAllocated - m_lastFullAt < m_fullInterval;
+                       m_totalAllocated - m_lastFullAt < m_fullInterval &&
+                       (m_latency != pause_low_latency || !PreferFullCollection());
         Collect(dedicated ? reason_alloc_loh : reason_alloc_soh, nursery ? 0 : max_generation);
         collected = !nursery;
     }
@@ -950,6 +972,7 @@ void WasmGCHeap::EndCollection()
     if (track && !m_deferPromotion)
         memset(m_cards, 0, ((size_t)m_high - 1) / CardSize + 1);
     m_lastLoad = uint64_t(__builtin_wasm_memory_size(0)) * BlockSize;
+    m_reusedOldBytes = 0;
     m_collectedAt = m_totalAllocated;
     m_unusable = 0;
     if (m_condemned == max_generation)

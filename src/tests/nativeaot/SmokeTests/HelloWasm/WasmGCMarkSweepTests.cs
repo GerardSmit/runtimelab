@@ -32,6 +32,7 @@ internal static unsafe class WasmGCMarkSweepTests
         }
 
         Run(nameof(TestCollectModes), TestCollectModes);
+        Run(nameof(TestLatencyModes), TestLatencyModes);
         if (Exact)
             Run(nameof(TestGenerations), TestGenerations);
         Run(nameof(TestFinalizers), TestFinalizers);
@@ -87,6 +88,124 @@ internal static unsafe class WasmGCMarkSweepTests
         GC.Collect(1, GCCollectionMode.Default, blocking: false);
         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         Check(GC.CollectionCount(2) >= before[2] + 3, "A forced collection was skipped.");
+    }
+
+    private static void TestLatencyModes()
+    {
+        GCLatencyMode saved = GCSettings.LatencyMode;
+        try
+        {
+            GCSettings.LatencyMode = GCLatencyMode.Interactive;
+            Check(GCSettings.LatencyMode == GCLatencyMode.Interactive, "Could not select Interactive.");
+            GCSettings.LatencyMode = GCLatencyMode.LowLatency;
+            Check(GCSettings.LatencyMode == GCLatencyMode.LowLatency, "Could not select LowLatency.");
+            GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
+            Check(GCSettings.LatencyMode == GCLatencyMode.LowLatency, "SustainedLowLatency requires background GC.");
+
+            var old = new Node?[64 * 1024];
+            GC.Collect();
+            old[^1] = new Node { Value = 42 };
+            int full = GC.CollectionCount(2);
+            GC.Collect(0);
+            Check(!Exact || GC.CollectionCount(2) == full, "LowLatency upgraded an explicit nursery collection.");
+            Check(old[^1]?.Value == 42, "A nursery collection lost an old-to-young reference.");
+            GC.Collect(2);
+            Check(GC.CollectionCount(2) > full, "LowLatency skipped an explicit full collection.");
+            Check(old[^1]?.Value == 42, "A full collection lost a retained reference.");
+
+            if (Exact)
+            {
+                TestMixedBlocks();
+                TestLowLatencyPressure();
+                Check(GC.TryStartNoGCRegion(MiB), "Could not start a no-GC region in LowLatency.");
+                bool rejected = false;
+                try
+                {
+                    GCSettings.LatencyMode = GCLatencyMode.Batch;
+                }
+                catch (InvalidOperationException)
+                {
+                    rejected = true;
+                }
+                GC.EndNoGCRegion();
+                Check(rejected && GCSettings.LatencyMode == GCLatencyMode.LowLatency,
+                      "A no-GC region accepted a mode change or lost the previous mode.");
+            }
+            GCSettings.LatencyMode = GCLatencyMode.Batch;
+            Check(GCSettings.LatencyMode == GCLatencyMode.Batch, "Could not select Batch.");
+        }
+        finally
+        {
+            GCSettings.LatencyMode = saved;
+        }
+    }
+
+    private static void TestMixedBlocks()
+    {
+        // Spread the survivors across otherwise empty blocks, then refill
+        // their holes. All allocations here start in the nursery.
+        GC.Collect();
+        GC.Collect();
+        byte[]?[] cache = new byte[512][];
+        for (int i = 0; i < cache.Length; i++)
+        {
+            var entry = new byte[8192];
+            entry[0] = (byte)i;
+            cache[i] = entry;
+        }
+        for (int i = 0; i < cache.Length; i++)
+            if (i % 5 != 0)
+                cache[i] = null;
+        GC.Collect();
+        GC.Collect();
+
+        int young = GC.CollectionCount(0);
+        int full = GC.CollectionCount(2);
+        for (int i = 0; i < 1024 && GC.CollectionCount(0) == young; i++)
+            cache[1] = new byte[8192];
+        Check(GC.CollectionCount(2) > full, "LowLatency did not trace the sparse mixed heap.");
+        for (int i = 0; i < cache.Length; i += 5)
+            Check(cache[i]?[0] == (byte)i, "Mixed-block collection lost a survivor.");
+    }
+
+    private static void TestLowLatencyPressure()
+    {
+        // Establish a steady allocation budget of about 6 MiB. A mature
+        // reference array with a single dirty card should stay cheap to scan.
+        var cache = new Node?[6 * MiB / IntPtr.Size];
+        GC.Collect();
+        GC.Collect();
+        int young = GC.CollectionCount(0);
+        int full = GC.CollectionCount(2);
+        // Use small buffers so unused block tails do not trigger the
+        // independent limit on committed growth.
+        for (int i = 0; i < 2048 && GC.CollectionCount(0) == young; i++)
+            cache[0] = new Node { Payload = new byte[4096] };
+        Check(GC.CollectionCount(0) > young && GC.CollectionCount(2) == full,
+              "LowLatency did not use the nursery for transient allocations.");
+
+        // This time spend most of the same budget directly in Gen2, then
+        // cross the budget with a small allocation.
+        GC.Collect();
+        GC.Collect();
+        young = GC.CollectionCount(0);
+        full = GC.CollectionCount(2);
+        var large = new byte[4 * MiB];
+        Check(GC.CollectionCount(0) == young, "The large allocation triggered collection too early.");
+        int count = 0;
+        while (count < 512 && GC.CollectionCount(0) == young)
+        {
+            cache[count * 1024] = new Node { Value = count, Payload = new byte[16 * 1024] };
+            count++;
+        }
+        Check(GC.CollectionCount(2) > full, "LowLatency did not collect Gen2 after direct Gen2 allocation pressure.");
+        for (int i = 0; i < count; ++i)
+        {
+            Node? entry = cache[i * 1024];
+            Check(entry != null && entry.Value == i && entry.Payload?.Length == 16 * 1024,
+                  "An automatic collection lost a cache entry.");
+        }
+        GC.KeepAlive(large);
     }
 
     private static void TestGenerations()
