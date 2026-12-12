@@ -22,6 +22,11 @@
       export DOTNET_GCHeapCount=2
       ]]></CLRTestBashPreCommands>
   </PropertyGroup>
+  <ItemGroup Condition="'$(TargetArchitecture)' == 'wasm'">
+    <!-- NAOT-LLVM: TestExceed starts a 10 MB no GC region, which must fit in one SOH segment. WASM uses 4 MB segments,
+         so use the 16 MB of other 32 bit targets. -->
+    <CLRTestEnvironmentVariable Include="DOTNET_GCSegmentSize" Value="1000000" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="Callback.cs" />
   </ItemGroup>
