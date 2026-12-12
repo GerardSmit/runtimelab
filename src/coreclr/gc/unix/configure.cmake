@@ -105,9 +105,13 @@ elseif (HAVE_PTHREAD_IN_LIBC)
   set(PTHREAD_LIBRARY c)
 endif()
 
-if (NOT(CLR_CMAKE_TARGET_WASI))
+# NAOT-LLVM: the threaded WASI libc (WasmEnableThreads) has pthread_condattr_setclock. Probe it here too,
+# so that config.gc.h agrees with the runtime's config.h from the first configure on.
+if (NOT(CLR_CMAKE_TARGET_WASI) OR CMAKE_USE_PTHREADS)
   check_library_exists(${PTHREAD_LIBRARY} pthread_condattr_setclock "" HAVE_PTHREAD_CONDATTR_SETCLOCK)
+endif()
 
+if (NOT(CLR_CMAKE_TARGET_WASI))
   check_library_exists(${PTHREAD_LIBRARY} pthread_setaffinity_np "" HAVE_PTHREAD_SETAFFINITY_NP)
 endif()
 

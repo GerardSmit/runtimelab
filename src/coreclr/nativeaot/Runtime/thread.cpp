@@ -110,12 +110,7 @@ void Thread::WaitForGC(PInvokeTransitionFrame* pTransitionFrame)
         GCHeapUtilities::GetGCHeap()->WaitUntilGCComplete();
 
         // must be in cooperative mode when checking the trap flag
-        VolatileStoreWithoutBarrier(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr);
-#ifdef FEATURE_WASM_MANAGED_THREADS
-        // NAOT-LLVM: WASM has no process-wide barrier to order this store before the trap flag read
-        // for the suspending thread, so this thread orders them itself.
-        PalMemoryBarrier();
-#endif
+        EnterCooperativeModeForTrapCheck();
     }
     while (ThreadStore::IsTrapThreadsRequested());
 
@@ -186,7 +181,7 @@ void Thread::DisablePreemptiveMode()
     ASSERT(ThreadStore::GetCurrentThread() == this);
 
     // must be in cooperative mode when checking the trap flag
-    VolatileStoreWithoutBarrier(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr);
+    EnterCooperativeModeForTrapCheck();
 
     if (ThreadStore::IsTrapThreadsRequested() && (this != ThreadStore::GetSuspendingThread()))
     {
@@ -1315,7 +1310,7 @@ void Thread::ReversePInvokeAttachOrTrapThread(ReversePInvokeFrame * pFrame)
     pFrame->m_savedPInvokeTransitionFrame = m_pTransitionFrame;
 
     // must be in cooperative mode when checking the trap flag
-    VolatileStoreWithoutBarrier(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr);
+    EnterCooperativeModeForTrapCheck();
 
     // now check if we need to trap the thread
     if (ThreadStore::IsTrapThreadsRequested())
