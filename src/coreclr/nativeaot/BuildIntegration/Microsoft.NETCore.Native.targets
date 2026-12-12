@@ -722,7 +722,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <!-- NAOT-LLVM: The DWARF of a browser app goes to a file of its own, which the debugger of the browser finds through the "external_debug_info" section of the module, so it is not downloaded by the app. -->
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' == 'browser' and '$(WasmSeparateDebugInfo)' != 'false'" Include="-gseparate-dwarf=&quot;$(NativeDebugInfoFile.Replace('\', '/'))&quot;" />
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true'" Include="-Wl,--strip-all" />
-      <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true'" Include="-Wl,--compress-relocations" />
+      <!-- NAOT-LLVM: not with the relocations kept for "OptimizeWasmModule", whose offsets it would break. -->
+      <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true' and '$(_WasmOptimizeModuleWithStackTraces)' != 'true'" Include="-Wl,--compress-relocations" />
       <CustomLinkerArg Condition="'$(IlcLlvmTarget)' != ''" Include="-target $(IlcLlvmTarget)" />
       <CustomLinkerArg Condition="'$(LinkerFlavor)' != ''" Include="-fuse-ld=$(LinkerFlavor)" />
       <CustomLinkerArg Condition="'$(WasmEnableSIMD)' == 'true'" Include="-msimd128" />
@@ -800,9 +801,10 @@ The .NET Foundation licenses this file to you under the MIT license.
     <WriteLinesToFile File="$(NativeIntermediateOutputPath)link.rsp" Lines="@(CustomLinkerArg)" Overwrite="true" Encoding="utf-8" Condition="'$(NativeLib)' != 'Static'" />
     <Exec Command="$(CppLinker) @$(NativeIntermediateOutputPath)link.rsp $(EmccExtraArgs)" EnvironmentVariables="@(EmscriptenEnvVars)" Condition="'$(NativeLib)' != 'Static'" />
 
-    <!-- NAOT-LLVM: Emscripten keeps the names of the functions in the module next to its DWARF going to a file of its own, but a download should not carry them. -->
+    <!-- NAOT-LLVM: Emscripten keeps the names of the functions in the module next to its DWARF going to a file of its own, but a download should not carry them.
+         A module that keeps its relocations for "OptimizeWasmModule" loses its names there. -->
     <Exec Command="&quot;$(_NativeWasmSdkBinPath)llvm-objcopy&quot; --remove-section=name &quot;$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))&quot;"
-          Condition="'$(NativeLib)' != 'Static' and '$(_targetOS)' == 'browser' and '$(NativeDebugSymbols)' == 'true' and '$(WasmSeparateDebugInfo)' != 'false'" />
+          Condition="'$(NativeLib)' != 'Static' and '$(_targetOS)' == 'browser' and '$(NativeDebugSymbols)' == 'true' and '$(WasmSeparateDebugInfo)' != 'false' and '$(_WasmOptimizeModuleWithStackTraces)' != 'true'" />
 
     <ItemGroup Condition="'$(NativeLib)' == 'Static'">
       <CustomLibArg Include="-crs &quot;$(NativeBinary)&quot;" />

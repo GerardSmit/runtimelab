@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- HelloWasm, with its exception and stack trace tests, in a module optimized by wasm-opt ("WasmOptimizeModule"). -->
+  <PropertyGroup>
+    <WasmOptimizeModule>true</WasmOptimizeModule>
+    <NativeDebugSymbols>false</NativeDebugSymbols>
+    <CLRTestTargetUnsupported Condition="'$(TargetsBrowser)' != 'true'">true</CLRTestTargetUnsupported>
+  </PropertyGroup>
+  <Import Project="HelloWasm.props" />
+</Project>

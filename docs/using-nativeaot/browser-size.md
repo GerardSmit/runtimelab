@@ -100,6 +100,28 @@ The compiler favors smaller code over faster code, for example by inlining less.
 
 Leaves the debug information out of `dotnet.native.wasm`. The saving is small, but native debugging of the app is no longer possible.
 
+### Optimize the module with wasm-opt
+
+```xml
+<WasmOptimizeModule>true</WasmOptimizeModule>
+```
+
+Runs `wasm-opt -Oz` over the linked `dotnet.native.wasm` (set `WasmOptimizeModuleFlags` for other passes). It inlines and merges small functions, so the browser compiles fewer functions at startup and the module is smaller. The native debug information no longer matches the module.
+
+The stack trace data identifies methods by their function index, which wasm-opt changes, so the build rewrites those indices after wasm-opt. To keep their frames in stack traces, methods with stack trace data are not inlined, and wasm-opt does not merge similar or identical functions. With `IlcFoldIdenticalMethodBodies=true`, it folds methods with identical code into one, like the compiler does on other targets: the frames of such a method then show the name of the method it was folded with. With `StackTraceSupport=false`, wasm-opt is free to inline and merge everything, which gives the biggest saving.
+
+The Blazor template with the other options of this page, on a first visit (median of 44 runs):
+
+| Stack traces | wasm-opt | Size | Functions compiled at startup | First render |
+| --- | --- | --- | --- | --- |
+| yes | no | 7973 KB | 3534 | 290 ms |
+| yes | yes | 7600 KB | 3232 | 283 ms |
+| yes, `IlcFoldIdenticalMethodBodies=true` | yes | 6935 KB | 2881 | 263 ms |
+| no | no | 7479 KB | 3533 | 252 ms |
+| no | yes | 6067 KB | 2189 | 233 ms |
+
+The first three rows and the last two were measured in separate sessions, so compare times within each group.
+
 ## Cloudflare Workers
 
 ```xml
@@ -134,7 +156,7 @@ A Cloudflare Worker with the options of `WasmCloudflareWorkers` loads in about 3
 ## What not to do
 
 - `<IlcArg Include="--reflectiondata:none" />` and `JsonSerializerIsReflectionEnabledByDefault=false` break Blazor, which needs reflection data at run time.
-- wasm-opt is not recommended. It rewrites the code that the stack trace data refers to, so stack traces stop matching, and it saves about 1% after brotli. The "plus wasm-opt" row in the table shows the combined result for reference.
+- Do not run wasm-opt by hand over a module that has stack trace data: it changes the function indices that the data refers to, so stack traces stop matching. Use `WasmOptimizeModule` instead.
 
 ## Measuring
 
