@@ -27,6 +27,20 @@ The .NET Foundation licenses this file to you under the MIT license.
     <Error Condition="'$(WasmEnableThreads)' == 'true'" Text="WasmGCMarkSweep is only supported for single-threaded apps; it cannot be used with WasmEnableThreads." />
   </Target>
 
+  <!-- NAOT-LLVM: the dedicated worker SDK's native archives need the shared-memory libc. -->
+  <Target Name="_CheckWasmGCWorkerSdk" AfterTargets="SetupProperties"
+          Condition="'$(_targetOS)' == 'wasi' and '$(WasmGCBackgroundWorker)' != 'true'">
+    <Error Condition="Exists('$(IlcSdkPath)libWasmGCWorker.o')"
+           Text="The GC worker SDK requires WasmGCBackgroundWorker=true. Use the regular WASI SDK for an unshared build." />
+  </Target>
+
+  <!-- NAOT-LLVM: register the selected object before LinkNativeLlvm checks its inputs for changes. -->
+  <Target Name="_AddWasmGCObject" BeforeTargets="LinkNativeLlvm" Condition="'$(WasmGCMarkSweep)' == 'true'">
+    <ItemGroup>
+      <NativeLibrary Include="$(IlcSdkPath)libWasmGC$(_WasmGCWorkerSuffix)$(_WasmGCSimdSuffix).o" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="_InitializeEmsdk"
           Condition="'$(_targetOS)' == 'browser'">
     <!-- $(EMSDK) is typically set by the user and points to a standard emscripten layout. -->

@@ -547,6 +547,15 @@ elseif(CLR_CMAKE_HOST_WASI)
   add_definitions(-DHOST_WASI)
 endif()
 
+# NAOT-LLVM: every archive in the worker SDK must allow shared memory,
+# even though the runtime still has a single managed thread.
+if (CLR_CMAKE_WASM_GC_BACKGROUND_WORKER)
+  if (NOT CLR_CMAKE_TARGET_WASI OR CMAKE_USE_PTHREADS OR CLR_CMAKE_WASM_ENABLE_THREADS)
+    message(FATAL_ERROR "The WASI GC worker requires a single-threaded WASI runtime.")
+  endif()
+  add_compile_options(-matomics -mbulk-memory)
+endif()
+
 if (CLR_CMAKE_HOST_WIN32)
   add_definitions(-DHOST_WINDOWS)
 

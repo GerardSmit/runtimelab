@@ -57,6 +57,9 @@ else() # WASI
         # NAOT-LLVM: threaded WASI (WasmEnableThreads) has real threads, but it is WASI preview 1, which
         # has almost no sockets and no name resolution.
         list (APPEND NATIVE_SOURCES pal_networking_browser.c pal_threading.c)
+    elseif (CLR_CMAKE_WASM_GC_BACKGROUND_WORKER)
+        # NAOT-LLVM: use the Preview 1 socket stubs but keep the single-threaded PAL.
+        list (APPEND NATIVE_SOURCES pal_networking_browser.c pal_threading_wasi.c)
     else ()
         list (APPEND NATIVE_SOURCES pal_networking.c pal_threading_wasi.c)
     endif ()

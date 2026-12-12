@@ -155,7 +155,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) == 'Size'">-Oz</WasmOptimizationSetting>
 
     <IlcLlvmTarget Condition="'$(_targetOS)' == 'browser'">wasm32-unknown-emscripten</IlcLlvmTarget>
-    <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi'">wasm32-unknown-wasip2</IlcLlvmTarget>
+    <!-- NAOT-LLVM: the shared-memory GC worker uses a Preview 1 core module. -->
+    <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi' and '$(WasmGCBackgroundWorker)' != 'true'">wasm32-unknown-wasip2</IlcLlvmTarget>
     <!-- Threads on WASI use wasi-threads, which is only defined for WASI preview 1 and links with wasm-ld. -->
     <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">wasm32-unknown-wasip1-threads</IlcLlvmTarget>
     <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">lld</LinkerFlavor>
@@ -491,6 +492,8 @@ The .NET Foundation licenses this file to you under the MIT license.
   <Import Project="$(MSBuildThisFileDirectory)Microsoft.NETCore.Native.Windows.targets" Condition="'$(_targetOS)' == 'win'" />
   <Import Project="$(MSBuildThisFileDirectory)Microsoft.NETCore.Native.Unix.targets" Condition="'$(_targetOS)' != 'win' and '$(_targetOS)' != 'browser' and '$(_targetOS)' != 'wasi'" />
   <Import Project="$(MSBuildThisFileDirectory)Microsoft.NETCore.Native.Wasm.targets" Condition="'$(_targetArchitecture)' == 'wasm'" />
+  <!-- NAOT-LLVM: import on other architectures too so unsupported configurations fail early. -->
+  <Import Project="$(MSBuildThisFileDirectory)Microsoft.NETCore.Native.WasmGCWorker.targets" Condition="'$(WasmGCBackgroundWorker)' == 'true'" />
 
   <Target Name="MultiFileCopyNative"
       Inputs="@(NativeObjects)"
@@ -527,6 +530,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CompileWasmArgs Condition="'$(WasmEnableSIMD)' == 'true'">$(CompileWasmArgs) -msimd128</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'">$(CompileWasmArgs) -fwasm-exceptions</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableThreads)' == 'true'">$(CompileWasmArgs) -pthread</CompileWasmArgs>
+      <!-- NAOT-LLVM: allow shared memory without enabling pthreads for managed code. -->
+      <CompileWasmArgs Condition="'$(WasmGCBackgroundWorker)' == 'true'">$(CompileWasmArgs) -matomics -mbulk-memory</CompileWasmArgs>
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(_targetOS)' == 'browser'">
@@ -705,8 +710,6 @@ The .NET Foundation licenses this file to you under the MIT license.
       <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.Native.TimeZoneData.Invariant.a" Condition="'$(InvariantTimezone)' == 'true'" />
       <NativeLibrary Include="$(IlcSdkPath)libbootstrapper.o" Condition="'$(IlcIsLibLikeApp)' != 'true'" />
       <NativeLibrary Include="$(IlcSdkPath)libbootstrapperdll.o" Condition="'$(IlcIsLibLikeApp)' == 'true'" />
-      <!-- NAOT-LLVM: the opt-in collector, see Microsoft.NETCore.Native.Wasm.targets. -->
-      <NativeLibrary Include="$(IlcSdkPath)libWasmGC$(_WasmGCSimdSuffix).o" Condition="'$(WasmGCMarkSweep)' == 'true'" />
       <NativeLibrary Include="$(IlcSdkPath)libPortableRuntime.a" />
       <NativeLibrary Include="$(IlcSdkPath)libstandalonegc-disabled$(LibFileExt)" />
       <NativeLibrary Include="$(IlcSdkPath)libaotminipal.a" />
@@ -726,7 +729,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true'" Include="-Wl,--strip-all" />
       <!-- NAOT-LLVM: not with the relocations kept for "OptimizeWasmModule", whose offsets it would break. -->
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true' and '$(_WasmOptimizeModuleWithStackTraces)' != 'true'" Include="-Wl,--compress-relocations" />
-      <CustomLinkerArg Condition="'$(IlcLlvmTarget)' != ''" Include="-target $(IlcLlvmTarget)" />
+      <!-- NAOT-LLVM: only the final link needs the shared-memory WASI libc. -->
+      <CustomLinkerArg Condition="'$(IlcLlvmTarget)' != ''" Include="-target $(IlcLlvmTarget)$(_WasmGCWorkerLinkTargetSuffix)" />
       <CustomLinkerArg Condition="'$(LinkerFlavor)' != ''" Include="-fuse-ld=$(LinkerFlavor)" />
       <CustomLinkerArg Condition="'$(WasmEnableSIMD)' == 'true'" Include="-msimd128" />
     </ItemGroup>

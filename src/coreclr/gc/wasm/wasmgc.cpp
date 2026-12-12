@@ -151,6 +151,10 @@ class WasmGCHeap final : public IGCHeapInternal
         uint8_t youngest;
         uint8_t oldest;
         bool marked;
+#ifdef WASM_GC_BACKGROUND
+        // Published only while the worker owns the mark worklist.
+        uint32_t* workerStarts;
+#endif
 
         bool Contains(uint8_t* p) const { return p >= first && p < end; }
         size_t Index(uint8_t* p) const { return (p - first) / WordBytes; }
@@ -331,6 +335,10 @@ class WasmGCHeap final : public IGCHeapInternal
     uint64_t m_frameStart = 0;
     uint64_t m_framePause = 0;
 
+#ifdef WASM_GC_BACKGROUND
+#include "wasmgcworker.h"
+#endif
+
     static void PromoteFrame(Object** slot, ScanContext* sc, uint32_t flags);
     int Frame(int microseconds);
     bool SeedNursery(FrameBudget& budget);
@@ -382,6 +390,9 @@ class WasmGCHeap final : public IGCHeapInternal
     uint8_t* WalkNext(uint8_t* p);
 
 public:
+#ifdef WASM_GC_BACKGROUND
+    void ProcessWorkerJob(unsigned job);
+#endif
     int RequestFrame(int microseconds);
     HRESULT Initialize() override;
     void Shutdown() override;
@@ -587,6 +598,9 @@ IGCHeapInternal* CreateGCHeap()
 }
 
 #include "wasmgcframe.inl"
+#ifdef WASM_GC_BACKGROUND
+#include "wasmgcworker.inl"
+#endif
 #include "wasmgcscan.inl"
 
 #include "wasmgcalloc.inl"

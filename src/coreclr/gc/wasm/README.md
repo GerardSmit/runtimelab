@@ -69,6 +69,41 @@ Pass the time remaining in the frame, capped at the amount the game can spare. E
 * Without calls the ordinary allocation path still collects synchronously. An active cycle has up to half an additional allocation budget before that fallback. Allocation failure and explicit collections can interrupt it sooner. The collector discards a speculative mark or finishes a committed sweep first. Use `GC.Collect()` during a loading screen to force a synchronous full collection.
 * `GC.CollectionCount` advances at the final root scan. `GC.GetGCMemoryInfo()` publishes a new snapshot when sweeping finishes. Pause time for a completed cycle sums the slices and excludes the intervening game updates.
 
+### Optional background worker
+
+The worker is an experiment for single-threaded WASI Preview 1 executables and reactors. Build the WASI NativeAOT SDK and its native libraries in a fresh output directory with `-p:WasmGCBackgroundWorker=true -p:WasmEnableThreads=false`. This passes `-DCLR_CMAKE_WASM_GC_BACKGROUND_WORKER=ON` to both native builds. Use a separate SDK for ordinary private-memory builds. The worker SDK uses atomics and bulk memory throughout, with the shared-memory libc and the Preview 1 networking stubs at link time.
+
+Use the following settings in the application and select `LowLatency` at runtime. Keep calling `WasmGCFrame` once per update. The managed program still has one mutator.
+
+```xml
+<PropertyGroup>
+  <WasmGCMarkSweep>true</WasmGCMarkSweep>
+  <WasmGCBackgroundWorker>true</WasmGCBackgroundWorker>
+  <WasmEnableThreads>false</WasmEnableThreads>
+</PropertyGroup>
+```
+
+Publish the matching application, `WasmGCWorker.mjs` and `WasmGCWorker.wasm` together. The JS host must explicitly start the helper while the application is parked. See the [Node runner](../../../../samples/WasmGCFrameBench/run.mjs) for an executable example. A browser host needs a WASI adapter, cross-origin isolation and a dedicated worker for the application because synchronous interruptions can require a blocking wait.
+
+```js
+import { startGCWorker } from "./WasmGCWorker.mjs";
+
+// instance is the application and helperModule is the compiled WasmGCWorker.wasm.
+const gc = await startGCWorker(instance.exports, helperModule);
+try {
+    await runApplication(instance);
+} finally {
+    await gc.stop();
+    console.log(gc.stats());
+}
+```
+
+* The helper has its own stack and imports only the application's shared memory. It never enters the runtime, allocates managed objects or executes finalizers. Leaving it detached uses the existing incremental collector in the same shared-memory application.
+* The application scans roots and seals existing blocks for a full mark. It copies the block directory so new allocations can grow the heap. The helper treats atomic reference loads as candidates and validates exact object starts before dereferencing them. Racing bulk writes may retain an extra object until the next collection. The application rescans dirty cards, roots and handles before committing. Interop must use managed stores or the runtime's write barriers when changing managed references.
+* A second job prepares ages and reusable ranges for eligible blocks. Only the application writes free objects and publishes allocation lists. Pinned, dedicated, densely packed and overflow blocks can take the ordinary sweep path. Nursery collections and heaps with less than 128 KiB of live data stay local.
+* Frame polls do not wait. If half of the extra allocation headroom is spent while a job is still queued, the application takes it back and resumes incremental slices. A forced collection or allocation failure must wait for an already running job to return ownership. Failure to return ownership is fatal. Call `stop()` with the application parked before tearing down the host.
+* Measure both the shared-memory overhead and the cost of the helper. Small graphs, frequent mutation or a busy host can make this slower. The [benchmark](../../../../samples/WasmGCFrameBench/README.md) includes controls for both.
+
 ## Heap and collection
 
 * [Allocation](wasmgcalloc.inl) uses 64 KiB blocks from the C allocator, in the same linear memory as the program. Objects bigger than half a block's payload (about 30 KiB) get an allocation of their own, whose header records the age and mark of its one object.
@@ -103,7 +138,7 @@ The fragmentation soak in [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeT
 
 ## Scope
 
-This is an experimental, single-mutator collector. Each pause runs synchronously on the application thread. All heap state, including the directory and card-table resizing, assumes one mutator.
+This is an experimental, single-mutator collector. The application thread owns heap growth, card-table resizing and all runtime callbacks. Only the explicitly enabled worker can trace and plan sweeps concurrently.
 
 * `RegisterForFullGCNotification` works, but the waits can't block on a single thread. They return at once: `Succeeded` when a full collection is near or has happened, otherwise `Timeout`.
 * `GCSettings.LargeObjectHeapCompactionMode` keeps its value, but objects never move.

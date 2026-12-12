@@ -42,6 +42,8 @@
       <NativeCMakeArg Include="-cmakeargs &quot;-DFEATURE_PERFTRACING_DISABLE_DEFAULT_LISTEN_PORT=1&quot;" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetsWasi)' == 'true' and '$(RuntimeFlavor)' == 'CoreCLR'">
+      <!-- NAOT-LLVM: build both NativeAOT and its native dependencies for shared memory without managed threads. -->
+      <NativeCMakeArg Condition="'$(WasmGCBackgroundWorker)' == 'true'" Include="-cmakeargs &quot;-DCLR_CMAKE_WASM_GC_BACKGROUND_WORKER=ON&quot;" />
       <NativeCMakeArg Include="-cmakeargs &quot;-DGEN_PINVOKE=1&quot;" />
       <!-- Initial WASI bring-up disables EventPipe / diagnostic-server PAL
            via FEATURE_PERFTRACING=0 in src/coreclr/CMakeLists.txt; the
