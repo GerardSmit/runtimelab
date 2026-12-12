@@ -500,6 +500,7 @@
     <Compile Include="Compiler\DependencyAnalysis\StructMarshallingDataNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_ARM64\ARM64TentativeMethodNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_ARM\ARMTentativeMethodNode.cs" />
+    <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\ExternFunctionSignatures.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\IWasmFunctionNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\IWasmMethodCodeNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\IStubEmitter.cs" />

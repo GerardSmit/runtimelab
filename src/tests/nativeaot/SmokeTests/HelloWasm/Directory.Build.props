@@ -5,4 +5,10 @@
     <CLRTestTargetUnsupported Condition="'$(TargetsWasm)' != 'true'">true</CLRTestTargetUnsupported>
   </PropertyGroup>
 
+  <!-- Every function symbol in the compiler's output must have its real signature: fail on the linker's signature
+       mismatch warnings (and its other warnings). -->
+  <ItemGroup>
+    <LinkerArg Include="-Wl,--fatal-warnings" />
+  </ItemGroup>
+
 </Project>

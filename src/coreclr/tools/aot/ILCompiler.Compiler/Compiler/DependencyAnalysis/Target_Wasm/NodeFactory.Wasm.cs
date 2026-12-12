@@ -14,6 +14,9 @@ namespace ILCompiler.DependencyAnalysis
         // TODO-LLVM: factor out into the CompilerTypeSystemContext like the virtual unwind mode.
         public virtual bool TargetsEmulatedEH() => throw new NotSupportedException();
 
+        // The signatures of the extern function symbols, which only carry a name.
+        public ExternFunctionSignatures ExternFunctionSignatures { get; } = new ExternFunctionSignatures();
+
         // The list of the thunk pools for the runtime (see "WasmThunkPoolNode" in ILCompiler.LLVM). Not used by the scanner.
         protected virtual WasmThunkPoolDirectoryNodeBase CreateWasmThunkPoolDirectoryNode() => null;
 

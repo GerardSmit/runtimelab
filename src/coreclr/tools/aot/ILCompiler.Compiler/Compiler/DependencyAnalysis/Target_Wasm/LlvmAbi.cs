@@ -46,6 +46,29 @@ namespace ILCompiler.DependencyAnalysis.Wasm
 
             return new LlvmFunctionType(type.Results.Length == 0 ? LlvmValueType.Void : Convert(type.Results[0]), parameters);
         }
+
+        public WasmFunctionType ToWasm(TargetDetails target)
+        {
+            WasmValueType Convert(LlvmValueType type) => type switch
+            {
+                LlvmValueType.Void => WasmValueType.Invalid,
+                LlvmValueType.I8 or LlvmValueType.I16 or LlvmValueType.I32 => WasmValueType.I32,
+                LlvmValueType.I64 => WasmValueType.I64,
+                LlvmValueType.Float => WasmValueType.F32,
+                LlvmValueType.Double => WasmValueType.F64,
+                LlvmValueType.Ptr => WasmAbi.GetNaturalIntType(target),
+                _ => throw new UnreachableException(type.ToString())
+            };
+
+            ReadOnlySpan<LlvmValueType> llvmParameters = Parameters;
+            WasmValueType[] wasmParameters = new WasmValueType[llvmParameters.Length];
+            for (int i = 0; i < wasmParameters.Length; i++)
+            {
+                wasmParameters[i] = Convert(llvmParameters[i]);
+            }
+
+            return new WasmFunctionType(Convert(Result), wasmParameters);
+        }
     }
 
     // Nodes that represent functions with a compiler-defined (as opposed to a method-derived) LLVM signature.
@@ -144,6 +167,8 @@ namespace ILCompiler.DependencyAnalysis.Wasm
                 case IMethodNode { Offset: 0 } methodNode:
                     type = GetFunctionType(methodNode.Method, out _);
                     return true;
+                case ExternFunctionSymbolNode externFunctionNode and not IWasmFunctionNode:
+                    return factory.ExternFunctionSignatures.TryGetLlvmFunctionType(factory, externFunctionNode.Utf8Name, out type);
                 default:
                     type = default;
                     return false;
