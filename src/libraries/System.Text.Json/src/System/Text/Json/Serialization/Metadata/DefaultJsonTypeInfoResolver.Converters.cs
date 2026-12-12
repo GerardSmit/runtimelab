@@ -105,6 +105,13 @@ namespace System.Text.Json.Serialization.Metadata
         [RequiresDynamicCode(JsonSerializer.SerializationRequiresDynamicCodeMessage)]
         private static JsonConverter GetBuiltInConverter(Type typeToConvert)
         {
+#if NET11_0_OR_GREATER
+            // NAOT-LLVM: Lets the compiler leave out the converters of types the application never uses.
+            if (IsTypeCheckedConverterLookupEnabled)
+            {
+                return GetTypeCheckedBuiltInConverter(typeToConvert);
+            }
+#endif
             s_defaultSimpleConverters ??= GetDefaultSimpleConverters();
             s_defaultFactoryConverters ??= GetDefaultFactoryConverters();
 
@@ -131,6 +138,13 @@ namespace System.Text.Json.Serialization.Metadata
 
         internal static bool TryGetDefaultSimpleConverter(Type typeToConvert, [NotNullWhen(true)] out JsonConverter? converter)
         {
+#if NET11_0_OR_GREATER
+            // NAOT-LLVM: See GetBuiltInConverter.
+            if (IsTypeCheckedConverterLookupEnabled)
+            {
+                return TryGetTypeCheckedSimpleConverter(typeToConvert, out converter);
+            }
+#endif
             if (s_defaultSimpleConverters is null)
             {
                 converter = null;

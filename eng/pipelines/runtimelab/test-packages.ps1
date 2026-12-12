@@ -146,6 +146,8 @@ if ($Test -eq "runtime-async-test")
 else
 {
     Test-Application "smoke-test" "SmokeTest"
+    # The reflection-based JSON resolver with TrimUnusedJsonConverters.
+    Test-Application "smoke-test-json" "SmokeTestJson"
     if ($TargetOS -eq "browser")
     {
         # The same application in a headless Chrome, whose APIs are stricter about the memory of the module than Node's.
