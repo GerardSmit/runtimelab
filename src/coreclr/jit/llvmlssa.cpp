@@ -1840,23 +1840,60 @@ private:
         return store;
     }
 
+    // NAOT-LLVM: the precise virtual unwind frame records the call site of the statement being executed, which
+    // is the one of the last IL offset seen on the path that led there. Blocks that do not start with an IL
+    // offset (e. g. the rest of a statement after the arms of a conditional) continue the statement of their
+    // predecessors, so this is a forward dataflow problem. We solve it for two values at block entry:
+    //  - The "current" call site index, i. e. the one of the last IL offset seen. If the predecessors disagree,
+    //    we fall back to the IL offset of the block itself.
+    //  - The "stored" call site index, i. e. the value the frame holds, so that we only store where it differs.
+    //
+    static const unsigned UNKNOWN_CALL_SITE_INDEX = UINT_MAX;       // No IL offset is known.
+    static const unsigned UNVISITED_CALL_SITE_INDEX = UINT_MAX - 1; // Not yet reached by the dataflow ("top").
+    static const unsigned VARYING_CALL_SITE_INDEX = UINT_MAX - 2;   // Differs between paths ("bottom").
+
+    struct CallSiteBlockInfo
+    {
+        // Summary of the block itself.
+        unsigned LastIndex;          // The index of the last IL offset in the block, if any.
+        unsigned LastUnwindIndex;    // The index at the last node after the first IL offset that may unwind, if any.
+        bool UnwindsBeforeILOffset;  // Whether a node before the first IL offset may unwind.
+        unsigned CodeOffsIndex;      // The index of "bbCodeOffs", computed on demand.
+
+        // Dataflow state.
+        unsigned InIndex;
+        unsigned InStored;
+        unsigned OutIndex;
+        unsigned OutStored;
+    };
+
+    CallSiteBlockInfo* m_callSiteInfos = nullptr;
+    unsigned m_lastCallSiteILOffset = BAD_IL_OFFSET;
+    unsigned m_lastCallSiteIndex = 0;
+
     void RewriteShadowFrameReferences()
     {
         bool recordCallSites = m_llvm->m_preciseVirtualUnwindFrameHasCallSite;
         assert(!recordCallSites || (m_llvm->m_preciseVirtualUnwindFrameLclNum != BAD_VAR_NUM));
-        unsigned lastILOffset = BAD_IL_OFFSET;
-        unsigned lastCallSiteIndex = 0;
+        if (recordCallSites)
+        {
+            ComputeCallSiteIndicesAtBlockEntries();
+        }
 
         for (BasicBlock* block : m_compiler->Blocks())
         {
             m_llvm->m_currentBlock = block;
             m_llvm->m_currentRange = &LIR::AsRange(block);
 
-            // The call site index stored in the frame is only known within a block. Blocks which do not start
-            // with an IL offset (e. g. those split off from a statement) keep using the index stored before them.
-            const unsigned UNKNOWN_CALL_SITE_INDEX = UINT_MAX;
             unsigned currentCallSiteIndex = UNKNOWN_CALL_SITE_INDEX;
-            unsigned storedCallSiteIndex = UNKNOWN_CALL_SITE_INDEX;
+            unsigned storedCallSiteIndex = VARYING_CALL_SITE_INDEX;
+            if (recordCallSites)
+            {
+                CallSiteBlockInfo* info = GetCallSiteInfo(block);
+                currentCallSiteIndex = GetCallSiteIndexAtEntry(block);
+                storedCallSiteIndex = (info->InStored == UNVISITED_CALL_SITE_INDEX) ? VARYING_CALL_SITE_INDEX
+                                                                                     : info->InStored;
+            }
 
             GenTree* node = m_llvm->CurrentRange().FirstNode();
             while (node != nullptr)
@@ -1868,20 +1905,10 @@ private:
                 }
                 if (recordCallSites)
                 {
-                    if (node->OperIs(GT_IL_OFFSET))
+                    unsigned ilOffsetIndex;
+                    if (TryGetCallSiteIndex(node, &ilOffsetIndex))
                     {
-                        // Inlined code is attributed to the call site in the root method.
-                        DebugInfo debugInfo = node->AsILOffset()->gtStmtDI.GetRoot();
-                        if (debugInfo.IsValid() && (debugInfo.GetLocation().GetOffset() != BAD_IL_OFFSET))
-                        {
-                            unsigned ilOffset = debugInfo.GetLocation().GetOffset();
-                            if (ilOffset != lastILOffset)
-                            {
-                                lastILOffset = ilOffset;
-                                lastCallSiteIndex = m_llvm->GetStackTraceCallSiteIndex(ilOffset);
-                            }
-                            currentCallSiteIndex = lastCallSiteIndex;
-                        }
+                        currentCallSiteIndex = ilOffsetIndex;
                     }
                     else if (node->OperIs(GT_RECORD_ASYNC_RESUME))
                     {
@@ -1908,11 +1935,191 @@ private:
                 node = node->gtNext;
             }
 
+            assert(!recordCallSites || (GetCallSiteInfo(block)->OutStored == UNVISITED_CALL_SITE_INDEX) ||
+                   (storedCallSiteIndex == GetCallSiteInfo(block)->OutStored));
             INDEBUG(m_llvm->CurrentRange().CheckLIR(m_compiler, /* checkUnusedValues */ true));
         }
 
         m_llvm->m_currentBlock = nullptr;
         m_llvm->m_currentRange = nullptr;
+    }
+
+    void ComputeCallSiteIndicesAtBlockEntries()
+    {
+        unsigned infoCount = m_compiler->fgBBNumMax + 1;
+        m_callSiteInfos = new (m_compiler->getAllocator(CMK_Codegen)) CallSiteBlockInfo[infoCount];
+
+        // Summarize each block. This must see the same nodes as the rewriting walk.
+        for (BasicBlock* block : m_compiler->Blocks())
+        {
+            CallSiteBlockInfo* info = GetCallSiteInfo(block);
+            info->LastIndex = UNKNOWN_CALL_SITE_INDEX;
+            info->LastUnwindIndex = UNKNOWN_CALL_SITE_INDEX;
+            info->UnwindsBeforeILOffset = false;
+            info->CodeOffsIndex = UNVISITED_CALL_SITE_INDEX;
+            info->InIndex = UNVISITED_CALL_SITE_INDEX;
+            info->InStored = UNVISITED_CALL_SITE_INDEX;
+            info->OutIndex = UNVISITED_CALL_SITE_INDEX;
+            info->OutStored = UNVISITED_CALL_SITE_INDEX;
+
+            for (GenTree* node : LIR::AsRange(block))
+            {
+                if (node->OperIsAnyLocal() || node->OperIs(GT_RECORD_ASYNC_RESUME))
+                {
+                    continue;
+                }
+
+                unsigned ilOffsetIndex;
+                if (TryGetCallSiteIndex(node, &ilOffsetIndex))
+                {
+                    info->LastIndex = ilOffsetIndex;
+                }
+                else if (m_llvm->mayVirtuallyUnwind(node))
+                {
+                    if (info->LastIndex == UNKNOWN_CALL_SITE_INDEX)
+                    {
+                        info->UnwindsBeforeILOffset = true;
+                    }
+                    else
+                    {
+                        info->LastUnwindIndex = info->LastIndex;
+                    }
+                }
+            }
+        }
+
+        // Iterate to a fixed point. The values only move down the lattice (unvisited -> known -> varying).
+        bool changed;
+        do
+        {
+            changed = false;
+            for (BasicBlock* block : m_compiler->Blocks())
+            {
+                CallSiteBlockInfo* info = GetCallSiteInfo(block);
+                unsigned inIndex = UNVISITED_CALL_SITE_INDEX;
+                unsigned inStored = UNVISITED_CALL_SITE_INDEX;
+
+                if (block == m_compiler->fgFirstBB)
+                {
+                    // Code before the first IL offset of the method is attributed to the method as a whole.
+                    inIndex = UNKNOWN_CALL_SITE_INDEX;
+                    inStored = VARYING_CALL_SITE_INDEX;
+                }
+                else if (m_compiler->bbIsHandlerBeg(block) || block->isBBCallFinallyPairTail() ||
+                         (block->bbPreds == nullptr))
+                {
+                    // Handlers are entered from wherever the exception was thrown, and the returns from finally
+                    // run the dispatch code in between. Use the IL offset of the block itself.
+                    inIndex = VARYING_CALL_SITE_INDEX;
+                    inStored = VARYING_CALL_SITE_INDEX;
+                }
+                else
+                {
+                    for (BasicBlock* predBlock : block->PredBlocks())
+                    {
+                        CallSiteBlockInfo* predInfo = GetCallSiteInfo(predBlock);
+                        inIndex = MeetCallSiteIndex(inIndex, predInfo->OutIndex);
+                        inStored = MeetCallSiteIndex(inStored, predInfo->OutStored);
+                    }
+
+                    if (inIndex == UNVISITED_CALL_SITE_INDEX)
+                    {
+                        // None of the predecessors were reached yet.
+                        assert(inStored == UNVISITED_CALL_SITE_INDEX);
+                        continue;
+                    }
+                }
+
+                if ((inIndex == info->InIndex) && (inStored == info->InStored))
+                {
+                    continue;
+                }
+
+                info->InIndex = inIndex;
+                info->InStored = inStored;
+
+                unsigned entryIndex = GetCallSiteIndexAtEntry(block);
+                info->OutIndex = (info->LastIndex != UNKNOWN_CALL_SITE_INDEX) ? info->LastIndex : entryIndex;
+                if (info->LastUnwindIndex != UNKNOWN_CALL_SITE_INDEX)
+                {
+                    info->OutStored = info->LastUnwindIndex;
+                }
+                else if (info->UnwindsBeforeILOffset && (entryIndex != UNKNOWN_CALL_SITE_INDEX))
+                {
+                    info->OutStored = entryIndex;
+                }
+                else
+                {
+                    info->OutStored = inStored;
+                }
+
+                changed = true;
+            }
+        } while (changed);
+    }
+
+    static unsigned MeetCallSiteIndex(unsigned left, unsigned right)
+    {
+        if (left == UNVISITED_CALL_SITE_INDEX)
+        {
+            return right;
+        }
+        if ((right == UNVISITED_CALL_SITE_INDEX) || (left == right))
+        {
+            return left;
+        }
+        return VARYING_CALL_SITE_INDEX;
+    }
+
+    CallSiteBlockInfo* GetCallSiteInfo(BasicBlock* block)
+    {
+        assert(block->bbNum <= m_compiler->fgBBNumMax);
+        return &m_callSiteInfos[block->bbNum];
+    }
+
+    unsigned GetCallSiteIndexAtEntry(BasicBlock* block)
+    {
+        CallSiteBlockInfo* info = GetCallSiteInfo(block);
+        if ((info->InIndex != VARYING_CALL_SITE_INDEX) && (info->InIndex != UNVISITED_CALL_SITE_INDEX))
+        {
+            return info->InIndex;
+        }
+
+        // The paths into this block disagree (or it is not reachable). Use its own IL offset.
+        if (info->CodeOffsIndex == UNVISITED_CALL_SITE_INDEX)
+        {
+            info->CodeOffsIndex = (block->bbCodeOffs != BAD_IL_OFFSET) ? GetCallSiteIndex(block->bbCodeOffs)
+                                                                         : UNKNOWN_CALL_SITE_INDEX;
+        }
+        return info->CodeOffsIndex;
+    }
+
+    bool TryGetCallSiteIndex(GenTree* node, unsigned* pCallSiteIndex)
+    {
+        if (!node->OperIs(GT_IL_OFFSET))
+        {
+            return false;
+        }
+
+        // Inlined code is attributed to the call site in the root method.
+        DebugInfo debugInfo = node->AsILOffset()->gtStmtDI.GetRoot();
+        if (!debugInfo.IsValid() || (debugInfo.GetLocation().GetOffset() == BAD_IL_OFFSET))
+        {
+            return false;
+        }
+
+        *pCallSiteIndex = GetCallSiteIndex(debugInfo.GetLocation().GetOffset());
+        return true;
+    }
+
+    unsigned GetCallSiteIndex(unsigned ilOffset)
+    {
+        if (ilOffset != m_lastCallSiteILOffset)
+        {
+            m_lastCallSiteILOffset = ilOffset;
+            m_lastCallSiteIndex = m_llvm->GetStackTraceCallSiteIndex(ilOffset);
+        }
+        return m_lastCallSiteIndex;
     }
 
     void InsertCallSiteIndexStore(GenTree* insertBefore, unsigned callSiteIndex)
