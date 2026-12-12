@@ -71,6 +71,9 @@ Another large contributor to the size is globalization support (ICU data and cod
 
 Additionally, NativeAOT-LLVM supports the following properties:
 - `WasmHtmlTemplate`: specifies path to the HTML template within which the WASM application will be embedded. An example of a minimal template can be found in the Emscripten repo: https://github.com/emscripten-core/emscripten/blob/main/src/shell_minimal.html
+- `WasmEnableExceptionHandling`: `true` (the default for `browser-wasm`) uses WebAssembly exceptions for .NET exceptions; `false` uses a larger and slower fallback (Emscripten's JavaScript exceptions on the browser, emulated exceptions on WASI).
+- `WasmEnableLegacyExceptionHandling`: WebAssembly exceptions use the standardized instructions (`try_table`, `throw_ref`) by default, which need Chrome 137, Firefox 131, Safari 18.4 or Node.js 24 or later. Set this to `true` to use the legacy instructions (`try`, `catch`, `rethrow`) instead, for older engines.
+
 And item groups:
 - `WasmComponentTypeWit`: WIT files that will be passed to the linker to define the imports and exports ('world') of the application as a component.
 
