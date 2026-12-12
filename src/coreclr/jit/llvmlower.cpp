@@ -531,7 +531,7 @@ void Llvm::lowerFieldOfDependentlyPromotedStruct(GenTree* node)
 
 void Llvm::lowerCall(GenTreeCall* callNode)
 {
-    // TODO-LLVM-CQ: enable fast shadow tail calls. Requires correct ABI handling.
+    // Explicit candidates remain normal calls until LLVM checks the final signatures.
     assert(!callNode->IsTailCall());
 
     if (callNode->IsHelperCall(CORINFO_HELP_RETHROW))
@@ -574,6 +574,25 @@ void Llvm::lowerCall(GenTreeCall* callNode)
     if (callNode->IsUnmanaged())
     {
         lowerUnmanagedCall(callNode);
+    }
+
+    if ((callNode->gtCallMoreFlags & GTF_CALL_M_LLVM_TAILCALL) != 0)
+    {
+        const llvm::Triple& triple = m_context->Module.getTargetTriple();
+        if (((triple.getArch() != llvm::Triple::x86_64) && !triple.isAArch64()) ||
+            ((m_ehModel != CORINFO_LLVM_EH_EMULATED) && (m_ehModel != CORINFO_LLVM_EH_NATIVE)) ||
+            JitConfig.JitGcStress() || _compiler->opts.compDbgCode)
+        {
+            callNode->gtCallMoreFlags &= ~GTF_CALL_M_LLVM_TAILCALL;
+        }
+        else if (JitConfig.JitGcPollLoops())
+        {
+            // Mutual tail recursion can form an unbounded loop without any ordinary back edges.
+            // Insert this before LSSA so it can protect any GC arguments across the poll.
+            GenTreeCall* poll = _compiler->gtNewHelperCallNode(CORINFO_HELP_POLL_GC, TYP_VOID);
+            CurrentRange().InsertBefore(callNode, poll);
+            lowerNode(poll);
+        }
     }
 
     // If there is a no return, or always throw call, delete the dead code so we can add unreachable
@@ -676,6 +695,7 @@ void Llvm::lowerIndir(GenTreeIndir* indirNode)
 // imported as plain indirections, without "GTF_IND_UNALIGNED". As in the
 // ARM check in "fgMorphFinalizeIndir", the base address is assumed to be
 // aligned and only the constant offset is checked.
+// TODO-LLVM: Track the base alignment for byrefs into arrays of packed structs.
 //
 // The offset is still visible here: "gtSetEvalOrder" marks the address of an
 // indirection with "GTF_ADDRMODE_NO_CSE", so neither CSE nor loop hoisting
@@ -1001,7 +1021,8 @@ void Llvm::lowerUnmanagedCall(GenTreeCall* callNode)
 
     if (callNode->gtCallType != CT_INDIRECT)
     {
-        // We cannot easily handle varargs as we do not know which args are the fixed ones.
+        // The managed shape of a variadic P/Invoke is fixed per call site. Only the
+        // final native signature (createFunctionTypeForCall) uses an ellipsis.
         assert((callNode->gtCallType == CT_USER_FUNC) && !callNode->IsVarargs());
         if (GetExternalMethodAddress(callNode->gtCallMethHnd, &callNode->gtEntryPoint))
         {
@@ -1106,7 +1127,7 @@ void Llvm::lowerCallToShadowStack(GenTreeCall* callNode)
             argNode = normalizeStructUse(argNodeUse, _compiler->typGetObjLayout(argSigClass));
         }
 
-        CorInfoType argType = getLlvmArgTypeForArg(argSigType, argSigClass);
+        CorInfoType argType = getLlvmArgTypeForArg(argSigType, argSigClass, nullptr, callNode->GetUnmanagedCallConv());
         callArg.AbiInfo.IsPointer = argType == CORINFO_TYPE_PTR;
         callArg.AbiInfo.ArgType = JITtype2varType(argType);
 
@@ -1177,7 +1198,7 @@ void Llvm::lowerCallReturn(GenTreeCall* callNode)
         sigRetType = callNode->gtCorInfoType;
     }
 
-    callNode->gtCorInfoType = getLlvmReturnType(sigRetType, callNode->gtRetClsHnd);
+    callNode->gtCorInfoType = getLlvmReturnType(sigRetType, callNode->gtRetClsHnd, nullptr, callNode->GetUnmanagedCallConv());
 }
 
 void Llvm::lowerAddressToAddressMode(GenTreeIndir* indir)
@@ -1662,7 +1683,11 @@ bool Llvm::addTentativePreciseVirtualUnwindFrame()
 bool Llvm::addConcretePreciseVirtualUnwindFrame(unsigned computedShadowFrameSize)
 {
     assert(m_preciseVirtualUnwindFrameLclNum != BAD_VAR_NUM); // We should have a tentative frame.
-    if ((computedShadowFrameSize == 0) && (m_initialUnwindIndex == UNWIND_INDEX_NONE) && !IsVirtualUnwindFrameVisible())
+    // Native LLVM uses precise frames even with stack traces disabled. EH skips
+    // a fixed number of dispatcher frames, including helpers with no GC slots.
+    // Methods that cannot virtually unwind were excluded before this point.
+    if (m_context->Module.getTargetTriple().isWasm() && (computedShadowFrameSize == 0) &&
+        (m_initialUnwindIndex == UNWIND_INDEX_NONE) && !IsVirtualUnwindFrameVisible())
     {
         JITDUMP("Skipping precise virtual unwind frame insertion: hidden frame without shadow state or EH\n");
         LclVarDsc* varDsc = _compiler->lvaGetDesc(m_preciseVirtualUnwindFrameLclNum);
@@ -1675,7 +1700,7 @@ bool Llvm::addConcretePreciseVirtualUnwindFrame(unsigned computedShadowFrameSize
     return true;
 }
 
-void Llvm::initializePreciseVirtualUnwindFrame()
+void Llvm::initializePreciseVirtualUnwindFrame(const uint8_t* gcMap)
 {
     unsigned lclNum = m_preciseVirtualUnwindFrameLclNum;
     if (lclNum == BAD_VAR_NUM)
@@ -1719,7 +1744,7 @@ void Llvm::initializePreciseVirtualUnwindFrame()
     }
 
     unsigned absoluteValue;
-    CORINFO_GENERIC_HANDLE unwindInfo = GetPreciseVirtualUnwindInfo(&absoluteValue, shadowFrameSize, pClauses, clauseCount);
+    CORINFO_GENERIC_HANDLE unwindInfo = GetPreciseVirtualUnwindInfo(&absoluteValue, shadowFrameSize, pClauses, clauseCount, gcMap);
     GenTreeIntCon* unwindInfoNode;
     if (unwindInfo != nullptr)
     {

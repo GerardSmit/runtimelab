@@ -56,10 +56,11 @@ inline bool compUnixX86Abi()
 #define TARGET_READABLE_NAME "ARM"
 #elif defined(TARGET_ARM64)
 #define TARGET_READABLE_NAME "ARM64"
-#elif defined(TARGET_LLVM_WASM64)
-#define TARGET_READABLE_NAME "WASM64"
-#elif defined(TARGET_LLVM_WASM32)
-#define TARGET_READABLE_NAME "WASM32"
+// NAOT-LLVM: Identify the pointer-size-specific JIT separately from the output platform.
+#elif defined(TARGET_LLVM64)
+#define TARGET_READABLE_NAME "LLVM64"
+#elif defined(TARGET_LLVM32)
+#define TARGET_READABLE_NAME "LLVM32"
 #elif defined(TARGET_LOONGARCH64)
 #define TARGET_READABLE_NAME "LOONGARCH64"
 #elif defined(TARGET_RISCV64)
@@ -1181,7 +1182,7 @@ static_assert((RBM_ALLINT & RBM_FPBASE) == RBM_NONE);
 static_assert((RBM_INT_CALLEE_SAVED & RBM_FPBASE) == RBM_NONE);
 #endif
 /*****************************************************************************/
-#endif // !TARGET_LLVM_WASM32 && !TARGET_LLVM_WASM64
+#endif // !TARGET_LLVM
 #endif // HAS_FIXED_REGISTER_SET
 
 #ifdef TARGET_64BIT

@@ -4453,6 +4453,10 @@ enum GenTreeCallFlags : unsigned int
     GTF_CALL_M_CAST_CAN_BE_EXPANDED    = 0x02000000, // this cast (helper call) can be expanded if it's profitable. To be removed.
     GTF_CALL_M_CAST_OBJ_NONNULL        = 0x04000000, // if we expand this specific cast we don't need to check the input object for null
                                                      // NOTE: if needed, this flag can be removed, and we can introduce new _NONNUL cast helpers
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: Only codegen can validate the final LLVM signature and shadow frame for musttail.
+    GTF_CALL_M_LLVM_TAILCALL           = 0x08000000,
+#endif
 };
 
 inline constexpr GenTreeCallFlags operator ~(GenTreeCallFlags a)

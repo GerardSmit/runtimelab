@@ -52,6 +52,7 @@ class ShadowStackAllocator
 
     unsigned m_prologZeroingOffset = 0;
     unsigned m_prologZeroingSize = 0;
+    uint8_t* m_shadowGcMap = nullptr;
 
 #ifdef FEATURE_LSSA_ALLOCATION_RESULT
     class LssaAllocationResult;
@@ -1651,6 +1652,36 @@ private:
         m_llvm->_shadowStackLocalsSize = AlignUp(offset, DEFAULT_SHADOW_STACK_ALIGNMENT);
         m_compiler->compLclFrameSize = m_llvm->_shadowStackLocalsSize;
 
+        if ((m_llvm->m_preciseVirtualUnwindFrameLclNum != BAD_VAR_NUM) && !m_llvm->m_context->Module.getTargetTriple().isWasm())
+        {
+            // LSSA spills live GC values before safepoints. Shadow homes have a fixed
+            // type even when reused by successive spills, including GC fields in structs.
+            unsigned slots = m_llvm->_shadowStackLocalsSize / TARGET_POINTER_SIZE;
+            m_shadowGcMap = new (m_compiler->getAllocator(CMK_LSRA)) uint8_t[(slots + 7) / 8]();
+            for (unsigned lclNum : shadowFrameLocals)
+            {
+                LclVarDsc* varDsc = m_compiler->lvaGetDesc(lclNum);
+                if (!varDsc->HasGCPtr())
+                {
+                    continue;
+                }
+
+                assert(m_llvm->isShadowFrameLocal(varDsc));
+                unsigned first = varDsc->GetStackOffset() / TARGET_POINTER_SIZE;
+                ClassLayout* layout = varDsc->TypeIs(TYP_STRUCT) ? varDsc->GetLayout() : nullptr;
+                unsigned count = layout != nullptr ? layout->GetSlotCount() : 1;
+                assert(first + count <= slots);
+                for (unsigned i = 0; i < count; i++)
+                {
+                    if ((layout == nullptr) || layout->IsGCPtr(i))
+                    {
+                        unsigned slot = first + i;
+                        m_shadowGcMap[slot / 8] |= static_cast<uint8_t>(1u << (slot % 8));
+                    }
+                }
+            }
+        }
+
         m_compiler->lvaDoneFrameLayout = Compiler::TENTATIVE_FRAME_LAYOUT;
         JITDUMP("\nLocals after shadow stack layout:\n");
         JITDUMPEXEC(m_compiler->lvaTableDump());
@@ -1665,7 +1696,7 @@ private:
         m_llvm->m_currentRange = &initRange;
 
         InitializeShadowStackValueAndInsertReversePInvokeTransitions();
-        m_llvm->initializePreciseVirtualUnwindFrame();
+        m_llvm->initializePreciseVirtualUnwindFrame(m_shadowGcMap);
 
         unsigned zeroingSize = m_prologZeroingSize;
         if (zeroingSize != 0)

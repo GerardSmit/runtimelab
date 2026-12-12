@@ -1724,7 +1724,11 @@ enum CorInfoArch
     CORINFO_ARCH_LOONGARCH64,
     CORINFO_ARCH_RISCV64,
     CORINFO_ARCH_WASM32,
-    CORINFO_ARCH_WASM64, // NAOT-LLVM: the 64 bit LLVM Jit.
+    // NAOT-LLVM: Distinguish the WebAssembly output architecture from the
+    // pointer-size-specific JIT that also compiles native platforms.
+    CORINFO_ARCH_WASM64,
+    CORINFO_ARCH_LLVM32,
+    CORINFO_ARCH_LLVM64,
 };
 
 enum CORINFO_OS

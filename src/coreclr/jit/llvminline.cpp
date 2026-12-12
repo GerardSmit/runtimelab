@@ -1,0 +1,346 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+#include "llvm.h"
+
+// Use the offsets checked by the target runtime's AsmOffsetsVerify.cpp. The compiler
+// process and the target may have different pointer widths.
+namespace
+{
+#pragma push_macro("HOST_64BIT")
+#undef HOST_64BIT
+#ifdef TARGET_64BIT
+#define HOST_64BIT 1
+#endif
+#define PLAT_ASM_OFFSET(value, cls, member) constexpr unsigned cls##_##member = 0x##value;
+#define PLAT_ASM_SIZEOF(value, cls)
+#define PLAT_ASM_CONST(value, name) constexpr unsigned Offset_##name = 0x##value;
+#include "../nativeaot/Runtime/AsmOffsets.h"
+#undef PLAT_ASM_CONST
+#undef PLAT_ASM_SIZEOF
+#undef PLAT_ASM_OFFSET
+#pragma pop_macro("HOST_64BIT")
+
+// Emit each fast path once per module. Clang inlines it at the original call or invoke,
+// preserving the caller's unwind destination and keeping the uncommon path out of line.
+class RuntimeHelpers
+{
+    Module& module;
+    llvm::IRBuilder<> ir;
+    Type* ptr;
+    llvm::IntegerType* sizeType;
+
+    llvm::BasicBlock* block(Function* fn, const char* name)
+    {
+        return llvm::BasicBlock::Create(module.getContext(), name, fn);
+    }
+
+    Value* offset(Value* base, unsigned bytes)
+    {
+        return ir.CreateConstGEP1_64(ir.getInt8Ty(), base, bytes);
+    }
+
+    Value* thread()
+    {
+        auto* storage = llvm::cast<llvm::GlobalVariable>(
+            module.getOrInsertGlobal("tls_CurrentThread", llvm::ArrayType::get(ir.getInt8Ty(), 0)));
+        storage->setThreadLocal(true);
+        return storage;
+    }
+
+    Function* redirect(Function* helper)
+    {
+        Function* fn = Function::Create(helper->getFunctionType(), Function::InternalLinkage,
+                                        helper->getName() + ".inline", &module);
+        fn->addFnAttr(llvm::Attribute::AlwaysInline);
+        helper->replaceUsesWithIf(fn, [helper](llvm::Use& use) {
+            auto* call = llvm::dyn_cast<llvm::CallBase>(use.getUser());
+            return (call != nullptr) && call->isCallee(&use) && (call->getCalledFunction() == helper);
+        });
+        ir.SetInsertPoint(block(fn, "entry"));
+        return fn;
+    }
+
+    // Fuse resolution and the following indirect call only when the two calls
+    // share a shadow frame. This keeps the caller's live roots available during
+    // a cache miss. An intervening exception check or a reload must stay put.
+    void dispatch()
+    {
+        Function* resolver = module.getFunction("RhpResolveInterfaceDispatch");
+        const auto& triple = module.getTargetTriple();
+        if ((resolver == nullptr) || !(triple.isX86_64() || triple.isAArch64()))
+        {
+            return;
+        }
+
+        llvm::SmallVector<llvm::CallInst*, 16> sites;
+        for (auto* user : resolver->users())
+        {
+            auto* site = llvm::dyn_cast<llvm::CallInst>(user);
+            if ((site != nullptr) && (site->getCalledFunction() == resolver) && site->hasOneUse() && (site->arg_size() == 3) &&
+                llvm::isa<llvm::GlobalVariable>(site->getArgOperand(2)))
+            {
+                sites.push_back(site);
+            }
+        }
+
+        for (auto* site : sites)
+        {
+            auto* call = llvm::dyn_cast<llvm::CallInst>(*site->user_begin());
+            if ((call == nullptr) || (call->getCalledOperand() != site) || (call->getParent() != site->getParent()) ||
+                (call->arg_size() < 2) || (call->getArgOperand(1) != site->getArgOperand(1)) ||
+                (call->getCallingConv() != llvm::CallingConv::C) || call->getFunctionType()->isVarArg() ||
+                call->hasOperandBundles() || site->hasOperandBundles())
+            {
+                continue;
+            }
+
+            Value* frame = site->getArgOperand(0);
+            Value* nextFrame = call->getArgOperand(0);
+            if (frame != nextFrame)
+            {
+                auto* gep = llvm::dyn_cast<llvm::GetElementPtrInst>(frame);
+                auto* next = llvm::dyn_cast<llvm::GetElementPtrInst>(nextFrame);
+                if ((gep == nullptr) || (next == nullptr) || !gep->isIdenticalTo(next))
+                {
+                    continue;
+                }
+            }
+            auto* following = site->getNextNode();
+            if ((following != call) && ((following != nextFrame) || (following->getNextNode() != call)))
+            {
+                continue;
+            }
+
+            Value* cell = site->getArgOperand(2);
+            FunctionType* type = call->getFunctionType();
+            auto* stub = Function::Create(type, Function::InternalLinkage, cell->getName() + ".dispatch", &module);
+            stub->setAttributes(call->getAttributes());
+            stub->addFnAttr(llvm::Attribute::NoInline);
+            stub->setUWTableKind(llvm::UWTableKind::Sync);
+            auto* hit = block(stub, "hit");
+            auto* cached = block(stub, "cached");
+            auto* miss = block(stub, "miss");
+            auto* tail = block(stub, "tail");
+            ir.SetInsertPoint(hit);
+            // DispatchCell publishes its code pointer before the matching type.
+            auto* mt = ir.CreateLoad(ptr, cell);
+            mt->setAtomic(llvm::AtomicOrdering::Acquire);
+            auto* obj = stub->getArg(1);
+            ir.CreateCondBr(ir.CreateICmpEQ(mt, ir.CreateLoad(ptr, obj)), cached, miss);
+            ir.SetInsertPoint(cached);
+            Value* code = ir.CreateLoad(ptr, offset(cell, TARGET_POINTER_SIZE));
+            ir.CreateBr(tail);
+            ir.SetInsertPoint(miss);
+            Value* resolved = ir.CreateCall(resolver, {stub->getArg(0), obj, cell});
+            ir.CreateBr(tail);
+            ir.SetInsertPoint(tail);
+            auto* target = ir.CreatePHI(ptr, 2);
+            target->addIncoming(code, cached);
+            target->addIncoming(resolved, miss);
+            llvm::SmallVector<Value*, 8> args;
+            for (auto& arg : stub->args())
+            {
+                args.push_back(&arg);
+            }
+            auto* transfer = ir.CreateCall(type, target, args);
+            transfer->setAttributes(call->getAttributes());
+            transfer->setTailCallKind(llvm::CallInst::TCK_MustTail);
+            if (type->getReturnType()->isVoidTy())
+            {
+                ir.CreateRetVoid();
+            }
+            else
+            {
+                ir.CreateRet(transfer);
+            }
+            call->setCalledFunction(stub);
+            site->eraseFromParent();
+        }
+    }
+
+    // See Thread::InlinePInvoke and InlinePInvokeReturn. The suspender issues the
+    // process-wide barrier. Publish cooperative mode before reading the trap flag.
+    void transition(StringRef name, bool returning)
+    {
+        Function* helper = module.getFunction(name);
+        if ((helper == nullptr) || !helper->isDeclaration() ||
+            (helper->getFunctionType() != FunctionType::get(ir.getVoidTy(), {ptr}, false)))
+        {
+            return;
+        }
+        Function* fn = redirect(helper);
+        Value* frame = fn->getArg(0);
+        Value* value = returning ? llvm::Constant::getNullValue(ptr) : frame;
+        ir.CreateStore(value, offset(thread(), Thread_m_pTransitionFrame), true);
+        if (returning)
+        {
+            auto* trap = module.getOrInsertGlobal("RhpTrapThreads", ir.getInt32Ty());
+            auto* flags = ir.CreateLoad(ir.getInt32Ty(), trap, true);
+            auto* wait = block(fn, "wait");
+            auto* done = block(fn, "done");
+            ir.CreateCondBr(ir.CreateIsNotNull(ir.CreateAnd(flags, 1)), wait, done);
+            ir.SetInsertPoint(wait);
+            auto slow = module.getOrInsertFunction("RhpWaitForGC2", ir.getVoidTy(), ptr);
+            ir.CreateCall(slow, frame);
+            ir.CreateBr(done);
+            ir.SetInsertPoint(done);
+        }
+        ir.CreateRetVoid();
+    }
+
+    // Mirror Runtime/Llvm/AllocFast.cpp. Finalizable and specially aligned objects
+    // retain their dedicated helpers. Never advance alloc_ptr on a failing allocation.
+    void allocation(StringRef name, bool array)
+    {
+        Function* helper = module.getFunction(name);
+        FunctionType* signature = array ? FunctionType::get(ptr, {ptr, ptr, sizeType}, false)
+                                        : FunctionType::get(ptr, {ptr, ptr}, false);
+        if ((helper == nullptr) || !helper->isDeclaration() || (helper->getFunctionType() != signature))
+        {
+            return;
+        }
+        Function* fn = redirect(helper);
+        Value* mt = fn->getArg(1);
+        auto* slow = block(fn, "slow");
+        auto* fast = block(fn, "fast");
+        Value* bytes = ir.CreateZExtOrTrunc(ir.CreateLoad(ir.getInt32Ty(), offset(mt, MethodTable_m_uBaseSize)), sizeType);
+        if (array)
+        {
+            Value* count = fn->getArg(2);
+            // Handle negative counts, large arrays and 32-bit multiplication overflow in the runtime.
+            auto* valid = block(fn, "valid");
+            ir.CreateCondBr(ir.CreateICmpULE(count, llvm::ConstantInt::get(sizeType, TARGET_POINTER_SIZE == 8 ? INT32_MAX : 0x10000)),
+                            valid, slow);
+            ir.SetInsertPoint(valid);
+            Value* component = ir.CreateLoad(ir.getInt16Ty(), offset(mt, MethodTable_m_usComponentSize));
+            bytes = ir.CreateAdd(bytes, ir.CreateMul(count, ir.CreateZExt(component, sizeType)));
+            Value* rounded = ir.CreateAdd(bytes, llvm::ConstantInt::get(sizeType, TARGET_POINTER_SIZE - 1));
+            bytes = ir.CreateAnd(rounded, -TARGET_POINTER_SIZE);
+        }
+
+        Value* context = offset(thread(), Thread_m_eeAllocContext + ee_alloc_context_m_rgbAllocContextBuffer);
+        Value* allocPtr = offset(context, gc_alloc_context_alloc_ptr);
+        Value* obj = ir.CreateLoad(ptr, allocPtr);
+        Value* limit = ir.CreateLoad(ptr, offset(context, gc_alloc_context_alloc_limit));
+        Value* remaining = ir.CreateSub(ir.CreatePtrToInt(limit, sizeType), ir.CreatePtrToInt(obj, sizeType));
+        ir.CreateCondBr(ir.CreateICmpUGE(remaining, bytes), fast, slow);
+        ir.SetInsertPoint(fast);
+        ir.CreateStore(ir.CreateGEP(ir.getInt8Ty(), obj, bytes), allocPtr);
+        ir.CreateStore(mt, obj);
+        if (array)
+        {
+            ir.CreateStore(ir.CreateTruncOrBitCast(fn->getArg(2), ir.getInt32Ty()), offset(obj, Array_m_Length));
+        }
+        ir.CreateRet(obj);
+
+        ir.SetInsertPoint(slow);
+        llvm::SmallVector<Value*, 3> args;
+        for (auto& arg : fn->args())
+        {
+            args.push_back(&arg);
+        }
+        ir.CreateRet(ir.CreateCall(helper, args));
+    }
+
+    Value* loadTable(StringRef name)
+    {
+        return ir.CreateLoad(ptr, module.getOrInsertGlobal(name, ptr), true);
+    }
+
+    Value* inRange(Value* address, StringRef low, StringRef high)
+    {
+        Value* first = loadTable(low);
+        Value* last = loadTable(high);
+        return ir.CreateAnd(ir.CreateICmpUGE(address, first), ir.CreateICmpULT(address, last));
+    }
+
+    Value* tableByte(Value* table, Value* address, unsigned shift)
+    {
+        return ir.CreateGEP(ir.getInt8Ty(), table, ir.CreateLShr(ir.CreatePtrToInt(address, sizeType), shift));
+    }
+
+    // Keep in sync with Runtime/Llvm/WriteBarrier.inl. In particular write watch must
+    // run even for null and old-generation references, before the ephemeral range test.
+    void barrier(StringRef name, bool checked)
+    {
+        Function* helper = module.getFunction(name);
+        if ((helper == nullptr) || !helper->isDeclaration() ||
+            (helper->getFunctionType() != FunctionType::get(ir.getVoidTy(), {ptr, ptr}, false)))
+        {
+            return;
+        }
+        Function* fn = redirect(helper);
+        Value* dst = fn->getArg(0);
+        Value* ref = fn->getArg(1);
+        auto* done = block(fn, "done");
+        // Publish the object: on weakly ordered targets, its initialization must be visible to
+        // any thread that observes the reference. GC references are always pointer-aligned.
+        llvm::StoreInst* store = ir.CreateAlignedStore(ref, dst, llvm::Align(TARGET_POINTER_SIZE));
+        store->setAtomic(llvm::AtomicOrdering::Release);
+        if (checked)
+        {
+            auto* heap = block(fn, "heap");
+            ir.CreateCondBr(inRange(dst, "g_lowest_address", "g_highest_address"), heap, done);
+            ir.SetInsertPoint(heap);
+        }
+#ifdef TARGET_64BIT
+        auto* watch = block(fn, "watch");
+        auto* mark = block(fn, "mark");
+        auto* check = block(fn, "check");
+        Value* table = loadTable("g_write_watch_table");
+        ir.CreateCondBr(ir.CreateIsNotNull(table), watch, check);
+        ir.SetInsertPoint(watch);
+        Value* entry = tableByte(table, dst, 12);
+        ir.CreateCondBr(ir.CreateIsNull(ir.CreateLoad(ir.getInt8Ty(), entry, true)), mark, check);
+        ir.SetInsertPoint(mark);
+        ir.CreateStore(ir.getInt8(0xff), entry, true);
+        ir.CreateBr(check);
+        ir.SetInsertPoint(check);
+#endif
+        auto* card = block(fn, "card");
+        auto* dirty = block(fn, "dirty");
+        ir.CreateCondBr(inRange(ref, "g_ephemeral_low", "g_ephemeral_high"), card, done);
+        ir.SetInsertPoint(card);
+        Value* address = tableByte(loadTable("g_card_table"), dst, Offset_LOG2_CLUMP_SIZE);
+        ir.CreateCondBr(ir.CreateICmpEQ(ir.CreateLoad(ir.getInt8Ty(), address, true), ir.getInt8(0xff)), done, dirty);
+        ir.SetInsertPoint(dirty);
+        ir.CreateStore(ir.getInt8(0xff), address, true);
+#ifdef TARGET_64BIT
+        Value* bundle = tableByte(loadTable("g_card_bundle_table"), dst, 21);
+        ir.CreateStore(ir.getInt8(0xff), bundle, true);
+#endif
+        ir.CreateBr(done);
+        ir.SetInsertPoint(done);
+        ir.CreateRetVoid();
+    }
+
+public:
+    explicit RuntimeHelpers(Module& m)
+        : module(m), ir(m.getContext()), ptr(ir.getPtrTy()), sizeType(ir.getIntPtrTy(m.getDataLayout()))
+    {
+    }
+
+    void emit()
+    {
+        dispatch();
+        barrier("RhpAssignRef", false);
+        barrier("RhpCheckedAssignRef", true);
+        // The Windows x86 runtime uses fastcall for the GC wait helper.
+        if (!(module.getTargetTriple().isOSWindows() && (TARGET_POINTER_SIZE == 4)))
+        {
+            transition("RhpPInvoke", false);
+            transition("RhpPInvokeReturn", true);
+        }
+        allocation("RhpNewFast", false);
+        allocation("RhpNewArrayFast", true);
+        allocation("RhpNewPtrArrayFast", true);
+        allocation("RhNewString", true);
+    }
+};
+}
+
+void SingleThreadedCompilationContext::InlineRuntimeHelpers()
+{
+    RuntimeHelpers(Module).emit();
+}
