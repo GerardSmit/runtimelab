@@ -101,6 +101,7 @@ internal static unsafe class WasmGCMarkSweepTests
             Check(GCSettings.LatencyMode == GCLatencyMode.LowLatency, "Could not select LowLatency.");
             GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
             Check(GCSettings.LatencyMode == GCLatencyMode.LowLatency, "SustainedLowLatency requires background GC.");
+            Check(WasmGCFrame(0) == 0 && WasmGCFrame(-1) == 0, "A nonpositive frame budget started GC work.");
 
             var old = new Node?[64 * 1024];
             GC.Collect();
@@ -117,7 +118,9 @@ internal static unsafe class WasmGCMarkSweepTests
             {
                 TestMixedBlocks();
                 TestLowLatencyPressure();
+                TestFrameBudget();
                 Check(GC.TryStartNoGCRegion(MiB), "Could not start a no-GC region in LowLatency.");
+                Check(WasmGCFrame(1000) == 0, "A frame collected inside a no-GC region.");
                 bool rejected = false;
                 try
                 {
@@ -133,11 +136,117 @@ internal static unsafe class WasmGCMarkSweepTests
             }
             GCSettings.LatencyMode = GCLatencyMode.Batch;
             Check(GCSettings.LatencyMode == GCLatencyMode.Batch, "Could not select Batch.");
+            Check(WasmGCFrame(1000) == 0, "Batch accepted a frame budget.");
         }
         finally
         {
             GCSettings.LatencyMode = saved;
         }
+    }
+
+    [DllImport("*", EntryPoint = "WasmGCFrame")]
+    private static extern int WasmGCFrame(int budgetMicroseconds);
+
+    private static void StartFrameCollection(bool full = false)
+    {
+        // Direct-to-Gen2 pressure asks LowLatency to trace the mature graph.
+        int state = 0;
+        for (int i = 0; i < 1024 && state == 0; i++)
+        {
+            GC.KeepAlive(new byte[full ? 128 * 1024 : 16 * 1024]);
+            state = WasmGCFrame(1);
+        }
+        Check(state == 1, "The frame budget did not split the collection.");
+    }
+
+    // Keep temporary references out of the caller's conservative shadow stack.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static GCHandle NewWeakHandle() => GCHandle.Alloc(NewObject(), GCHandleType.Weak);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void UpdateFrame(Node?[] scene, GCHandle strong, GCHandle weak, int frame)
+    {
+        scene[0] = new Node { Value = frame };
+        // The nursery barrier alone would miss this old-to-old edge.
+        if (frame % 8 == 1)
+            scene[1]!.Payload = new byte[100_000];
+        var source = new Node?[512];
+        source[0] = new Node { Value = -frame };
+        source[^1] = new Node { Value = frame, Payload = new byte[123] };
+        Array.Copy(source, 0, scene, scene.Length - source.Length, source.Length);
+        strong.Target = new Node { Value = frame, Next = new Node { Value = 37 } };
+        weak.Target = scene[^1];
+    }
+
+    private static void TestFrameBudget()
+    {
+        // Keep enough tracing work for a small slice even with a coarse host clock.
+        var scene = new Node?[64 * 1024];
+        for (int i = 0; i < 16 * 1024; i++)
+            scene[1] = new Node { Value = i, Next = scene[1] };
+        GC.Collect();
+        GC.Collect();
+        Check(WasmGCFrame(1) == 0, "A fresh heap started a frame collection.");
+
+        GCHandle strong = GCHandle.Alloc(null);
+        GCHandle weak = GCHandle.Alloc(null, GCHandleType.Weak);
+        GCHandle dead = NewWeakHandle();
+        try
+        {
+            int before = GC.CollectionCount(2);
+            StartFrameCollection(full: true);
+            int frame = 0;
+            int state = 1;
+            for (int slice = 0; slice < 4096 && state == 1; slice++)
+            {
+                if (frame < 32)
+                    UpdateFrame(scene, strong, weak, ++frame);
+                state = WasmGCFrame(frame < 32 ? 1 : 1000);
+            }
+            Check(state == 2 && GC.CollectionCount(2) > before, "The full frame collection did not finish.");
+            Check(dead.Target == null, "A frame collection kept a weak-only target alive.");
+            GC.Collect(0);
+            GC.Collect();
+            Check(scene[0]?.Value == frame && scene[1]?.Payload?.Length == 100_000 && scene[^512]?.Value == -frame &&
+                  scene[^1]?.Value == frame && scene[^1]?.Payload?.Length == 123,
+                  "A frame collection lost a scalar or bulk array write.");
+            Check(weak.Target == scene[^1] && strong.Target is Node target &&
+                  target.Value == frame && target.Next?.Value == 37, "A frame collection lost a changed handle.");
+        }
+        finally
+        {
+            dead.Free();
+            weak.Free();
+            strong.Free();
+        }
+
+        StartFrameCollection();
+        scene[0] = new Node { Value = 42 };
+        GC.Collect(0);
+        Check(scene[0]?.Value == 42, "An explicit collection interrupted a frame and lost a young object.");
+        // A 1 us budget sweeps only a few blocks per call, even on a
+        // frozen clock. Cross the final root scan with a young survivor.
+        scene[2] = new Node { Value = 73 };
+        int collections = GC.CollectionCount(0);
+        StartFrameCollection();
+        int pending = 1;
+        for (int i = 0; i < 4096 && pending == 1 && collections == GC.CollectionCount(0); i++)
+            pending = WasmGCFrame(1);
+        Check(pending == 1 && collections < GC.CollectionCount(0) && GC.GetGeneration(scene[2]!) == 1,
+              "The sweep did not yield with a promoted survivor.");
+        scene[2]!.Next = new Node { Value = 91, Payload = new byte[48 * 1024] };
+        GC.Collect(0);
+        Check(scene[2]?.Value == 73 && scene[2]?.Next?.Value == 91 && scene[2]?.Next?.Payload?.Length == 48 * 1024,
+              "An interrupted sweep lost a newly allocated object.");
+        StartFrameCollection();
+        GCSettings.LatencyMode = GCLatencyMode.Batch;
+        Check(WasmGCFrame(1) == 0, "Batch continued a pending frame.");
+        GC.Collect();
+        GCSettings.LatencyMode = GCLatencyMode.LowLatency;
+        int count = 0;
+        for (Node? node = scene[1]; node != null; node = node.Next)
+            count++;
+        Check(count == 16 * 1024, "An interrupted frame lost part of the graph.");
     }
 
     private static void TestMixedBlocks()

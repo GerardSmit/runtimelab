@@ -11,6 +11,7 @@ int WasmGCHeap::StartNoGCRegion(uint64_t total, bool lohSizeKnown, uint64_t lohS
     uint64_t loh = lohSizeKnown ? lohSize : total;
     if (soh + loh > m_available || soh + loh > INT32_MAX)
         return start_no_gc_too_large;
+    InterruptFrame();
 
     // Create the blocks for small objects now. A context retires when the
     // next object does not fit, which can leave up to a third of a block
@@ -362,8 +363,7 @@ uint32_t WasmGCHeap::GetMemoryLoad()
 
 int WasmGCHeap::GetLastGCPercentTimeInGC()
 {
-    uint64_t end = m_lastStart + m_lastPause;
-    return end > m_started ? static_cast<int>(m_pauseTotal * 100 / (end - m_started)) : 0;
+    return (int)(Current().pausePercent / 100);
 }
 
 void WasmGCHeap::GetMemoryInfo(uint64_t* highMemLoadThresholdBytes, uint64_t* totalAvailableMemoryBytes,
