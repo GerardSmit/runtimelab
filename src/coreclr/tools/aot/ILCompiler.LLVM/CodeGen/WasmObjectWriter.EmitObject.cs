@@ -83,8 +83,6 @@ namespace ILCompiler.ObjectWriter
             string externalObjectPath = Path.ChangeExtension(objectFilePath, "external.o");
             externalObjectWriter.WriteObject(externalObjectPath);
             compilationResults.Add(externalObjectPath);
-
-            compilationResults.SerializeToFile(Path.ChangeExtension(objectFilePath, "results.txt"));
         }
 
         private sealed class StackTraceIpCanaryNode : ObjectNode, ISymbolDefinitionNode

@@ -67,6 +67,10 @@ namespace ILCompiler
             // NAOT-LLVM: the data does not depend on the modules of the methods, so it is written while they are finished.
             NodeFactory.SetMarkingComplete();
             Parallel.ForEach([FinishModules, () => EmitObject(dumper)], _parallelOptions, action => action());
+
+            // The list is complete only now: the module of the debug info is added after the others are finished,
+            // and the object writer adds its files. Remove .tmp, then .o.
+            _compilationResults.SerializeToFile(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "results.txt"));
         }
 
         private void StartCompilation(string outputFile)
