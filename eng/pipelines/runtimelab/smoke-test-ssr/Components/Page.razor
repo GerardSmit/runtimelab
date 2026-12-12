@@ -1,0 +1,8 @@
+<LayoutView Layout="typeof(MainLayout)">
+    <Home Title="@Title" Items="Items" DelayMs="DelayMs" />
+</LayoutView>
+@code {
+    [Parameter] public string Title { get; set; } = "Home";
+    [Parameter] public List<string> Items { get; set; } = new();
+    [Parameter] public int DelayMs { get; set; } = 5;
+}
