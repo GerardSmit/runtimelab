@@ -83,25 +83,50 @@ The .NET Foundation licenses this file to you under the MIT license.
   <Target Name="CreateShimExes" />
 
   <!-- NAOT-LLVM: WasmOptimizeModule=true runs wasm-opt over the linked module of a browser app. It inlines and merges
-       small functions, so the engine compiles about 40% fewer functions at startup (the Blazor template starts about
-       8% faster) and the module is smaller. wasm-opt rewrites the code that the stack trace data refers to, so the
-       app must leave out the stack trace data (StackTraceSupport=false). -->
+       small functions, so the engine compiles fewer functions at startup and the module is smaller. The stack trace
+       data identifies methods by their function index, which wasm-opt changes: with stack traces, the module is
+       linked with its relocations ("emit-relocs"), and the "OptimizeWasmModule" task rewrites the indices after
+       wasm-opt. It keeps the methods that have stack trace data from being inlined, and leaves out the passes that
+       merge similar and identical functions, so their frames stay. -->
   <PropertyGroup>
     <WasmOptimizeModuleFlags Condition="'$(WasmOptimizeModuleFlags)' == ''">-Oz</WasmOptimizeModuleFlags>
   </PropertyGroup>
+
+  <UsingTask TaskName="OptimizeWasmModule" AssemblyFile="$(IlcBuildTasksPath)" />
+
+  <Target Name="_PrepareOptimizeWasmModule" BeforeTargets="LinkNativeLlvm"
+          Condition="'$(WasmOptimizeModule)' == 'true' and '$(_targetOS)' == 'browser' and '$(NativeLib)' != 'Static'">
+    <PropertyGroup>
+      <_WasmOptimizeModuleWithStackTraces Condition="'$(StackTraceSupport)' != 'false'">true</_WasmOptimizeModuleWithStackTraces>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(_WasmOptimizeModuleWithStackTraces)' == 'true'">
+      <LinkerArg Include="-Wl,--emit-relocs" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="OptimizeWasmModule" AfterTargets="LinkNativeLlvm"
           Condition="'$(WasmOptimizeModule)' == 'true' and '$(_targetOS)' == 'browser' and '$(NativeLib)' != 'Static'">
     <PropertyGroup>
       <_WasmModuleToOptimize>$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))</_WasmModuleToOptimize>
+      <_WasmOpt>$(_NativeWasmSdkBinPath)wasm-opt$(_HostToolExeExt)</_WasmOpt>
     </PropertyGroup>
 
-    <Error Condition="'$(StackTraceSupport)' != 'false'"
-           Text="WasmOptimizeModule=true needs StackTraceSupport=false: wasm-opt rewrites the code that the stack trace data refers to." />
     <Warning Condition="'$(NativeDebugSymbols)' == 'true'"
              Text="WasmOptimizeModule=true: the native debug information no longer matches the optimized module. Set NativeDebugSymbols=false." />
 
-    <Exec Command="&quot;$(_NativeWasmSdkBinPath)wasm-opt$(_HostToolExeExt)&quot; $(WasmOptimizeModuleFlags) &quot;$(_WasmModuleToOptimize)&quot; -o &quot;$(_WasmModuleToOptimize)&quot;" />
+    <Exec Condition="'$(_WasmOptimizeModuleWithStackTraces)' != 'true'"
+          Command="&quot;$(_WasmOpt)&quot; $(WasmOptimizeModuleFlags) &quot;$(_WasmModuleToOptimize)&quot; -o &quot;$(_WasmModuleToOptimize)&quot;" />
+    <PropertyGroup Condition="'$(_WasmOptimizeModuleWithStackTraces)' == 'true'">
+      <_WasmOptimizeModuleTaskFlags>$(WasmOptimizeModuleFlags) --skip-pass=merge-similar-functions</_WasmOptimizeModuleTaskFlags>
+      <!-- As ILC's method body folding: methods with identical code are only folded into one on request, since
+           a folded method then has the name of the other one in stack traces and "DiagnosticMethodInfo". -->
+      <_WasmOptimizeModuleTaskFlags Condition="'$(IlcFoldIdenticalMethodBodies)' != 'true'">$(_WasmOptimizeModuleTaskFlags) --skip-pass=duplicate-function-elimination</_WasmOptimizeModuleTaskFlags>
+    </PropertyGroup>
+
+    <OptimizeWasmModule Condition="'$(_WasmOptimizeModuleWithStackTraces)' == 'true'"
+                        WasmOpt="$(_WasmOpt)" Module="$(_WasmModuleToOptimize)"
+                        Flags="$(_WasmOptimizeModuleTaskFlags)" />
   </Target>
 
 </Project>
