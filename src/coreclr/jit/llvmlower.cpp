@@ -136,6 +136,23 @@ bool Llvm::NeedsSingleEntryTryRegions() const
 // The back edges are the DFS retreating edges; "fgInsertGCPolls" then inserts
 // the polls into the marked blocks.
 //
+// Every cycle of normal flow contains at least one retreating edge, since the
+// DFS walks all successors. A retreating edge can leave any block kind with
+// normal successors, so each one gets a poll on a block "fgInsertGCPolls"
+// accepts that is passed on every trip around the cycle:
+//
+//  - BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH, BBJ_CALLFINALLY: the block itself.
+//  - BBJ_CALLFINALLYRET: the paired BBJ_CALLFINALLY, which always runs just
+//    before it; the pair tail itself must stay empty. This is the back edge of
+//    "while (c) { try { } finally { } }" and of a "lock" or "using" at the end
+//    of a loop body when the finally is not cloned (always so in MinOpts).
+//  - BBJ_EHCATCHRET: the continuation, when it can hold a poll.
+//
+// A BBJ_EHFINALLYRET edge targets a pair tail, whose only predecessor is the
+// finally return, so it is never retreating. Cycles through a BBJ_EHFILTERRET
+// edge, or through a catch whose continuation cannot hold a poll, need an
+// exception thrown on every trip, and a throw calls into the runtime.
+//
 void Llvm::MarkLoopsForGcPolls()
 {
     if (JitConfig.JitGcPollLoops() == 0)
@@ -143,22 +160,48 @@ void Llvm::MarkLoopsForGcPolls()
         return;
     }
 
+    auto canHoldPoll = [](BasicBlock* block) {
+        return block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH, BBJ_CALLFINALLY, BBJ_RETURN, BBJ_THROW);
+    };
+
+    auto markForPoll = [this](BasicBlock* block) {
+        JITDUMP("Marking " FMT_BB " for a loop GC poll\n", block->bbNum);
+        block->SetFlags(BBF_NEEDS_GCPOLL);
+        _compiler->optMethodFlags |= OMF_NEEDS_GCPOLLS;
+    };
+
     FlowGraphDfsTree* dfsTree = _compiler->fgComputeDfs();
     for (BasicBlock* const block : _compiler->Blocks())
     {
-        if (!dfsTree->Contains(block) || !block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH))
+        if (!dfsTree->Contains(block))
         {
             continue;
         }
 
         for (BasicBlock* const succ : block->Succs())
         {
-            if (dfsTree->Contains(succ) && dfsTree->IsAncestor(succ, block))
+            if (!dfsTree->Contains(succ) || !dfsTree->IsAncestor(succ, block))
             {
-                block->SetFlags(BBF_NEEDS_GCPOLL);
-                _compiler->optMethodFlags |= OMF_NEEDS_GCPOLLS;
-                break;
+                continue;
             }
+
+            if (block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH, BBJ_CALLFINALLY))
+            {
+                markForPoll(block);
+            }
+            else if (block->isBBCallFinallyPairTail())
+            {
+                markForPoll(block->Prev());
+            }
+            else if (block->KindIs(BBJ_EHCATCHRET) && canHoldPoll(succ))
+            {
+                markForPoll(succ);
+            }
+            else
+            {
+                JITDUMP("Not polling on the retreating edge " FMT_BB " -> " FMT_BB "\n", block->bbNum, succ->bbNum);
+            }
+            break;
         }
     }
 }

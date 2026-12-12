@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestPriority>0</CLRTestPriority>
+    <CLRTestExitCode>100</CLRTestExitCode>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <!-- Needs a threaded runtime and libraries (WasmEnableThreads). -->
+    <CLRTestTargetUnsupported Condition="'$(TargetsWasm)' != 'true' or '$(WasmEnableThreads)' != 'true'">true</CLRTestTargetUnsupported>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="GcPollLoops.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="GcPollLoops.IL.ilproj" />
+  </ItemGroup>
+</Project>
