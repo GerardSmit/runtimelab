@@ -148,11 +148,13 @@ namespace ILCompiler.ObjectWriter
                     continue;
                 }
 
-                // Declare functions with their real signatures where known: some linkers (e. g. wasm-ld) check them,
-                // and the definitions (e. g. in the code compiled by the Jit) have to match the declarations.
-                string declaration = TryGetFunctionType(symbol, out LlvmFunctionType type)
-                    ? $"declare {GetLlvmReturnType(type)} {name}({string.Join(", ", GetLlvmParameterTypes(type))})"
-                    : $"declare void {name}()";
+                // Declare functions with their real signatures: some linkers (e. g. wasm-ld) check them, and the
+                // definitions (e. g. in the code compiled by the Jit) have to match the declarations.
+                if (!TryGetFunctionType(symbol, out LlvmFunctionType type))
+                {
+                    throw new NotSupportedException($"Unknown signature for function symbol: {symbol}");
+                }
+                string declaration = $"declare {GetLlvmReturnType(type)} {name}({string.Join(", ", GetLlvmParameterTypes(type))})";
                 if (symbol is ExternWasmMethodNode wasmImport &&
                     wasmImport.GetImportModuleAndName(_compilation, out string importModule, out string importName))
                 {
