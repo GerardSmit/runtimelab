@@ -442,7 +442,11 @@ internal static class Program
         // Tasks that are awaited later, or more than once.
         Task<long> task = ReturnLong(yield: true);
         Task<Mixed> structTask = ReturnStruct(yield: true);
-        Check(!task.IsCompleted);
+        // Native targets run the yielded continuation on another thread, which may already have finished it.
+        if (OperatingSystem.IsBrowser() || OperatingSystem.IsWasi())
+        {
+            Check(!task.IsCompleted);
+        }
         Check((await structTask).F == 6);
         Check(await task == long.MinValue + 1);
         Check(await task == long.MinValue + 1);

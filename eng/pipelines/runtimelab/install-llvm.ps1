@@ -134,7 +134,7 @@ foreach ($Config in $Configs | % { if ($_ -eq "Checked") { "Debug" } else { $_ }
             "--build", $BuildDirPath,
             "--parallel", $([Environment]::ProcessorCount),
             "--config", $LlvmConfig,
-            "--target", "LLVMCore", "LLVMBitWriter"
+            "--target", "LLVMCore", "LLVMBitWriter", "LLVMAsmParser"
 
         Write-Host "Invoking Cmake build: 'cmake $CmakeBuildCommandLine'"
         cmake @CmakeBuildCommandLine || Write-Error "CMake build failed"
