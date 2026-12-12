@@ -97,7 +97,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                 LlvmValueType.I64 => WasmValueType.I64,
                 LlvmValueType.Float => WasmValueType.F32,
                 LlvmValueType.Double => WasmValueType.F64,
-                LlvmValueType.Ptr => WasmAbi.GetNaturalIntType(target),
+                LlvmValueType.Ptr => LlvmMethodAbi.GetNaturalIntType(target),
                 _ => throw new UnreachableException(type.ToString())
             };
 
@@ -123,7 +123,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
     // (src/coreclr/jit/llvmcodegen.cpp, "createFunctionType" and friends) uses for the same methods; pointer
     // types in particular are NOT interchangeable with integers in LLVM IR.
     //
-    // Unlike "WasmAbi", which maps every pointer-like value to an integer:
+    // Unlike "LlvmMethodAbi", which maps every pointer-like value to an integer:
     //  - Shadow stack, object references, byrefs, unmanaged pointers, function pointers, return buffers,
     //    "by reference" structs and the generic context are 'ptr' (llvmtypes.cpp: "getLlvmTypeForVarType",
     //    "getLlvmTypeForCorInfoType"; llvmlower.cpp: "initializeLlvmArgInfo").
@@ -298,7 +298,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
 
             if (method.IsAsyncCall())
             {
-                parameters[index++] = LlvmValueType.Ptr; // Continuation, as in "WasmAbi".
+                parameters[index++] = LlvmValueType.Ptr; // Continuation, as in "LlvmMethodAbi".
             }
 
             bool sysV = nativeAbi && target.Architecture == TargetArchitecture.X64 && !target.IsWindows;
@@ -440,7 +440,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
             }
 
             LlvmValueType value = classifier != null ? classifier.GetNativeStructType(type, isReturn, vectorCall) :
-                WasmAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar ? GetTypeForTypeDesc(scalar) : LlvmValueType.Void;
+                LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar ? GetTypeForTypeDesc(scalar) : LlvmValueType.Void;
             indirect = value == LlvmValueType.Void;
             return indirect && !isReturn ? LlvmValueType.Ptr : value;
         }

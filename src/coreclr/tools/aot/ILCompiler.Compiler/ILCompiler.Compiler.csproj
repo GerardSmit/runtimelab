@@ -507,7 +507,7 @@
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\IStubEmitter.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmAbi.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmIrEmitter.cs" />
-    <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\WasmAbi.cs" />
+    <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmMethodAbi.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmMethodLevelVirtualUnwindModel.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmPreciseVirtualUnwindInfoNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmStackTraceCallSitesNode.cs" />

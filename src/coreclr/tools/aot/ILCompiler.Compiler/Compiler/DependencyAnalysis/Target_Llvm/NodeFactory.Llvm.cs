@@ -17,8 +17,8 @@ namespace ILCompiler.DependencyAnalysis
         // The signatures of the extern function symbols, which only carry a name.
         public ExternFunctionSignatures ExternFunctionSignatures { get; } = new ExternFunctionSignatures();
 
-        // The list of the thunk pools for the runtime (see "WasmThunkPoolNode" in ILCompiler.LLVM). Not used by the scanner.
-        protected virtual WasmThunkPoolDirectoryNodeBase CreateWasmThunkPoolDirectoryNode() => null;
+        // The list of the thunk pools for the runtime (see "LlvmThunkPoolNode" in ILCompiler.LLVM). Not used by the scanner.
+        protected virtual LlvmThunkPoolDirectoryNodeBase CreateLlvmThunkPoolDirectoryNode() => null;
 
         private void AddLlvmSpecificSections(ReadyToRunHeaderNode header)
         {
@@ -28,20 +28,20 @@ namespace ILCompiler.DependencyAnalysis
             if (_context.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise)
             {
                 LlvmPreciseVirtualUnwindInfoNode node = new LlvmPreciseVirtualUnwindInfoNode();
-                header.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdWasmPreciseVirtualUnwindInfo), node);
+                header.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdLlvmPreciseVirtualUnwindInfo), node);
 
                 LlvmStackTraceCallSitesNode callSitesNode = new LlvmStackTraceCallSitesNode();
-                header.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdWasmStackTraceCallSites), callSitesNode);
+                header.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdLlvmStackTraceCallSites), callSitesNode);
             }
 
-            if (CreateWasmThunkPoolDirectoryNode() is WasmThunkPoolDirectoryNodeBase thunkPoolDirectory)
+            if (CreateLlvmThunkPoolDirectoryNode() is LlvmThunkPoolDirectoryNodeBase thunkPoolDirectory)
             {
-                header.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdWasmThunkPools), thunkPoolDirectory);
+                header.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdLlvmThunkPools), thunkPoolDirectory);
             }
         }
     }
 
-    public abstract class WasmThunkPoolDirectoryNodeBase : ObjectNode, ISymbolDefinitionNode
+    public abstract class LlvmThunkPoolDirectoryNodeBase : ObjectNode, ISymbolDefinitionNode
     {
         public int Offset => 0;
         public abstract void AppendMangledName(NameMangler nameMangler, Internal.Text.Utf8StringBuilder sb);

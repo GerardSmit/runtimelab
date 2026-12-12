@@ -20,7 +20,7 @@ namespace ILCompiler.DependencyAnalysis
     {
         public WasmFunctionType GetWasmFunctionType(NodeFactory factory)
         {
-            WasmValueType wasmPointerType = WasmAbi.GetNaturalIntType(factory.Target);
+            WasmValueType wasmPointerType = LlvmMethodAbi.GetNaturalIntType(factory.Target);
             switch (_id)
             {
                 case ReadyToRunHelperId.GetNonGCStaticBase:

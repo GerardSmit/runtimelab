@@ -7,19 +7,19 @@ using Internal.TypeSystem;
 
 namespace ILCompiler.DependencyAnalysis.Wasm
 {
-    public static class WasmAbi
+    public static class LlvmMethodAbi
     {
         public static WasmValueType GetNaturalIntType(TargetDetails target) =>
             target.PointerSize == 4 ? WasmValueType.I32 : WasmValueType.I64;
 
-        public static bool HasWasmFunctionType(MethodDesc method, WasmFunctionType type, WasmFunctionAbiOptions options = 0)
+        public static bool HasWasmFunctionType(MethodDesc method, WasmFunctionType type, LlvmFunctionAbiOptions options = 0)
         {
             WasmFunctionType? expectedType = type;
             GetWasmFunctionTypeImpl(ref expectedType, method, options);
             return expectedType != null;
         }
 
-        public static WasmFunctionType GetWasmFunctionType(MethodDesc method, WasmFunctionAbiOptions options = 0)
+        public static WasmFunctionType GetWasmFunctionType(MethodDesc method, LlvmFunctionAbiOptions options = 0)
         {
             WasmFunctionType? type = null;
             GetWasmFunctionTypeImpl(ref type, method, options);
@@ -74,7 +74,7 @@ namespace ILCompiler.DependencyAnalysis.Wasm
         }
 
         private static void GetWasmFunctionTypeImpl(
-            ref WasmFunctionType? expectedType, MethodDesc method, WasmFunctionAbiOptions options = 0)
+            ref WasmFunctionType? expectedType, MethodDesc method, LlvmFunctionAbiOptions options = 0)
         {
             MethodSignature signature = method.Signature;
             WasmValueType wasmPointerType = GetNaturalIntType(signature.Context.Target);
@@ -102,7 +102,7 @@ namespace ILCompiler.DependencyAnalysis.Wasm
                 maxWasmSigLength > 100 ? new WasmValueType[maxWasmSigLength] : stackalloc WasmValueType[maxWasmSigLength];
 
             int index = 0;
-            if ((options & WasmFunctionAbiOptions.IsNative) == 0)
+            if ((options & LlvmFunctionAbiOptions.IsNative) == 0)
             {
                 wasmParamTypes[index++] = wasmPointerType; // Shadow stack.
             }
@@ -206,7 +206,7 @@ namespace ILCompiler.DependencyAnalysis.Wasm
     }
 
     [Flags]
-    public enum WasmFunctionAbiOptions
+    public enum LlvmFunctionAbiOptions
     {
         IsNative = 0x1,
     }

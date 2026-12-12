@@ -10,7 +10,7 @@
 #include <windows.h>
 #endif
 
-#if defined(TARGET_WASI) || defined(HOST_WASM) // NAOT-LLVM: HOST_WASM for the startup failure message
+#if defined(TARGET_WASI) || defined(HOST_WASM) || defined(TARGET_LLVM) // NAOT-LLVM: HOST_WASM and TARGET_LLVM for the startup failure message
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -229,10 +229,10 @@ static int InitializeRuntime()
 #endif
         ))
     {
-#ifdef HOST_WASM
+#if defined(HOST_WASM) || defined(TARGET_LLVM)
         // NAOT-LLVM: the exit code alone does not tell a WASM host that the app never started.
         fputs("Failed to initialize the .NET runtime.\n", stderr);
-#endif // HOST_WASM
+#endif // HOST_WASM || TARGET_LLVM
         return -1;
     }
 

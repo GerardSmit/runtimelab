@@ -91,7 +91,7 @@ namespace Internal.JitInterface
 
                 default:
                     // TODO-LLVM: Add native classifiers for the remaining architectures.
-                    return WasmAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar
+                    return LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar
                         ? LlvmAbi.GetTypeForTypeDesc(scalar) : LlvmValueType.Void;
             }
         }

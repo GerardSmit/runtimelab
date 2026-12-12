@@ -53,7 +53,7 @@ namespace ILCompiler.DependencyAnalysis
             {
                 case null:
                     _methods = method;
-                    _signature = WasmAbi.GetWasmFunctionType(method, WasmFunctionAbiOptions.IsNative);
+                    _signature = LlvmMethodAbi.GetWasmFunctionType(method, LlvmFunctionAbiOptions.IsNative);
                     return;
 
                 case MethodDesc oneMethod:
@@ -68,7 +68,7 @@ namespace ILCompiler.DependencyAnalysis
                     break;
             }
 
-            if (_signature != null && !WasmAbi.HasWasmFunctionType(method, Signature, WasmFunctionAbiOptions.IsNative))
+            if (_signature != null && !LlvmMethodAbi.HasWasmFunctionType(method, Signature, LlvmFunctionAbiOptions.IsNative))
             {
                 _signature = null; // Mismatch!
             }

@@ -872,8 +872,8 @@ namespace ILCompiler.ObjectWriter
                         return wasmFunctionNode.GetWasmFunctionType(factory);
                     case IMethodNode methodNode:
                         // Reverse P/Invoke methods use the native ABI.
-                        return WasmAbi.GetWasmFunctionType(methodNode.Method,
-                            methodNode.Method.IsUnmanagedCallersOnly ? WasmFunctionAbiOptions.IsNative : 0);
+                        return LlvmMethodAbi.GetWasmFunctionType(methodNode.Method,
+                            methodNode.Method.IsUnmanagedCallersOnly ? LlvmFunctionAbiOptions.IsNative : 0);
                     case ExternFunctionSymbolNode externFunctionNode
                         when factory.ExternFunctionSignatures.TryGetWasmFunctionType(factory, externFunctionNode.Utf8Name, out WasmFunctionType type):
                         return type;

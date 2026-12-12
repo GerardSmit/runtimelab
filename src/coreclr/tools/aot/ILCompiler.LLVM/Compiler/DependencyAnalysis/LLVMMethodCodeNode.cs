@@ -58,7 +58,7 @@ namespace ILCompiler.DependencyAnalysis
         {
             if (factory.Target.IsWasm && factory.TypeSystemContext.IsWasmThunkTarget(_method))
             {
-                AddDependency(((LLVMCodegenNodeFactory)factory).WasmThunkPool(_method), "Thunks for the thunk target");
+                AddDependency(((LLVMCodegenNodeFactory)factory).LlvmThunkPool(_method), "Thunks for the thunk target");
             }
 
             // A special unboxing thunk can inline its canonical target completely. The delegate still
