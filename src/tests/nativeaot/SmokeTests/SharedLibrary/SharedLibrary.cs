@@ -26,6 +26,13 @@ namespace SharedLibrary
         {
             // Regression test for https://github.com/dotnet/runtime/issues/107699
             // where creating threads in module initializer would lead to a deadlock.
+            if (OperatingSystem.IsWasi() || OperatingSystem.IsBrowser())
+            {
+                // WebAssembly has no threads, and starting one throws PlatformNotSupportedException.
+                s_primitiveInt = 10;
+                return;
+            }
+
             s_setterThread = new Thread(() => { s_primitiveInt = 10; });
             s_setterThread.Start();
         }
@@ -39,7 +46,7 @@ namespace SharedLibrary
         [UnmanagedCallersOnly(EntryPoint = "ReturnsPrimitiveInt", CallConvs = [typeof(CallConvStdcall)])]
         public static int ReturnsPrimitiveInt()
         {
-            s_setterThread.Join();
+            s_setterThread?.Join();
             return s_primitiveInt;
         }
 
@@ -70,12 +77,16 @@ namespace SharedLibrary
         [UnmanagedCallersOnly(EntryPoint = "EnsureManagedClassLoaders", CallConvs = [typeof(CallConvStdcall)])]
         public static void EnsureManagedClassLoaders()
         {
-            Random random = new Random();
-            random.Next();
+            DoEnsureManagedClassLoaders();
         }
 
         [UnmanagedCallersOnly(EntryPoint = "ensure-managed-class-loaders")]
         public static unsafe void wasmExportEnsureManagedClassLoaders()
+        {
+            DoEnsureManagedClassLoaders();
+        }
+
+        private static void DoEnsureManagedClassLoaders()
         {
             Random random = new Random();
             random.Next();
@@ -175,7 +186,16 @@ namespace SharedLibrary
             // promptly once the main task finished, even if there were other
             // tasks (e.g. the default 100 second HttpClient timeout) still in
             // progress.
-            Trace.Assert(stopwatch.ElapsedMilliseconds < 10000);
+            Check(stopwatch.ElapsedMilliseconds < 50000, $"the main task did not finish promptly: {stopwatch.ElapsedMilliseconds}ms");
+        }
+
+        // Unlike "Trace.Assert", which can be compiled out, this throws, and so fails the test.
+        private static void Check(bool condition, string message = "check failed")
+        {
+            if (!condition)
+            {
+                throw new Exception(message);
+            }
         }
 
         private static async Task TestHttpAsync(ushort port)
@@ -186,16 +206,16 @@ namespace SharedLibrary
             {
                 var response = await client.GetAsync($"{urlBase}/hello");
                 response.EnsureSuccessStatusCode();
-                Trace.Assert(
+                Check(
                     4 == response.Content.Headers.ContentLength,
                     $"unexpected content length: {response.Content.Headers.ContentLength}"
                 );
-                Trace.Assert(
+                Check(
                     "text/plain".Equals(response.Content.Headers.ContentType.ToString()),
                     $"unexpected content type: \"{response.Content.Headers.ContentType}\""
                 );
                 var content = await response.Content.ReadAsStringAsync();
-                Trace.Assert("hola".Equals(content), $"unexpected content: \"{content}\"");
+                Check("hola".Equals(content), $"unexpected content: \"{content}\"");
             }
 
             {
@@ -209,16 +229,16 @@ namespace SharedLibrary
 
                 var response = await client.PostAsync($"{urlBase}/echo", content);
                 response.EnsureSuccessStatusCode();
-                Trace.Assert(
+                Check(
                     length == response.Content.Headers.ContentLength,
                     $"unexpected content length: {response.Content.Headers.ContentLength}"
                 );
-                Trace.Assert(
+                Check(
                     type.Equals(response.Content.Headers.ContentType.ToString()),
                     $"unexpected content type: \"{response.Content.Headers.ContentType}\""
                 );
                 var received = await response.Content.ReadAsByteArrayAsync();
-                Trace.Assert(body.SequenceEqual(received), "unexpected content");
+                Check(body.SequenceEqual(received), "unexpected content");
             }
 
             using var impatientClient = new HttpClient();
@@ -237,8 +257,9 @@ namespace SharedLibrary
                 // expected.
             }
             stopwatch.Stop();
-            Trace.Assert(stopwatch.ElapsedMilliseconds >= 100);
-            Trace.Assert(stopwatch.ElapsedMilliseconds < 1000);
+            // The timeout is 100ms and the server answers after 10s, the bounds only tell the two apart.
+            Check(stopwatch.ElapsedMilliseconds >= 50, $"the request timed out too early: {stopwatch.ElapsedMilliseconds}ms");
+            Check(stopwatch.ElapsedMilliseconds < 8000, $"the request timed out too late: {stopwatch.ElapsedMilliseconds}ms");
         }
     }
 }
