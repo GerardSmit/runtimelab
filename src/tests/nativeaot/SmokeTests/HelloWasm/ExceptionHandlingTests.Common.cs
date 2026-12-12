@@ -73,13 +73,9 @@ internal unsafe partial class Program
         TestVirtualUnwindStackNoPopOnNestedUnwindingCatch();
         TestVirtualUnwindStackNoPopOnMutuallyProtectingUnwindingCatch();
         TestVirtualUnwindStackPopSelfOnUnwindingFault();
-#if !SKIP_ISSUE_207 // TODO-LLVM: invalid rethrow with precise virtual unwinding and wasm exceptions (https://github.com/GerardSmit/runtimelab/issues/207).
         TestVirtualUnwindStackPopSelfOnNestedUnwindingFault();
-#endif
         TestVirtualUnwindStackPopOnUnwindingFault();
-#if !SKIP_ISSUE_207 // TODO-LLVM: invalid rethrow with precise virtual unwinding and wasm exceptions (https://github.com/GerardSmit/runtimelab/issues/207).
         TestVirtualUnwindStackNoPopOnUnwindingFault();
-#endif
         TestVirtualUnwindStackNoPopOnNestedUnwindingFault();
 
         TestContainedNestedDispatchSingleFrame();

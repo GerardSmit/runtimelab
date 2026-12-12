@@ -2,8 +2,6 @@
   <!-- HelloWasm with precise virtual unwinding, which the browser does not use by default (WASI does). -->
   <PropertyGroup>
     <IlcWasmMethodLevelVirtualUnwindModel>precise</IlcWasmMethodLevelVirtualUnwindModel>
-    <!-- TODO-LLVM: https://github.com/GerardSmit/runtimelab/issues/207 -->
-    <DefineConstants>$(DefineConstants);SKIP_ISSUE_207</DefineConstants>
     <CLRTestTargetUnsupported Condition="'$(TargetsBrowser)' != 'true'">true</CLRTestTargetUnsupported>
   </PropertyGroup>
   <Import Project="HelloWasm.props" />

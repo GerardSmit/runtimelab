@@ -158,6 +158,19 @@ void Llvm::annotateFunctions()
         llvmFunc->addParamAttr(argNum, derefAttr);
     };
 
+    // TODO-LLVM: with WASM exceptions, LLVM mishandles a pad that rethrows its exception after a protected region
+    // nested in the same pad: legacy EH gets the "rethrow" depth wrong (an invalid module) and exnref EH crashes the
+    // compiler (https://github.com/GerardSmit/runtimelab/issues/207). The pads of finally handlers call the finally
+    // funclet and then rethrow, so keep funclets with protected regions out of them by not inlining these funclets.
+    jitstd::vector<bool> funcHasProtectedRegion(_compiler->compFuncCount(), false, _compiler->getAllocator(CMK_Codegen));
+    if (m_ehModel == CORINFO_LLVM_EH_WASM)
+    {
+        for (unsigned ehIndex = 0; ehIndex < _compiler->compHndBBtabCount; ehIndex++)
+        {
+            funcHasProtectedRegion[getLlvmFunctionIndexForProtectedRegion(ehIndex)] = true;
+        }
+    }
+
     for (unsigned funcIdx = 0; funcIdx < _compiler->compFuncCount(); funcIdx++)
     {
         Function* llvmFunc = m_functions[funcIdx].LlvmFunction;
@@ -178,6 +191,11 @@ void Llvm::annotateFunctions()
         if ((m_ehModel == CORINFO_LLVM_EH_NATIVE) || m_context->Module.getTargetTriple().isOSWindows())
         {
             llvmFunc->setUWTableKind(llvm::UWTableKind::Sync);
+        }
+
+        if ((funcIdx != ROOT_FUNC_IDX) && funcHasProtectedRegion[funcIdx])
+        {
+            llvmFunc->addFnAttr(llvm::Attribute::NoInline);
         }
 
         if (_compiler->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_MIN_OPT))

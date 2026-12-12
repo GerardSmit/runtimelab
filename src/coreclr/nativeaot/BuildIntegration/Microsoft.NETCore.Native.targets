@@ -170,6 +170,9 @@ The .NET Foundation licenses this file to you under the MIT license.
          By default the "pthreadPoolInitialSize" of the dotnet.js config, else room for a thread pool thread per core and
          the runtime's own threads. -->
     <WasmPThreadPoolInitialSize Condition="'$(WasmPThreadPoolInitialSize)' == ''">(typeof dotnetInternals=='object'&amp;&amp;dotnetInternals?.[2]?.pthreadPoolInitialSize)||Math.max(globalThis.navigator?.hardwareConcurrency??0,4)+8</WasmPThreadPoolInitialSize>
+    <!-- WASM exceptions use the standardized "exnref" instructions (try_table, throw_ref), like upstream. Engines that only
+         have the legacy instructions (try, catch, rethrow) need WasmEnableLegacyExceptionHandling. -->
+    <WasmEnableLegacyExceptionHandling Condition="'$(WasmEnableLegacyExceptionHandling)' == ''">false</WasmEnableLegacyExceptionHandling>
     <IlcLlvmExceptionHandlingModel Condition="'$(WasmEnableExceptionHandling)' == 'true'">wasm</IlcLlvmExceptionHandlingModel>
     <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == '' and '$(_targetOS)' == 'browser'">cpp</IlcLlvmExceptionHandlingModel>
     <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == ''">emulated</IlcLlvmExceptionHandlingModel>
@@ -526,6 +529,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CompileWasmArgs Condition="'$(WasmEnableNonTrappingFloatToIntConversions)' == 'true'">$(CompileWasmArgs) -mnontrapping-fptoint</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableSIMD)' == 'true'">$(CompileWasmArgs) -msimd128</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'">$(CompileWasmArgs) -fwasm-exceptions</CompileWasmArgs>
+      <CompileWasmArgs Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm' and '$(WasmEnableLegacyExceptionHandling)' != 'true'">$(CompileWasmArgs) -mllvm -wasm-use-legacy-eh=false</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableThreads)' == 'true'">$(CompileWasmArgs) -pthread</CompileWasmArgs>
     </PropertyGroup>
 
@@ -747,6 +751,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-s DISABLE_EXCEPTION_CATCHING=0" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'cpp'" />
       <!-- Selects the variants of the system libraries built for WASM exceptions; they define the exception tag. -->
       <CustomLinkerArg Include="-fwasm-exceptions" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
+      <CustomLinkerArg Include="-sWASM_LEGACY_EXCEPTIONS=0" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm' and '$(WasmEnableLegacyExceptionHandling)' != 'true'" />
       <CustomLinkerArg Include="-s MAXIMUM_MEMORY=$(EmccMaximumHeapSize)" Condition="'$(EmccMaximumHeapSize)' != ''" />
       <CustomLinkerArg Include="-s INITIAL_MEMORY=$(EmccInitialHeapSize)" Condition="'$(EmccInitialHeapSize)' != ''" />
       <CustomLinkerArg Include="-s ASSERTIONS=1" Condition="'$(EmccEnableAssertions)' == 'true'" />
