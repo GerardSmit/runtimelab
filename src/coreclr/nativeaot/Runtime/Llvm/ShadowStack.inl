@@ -30,7 +30,7 @@ namespace
 
     // Keep in sync with ReflectionMapBlob ("MetadataBlob.cs").
     constexpr uint32_t BlobIdStackTraceMethodRvaToTokenMapping = 27;
-    constexpr uint32_t BlobIdWasmPreciseVirtualUnwindInfo = 37;
+    constexpr uint32_t BlobIdLlvmPreciseVirtualUnwindInfo = 37;
 
     // A frame either starts with (at its top) the address of its precise virtual unwind info, or, when
     // it has no EH or GC roots, its size in slots. The walker tells them apart by this limit: no image
@@ -49,7 +49,7 @@ namespace
         void Init(TypeManager* manager)
         {
             inlineData.Init(manager, BlobIdStackTraceMethodRvaToTokenMapping);
-            outlinedData.Init(manager, BlobIdWasmPreciseVirtualUnwindInfo);
+            outlinedData.Init(manager, BlobIdLlvmPreciseVirtualUnwindInfo);
             ASSERT(inlineData.start == 0 || inlineData.start >= AbsoluteFrameSizeLimit);
             ASSERT(outlinedData.start == 0 || outlinedData.start >= AbsoluteFrameSizeLimit);
         }

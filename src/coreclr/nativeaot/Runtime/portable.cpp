@@ -400,7 +400,7 @@ FCIMPLEND
 // Defined in PalUnix.cpp and read by "RhGetCurrentThunkContext".
 extern PLATFORM_THREAD_LOCAL intptr_t tls_thunkData;
 
-// Called by the ahead-of-time compiled thunks (see "WasmThunkPoolNode" in the compiler) before they call their
+// Called by the ahead-of-time compiled thunks (see "LlvmThunkPoolNode" in the compiler) before they call their
 // target. This is the equivalent of what "RhCommonStub" does on other targets.
 EXTERN_C void RhpSetThunkContext(intptr_t context)
 {

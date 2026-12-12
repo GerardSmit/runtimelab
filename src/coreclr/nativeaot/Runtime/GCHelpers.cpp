@@ -88,11 +88,11 @@ bool InitializeGC()
     hr = g_pGCHeap->Initialize();
     if (FAILED(hr))
     {
-#ifdef HOST_WASM
+#ifdef TARGET_LLVM
         // NAOT-LLVM: say why the app is about to exit.
         fprintf(stderr, "GC heap initialization failed with HRESULT 0x%08X%s.\n", (unsigned int)hr,
             (hr == E_OUTOFMEMORY) ? " (out of memory)" : "");
-#endif // HOST_WASM
+#endif // TARGET_LLVM
         return false;
     }
 

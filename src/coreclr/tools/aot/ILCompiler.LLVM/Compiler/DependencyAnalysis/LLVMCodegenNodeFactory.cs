@@ -22,7 +22,7 @@ namespace ILCompiler.DependencyAnalysis
         private readonly Dictionary<string, ExternMethodCellNode> _externMethodCells = new();
         private readonly NodeCache<ExternMethodCellNode, ExternWasmMethodNode> _externWasmMethods =
             new(methodCell => new ExternWasmMethodNode(methodCell));
-        private readonly ConcurrentDictionary<MethodDesc, WasmThunkPoolNode> _wasmThunkPools = new();
+        private readonly ConcurrentDictionary<MethodDesc, LlvmThunkPoolNode> _llvmThunkPools = new();
 
         public LLVMCodegenNodeFactory(
             LLVMCodegenConfigProvider options,
@@ -110,15 +110,15 @@ namespace ILCompiler.DependencyAnalysis
         internal ISymbolNode WasmSetThunkContextHelper { get; } = new WasmSetThunkContextHelperNode();
 
         /// <summary>
-        /// Gets the pool of statically compiled thunks for a thunk target. See <see cref="WasmThunkPoolNode"/>.
+        /// Gets the pool of statically compiled thunks for a thunk target. See <see cref="LlvmThunkPoolNode"/>.
         /// </summary>
-        internal WasmThunkPoolNode WasmThunkPool(MethodDesc target) =>
-            _wasmThunkPools.GetOrAdd(target, static target => new WasmThunkPoolNode(target));
+        internal LlvmThunkPoolNode LlvmThunkPool(MethodDesc target) =>
+            _llvmThunkPools.GetOrAdd(target, static target => new LlvmThunkPoolNode(target));
 
-        internal List<WasmThunkPoolNode> GetMarkedWasmThunkPools()
+        internal List<LlvmThunkPoolNode> GetMarkedLlvmThunkPools()
         {
-            List<WasmThunkPoolNode> pools = new();
-            foreach (WasmThunkPoolNode pool in _wasmThunkPools.Values)
+            List<LlvmThunkPoolNode> pools = new();
+            foreach (LlvmThunkPoolNode pool in _llvmThunkPools.Values)
             {
                 if (pool.Marked)
                 {
@@ -129,8 +129,8 @@ namespace ILCompiler.DependencyAnalysis
             return pools;
         }
 
-        protected override WasmThunkPoolDirectoryNodeBase CreateWasmThunkPoolDirectoryNode() =>
-            Target.IsWasm ? new WasmThunkPoolDirectoryNode() : null;
+        protected override LlvmThunkPoolDirectoryNodeBase CreateLlvmThunkPoolDirectoryNode() =>
+            Target.IsWasm ? new LlvmThunkPoolDirectoryNode() : null;
 
         protected override IMethodNode CreateMethodEntrypointNode(MethodDesc method)
         {

@@ -76,7 +76,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
 
             if (TryGetRuntimeImport(factory, name, out MethodDesc method))
             {
-                type = WasmAbi.GetWasmFunctionType(method);
+                type = LlvmMethodAbi.GetWasmFunctionType(method);
                 return true;
             }
 

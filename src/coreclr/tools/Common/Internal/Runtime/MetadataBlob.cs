@@ -45,8 +45,8 @@ namespace Internal.Runtime
         GenericMethodsHashtable                     = 35,
         ExactMethodInstantiationsHashtable          = 36,
 
-        BlobIdWasmPreciseVirtualUnwindInfo          = 37,
-        BlobIdWasmThunkPools                        = 38,
-        BlobIdWasmStackTraceCallSites               = 39,
+        BlobIdLlvmPreciseVirtualUnwindInfo          = 37,
+        BlobIdLlvmThunkPools                        = 38,
+        BlobIdLlvmStackTraceCallSites               = 39,
     }
 }

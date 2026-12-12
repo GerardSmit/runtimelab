@@ -47,7 +47,7 @@ namespace Internal.StackTraceMetadata
                 {
                     byte* pCallSites;
                     uint callSitesSize;
-                    if (RuntimeAugments.FindBlob(module, (int)ReflectionMapBlob.BlobIdWasmStackTraceCallSites, (nint)(&pCallSites), (nint)(&callSitesSize)) &&
+                    if (RuntimeAugments.FindBlob(module, (int)ReflectionMapBlob.BlobIdLlvmStackTraceCallSites, (nint)(&pCallSites), (nint)(&callSitesSize)) &&
                         (byte*)stackTraceIp >= pCallSites && (byte*)stackTraceIp < pCallSites + callSitesSize)
                     {
                         void** pCallSite = (void**)stackTraceIp;
@@ -106,7 +106,7 @@ namespace Internal.StackTraceMetadata
                 // First, see if we have any 'outlined' data.
                 byte* pUnwindInfo;
                 uint pUnwindInfoTotalSize;
-                if (RuntimeAugments.FindBlob(module, (int)ReflectionMapBlob.BlobIdWasmPreciseVirtualUnwindInfo, (nint)(&pUnwindInfo), (nint)(&pUnwindInfoTotalSize)))
+                if (RuntimeAugments.FindBlob(module, (int)ReflectionMapBlob.BlobIdLlvmPreciseVirtualUnwindInfo, (nint)(&pUnwindInfo), (nint)(&pUnwindInfoTotalSize)))
                 {
                     byte* pUnwindInfoEnd = pUnwindInfo + pUnwindInfoTotalSize;
                     while (pUnwindInfo < pUnwindInfoEnd)

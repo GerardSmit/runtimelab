@@ -3,7 +3,7 @@
 
 //
 // WASM cannot create code at run time, and the caller and callee signatures must match. The thunks are therefore
-// compiled ahead of time, in fixed-size pools, one pool for each thunk target (see "WasmThunkPoolNode" in the
+// compiled ahead of time, in fixed-size pools, one pool for each thunk target (see "LlvmThunkPoolNode" in the
 // compiler). A thunk stores the context of its slot with "RhpSetThunkContext" and calls the target, which reads
 // it back with "RhGetCurrentThunkContext", just like on other targets. The differences are that allocating a thunk
 // requires the target up front, and that it fails once the pool of that target is exhausted.
@@ -165,9 +165,9 @@ namespace System.Runtime
                 {
                     byte* pBlob;
                     uint cbBlob;
-                    if (RuntimeImports.RhFindBlob(module, (uint)ReflectionMapBlob.BlobIdWasmThunkPools, &pBlob, &cbBlob))
+                    if (RuntimeImports.RhFindBlob(module, (uint)ReflectionMapBlob.BlobIdLlvmThunkPools, &pBlob, &cbBlob))
                     {
-                        // Keep in sync with "WasmThunkPoolDirectoryNode": nint Count; ThunkPool* Pools[Count].
+                        // Keep in sync with "LlvmThunkPoolDirectoryNode": nint Count; ThunkPool* Pools[Count].
                         nint poolCount = *(nint*)pBlob;
                         IntPtr** pPools = (IntPtr**)(pBlob + sizeof(nint));
                         for (nint i = 0; i < poolCount; i++)
@@ -186,7 +186,7 @@ namespace System.Runtime
 
         private sealed class ThunkPool
         {
-            // Keep in sync with "WasmThunkPoolNode": nint Target; nint Count; nint Thunks[Count]; nint Contexts[Count].
+            // Keep in sync with "LlvmThunkPoolNode": nint Target; nint Count; nint Thunks[Count]; nint Contexts[Count].
             private const int HeaderSlotCount = 2;
 
             private readonly IntPtr* _pool;

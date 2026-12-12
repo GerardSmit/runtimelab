@@ -31,7 +31,7 @@ namespace ILCompiler.DependencyAnalysis.Wasm
         {
             WasmFunctionType signature = caller is IWasmFunctionNode function
                 ? function.GetWasmFunctionType(_factory)
-                : WasmAbi.GetWasmFunctionType(((IMethodNode)caller).Method);
+                : LlvmMethodAbi.GetWasmFunctionType(((IMethodNode)caller).Method);
             bool mismatch = !signature.Results.IsEmpty;
             if (_factory.TargetsEmulatedEH())
             {

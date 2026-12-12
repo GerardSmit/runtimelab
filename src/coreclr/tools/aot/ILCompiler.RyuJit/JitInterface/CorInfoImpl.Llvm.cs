@@ -183,7 +183,7 @@ namespace Internal.JitInterface
             TypeDesc type = _this.HandleToObject(structHnd);
             if (use == CorInfoLlvmStructUse.CORINFO_LLVM_MANAGED || type.Context.Target.IsWasm)
             {
-                return WasmAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar
+                return LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar
                     ? _this.asCorInfoType(scalar) : CorInfoType.CORINFO_TYPE_UNDEF;
             }
 
