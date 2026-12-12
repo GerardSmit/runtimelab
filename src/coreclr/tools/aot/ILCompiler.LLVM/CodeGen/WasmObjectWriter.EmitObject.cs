@@ -18,10 +18,7 @@ namespace ILCompiler.ObjectWriter
     {
         public static void EmitObject(string objectFilePath, IEnumerable<DependencyNode> nodes, LLVMCodegenCompilation compilation, IObjectDumper dumper)
         {
-            // External accessors must be kept separate from the rest of the code to keep the linker's
-            // logic that allows signature mismatches for functions that are not called directly working.
-            WasmObjectWriter externalObjectWriter = new WasmObjectWriter(compilation);
-            WasmObjectWriter mainObjectWriter = new WasmObjectWriter(compilation);
+            WasmObjectWriter objectWriter = new WasmObjectWriter(compilation);
             NodeFactory factory = compilation.NodeFactory;
 
             // Add in the stack canary definition. TODO-LLVM: move this definition to the
@@ -59,30 +56,21 @@ namespace ILCompiler.ObjectWriter
                     sectionSymbol = definingSymbol;
                 }
 
-                WasmObjectWriter writer;
                 if (node is ExternMethodCellNode methodCell)
                 {
                     methodCell.EmitWarnings(compilation);
-                    writer = externalObjectWriter;
-                }
-                else
-                {
-                    writer = mainObjectWriter;
                 }
 
-                writer.Emit(section, sectionSymbol, nodeContents);
+                objectWriter.Emit(section, sectionSymbol, nodeContents);
             }
 
             LLVMCompilationResults compilationResults = compilation.GetCompilationResults();
-            mainObjectWriter.WriteObject(objectFilePath);
+            objectWriter.WriteObject(objectFilePath);
 
             // Remove .tmp
             objectFilePath = Path.ChangeExtension(objectFilePath, null);
             compilationResults.Add(objectFilePath);
 
-            string externalObjectPath = Path.ChangeExtension(objectFilePath, "external.o");
-            externalObjectWriter.WriteObject(externalObjectPath);
-            compilationResults.Add(externalObjectPath);
         }
 
         private sealed class StackTraceIpCanaryNode : ObjectNode, ISymbolDefinitionNode

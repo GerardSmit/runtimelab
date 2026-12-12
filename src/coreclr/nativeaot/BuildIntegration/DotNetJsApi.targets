@@ -2,6 +2,22 @@
   <PropertyGroup>
     <!-- Defaults for user-visible settings. -->
     <WasmEmitSourceMap Condition="'$(WasmEmitSourceMap)' == '' and '$(NativeDebugSymbols)' == 'true'">true</WasmEmitSourceMap>
+    <!-- NAOT-LLVM: An application for Cloudflare Workers ("WasmCloudflareWorkers") leaves out ICU by default, which is half
+         of a small application. One that needs culture data sets InvariantGlobalization to false. -->
+    <InvariantGlobalization Condition="'$(InvariantGlobalization)' == '' and '$(WasmCloudflareWorkers)' == 'true'">true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- NAOT-LLVM: The other size defaults of a Cloudflare Workers application: no time zone data (a Worker runs in UTC),
+       and the feature switches a Blazor WebAssembly application turns off in Release. An application sets them to
+       turn a feature back on. -->
+  <PropertyGroup Condition="'$(WasmCloudflareWorkers)' == 'true'">
+    <InvariantTimezone Condition="'$(InvariantTimezone)' == ''">true</InvariantTimezone>
+    <UseSystemResourceKeys Condition="'$(UseSystemResourceKeys)' == ''">true</UseSystemResourceKeys>
+    <DebuggerSupport Condition="'$(DebuggerSupport)' == ''">false</DebuggerSupport>
+    <MetricsSupport Condition="'$(MetricsSupport)' == ''">false</MetricsSupport>
+    <HttpActivityPropagationSupport Condition="'$(HttpActivityPropagationSupport)' == ''">false</HttpActivityPropagationSupport>
+    <NullabilityInfoContextSupport Condition="'$(NullabilityInfoContextSupport)' == ''">false</NullabilityInfoContextSupport>
+    <XmlResolverIsNetworkingEnabledByDefault Condition="'$(XmlResolverIsNetworkingEnabledByDefault)' == ''">false</XmlResolverIsNetworkingEnabledByDefault>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -154,6 +170,8 @@
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet.diagnostics.js" />
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet.d.ts" />
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet*.map" Condition="'$(WasmEmitSourceMap)' == 'true'" />
+      <!-- NAOT-LLVM: Starts the runtime on Cloudflare Workers (workerd), see the file. -->
+      <_FilesToCopyToNative Include="$(MSBuildThisFileDirectory)dotnet.workers.js" Condition="'$(WasmCloudflareWorkers)' == 'true'" />
       <_FilesToCopyToNative Include="@(WasmExtraFilesToDeploy)" /><!-- User defined extra files to be included in the build output -->
     </ItemGroup>
     <WriteDotNetJsLoader SourcePath="$(_DotNetJsDir)dotnet.js" DestinationPath="$(NativeOutputPath)dotnet.js" BootConfig="$(_DotNetJsBootConfig)"

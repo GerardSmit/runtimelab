@@ -132,28 +132,14 @@ namespace Internal.JitInterface
                 return 1;
             }
 
-            // TODO-LLVM: below is a hack. A proper solution would involve upstream work to allow ExternSymbolNode
-            // to specify whether it represents a function or data symbol (and what its signature is if the former).
-            if (node is ExternFunctionSymbolNode externSymbolNode)
+            // Extern function symbols (e. g. the allocators that object allocator lookups resolve to) are runtime functions:
+            // their signatures come from their "RuntimeImport" declarations.
+            if (node is ExternFunctionSymbolNode externSymbolNode &&
+                _this._compilation.NodeFactory.ExternFunctionSignatures.TryGetRuntimeImport(
+                    _this._compilation.NodeFactory, externSymbolNode.Utf8Name, out MethodDesc runtimeImport))
             {
-                ReadOnlySpan<byte> name = externSymbolNode.Utf8Name.AsSpan();
-                if (name.StartsWith("RhpNew"u8))
-                {
-                    if (name.SequenceEqual("RhpNewFast"u8) ||
-                        name.SequenceEqual("RhpNewFinalizable"u8) ||
-                        name.SequenceEqual("RhpNewFastAlign8"u8) ||
-                        name.SequenceEqual("RhpNewFastMisalign"u8) ||
-                        name.SequenceEqual("RhpNewFinalizableAlign8"u8))
-                    {
-                        TypeDesc pointerType = _this._compilation.TypeSystemContext.GetWellKnownType(WellKnownType.Void).MakePointerType();
-                        MethodSignatureFlags signatureFlags = MethodSignatureFlags.Static;
-                        MethodSignature signature = new MethodSignature(signatureFlags, 0, pointerType, [pointerType]);
-
-                        // We're technically leaking the signature object here, but we don't get here often, so it's ok.
-                        _this.Get_CORINFO_SIG_INFO(signature, pSig, scope: null);
-                        return 1;
-                    }
-                }
+                _this.Get_CORINFO_SIG_INFO(runtimeImport, pSig, scope: null);
+                return 1;
             }
 
             return 0;
@@ -299,7 +285,12 @@ namespace Internal.JitInterface
                 if ((pClause->Flags & CORINFO_EH_CLAUSE_FLAGS.CORINFO_EH_CLAUSE_FILTER) != 0)
                 {
                     GetMangledFilterFuncletName(sb, pClause->FilterIndex);
-                    symbol = factory.ExternFunctionSymbol(sb.ToUtf8String());
+                    Utf8String filterName = sb.ToUtf8String();
+                    symbol = factory.ExternFunctionSymbol(filterName);
+
+                    // The Jit defines filters as "(shadow stack, original shadow stack, exception) -> result".
+                    factory.ExternFunctionSignatures.Add(filterName,
+                        new LlvmFunctionType(LlvmValueType.I32, [LlvmValueType.Ptr, LlvmValueType.Ptr, LlvmValueType.Ptr]));
                 }
                 else
                 {

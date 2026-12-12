@@ -177,6 +177,17 @@ namespace ILCompiler.ObjectWriter
             }
             else
             {
+                ref SymbolInfo existingSymbolInfo = ref _symbols.AsSpan()[symbolIndexViaName];
+                if (existingSymbolInfo.IsFunction && existingSymbolInfo.Symbol != symbol)
+                {
+                    // Different nodes can name the same function. An object file has one type for it, so they must agree.
+                    WasmFunctionType type = new SymbolInfo(symbolName) { Symbol = symbol }.GetFunctionType(_compilation.NodeFactory);
+                    if (type != _types[(int)existingSymbolInfo.FunctionTypeIndex])
+                    {
+                        throw new InvalidOperationException($"Conflicting signatures for function symbol: {symbolName}");
+                    }
+                }
+
                 UpdateExistingSymbol(ref symbolIndexViaName);
             }
 
@@ -863,14 +874,11 @@ namespace ILCompiler.ObjectWriter
                         // Reverse P/Invoke methods use the native ABI.
                         return WasmAbi.GetWasmFunctionType(methodNode.Method,
                             methodNode.Method.IsUnmanagedCallersOnly ? WasmFunctionAbiOptions.IsNative : 0);
+                    case ExternFunctionSymbolNode externFunctionNode
+                        when factory.ExternFunctionSignatures.TryGetWasmFunctionType(factory, externFunctionNode.Utf8Name, out WasmFunctionType type):
+                        return type;
                     default:
-                        // The below is rather fragile, but handling this precisely would require modifying producers of
-                        // these nodes to provide more information (namely, the signature for function symbols).
-                        // TODO-LLVM-Bug: depending on the order symbols are encountered, this hack could lead to problems.
-                        // E. g. a "naked" RhpNewFast, then a "properly typed" RhpNewFast runtime import. However, the linker
-                        // can tolerate mismatches, so as long as the problematic functions aren't called directly...
-                        Debug.Assert(Symbol is ExternFunctionSymbolNode);
-                        return new WasmFunctionType(WasmValueType.Invalid, []);
+                        throw new InvalidOperationException($"Unknown signature for function symbol: {Name}");
                 }
             }
 

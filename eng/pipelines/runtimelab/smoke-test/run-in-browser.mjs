@@ -2,13 +2,13 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 // Runs the console application in a headless Chrome, through the DevTools protocol: serves the published
-// files, opens the page Emscripten generated for the application and prints its console until the
+// files, opens the page Emscripten generated for the application (SmokeTest, SmokeTestJspi) and prints its console until the
 // application prints "PASSED" or "FAILED". Node and Chrome differ in what the JS of the application may
 // do with the memory of the module, e.g. Chrome's getRandomValues rejects views of a resizable buffer.
 // Set "CHROME_PATH" if Chrome is not found.
 
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -16,7 +16,8 @@ import { delimiter, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
-const entry = "SmokeTest.html";
+// The page Emscripten generated for the application, the only HTML file it publishes.
+const entry = readdirSync(root).find(name => name.endsWith(".html"));
 const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".wasm": "application/wasm" };
 
 const server = createServer(async (request, response) => {
