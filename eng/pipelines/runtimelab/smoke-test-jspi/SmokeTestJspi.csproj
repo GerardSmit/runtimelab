@@ -22,6 +22,8 @@
 
   <ItemGroup>
     <Content Include="run-jspi.mjs" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Runs the application in a headless Chrome. -->
+    <Content Include="../smoke-test/run-in-browser.mjs" Link="run-in-browser.mjs" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
