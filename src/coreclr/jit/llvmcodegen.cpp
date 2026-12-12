@@ -2076,9 +2076,7 @@ void Llvm::buildInd(GenTreeIndir* indNode)
 {
     Type* loadLlvmType = getLlvmTypeForVarType(indNode->TypeGet());
     Value* addrValue = consumeAddressAndEmitNullCheck(indNode);
-    llvm::LoadInst* loadValue = _builder.CreateLoad(loadLlvmType, addrValue);
-    setSimdAccessAlignment(loadValue);
-    setIndirAccessProperties(indNode, loadValue);
+    Value* loadValue = emitIndirAccess(indNode, loadLlvmType, addrValue);
 
     mapGenTreeToValue(indNode, loadValue);
 }
@@ -2087,7 +2085,12 @@ void Llvm::buildBlk(GenTreeBlk* blkNode)
 {
     Type* blkLlvmType = getLlvmTypeForStruct(blkNode->GetLayout());
     Value* addrValue = consumeAddressAndEmitNullCheck(blkNode);
-    Value* blkValue = _builder.CreateLoad(blkLlvmType, addrValue);
+    llvm::LoadInst* blkValue = _builder.CreateLoad(blkLlvmType, addrValue);
+    if (blkNode->IsVolatile())
+    {
+        blkValue->setVolatile(true);
+        emitVolatileBlockFence(/* isLoad */ true);
+    }
 
     mapGenTreeToValue(blkNode, blkValue);
 }
@@ -2112,12 +2115,8 @@ void Llvm::buildStoreInd(GenTreeStoreInd* storeIndOp)
             break;
 
         case GCInfo::WBF_NoBarrier:
-        {
-            llvm::StoreInst* storeInst = _builder.CreateStore(dataValue, addrValue);
-            setSimdAccessAlignment(storeInst);
-            setIndirAccessProperties(storeIndOp, storeInst);
-        }
-        break;
+            emitIndirAccess(storeIndOp, storeLlvmType, addrValue, dataValue);
+            break;
 
         default:
             unreached();
@@ -2125,12 +2124,17 @@ void Llvm::buildStoreInd(GenTreeStoreInd* storeIndOp)
 }
 
 //------------------------------------------------------------------------
-// setIndirAccessProperties: Apply the "unaligned" and "volatile" flags of
-// an indirection to the LLVM load or store that implements it.
+// emitIndirAccess: Emit the load or store of a scalar indirection, applying
+// its "unaligned" and "volatile" flags.
 //
 // Arguments:
-//    indir       - The "GT_IND" or "GT_STOREIND" node
-//    loadOrStore - The load or store instruction built for it
+//    indir     - The "GT_IND" or "GT_STOREIND" node
+//    llvmType  - The type of the loaded or stored value
+//    addrValue - The address
+//    dataValue - The value to store, "nullptr" for a load
+//
+// Return Value:
+//    The loaded value for a load, "nullptr" for a store.
 //
 // Notes:
 //    Volatile accesses are marked "volatile", which keeps LLVM from removing
@@ -2140,20 +2144,100 @@ void Llvm::buildStoreInd(GenTreeStoreInd* storeIndOp)
 //    .NET volatile accesses also have acquire/release semantics, so aligned
 //    scalar ones become atomic acquire loads and release stores.
 //
-//    Unaligned volatile accesses stay plain: WASM atomic accesses trap on
-//    misaligned addresses. TODO-LLVM: targets with a weak memory model need
-//    a barrier for them instead.
+//    WASM atomic accesses trap on misaligned addresses, so a misaligned
+//    volatile access stays plain, ordered by a fence instead. Where the
+//    alignment of the address is not known at compile time, e. g. a byref
+//    into an array of "Pack=1" structs, the address is checked at run time.
 //
-void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStore)
+Value* Llvm::emitIndirAccess(GenTreeIndir* indir, Type* llvmType, Value* addrValue, Value* dataValue)
 {
+    bool isLoad = dataValue == nullptr;
     bool isUnaligned = indir->IsUnaligned();
-    bool isVolatile = indir->IsVolatile();
-    bool isAtomic = isVolatile && !isUnaligned && orderedVolatileAccesses() &&
-                    (varTypeIsIntegralOrI(indir) || varTypeIsFloating(indir) || varTypeIsGC(indir)) &&
-                    (genTypeSize(indir) <= TARGET_POINTER_SIZE * 2);
+    bool isOrdered = indir->IsVolatile() && orderedVolatileAccesses() &&
+                     (varTypeIsIntegralOrI(indir) || varTypeIsFloating(indir) || varTypeIsGC(indir)) &&
+                     (genTypeSize(indir) <= TARGET_POINTER_SIZE * 2);
 
-    if (llvm::LoadInst* load = llvm::dyn_cast<llvm::LoadInst>(loadOrStore))
+    if (!isOrdered || (!isUnaligned && isIndirAddressAligned(indir)))
     {
+        Instruction* access = emitIndirLoadOrStore(indir, llvmType, addrValue, dataValue, isUnaligned, isOrdered);
+        return isLoad ? access : nullptr;
+    }
+
+    // The fence orders the plain access like an acquire load or a release store.
+    auto emitFencedAccess = [&]() -> Value* {
+        if (!isLoad)
+        {
+            _builder.CreateFence(llvm::AtomicOrdering::Release);
+        }
+        Instruction* access = emitIndirLoadOrStore(indir, llvmType, addrValue, dataValue, /* isUnaligned */ true,
+                                                   /* isAtomic */ false);
+        if (isLoad)
+        {
+            _builder.CreateFence(llvm::AtomicOrdering::Acquire);
+        }
+        return access;
+    };
+
+    if (isUnaligned)
+    {
+        Value* access = emitFencedAccess();
+        return isLoad ? access : nullptr;
+    }
+
+    unsigned alignMask = genTypeSize(indir) - 1;
+    Value* addrBitsValue = _builder.CreatePtrToInt(addrValue, getIntPtrLlvmType());
+    Value* misalignmentValue = _builder.CreateAnd(addrBitsValue, alignMask);
+    Value* isAlignedValue = _builder.CreateICmpEQ(misalignmentValue, llvm::ConstantInt::get(getIntPtrLlvmType(), 0));
+
+    llvm::BasicBlock* atomicLlvmBlock = createInlineLlvmBlock();
+    llvm::BasicBlock* fencedLlvmBlock = createInlineLlvmBlock();
+    llvm::BasicBlock* joinLlvmBlock = createInlineLlvmBlock();
+    llvm::MDNode* branchWeights = llvm::MDBuilder(m_context->Context).createLikelyBranchWeights();
+    _builder.CreateCondBr(isAlignedValue, atomicLlvmBlock, fencedLlvmBlock, branchWeights);
+
+    _builder.SetInsertPoint(atomicLlvmBlock);
+    Value* atomicValue = emitIndirLoadOrStore(indir, llvmType, addrValue, dataValue, /* isUnaligned */ false,
+                                              /* isAtomic */ true);
+    _builder.CreateBr(joinLlvmBlock);
+
+    _builder.SetInsertPoint(fencedLlvmBlock);
+    Value* fencedValue = emitFencedAccess();
+    _builder.CreateBr(joinLlvmBlock);
+
+    _builder.SetInsertPoint(joinLlvmBlock);
+    if (!isLoad)
+    {
+        return nullptr;
+    }
+
+    llvm::PHINode* loadValue = _builder.CreatePHI(llvmType, 2);
+    loadValue->addIncoming(atomicValue, atomicLlvmBlock);
+    loadValue->addIncoming(fencedValue, fencedLlvmBlock);
+    return loadValue;
+}
+
+//------------------------------------------------------------------------
+// emitIndirLoadOrStore: Emit one load or store for an indirection.
+//
+// Arguments:
+//    indir       - The "GT_IND" or "GT_STOREIND" node
+//    llvmType    - The type of the loaded or stored value
+//    addrValue   - The address
+//    dataValue   - The value to store, "nullptr" for a load
+//    isUnaligned - Whether to assume a misaligned address
+//    isAtomic    - Whether to make it an atomic acquire load or release store
+//
+// Return Value:
+//    The load or store instruction.
+//
+Instruction* Llvm::emitIndirLoadOrStore(
+    GenTreeIndir* indir, Type* llvmType, Value* addrValue, Value* dataValue, bool isUnaligned, bool isAtomic)
+{
+    bool isVolatile = indir->IsVolatile();
+    if (dataValue == nullptr)
+    {
+        llvm::LoadInst* load = _builder.CreateLoad(llvmType, addrValue);
+        setSimdAccessAlignment(load);
         if (isUnaligned)
         {
             load->setAlignment(llvm::Align(1));
@@ -2163,19 +2247,81 @@ void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStor
         {
             load->setAtomic(llvm::AtomicOrdering::Acquire);
         }
+        return load;
     }
-    else
+
+    llvm::StoreInst* store = _builder.CreateStore(dataValue, addrValue);
+    setSimdAccessAlignment(store);
+    if (isUnaligned)
     {
-        llvm::StoreInst* store = llvm::cast<llvm::StoreInst>(loadOrStore);
-        if (isUnaligned)
+        store->setAlignment(llvm::Align(1));
+    }
+    store->setVolatile(isVolatile);
+    if (isAtomic)
+    {
+        store->setAtomic(llvm::AtomicOrdering::Release);
+    }
+    return store;
+}
+
+//------------------------------------------------------------------------
+// isIndirAddressAligned: Is the address of an indirection known to be
+//    aligned to the size of the access?
+//
+// Arguments:
+//    indir - The indirection, not marked unaligned
+//
+// Return Value:
+//    Whether the base of the address is known to be aligned. Lowering has
+//    already marked an indirection at a misaligned constant offset from its
+//    base as unaligned (see "lowerIndirAlignment").
+//
+// Notes:
+//    Objects and locals are aligned to the pointer size, and so are the
+//    constant addresses of statics. A byref can point anywhere, e. g. into a
+//    "Pack=1" struct. Locals and objects that need a larger alignment are
+//    not assumed to have it.
+//
+bool Llvm::isIndirAddressAligned(GenTreeIndir* indir)
+{
+    if (genTypeSize(indir) > TARGET_POINTER_SIZE)
+    {
+        return false;
+    }
+
+    GenTree* base = indir->Addr();
+    if (base->OperIs(GT_LEA))
+    {
+        if (base->AsAddrMode()->HasIndex())
         {
-            store->setAlignment(llvm::Align(1));
+            return false;
         }
-        store->setVolatile(isVolatile);
-        if (isAtomic)
-        {
-            store->setAtomic(llvm::AtomicOrdering::Release);
-        }
+        base = base->AsAddrMode()->Base();
+    }
+
+    target_ssize_t offset;
+    _compiler->gtPeelOffsets(&base, &offset);
+
+    return base->TypeIs(TYP_REF) || base->OperIs(GT_LCL_ADDR) || base->IsCnsIntOrI();
+}
+
+//------------------------------------------------------------------------
+// emitVolatileBlockFence: Order a volatile block access.
+//
+// Arguments:
+//    isLoad - Whether the access is a load (the fence follows it) or a
+//             store (the fence precedes it)
+//
+// Notes:
+//    A block access cannot be atomic. Where other threads can observe the
+//    order of memory accesses, a fence gives a volatile block load acquire
+//    and a volatile block store release semantics.
+//
+void Llvm::emitVolatileBlockFence(bool isLoad)
+{
+    if (orderedVolatileAccesses())
+    {
+        _builder.CreateFence(isLoad ? llvm::AtomicOrdering::Acquire : llvm::AtomicOrdering::Release);
     }
 }
 
@@ -2201,21 +2347,31 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
     GenTree* dataNode = blockOp->Data();
     Value* addrValue = consumeAddressAndEmitNullCheck(blockOp);
 
+    bool isVolatile = blockOp->IsVolatile();
+
     // Check for the "initblk" operation ("dataNode" is either INIT_VAL or constant zero).
     if (blockOp->OperIsInitBlkOp())
     {
-        consumeInitValAndEmitInitBlk(dataNode, addrValue, layout);
+        if (isVolatile)
+        {
+            emitVolatileBlockFence(/* isLoad */ false);
+        }
+        consumeInitValAndEmitInitBlk(dataNode, addrValue, layout, isVolatile);
         return;
     }
 
     Value* dataValue = consumeValue(dataNode, getLlvmTypeForStruct(layout));
+    if (isVolatile)
+    {
+        emitVolatileBlockFence(/* isLoad */ false);
+    }
     if (layout->HasGCPtr() && ((blockOp->gtFlags & GTF_IND_TGT_NOT_HEAP) == 0) && !addrNode->OperIs(GT_LCL_ADDR))
     {
-        storeObjAtAddress(addrValue, dataValue, layout);
+        storeObjAtAddress(addrValue, dataValue, layout, isVolatile);
     }
     else
     {
-        _builder.CreateStore(dataValue, addrValue);
+        _builder.CreateStore(dataValue, addrValue, isVolatile);
     }
 }
 
@@ -2864,20 +3020,20 @@ Value* Llvm::consumeInitVal(GenTree* initVal, uint8_t* pValue)
     return consumeValue(initVal->gtGetOp1(), Type::getInt8Ty(m_context->Context));
 }
 
-void Llvm::consumeInitValAndEmitInitBlk(GenTree* initVal, Value* addrValue, ClassLayout* layout)
+void Llvm::consumeInitValAndEmitInitBlk(GenTree* initVal, Value* addrValue, ClassLayout* layout, bool isVolatile)
 {
     uint8_t constInitValue;
     Value* initValue = consumeInitVal(initVal, &constInitValue);
     if (initValue != nullptr)
     {
-        _builder.CreateMemSet(addrValue, initValue, layout->GetSize(), llvm::MaybeAlign());
+        _builder.CreateMemSet(addrValue, initValue, layout->GetSize(), llvm::MaybeAlign(), isVolatile);
         return;
     }
 
-    emitMemSet(addrValue, constInitValue, layout->GetSize());
+    emitMemSet(addrValue, constInitValue, layout->GetSize(), isVolatile);
 }
 
-void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layout)
+void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layout, bool isVolatile)
 {
     StructDesc* structDesc = getStructDesc(layout->GetClassHandle());
     size_t fieldCount = structDesc->getFieldCount();
@@ -2896,7 +3052,7 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
                 unsigned offset = static_cast<unsigned>(dataLayout->getElementOffset(llvmFieldIndex).getFixedValue());
                 Value* fieldValue = _builder.CreateExtractValue(data, llvmFieldIndex);
                 Value* address = gepOrAddr(baseAddress, offset);
-                _builder.CreateStore(fieldValue, address);
+                _builder.CreateStore(fieldValue, address, isVolatile);
             }
         }
         lastLlvmFieldIndex = endLlvmFieldIndex;
@@ -2927,7 +3083,7 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
             assert(fieldDesc.getClassHandle() != NO_CLASS_HANDLE);
 
             // recurse into struct
-            storeObjAtAddress(address, fieldData, _compiler->typGetObjLayout(fieldDesc.getClassHandle()));
+            storeObjAtAddress(address, fieldData, _compiler->typGetObjLayout(fieldDesc.getClassHandle()), isVolatile);
         }
         else
         {
@@ -2938,7 +3094,7 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
             }
             else
             {
-                _builder.CreateStore(fieldData, address);
+                _builder.CreateStore(fieldData, address, isVolatile);
             }
         }
     }
@@ -2949,9 +3105,9 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
     }
 }
 
-void Llvm::emitMemSet(Value* addr, uint8_t value, unsigned size)
+void Llvm::emitMemSet(Value* addr, uint8_t value, unsigned size, bool isVolatile)
 {
-    _builder.CreateMemSet(addr, _builder.getInt8(value), size, llvm::Align(1));
+    _builder.CreateMemSet(addr, _builder.getInt8(value), size, llvm::Align(1), isVolatile);
 }
 
 void Llvm::emitJumpToThrowHelper(Value* jumpCondValue, CorInfoHelpFunc helperFunc DEBUGARG(GenTree* nodeThrowing))
