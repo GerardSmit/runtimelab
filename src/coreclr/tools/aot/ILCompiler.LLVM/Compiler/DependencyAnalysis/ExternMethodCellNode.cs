@@ -33,6 +33,7 @@ namespace ILCompiler.DependencyAnalysis
     {
         private WasmFunctionType? _signature;
         private object _methods;
+        private bool _isHostImport;
 
         public Utf8String ExternMethodName { get; } = externMethodName;
         public WasmFunctionType Signature => _signature.Value;
@@ -42,8 +43,10 @@ namespace ILCompiler.DependencyAnalysis
         public override bool IsShareable => false;
         public override bool StaticDependenciesAreComputed => true;
 
-        public void AddMethod(MethodDesc method)
+        public void AddMethod(MethodDesc method, bool isHostImport)
         {
+            _isHostImport |= isHostImport;
+
             method = method is PInvokeTargetNativeMethod nativeMethod ? nativeMethod.Target : method;
 
             switch (_methods)
@@ -120,7 +123,17 @@ namespace ILCompiler.DependencyAnalysis
         {
             ObjectDataBuilder builder = new(factory, relocsOnly);
             builder.AddSymbol(this);
-            builder.EmitPointerReloc(((LLVMCodegenNodeFactory)factory).ExternWasmMethod(this));
+            // The host does not provide an import with conflicting signatures (see "ExternWasmMethodNode"). Statically
+            // linked functions are still defined by the runtime, and the calls whose signature matches work.
+            if (relocsOnly || !_isHostImport || !HasSignatureMismatch(factory))
+            {
+                builder.EmitPointerReloc(((LLVMCodegenNodeFactory)factory).ExternWasmMethod(this));
+            }
+            else
+            {
+                // Calls to the import throw EntryPointNotFoundException (see "Llvm::consumeCallTarget").
+                builder.EmitZeroPointer();
+            }
 
             return builder.ToObjectData();
         }

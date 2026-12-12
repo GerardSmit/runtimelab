@@ -527,6 +527,9 @@ namespace Internal.JitInterface
                 case CorInfoHelpFunc.CORINFO_HELP_THROW_NOT_IMPLEMENTED:
                     id = ReadyToRunHelper.ThrowNotImplemented;
                     break;
+                case CorInfoHelpFunc.CORINFO_HELP_THROW_ENTRYPOINT_NOT_FOUND_EXCEPTION: // NAOT-LLVM: unresolved WebAssembly imports.
+                    id = ReadyToRunHelper.ThrowEntryPointNotFound;
+                    break;
                 case CorInfoHelpFunc.CORINFO_HELP_THROW_PLATFORM_NOT_SUPPORTED:
                     id = ReadyToRunHelper.ThrowPlatformNotSupported;
                     break;

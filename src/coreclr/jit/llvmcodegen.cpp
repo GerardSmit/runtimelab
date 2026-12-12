@@ -3406,6 +3406,28 @@ llvm::FunctionCallee Llvm::consumeCallTarget(GenTreeCall* call)
         assert(lookup.accessType == IAT_PVALUE);
         calleeValue = getOrCreateSymbol(lookup.handle);
         calleeValue = _builder.CreateLoad(getPtrLlvmType(), calleeValue);
+
+        if (m_hostImportCalls.Lookup(call))
+        {
+            // The cell of an import that cannot be resolved (e. g. because the signatures of its uses differ) is null.
+            // We are past the "PINVOKE_BEGIN" helper call here and need to undo it before throwing.
+            Value* isNullValue = _builder.CreateIsNull(calleeValue);
+            llvm::BasicBlock* checkLlvmBlock = _builder.GetInsertBlock();
+
+            llvm::BasicBlock* throwLlvmBlock = createInlineLlvmBlock();
+            _builder.SetInsertPoint(throwLlvmBlock);
+            if (!call->IsSuppressGCTransition())
+            {
+                emitHelperCall(CORINFO_HELP_JIT_PINVOKE_END, {} DEBUGARG(nullptr));
+            }
+            emitHelperCall(CORINFO_HELP_THROW_ENTRYPOINT_NOT_FOUND_EXCEPTION, {} DEBUGARG(nullptr));
+            _builder.CreateUnreachable();
+
+            llvm::BasicBlock* nextLlvmBlock = createInlineLlvmBlock();
+            _builder.SetInsertPoint(checkLlvmBlock);
+            _builder.CreateCondBr(isNullValue, throwLlvmBlock, nextLlvmBlock);
+            _builder.SetInsertPoint(nextLlvmBlock);
+        }
     }
 
     FunctionType* calleeFuncType = createFunctionTypeForCall(call);

@@ -245,6 +245,7 @@ namespace Internal.ReadyToRunConstants
         ThrowArgumentOutOfRange     = 0x29,
         ThrowPlatformNotSupported   = 0x2A,
         ThrowNotImplemented         = 0x2B,
+        ThrowEntryPointNotFound     = 0x2C, // NAOT-LLVM: unresolved WebAssembly imports.
 
         // Write barriers
         WriteBarrier                = 0x30,

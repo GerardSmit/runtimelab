@@ -315,9 +315,7 @@ internal unsafe partial class Program
 
         TestDirectPInvoke();
 
-#if false // TODO-LLVM: Should throw an EntryPointNotFoundException, but fails in the Wasm runtime (RuntimeError: null function or function signature mismatch)
         TestEntryPointNotFoundForWasmImport();
-#endif
 
         TestStaticAbiCompatibleSignatures();
 
@@ -2076,6 +2074,9 @@ internal unsafe partial class Program
     [DllImport("ModuleName"), WasmImportLinkage]
     private static extern int ModuleFunc(int x);
 
+#endif // !CODEGEN_WASI
+
+    // Two imports of the same name with different signatures are not imported, calls to them throw.
     [DllImport("ModuleName", EntryPoint = "DupImportTest"), WasmImportLinkage]
     private static extern int WasmImportFuncDup1(int arg);
 
@@ -2104,6 +2105,7 @@ internal unsafe partial class Program
         FailTest("EntryPointNotFoundException not thrown");
     }
 
+#if !CODEGEN_WASI // Easier to test with Javascript/Emscripten
     [DllImport("ModuleName1", EntryPoint = "CommonFunctionName"), WasmImportLinkage]
     private static extern int CallFunctionInModule1(int arg);
 

@@ -997,7 +997,10 @@ void Llvm::lowerUnmanagedCall(GenTreeCall* callNode)
     {
         // We cannot easily handle varargs as we do not know which args are the fixed ones.
         assert((callNode->gtCallType == CT_USER_FUNC) && !callNode->IsVarargs());
-        GetExternalMethodAddress(callNode->gtCallMethHnd, &callNode->gtEntryPoint);
+        if (GetExternalMethodAddress(callNode->gtCallMethHnd, &callNode->gtEntryPoint))
+        {
+            m_hostImportCalls.Set(callNode, true);
+        }
     }
 }
 
@@ -2377,10 +2380,11 @@ bool Llvm::mayPhysicallyThrow(GenTree* node)
             return helperCallMayPhysicallyThrow(node->AsCall()->GetHelperNum());
         }
 
-        // We do not support exceptions propagating through native<->managed boundaries.
+        // We do not support exceptions propagating through native<->managed boundaries. The exception is the throwing
+        // of EntryPointNotFoundException for calls to imports the host does not provide.
         if (node->AsCall()->IsUnmanaged())
         {
-            return false;
+            return m_hostImportCalls.Lookup(node);
         }
     }
 
