@@ -582,6 +582,24 @@ void Llvm::generateUnwindBlocks()
             if (model == CORINFO_LLVM_EH_CPP)
             {
                 Value* resumeOperandValue = _builder.CreateLoad(cppExcTupleLlvmType, cppExcTupleAlloca);
+
+                // NAOT-LLVM: undo the "__cxa_begin_catch" of the landing pad before unwinding further. Each landing
+                // pad the exception passes adds it to the runtime's stack of caught exceptions, and the exception
+                // is only released ("__cxa_end_catch") once, where it is caught. The entries left behind would make
+                // a later "__cxa_end_catch" pop (and release) the wrong exception, and decrement the reference count
+                // of one that is already freed. "__cxa_end_catch" pops the entry; taking a reference before keeps
+                // the exception alive.
+                Value* exceptionDataValue = _builder.CreateExtractValue(resumeOperandValue, 0);
+                Function* cppIncrementRefCountFunc =
+                    getOrCreateKnownLlvmFunction("__cxa_increment_exception_refcount", [ptrLlvmType, this]() {
+                    return FunctionType::get(Type::getVoidTy(m_context->Context), {ptrLlvmType}, /* isVarArg */ false);
+                });
+                Function* cppEndCatchFunc = getOrCreateKnownLlvmFunction("__cxa_end_catch", [this]() {
+                    return FunctionType::get(Type::getVoidTy(m_context->Context), {}, /* isVarArg */ false);
+                });
+                _builder.CreateCall(cppIncrementRefCountFunc, exceptionDataValue);
+                _builder.CreateCall(cppEndCatchFunc);
+
                 _builder.CreateResume(resumeOperandValue);
             }
             else if (model == CORINFO_LLVM_EH_NATIVE)

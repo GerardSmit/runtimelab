@@ -3,6 +3,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 
 internal unsafe partial class Program
@@ -31,6 +32,11 @@ internal unsafe partial class Program
         }
 
         if (!TestTryCatch())
+        {
+            return;
+        }
+
+        if (!TestNoNativeExceptionLeftCaught())
         {
             return;
         }
@@ -158,7 +164,35 @@ internal unsafe partial class Program
             return;
         }
 
+        if (!TestNoNativeExceptionLeftCaught())
+        {
+            return;
+        }
+
         throw new Exception("UnhandledException");
+    }
+
+    // Each landing pad a native exception passes adds it to the C++ runtime's stack of caught exceptions. Once all
+    // exceptions are handled, none may be left there: a later "__cxa_end_catch" would release the wrong exception
+    // and write to freed memory (https://github.com/GerardSmit/runtimelab/issues/236).
+    static bool TestNoNativeExceptionLeftCaught()
+    {
+        [DllImport("*")]
+        static extern void* __cxa_current_primary_exception();
+
+        [DllImport("*")]
+        static extern void __cxa_decrement_exception_refcount(void* exception);
+
+        void* exception = __cxa_current_primary_exception();
+        if (exception != null)
+        {
+            __cxa_decrement_exception_refcount(exception);
+            Console.WriteLine("Native exceptions are left on the stack of caught exceptions!");
+            return false;
+        }
+
+        Console.WriteLine("No native exceptions are left on the stack of caught exceptions: Ok.");
+        return true;
     }
 
     static void UnhandledExceptionEventHandler(object sender, UnhandledExceptionEventArgs e)
