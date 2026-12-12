@@ -184,13 +184,14 @@ namespace Internal.JitInterface
         }
 
         [UnmanagedCallersOnly]
-        public static void getExternalMethodAddress(
+        public static int getExternalMethodAddress(
             IntPtr thisHandle, CORINFO_METHOD_STRUCT_* methodHandle, CORINFO_CONST_LOOKUP* pLookup)
         {
             CorInfoImpl _this = GetThis(thisHandle);
             MethodDesc method = _this.HandleToObject(methodHandle);
-            ISymbolNode cellNode = _this._compilation.GetExternalMethodCell(method);
+            ISymbolNode cellNode = _this._compilation.GetExternalMethodCell(method, out bool isHostImport);
             *pLookup = _this.CreateConstLookupToSymbol(cellNode);
+            return isHostImport ? 1 : 0;
         }
 
         [UnmanagedCallersOnly]
@@ -523,7 +524,7 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_GetPrimitiveTypeForTrivialWasmStruct] = (delegate* unmanaged<IntPtr, CORINFO_CLASS_STRUCT_*, CorInfoType>)&getPrimitiveTypeForTrivialWasmStruct;
             jitImports[(int)EEApiId.EEAI_GetTypeDescriptor] = (delegate* unmanaged<IntPtr, CORINFO_CLASS_STRUCT_*, TypeDescriptor*, void>)&getTypeDescriptor;
             jitImports[(int)EEApiId.EEAI_GetAlternativeFunctionName] = (delegate* unmanaged<IntPtr, byte*>)&getAlternativeFunctionName;
-            jitImports[(int)EEApiId.EEAI_GetExternalMethodAddress] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_CONST_LOOKUP*, void>)&getExternalMethodAddress;
+            jitImports[(int)EEApiId.EEAI_GetExternalMethodAddress] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_CONST_LOOKUP*, int>)&getExternalMethodAddress;
             jitImports[(int)EEApiId.EEAI_GetDebugInfoForCurrentMethod] = (delegate* unmanaged<IntPtr, CORINFO_LLVM_METHOD_DEBUG_INFO*, void>)&getDebugInfoForCurrentMethod;
             jitImports[(int)EEApiId.EEAI_GetDebugInfoForInlinee] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_LLVM_METHOD_DEBUG_INFO*, void>)&getDebugInfoForInlinee;
             jitImports[(int)EEApiId.EEAI_GetSingleThreadedCompilationContext] = (delegate* unmanaged<IntPtr, void*>)&getSingleThreadedCompilationContext;

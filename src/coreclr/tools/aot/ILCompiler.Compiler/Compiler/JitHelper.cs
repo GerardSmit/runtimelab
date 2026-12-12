@@ -56,6 +56,9 @@ namespace ILCompiler
                 case ReadyToRunHelper.ThrowArgument:
                     methodDesc = context.GetHelperEntryPoint("ThrowHelpers"u8, "ThrowArgumentException"u8);
                     break;
+                case ReadyToRunHelper.ThrowEntryPointNotFound: // NAOT-LLVM: unresolved WebAssembly imports.
+                    methodDesc = context.GetHelperEntryPoint("ThrowHelpers"u8, "ThrowEntryPointNotFoundException"u8);
+                    break;
                 case ReadyToRunHelper.ThrowPlatformNotSupported:
                     methodDesc = context.GetHelperEntryPoint("ThrowHelpers"u8, "ThrowPlatformNotSupportedException"u8);
                     break;

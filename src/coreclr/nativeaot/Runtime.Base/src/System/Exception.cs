@@ -57,6 +57,11 @@ namespace System
         public PlatformNotSupportedException() { }
     }
 
+    internal sealed class EntryPointNotFoundException : Exception
+    {
+        public EntryPointNotFoundException() { }
+    }
+
     internal sealed class InvalidCastException : Exception
     {
         public InvalidCastException() { }

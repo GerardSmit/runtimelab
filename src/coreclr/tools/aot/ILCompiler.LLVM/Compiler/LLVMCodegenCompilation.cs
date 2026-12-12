@@ -316,10 +316,12 @@ namespace ILCompiler
             return corInfo;
         }
 
-        public override ISymbolNode GetExternalMethodCell(MethodDesc method)
+        public override ISymbolNode GetExternalMethodCell(MethodDesc method, out bool isHostImport)
         {
             string name = PInvokeILProvider.GetDirectCallExternName(method);
-            return NodeFactory.ExternMethodCell(new Utf8String(name), method);
+            MethodDesc target = method is PInvokeTargetNativeMethod nativeMethod ? nativeMethod.Target : method;
+            isHostImport = PInvokeILProvider.GetWasmImportCallInfo(target, out _, out _);
+            return NodeFactory.ExternMethodCell(new Utf8String(name), method, isHostImport);
         }
 
         public override CorInfoLlvmEHModel GetLlvmExceptionHandlingModel() => Options.ExceptionHandlingModel;

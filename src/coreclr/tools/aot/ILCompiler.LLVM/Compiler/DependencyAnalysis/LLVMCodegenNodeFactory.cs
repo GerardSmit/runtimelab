@@ -57,7 +57,7 @@ namespace ILCompiler.DependencyAnalysis
 
         public override bool TargetsEmulatedEH() => _ehModel is CorInfoLlvmEHModel.CORINFO_LLVM_EH_EMULATED;
 
-        internal ExternMethodCellNode ExternMethodCell(Utf8String name, MethodDesc method)
+        internal ExternMethodCellNode ExternMethodCell(Utf8String name, MethodDesc method, bool isHostImport)
         {
             Dictionary<string, ExternMethodCellNode> map = _externMethodCells;
 
@@ -70,7 +70,7 @@ namespace ILCompiler.DependencyAnalysis
                 {
                     node = new ExternMethodCellNode(name);
                 }
-                node.AddMethod(method);
+                node.AddMethod(method, isHostImport);
                 return node;
             }
         }

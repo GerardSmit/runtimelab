@@ -231,7 +231,7 @@ namespace ILCompiler
         }
 
         public virtual int PadOffset(TypeDesc type, int atOffset) => throw new NotImplementedException();
-        public virtual ISymbolNode GetExternalMethodCell(MethodDesc method) => throw new NotImplementedException();
+        public virtual ISymbolNode GetExternalMethodCell(MethodDesc method, out bool isHostImport) => throw new NotImplementedException();
         public virtual CorInfoLlvmEHModel GetLlvmExceptionHandlingModel() => throw new NotImplementedException();
 
         // Whether the code generator writes native (DWARF) debug information. The debug info provider can still be needed without it, for the stack trace line numbers.

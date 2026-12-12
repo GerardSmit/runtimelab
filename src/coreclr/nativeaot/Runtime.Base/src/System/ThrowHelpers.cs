@@ -35,6 +35,11 @@ namespace Internal.Runtime.CompilerHelpers
             throw new ArrayTypeMismatchException();
         }
 
+        private static void ThrowEntryPointNotFoundException()
+        {
+            throw new EntryPointNotFoundException();
+        }
+
         private static void ThrowPlatformNotSupportedException()
         {
             throw new PlatformNotSupportedException();
