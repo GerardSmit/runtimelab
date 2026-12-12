@@ -16,8 +16,8 @@ include_directories(${CLR_SRC_NATIVE_DIR})
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
-# NAOT-LLVM: threaded WASI (WasmEnableThreads) is WASI preview 1, whose libc has no name resolution ("netdb.h").
-if (CLR_CMAKE_TARGET_WASI AND CLR_CMAKE_WASM_ENABLE_THREADS)
+# NAOT-LLVM: both shared-memory configurations link WASI Preview 1 libc, which lacks name resolution ("netdb.h").
+if (CLR_CMAKE_TARGET_WASI AND (CLR_CMAKE_WASM_ENABLE_THREADS OR CLR_CMAKE_WASM_GC_BACKGROUND_WORKER))
     include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}/Common/wasi-threads)
 endif ()
 

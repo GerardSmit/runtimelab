@@ -5,7 +5,11 @@
 // well as time so even those hosts yield. Always allow one unit of progress.
 struct WasmGCHeap::FrameBudget
 {
+#ifdef WASM_GC_HELPER
+    uint64_t start = 0;
+#else
     uint64_t start = GetHighPrecisionTimeStamp();
+#endif
     uint64_t duration;
     uint64_t units = 0;
     unsigned poll = 0;
@@ -15,12 +19,17 @@ struct WasmGCHeap::FrameBudget
 
     bool More(unsigned cost)
     {
+#ifdef WASM_GC_HELPER
+        // The helper has no access to the host clock or runtime imports.
+        return true;
+#else
         if (units && (units >= duration * 64 ||
             (poll >= 128 && GetHighPrecisionTimeStamp() - start >= duration)))
             return false;
         units += cost;
         poll = (poll >= 128 ? 0 : poll) + cost;
         return true;
+#endif
     }
 
     bool CanCommit() const
@@ -86,6 +95,13 @@ bool WasmGCHeap::SeedNursery(FrameBudget& budget)
 
 bool WasmGCHeap::MarkSlice(FrameBudget& budget)
 {
+    auto visit = [this](uint8_t** slot, Work& next) {
+#ifdef WASM_GC_HELPER
+        TraceCandidate(slot, next, m_next.owner);
+#else
+        Trace(*slot, false, next, m_next.owner);
+#endif
+    };
     while (m_next.object || m_pending)
     {
         if (!m_next.object)
@@ -106,7 +122,7 @@ bool WasmGCHeap::MarkSlice(FrameBudget& budget)
             // Like the synchronous marker, follow the first edge directly.
             Work next = {};
             go_through_object_nostart(method_table(p), p, bytes, slot, {
-                Trace(*slot, false, next, m_next.owner);
+                visit(slot, next);
             });
             m_next = next;
             continue;
@@ -119,7 +135,7 @@ bool WasmGCHeap::MarkSlice(FrameBudget& budget)
         go_through_object(method_table(p), p, bytes, slot, start, true, end, {
             if ((uint8_t*)slot >= end)
                 goto next_chunk;
-            Trace(*slot, false, m_next, m_next.owner);
+            visit(slot, m_next);
         });
     next_chunk:
         if (m_offset == bytes)
@@ -192,6 +208,9 @@ void WasmGCHeap::RescanDirty()
 
 void WasmGCHeap::InterruptFrame()
 {
+#ifdef WASM_GC_BACKGROUND
+    JoinWorker(true);
+#endif
     if (m_marking)
     {
         uint64_t start = GetHighPrecisionTimeStamp();
@@ -246,6 +265,10 @@ int WasmGCHeap::RequestFrame(int microseconds)
 int WasmGCHeap::Frame(int microseconds)
 {
     FrameBudget budget(microseconds);
+#ifdef WASM_GC_BACKGROUND
+    if (!JoinWorker(false))
+        return 1;
+#endif
     Suspend();
     if (m_sweepLink)
     {
@@ -264,6 +287,9 @@ int WasmGCHeap::Frame(int microseconds)
 
     if (!m_marking)
     {
+#ifdef WASM_GC_BACKGROUND
+        m_dispatched = false;
+#endif
         m_frameStart = budget.start;
         m_condemned = UseNursery() ? 0 : max_generation;
         m_marking = true;
@@ -277,7 +303,12 @@ int WasmGCHeap::Frame(int microseconds)
         ScanContext sc;
         ScanStrongRoots(sc, PromoteFrame);
     }
-    if (!SeedNursery(budget) || !MarkSlice(budget) || !budget.CanCommit())
+    bool ready = SeedNursery(budget);
+#ifdef WASM_GC_BACKGROUND
+    if (ready && !m_dispatched && (m_next.object || m_pending) && StartMark())
+        ready = false;
+#endif
+    if (!ready || !MarkSlice(budget) || !budget.CanCommit())
     {
         RecordSlice(budget.start);
         GCToEEInterface::RestartEE(true);

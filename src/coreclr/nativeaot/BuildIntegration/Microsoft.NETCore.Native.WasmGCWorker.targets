@@ -1,0 +1,36 @@
+<!-- Licensed to the .NET Foundation under one or more agreements.
+     The .NET Foundation licenses this file to you under the MIT license. -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- NAOT-LLVM: the mutator is a single-threaded WASI Preview 1 app. Only the linker
+       selects the threads sysroot so that libc permits shared memory. The app owns
+       its memory and exports it to a separate, freestanding GC worker. -->
+  <PropertyGroup>
+    <IlcLlvmTarget Condition="'$(IlcLlvmTarget)' == ''">wasm32-unknown-wasip1</IlcLlvmTarget>
+    <LinkerFlavor Condition="'$(LinkerFlavor)' == ''">lld</LinkerFlavor>
+    <_WasmGCWorkerLinkTargetSuffix>-threads</_WasmGCWorkerLinkTargetSuffix>
+    <_WasmGCWorkerSuffix>Worker</_WasmGCWorkerSuffix>
+  </PropertyGroup>
+  <ItemGroup>
+    <LinkerArg Include="-matomics;-mbulk-memory;-Wl,--shared-memory,--export-memory,--export=WasmGCWorkerControl" />
+  </ItemGroup>
+
+  <Target Name="_ValidateWasmGCWorker" BeforeTargets="SetupProperties">
+    <Error Condition="'$(WasmGCMarkSweep)' != 'true' or '$(WasmEnableThreads)' == 'true'"
+           Text="WasmGCBackgroundWorker requires WasmGCMarkSweep=true and WasmEnableThreads=false." />
+    <Error Condition="'$(_targetOS)' != 'wasi' or '$(_targetArchitecture)' != 'wasm' or '$(NativeLib)' == 'Static'
+                      or '$(IlcLlvmTarget)' != 'wasm32-unknown-wasip1' or '$(LinkerFlavor)' != 'lld'"
+           Text="WasmGCBackgroundWorker requires a WASI Preview 1 executable or reactor (wasi-wasm, IlcLlvmTarget=wasm32-unknown-wasip1, LinkerFlavor=lld)." />
+  </Target>
+
+  <Target Name="_PublishWasmGCWorker" BeforeTargets="LinkNativeLlvm">
+    <ItemGroup>
+      <_WasmGCWorkerFile Include="$(IlcSdkPath)WasmGCWorker.wasm;$(IlcSdkPath)WasmGCWorker.mjs" />
+      <ResolvedFileToPublish Include="@(_WasmGCWorkerFile)">
+        <RelativePath>%(_WasmGCWorkerFile.Filename)%(_WasmGCWorkerFile.Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+    <Error Condition="!Exists('%(_WasmGCWorkerFile.Identity)') or !Exists('$(IlcSdkPath)libWasmGCWorker$(_WasmGCSimdSuffix).o')"
+           Text="WasmGCBackgroundWorker requires a WASI SDK built with CLR_CMAKE_WASM_GC_BACKGROUND_WORKER=ON. Check $(IlcSdkPath)." />
+  </Target>
+</Project>

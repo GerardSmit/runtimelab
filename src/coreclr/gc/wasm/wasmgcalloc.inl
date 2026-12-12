@@ -18,6 +18,11 @@ HRESULT WasmGCHeap::Initialize()
 
 void WasmGCHeap::Shutdown()
 {
+#ifdef WASM_GC_BACKGROUND
+    JoinWorker(true);
+    free(m_snapshotDirectory);
+    free(m_plans);
+#endif
     ReleaseNoGCReserve();
     while (m_blocks)
     {
@@ -134,13 +139,20 @@ WasmGCHeap::Block* WasmGCHeap::NewBlock(size_t bytes, bool bias)
 inline WasmGCHeap::Block* WasmGCHeap::Find(uint8_t* p) const
 {
     size_t index = (size_t)p / Stride;
-    if (index >= m_slots)
+#ifdef WASM_GC_HELPER
+    Block** directory = m_snapshotDirectory;
+    size_t slots = m_snapshotSlots;
+#else
+    Block** directory = m_directory;
+    size_t slots = m_slots;
+#endif
+    if (index >= slots)
         return nullptr;
     // A subsequent allocation may own the last byte of this interval.
     // Compare its address before touching a potentially unrelated header.
-    Block* block = m_directory[index];
+    Block* block = directory[index];
     if (index && (!block || p < (uint8_t*)block))
-        block = m_directory[index - 1];
+        block = directory[index - 1];
     return block && block->Contains(p) ? block : nullptr;
 }
 
@@ -595,7 +607,13 @@ inline void WasmGCHeap::TraceInBlock(uint8_t* p, bool pin, Work& next, Block* bl
         ++m_pins;
         // Sweep must visit this object to remove the transient pin bit.
         if (!isDedicated())
+        {
+#ifdef WASM_GC_BACKGROUND
+            // Keep blocks with transient pins on the owner thread.
+            block->marked = true;
+#endif
             Small(block)->denseCount = 0;
+        }
     }
     if (isDedicated())
     {
@@ -838,6 +856,10 @@ void WasmGCHeap::ScanOlderBlocks(bool frame)
 
 bool WasmGCHeap::Sweep(gc_reason reason, FrameBudget* budget)
 {
+#ifdef WASM_GC_BACKGROUND
+    if (budget && !m_sweepLink && StartSweep())
+        return false;
+#endif
     // Keep hot blocks for small refills. A dedicated request cannot use
     // those holes, so return empty blocks to libc before trying to grow
     // linear memory or retrying a failed large allocation.
@@ -874,6 +896,15 @@ bool WasmGCHeap::Sweep(gc_reason reason, FrameBudget* budget)
             link = &owner->next;
             continue;
         }
+#ifdef WASM_GC_BACKGROUND
+        if (ApplyPlan(owner))
+        {
+            link = &owner->next;
+            continue;
+        }
+        if (!owner->dedicated)
+            owner->marked = false;
+#endif
         // Frame nursery passes only scanned dirty slots during remark.
         // Preserve the old objects in mixed blocks here, one block per
         // work unit, instead of walking every mixed block in that pause.
@@ -1007,6 +1038,9 @@ bool WasmGCHeap::Sweep(gc_reason reason, FrameBudget* budget)
         link = &block->next;
     }
     m_sweepLink = nullptr;
+#ifdef WASM_GC_BACKGROUND
+    m_planCount = m_planIndex = 0;
+#endif
     return true;
 }
 
