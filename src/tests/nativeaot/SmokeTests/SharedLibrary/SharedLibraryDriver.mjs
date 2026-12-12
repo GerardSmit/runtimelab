@@ -1,5 +1,7 @@
 import { Worker, parentPort, isMainThread } from 'node:worker_threads';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { transpile } from '@bytecodealliance/jco';
 import { _setPreopens } from '@bytecodealliance/preview2-shim/filesystem';
 import * as http from 'node:http';
@@ -18,7 +20,10 @@ if (isMainThread) {
         typescript: false,
     });
     for (const key of Object.keys(transpiled.files)) {
-        await writeFile(new URL(key, base), transpiled.files[key]);
+        // Some of the files are in subdirectories (e.g. "interfaces"), which do not exist yet.
+        const file = new URL(key, base);
+        await mkdir(dirname(fileURLToPath(file)), { recursive: true });
+        await writeFile(file, transpiled.files[key]);
     }
     await writeFile(new URL("./shared-library.mjs", base), transpiled.files["shared-library.js"]);
     _setPreopens([]);
