@@ -444,6 +444,9 @@ The .NET Foundation licenses this file to you under the MIT license.
 
       <!-- NAOT-LLVM: Blocking waits of the single-threaded browser runtime return to the event loop with JSPI (WasmJspi.Browser.cs). -->
       <IlcArg Condition="'$(_targetOS)' == 'browser' and '$(WasmEnableThreads)' != 'true'" Include="--feature:System.Threading.WasmJspi.IsSupported=$([MSBuild]::ValueOrDefault('$(WasmEnableJspi)', 'false'))" />
+      <!-- NAOT-LLVM: The reflection-based JSON resolver keeps only the built-in converters of types the application can use
+           (DefaultJsonTypeInfoResolver.Converters.TypeChecked.cs). TrimUnusedJsonConverters=false turns it off. -->
+      <IlcArg Condition="'$(TrimUnusedJsonConverters)' != 'false'" Include="--feature:System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver.IsTypeCheckedConverterLookupEnabled=true" />
 
       <!-- The managed debugging support in libraries is unused - trim it -->
       <IlcArg Condition="'$(DebuggerSupport)' != 'true'" Include="--feature:System.Diagnostics.Debugger.IsSupported=false" />
