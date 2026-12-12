@@ -150,6 +150,8 @@ else
     {
         # The same application in a headless Chrome, whose APIs are stricter about the memory of the module than Node's.
         Test-Application "smoke-test" "SmokeTest" "run-in-browser.mjs"
+        # Blocking waits that return to the event loop through JSPI (WasmEnableJspi).
+        Test-Application "smoke-test-jspi" "SmokeTestJspi" "run-jspi.mjs"
         # The JS interop, with the application started by the JS runtime of the packages.
         Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs"
         # A Blazor application, driven in a headless Chrome.
