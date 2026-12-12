@@ -196,8 +196,10 @@ void Llvm::annotateFunctions()
                 llvmFunc->addFnAttr(llvm::Attribute::InlineHint);
             }
 
-            // Mark the shadow stack dereferenceable.
-            if ((funcIdx != ROOT_FUNC_IDX) || _compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
+            // Mark the shadow stack dereferenceable. Funclets get the frame of their parent, which has been checked
+            // to fit, but the root method only knows its frame fits after the overflow check in its prolog.
+            if ((funcIdx != ROOT_FUNC_IDX) ||
+                (_compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam && (JitConfig.JitStackOverflowChecks() == 0)))
             {
                 unsigned derefSize = getShadowFrameSize(funcIdx);
                 if (derefSize != 0)
@@ -277,11 +279,12 @@ void Llvm::generateEarlyProlog()
         _builder.GetInsertPoint() == _builder.GetInsertBlock()->end() ? nullptr : &*_builder.GetInsertPoint();
     getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).LastEarlyPrologInst = lastInst;
 
-    // Check the frame fits before anything is stored on it. Methods that get the shadow stack from the reverse
-    // P/Invoke helper check it in the late prolog instead.
+    // Check the frame fits before anything is stored on it, including the padding the prolog may add to align
+    // it. Methods that get the shadow stack from the reverse P/Invoke helper check it right after the helper call.
     if (_compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
     {
-        emitShadowStackOverflowCheck(getRootLlvmFunction()->getArg(SHADOW_STACK_ARG_INDEX));
+        emitShadowStackOverflowCheck(getRootLlvmFunction()->getArg(SHADOW_STACK_ARG_INDEX), m_shadowFrameAlignment,
+                                     /* mayStartAboveLimit */ false);
     }
     JITDUMP("\n");
 }
@@ -362,13 +365,6 @@ void Llvm::generateLateProlog()
 {
     // Now that we have the shadow stack set up by LSSA in its IR prolog, generate EH and debug declares.
     JITDUMP("\n=============== Generating late prolog:\n");
-    if (!_compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
-    {
-        // The reverse P/Invoke helper has stored its frame by now, and the prolog may have zeroed locals. That is
-        // within the guard zone the runtime leaves above the limit, unless the frame is larger than the zone.
-        // TODO-LLVM: check before the zeroing for such frames.
-        emitShadowStackOverflowCheck(getShadowStack());
-    }
     declareDebugVariables();
     generateUnwindBlocks();
     JITDUMP("\n");
@@ -743,6 +739,14 @@ void Llvm::generateBlock(BasicBlock* block)
         }
 
         visitNode(node);
+
+        if (node == m_reversePInvokeShadowStackDef)
+        {
+            // The reverse P/Invoke helper has only stored the transition frame, which fits in the guard zone the
+            // runtime leaves above the limit. Check the rest of the frame fits before the prolog stores to it. The
+            // helper has already aligned the shadow stack.
+            emitShadowStackOverflowCheck(getShadowStack(), TARGET_POINTER_SIZE, /* mayStartAboveLimit */ true);
+        }
     }
 
     switch (block->GetKind())
@@ -1840,18 +1844,22 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
 // does not fit on the shadow stack.
 //
 // Arguments:
-//    shadowStack - The shadow stack pointer this method's frame starts at
+//    shadowStack        - The shadow stack pointer this method's frame starts at
+//    alignment          - The alignment the prolog rounds "shadowStack" up to
+//    mayStartAboveLimit - Whether "shadowStack" itself may be above the limit
 //
 // Notes:
 //    The shadow stack grows up. A method with a frame passes the end of
 //    its frame to its callees, so checking that the end does not pass the
 //    limit ("RhpShadowStackLimit", set by the runtime for each thread) is
 //    enough to catch any recursion that uses the shadow stack. Methods
-//    without a frame pass on the pointer they got and need no check. The
-//    runtime leaves a guard zone above the limit for what is stored before
-//    the check: the reverse P/Invoke frame and zeroed locals.
+//    without a frame pass on the pointer they got and need no check, so
+//    managed code never passes a pointer above the limit. The reverse
+//    P/Invoke helper may return one, as it aligns the pointer and stores
+//    the transition frame there; the runtime leaves a guard zone above the
+//    limit for that frame.
 //
-void Llvm::emitShadowStackOverflowCheck(Value* shadowStack)
+void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, bool mayStartAboveLimit)
 {
     unsigned frameSize = getShadowFrameSize(ROOT_FUNC_IDX);
     if ((frameSize == 0) || (JitConfig.JitStackOverflowChecks() == 0))
@@ -1859,12 +1867,29 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack)
         return;
     }
 
+    Type* intPtrLlvmType = getIntPtrLlvmType();
     // Defined by the runtime in "Runtime\wasm\StackOverflow.cpp".
     Value* limitAddrValue = getOrCreateDataSymbol("RhpShadowStackLimit", /* isThreadLocal */ true);
-    Value* limitValue = _builder.CreateLoad(getPtrLlvmType(), limitAddrValue);
-    Value* frameEndValue = _builder.CreateGEP(Type::getInt8Ty(m_context->Context), shadowStack,
-                                              _builder.getInt32(frameSize));
-    emitStackOverflowFailFast(_builder.CreateICmpUGT(frameEndValue, limitValue));
+    Value* limitValue = _builder.CreatePtrToInt(_builder.CreateLoad(getPtrLlvmType(), limitAddrValue), intPtrLlvmType);
+    Value* shadowStackValue = _builder.CreatePtrToInt(shadowStack, intPtrLlvmType);
+
+    // Compare the room left with the size, as "shadowStack + size" could wrap.
+    Value* sizeValue = getIntPtrConst(frameSize);
+    if (alignment > TARGET_POINTER_SIZE)
+    {
+        // Add the padding before the aligned frame: "-shadowStack & (alignment - 1)".
+        Value* paddingValue =
+            _builder.CreateAnd(_builder.CreateNeg(shadowStackValue), getIntPtrConst(alignment - 1));
+        sizeValue = _builder.CreateAdd(sizeValue, paddingValue);
+    }
+    Value* availableValue = _builder.CreateSub(limitValue, shadowStackValue);
+    Value* isOverflowValue = _builder.CreateICmpULT(availableValue, sizeValue);
+    if (mayStartAboveLimit)
+    {
+        // "limit - shadowStack" wraps in this case.
+        isOverflowValue = _builder.CreateOr(isOverflowValue, _builder.CreateICmpUGT(shadowStackValue, limitValue));
+    }
+    emitStackOverflowFailFast(isOverflowValue);
 }
 
 //------------------------------------------------------------------------

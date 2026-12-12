@@ -50,7 +50,6 @@ class ShadowStackAllocator
     BitVecTraits m_candidateBitSetTraits = BitVecTraits(0, nullptr);
     BitVec m_explicitInitShadowSlots = BitVecOps::UninitVal();
 
-    unsigned m_shadowFrameAlignment = DEFAULT_SHADOW_STACK_ALIGNMENT;
     unsigned m_prologZeroingOffset = 0;
     unsigned m_prologZeroingSize = 0;
 
@@ -1572,10 +1571,12 @@ private:
         auto assignOffset = [this, &offset](LclVarDsc* varDsc) {
             unsigned alignment = TARGET_POINTER_SIZE;
 #ifndef TARGET_64BIT
-            if (varDsc->lvStructDoubleAlign)
+            // 64 bit atomic accesses trap on misaligned addresses ("Interlocked" checks and throws instead), so
+            // 64 bit scalars get eight byte aligned slots, like structs with such fields.
+            if (varDsc->lvStructDoubleAlign || varDsc->TypeIs(TYP_LONG, TYP_DOUBLE))
             {
                 alignment = 8;
-                m_shadowFrameAlignment = alignment;
+                m_llvm->m_shadowFrameAlignment = alignment;
             }
 #endif // !TARGET_64BIT
 
@@ -1694,7 +1695,7 @@ private:
 
     void InitializeShadowStackValueAndInsertReversePInvokeTransitions()
     {
-        unsigned alignment = m_shadowFrameAlignment;
+        unsigned alignment = m_llvm->m_shadowFrameAlignment;
         bool explicitAlignNeeded = alignment != DEFAULT_SHADOW_STACK_ALIGNMENT;
 
         unsigned lclNum = m_llvm->m_shadowStackLclNum;
@@ -1736,6 +1737,7 @@ private:
             m_llvm->CurrentRange().InsertAtEnd(call);
             m_llvm->CurrentRange().InsertAtEnd(def);
             varDsc->lvHasExplicitInit = 1;
+            m_llvm->m_reversePInvokeShadowStackDef = def; // Codegen checks the frame fits right after this.
             explicitAlignNeeded = false; // The helper will align the shadow stack as necessary.
 
             JITDUMP("ReversePInvoke: initialized the shadow stack:\n");
@@ -2012,7 +2014,8 @@ private:
             {
                 unsigned frameOffset = lclBaseOffset + lclNode->GetLclOffs();
                 unsigned accessAlignment = genTypeSize(lclNode);
-                isUnaligned = ((frameOffset % accessAlignment) != 0) || (accessAlignment > m_shadowFrameAlignment);
+                isUnaligned =
+                    ((frameOffset % accessAlignment) != 0) || (accessAlignment > m_llvm->m_shadowFrameAlignment);
             }
 
             lclNode->ChangeOper(indirOper);
