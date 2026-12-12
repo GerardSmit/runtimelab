@@ -15,17 +15,21 @@
     <CLRTestTargetUnsupported Condition="'$(TargetsAndroid)' == 'true'">true</CLRTestTargetUnsupported>
     <RequiresProcessIsolation>true</RequiresProcessIsolation>
     <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
-    <!-- NAOT-LLVM: non-WASM targets compiled by the LLVM backend do not have a native C ABI yet. -->
-    <DefineConstants Condition="'$(NativeCodeGen)' == 'llvm' and '$(TargetArchitecture)' != 'wasm'">$(DefineConstants);NATIVE_LLVM</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="PInvoke.cs" />
+    <!-- NAOT-LLVM: Exercise native struct marshalling, callbacks and function pointers. -->
+    <Compile Include="PInvoke.Llvm.cs" />
+    <!-- NAOT-LLVM: Native LLVM supports C variadic call sites in addition to the portable ABI cases. -->
+    <Compile Include="PInvoke.Llvm.Native.cs" Condition="'$(NativeCodeGen)' == 'llvm' and '$(TargetArchitecture)' != 'wasm'" />
+    <!-- NAOT-LLVM: Only the Windows x86 and x64 ABIs define vectorcall. -->
+    <Compile Include="PInvoke.Llvm.Windows.cs" Condition="'$(NativeCodeGen)' == 'llvm' and '$(TargetOS)' == 'windows' and ('$(TargetArchitecture)' == 'x64' or '$(TargetArchitecture)' == 'x86')" />
   </ItemGroup>
   <ItemGroup>
     <CMakeProjectReference Include="CMakeLists.txt" />
   </ItemGroup>
 
-  <!--Wasm and LLVM codegen only support direct PInvokes -->
+  <!-- NAOT-LLVM: Exercise direct calls in addition to the lazy imports used by native libraries. -->
   <ItemGroup Condition="$(TargetArchitecture) == 'wasm' or '$(NativeCodeGen)' == 'llvm'">
     <DirectPInvoke Include="PInvokeNative" />
   </ItemGroup>

@@ -42,6 +42,8 @@
   <ItemGroup>
     <Compile Include="DependencyGraphTests.cs" />
     <Compile Include="DevirtualizationTests.cs" />
+    <!-- NAOT-LLVM: Check struct passing rules for targets unavailable on the test host. -->
+    <Compile Include="LlvmNativeAbiTests.cs" />
     <Compile Include="SwiftLoweringTests.cs" />
   </ItemGroup>
 </Project>

@@ -6,8 +6,8 @@
     <CLRTestExitCode>100</CLRTestExitCode>
     <RequiresProcessIsolation>true</RequiresProcessIsolation>
     <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
-    <!-- Needs a threaded runtime and libraries (WasmEnableThreads). -->
-    <CLRTestTargetUnsupported Condition="'$(TargetsWasm)' != 'true' or '$(WasmEnableThreads)' != 'true'">true</CLRTestTargetUnsupported>
+    <!-- Native LLVM and threaded WASM use cooperative suspension and a shadow stack. -->
+    <CLRTestTargetUnsupported Condition="('$(TargetsWasm)' == 'true' and '$(WasmEnableThreads)' != 'true') or ('$(TargetsWasm)' != 'true' and '$(NativeCodeGen)' != 'llvm')">true</CLRTestTargetUnsupported>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 

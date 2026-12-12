@@ -28,10 +28,17 @@
     <Compile Include="Devirtualization.cs" />
     <Compile Include="Generics.cs" />
     <Compile Include="Interfaces.cs" />
+    <!-- NAOT-LLVM: Keep the backend regression cases separate from the shared tests. -->
+    <Compile Include="LlvmCodegenTests.cs" />
     <Compile Include="MiscTests.cs" />
     <Compile Include="Ordering.cs" />
     <Compile Include="Threading.cs" />
     <Compile Include="StackTraces.cs" />
     <Compile Include="Main.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- NAOT-LLVM: unaligned and volatile struct accesses. -->
+    <ProjectReference Include="LlvmBlockAccess.IL.ilproj" />
   </ItemGroup>
 </Project>

@@ -49,7 +49,12 @@ else()
     set(BUILD_SHARED_LIBS ON)
 endif()
 
-if (CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI)
+if (CLR_CMAKE_NATIVEAOT_LLVM_SMOKE_TESTS)
+    # NAOT-LLVM: build only the native dependencies of the LLVM smoke tests, using the platform's shared library ABI.
+    add_subdirectory(nativeaot/SmokeTests/PInvoke)
+    add_subdirectory(nativeaot/SmokeTests/SharedLibrary)
+    return()
+elseif (CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI)
     # NativeAOT-LLVM: only compile the smoke tests. We do not (currently) need more and 'more' doesn't all compile.
     add_subdirectory(nativeaot/CustomMain)
     add_subdirectory(nativeaot/SmokeTests/HelloWasm)
