@@ -111,7 +111,7 @@ namespace System.Runtime.InteropServices
 
             public PInvokeDelegateThunk(Delegate del)
             {
-#if TARGET_LLVM // NAOT-LLVM: LLVM thunks are compiled ahead of time for each target, see ThunkPool.Wasm.cs.
+#if TARGET_WASM // NAOT-LLVM: Only the WebAssembly thunk pool requires the target at allocation time.
                 Thunk = ThunksHeap.AllocateThunk(s_thunkPoolHeap, del);
 #else
                 Thunk = RuntimeAugments.AllocateThunk(s_thunkPoolHeap);

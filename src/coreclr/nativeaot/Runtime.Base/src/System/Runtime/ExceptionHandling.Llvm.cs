@@ -11,7 +11,7 @@ using Internal.Runtime.Augments;
 #pragma warning disable 7095
 
 //
-// WASM exception handling.
+// Exception handling for the LLVM shadow stack.
 // See: https://github.com/dotnet/runtimelab/blob/feature/NativeAOT-LLVM/docs/design/coreclr/botr/nativeaot-wasm-exception-handling.md.
 //
 namespace System.Runtime
@@ -70,7 +70,9 @@ namespace System.Runtime
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void DispatchException(object exception, RhEHFrameType flags)
         {
-            WasmEHLogFirstPassEnter(exception, (flags & RhEHFrameType.RH_EH_FIRST_RETHROW_FRAME) != 0);
+#if ENABLE_NOISY_LLVM_EH_LOG
+            LlvmEHLogFirstPassEnter(exception, (flags & RhEHFrameType.RH_EH_FIRST_RETHROW_FRAME) != 0);
+#endif
             OnFirstChanceExceptionNoInline(exception);
 
             // Find the handler for this exception by virtually unwinding the stack of active protected regions.
@@ -101,7 +103,9 @@ namespace System.Runtime
                 {
                     EHClause clause;
                     nuint enclosingIndex = table.GetClauseInfo(index, &clause);
-                    WasmEHLogEHTableEntry(pFrame, index, &clause);
+#if ENABLE_NOISY_LLVM_EH_LOG
+                    LlvmEHLogEHTableEntry(pFrame, index, &clause);
+#endif
 
                     if (clause.Filter != null)
                     {
@@ -131,7 +135,9 @@ namespace System.Runtime
             {
                 FallbackFailFast(RhFailFastReason.InternalError, exception);
             }
-            WasmEHLogFirstPassExit(pFrame, unwindCount);
+#if ENABLE_NOISY_LLVM_EH_LOG
+            LlvmEHLogFirstPassExit(pFrame, unwindCount);
+#endif
 
             // Thread this exception onto the list of currently active exceptions. We need to keep the managed exception
             // object alive during the second pass and using a thread static is the most straightforward way to achive
@@ -167,7 +173,9 @@ namespace System.Runtime
             }
 
             // Initiate the second pass by throwing a native exception.
-            WasmEHLog("Initiating the second pass via native throw", 2);
+#if ENABLE_NOISY_LLVM_EH_LOG
+            LlvmEHLog("Initiating the second pass via native throw", 2);
+#endif
             InternalCalls.RhpThrowNativeException();
         }
 
@@ -178,7 +186,9 @@ namespace System.Runtime
         private static bool CallFilterFunclet(void* pFunclet, object exception, VirtualUnwindFrame* pFrame, void* pFrameLimit)
         {
             void* pOriginalShadowStack = GetOriginalShadowStack(pFrame);
-            WasmEHLogFilterEnter(pFunclet, RhEHClauseKind.RH_EH_CLAUSE_FILTER, pOriginalShadowStack);
+#if ENABLE_NOISY_LLVM_EH_LOG
+            LlvmEHLogFilterEnter(pFunclet, RhEHClauseKind.RH_EH_CLAUSE_FILTER, pOriginalShadowStack);
+#endif
 
             CallFilterFrame callFilterFrame;
             if (RuntimeAugments.PreciseVirtualUnwind)
@@ -202,7 +212,9 @@ namespace System.Runtime
                 t_pLastCallFilterFrame = t_pLastCallFilterFrame->Prev;
             }
 
-            WasmEHLogFilterExit(RhEHClauseKind.RH_EH_CLAUSE_FILTER, result, pOriginalShadowStack);
+#if ENABLE_NOISY_LLVM_EH_LOG
+            LlvmEHLogFilterExit(RhEHClauseKind.RH_EH_CLAUSE_FILTER, result, pOriginalShadowStack);
+#endif
             return result;
         }
 
@@ -229,7 +241,9 @@ namespace System.Runtime
             // Have we reached the unwind destination of this exception?
             if (lastException.RemainingUnwindCount == 0)
             {
-                WasmEHLog("Exception caught at [" + ToHex(pCatchFrame) + "][" + ToDec(catchUnwindIndex) + "]", 2);
+#if ENABLE_NOISY_LLVM_EH_LOG
+                LlvmEHLog("Exception caught at [" + ToHex(pCatchFrame) + "][" + ToDec(catchUnwindIndex) + "]", 2);
+#endif
                 object exceptionObject = lastException.ExceptionObject;
 
                 // Release the native and managed memory used for this dispatch, keeping the latter for reuse.
@@ -263,8 +277,10 @@ namespace System.Runtime
                 //
                 while (lastException != null && IsBelowOrSame(lastException.NextCatchFrame, lastException.NextCatchIndex, pCatchFrame, catchUnwindIndex))
                 {
-                    WasmEHLog("Abandoning an exception (next catch was at " +
+#if ENABLE_NOISY_LLVM_EH_LOG
+                    LlvmEHLog("Abandoning an exception (next catch was at " +
                         "[" + ToHex(lastException.NextCatchFrame) + "][" + ToDec(lastException.NextCatchIndex) + "])", 2);
+#endif
                     InternalCalls.RhpReleaseNativeException();
                     ExceptionDispatchData abandonedException = lastException;
                     lastException = lastException.Prev;
@@ -294,8 +310,10 @@ namespace System.Runtime
                 lastException.NextCatchIndex = enclosingCatchIndex;
             }
 
-            WasmEHLog("Continuing to unwind from [" + ToHex(pCatchFrame) + "][" + ToDec(catchUnwindIndex) + "] to " +
+#if ENABLE_NOISY_LLVM_EH_LOG
+            LlvmEHLog("Continuing to unwind from [" + ToHex(pCatchFrame) + "][" + ToDec(catchUnwindIndex) + "] to " +
                 "[" + ToHex(lastException.NextCatchFrame) + "][" + ToDec(lastException.NextCatchIndex) + "]", 2);
+#endif
             lastException.RemainingUnwindCount--;
             return null;
         }
@@ -341,7 +359,9 @@ namespace System.Runtime
         {
             SparseVirtualUnwindFrame** pLastFrameRef = SparseVirtualUnwindFrame.GetLastRef();
             SparseVirtualUnwindFrame* pFrame = *pLastFrameRef;
-            WasmEHLog("Unlinking [" + ToHex(pFrame) + "] - top-level unwind", 2);
+#if ENABLE_NOISY_LLVM_EH_LOG
+            LlvmEHLog("Unlinking [" + ToHex(pFrame) + "] - top-level unwind", 2);
+#endif
             pFrame = pFrame->Prev;
             pFrame = UnlinkSparseNotInTryFrames(pFrame);
 
@@ -354,7 +374,9 @@ namespace System.Runtime
             Debug.Assert(pFrame != null);
             while (pFrame->UnwindIndex == UnwindIndexNotInTry)
             {
-                WasmEHLog("Unlinking [" + ToHex(pFrame) + "] - NotInTry", 2);
+#if ENABLE_NOISY_LLVM_EH_LOG
+                LlvmEHLog("Unlinking [" + ToHex(pFrame) + "] - NotInTry", 2);
+#endif
                 pFrame = pFrame->Prev;
             }
 
@@ -640,7 +662,7 @@ namespace System.Runtime
 
             public static nint GetStackTraceIp(SparseVirtualUnwindFrame* pFrame)
             {
-#if TARGET_BROWSER
+#if TARGET_BROWSER && SYSTEM_PRIVATE_CORELIB // NAOT-LLVM: Test.CoreLib has no stack traces (nor their function index bias).
                 int wasmFunctionIndex = Unsafe.ReadUnaligned<int>((byte*)pFrame->UnwindTable - sizeof(int));
                 int wasmFunctionIndexWithBias = Exception.GetBiasedWasmFunctionIndex(wasmFunctionIndex);
                 return wasmFunctionIndexWithBias;
@@ -746,8 +768,9 @@ namespace System.Runtime
             }
         }
 
-        [Conditional("ENABLE_NOISY_WASM_EH_LOG")]
-        private static void WasmEHLog(string message, int pass, string prefix = "")
+#if ENABLE_NOISY_LLVM_EH_LOG
+        // NAOT-LLVM: Test.CoreLib shares this dispatcher but lacks the formatting and reflection APIs used for logging.
+        private static void LlvmEHLog(string message, int pass, string prefix = "")
         {
             int dispatchIndex = 0;
             for (ExceptionDispatchData? exception = t_lastDispatchedException; exception != null; exception = exception.Prev)
@@ -759,7 +782,7 @@ namespace System.Runtime
                 dispatchIndex--;
             }
 
-            string log = prefix + "WASM EH";
+            string log = prefix + "LLVM EH";
             log += " [N: " + ToDec(dispatchIndex) + "]";
             log += " [" + ToDec(pass) + "]";
             log += ": " + message + Environment.NewLineConst;
@@ -792,39 +815,34 @@ namespace System.Runtime
 #pragma warning restore SYSLIB1054
 #endif
 
-        [Conditional("ENABLE_NOISY_WASM_EH_LOG")]
-        private static void WasmEHLogFirstPassEnter(object exception, bool isFirstRethrowFrame)
+        private static void LlvmEHLogFirstPassEnter(object exception, bool isFirstRethrowFrame)
         {
             string kind = isFirstRethrowFrame ? "Rethrowing" : "Throwing";
-            WasmEHLog(kind + ": [" + exception.GetType() + "]", 1, "\n");
+            LlvmEHLog(kind + ": [" + exception.GetType() + "]", 1, "\n");
         }
 
-        [Conditional("ENABLE_NOISY_WASM_EH_LOG")]
-        private static void WasmEHLogEHTableEntry(VirtualUnwindFrame* pClauseFrame, nuint clauseUnwindIndex, EHClause* pClause)
+        private static void LlvmEHLogEHTableEntry(VirtualUnwindFrame* pClauseFrame, nuint clauseUnwindIndex, EHClause* pClause)
         {
             string description = pClause->Filter != null
                 ? "filtered catch, filter at [" + ToHex(pClause->Filter) + "]"
                 : "catch, class [" + Type.GetTypeFromMethodTable(pClause->ClauseType) + "]";
 
-            WasmEHLog("Candidate clause [" + ToHex(pClauseFrame) + "][" + ToDec(clauseUnwindIndex) + "]: " + description, 1);
+            LlvmEHLog("Candidate clause [" + ToHex(pClauseFrame) + "][" + ToDec(clauseUnwindIndex) + "]: " + description, 1);
         }
 
-        [Conditional("ENABLE_NOISY_WASM_EH_LOG")]
-        private static void WasmEHLogFilterEnter(void* pFilter, RhEHClauseKind kind, void* pShadowFrame)
+        private static void LlvmEHLogFilterEnter(void* pFilter, RhEHClauseKind kind, void* pShadowFrame)
         {
-            WasmEHLog("Calling filter funclet at [" + ToHex(pFilter) + "] on SF [" + ToHex(pShadowFrame) + "]", 1);
+            LlvmEHLog("Calling filter funclet at [" + ToHex(pFilter) + "] on SF [" + ToHex(pShadowFrame) + "]", 1);
         }
 
-        [Conditional("ENABLE_NOISY_WASM_EH_LOG")]
-        private static void WasmEHLogFilterExit(RhEHClauseKind kind, bool result, void* pShadowFrame)
+        private static void LlvmEHLogFilterExit(RhEHClauseKind kind, bool result, void* pShadowFrame)
         {
-            WasmEHLog("Funclet returned: " + (result ? "true" : "false"), 1);
+            LlvmEHLog("Funclet returned: " + (result ? "true" : "false"), 1);
         }
 
-        [Conditional("ENABLE_NOISY_WASM_EH_LOG")]
-        private static void WasmEHLogFirstPassExit(VirtualUnwindFrame* pHandlingFrame, nuint unwindCount)
+        private static void LlvmEHLogFirstPassExit(VirtualUnwindFrame* pHandlingFrame, nuint unwindCount)
         {
-            WasmEHLog("Handler found at [" + ToHex(pHandlingFrame) + "], unwind count: " + ToDec((nint)unwindCount), 1);
+            LlvmEHLog("Handler found at [" + ToHex(pHandlingFrame) + "], unwind count: " + ToDec((nint)unwindCount), 1);
         }
 
         private static string ToHex(void* value) => "0x" + ToHex((nint)value);
@@ -859,6 +877,7 @@ namespace System.Runtime
 
             return new string(pCurrent + 1, 0, (int)(pLast - pCurrent));
         }
+#endif // ENABLE_NOISY_LLVM_EH_LOG
     }
 
     internal static unsafe class PreciseVirtualUnwindInfo
@@ -916,6 +935,11 @@ namespace System.Runtime
                 *pShadowFrameSize = shadowFrameSizeInSlots * (uint)sizeof(void*);
             }
 
+#if !TARGET_WASM
+            // NAOT-LLVM: native shadow frames carry one GC bit per pointer-sized slot.
+            pCurrent += (shadowFrameSizeInSlots + 7) / 8;
+#endif
+
             void* functionPointer = null;
             if ((smallShadowFrameSizeAndFlags & HasFunctionPointerFlag) != 0)
             {
@@ -968,7 +992,7 @@ namespace System.Runtime
         }
     }
 
-    // TODO-LLVM-Upstream: create ExceptionHandling.Common.cs and put the things below there.
+    // TODO-LLVM: Share the following helpers in ExceptionHandling.Common.cs.
     internal static unsafe partial class EH
     {
         private enum RhEHFrameType

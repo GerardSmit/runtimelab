@@ -14,7 +14,7 @@
 #include "threadstore.inl"
 #include "thread.inl"
 
-#include "wasm.h"
+#include "VirtualUnwind.h"
 
 extern "C" thread_local void* RhpAsyncContinuation;
 

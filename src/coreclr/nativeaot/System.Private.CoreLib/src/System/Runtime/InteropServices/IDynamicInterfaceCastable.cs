@@ -38,14 +38,14 @@ namespace System.Runtime.InteropServices
                 GetInterfaceImplementationFailure(instance, interfaceType, implType);
             }
 
-#if TARGET_LLVM // NAOT-LLVM: see ThunkPool.Wasm.cs.
+#if TARGET_WASM // NAOT-LLVM: WebAssembly table indices cannot carry the instantiating thunk flag.
             genericContext = ThunksHeap.GetGenericContextForDynamicInterfaceDispatch(result, genericContext);
 #endif
             if (genericContext != null)
             {
                 if (!s_thunkHashtable.TryGetValue(new InstantiatingThunkKey(result, (nint)genericContext), out nint thunk))
                 {
-#if TARGET_LLVM // NAOT-LLVM: see ThunkPool.Wasm.cs.
+#if TARGET_WASM // NAOT-LLVM: Only the WebAssembly thunk pool requires the target at allocation time.
                     thunk = ThunksHeap.AllocateThunk(s_thunkPoolHeap, result);
 #else
                     thunk = RuntimeAugments.AllocateThunk(s_thunkPoolHeap);

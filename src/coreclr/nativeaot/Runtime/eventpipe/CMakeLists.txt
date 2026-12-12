@@ -211,3 +211,10 @@ add_dependencies(eventpipe-disabled aot_eventing_headers)
 
 install_static_library(eventpipe-enabled aotsdk nativeaot)
 install_static_library(eventpipe-disabled aotsdk nativeaot)
+
+# NAOT-LLVM: generate provider sources once for both runtime-specific EventPipe bridges.
+if(CLR_CMAKE_BUILD_LLVM_RUNTIME AND NOT CLR_CMAKE_TARGET_ARCH_WASM)
+  add_custom_target(aot_eventpipe_sources DEPENDS ${GEN_EVENTPIPE_PROVIDER_SOURCES})
+  add_dependencies(eventpipe-enabled aot_eventpipe_sources)
+  add_subdirectory(Llvm)
+endif()

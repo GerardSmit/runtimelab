@@ -125,9 +125,17 @@ namespace Internal.StackTraceMetadata
                 // Thread safety: 'PerModuleMethodNameResolver' is a class, therefore, given we're seeing
                 // its non-null published state here, all its fields must be initialized as well (.NET MM).
                 PerModuleMethodNameResolver resolver = _perModuleMethodNameResolverHashtable.GetOrCreateValue(module.GetIntPtrUNSAFE());
+#if !TARGET_WASM
+                // NAOT-LLVM: PopulateRvaToTokenMap subtracts the module base, which is nonzero on native targets.
+                byte* moduleBase = (byte*)module.OsModuleBase;
+#endif
                 foreach (ref PerModuleMethodNameResolver.StackTraceData entry in resolver.GetStackTraceData().AsSpan())
                 {
+#if TARGET_WASM
                     pUnwindInfo = (byte*)(uint)entry.Rva;
+#else
+                    pUnwindInfo = moduleBase + entry.Rva;
+#endif
 
                     void* functionPointer;
                     RuntimeAugments.ParsePreciseVirtualUnwindInfo(pUnwindInfo, &functionPointer);

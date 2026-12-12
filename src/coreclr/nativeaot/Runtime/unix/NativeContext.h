@@ -3,7 +3,7 @@
 
 #ifndef __NATIVE_CONTEXT_H__
 #define __NATIVE_CONTEXT_H__
-#ifndef HOST_WASM
+#if !defined(HOST_WASM) && !defined(TARGET_LLVM) // NAOT-LLVM: LLVM targets never inspect native register contexts.
 
 #if HAVE_UCONTEXT_H
 #include <ucontext.h>

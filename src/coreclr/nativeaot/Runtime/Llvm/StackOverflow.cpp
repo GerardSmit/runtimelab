@@ -32,16 +32,41 @@ static const size_t NATIVE_STACK_RESERVE_SIZE = 64 * 1024;
 // What "RuntimeHelpers.EnsureSufficientExecutionStack" keeps free on the shadow stack.
 static const size_t SUFFICIENT_SHADOW_STACK_SIZE = 64 * 1024;
 
-// Allocates the shadow stack and sets the stack limits for the current thread. The shadow stack is as large as
-// the native one: its size comes from the same setting, "IlcWasmStackSize" for the main thread and the default
-// stack size for other threads. "m_pStackLow" and "m_pStackHigh" must be set.
+#ifndef HOST_WASM
+void InitializeLlvmExceptionStack();
+void DestroyLlvmExceptionStack();
+
+// Leave a no-access page beyond the space reserved for writes that may precede the
+// JIT's overflow check. The stack of a thread created by native code need not be
+// page sized, so round up before placing the guard page.
+static size_t GetShadowStackMappingSize(size_t stackSize)
+{
+    size_t pageSize = OS_PAGE_SIZE;
+    if (stackSize > SIZE_MAX - 2 * pageSize)
+    {
+        RhFailFast();
+    }
+    return ALIGN_UP(stackSize, pageSize) + pageSize;
+}
+#endif
+
+// Match the shadow stack to the current thread's stack size. Native targets also
+// reserve a guard page. Both m_pStackLow and m_pStackHigh must already be set.
 //
 void Thread::InitializeShadowStack()
 {
     size_t stackSize = (uint8_t*)m_pStackHigh - (uint8_t*)m_pStackLow;
 
+#ifdef HOST_WASM
     m_pShadowStackBottom = new (nothrow) uint8_t[stackSize];
     if (m_pShadowStackBottom == nullptr)
+#else
+    InitializeLlvmExceptionStack();
+    size_t mappingSize = GetShadowStackMappingSize(stackSize);
+    m_pShadowStackBottom = (uint8_t*)PalVirtualAlloc(mappingSize, PAGE_READWRITE);
+    if (m_pShadowStackBottom == nullptr ||
+        !PalVirtualProtect(m_pShadowStackBottom + mappingSize - OS_PAGE_SIZE, OS_PAGE_SIZE, PAGE_NOACCESS))
+#endif
     {
         RhFailFast();
     }
@@ -53,6 +78,17 @@ void Thread::InitializeShadowStack()
     RhpShadowStackLimit = m_pShadowStackBottom + stackSize - shadowStackGuardSize;
     RhpNativeStackLimit = (uint8_t*)m_pStackLow + nativeStackReserveSize;
 }
+
+#ifndef HOST_WASM
+// WASM frees its shadow stack in "Thread::Destroy".
+void Thread::DestroyShadowStack()
+{
+    DestroyLlvmExceptionStack();
+    size_t stackSize = (uint8_t*)m_pStackHigh - (uint8_t*)m_pStackLow;
+    PalVirtualFree(m_pShadowStackBottom, GetShadowStackMappingSize(stackSize));
+    m_pShadowStackBottom = nullptr;
+}
+#endif // !HOST_WASM
 
 extern "C" NOINLINE void RhpFailFastForStackOverflow()
 {

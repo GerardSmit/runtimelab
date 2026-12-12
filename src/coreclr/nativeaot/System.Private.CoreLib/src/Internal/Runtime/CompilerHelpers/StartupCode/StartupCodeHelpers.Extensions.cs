@@ -14,8 +14,8 @@ namespace Internal.Runtime.CompilerHelpers
 {
     internal partial class StartupCodeHelpers
     {
-#if TARGET_WASM
-        // NAOT-LLVM: Preallocate the exception dispatch data of the main thread.
+#if TARGET_LLVM
+        // NAOT-LLVM: native and WASM targets share the dispatch pool for low-memory exceptions.
         static partial void InitializeMainThreadExceptionDispatch()
         {
             System.Runtime.EH.InitializeThread();

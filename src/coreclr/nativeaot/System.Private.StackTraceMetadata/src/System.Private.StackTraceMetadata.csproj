@@ -34,9 +34,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="Internal\StackTraceMetadata\StackTraceMetadata.NotWasm.cs" Condition="'$(TargetsLlvm)' != 'true'" />
-    <Compile Include="Internal\StackTraceMetadata\StackTraceMetadata.Wasm.cs" Condition="'$(TargetsLlvm)' == 'true'" />
-    <Compile Include="Internal\StackTraceMetadata\StackTraceMetadata.Wasi.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
+    <!-- NAOT-LLVM: the LLVM stack walker reads compiler-generated call site tables. -->
+    <Compile Include="Internal\StackTraceMetadata\StackTraceMetadata.NotLlvm.cs" Condition="'$(TargetsLlvm)' != 'true'" />
+    <Compile Include="Internal\StackTraceMetadata\StackTraceMetadata.Llvm.cs" Condition="'$(TargetsLlvm)' == 'true'" />
+    <Compile Include="Internal\StackTraceMetadata\StackTraceMetadata.Llvm.NonBrowser.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
     <Compile Include="Internal\StackTraceMetadata\StackTraceMetadata.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
   </ItemGroup>
 </Project>

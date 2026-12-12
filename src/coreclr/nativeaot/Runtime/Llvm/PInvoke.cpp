@@ -14,7 +14,7 @@
 #include "thread.inl"
 #include "threadstore.inl"
 
-#include "wasm.h"
+#include "VirtualUnwind.h"
 
 void* Thread::GetShadowStackBottom()
 {

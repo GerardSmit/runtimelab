@@ -134,7 +134,7 @@ namespace System.Runtime.CompilerServices
             byte* currentStackPtr = (byte*)(&limit);
             if (currentStackPtr < limit)
                 throw new InsufficientExecutionStackException();
-#if TARGET_WASM
+#if TARGET_LLVM
             // NAOT-LLVM: managed code also uses the shadow stack.
             if (!RuntimeImports.RhpHasSufficientShadowStack())
                 throw new InsufficientExecutionStackException();
@@ -148,7 +148,7 @@ namespace System.Runtime.CompilerServices
                 limit = GetSufficientStackLimit();
 
             byte* currentStackPtr = (byte*)(&limit);
-#if TARGET_WASM
+#if TARGET_LLVM
             // NAOT-LLVM: managed code also uses the shadow stack.
             return (currentStackPtr >= limit) && RuntimeImports.RhpHasSufficientShadowStack();
 #else

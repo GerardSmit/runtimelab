@@ -10,13 +10,9 @@
 #include "volatile.h"
 
 //
-// WASM uses a modified version of the regular dispatch cell mechanism. While ordinarily the dispatch stub would
-// directly call the target when it has been found (in the cell, the cache or otherwise), for WASM we cannot do
-// this because there is no signature-agnostic way to transfer control. Stated otherwise, the stubs would need to
-// be specialized on a per-signature basis, resulting in significant code size overhead with intrusive changes to
-// the rest of dispatch code, which expects globally unique stubs. Thus we leave calling the target to codegen and
-// here only resolve it. This makes interface dispatch and the "resolve" flavor of the helper used for generic
-// virtual methods one and the same.
+// Resolve the target without assuming its signature. WASM calls it at the use site.
+// Native LLVM can generate a typed dispatch stub for a known cell and use this
+// resolver on a cache miss. Generic virtual methods also use the resolver directly.
 //
 
 // Keep in sync with the managed "System.Runtime.DispatchCell".

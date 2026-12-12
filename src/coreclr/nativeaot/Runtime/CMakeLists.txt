@@ -283,7 +283,11 @@ if (CLR_CMAKE_TARGET_ARCH_ARM64 OR CLR_CMAKE_TARGET_ARCH_AMD64)
   )
 endif (CLR_CMAKE_TARGET_ARCH_ARM64 OR CLR_CMAKE_TARGET_ARCH_AMD64)
 
+# NAOT-LLVM: WASM and native LLVM share the shadow stack and managed calling convention.
+include(Llvm/sources.cmake)
+
 if (CLR_CMAKE_TARGET_ARCH_WASM)
+  include_directories(${CMAKE_CURRENT_SOURCE_DIR}/Llvm)
   # NAOT-LLVM: a threaded build (WasmEnableThreads) runs finalizers on a finalizer thread, like other targets.
   if (NOT CMAKE_USE_PTHREADS)
     list(REMOVE_ITEM COMMON_RUNTIME_SOURCES FinalizerHelpers.cpp)
@@ -291,15 +295,7 @@ if (CLR_CMAKE_TARGET_ARCH_WASM)
   endif()
   list(APPEND COMMON_RUNTIME_SOURCES
     ${ARCH_SOURCES_DIR}/PalWasm.cpp
-    ${ARCH_SOURCES_DIR}/AllocFast.cpp
-    ${ARCH_SOURCES_DIR}/AsyncHelpers.cpp
-    ${ARCH_SOURCES_DIR}/ExceptionHandling/ExceptionHandling.cpp
-    ${ARCH_SOURCES_DIR}/GcStress.cpp
-    ${ARCH_SOURCES_DIR}/GcRootStats.cpp
-    ${ARCH_SOURCES_DIR}/PInvoke.cpp
-    ${ARCH_SOURCES_DIR}/StackOverflow.cpp
-    ${ARCH_SOURCES_DIR}/StubDispatch.cpp
-    ${ARCH_SOURCES_DIR}/WriteBarriers.cpp
+    ${LLVM_SHARED_SOURCES}
     ${ARCH_SOURCES_DIR}/StackTrace.cpp
   )
   if (CLR_CMAKE_TARGET_BROWSER)

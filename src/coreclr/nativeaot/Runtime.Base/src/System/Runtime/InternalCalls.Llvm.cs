@@ -2,7 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 //
-// Internal calls specific to the WASM target.
+// Internal calls specific to the LLVM backend.
 //
 using System.Runtime.CompilerServices;
 

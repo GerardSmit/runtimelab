@@ -24,7 +24,7 @@
 #include "ObjectLayout.h"
 
 //
-// WASM-specific allocators: we define them to use a shadow stack argument to avoid saving it on the fast path.
+// LLVM allocators take a shadow stack argument to avoid saving it on the fast path.
 //
 extern "C" void* RhpGcAlloc(MethodTable* pEEType, uint32_t uFlags, uintptr_t numElements, void* pTransitionFrame);
 
@@ -42,12 +42,12 @@ static Object* AllocateObject(void* pShadowStack, MethodTable* pEEType, uint32_t
 {
     // Save the current shadow stack before calling into GC; we may need to scan it for live references.
     PInvokeTransitionFrame* pFrame = (PInvokeTransitionFrame*)pShadowStack;
-    Thread* pThread = ThreadStore::GetCurrentThread();
     Object* obj = (Object*)RhpGcAlloc(pEEType, uFlags, numElements, pFrame);
 
-#ifndef FEATURE_WASM_MANAGED_THREADS
+#if defined(TARGET_LLVM) && !defined(FEATURE_LLVM_MANAGED_THREADS)
     if (g_FinalizationRequestPending)
     {
+        Thread* pThread = ThreadStore::GetCurrentThread();
         GCFrameRegistration gc; // GC-protect our exposed object.
         if (obj != nullptr)
         {
@@ -68,7 +68,7 @@ static Object* AllocateObject(void* pShadowStack, MethodTable* pEEType, uint32_t
             pThread->PopGCFrameRegistration(&gc);
         }
     }
-#endif // !FEATURE_WASM_MANAGED_THREADS
+#endif // TARGET_LLVM && !FEATURE_LLVM_MANAGED_THREADS
 
     if (obj == nullptr)
     {
@@ -89,9 +89,10 @@ struct gc_alloc_context
     uint8_t* alloc_limit;
 };
 
-#define GC_ALLOC_FINALIZE    0x1 // TODO: Defined in gc.h
-#define GC_ALLOC_ALIGN8_BIAS 0x4 // TODO: Defined in gc.h
-#define GC_ALLOC_ALIGN8      0x8 // TODO: Defined in gc.h
+// Keep the allocation flags in sync with gc.h.
+#define GC_ALLOC_FINALIZE    0x1
+#define GC_ALLOC_ALIGN8_BIAS 0x4
+#define GC_ALLOC_ALIGN8      0x8
 
 //
 // Allocations
@@ -166,14 +167,14 @@ FCIMPLEND
 
 FCIMPL2(Array*, RhpNewPtrArrayFast, MethodTable* pArrayEEType, intptr_t numElements)
 {
-    // TODO: Implement. We call RhpNewArrayFast for now.
+    // RhpNewArrayFast reads the component size from the array type.
     return (Array*)RhpNewArrayFast(pShadowStack, pArrayEEType, numElements);
 }
 FCIMPLEND
 
 FCIMPL2(String*, RhNewString, MethodTable* pArrayEEType, intptr_t numElements)
 {
-    // TODO: Implement. We call RhpNewArray for now since there's a bunch of TODOs in the places that matter anyway.
+    // The string base size includes space for the terminating character.
     return (String*)RhpNewArrayFast(pShadowStack, pArrayEEType, numElements);
 }
 FCIMPLEND

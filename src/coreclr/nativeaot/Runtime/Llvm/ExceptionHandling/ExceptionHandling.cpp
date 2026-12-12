@@ -4,7 +4,7 @@
 #include "CommonTypes.h"
 #include "CommonMacros.h"
 
-#include "../wasm.h"
+#include "../VirtualUnwind.h"
 
 // This variable is defined here in native code because:
 //  1) Unmanaged thread locals are currently much more efficient than managed ones.
