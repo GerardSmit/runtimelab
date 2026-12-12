@@ -163,7 +163,10 @@
       <!-- The loader ("dotnet.js") carries the boot config of the application. There are no assemblies to load,
            so it only names the entry assembly and the modules of the runtime. -->
       <_DotNetJsDiagnosticModule Condition="'$(DotNetJsEmitDiagnosticModule)' == 'true'">"jsModuleDiagnostics":[{"name":"dotnet.diagnostics.js"}],</_DotNetJsDiagnosticModule>
-      <_DotNetJsBootConfig>{"mainAssemblyName":"$(TargetName)","resources":{"jsModuleNative":[{"name":"dotnet.native.js"}],"jsModuleRuntime":[{"name":"dotnet.runtime.js"}],$(_DotNetJsDiagnosticModule)"wasmNative":[{"name":"dotnet.native.wasm"}]}}</_DotNetJsBootConfig>
+      <!-- Without it, the loader asks the JS engine for the user's culture (Intl.DateTimeFormat), which is slow on
+           its first call: about 40 ms on a new Cloudflare Workers isolate, and the runtime ignores the culture. -->
+      <_DotNetJsGlobalizationMode Condition="'$(InvariantGlobalization)' == 'true'">"globalizationMode":"invariant",</_DotNetJsGlobalizationMode>
+      <_DotNetJsBootConfig>{"mainAssemblyName":"$(TargetName)",$(_DotNetJsGlobalizationMode)"resources":{"jsModuleNative":[{"name":"dotnet.native.js"}],"jsModuleRuntime":[{"name":"dotnet.runtime.js"}],$(_DotNetJsDiagnosticModule)"wasmNative":[{"name":"dotnet.native.wasm"}]}}</_DotNetJsBootConfig>
     </PropertyGroup>
     <ItemGroup>
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet.runtime.js" />
