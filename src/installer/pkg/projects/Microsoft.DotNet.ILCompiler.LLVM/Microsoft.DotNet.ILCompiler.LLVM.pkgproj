@@ -6,8 +6,20 @@
 
     <BuildingNativeAotLlvmPackage>true</BuildingNativeAotLlvmPackage>
     <BuildingIlcHostPackage Condition="'$(TargetsWasm)' != 'true'">true</BuildingIlcHostPackage>
-    <GetLlvmPackageFilesDependsOn Condition="'$(BuildingIlcHostPackage)' != 'true'">ResolveLibrariesFromLocalBuild</GetLlvmPackageFilesDependsOn>
+    <!-- A native RID can be both a compiler host and a target. Ship both in the same RID package. -->
+    <BuildingIlcTargetPackage Condition="'$(PackageTargetRuntime)' != '' and ('$(TargetsWasm)' == 'true' or '$(NativeAotLlvm)' == 'true')">true</BuildingIlcTargetPackage>
+    <GetLlvmPackageFilesDependsOn Condition="'$(BuildingIlcTargetPackage)' == 'true'">ResolveLibrariesFromLocalBuild</GetLlvmPackageFilesDependsOn>
   </PropertyGroup>
+
+  <!-- CreatePackage only tracks the nuspec, which stays unchanged when an LLVM binary is rebuilt in place. -->
+  <Target Name="RefreshLlvmPackageInputs"
+          BeforeTargets="CreatePackage"
+          DependsOnTargets="GetPackageFiles"
+          Inputs="@(PackageFile)"
+          Outputs="$(PackageOutputPath)$(Id).$(PackageVersion).nupkg"
+          Condition="'$(NativeAotLlvm)' == 'true' and Exists('$(NuSpecPath)')">
+    <Touch Files="$(NuSpecPath)" />
+  </Target>
 
  <Target Name="GetLlvmPackageFiles"
          BeforeTargets="GetPackageFiles"
@@ -24,18 +36,19 @@
 
     <!-- The upstream CoreCLR browser/WASI host files (libBrowserHost.a, libWasiHost.a, etc.) come from the 'host' subset,
          which is neither built nor used by NativeAOT-LLVM. -->
-    <ItemGroup Condition="'$(PackageTargetRuntime)' != '' and '$(BuildingIlcHostPackage)' != 'true'">
+    <ItemGroup Condition="'$(BuildingIlcTargetPackage)' == 'true'">
       <LibrariesRuntimeFiles Remove="@(LibrariesRuntimeFiles)"
         Condition="$([System.String]::new('%(LibrariesRuntimeFiles.Identity)').StartsWith('$(HostSharedFrameworkDir)'))" />
     </ItemGroup>
 
-    <ItemGroup Condition="'$(PackageTargetRuntime)' != '' and '$(BuildingIlcHostPackage)' != 'true'">
+    <ItemGroup Condition="'$(BuildingIlcTargetPackage)' == 'true'">
       <File Include="@(LibrariesRuntimeFiles)" TargetPath="runtimes/$(PackageTargetRuntime)/lib/%(LibrariesRuntimeFiles.NativeSubDirectory)" 
         Condition="'%(LibrariesRuntimeFiles.IsNative)' != 'true'" />
       <!-- We can't use the upstream layout as-is since files from 'runtimes/<rid>/native'
            are copied by the SDK unconditionally on publish and we don't want that. -->
       <File Include="@(LibrariesRuntimeFiles)" TargetPath="runtimes/$(PackageTargetRuntime)/native-hidden/%(LibrariesRuntimeFiles.NativeSubDirectory)" />
       <File Include="$(CoreCLRAotSdkDir)*" TargetPath="runtimes/$(PackageTargetRuntime)/native-hidden" />
+      <File Include="$(CoreCLRAotSdkDir)llvm/*.dll" TargetPath="runtimes/$(PackageTargetRuntime)/native-hidden/llvm" Condition="'$(NativeAotLlvm)' == 'true'" />
       <File Include="$(MibcOptimizationDataDir)/$(TargetOS)/$(TargetArchitecture)/**/*.mibc" TargetPath="mibc" />
 
       <DotnetJsCoreCLRAotSdkExtension Include="ts;js;map;json" />

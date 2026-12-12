@@ -13,6 +13,10 @@ The .NET Foundation licenses this file to you under the MIT license.
 ***********************************************************************************************
 -->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- NAOT-LLVM: 32-bit LLVM objects can require target-specific integer and conversion helpers. -->
+  <Import Project="$(MSBuildThisFileDirectory)Microsoft.NETCore.Native.LLVM.Builtins.targets"
+          Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_targetOS)' == 'linux' and ('$(_targetArchitecture)' == 'x86' or '$(_targetArchitecture)' == 'arm')" />
+
   <PropertyGroup>
     <CppCompilerAndLinkerAlternative />
     <CppCompilerAndLinkerAlternative Condition="'$(CppCompilerAndLinker)' == '' and '$(_IsApplePlatform)' != 'true'">gcc</CppCompilerAndLinkerAlternative>
@@ -43,6 +47,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <FullRuntimeName Condition="'$(ServerGarbageCollection)' == 'true' or '$(IlcLinkServerGC)' == 'true'">libRuntime.ServerGC</FullRuntimeName>
       <!-- NAOT-LLVM: link the LLVM flavor of the runtime libraries. -->
       <FullRuntimeName Condition="'$(_IlcNativeLlvm)' == 'true'">libRuntime.Llvm</FullRuntimeName>
+      <FullRuntimeName Condition="'$(_IlcNativeLlvm)' == 'true' and ('$(ServerGarbageCollection)' == 'true' or '$(IlcLinkServerGC)' == 'true')">libRuntime.Llvm.ServerGC</FullRuntimeName>
 
       <CrossCompileRid />
       <CrossCompileRid Condition="'$(_hostOS)' != '$(_originalTargetOS)' or '$(_hostArchitecture)' != '$(_targetArchitecture)'">$(RuntimeIdentifier)</CrossCompileRid>
@@ -87,8 +92,12 @@ The .NET Foundation licenses this file to you under the MIT license.
 
       <EventPipeName>libeventpipe-disabled</EventPipeName>
       <EventPipeName Condition="'$(EventSourceSupport)' == 'true'">libeventpipe-enabled</EventPipeName>
+      <!-- NAOT-LLVM: the EventPipe bridge must use the runtime's Thread and MethodTable layouts. -->
+      <EventPipeName Condition="'$(EventSourceSupport)' == 'true' and '$(_IlcNativeLlvm)' == 'true'">libeventpipe-enabled.Llvm</EventPipeName>
 
       <LinkStandardCPlusPlusLibrary Condition="'$(LinkStandardCPlusPlusLibrary)' == '' and '$(_IsiOSLikePlatform)' == 'true' and '$(InvariantGlobalization)' != 'true'">true</LinkStandardCPlusPlusLibrary>
+      <!-- NAOT-LLVM: The native landing pads use the platform C++ exception ABI. -->
+      <LinkStandardCPlusPlusLibrary Condition="'$(_IlcNativeLlvm)' == 'true' and '$(IlcLlvmExceptionHandlingModel)' == 'native'">true</LinkStandardCPlusPlusLibrary>
       <VxSortSupportName>libRuntime.VxsortDisabled</VxSortSupportName>
       <VxSortSupportName Condition="'$(OptimizationPreference)' == 'Speed' or '$(IlcEnableVxsort)' == 'true'">libRuntime.VxsortEnabled</VxSortSupportName>
       <StandaloneGCSupportName>libstandalonegc-disabled</StandaloneGCSupportName>
@@ -183,10 +192,11 @@ The .NET Foundation licenses this file to you under the MIT license.
     <ItemGroup>
       <NativeLibrary Condition="'$(NativeLib)' == '' and '$(CustomNativeMain)' != 'true' and '$(_IlcNativeLlvm)' != 'true'" Include="$(IlcSdkPath)libbootstrapper.o" />
       <NativeLibrary Condition="('$(NativeLib)' != '' or '$(CustomNativeMain)' == 'true') and '$(_IlcNativeLlvm)' != 'true'" Include="$(IlcSdkPath)libbootstrapperdll.o" />
-      <!-- NAOT-LLVM: LLVM flavor of the bootstrapper and exception handling. TODO-LLVM: untested on Unix. -->
+      <!-- NAOT-LLVM: The bootstrapper and unwind library must match the LLVM code generator. -->
       <NativeLibrary Condition="'$(NativeLib)' == '' and '$(CustomNativeMain)' != 'true' and '$(_IlcNativeLlvm)' == 'true'" Include="$(IlcSdkPath)libbootstrapper.Llvm.o" />
       <NativeLibrary Condition="('$(NativeLib)' != '' or '$(CustomNativeMain)' == 'true') and '$(_IlcNativeLlvm)' == 'true'" Include="$(IlcSdkPath)libbootstrapperdll.Llvm.o" />
       <NativeLibrary Condition="'$(_IlcNativeLlvm)' == 'true' and '$(IlcLlvmExceptionHandlingModel)' == 'emulated'" Include="$(IlcSdkPath)libEmulatedExceptionHandling.a" />
+      <NativeLibrary Condition="'$(_IlcNativeLlvm)' == 'true' and '$(IlcLlvmExceptionHandlingModel)' == 'native'" Include="$(IlcSdkPath)libNativeExceptionHandling.a" />
       <NativeLibrary Include="$(IlcSdkPath)$(FullRuntimeName).a" />
       <NativeLibrary Include="$(IlcSdkPath)$(EventPipeName)$(LibFileExt)" />
       <!-- TODO-LLVM: vxsort is not built for the LLVM flavor of the runtime. -->
