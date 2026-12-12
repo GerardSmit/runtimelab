@@ -105,8 +105,9 @@ namespace ILCompiler.DependencyAnalysis
             StackTraceDocumentsNode,
             StackTraceEmbeddedMetadataNode,
             StackTraceMethodMappingNode,
-            WasmPreciseVirtualUnwindInfoNode,
-            WasmStackTraceCallSitesNode,
+            // NAOT-LLVM: emit unwind information after assigning the stack trace method identifiers.
+            LlvmPreciseVirtualUnwindInfoNode,
+            LlvmStackTraceCallSitesNode,
             ArrayOfEmbeddedDataNode,
             InterfaceDispatchCellInfoSection,
             InterfaceDispatchCellSection,

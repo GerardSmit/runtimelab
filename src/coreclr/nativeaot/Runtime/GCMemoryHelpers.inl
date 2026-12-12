@@ -170,6 +170,8 @@ extern "C" {
 }
 static const uint32_t INVALIDGCVALUE = 0xcccccccd;
 
+// NAOT-LLVM: native LLVM uses a portable barrier even on platforms with card bundles and write watch.
+#if !defined(TARGET_LLVM) || defined(TARGET_WASM)
 FORCEINLINE void InlineWriteBarrier(void * dst, void * ref)
 {
     ASSERT(((uint8_t*)dst >= g_lowest_address) && ((uint8_t*)dst < g_highest_address))
@@ -183,6 +185,7 @@ FORCEINLINE void InlineWriteBarrier(void * dst, void * ref)
             *pCardByte = 0xFF;
     }
 }
+#endif
 
 #ifdef FEATURE_MANUALLY_MANAGED_CARD_BUNDLES
 extern "C" uint32_t* g_card_bundle_table;
@@ -215,6 +218,10 @@ inline static void SoftwareWriteWatchSetDirtyRegion(void* address, size_t length
     memset(&g_write_watch_table[base_index], ~0, end_index - base_index + 1);
 }
 #endif // FEATURE_USE_SOFTWARE_WRITE_WATCH_FOR_GC_HEAP
+
+#if defined(TARGET_LLVM) && !defined(TARGET_WASM)
+#include "Llvm/WriteBarrier.inl"
+#endif
 
 FORCEINLINE void InlineCheckedWriteBarrier(void * dst, void * ref)
 {

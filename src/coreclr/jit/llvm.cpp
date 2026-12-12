@@ -9,7 +9,10 @@
 #pragma warning (disable : 4244)
 #pragma warning (disable : 4459)
 #pragma warning (disable : 4267)
+#include "llvm/ADT/StringSet.h"
+#include "llvm/AsmParser/Parser.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
+#include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/IR/Verifier.h"
 #pragma warning(pop)
@@ -80,6 +83,7 @@ Llvm::Llvm(Compiler* compiler)
     , _localsMap(compiler->getAllocator(CMK_Codegen))
     , m_throwHelperBlocksMap(compiler->getAllocator(CMK_Codegen))
     , m_phiPairs(compiler->getAllocator(CMK_Codegen))
+    , m_tailCalls(compiler->getAllocator(CMK_Codegen))
     , m_ehModel(GetExceptionHandlingModel())
     , m_debugVariablesMap(compiler->getAllocator(CMK_Codegen))
 #ifdef DEBUG
@@ -125,29 +129,25 @@ bool Llvm::EnableVerboseDump()
     return false;
 }
 
-var_types Llvm::GetArgTypeForStructWasm(CORINFO_CLASS_HANDLE structHnd, structPassingKind* pPassKind)
+var_types Llvm::GetArgTypeForStruct(CORINFO_CLASS_HANDLE structHnd, CorInfoCallConvExtension callConv, structPassingKind* pPassKind)
 {
-    // Note the managed and unmanaged ABIs are the same in terms of values, but do differ w.r.t by-ref
-    // parameter aliasing guarantees (native assumes no aliasing, we do not).
     bool isPassedByRef;
-    CorInfoType argType = getLlvmArgTypeForArg(CORINFO_TYPE_VALUECLASS, structHnd, &isPassedByRef);
+    CorInfoType argType = getLlvmArgTypeForArg(CORINFO_TYPE_VALUECLASS, structHnd, &isPassedByRef, callConv);
 
     *pPassKind = isPassedByRef ? Compiler::SPK_ByReference : Compiler::SPK_ByValue;
     return JITtype2varType(argType);
 }
 
-var_types Llvm::GetReturnTypeForStructWasm(CORINFO_CLASS_HANDLE structHnd, structPassingKind* pPassKind)
+var_types Llvm::GetReturnTypeForStruct(CORINFO_CLASS_HANDLE structHnd, CorInfoCallConvExtension callConv, structPassingKind* pPassKind)
 {
     bool isReturnByRef;
-    CorInfoType retType = getLlvmReturnType(CORINFO_TYPE_VALUECLASS, structHnd, &isReturnByRef);
-    if (isReturnByRef)
+    CorInfoType retType = getLlvmReturnType(CORINFO_TYPE_VALUECLASS, structHnd, &isReturnByRef, callConv);
+    if (pPassKind != nullptr)
     {
-        *pPassKind = Compiler::SPK_ByReference;
-        return TYP_UNKNOWN;
+        *pPassKind = isReturnByRef ? Compiler::SPK_ByReference :
+                     retType == CORINFO_TYPE_VALUECLASS ? Compiler::SPK_ByValue : Compiler::SPK_PrimitiveType;
     }
-
-    *pPassKind = Compiler::SPK_PrimitiveType;
-    return JITtype2varType(retType);
+    return isReturnByRef ? TYP_UNKNOWN : JITtype2varType(retType);
 }
 
 GCInfo* Llvm::getGCInfo()
@@ -287,7 +287,7 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         { FUNC(CORINFO_HELP_NEWFAST) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR }, HFIF_SS_ARG },
         { FUNC(CORINFO_HELP_NEWFAST_MAYBEFROZEN) },
 
-        // Implemented in "Runtime\wasm\AllocFast.cpp".
+        // Implemented in "Runtime\Llvm\AllocFast.cpp".
         { FUNC(CORINFO_HELP_NEWSFAST) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR }, HFIF_SS_ARG },
         { FUNC(CORINFO_HELP_NEWSFAST_FINALIZE) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR }, HFIF_SS_ARG },
         { FUNC(CORINFO_HELP_NEWSFAST_ALIGN8) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR }, HFIF_SS_ARG },
@@ -302,7 +302,7 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         { FUNC(CORINFO_HELP_NEWARR_1_DIRECT) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR, CORINFO_TYPE_INT }, HFIF_SS_ARG },
         { FUNC(CORINFO_HELP_NEWARR_1_MAYBEFROZEN) },
 
-        // Implemented in "Runtime\wasm\AllocFast.cpp".
+        // Implemented in "Runtime\Llvm\AllocFast.cpp".
         { FUNC(CORINFO_HELP_NEWARR_1_PTR) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR, CORINFO_TYPE_NATIVEINT }, HFIF_SS_ARG },
         { FUNC(CORINFO_HELP_NEWARR_1_VC) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR, CORINFO_TYPE_NATIVEINT }, HFIF_SS_ARG },
         { FUNC(CORINFO_HELP_NEWARR_1_ALIGN8) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR, CORINFO_TYPE_NATIVEINT }, HFIF_SS_ARG },
@@ -374,7 +374,7 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         // (Not) implemented in "Runtime\portable.cpp".
         { FUNC(CORINFO_HELP_POLL_GC) CORINFO_TYPE_VOID, { }, HFIF_SS_ARG},
 
-        // Debug-only helpers, implemented in "Runtime\wasm\GcStress.cpp".
+        // Debug-only helpers, implemented in "Runtime\Llvm\GcStress.cpp".
         { FUNC(CORINFO_HELP_CHECK_OBJ) CORINFO_TYPE_CLASS, { CORINFO_TYPE_CLASS }, HFIF_NO_RPI_OR_GC | HFIF_NO_VIRTUAL_UNWIND },
 
         // Write barriers, implemented in "Runtime\wasn\WriteBarriers.cpp".
@@ -588,23 +588,16 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
     return info;
 }
 
-CorInfoType Llvm::getLlvmArgTypeForArg(CorInfoType argSigType, CORINFO_CLASS_HANDLE argSigClass, bool* pIsByRef)
+CorInfoType Llvm::getLlvmArgTypeForArg(CorInfoType argSigType, CORINFO_CLASS_HANDLE argSigClass,
+                                        bool* pIsByRef, CorInfoCallConvExtension convention)
 {
     assert(argSigType != CORINFO_TYPE_UNDEF);
-    //
-    // WASM C ABI is documented here: https://github.com/WebAssembly/tool-conventions/blob/main/BasicCABI.md.
-    // In essence, structs are passed by reference except if they are trivial wrappers of a primitive (scalar).
-    // We follow this rule for the native calling convention as well as the managed one.
-    //
-    // TODO-LLVM: the native calling convention is the WASM C ABI for all targets (structs by reference unless
-    // trivially a scalar, no "zeroext"/"signext" for small integers, no calling conventions). Per-target ABI
-    // lowering is needed for the non-WASM targets.
-    //
     bool isByRef = false;
     CorInfoType argType = argSigType;
     if (argSigType == CORINFO_TYPE_VALUECLASS)
     {
-        argType = GetPrimitiveTypeForTrivialWasmStruct(argSigClass);
+        argType = GetStructAbiType(argSigClass, convention == CorInfoCallConvExtension::Managed ? CORINFO_LLVM_MANAGED :
+                                   isVectorCall(convention) ? CORINFO_LLVM_VECTORCALL_ARG : CORINFO_LLVM_NATIVE_ARG);
         if (argType == CORINFO_TYPE_UNDEF)
         {
             argType = CORINFO_TYPE_PTR;
@@ -619,14 +612,16 @@ CorInfoType Llvm::getLlvmArgTypeForArg(CorInfoType argSigType, CORINFO_CLASS_HAN
     return argType;
 }
 
-CorInfoType Llvm::getLlvmReturnType(CorInfoType sigRetType, CORINFO_CLASS_HANDLE sigRetClass, bool* pIsByRef)
+CorInfoType Llvm::getLlvmReturnType(CorInfoType sigRetType, CORINFO_CLASS_HANDLE sigRetClass,
+                                     bool* pIsByRef, CorInfoCallConvExtension convention)
 {
     assert(sigRetType != CORINFO_TYPE_UNDEF);
 
     CorInfoType returnType = sigRetType;
     if (sigRetType == CORINFO_TYPE_VALUECLASS)
     {
-        returnType = GetPrimitiveTypeForTrivialWasmStruct(sigRetClass);
+        returnType = GetStructAbiType(sigRetClass, convention == CorInfoCallConvExtension::Managed ? CORINFO_LLVM_MANAGED :
+                                      isVectorCall(convention) ? CORINFO_LLVM_VECTORCALL_RETURN : CORINFO_LLVM_NATIVE_RETURN);
     }
 
     bool isByRef = returnType == CORINFO_TYPE_UNDEF;
@@ -743,9 +738,16 @@ const char* Llvm::GetMangledFilterFuncletName(unsigned index)
     return CallEEApi<EEAI_GetMangledFilterFuncletName, const char*>(m_pEECorInfo, index);
 }
 
-bool Llvm::GetSignatureForMethodSymbol(CORINFO_GENERIC_HANDLE symbolHandle, CORINFO_SIG_INFO* pSig)
+bool Llvm::GetSignatureForMethodSymbol(CORINFO_GENERIC_HANDLE symbolHandle, CORINFO_SIG_INFO* pSig,
+                                      CorInfoCallConvExtension* convention)
 {
-    return CallEEApi<EEAI_GetSignatureForMethodSymbol, int>(m_pEECorInfo, symbolHandle, pSig) != 0;
+    int result = CallEEApi<EEAI_GetSignatureForMethodSymbol, int>(m_pEECorInfo, symbolHandle, pSig);
+    if (result == 0)
+    {
+        return false;
+    }
+    *convention = static_cast<CorInfoCallConvExtension>(result - 1);
+    return true;
 }
 
 void Llvm::AddCodeReloc(void* handle)
@@ -753,9 +755,20 @@ void Llvm::AddCodeReloc(void* handle)
     CallEEApi<EEAI_AddCodeReloc, void>(m_pEECorInfo, handle);
 }
 
-CorInfoType Llvm::GetPrimitiveTypeForTrivialWasmStruct(CORINFO_CLASS_HANDLE structHandle)
+Llvm::NativeCallInfo Llvm::getNativeCallInfo(GenTreeCall* call)
 {
-    return CallEEApi<EEAI_GetPrimitiveTypeForTrivialWasmStruct, CorInfoType>(m_pEECorInfo, structHandle);
+    NativeCallInfo info;
+    if (call->IsUnmanaged() && !m_context->Module.getTargetTriple().isWasm())
+    {
+        CORINFO_METHOD_HANDLE method = call->gtCallType == CT_USER_FUNC ? call->gtCallMethHnd : nullptr;
+        info.fixedCount = CallEEApi<EEAI_GetNativeCallInfo, int>(m_pEECorInfo, method, call->callSig, &info.isDllImport);
+    }
+    return info;
+}
+
+CorInfoType Llvm::GetStructAbiType(CORINFO_CLASS_HANDLE structHandle, CorInfoLlvmStructUse use, CorInfoType* fields)
+{
+    return CallEEApi<EEAI_GetPrimitiveTypeForLlvmStruct, CorInfoType>(m_pEECorInfo, structHandle, use, fields);
 }
 
 void Llvm::GetTypeDescriptor(CORINFO_CLASS_HANDLE typeHandle, TypeDescriptor* pTypeDescriptor)
@@ -763,9 +776,9 @@ void Llvm::GetTypeDescriptor(CORINFO_CLASS_HANDLE typeHandle, TypeDescriptor* pT
     CallEEApi<EEAI_GetTypeDescriptor, void>(m_pEECorInfo, typeHandle, pTypeDescriptor);
 }
 
-const char* Llvm::GetAlternativeFunctionName()
+const char* Llvm::GetAlternativeFunctionName(int* isExported)
 {
-    return CallEEApi<EEAI_GetAlternativeFunctionName, const char*>(m_pEECorInfo);
+    return CallEEApi<EEAI_GetAlternativeFunctionName, const char*>(m_pEECorInfo, isExported);
 }
 
 void Llvm::GetExternalMethodAddress(CORINFO_METHOD_HANDLE methodHandle, CORINFO_CONST_LOOKUP* pLookup)
@@ -809,9 +822,9 @@ CORINFO_GENERIC_HANDLE Llvm::GetSparseVirtualUnwindInfo(CORINFO_LLVM_EH_CLAUSE* 
 }
 
 CORINFO_GENERIC_HANDLE Llvm::GetPreciseVirtualUnwindInfo(
-    unsigned* pAbsoluteValue, unsigned shadowFrameSize, CORINFO_LLVM_EH_CLAUSE* pClauses, int clauseCount)
+    unsigned* pAbsoluteValue, unsigned shadowFrameSize, CORINFO_LLVM_EH_CLAUSE* pClauses, int clauseCount, const uint8_t* gcMap)
 {
-    return CallEEApi<EEAI_GetPreciseVirtualUnwindInfo, CORINFO_GENERIC_HANDLE>(m_pEECorInfo, pAbsoluteValue, shadowFrameSize, pClauses, clauseCount);
+    return CallEEApi<EEAI_GetPreciseVirtualUnwindInfo, CORINFO_GENERIC_HANDLE>(m_pEECorInfo, pAbsoluteValue, shadowFrameSize, pClauses, clauseCount, gcMap);
 }
 
 bool Llvm::IsVirtualUnwindFrameVisible()
@@ -890,6 +903,16 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     context->Module.setTargetTriple(llvm::Triple(triple));
     context->Module.setDataLayout(dataLayout);
 
+    // The native runtime can resume at a recorded callbr destination only on
+    // platforms where the matching fault table and context handler are available.
+    const llvm::Triple& target = context->Module.getTargetTriple();
+    if ((target.getArch() == llvm::Triple::x86_64) &&
+        (target.isOSWindows() || (target.isOSLinux() && !target.isAndroid())))
+    {
+        extern ICorJitHost* g_jitHost;
+        context->ImplicitChecks = g_jitHost->getIntConfigValue("JitLlvmImplicitChecks", 1) != 0;
+    }
+
     return context;
 }
 
@@ -926,31 +949,217 @@ static std::string WriteFileIfChanged(StringRef path, StringRef content)
     return std::string();
 }
 
+// Use the same LLVM version for the data layout, the JIT modules and ILC's data module.
+static int GetDataLayout(const char* target, const char* expectedTarget, char* buffer, int capacity)
+{
+    llvm::Triple triple(llvm::Triple::normalize(target));
+    llvm::Triple expected(expectedTarget);
+    if ((triple.getArch() != expected.getArch()) || (triple.getOS() != expected.getOS()) ||
+        (triple.getObjectFormat() != expected.getObjectFormat()) ||
+        (triple.isSimulatorEnvironment() != expected.isSimulatorEnvironment()) ||
+        (triple.isMacCatalystEnvironment() != expected.isMacCatalystEnvironment()) ||
+        (expected.isOSWindows() && !triple.isWindowsMSVCEnvironment()))
+    {
+        return 0;
+    }
+
+    std::string layout = triple.computeDataLayout();
+    // The architecture alone is insufficient for ILP32 variants such as x86_64-linux-gnux32.
+    if (llvm::DataLayout(layout).getPointerSize() != TARGET_POINTER_SIZE)
+    {
+        return 0;
+    }
+    if (layout.size() > static_cast<size_t>(capacity))
+    {
+        return -1;
+    }
+    memcpy(buffer, layout.data(), layout.size());
+    return static_cast<int>(layout.size());
+}
+
+static std::string WriteModuleBitcode(Module& module, StringRef path)
+{
+    llvm::SmallVector<char, 0> bitCode;
+    llvm::raw_svector_ostream bitCodeStream(bitCode);
+    llvm::WriteBitcodeToFile(module, bitCodeStream);
+    return WriteFileIfChanged(path, bitCodeStream.str());
+}
+
+static void SetDebugFormat(Module& module)
+{
+    if (!module.debug_compile_units().empty())
+    {
+        if (module.getTargetTriple().isOSBinFormatCOFF())
+        {
+            module.addModuleFlag(llvm::Module::Warning, "CodeView", 1);
+        }
+        else
+        {
+            module.addModuleFlag(llvm::Module::Warning, "Dwarf Version", 4);
+        }
+        module.addModuleFlag(llvm::Module::Warning, "Debug Info Version", 3);
+    }
+}
+
+static int WriteBitcode(const char* path, const char* ir, size_t length, int debugInfo)
+{
+    llvm::LLVMContext context;
+    llvm::SMDiagnostic parseError;
+    auto module = llvm::parseAssemblyString(StringRef(ir, length), parseError, context);
+    if (!module)
+    {
+        parseError.print(path, llvm::errs());
+        return 0;
+    }
+    if (debugInfo != 0)
+    {
+        SingleThreadedCompilationContext::EmitObjectDebugInfo(*module, llvm::sys::path::filename(path));
+        SetDebugFormat(*module);
+    }
+    if (JitConfig.JitVerifyLlvmIR() && llvm::verifyModule(*module, &llvm::errs()))
+    {
+        return 0;
+    }
+    std::string error = WriteModuleBitcode(*module, path);
+    if (!error.empty())
+    {
+        llvm::errs() << error << '\n';
+        return 0;
+    }
+    return 1;
+}
+
+// ILC has excluded native entrypoints and addresses exposed by the data modules. A method
+// declared in several JIT modules must still keep the platform convention if any module
+// takes its address. No module is being compiled or serialized during these passes.
+static void SelectManagedCallingConvention(SingleThreadedCompilationContext** contexts, int count,
+                                           const char* names, size_t length)
+{
+    llvm::StringSet<> candidates;
+    StringRef remaining(names, length);
+    while (!remaining.empty())
+    {
+        auto [name, rest] = remaining.split('\0');
+        candidates.insert(name);
+        remaining = rest;
+    }
+
+    for (int i = 0; i < count; i++)
+    {
+        for (Function& function : contexts[i]->Module)
+        {
+            if (!candidates.contains(function.getName()))
+            {
+                continue;
+            }
+            if (function.isVarArg() || (function.getCallingConv() != llvm::CallingConv::C) || function.hasAddressTaken())
+            {
+                candidates.erase(function.getName());
+                continue;
+            }
+            for (llvm::User* user : function.users())
+            {
+                auto* call = llvm::dyn_cast<llvm::CallBase>(user);
+                if ((call == nullptr) || (call->getCalledFunction() != &function) ||
+                    (call->getCallingConv() != llvm::CallingConv::C))
+                {
+                    candidates.erase(function.getName());
+                    break;
+                }
+            }
+        }
+    }
+
+    // Both ends of a musttail edge have to agree even if the target is indirect or
+    // address-exposed elsewhere. Keep that edge on the platform convention.
+    for (int i = 0; i < count; i++)
+    {
+        for (Function& function : contexts[i]->Module)
+        {
+            for (llvm::BasicBlock& block : function)
+            {
+                if (auto* tail = block.getTerminatingMustTailCall())
+                {
+                    candidates.erase(function.getName());
+                    if (Function* callee = tail->getCalledFunction())
+                    {
+                        candidates.erase(callee->getName());
+                    }
+                }
+            }
+        }
+    }
+
+    for (int i = 0; i < count; i++)
+    {
+        for (Function& function : contexts[i]->Module)
+        {
+            if (candidates.contains(function.getName()))
+            {
+                function.setCallingConv(llvm::CallingConv::Fast);
+                function.setVisibility(llvm::GlobalValue::HiddenVisibility);
+                for (llvm::User* user : function.users())
+                {
+                    llvm::cast<llvm::CallBase>(user)->setCallingConv(llvm::CallingConv::Fast);
+                }
+            }
+        }
+    }
+}
+
 // Returns true on success. On failure, writes a message naming the module file to "errorBuffer" (NUL-terminated).
-static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* context, char* errorBuffer, int errorBufferSize)
+static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* context, const char* methodOrder,
+                                            char* errorBuffer, int errorBufferSize)
 {
     assert(context != nullptr);
 
     context->FinishDebugInfo();
 
     Module& module = context->Module;
-    if (!context->Module.debug_compile_units().empty())
+    if (!module.getTargetTriple().isWasm())
     {
-        module.addModuleFlag(llvm::Module::Warning, "Dwarf Version", 4);
-        module.addModuleFlag(llvm::Module::Warning, "Debug Info Version", 3);
+        context->InlineRuntimeHelpers();
     }
-
-#ifdef TARGET_64BIT
-    // On native targets, function pointers are code addresses and fat function pointers are tagged
-    // with "FAT_POINTER_MASK" (2), so all of our code must be at least 4-byte aligned.
-    for (llvm::Function& function : module)
+    if (methodOrder != nullptr)
     {
-        if (!function.isDeclaration() && (function.getAlign().valueOrOne() < llvm::Align(4)))
+        // Move definitions to the start in --order sequence. Leave unlisted methods in
+        // discovery order and ignore entries for methods that were not compiled.
+        auto& functions = module.getFunctionList();
+        auto position = functions.begin();
+        StringRef remaining(methodOrder);
+        while (!remaining.empty())
         {
-            function.setAlignment(llvm::Align(4));
+            auto [name, rest] = remaining.split('\n');
+            remaining = rest;
+            llvm::Function* function = module.getFunction(name);
+            if ((function != nullptr) && !function->isDeclaration())
+            {
+                if (function->getIterator() == position)
+                {
+                    ++position;
+                }
+                else
+                {
+                    functions.splice(position, functions, function->getIterator());
+                }
+            }
         }
     }
-#endif // TARGET_64BIT
+
+    SetDebugFormat(module);
+
+    // Reserve the fat pointer tag in native code addresses, including ARM Thumb pointers.
+    if (!module.getTargetTriple().isWasm())
+    {
+        llvm::Align minAlignment(2 * JitConfig.JitFatPointerMask());
+        for (llvm::Function& function : module)
+        {
+            if (!function.isDeclaration() && (function.getAlign().valueOrOne() < minAlignment))
+            {
+                function.setAlignment(minAlignment);
+            }
+        }
+    }
 
     std::string outputFilePath = module.getName().str();
     std::string error;
@@ -984,10 +1193,7 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
 
     if (error.empty())
     {
-        llvm::SmallVector<char, 0> bitCode;
-        llvm::raw_svector_ostream bitCodeStream(bitCode);
-        llvm::WriteBitcodeToFile(module, bitCodeStream);
-        error = WriteFileIfChanged(outputFilePath, bitCodeStream.str());
+        error = WriteModuleBitcode(module, outputFilePath);
     }
 
     delete context;
@@ -1016,6 +1222,9 @@ extern "C" DLLEXPORT int registerLlvmCallbacks(void** jitImports, void** jitExpo
     jitExports[CJAI_FinishSingleThreadedCompilation] = (void*)&FinishSingleThreadedCompilation;
     jitExports[CJAI_EmitDebugTypeInfo] = (void*)&SingleThreadedCompilationContext::EmitDebugTypeInfo;
     jitExports[CJAI_EmitDebugMethodDecl] = (void*)&SingleThreadedCompilationContext::EmitDebugMethodDecl;
+    jitExports[CJAI_GetDataLayout] = (void*)&GetDataLayout;
+    jitExports[CJAI_WriteBitcode] = (void*)&WriteBitcode;
+    jitExports[CJAI_SelectManagedCallingConvention] = (void*)&SelectManagedCallingConvention;
     jitExports[CJAI_Count] = (void*)0x1234;
 
     for (int i = 0; i < CJAI_Count; i++)

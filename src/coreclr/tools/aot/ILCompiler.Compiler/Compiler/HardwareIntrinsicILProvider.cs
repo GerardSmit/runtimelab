@@ -43,7 +43,7 @@ namespace ILCompiler
             {
                 InstructionSet instructionSet = _instructionSetMap[intrinsicId];
 
-                // NAOT-LLVM: LLVM codegen supports no platform instruction sets, whatever the target architecture is.
+                // NAOT-LLVM: The LLVM ISA flags describe the abstract machine. Native CoreLib probes optional CPU features.
                 bool isLlvm = _context.Target.IsLlvmCodegen;
                 bool isSupported = !isLlvm && _isaSupport.IsInstructionSetSupported(instructionSet);
                 bool isOptimisticallySupported = !isLlvm && _isaSupport.OptimisticFlags.HasInstructionSet(instructionSet);

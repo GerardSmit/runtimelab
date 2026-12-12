@@ -32,7 +32,7 @@ function(create_standalone_jit)
 
   if(TARGETDETAILS_OS STREQUAL "unix_osx" OR TARGETDETAILS_OS STREQUAL "unix_anyos")
     set(JIT_ARCH_LINK_LIBRARIES gcinfo_unix_${TARGETDETAILS_ARCH})
-  elseif(NOT (TARGETDETAILS_ARCH STREQUAL "wasm32" OR TARGETDETAILS_ARCH STREQUAL "wasm64")) # NAOT-LLVM: no GC info for LLVM targets.
+  elseif(NOT TARGETDETAILS_ARCH MATCHES "^llvm(32|64)$") # NAOT-LLVM: The LLVM JIT supplies its own shadow-stack GC information.
     set(JIT_ARCH_LINK_LIBRARIES gcinfo_${TARGETDETAILS_OS}_${TARGETDETAILS_ARCH})
   endif()
 
@@ -54,10 +54,10 @@ function(create_standalone_jit)
   elseif(TARGETDETAILS_ARCH STREQUAL "s390x")
     set(JIT_ARCH_SOURCES ${JIT_S390X_SOURCES})
     set(JIT_ARCH_HEADERS ${JIT_S390X_HEADERS})
-  elseif(TARGETDETAILS_ARCH STREQUAL "wasm64")
-    set(JIT_ARCH_SOURCES ${JIT_WASM64_SOURCES})
-  elseif(TARGETDETAILS_ARCH STREQUAL "wasm32")
-    set(JIT_ARCH_SOURCES ${JIT_WASM32_SOURCES})
+  elseif(TARGETDETAILS_ARCH MATCHES "^llvm(32|64)$")
+    # NAOT-LLVM: Both pointer widths share a single backend independently of the output platform.
+    set(JIT_ARCH_SOURCES ${JIT_LLVM_SOURCES})
+    set(JIT_ARCH_HEADERS ${JIT_LLVM_HEADERS})
   elseif(TARGETDETAILS_ARCH STREQUAL "ppc64le")
     set(JIT_ARCH_SOURCES ${JIT_POWERPC64_SOURCES})
     set(JIT_ARCH_HEADERS ${JIT_POWERPC64_HEADERS})
@@ -91,29 +91,6 @@ function(create_standalone_jit)
     target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE FEATURE_HW_INTRINSICS)
     target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE FEATURE_MASKED_HW_INTRINSICS)
   endif ()
-
-  if ((TARGETDETAILS_ARCH STREQUAL "wasm64") OR (TARGETDETAILS_ARCH STREQUAL "wasm32"))
-    # We'll be linking against LLVM built without /guard:ehcont, so disable it.
-    set_target_properties(${TARGETDETAILS_TARGET} PROPERTIES CLR_EH_CONTINUATION OFF)
-
-    # Shared C#/C++ Jit-EE interface sources.
-    target_include_directories(${TARGETDETAILS_TARGET} PRIVATE "../tools/Common/JitInterface")
-
-    # Only look at "our" LLVM with LLVM_CMAKE_CONFIG.
-    set(LLVM_DIR $ENV{LLVM_CMAKE_CONFIG})
-    find_package(LLVM REQUIRED CONFIG PATHS $ENV{LLVM_CMAKE_CONFIG} NO_DEFAULT_PATH)
-    target_include_directories(${TARGETDETAILS_TARGET} PRIVATE ${LLVM_INCLUDE_DIRS})
-    separate_arguments(LLVM_DEFINITIONS)
-    target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE ${LLVM_DEFINITIONS})
-    llvm_map_components_to_libnames(llvm_libs core bitwriter)
-    target_link_libraries(${TARGETDETAILS_TARGET} PRIVATE ${llvm_libs})
-
-    # NAOT-LLVM: SIMD support is compiled in, but only active when the compiler is given the
-    # "simd128" instruction set (WasmEnableSIMD=true); see "Compiler::getBaseTypeAndSizeOfSIMDType".
-    target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE FEATURE_SIMD)
-    target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE FEATURE_HW_INTRINSICS)
-  endif()
-
 
   if (TARGETDETAILS_ARCH STREQUAL "wasm")
     target_compile_definitions(${TARGETDETAILS_TARGET} PRIVATE FEATURE_SIMD)
@@ -257,35 +234,6 @@ set( JIT_AMD64_SOURCES
   unwindamd64.cpp
   hwintrinsicxarch.cpp
   hwintrinsiccodegenxarch.cpp
-)
-
-set( JIT_WASM64_SOURCES
-  hwintrinsicwasm.cpp
-  simd.cpp
-  targetllvm.cpp
-  llvm.cpp
-  llvmtypes.cpp
-  llvmlower.cpp
-  llvmlssa.cpp
-  llvmcodegen.cpp
-  llvmdebuginfo.cpp
-  llvmsimd.cpp
-  regMaskTPOps.cpp
-  fgwasm.cpp # NAOT-LLVM: for "fgWasmRepairTryEntries".
-)
-set( JIT_WASM32_SOURCES
-  hwintrinsicwasm.cpp
-  simd.cpp
-  targetllvm.cpp
-  llvm.cpp
-  llvmtypes.cpp
-  llvmlower.cpp
-  llvmlssa.cpp
-  llvmcodegen.cpp
-  llvmdebuginfo.cpp
-  llvmsimd.cpp
-  regMaskTPOps.cpp
-  fgwasm.cpp # NAOT-LLVM: for "fgWasmRepairTryEntries".
 )
 
 set( JIT_ARM_SOURCES
@@ -448,8 +396,6 @@ set( JIT_HEADERS
   jitpch.h
   jitstd.h
   lir.h
-  llvmtypes.h
-  llvm.h
   loopcloning.h
   loopcloningopts.h
   lower.h
@@ -594,8 +540,6 @@ convert_to_absolute_path(JIT_ARM_HEADERS ${JIT_ARM_HEADERS})
 convert_to_absolute_path(JIT_I386_SOURCES ${JIT_I386_SOURCES})
 convert_to_absolute_path(JIT_I386_HEADERS ${JIT_I386_HEADERS})
 convert_to_absolute_path(JIT_ARM64_SOURCES ${JIT_ARM64_SOURCES})
-convert_to_absolute_path(JIT_WASM64_SOURCES ${JIT_WASM64_SOURCES})
-convert_to_absolute_path(JIT_WASM32_SOURCES ${JIT_WASM32_SOURCES})
 convert_to_absolute_path(JIT_ARM64_HEADERS ${JIT_ARM64_HEADERS})
 convert_to_absolute_path(JIT_ARMV6_SOURCES ${JIT_ARMV6_SOURCES})
 convert_to_absolute_path(JIT_ARMV6_HEADERS ${JIT_ARMV6_HEADERS})
@@ -825,32 +769,9 @@ if (CLR_CMAKE_TARGET_ARCH_I386 AND CLR_CMAKE_TARGET_UNIX)
   create_standalone_jit(TARGET clrjit_unix_x86_${ARCH_HOST_NAME} OS unix ARCH x86)
 endif (CLR_CMAKE_TARGET_ARCH_I386 AND CLR_CMAKE_TARGET_UNIX)
 
-# Note that we need this "CLR_CMAKE_BUILD_LLVM_JIT", defined by the build scripts,
-# because there is no way in CMake to ask "what --target's' am I being asked to configure?".
+# NAOT-LLVM: Configure these JITs last so their LLVM dependencies stay out of other builds.
 if (CLR_CMAKE_BUILD_LLVM_JIT)
-    # The LLVM clrjit needs to be the last clrjit to use create_standalone_jit as it modifies some cmake variables.
-    # LLVM clrjit has an extra export - registerLlvmCallbacks.
-
-    # Exclude cpp files that are not required when not processing beyond rationalized LIR.
-    # Use REGEX as this list contains the absolute paths.
-    list(FILTER JIT_SOURCES EXCLUDE REGEX stacklevelsetter\.cpp)
-    list(FILTER JIT_SOURCES EXCLUDE REGEX codegencommon\.cpp)
-    list(FILTER JIT_SOURCES EXCLUDE REGEX codegenlinear\.cpp)
-    list(FILTER JIT_SOURCES EXCLUDE REGEX emit\.cpp)
-    list(FILTER JIT_SOURCES EXCLUDE REGEX gcencode\.cpp)
-    list(FILTER JIT_SOURCES EXCLUDE REGEX instr\.cpp)
-    list(FILTER JIT_SOURCES EXCLUDE REGEX lower\.cpp)
-    list(FILTER JIT_SOURCES EXCLUDE REGEX lsra\.cpp)
-    list(FILTER JIT_SOURCES EXCLUDE REGEX lsrabuild\.cpp)
-    list(FILTER JIT_SOURCES EXCLUDE REGEX regalloc\.cpp)
-    create_standalone_jit(TARGET clrjit_universal_llvm32_${ARCH_HOST_NAME} OS universal ARCH wasm32 CMAKE_CXX_STANDARD 17 DESTINATIONS .)
-    target_compile_definitions(clrjit_universal_llvm32_${ARCH_HOST_NAME} PRIVATE TARGET_LLVM TARGET_LLVM_WASM32)
-    install_clr(TARGETS clrjit_universal_llvm32_${ARCH_HOST_NAME} DESTINATIONS . COMPONENT llvmjit)
-
-    # The 8 byte pointer size version of the LLVM clrjit. Used for native (non-WASM) 64 bit LLVM targets.
-    create_standalone_jit(TARGET clrjit_universal_llvm64_${ARCH_HOST_NAME} OS universal ARCH wasm64 CMAKE_CXX_STANDARD 17 DESTINATIONS .)
-    target_compile_definitions(clrjit_universal_llvm64_${ARCH_HOST_NAME} PRIVATE TARGET_LLVM TARGET_LLVM_WASM64)
-    install_clr(TARGETS clrjit_universal_llvm64_${ARCH_HOST_NAME} DESTINATIONS . COMPONENT llvmjit)
+    include(llvm.cmake)
 endif (CLR_CMAKE_BUILD_LLVM_JIT)
 
 if (CLR_CMAKE_TARGET_UNIX)

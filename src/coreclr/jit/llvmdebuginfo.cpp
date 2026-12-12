@@ -31,6 +31,51 @@ using llvm::DISubprogram;
 using llvm::DILocation;
 using llvm::DIExpression;
 
+// Stubs and blobs have no managed source locations. Describe them using their actual linker names
+// and sizes. An artificial scope and line zero keep the debugger out of generated instructions.
+void SingleThreadedCompilationContext::EmitObjectDebugInfo(llvm::Module& module, StringRef fileName)
+{
+    DIBuilder builder(module);
+    DIFile* file = builder.createFile(fileName, "");
+    DICompileUnit* unit = builder.createCompileUnit(DW_LANG_C_plus_plus, file, "ILC", false, "", 0);
+    DISubroutineType* signature = builder.createSubroutineType(builder.getOrCreateTypeArray({}));
+    for (llvm::Function& function : module)
+    {
+        if (function.isDeclaration())
+        {
+            continue;
+        }
+        StringRef name = function.getName();
+        DISubprogram* scope = builder.createFunction(file, name, name, file, 0, signature, 0,
+            DINode::FlagArtificial, DISubprogram::SPFlagDefinition);
+        function.setSubprogram(scope);
+        DILocation* location = DILocation::get(module.getContext(), 0, 0, scope);
+        for (llvm::BasicBlock& block : function)
+        {
+            for (llvm::Instruction& instruction : block)
+            {
+                instruction.setDebugLoc(location);
+            }
+        }
+    }
+
+    DIType* byteType = builder.createBasicType("unsigned char", 8, DW_ATE_unsigned_char);
+    for (llvm::GlobalVariable& global : module.globals())
+    {
+        if (global.isDeclaration() || global.getName().starts_with("llvm."))
+        {
+            continue;
+        }
+        uint64_t size = module.getDataLayout().getTypeAllocSize(global.getValueType()).getFixedValue();
+        auto bounds = builder.getOrCreateArray({builder.getOrCreateSubrange(0, static_cast<int64_t>(size))});
+        DIType* type = builder.createArrayType(size * 8, 8, byteType, bounds);
+        StringRef name = global.getName();
+        global.addDebugInfo(builder.createGlobalVariableExpression(unit, name, name, file, 0, type,
+            global.hasLocalLinkage(), true));
+    }
+    builder.finalize();
+}
+
 struct CORINFO_LLVM_STRING
 {
     const char* Data;

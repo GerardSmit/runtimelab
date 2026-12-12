@@ -14,8 +14,11 @@ namespace ILCompiler
 
         public void Add(string file)
         {
-            Debug.Assert(!_files.Contains(file));
-            _files.Add(file);
+            lock (_files)
+            {
+                Debug.Assert(!_files.Contains(file));
+                _files.Add(file);
+            }
         }
 
         public void SerializeToFile(string path)

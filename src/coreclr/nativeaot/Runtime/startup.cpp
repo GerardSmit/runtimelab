@@ -112,13 +112,18 @@ static bool InitDLL(HANDLE hPalInstance)
         return false;
 
     // Note: The global exception handler uses RuntimeInstance
-#if !defined(FEATURE_PORTABLE_HELPERS)
+#if defined(TARGET_LLVM) && !defined(TARGET_WASM)
+    // NAOT-LLVM: native hardware faults need a fatal diagnostic even without a code manager.
+    extern bool InitializeLlvmHardwareExceptions();
+    if (!InitializeLlvmHardwareExceptions())
+        return false;
+#elif !defined(FEATURE_PORTABLE_HELPERS)
 #ifdef HOST_WINDOWS
     AddVectoredExceptionHandler(1, RhpVectoredExceptionHandler);
 #else
     PalSetHardwareExceptionHandler(RhpHardwareExceptionHandler);
 #endif
-#endif // !FEATURE_PORTABLE_HELPERS
+#endif
 
 #ifdef STRESS_LOG
     uint32_t dwTotalStressLogSize = (uint32_t)g_pRhConfig->GetTotalStressLogSize();
@@ -148,7 +153,8 @@ static bool InitDLL(HANDLE hPalInstance)
     EventPipe_FinishInitialize();
 #endif
 
-#ifndef FEATURE_PORTABLE_HELPERS
+#if !defined(FEATURE_PORTABLE_HELPERS) || (defined(TARGET_LLVM) && !defined(HOST_WASM))
+    // NAOT-LLVM: Native LLVM code relies on the same minimum CPU features as other native AOT code.
     if (!DetectCPUFeatures())
         return false;
 #endif
@@ -161,7 +167,7 @@ static bool InitDLL(HANDLE hPalInstance)
     return true;
 }
 
-#ifndef FEATURE_PORTABLE_HELPERS
+#if !defined(FEATURE_PORTABLE_HELPERS) || (defined(TARGET_LLVM) && !defined(HOST_WASM)) // NAOT-LLVM: Validate the native baseline.
 
 bool DetectCPUFeatures()
 {
@@ -183,6 +189,8 @@ bool DetectCPUFeatures()
         RhFailFast();
     }
 
+#ifndef TARGET_LLVM
+    // NAOT-LLVM: The LLVM writer emits no additional ISA requirements. Optional features use runtime probes.
     int missingCpuFeatures = g_requiredCpuFeatures & ~cpuFeatures;
 
     if (missingCpuFeatures != 0)
@@ -190,13 +198,14 @@ bool DetectCPUFeatures()
         PalPrintFatalError("\nThe current CPU is missing one or more of the required instruction sets.\n");
         RhFailFast();
     }
+#endif
 
     g_cpuFeatures = cpuFeatures;
 #endif // HOST_X86|| HOST_AMD64 || HOST_ARM64
 
     return true;
 }
-#endif // !FEATURE_PORTABLE_HELPERS
+#endif // !FEATURE_PORTABLE_HELPERS || (TARGET_LLVM && !HOST_WASM)
 
 #ifdef TARGET_UNIX
 inline

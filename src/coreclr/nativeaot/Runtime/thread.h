@@ -402,7 +402,9 @@ public:
 #endif
 
 #ifdef TARGET_LLVM
+    // NAOT-LLVM: shadow stack storage and guard pages have the lifetime of the thread.
     void                InitializeShadowStack();
+    void                DestroyShadowStack();
     void*               GetShadowStackBottom();
     void*               GetShadowStackTop(PInvokeTransitionFrame* pTransitionFrame);
     void*               InlineTryFastReversePInvoke_Wasm(size_t alignment);

@@ -5146,6 +5146,9 @@ GenTree* Compiler::impIntrinsic(CORINFO_CLASS_HANDLE    clsHnd,
 
                 retNode = gtNewSimdToScalarNode(callType, retNode, JitType2PreciseVarType(callJitType), 8);
                 break;
+#elif defined(TARGET_LLVM)
+                // NAOT-LLVM: Preserve all three operands as a call until codegen can emit llvm.fma.
+                isSpecial = true;
 #endif
 
                 // TODO-CQ-XArch: Ideally we would create a GT_INTRINSIC node for fma, however, that currently
@@ -5492,8 +5495,7 @@ GenTree* Compiler::impIntrinsic(CORINFO_CLASS_HANDLE    clsHnd,
                 // We expect the return type of the ReverseEndianness routine to match the type of the
                 // one and only argument to the method. We use a special instruction for 16-bit
                 // BSWAPs since on x86 processors this is implemented as ROR <16-bit reg>, 8. Additionally,
-                // we only emit 64-bit BSWAP instructions on 64-bit archs; if we're asked to perform a
-                // 64-bit byte swap on a 32-bit arch, we'll fall to the default case in the switch block below.
+                // we only emit 64-bit BSWAPs when the backend supports them directly.
 
                 switch (sig->retType)
                 {
@@ -5507,10 +5509,10 @@ GenTree* Compiler::impIntrinsic(CORINFO_CLASS_HANDLE    clsHnd,
 
                     case CorInfoType::CORINFO_TYPE_INT:
                     case CorInfoType::CORINFO_TYPE_UINT:
-#ifdef TARGET_64BIT
+#if defined(TARGET_64BIT) || defined(TARGET_LLVM) // NAOT-LLVM: LLVM legalizes llvm.bswap.i64 on 32-bit targets.
                     case CorInfoType::CORINFO_TYPE_LONG:
                     case CorInfoType::CORINFO_TYPE_ULONG:
-#endif // TARGET_64BIT
+#endif
                         retNode = gtNewOperNode(GT_BSWAP, callType, impPopStack().val);
                         break;
 
@@ -6997,7 +6999,14 @@ GenTree* Compiler::impPrimitiveNamedIntrinsic(NamedIntrinsic        intrinsic,
                 break;
             }
 
-#if !defined(TARGET_64BIT)
+#if defined(TARGET_LLVM)
+            // NAOT-LLVM: Native LLVM can legalize ctlz for either operand width, including on 32-bit targets.
+            result = m_llvm->TryImportLog2(op1, JitType2PreciseVarType(baseJitType));
+            if (result != nullptr)
+            {
+                impPopStack();
+            }
+#elif !defined(TARGET_64BIT)
             if (varTypeIsLong(baseType))
             {
                 // TODO-CQ: Adding long decomposition support is more complex
@@ -7703,9 +7712,12 @@ void Compiler::impCheckForPInvokeCall(
 
     // If we can't get the unmanaged calling convention or the calling convention is unsupported in the JIT,
     // return here without inlining the native call.
-    if (unmanagedCallConv == CorInfoCallConvExtension::Managed ||
-        unmanagedCallConv == CorInfoCallConvExtension::Fastcall ||
-        unmanagedCallConv == CorInfoCallConvExtension::FastcallMemberFunction)
+    if (unmanagedCallConv == CorInfoCallConvExtension::Managed
+#ifndef TARGET_LLVM // NAOT-LLVM: LLVM lowers x86 fastcall and its register arguments directly.
+        || unmanagedCallConv == CorInfoCallConvExtension::Fastcall
+        || unmanagedCallConv == CorInfoCallConvExtension::FastcallMemberFunction
+#endif
+    )
     {
         return;
     }
@@ -9155,6 +9167,14 @@ void Compiler::impMarkInlineCandidate(GenTree*               callNode,
     }
 
     GenTreeCall* call = callNode->AsCall();
+
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: Inlining the native fallback would hide the operation from llvm.fma lowering.
+    if (call->IsSpecialIntrinsic(this, NI_System_Math_FusedMultiplyAdd))
+    {
+        return;
+    }
+#endif
 
     // Call might not have an inline candidate info yet (will be set by impMarkInlineCandidateHelper)
     // so we assume there is always a least one candidate:
@@ -10867,7 +10887,7 @@ bool Compiler::impTailCallRetTypeCompatible(bool                     allowWideni
         return true;
     }
 
-#if defined(TARGET_64BIT) && !defined(TARGET_LLVM) // NAOT-LLVM: LLVM targets do not support explicit tail calls.
+#if defined(TARGET_64BIT) && !defined(TARGET_LLVM) // NAOT-LLVM: musttail requires matching return types.
     // Jit64 compat:
     if (callerRetType == TYP_VOID)
     {
@@ -11922,7 +11942,8 @@ NamedIntrinsic Compiler::lookupNamedIntrinsic(CORINFO_METHOD_HANDLE method)
         {
             namespaceName += 1;
 
-#if defined(TARGET_XARCH) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+            // NAOT-LLVM: Expose ReverseEndianness to the backend for llvm.bswap lowering.
+#if defined(TARGET_XARCH) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_LLVM)
             if (strcmp(namespaceName, "Buffers.Binary") == 0)
             {
                 if (strcmp(className, "BinaryPrimitives") == 0)
@@ -11937,7 +11958,7 @@ NamedIntrinsic Compiler::lookupNamedIntrinsic(CORINFO_METHOD_HANDLE method)
                 }
             }
             else
-#endif // defined(TARGET_XARCH) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#endif
                 if (strcmp(namespaceName, "Collections.Generic") == 0)
                 {
                     if (strcmp(className, "Comparer`1") == 0)

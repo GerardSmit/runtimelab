@@ -27,6 +27,10 @@
 #include "stressLog.h"
 #include "RhConfig.h"
 #include "GcEnum.h"
+#if defined(TARGET_LLVM) && !defined(TARGET_WASM) && !defined(DACCESS_COMPILE)
+// NAOT-LLVM: native LLVM methods describe GC slots in their shadow frame metadata.
+#include "Llvm/ShadowStackGc.inl"
+#endif
 #include "NativeContext.h"
 #include "minipal/time.h"
 #ifdef HOST_WASM
@@ -79,6 +83,12 @@ PInvokeTransitionFrame* Thread::GetTransitionFrameForStackTrace()
 
 PInvokeTransitionFrame* Thread::GetTransitionFrameForSampling()
 {
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: an EventSource event on the current thread can request its own
+    // shadow stack outside suspension, when there is no cached transition frame.
+    if (this == ThreadStore::RawGetCurrentThread())
+        return m_pTransitionFrame != nullptr ? m_pTransitionFrame : m_pDeferredTransitionFrame;
+#endif
     CrossThreadUnhijack();
     return GetTransitionFrame();
 }
@@ -415,7 +425,8 @@ void Thread::Destroy()
 #ifdef TARGET_LLVM
     if (m_pShadowStackBottom != nullptr)
     {
-        delete[] m_pShadowStackBottom;
+        // NAOT-LLVM: the native mapping also owns a guard page.
+        DestroyShadowStack();
     }
 #endif // TARGET_LLVM
 
@@ -432,15 +443,19 @@ void Thread::Destroy()
 #ifdef TARGET_LLVM
 void Thread::GcScanRootsWorker_Wasm(ScanFunc * pfnEnumCallback, ScanContext * pvCallbackData)
 {
-    // Wasm does not permit iteration of stack frames so is uses a shadow stack instead
     PTR_OBJECTREF pShadowStackBottom = (PTR_OBJECTREF)GetShadowStackBottom();
     PTR_OBJECTREF pShadowStackTop = (PTR_OBJECTREF)GetShadowStackTop(GetTransitionFrame());
+#ifdef TARGET_WASM
     // NAOT-LLVM: DOTNET_WasmGcRootStats=1 classifies the scanned words, to measure what conservative scanning costs.
     if (g_pRhConfig->GetWasmGcRootStats())
     {
         WasmGcRootStats_RecordRange(pShadowStackBottom, pShadowStackTop, pvCallbackData);
     }
     EnumGcRefsInRegionConservatively(pShadowStackBottom, pShadowStackTop, pfnEnumCallback, pvCallbackData);
+#else
+    // NAOT-LLVM: skip scalar slots when precise virtual unwind metadata is present.
+    EnumLlvmShadowStack(pShadowStackBottom, pShadowStackTop, pfnEnumCallback, pvCallbackData);
+#endif
 
     // TODO-LLVM-Upstream: unify this method with the general "GcScanRootsWorker" below.
     for (GCFrameRegistration* pCurGCFrame = m_pGCFrameRegistrations; pCurGCFrame != NULL; pCurGCFrame = pCurGCFrame->m_pNext)

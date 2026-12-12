@@ -4,9 +4,10 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
 
-using ILCompiler.DependencyAnalysis.Wasm;
+using ILCompiler.DependencyAnalysis.Llvm;
 
 using Internal.JitInterface;
 using Internal.Text;
@@ -14,7 +15,7 @@ using Internal.TypeSystem;
 
 namespace ILCompiler.DependencyAnalysis
 {
-    internal sealed class LLVMCodegenNodeFactory : NodeFactory
+    internal sealed class LLVMCodegenNodeFactory : NodeFactory, ILlvmAbiClassifier
     {
         private readonly CorInfoLlvmEHModel _ehModel;
 
@@ -56,6 +57,35 @@ namespace ILCompiler.DependencyAnalysis
         }
 
         public override bool TargetsEmulatedEH() => _ehModel is CorInfoLlvmEHModel.CORINFO_LLVM_EH_EMULATED;
+
+        public LlvmValueType GetNativeStructType(TypeDesc type, bool isReturn, bool vectorCall) =>
+            LlvmNativeAbi.ClassifyStruct(type, isReturn, vectorCall);
+
+        // A direct P/Invoke can target a static archive. Only use dllimport for
+        // exact SDK exports, excluding the CRT which can also be linked statically.
+        public bool IsWindowsSdkImport(string module, string entryPoint)
+        {
+            if (module.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                module = module[..^4];
+            return s_windowsImports.Value.TryGetValue(module, out var names) && names.Contains(entryPoint);
+        }
+
+        private static readonly Lazy<Dictionary<string, HashSet<string>>> s_windowsImports = new(() =>
+        {
+            var imports = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            using var reader = new StreamReader(typeof(LLVMCodegenNodeFactory).Assembly.GetManifestResourceStream("WindowsAPIs.txt"));
+            while (reader.ReadLine() is string line)
+            {
+                int separator = line.IndexOf('!');
+                if (separator <= 0 || line.StartsWith('#') || line.StartsWith("ucrtbase!", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string module = line[..separator];
+                if (!imports.TryGetValue(module, out var names))
+                    imports[module] = names = new HashSet<string>(StringComparer.Ordinal);
+                names.Add(line[(separator + 1)..]);
+            }
+            return imports;
+        });
 
         internal ExternMethodCellNode ExternMethodCell(Utf8String name, MethodDesc method)
         {
@@ -99,7 +129,8 @@ namespace ILCompiler.DependencyAnalysis
             return pools;
         }
 
-        protected override WasmThunkPoolDirectoryNodeBase CreateWasmThunkPoolDirectoryNode() => new WasmThunkPoolDirectoryNode();
+        protected override WasmThunkPoolDirectoryNodeBase CreateWasmThunkPoolDirectoryNode() =>
+            Target.IsWasm ? new WasmThunkPoolDirectoryNode() : null;
 
         protected override IMethodNode CreateMethodEntrypointNode(MethodDesc method)
         {

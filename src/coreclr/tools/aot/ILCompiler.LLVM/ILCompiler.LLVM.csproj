@@ -21,6 +21,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- NAOT-LLVM: Only known Windows SDK imports are guaranteed to have an import address table entry. -->
+    <EmbeddedResource Include="..\..\..\nativeaot\BuildIntegration\WindowsAPIs.txt" LogicalName="WindowsAPIs.txt" />
     <Compile Include="CodeGen\LlvmIrObjectWriter.cs" />
     <Compile Include="CodeGen\WasmObjectWriter.cs" />
     <Compile Include="CodeGen\WasmObjectWriter.EmitObject.cs" />

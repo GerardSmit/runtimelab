@@ -39,23 +39,27 @@
     <Compile Include="..\..\Runtime.Base\src\System\Runtime\GCStress.cs">
       <Link>Runtime.Base\src\System\Runtime\GCStress.cs</Link>
     </Compile>
-    <Compile Include="..\..\Runtime.Base\src\System\Runtime\__Finalizer.cs" Condition="'$(TargetsSingleThreadedWasm)' != 'true'">
+    <Compile Include="..\..\Runtime.Base\src\System\Runtime\__Finalizer.cs" Condition="'$(TargetsSingleThreadedLlvm)' != 'true'">
       <Link>Runtime.Base\src\System\Runtime\__Finalizer.cs</Link>
     </Compile>
-    <Compile Include="..\..\Runtime.Base\src\System\Runtime\__Finalizer.SingleThreaded.cs" Condition="'$(TargetsSingleThreadedWasm)' == 'true'">
+    <Compile Include="..\..\Runtime.Base\src\System\Runtime\__Finalizer.SingleThreaded.cs" Condition="'$(TargetsSingleThreadedLlvm)' == 'true'">
       <Link>Runtime.Base\src\System\Runtime\__Finalizer.SingleThreaded.cs</Link>
     </Compile>
     <Compile Include="..\..\Runtime.Base\src\System\Runtime\MethodTable.Runtime.cs">
       <Link>Runtime.Base\src\System\Runtime\MethodTable.Runtime.cs</Link>
     </Compile>
-    <Compile Include="..\..\Runtime.Base\src\System\Runtime\ExceptionHandling.cs">
+    <!-- NAOT-LLVM: native LLVM shares the WebAssembly virtual unwind dispatcher and its runtime calls. -->
+    <Compile Include="..\..\Runtime.Base\src\System\Runtime\ExceptionHandling.cs" Condition="'$(TargetsLlvm)' != 'true'">
       <Link>Runtime.Base\src\System\Runtime\ExceptionHandling.cs</Link>
+    </Compile>
+    <Compile Include="..\..\Runtime.Base\src\System\Runtime\ExceptionHandling.Llvm.cs" Condition="'$(TargetsLlvm)' == 'true'">
+      <Link>Runtime.Base\src\System\Runtime\ExceptionHandling.Llvm.cs</Link>
     </Compile>
     <Compile Include="..\..\Runtime.Base\src\System\Runtime\InternalCalls.cs">
       <Link>Runtime.Base\src\System\Runtime\InternalCalls.cs</Link>
     </Compile>
-    <Compile Include="..\..\Runtime.Base\src\System\Runtime\InternalCalls.Wasm.cs" Condition="'$(TargetsWasm)' == 'true'">
-      <Link>Runtime.Base\src\System\Runtime\InternalCalls.Wasm.cs</Link>
+    <Compile Include="..\..\Runtime.Base\src\System\Runtime\InternalCalls.Llvm.cs" Condition="'$(TargetsLlvm)' == 'true'">
+      <Link>Runtime.Base\src\System\Runtime\InternalCalls.Llvm.cs</Link>
     </Compile>
     <Compile Include="..\..\Runtime.Base\src\System\Runtime\RuntimeExports.cs">
       <Link>Runtime.Base\src\System\Runtime\RuntimeExports.cs</Link>
@@ -73,8 +77,16 @@
       <Link>Common\Interop\Windows\Interop.BOOL.cs</Link>
     </Compile>
   </ItemGroup>
+  <!-- NAOT-LLVM: virtual unwinding uses a feature switch and per-thread dispatch state. -->
+  <ItemGroup Condition="'$(InPlaceRuntime)' == 'true' and '$(TargetsLlvm)' == 'true'">
+    <Compile Include="..\..\System.Private.CoreLib\src\Internal\Runtime\Augments\RuntimeAugments.Llvm.cs" />
+    <Compile Include="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\Diagnostics\CodeAnalysis\FeatureSwitchDefinitionAttribute.cs" />
+    <Compile Include="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\ThreadStaticAttribute.cs" />
+  </ItemGroup>
   <ItemGroup Condition="'$(InPlaceRuntime)' == 'true'">
-    <Compile Include="$(IntermediatesDir)\nativeaot\Runtime\Full\AsmOffsets.cs" Condition="'$(TargetsWasm)' != 'true'"/>
+    <!-- NAOT-LLVM: each runtime generates offsets for its own stack and thread layout. -->
+    <Compile Include="$(IntermediatesDir)\nativeaot\Runtime\Full\AsmOffsets.cs" Condition="'$(TargetsLlvm)' != 'true'"/>
+    <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Llvm\AsmOffsets.cs" Condition="'$(NativeAotLlvm)' == 'true'"/>
     <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Portable\AsmOffsetsPortable.cs" Condition="'$(TargetsWasm)' == 'true'"/> <!-- its never in \ide\ -->
   </ItemGroup>
   <ItemGroup>

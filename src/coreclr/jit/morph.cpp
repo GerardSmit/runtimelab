@@ -4696,6 +4696,20 @@ GenTree* Compiler::fgMorphPotentialTailCall(GenTreeCall* call)
         assert(call->IsTailPrefixedCall());
         assert(call->tailCallInfo != nullptr);
 
+#ifdef TARGET_LLVM
+        // NAOT-LLVM: Keep the call and return intact until codegen can check the final
+        // function types and shadow frame layout required by musttail.
+        if (((call->gtCallType == CT_USER_FUNC) || (call->gtCallType == CT_INDIRECT)) &&
+            !call->IsUnmanaged() && !call->IsAsync() && !call->IsVirtual() &&
+            !call->IsStressTailCall() && !compLocallocUsed && !info.compHasNextCallRetAddr &&
+            !opts.IsReversePInvoke() && !compIsAsync() && (compHndBBtabCount == 0))
+        {
+            call->gtCallMoreFlags &= ~GTF_CALL_M_EXPLICIT_TAILCALL;
+            call->gtCallMoreFlags |= GTF_CALL_M_LLVM_TAILCALL;
+            return nullptr;
+        }
+#endif
+
         // We do not currently handle non-standard args except for VSD stubs.
         if (!call->IsVirtualStub() && call->HasNonStandardAddedArgs(this))
         {

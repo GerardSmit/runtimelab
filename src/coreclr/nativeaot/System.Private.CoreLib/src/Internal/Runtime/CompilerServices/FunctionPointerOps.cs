@@ -11,10 +11,11 @@ namespace Internal.Runtime.CompilerServices
 {
     public static class FunctionPointerOps
     {
-#if TARGET_WASM
-        private const int FatFunctionPointerOffset = 1 << 31;
+        // NAOT-LLVM: only wasm32 uses the high bit of a function table index as a tag.
+#if TARGET_WASM && !TARGET_64BIT
+        private const int FatFunctionPointerOffset = FatFunctionPointerConstants.Wasm32;
 #else
-        private const int FatFunctionPointerOffset = 2;
+        private const int FatFunctionPointerOffset = FatFunctionPointerConstants.Native;
 #endif
 
         private struct GenericMethodDescriptorInfo : IEquatable<GenericMethodDescriptorInfo>

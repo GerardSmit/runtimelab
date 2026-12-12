@@ -37,10 +37,10 @@
     <RuntimeBasePath>..\..\Runtime.Base\src\</RuntimeBasePath>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(TargetsSingleThreadedWasm)' != 'true'">
+  <PropertyGroup Condition="'$(TargetsSingleThreadedLlvm)' != 'true'">
     <FeaturePortableThreadPool>true</FeaturePortableThreadPool>
     <FeaturePortableTimer>true</FeaturePortableTimer>
-    <!-- LLVM-TODO: Remove FeatureWasmManagedThreads in favor of WasmEnableThreads. -->
+    <!-- TODO-LLVM: Remove FeatureWasmManagedThreads in favor of WasmEnableThreads. -->
     <FeatureWasmManagedThreads Condition="'$(WasmEnableThreads)' == 'true'">true</FeatureWasmManagedThreads>
     <DefineConstants Condition="'$(WasmEnableThreads)' == 'true'">$(DefineConstants);FEATURE_WASM_MANAGED_THREADS</DefineConstants>
   </PropertyGroup>
@@ -132,7 +132,8 @@
     <Compile Include="Internal\Runtime\ThreadStatics.cs" />
     <Compile Include="Internal\Runtime\CompilerHelpers\StartupCode\StartupCodeHelpers.Extensions.cs" />
     <Compile Include="Internal\Runtime\CompilerHelpers\InteropHelpers.cs" />
-    <Compile Include="Internal\Runtime\CompilerHelpers\InteropHelpers.LazyPInvoke.NotSupported.cs" Condition="'$(TargetsLlvm)' == 'true'" />
+    <!-- NAOT-LLVM: native targets can resolve P/Invokes using the platform loader. -->
+    <Compile Include="Internal\Runtime\CompilerHelpers\InteropHelpers.LazyPInvoke.NotSupported.cs" Condition="'$(TargetsWasm)' == 'true'" />
     <Compile Include="Internal\Runtime\CompilerHelpers\LdTokenHelpers.cs" />
     <Compile Include="Internal\Runtime\CompilerHelpers\RuntimeInteropData.cs" />
   </ItemGroup>
@@ -226,8 +227,9 @@
     <Compile Include="System\Runtime\GCSettings.NativeAot.cs" />
     <Compile Include="System\Runtime\InteropServices\TypeMapLazyDictionary.NativeAot.cs" />
     <Compile Include="System\Runtime\TypeLoaderExports.cs" />
-    <Compile Include="System\Runtime\ThunkPool.cs" Condition="'$(TargetsLlvm)' != 'true'" />
-    <Compile Include="System\Runtime\ThunkPool.Wasm.cs" Condition="'$(TargetsLlvm)' == 'true'" />
+    <!-- NAOT-LLVM: Only WebAssembly needs fixed pools. Native targets can map more thunk blocks on demand. -->
+    <Compile Include="System\Runtime\ThunkPool.cs" Condition="'$(TargetsWasm)' != 'true'" />
+    <Compile Include="System\Runtime\ThunkPool.Wasm.cs" Condition="'$(TargetsWasm)' == 'true'" />
     <Compile Include="System\Runtime\InteropServices\ComEventsHelper.NativeAot.cs" Condition="'$(FeatureCominterop)' == 'true'" />
     <Compile Include="System\Runtime\InteropServices\ComWrappers.NativeAot.cs" Condition="'$(FeatureComWrappers)' == 'true'" />
     <Compile Include="System\Runtime\InteropServices\GCHandle.NativeAot.cs" />
@@ -251,7 +253,9 @@
     <Compile Include="System\RuntimeExceptionHelpers.cs" />
     <Compile Include="System\EETypePtr.cs" />
     <Compile Include="System\Runtime\RuntimeImports.cs" />
-    <Compile Include="System\Runtime\RuntimeImports.Wasm.cs" Condition="'$(TargetsLlvm)' == 'true'" />
+    <Compile Include="System\Runtime\RuntimeImports.Llvm.cs" Condition="'$(TargetsLlvm)' == 'true'" />
+    <!-- NAOT-LLVM: Call the native thunk allocator's leaf helpers without the managed shadow stack argument. -->
+    <Compile Include="System\Runtime\RuntimeImports.Llvm.Native.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsWasm)' != 'true'" />
     <Compile Include="System\ModuleHandle.cs" />
     <Compile Include="System\RuntimeFieldHandle.cs" />
     <Compile Include="System\Text\StringBuilder.NativeAot.cs" />
@@ -328,22 +332,22 @@
 
   <!-- Things specific to the LLVM backend's codegen model (and the WASM platforms). -->
   <ItemGroup Condition="'$(TargetsLlvm)' == 'true'">
-    <Compile Include="Internal\Runtime\Augments\RuntimeAugments.Wasm.cs" />
+    <Compile Include="Internal\Runtime\Augments\RuntimeAugments.Llvm.cs" />
     <Compile Include="Internal\Runtime\Augments\RuntimeAugments.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
-    <Compile Include="System\Exception.NativeAot.Wasm.cs" />
-    <Compile Include="System\Exception.NativeAot.Wasi.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
+    <Compile Include="System\Exception.NativeAot.Llvm.cs" />
+    <Compile Include="System\Exception.NativeAot.Llvm.NonBrowser.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Exception.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
-    <Compile Include="System\Diagnostics\StackTrace.NativeAot.Wasi.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
+    <Compile Include="System\Diagnostics\StackTrace.NativeAot.Llvm.NonBrowser.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Diagnostics\StackTrace.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
-    <Compile Include="System\Diagnostics\StackFrame.NativeAot.Wasm.cs" />
-    <Compile Include="System\Diagnostics\StackFrame.NativeAot.Wasi.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
+    <Compile Include="System\Diagnostics\StackFrame.NativeAot.Llvm.cs" />
+    <Compile Include="System\Diagnostics\StackFrame.NativeAot.Llvm.NonBrowser.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Diagnostics\StackFrame.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
   </ItemGroup>
 
   <!-- WASM-specific things. Keep in sync with Mono. -->
   <PropertyGroup>
     <MonoBclSourcesRoot>$([MSBuild]::NormalizePath('$(MonoProjectRoot)', 'System.Private.CoreLib', 'src'))</MonoBclSourcesRoot>
-    <FeatureSingleThread Condition="'$(TargetsSingleThreadedWasm)' == 'true'">true</FeatureSingleThread>
+    <FeatureSingleThread Condition="'$(TargetsSingleThreadedLlvm)' == 'true'">true</FeatureSingleThread>
     <DefineConstants Condition="'$(FeatureSingleThread)' == 'true'">$(DefineConstants);FEATURE_SINGLE_THREADED</DefineConstants>
   </PropertyGroup>
 
@@ -555,6 +559,7 @@
     <Compile Include="$(RuntimeBasePath)System\Runtime\GCStress.cs">
       <Link>Runtime.Base\src\System\Runtime\GCStress.cs</Link>
     </Compile>
+    <!-- NAOT-LLVM: native LLVM uses the regular finalizer thread. -->
     <Compile Include="$(RuntimeBasePath)System\Runtime\__Finalizer.cs" Condition="'$(TargetsSingleThreadedLlvm)' != 'true'">
       <Link>Runtime.Base\src\System\Runtime\__Finalizer.cs</Link>
     </Compile>
@@ -567,14 +572,14 @@
     <Compile Include="$(RuntimeBasePath)System\Runtime\ExceptionHandling.cs" Condition="'$(TargetsLlvm)' != 'true'">
       <Link>Runtime.Base\src\System\Runtime\ExceptionHandling.cs</Link>
     </Compile>
-    <Compile Include="$(RuntimeBasePath)System\Runtime\ExceptionHandling.wasm.cs" Condition="'$(TargetsLlvm)' == 'true'">
-      <Link>Runtime.Base\src\System\Runtime\ExceptionHandling.wasm.cs</Link>
+    <Compile Include="$(RuntimeBasePath)System\Runtime\ExceptionHandling.Llvm.cs" Condition="'$(TargetsLlvm)' == 'true'">
+      <Link>Runtime.Base\src\System\Runtime\ExceptionHandling.Llvm.cs</Link>
     </Compile>
     <Compile Include="$(RuntimeBasePath)System\Runtime\InternalCalls.cs">
       <Link>Runtime.Base\src\System\Runtime\InternalCalls.cs</Link>
     </Compile>
-    <Compile Include="$(RuntimeBasePath)System\Runtime\InternalCalls.Wasm.cs" Condition="'$(TargetsLlvm)' == 'true'">
-      <Link>Runtime.Base\src\System\Runtime\InternalCalls.Wasm.cs</Link>
+    <Compile Include="$(RuntimeBasePath)System\Runtime\InternalCalls.Llvm.cs" Condition="'$(TargetsLlvm)' == 'true'">
+      <Link>Runtime.Base\src\System\Runtime\InternalCalls.Llvm.cs</Link>
     </Compile>
     <Compile Include="$(RuntimeBasePath)System\Runtime\RuntimeExports.cs">
       <Link>Runtime.Base\src\System\Runtime\RuntimeExports.cs</Link>
@@ -597,6 +602,9 @@
   </ItemGroup>
 
   <Import Project="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System.Private.CoreLib.Shared.projitems" Label="Shared" />
+
+  <!-- NAOT-LLVM: Select intrinsic families with native implementations and preserve their CPU probes. -->
+  <Import Project="LlvmIntrinsics.props" Condition="'$(NativeAotLlvm)' == 'true'" />
 
   <ItemGroup>
     <ProjectReference Include="$(LibrariesProjectRoot)\System.Private.CoreLib\gen\System.Private.CoreLib.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

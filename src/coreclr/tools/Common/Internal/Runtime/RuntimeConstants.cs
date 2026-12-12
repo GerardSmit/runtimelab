@@ -3,6 +3,15 @@
 
 namespace Internal.Runtime
 {
+    // NAOT-LLVM: CoreLib and ILC share the tag so the same LLVM JIT can target either representation.
+    internal static class FatFunctionPointerConstants
+    {
+        // WASM function pointers are table indices. Native addresses are four-byte
+        // aligned, with bit zero reserved for the Thumb instruction set on ARM.
+        public const int Wasm32 = 1 << 31;
+        public const int Native = 2;
+    }
+
     internal static class GCStaticRegionConstants
     {
         /// <summary>

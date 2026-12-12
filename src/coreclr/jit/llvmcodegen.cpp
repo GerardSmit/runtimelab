@@ -12,6 +12,7 @@
 #pragma warning(disable : 4242)
 #pragma warning(disable : 4244)
 #include "llvm/IR/Verifier.h"
+#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/MDBuilder.h"
 #pragma warning(pop)
@@ -64,6 +65,7 @@ void Llvm::Compile()
     initializeBlocks();
     generateBlocks();
     generatePhis();
+    finalizeTailCalls();
     finalizeDebugInfo();
     generateAuxiliaryArtifacts();
 
@@ -139,6 +141,10 @@ void Llvm::initializeFunctions()
         m_functions[funcIdx] = {llvmFunc};
     }
 
+    if (_compiler->opts.IsReversePInvoke())
+    {
+        annotateNativeSignature(rootLlvmFunction, nullptr);
+    }
     annotateFunctions();
 }
 
@@ -157,6 +163,24 @@ void Llvm::annotateFunctions()
         if (llvmFunc == nullptr)
         {
             continue;
+        }
+
+        if (m_context->Module.getTargetTriple().isX86())
+        {
+            // DetectCPUFeatures verifies SSE4.2 (including CRC32) and POPCNT at startup.
+            // LLVM requires the CRC32 subfeature explicitly when selecting crc32 intrinsics.
+            llvmFunc->addFnAttr("target-features", "+sse4.2,+crc32,+popcnt");
+        }
+
+        // Emulated exceptions propagate by normal returns, including from funclets.
+        if (m_ehModel == CORINFO_LLVM_EH_EMULATED)
+        {
+            llvmFunc->setDoesNotThrow();
+        }
+        else if (m_ehModel == CORINFO_LLVM_EH_NATIVE)
+        {
+            // The native unwinder must also cross managed methods that have no handlers.
+            llvmFunc->setUWTableKind(llvm::UWTableKind::Sync);
         }
 
         if (_compiler->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_MIN_OPT))
@@ -196,8 +220,10 @@ void Llvm::annotateFunctions()
                 llvmFunc->addFnAttr(llvm::Attribute::InlineHint);
             }
 
-            // Mark the shadow stack dereferenceable.
-            if ((funcIdx != ROOT_FUNC_IDX) || _compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
+            // A checked frame is only safe to access after the overflow check. Claiming
+            // dereferenceability at function entry can let LLVM speculate loads across it.
+            if ((JitConfig.JitStackOverflowChecks() == 0) &&
+                ((funcIdx != ROOT_FUNC_IDX) || _compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam))
             {
                 unsigned derefSize = getShadowFrameSize(funcIdx);
                 if (derefSize != 0)
@@ -277,13 +303,25 @@ void Llvm::generateEarlyProlog()
         _builder.GetInsertPoint() == _builder.GetInsertBlock()->end() ? nullptr : &*_builder.GetInsertPoint();
     getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).LastEarlyPrologInst = lastInst;
 
-    // Check the frame fits before anything is stored on it. Methods that get the shadow stack from the reverse
-    // P/Invoke helper check it in the late prolog instead.
-    if (_compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
+    // Methods that obtain or realign the shadow stack in the prolog check it in buildStoreLocalVar.
+    if (_compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam && (m_shadowStackSsaNum == SsaConfig::FIRST_SSA_NUM))
     {
         emitShadowStackOverflowCheck(getRootLlvmFunction()->getArg(SHADOW_STACK_ARG_INDEX));
     }
     JITDUMP("\n");
+}
+
+AllocaInst* Llvm::createLocalAlloca(LclVarDsc* varDsc, Type* llvmType)
+{
+    AllocaInst* allocaInst = _builder.CreateAlloca(llvmType);
+    if (varDsc->TypeIs(TYP_STRUCT))
+    {
+        // Packed LLVM types preserve field offsets but lose the alignment of the struct itself.
+        // A local's address can escape, e.g. to native code or an Interlocked operation.
+        llvm::Align alignment(varDsc->GetLayout()->GetAlignmentRequirement(_compiler));
+        allocaInst->setAlignment(std::max(allocaInst->getAlign(), alignment));
+    }
+    return allocaInst;
 }
 
 void Llvm::initializeLocals()
@@ -312,6 +350,18 @@ void Llvm::initializeLocals()
             case ValueInitKind::Param:
                 assert(varDsc->lvLlvmArgNum != BAD_LLVM_ARG_NUM);
                 initValue = getRootLlvmFunction()->getArg(varDsc->lvLlvmArgNum);
+                if (_compiler->opts.IsReversePInvoke() && varDsc->TypeIs(TYP_STRUCT))
+                {
+                    if (initValue->getType()->isPointerTy() && lclLlvmType->isStructTy())
+                    {
+                        // SysV passed the entire aggregate on the stack (byval).
+                        initValue = _builder.CreateLoad(lclLlvmType, initValue);
+                    }
+                    else
+                    {
+                        initValue = reinterpretStructValue(initValue, lclLlvmType);
+                    }
+                }
                 break;
             case ValueInitKind::Zero:
                 initValue = llvm::Constant::getNullValue(lclLlvmType);
@@ -343,7 +393,7 @@ void Llvm::initializeLocals()
         }
         else
         {
-            llvm::AllocaInst* allocaInst = _builder.CreateAlloca(lclLlvmType);
+            llvm::AllocaInst* allocaInst = createLocalAlloca(varDsc, lclLlvmType);
             allocas[lclNum] = allocaInst;
             JITDUMPEXEC(displayValue(allocaInst));
 
@@ -362,13 +412,6 @@ void Llvm::generateLateProlog()
 {
     // Now that we have the shadow stack set up by LSSA in its IR prolog, generate EH and debug declares.
     JITDUMP("\n=============== Generating late prolog:\n");
-    if (!_compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
-    {
-        // The reverse P/Invoke helper has stored its frame by now, and the prolog may have zeroed locals. That is
-        // within the guard zone the runtime leaves above the limit, unless the frame is larger than the zone.
-        // TODO-LLVM: check before the zeroing for such frames.
-        emitShadowStackOverflowCheck(getShadowStack());
-    }
     declareDebugVariables();
     generateUnwindBlocks();
     JITDUMP("\n");
@@ -528,9 +571,8 @@ void Llvm::generateUnwindBlocks()
             funcData.CppExcTupleAlloca = cppExcTupleAlloca;
         }
 
-        // Generate the resume block needed in the C++ and emulated models.
-        if ((funcInfo.ResumeLlvmBlock == nullptr) &&
-            ((model == CORINFO_LLVM_EH_CPP) || (model == CORINFO_LLVM_EH_EMULATED)))
+        // All but the WebAssembly catchpad model can branch directly to an enclosing handler.
+        if ((funcInfo.ResumeLlvmBlock == nullptr) && (model != CORINFO_LLVM_EH_WASM))
         {
             llvm::BasicBlock* resumeLlvmBlock =
                 llvm::BasicBlock::Create(m_context->Context, "BBRE", llvmFunc, funcData.InsertBeforeLlvmBlock);
@@ -542,6 +584,15 @@ void Llvm::generateUnwindBlocks()
             {
                 Value* resumeOperandValue = _builder.CreateLoad(cppExcTupleLlvmType, cppExcTupleAlloca);
                 _builder.CreateResume(resumeOperandValue);
+            }
+            else if (model == CORINFO_LLVM_EH_NATIVE)
+            {
+                // We have consumed the native exception. Resume the second pass at our caller.
+                Function* resume = getOrCreateKnownLlvmFunction("RhpLlvmResumeException", [this]() {
+                    return FunctionType::get(_builder.getVoidTy(), false);
+                });
+                _builder.CreateCall(resume);
+                _builder.CreateUnreachable();
             }
             else
             {
@@ -564,7 +615,36 @@ void Llvm::generateUnwindBlocks()
         _builder.SetCurrentDebugLocation(getArtificialDebugLocation());
 
         // Set up entry to the native "catch".
-        if ((model == CORINFO_LLVM_EH_CPP) || (model == CORINFO_LLVM_EH_EMULATED))
+        if (model == CORINFO_LLVM_EH_NATIVE)
+        {
+            // As in the C++ model, local unwinds branch to the block immediately after the
+            // landing pad. Do not retain native exception state while executing managed code.
+            llvm::BasicBlock* localUnwind = createInlineLlvmBlock();
+            if (m_context->Module.getTargetTriple().isOSWindows())
+            {
+                Function* filter = getOrCreateKnownLlvmFunction("RhpLlvmExceptionFilter", [this, ptrLlvmType]() {
+                    return FunctionType::get(_builder.getInt32Ty(), {ptrLlvmType, ptrLlvmType}, false);
+                });
+                auto* dispatch = _builder.CreateCatchSwitch(llvm::ConstantTokenNone::get(m_context->Context), nullptr, 1);
+                auto* pad = llvm::BasicBlock::Create(m_context->Context, "seh", llvmFunc);
+                dispatch->addHandler(pad);
+                _builder.SetInsertPoint(pad);
+                _builder.CreateCatchRet(_builder.CreateCatchPad(dispatch, filter), localUnwind);
+            }
+            else
+            {
+                // Match only the transport thrown by NativeExceptionHandling.cpp.
+                auto* landingPad = _builder.CreateLandingPad(cppExcTupleLlvmType, 1);
+                landingPad->addClause(getOrCreateDataSymbol("_ZTI20LlvmManagedException"));
+                Function* endCatch = getOrCreateKnownLlvmFunction("RhpLlvmEndCatch", [this, ptrLlvmType]() {
+                    return FunctionType::get(_builder.getVoidTy(), {ptrLlvmType}, false);
+                });
+                _builder.CreateCall(endCatch, _builder.CreateExtractValue(landingPad, 0));
+                _builder.CreateBr(localUnwind);
+            }
+            _builder.SetInsertPoint(localUnwind);
+        }
+        else if ((model == CORINFO_LLVM_EH_CPP) || (model == CORINFO_LLVM_EH_EMULATED))
         {
             if (model == CORINFO_LLVM_EH_CPP)
             {
@@ -859,7 +939,8 @@ void Llvm::generatePhis()
 void Llvm::generateAuxiliaryArtifacts()
 {
     // Currently, the only auxiliary artifact we may need is an alternative exported name for the compiled function.
-    StringRef alternativeName = GetAlternativeFunctionName();
+    int       isExported     = 0;
+    StringRef alternativeName = GetAlternativeFunctionName(&isExported);
     if (!alternativeName.empty())
     {
         Function* llvmFuncDef = getRootLlvmFunction();
@@ -883,7 +964,16 @@ void Llvm::generateAuxiliaryArtifacts()
             existingDecl->eraseFromParent();
         }
 
-        llvm::GlobalAlias::create(alternativeName, llvmFuncDef);
+        llvm::GlobalAlias* alias = llvm::GlobalAlias::create(alternativeName, llvmFuncDef);
+        const llvm::Triple& triple = m_context->Module.getTargetTriple();
+        if (isExported && triple.isOSBinFormatCOFF())
+        {
+            alias->setDLLStorageClass(llvm::GlobalValue::DLLExportStorageClass);
+        }
+        else if (!triple.isWasm() && !triple.isOSBinFormatCOFF() && !isExported)
+        {
+            alias->setVisibility(llvm::GlobalValue::HiddenVisibility);
+        }
     }
 }
 
@@ -1163,6 +1253,8 @@ void Llvm::visitNode(GenTree* node)
             break;
         case GT_NEG:
         case GT_NOT:
+        case GT_BSWAP:
+        case GT_BSWAP16:
         case GT_BITCAST:
             buildUnaryOperation(node);
             break;
@@ -1312,6 +1404,13 @@ void Llvm::buildStoreLocalVar(GenTreeLclVar* lclVar)
 
         _localsMap.Set({lclNum, lclVar->GetSsaNum()}, localValue);
         assignDebugVariable(lclNum, localValue);
+        if (lclNum == m_shadowStackLclNum)
+        {
+            // The reverse P/Invoke helper (or alignment adjustment) has established the
+            // frame base. Check it before writing unwind metadata or zeroing large locals.
+            assert(lclVar->GetSsaNum() == m_shadowStackSsaNum);
+            emitShadowStackOverflowCheck(localValue);
+        }
     }
     else
     {
@@ -1515,6 +1614,8 @@ void Llvm::buildAddrMode(GenTreeAddrMode* addrMode)
     mapGenTreeToValue(addrMode, addrModeValue);
 }
 
+#include "llvmfaults.inl"
+
 void Llvm::buildDivMod(GenTree* node)
 {
     GenTree* dividendNode = node->gtGetOp1();
@@ -1525,6 +1626,22 @@ void Llvm::buildDivMod(GenTree* node)
     Value* divModValue   = nullptr;
 
     ExceptionSetFlags exceptions = node->OperExceptions(_compiler);
+    if (m_context->ImplicitChecks && node->TypeIs(TYP_INT, TYP_LONG) && !divisorNode->OperIsConst() &&
+        ((exceptions & (ExceptionSetFlags::DivideByZeroException | ExceptionSetFlags::ArithmeticException)) != ExceptionSetFlags::None))
+    {
+        bool isSigned = node->OperIs(GT_DIV, GT_MOD);
+        bool isLong = node->TypeIs(TYP_LONG);
+        StringRef instruction = isSigned ? (isLong ? "cqto\n0: idivq $3" : "cltd\n0: idivl $3")
+                                         : (isLong ? "xorl %edx, %edx\n0: divq $3" : "xorl %edx, %edx\n0: divl $3");
+        // The divisor must survive the high-half setup, even when the dividend
+        // and divisor are identical. idiv and div define both quotient and remainder.
+        Type* pair = llvm::StructType::get(m_context->Context, {llvmType, llvmType});
+        Value* result = emitFaultingInstruction(node, pair, {dividendValue, divisorValue}, instruction,
+            "=&{ax},=&{dx},0,r,!i,~{flags},~{memory}", isSigned ? CORINFO_HELP_OVERFLOW : CORINFO_HELP_THROWDIVZERO,
+            isSigned ? divisorValue : nullptr);
+        mapGenTreeToValue(node, _builder.CreateExtractValue(result, node->OperIs(GT_MOD, GT_UMOD) ? 1 : 0));
+        return;
+    }
     if ((exceptions & ExceptionSetFlags::DivideByZeroException) != ExceptionSetFlags::None)
     {
         Value* isDivisorZeroValue = _builder.CreateICmpEQ(divisorValue, llvm::ConstantInt::get(llvmType, 0));
@@ -1849,7 +1966,7 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
 //    enough to catch any recursion that uses the shadow stack. Methods
 //    without a frame pass on the pointer they got and need no check. The
 //    runtime leaves a guard zone above the limit for what is stored before
-//    the check: the reverse P/Invoke frame and zeroed locals.
+//    the check: the reverse P/Invoke frame and alignment padding.
 //
 void Llvm::emitShadowStackOverflowCheck(Value* shadowStack)
 {
@@ -1859,11 +1976,10 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack)
         return;
     }
 
-    // Defined by the runtime in "Runtime\wasm\StackOverflow.cpp".
+    // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
     Value* limitAddrValue = getOrCreateDataSymbol("RhpShadowStackLimit", /* isThreadLocal */ true);
     Value* limitValue = _builder.CreateLoad(getPtrLlvmType(), limitAddrValue);
-    Value* frameEndValue = _builder.CreateGEP(Type::getInt8Ty(m_context->Context), shadowStack,
-                                              _builder.getInt32(frameSize));
+    Value* frameEndValue = gepOrAddr(shadowStack, frameSize);
     emitStackOverflowFailFast(_builder.CreateICmpUGT(frameEndValue, limitValue));
 }
 
@@ -1889,7 +2005,7 @@ void Llvm::emitNativeStackOverflowCheck(Value* sizeValue)
 
     Type* ptrLlvmType = getPtrLlvmType();
     Type* intPtrLlvmType = getIntPtrLlvmType();
-    // Defined by the runtime in "Runtime\wasm\StackOverflow.cpp".
+    // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
     Value* limitAddrValue = getOrCreateDataSymbol("RhpNativeStackLimit", /* isThreadLocal */ true);
     Value* limitValue = _builder.CreatePtrToInt(_builder.CreateLoad(ptrLlvmType, limitAddrValue), intPtrLlvmType);
     Value* stackPointerValue = _builder.CreatePtrToInt(_builder.CreateStackSave(), intPtrLlvmType);
@@ -1911,7 +2027,7 @@ void Llvm::emitNativeStackOverflowCheck(Value* sizeValue)
 //
 void Llvm::emitStackOverflowFailFast(Value* isOverflowValue)
 {
-    // Defined by the runtime in "Runtime\wasm\StackOverflow.cpp".
+    // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
     Function* failFastLlvmFunc = getOrCreateKnownLlvmFunction("RhpFailFastForStackOverflow", [this]() {
         return FunctionType::get(Type::getVoidTy(m_context->Context), /* isVarArg */ false);
     });
@@ -2036,20 +2152,522 @@ void Llvm::buildPhysReg(GenTreePhysReg* physReg)
     mapGenTreeToValue(physReg, regValue);
 }
 
+// SysV AMD64 must place a whole aggregate on the stack when either register
+// class runs out. LLVM would otherwise split it between registers and memory.
+class SysVArgumentRegisters
+{
+    bool m_active;
+    int m_gp;
+    int m_sse = 8;
+
+public:
+    SysVArgumentRegisters(const llvm::Triple& triple, bool native, int hiddenPointers = 0)
+        : m_active(native && (triple.getArch() == llvm::Triple::x86_64) && !triple.isOSWindows())
+        , m_gp(6 - hiddenPointers)
+    {
+    }
+
+    Type* Classify(Type* type, bool byVal)
+    {
+        if (!m_active || byVal)
+        {
+            return type;
+        }
+
+        if (auto* aggregate = llvm::dyn_cast<llvm::StructType>(type))
+        {
+            int gp = 0;
+            int sse = 0;
+            for (Type* field : aggregate->elements())
+            {
+                if (field->isFloatingPointTy())
+                {
+                    sse++;
+                }
+                else
+                {
+                    gp++;
+                }
+            }
+
+            if ((gp > m_gp) || (sse > m_sse))
+            {
+                return llvm::PointerType::getUnqual(type->getContext());
+            }
+            m_gp -= gp;
+            m_sse -= sse;
+        }
+        else
+        {
+            int& count = type->isFloatingPointTy() ? m_sse : m_gp;
+            if (count != 0)
+            {
+                count--;
+            }
+        }
+        return type;
+    }
+};
+
+// Vectorcall first assigns scalar floating-point and vector arguments, then
+// distributes the remaining XMM registers to homogeneous aggregates as a unit.
+static FunctionType* vectorCallFunctionType(Type* result, ArrayRef<Type*> args, bool x86)
+{
+    unsigned available = 6;
+    for (unsigned i = 0; (i < args.size()) && (x86 || (i < 6)) && (available != 0); i++)
+    {
+        if (args[i]->isFloatingPointTy() || args[i]->isVectorTy())
+        {
+            available--;
+        }
+    }
+
+    llvm::SmallVector<Type*, 16> parameters(args);
+    for (Type*& arg : parameters)
+    {
+        if (auto* aggregate = llvm::dyn_cast<llvm::StructType>(arg))
+        {
+            if (aggregate->getNumElements() <= available)
+            {
+                available -= aggregate->getNumElements();
+            }
+            else
+            {
+                arg = llvm::PointerType::getUnqual(arg->getContext());
+            }
+        }
+    }
+    return FunctionType::get(result, parameters, /* isVarArg */ false);
+}
+
+// ABI attributes belong on both the call (including calli) and the function. For a
+// reverse P/Invoke definition use the method's own argument descriptors.
+template <typename T>
+void Llvm::annotateNativeSignature(T* value, GenTreeCall* call, CORINFO_SIG_INFO* declaration,
+                                   CorInfoCallConvExtension convention)
+{
+    const llvm::Triple& triple = m_context->Module.getTargetTriple();
+    if (triple.isWasm())
+    {
+        return;
+    }
+
+    unsigned fastcallRegisters = 0;
+    if (declaration == nullptr)
+    {
+        convention = call != nullptr ? call->GetUnmanagedCallConv() : m_info->compCallConv;
+    }
+    bool vectorCall = isVectorCall(convention);
+    bool x86 = triple.getArch() == llvm::Triple::x86;
+    if (vectorCall)
+    {
+        value->setCallingConv(llvm::CallingConv::X86_VectorCall);
+        fastcallRegisters = x86 ? 2 : 0;
+    }
+    else if (x86)
+    {
+        switch (convention)
+        {
+            case CorInfoCallConvExtension::Stdcall:
+            case CorInfoCallConvExtension::StdcallMemberFunction:
+                value->setCallingConv(llvm::CallingConv::X86_StdCall);
+                break;
+            case CorInfoCallConvExtension::Fastcall:
+            case CorInfoCallConvExtension::FastcallMemberFunction:
+                value->setCallingConv(llvm::CallingConv::X86_FastCall);
+                fastcallRegisters = 2;
+                break;
+            case CorInfoCallConvExtension::Thiscall:
+                value->setCallingConv(llvm::CallingConv::X86_ThisCall);
+                break;
+            default:
+                break;
+        }
+    }
+
+    const bool arm32 = triple.isARM() || triple.isThumb();
+    if (arm32 && triple.isOSWindows())
+    {
+        value->setCallingConv(llvm::CallingConv::ARM_AAPCS_VFP);
+    }
+
+    const bool extend = (triple.getArch() == llvm::Triple::x86) ||
+                        ((triple.getArch() == llvm::Triple::x86_64) && !triple.isOSWindows()) ||
+                        arm32 || (triple.isAArch64() && triple.isOSDarwin());
+    auto extension = [extend](CorInfoType type) {
+        if (extend)
+        {
+            switch (type)
+            {
+                case CORINFO_TYPE_BYTE:
+                case CORINFO_TYPE_SHORT:
+                    return llvm::Attribute::SExt;
+                case CORINFO_TYPE_BOOL:
+                case CORINFO_TYPE_CHAR:
+                case CORINFO_TYPE_UBYTE:
+                case CORINFO_TYPE_USHORT:
+                    return llvm::Attribute::ZExt;
+                default:
+                    break;
+            }
+        }
+        return llvm::Attribute::None;
+    };
+
+    auto addParam = [&](unsigned index, CorInfoType type, CORINFO_CLASS_HANDLE retBuf, CORINFO_CLASS_HANDLE byRefStruct) {
+        bool optional = index >= value->getFunctionType()->getNumParams();
+        Type* llvmType;
+        if (optional)
+        {
+            // Variadic arguments can still require byval, but exist at the call site only.
+            if constexpr (std::is_base_of_v<llvm::CallBase, T>)
+                llvmType = value->getArgOperand(index)->getType();
+            else
+                return;
+        }
+        else
+        {
+            llvmType = value->getFunctionType()->getParamType(index);
+        }
+        if (retBuf != NO_CLASS_HANDLE)
+        {
+            Type* buffer = llvm::ArrayType::get(_builder.getInt8Ty(), m_info->compCompHnd->getClassSize(retBuf));
+            value->addParamAttr(index, llvm::Attribute::getWithStructRetType(m_context->Context, buffer));
+        }
+        else if (vectorCall && (llvmType->isStructTy() || (x86 && (llvmType->isFloatingPointTy() || llvmType->isVectorTy()))))
+        {
+            value->addParamAttr(index, llvm::Attribute::InReg);
+        }
+        else if (llvmType->isPointerTy() && (byRefStruct != NO_CLASS_HANDLE) &&
+                 (!vectorCall || (GetStructAbiType(byRefStruct, CORINFO_LLVM_VECTORCALL_ARG) == CORINFO_TYPE_UNDEF)) &&
+                 (arm32 || (triple.getArch() == llvm::Triple::x86) ||
+                  ((triple.getArch() == llvm::Triple::x86_64) && !triple.isOSWindows())))
+        {
+            unsigned size = m_info->compCompHnd->getClassSize(byRefStruct);
+            unsigned align = arm32 && (m_info->compCompHnd->getClassAlignmentRequirement(byRefStruct) >= 8)
+                                 ? 8 : TARGET_POINTER_SIZE;
+            Type* buffer = llvm::ArrayType::get(_builder.getInt8Ty(), size);
+            value->addParamAttr(index, llvm::Attribute::getWithByValType(m_context->Context, buffer));
+            value->addParamAttr(index, llvm::Attribute::getWithAlignment(m_context->Context, llvm::Align(align)));
+        }
+        else
+        {
+            llvm::Attribute::AttrKind attr = optional ? llvm::Attribute::None : extension(type);
+            if (attr != llvm::Attribute::None)
+            {
+                value->addParamAttr(index, attr);
+            }
+            if ((fastcallRegisters != 0) && (llvmType->isPointerTy() || llvmType->isIntegerTy(32) ||
+                                             llvmType->isIntegerTy(16) || llvmType->isIntegerTy(8)))
+            {
+                value->addParamAttr(index, llvm::Attribute::InReg);
+                fastcallRegisters--;
+            }
+        }
+    };
+
+    CorInfoType result;
+    if (call != nullptr)
+    {
+        result = call->gtRetClsHnd == NO_CLASS_HANDLE ? call->gtCorInfoType : CORINFO_TYPE_VALUECLASS;
+        unsigned index = 0;
+        for (CallArg& arg : call->gtArgs.Args())
+        {
+            addParam(index++, arg.GetSignatureCorInfoType(),
+                     arg.GetWellKnownArg() == WellKnownArg::RetBuffer ? call->gtRetClsHnd : NO_CLASS_HANDLE,
+                     arg.GetSignatureType() == TYP_STRUCT ? arg.GetSignatureClassHandle() : NO_CLASS_HANDLE);
+        }
+    }
+    else if (declaration != nullptr)
+    {
+        // Taking a callback address can introduce the declaration in a different
+        // LLVM module. Its COFF decoration also depends on the ABI attributes.
+        result = declaration->retType;
+        unsigned index = 0;
+        bool returnByRef;
+        getLlvmReturnType(result, declaration->retTypeClass, &returnByRef, convention);
+        if (returnByRef)
+        {
+            addParam(index++, CORINFO_TYPE_PTR, declaration->retTypeClass, NO_CLASS_HANDLE);
+        }
+        CORINFO_ARG_LIST_HANDLE args = declaration->args;
+        for (unsigned i = 0; i < declaration->numArgs; i++, args = m_info->compCompHnd->getArgNext(args))
+        {
+            CORINFO_CLASS_HANDLE cls;
+            CorInfoType type = strip(m_info->compCompHnd->getArgType(declaration, args, &cls));
+            addParam(index++, type, NO_CLASS_HANDLE, type == CORINFO_TYPE_VALUECLASS ? cls : NO_CLASS_HANDLE);
+        }
+    }
+    else
+    {
+        CORINFO_SIG_INFO& sig = m_info->compMethodInfo->args;
+        result = sig.retType;
+        for (unsigned i = 0; i < m_info->compArgsCount; i++)
+        {
+            LclVarDsc* varDsc = _compiler->lvaGetDesc(i);
+            addParam(varDsc->lvLlvmArgNum, varDsc->lvCorInfoType,
+                     i == m_info->compRetBuffArg ? sig.retTypeClass : NO_CLASS_HANDLE,
+                     _compiler->lvaIsImplicitByRefLocal(i) || varDsc->TypeIs(TYP_STRUCT)
+                         ? varDsc->GetLayout()->GetClassHandle() : NO_CLASS_HANDLE);
+        }
+    }
+
+    llvm::Attribute::AttrKind attr = extension(result);
+    if (attr != llvm::Attribute::None)
+    {
+        value->addRetAttr(attr);
+    }
+}
+
+// The prolog has no source location. Use a separate builder so inserting the alloca
+// there doesn't drop the debug location of the call currently being emitted.
+static AllocaInst* allocateNativeTemp(InsertPoint prolog, Type* type)
+{
+    llvm::IRBuilder<> builder(type->getContext());
+    builder.restoreIP(prolog);
+    builder.SetCurrentDebugLocation(nullptr);
+    return builder.CreateAlloca(type);
+}
+
+// The C ABI can pass a struct as a scalar with the same bits but a different LLVM type.
+// Use a fixed temporary in the prolog (including for calls in loops). SROA usually eliminates it.
+Value* Llvm::reinterpretStructValue(Value* value, Type* targetType)
+{
+    Type* sourceType = value->getType();
+    if (sourceType == targetType)
+    {
+        return value;
+    }
+
+    const llvm::DataLayout& layout = m_context->Module.getDataLayout();
+    auto sourceSize = layout.getTypeStoreSize(sourceType);
+    auto targetSize = layout.getTypeStoreSize(targetType);
+    if ((sourceSize == targetSize) && !sourceType->isAggregateType() && !targetType->isAggregateType())
+    {
+        return _builder.CreateBitOrPointerCast(value, targetType);
+    }
+
+    // Pad out a short final register without reading past the managed struct. In the
+    // opposite direction load just the bytes that belong to the managed value.
+    Type* slotType = sourceSize < targetSize ? targetType : sourceType;
+    AllocaInst* slot = allocateNativeTemp(getOrCreateEarlyPrologForFunction(getCurrentLlvmFunctionIndex()), slotType);
+    if (sourceSize < targetSize)
+    {
+        _builder.CreateStore(llvm::Constant::getNullValue(targetType), slot);
+    }
+    _builder.CreateAlignedStore(value, slot, slot->getAlign());
+    return _builder.CreateAlignedLoad(targetType, slot, slot->getAlign());
+}
+
+// Native callees may write to their by-value arguments. Even if morph omitted a last-use
+// copy, a Windows x64 indirect argument must point to a 16-byte aligned, private copy.
+Value* Llvm::copyNativeStructArg(Value* address, CORINFO_CLASS_HANDLE structHnd)
+{
+    const llvm::Triple& triple = m_context->Module.getTargetTriple();
+    if (!((triple.isOSWindows() && (triple.getArch() == llvm::Triple::x86_64)) || triple.isAArch64()))
+    {
+        return address;
+    }
+
+    unsigned size = m_info->compCompHnd->getClassSize(structHnd);
+    Type* type = llvm::ArrayType::get(_builder.getInt8Ty(), size);
+    AllocaInst* copy = allocateNativeTemp(getOrCreateEarlyPrologForFunction(getCurrentLlvmFunctionIndex()), type);
+    copy->setAlignment(llvm::Align(16));
+    _builder.CreateMemCpy(copy, copy->getAlign(), address, llvm::Align(1), size);
+    return copy;
+}
+
+bool Llvm::canEmitMustTail(GenTreeCall* call, FunctionType* calleeType)
+{
+    assert((call->gtCallMoreFlags & GTF_CALL_M_LLVM_TAILCALL) != 0);
+
+    // Require identical prototypes. Check the return once the LLVM phis are available.
+    // In particular, do not forward a hidden return buffer or a by-value struct copy.
+    if ((calleeType != getCurrentLlvmFunction()->getFunctionType()) || call->gtArgs.HasRetBuffer() ||
+        call->IsUnmanaged() || call->IsAsync() || !CurrentBlock()->KindIs(BBJ_RETURN, BBJ_ALWAYS))
+    {
+        return false;
+    }
+
+    for (CallArg& arg : call->gtArgs.Args())
+    {
+        if (arg.AbiInfo.IsPassedByReference() || arg.GetNode()->TypeIs(TYP_STRUCT))
+        {
+            return false;
+        }
+    }
+
+    // Neither the shadow frame nor the LLVM frame will survive the call. A precise
+    // unwind frame only describes this method and should disappear on an explicit tail call.
+    for (unsigned lclNum = 0; lclNum < _compiler->lvaCount; lclNum++)
+    {
+        LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
+        if ((lclNum != m_preciseVirtualUnwindFrameLclNum) &&
+            (varDsc->IsAddressExposed() || varDsc->lvHasLocalAddr || varDsc->lvPinned))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A managed calli can split into thin and fat pointer calls sharing a return
+// through a phi. Only the matching arm can reuse the caller's shadow frame.
+void Llvm::finalizeTailCalls()
+{
+    for (auto [call, normal] : m_tailCalls)
+    {
+        auto* block = call->getParent();
+        auto* next = (block == normal) ? call->getNextNode() : &normal->front();
+        auto* jump = llvm::dyn_cast<llvm::BranchInst>(next);
+        if ((jump != nullptr) && jump->isUnconditional())
+        {
+            next = &*jump->getSuccessor(0)->getFirstNonPHIIt();
+        }
+        auto* ret = llvm::dyn_cast_or_null<llvm::ReturnInst>(next);
+        if (ret == nullptr)
+        {
+            continue;
+        }
+        Value* result = ret->getReturnValue();
+        if (auto* phi = llvm::dyn_cast_or_null<llvm::PHINode>(result))
+        {
+            if ((jump == nullptr) || (phi->getParent() != ret->getParent()))
+            {
+                continue;
+            }
+            result = phi->getIncomingValueForBlock(normal);
+        }
+        if ((result != nullptr) && (result != call))
+        {
+            continue;
+        }
+
+        if (jump != nullptr)
+        {
+            jump->getSuccessor(0)->removePredecessor(normal, true);
+        }
+        if (block != normal)
+        {
+            // emitCallOrInvoke inserted an emulated EH check. A tail call
+            // returns directly to our caller, which performs the same check.
+            auto* check = llvm::cast<llvm::BranchInst>(block->getTerminator());
+            assert(check->isConditional() && (check->getSuccessor(1) == normal));
+            check->getSuccessor(0)->removePredecessor(block);
+            while (&block->back() != call)
+            {
+                block->back().eraseFromParent();
+            }
+            normal->eraseFromParent();
+        }
+        else
+        {
+            block->getTerminator()->eraseFromParent();
+        }
+        call->setArgOperand(SHADOW_STACK_ARG_INDEX, call->getFunction()->getArg(SHADOW_STACK_ARG_INDEX));
+        call->setTailCallKind(llvm::CallInst::TCK_MustTail);
+        llvm::ReturnInst::Create(call->getContext(), result, block);
+    }
+}
+
 void Llvm::buildCall(GenTreeCall* call)
 {
+    bool vectorCall = isVectorCall(call->GetUnmanagedCallConv());
     ArrayStack<Value*> argVec(_compiler->getAllocator(CMK_Codegen));
     for (CallArg& arg : call->gtArgs.Args())
     {
-        Type* argLlvmType = getLlvmTypeForCorInfoType(getLlvmArgTypeForCallArg(&arg), arg.GetSignatureClassHandle());
-        Value* argValue = consumeValue(arg.GetNode(), argLlvmType);
+        Type* argLlvmType = getLlvmAbiType(getLlvmArgTypeForCallArg(&arg), arg.GetSignatureClassHandle(), vectorCall);
+        Value* argValue;
+        if (call->IsUnmanaged() && arg.GetNode()->TypeIs(TYP_STRUCT))
+        {
+            argValue = reinterpretStructValue(getGenTreeValue(arg.GetNode()), argLlvmType);
+        }
+        else
+        {
+            argValue = consumeValue(arg.GetNode(), argLlvmType);
+            if (call->IsUnmanaged() && arg.AbiInfo.IsPassedByReference())
+            {
+                argValue = copyNativeStructArg(argValue, arg.GetSignatureClassHandle());
+            }
+        }
 
         argVec.Push(argValue);
     }
 
+    if (call->IsSpecialIntrinsic(_compiler, NI_System_Math_FusedMultiplyAdd))
+    {
+        // The first argument is the managed shadow stack, which llvm.fma does not take.
+        ArrayRef<Value*> operands = AsRef(argVec).drop_front();
+        assert(operands.size() == 3);
+        mapGenTreeToValue(call, _builder.CreateIntrinsic(llvm::Intrinsic::fma, operands[0]->getType(), operands));
+        return;
+    }
+
     llvm::FunctionCallee llvmFuncCallee = consumeCallTarget(call);
+#ifdef FEATURE_HW_INTRINSICS
+    // Platform helpers use the managed ABI, including the shadow stack in argument zero.
+    if (!call->IsUnmanaged() && (argVec.Height() != 0) && llvm::isa<Function>(llvmFuncCallee.getCallee()))
+    {
+        StringRef name = llvmFuncCallee.getCallee()->getName();
+        if (name.starts_with("Rhp") && !m_context->Module.getTargetTriple().isWasm())
+        {
+            if (Value* result = tryBuildPlatformIntrinsic(name, AsRef(argVec).drop_front()))
+            {
+                mapGenTreeToValue(call, result);
+                return;
+            }
+        }
+    }
+#endif
+    if (call->IsUnmanaged())
+    {
+        // The variadic part of a native signature only exists at the call site. Apply
+        // default C promotions after marshalling and account for all SysV registers.
+        FunctionType* signature = llvmFuncCallee.getFunctionType();
+        SysVArgumentRegisters registers(m_context->Module.getTargetTriple(), signature->isVarArg());
+        unsigned i = 0;
+        for (CallArg& callArg : call->gtArgs.Args())
+        {
+            Value*& arg = argVec.BottomRef(i);
+            bool optional = i >= signature->getNumParams();
+            if (optional && (callArg.GetSignatureType() != TYP_STRUCT))
+            {
+                assert(signature->isVarArg());
+                if (arg->getType()->isFloatTy())
+                {
+                    arg = _builder.CreateFPExt(arg, _builder.getDoubleTy());
+                }
+                else if (arg->getType()->isIntegerTy(8) || arg->getType()->isIntegerTy(16))
+                {
+                    CorInfoType type = callArg.GetSignatureCorInfoType();
+                    bool isSigned = (type == CORINFO_TYPE_BYTE) || (type == CORINFO_TYPE_SHORT);
+                    arg = _builder.CreateIntCast(arg, _builder.getInt32Ty(), isSigned);
+                }
+            }
+            Type* type = signature->isVarArg() ? registers.Classify(arg->getType(), callArg.AbiInfo.IsPassedByReference())
+                                               : signature->getParamType(i);
+            if (arg->getType()->isStructTy() && type->isPointerTy())
+            {
+                InsertPoint prolog = getOrCreateEarlyPrologForFunction(getCurrentLlvmFunctionIndex());
+                AllocaInst* slot = allocateNativeTemp(prolog, arg->getType());
+                slot->setAlignment(llvm::Align(vectorCall ? 16 : TARGET_POINTER_SIZE));
+                _builder.CreateStore(arg, slot);
+                arg = slot;
+            }
+            i++;
+        }
+    }
     CallSiteFacts callSiteFacts = getCallSiteFactsForCall(call);
     llvm::CallBase* callValue = emitCallOrInvoke(llvmFuncCallee, AsRef(argVec), callSiteFacts);
+    if (((call->gtCallMoreFlags & GTF_CALL_M_LLVM_TAILCALL) != 0) &&
+        canEmitMustTail(call, llvmFuncCallee.getFunctionType()) && llvm::isa<llvm::CallInst>(callValue))
+    {
+        m_tailCalls.push_back({llvm::cast<llvm::CallInst>(callValue), _builder.GetInsertBlock()});
+    }
+    if (call->IsUnmanaged())
+    {
+        annotateNativeSignature(callValue, call);
+    }
 
     if (JitConfig.JitGcStress())
     {
@@ -2069,11 +2687,19 @@ void Llvm::buildCall(GenTreeCall* call)
         _builder.CreateStore(llvm::Constant::getNullValue(getPtrLlvmType()), continuationAddrValue);
     }
 
-    mapGenTreeToValue(call, callValue);
+    Value* result = callValue;
+    if (call->IsUnmanaged() && call->TypeIs(TYP_STRUCT) && !callValue->getType()->isVoidTy())
+    {
+        result = reinterpretStructValue(callValue, getLlvmTypeForStruct(call->gtRetClsHnd));
+    }
+    mapGenTreeToValue(call, result);
 }
 
 void Llvm::buildInd(GenTreeIndir* indNode)
 {
+    if (m_context->ImplicitChecks && tryEmitFaultingLoad(indNode))
+        return;
+
     Type* loadLlvmType = getLlvmTypeForVarType(indNode->TypeGet());
     Value* addrValue = consumeAddressAndEmitNullCheck(indNode);
     llvm::LoadInst* loadValue = _builder.CreateLoad(loadLlvmType, addrValue);
@@ -2087,7 +2713,12 @@ void Llvm::buildBlk(GenTreeBlk* blkNode)
 {
     Type* blkLlvmType = getLlvmTypeForStruct(blkNode->GetLayout());
     Value* addrValue = consumeAddressAndEmitNullCheck(blkNode);
-    Value* blkValue = _builder.CreateLoad(blkLlvmType, addrValue);
+    // Blocks can be packed, even when represented as a single scalar in LLVM.
+    Value* blkValue = _builder.CreateAlignedLoad(blkLlvmType, addrValue, llvm::Align(1), blkNode->IsVolatile());
+    if (blkNode->IsVolatile() && orderedVolatileAccesses())
+    {
+        _builder.CreateFence(llvm::AtomicOrdering::Acquire);
+    }
 
     mapGenTreeToValue(blkNode, blkValue);
 }
@@ -2098,7 +2729,13 @@ void Llvm::buildStoreInd(GenTreeStoreInd* storeIndOp)
 
     Type* storeLlvmType = getLlvmTypeForVarType(storeIndOp->TypeGet());
     Value* addrValue = consumeAddressAndEmitNullCheck(storeIndOp);
-    Value* dataValue = consumeValue(storeIndOp->Data(), storeLlvmType);;
+    Value* dataValue = consumeValue(storeIndOp->Data(), storeLlvmType);
+
+    // A write barrier helper performs the store on our behalf. Order preceding writes before the call.
+    if ((wbf != GCInfo::WBF_NoBarrier) && storeIndOp->IsVolatile() && orderedVolatileAccesses())
+    {
+        _builder.CreateFence(llvm::AtomicOrdering::Release);
+    }
 
     switch (wbf)
     {
@@ -2140,15 +2777,15 @@ void Llvm::buildStoreInd(GenTreeStoreInd* storeIndOp)
 //    .NET volatile accesses also have acquire/release semantics, so aligned
 //    scalar ones become atomic acquire loads and release stores.
 //
-//    Unaligned volatile accesses stay plain: WASM atomic accesses trap on
-//    misaligned addresses. TODO-LLVM: targets with a weak memory model need
-//    a barrier for them instead.
+//    Use fences for unaligned and vector accesses. Atomic instructions can
+//    trap on misaligned addresses and LLVM does not allow atomic vectors.
 //
 void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStore)
 {
     bool isUnaligned = indir->IsUnaligned();
     bool isVolatile = indir->IsVolatile();
-    bool isAtomic = isVolatile && !isUnaligned && orderedVolatileAccesses() &&
+    bool isOrdered = isVolatile && orderedVolatileAccesses();
+    bool isAtomic = isOrdered && !isUnaligned &&
                     (varTypeIsIntegralOrI(indir) || varTypeIsFloating(indir) || varTypeIsGC(indir)) &&
                     (genTypeSize(indir) <= TARGET_POINTER_SIZE * 2);
 
@@ -2163,6 +2800,10 @@ void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStor
         {
             load->setAtomic(llvm::AtomicOrdering::Acquire);
         }
+        else if (isOrdered)
+        {
+            _builder.CreateFence(llvm::AtomicOrdering::Acquire);
+        }
     }
     else
     {
@@ -2176,6 +2817,12 @@ void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStor
         {
             store->setAtomic(llvm::AtomicOrdering::Release);
         }
+        else if (isOrdered)
+        {
+            llvm::IRBuilderBase::InsertPointGuard guard(_builder);
+            _builder.SetInsertPoint(store);
+            _builder.CreateFence(llvm::AtomicOrdering::Release);
+        }
     }
 }
 
@@ -2185,9 +2832,7 @@ void Llvm::setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStor
 //
 // Return Value:
 //    Whether other threads can observe the order of this thread's memory
-//    accesses: threaded WASM (the "JitOrderedVolatile" codegen option,
-//    passed with WasmEnableThreads). TODO-LLVM: targets with a weak memory
-//    model need this too.
+//    accesses (native targets and threaded WASM).
 //
 bool Llvm::orderedVolatileAccesses() const
 {
@@ -2200,22 +2845,27 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
     GenTree* addrNode = blockOp->Addr();
     GenTree* dataNode = blockOp->Data();
     Value* addrValue = consumeAddressAndEmitNullCheck(blockOp);
+    bool isVolatile = blockOp->IsVolatile();
+    if (isVolatile && orderedVolatileAccesses())
+    {
+        _builder.CreateFence(llvm::AtomicOrdering::Release);
+    }
 
     // Check for the "initblk" operation ("dataNode" is either INIT_VAL or constant zero).
     if (blockOp->OperIsInitBlkOp())
     {
-        consumeInitValAndEmitInitBlk(dataNode, addrValue, layout);
+        consumeInitValAndEmitInitBlk(dataNode, addrValue, layout, isVolatile);
         return;
     }
 
     Value* dataValue = consumeValue(dataNode, getLlvmTypeForStruct(layout));
     if (layout->HasGCPtr() && ((blockOp->gtFlags & GTF_IND_TGT_NOT_HEAP) == 0) && !addrNode->OperIs(GT_LCL_ADDR))
     {
-        storeObjAtAddress(addrValue, dataValue, layout);
+        storeObjAtAddress(addrValue, dataValue, layout, isVolatile);
     }
     else
     {
-        _builder.CreateStore(dataValue, addrValue);
+        _builder.CreateAlignedStore(dataValue, addrValue, llvm::Align(1), isVolatile);
     }
 }
 
@@ -2241,6 +2891,18 @@ void Llvm::buildUnaryOperation(GenTree* node)
         case GT_NOT:
             nodeValue = _builder.CreateNot(op1Value);
             break;
+        case GT_BSWAP:
+            nodeValue = _builder.CreateIntrinsic(llvm::Intrinsic::bswap, op1Type, op1Value);
+            break;
+        case GT_BSWAP16:
+        {
+            // The importer's enclosing cast handles signed vs. unsigned results.
+            Type* shortType = _builder.getInt16Ty();
+            Value* lowBits = _builder.CreateTrunc(op1Value, shortType);
+            Value* swapped = _builder.CreateIntrinsic(llvm::Intrinsic::bswap, shortType, lowBits);
+            nodeValue = _builder.CreateZExt(swapped, op1Type);
+            break;
+        }
         case GT_BITCAST:
             nodeValue = _builder.CreateBitCast(op1Value, getLlvmTypeForVarType(node->TypeGet()));
             break;
@@ -2325,6 +2987,23 @@ void Llvm::buildShift(GenTreeOp* node)
     mapGenTreeToValue(node, result);
 }
 
+GenTree* Llvm::TryImportLog2(GenTree* operand, var_types type)
+{
+    // Keep signed overloads in managed code for their negative input exception.
+    if (!varTypeIsUnsigned(type) || m_context->Module.getTargetTriple().isWasm())
+    {
+        return nullptr;
+    }
+
+    // Setting bit zero gives Log2(0) == 0 without changing the highest set bit of any other input.
+    type = genActualType(type);
+    GenTree* nonzero = _compiler->gtNewOperNode(GT_OR, type, operand, _compiler->gtNewOneConNode(type));
+    GenTree* count = new (_compiler, GT_INTRINSIC)
+        GenTreeIntrinsic(type, nonzero, NI_PRIMITIVE_LeadingZeroCount, nullptr R2RARG(CORINFO_CONST_LOOKUP{IAT_VALUE}));
+    GenTree* mask = varTypeIsLong(type) ? _compiler->gtNewLconNode(63) : _compiler->gtNewIconNode(31);
+    return _compiler->gtNewOperNode(GT_XOR, type, count, mask);
+}
+
 void Llvm::buildIntrinsic(GenTreeIntrinsic* intrinsicNode)
 {
     llvm::Intrinsic::ID intrinsicId = getLlvmIntrinsic(intrinsicNode->gtIntrinsicName);
@@ -2390,7 +3069,7 @@ void Llvm::buildAtomicOp(GenTreeIndir* atomicOpNode)
             unreached();
     }
 
-    Value* oldValue = _builder.CreateAtomicRMW(binOpInst, addrValue, valueValue, llvm::MaybeAlign(),
+    Value* oldValue = _builder.CreateAtomicRMW(binOpInst, addrValue, valueValue, llvm::Align(genTypeSize(opType)),
                                                llvm::AtomicOrdering::SequentiallyConsistent);
 
     mapGenTreeToValue(atomicOpNode, oldValue);
@@ -2408,7 +3087,7 @@ void Llvm::buildCmpXchg(GenTreeCmpXchg* cmpXchgNode)
     // CmpXchg returns a tuple of { <type> previous value, i1 success }. We only need the former.
     llvm::AtomicOrdering order = llvm::AtomicOrdering::SequentiallyConsistent;
     Value* cmpXchgValue =
-        _builder.CreateAtomicCmpXchg(addrValue, cmpValue, newValue, llvm::MaybeAlign(), order, order);
+        _builder.CreateAtomicCmpXchg(addrValue, cmpValue, newValue, llvm::Align(genTypeSize(opType)), order, order);
     Value* oldValue = _builder.CreateExtractValue(cmpXchgValue, 0);
 
     mapGenTreeToValue(cmpXchgNode, oldValue);
@@ -2467,6 +3146,10 @@ void Llvm::buildReturn(GenTree* node)
     if (node->TypeIs(TYP_STRUCT) && retValNode->IsIntegralConst(0))
     {
         retValValue = llvm::Constant::getNullValue(retLlvmType);
+    }
+    else if (_compiler->opts.IsReversePInvoke() && retValNode->TypeIs(TYP_STRUCT))
+    {
+        retValValue = reinterpretStructValue(getGenTreeValue(retValNode), retLlvmType);
     }
     else
     {
@@ -2625,6 +3308,9 @@ void Llvm::buildSwitch(GenTreeUnOp* switchNode)
 
 void Llvm::buildNullCheck(GenTreeIndir* nullCheckNode)
 {
+    if (m_context->ImplicitChecks && tryEmitFaultingLoad(nullCheckNode))
+        return;
+
     consumeAddressAndEmitNullCheck(nullCheckNode);
 }
 
@@ -2691,6 +3377,7 @@ void Llvm::buildCatchRet(BasicBlock* block)
     llvm::BasicBlock* destLlvmBlock = getFirstLlvmBlockForBlock(block->GetTarget());
     switch (m_ehModel)
     {
+        case CORINFO_LLVM_EH_NATIVE:
         case CORINFO_LLVM_EH_CPP:
         case CORINFO_LLVM_EH_EMULATED:
             _builder.CreateBr(destLlvmBlock);
@@ -2732,7 +3419,7 @@ void Llvm::buildCallFinally(BasicBlock* block)
 Value* Llvm::consumeAddressAndEmitNullCheck(GenTreeIndir* indir)
 {
     GenTree* addr = indir->Addr();
-    unsigned offset = 0;
+    target_size_t offset = 0;
     if (addr->isContained())
     {
         assert(addr->OperIs(GT_LEA) && addr->AsAddrMode()->HasBase() && !addr->AsAddrMode()->HasIndex());
@@ -2864,20 +3551,18 @@ Value* Llvm::consumeInitVal(GenTree* initVal, uint8_t* pValue)
     return consumeValue(initVal->gtGetOp1(), Type::getInt8Ty(m_context->Context));
 }
 
-void Llvm::consumeInitValAndEmitInitBlk(GenTree* initVal, Value* addrValue, ClassLayout* layout)
+void Llvm::consumeInitValAndEmitInitBlk(GenTree* initVal, Value* addrValue, ClassLayout* layout, bool isVolatile)
 {
     uint8_t constInitValue;
     Value* initValue = consumeInitVal(initVal, &constInitValue);
-    if (initValue != nullptr)
+    if (initValue == nullptr)
     {
-        _builder.CreateMemSet(addrValue, initValue, layout->GetSize(), llvm::MaybeAlign());
-        return;
+        initValue = _builder.getInt8(constInitValue);
     }
-
-    emitMemSet(addrValue, constInitValue, layout->GetSize());
+    _builder.CreateMemSet(addrValue, initValue, layout->GetSize(), llvm::Align(1), isVolatile);
 }
 
-void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layout)
+void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layout, bool isVolatile)
 {
     StructDesc* structDesc = getStructDesc(layout->GetClassHandle());
     size_t fieldCount = structDesc->getFieldCount();
@@ -2896,7 +3581,7 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
                 unsigned offset = static_cast<unsigned>(dataLayout->getElementOffset(llvmFieldIndex).getFixedValue());
                 Value* fieldValue = _builder.CreateExtractValue(data, llvmFieldIndex);
                 Value* address = gepOrAddr(baseAddress, offset);
-                _builder.CreateStore(fieldValue, address);
+                _builder.CreateAlignedStore(fieldValue, address, llvm::Align(1), isVolatile);
             }
         }
         lastLlvmFieldIndex = endLlvmFieldIndex;
@@ -2927,7 +3612,7 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
             assert(fieldDesc.getClassHandle() != NO_CLASS_HANDLE);
 
             // recurse into struct
-            storeObjAtAddress(address, fieldData, _compiler->typGetObjLayout(fieldDesc.getClassHandle()));
+            storeObjAtAddress(address, fieldData, _compiler->typGetObjLayout(fieldDesc.getClassHandle()), isVolatile);
         }
         else
         {
@@ -2938,7 +3623,7 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
             }
             else
             {
-                _builder.CreateStore(fieldData, address);
+                _builder.CreateAlignedStore(fieldData, address, llvm::Align(1), isVolatile);
             }
         }
     }
@@ -2947,11 +3632,6 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
     {
         copyPaddingFields(static_cast<unsigned>(dataLayout->getMemberOffsets().size()));
     }
-}
-
-void Llvm::emitMemSet(Value* addr, uint8_t value, unsigned size)
-{
-    _builder.CreateMemSet(addr, _builder.getInt8(value), size, llvm::Align(1));
 }
 
 void Llvm::emitJumpToThrowHelper(Value* jumpCondValue, CorInfoHelpFunc helperFunc DEBUGARG(GenTree* nodeThrowing))
@@ -3170,6 +3850,8 @@ llvm::CallBase* Llvm::emitCallOrInvoke(llvm::FunctionCallee callee, ArrayRef<Val
 
 FunctionType* Llvm::createFunctionType()
 {
+    bool vectorCall = isVectorCall(m_info->compCallConv);
+    SysVArgumentRegisters registers(m_context->Module.getTargetTriple(), _compiler->opts.IsReversePInvoke());
     jitstd::vector<Type*> argVec(_llvmArgCount, nullptr, _compiler->getAllocator(CMK_Codegen));
     for (unsigned i = 0; i < _compiler->lvaCount; i++)
     {
@@ -3177,19 +3859,32 @@ FunctionType* Llvm::createFunctionType()
         if (varDsc->lvIsParam)
         {
             assert(varDsc->lvLlvmArgNum != BAD_LLVM_ARG_NUM);
-            argVec[varDsc->lvLlvmArgNum] = getLlvmTypeForLclVar(varDsc);
+            Type* type = getLlvmTypeForLclVar(varDsc);
+            if (_compiler->opts.IsReversePInvoke() && varDsc->TypeIs(TYP_STRUCT))
+            {
+                CORINFO_CLASS_HANDLE cls = varDsc->GetLayout()->GetClassHandle();
+                CorInfoType abi = GetStructAbiType(cls, vectorCall ? CORINFO_LLVM_VECTORCALL_ARG : CORINFO_LLVM_NATIVE_ARG);
+                type = getLlvmAbiType(abi, cls, vectorCall);
+            }
+            assert(!_compiler->opts.IsReversePInvoke() || (varDsc->lvLlvmArgNum == i));
+            argVec[varDsc->lvLlvmArgNum] = registers.Classify(type, _compiler->lvaIsImplicitByRefLocal(i));
         }
     }
 
     CORINFO_SIG_INFO* sig = &m_info->compMethodInfo->args;
-    CorInfoType retType = getLlvmReturnType(sig->retType, sig->retTypeClass);
-    Type* retLlvmType = getLlvmTypeForCorInfoType(retType, sig->retTypeClass);
+    CorInfoType retType = getLlvmReturnType(sig->retType, sig->retTypeClass, nullptr, m_info->compCallConv);
+    Type* retLlvmType = getLlvmAbiType(retType, sig->retTypeClass, vectorCall);
 
+    if (vectorCall)
+    {
+        return vectorCallFunctionType(retLlvmType, AsRef(argVec), TARGET_POINTER_SIZE == 4);
+    }
     return FunctionType::get(retLlvmType, AsRef(argVec), /* isVarArg */ false);
 }
 
 llvm::FunctionCallee Llvm::consumeCallTarget(GenTreeCall* call)
 {
+    NativeCallInfo native = getNativeCallInfo(call);
     Value* calleeValue;
     if (call->gtControlExpr != nullptr)
     {
@@ -3211,14 +3906,29 @@ llvm::FunctionCallee Llvm::consumeCallTarget(GenTreeCall* call)
 
         if (lookup.accessType == IAT_VALUE)
         {
-            Function* llvmFunc = getOrCreateKnownLlvmFunction(symbolName, [this, call]() -> FunctionType* {
-                return createFunctionTypeForCall(call);
-            }, [this, helperFunc](Function* llvmFunc) {
-                if (helperFunc != CORINFO_HELP_UNDEF)
+            FunctionType* nativeType = call->IsUnmanaged() ? createFunctionTypeForCall(call, native.fixedCount) : nullptr;
+            Function* llvmFunc = getOrCreateKnownLlvmFunction(symbolName, [this, call, nativeType]() -> FunctionType* {
+                return nativeType != nullptr ? nativeType : createFunctionTypeForCall(call);
+            }, [this, helperFunc, call, native](Function* llvmFunc) {
+                if (call->IsUnmanaged())
+                {
+                    annotateNativeSignature(llvmFunc, call);
+                    if (native.isDllImport)
+                    {
+                        llvmFunc->setDLLStorageClass(llvm::GlobalValue::DLLImportStorageClass);
+                    }
+                }
+                else if (helperFunc != CORINFO_HELP_UNDEF)
                 {
                     annotateHelperFunction(helperFunc, llvmFunc);
                 }
             });
+            // Multiple P/Invokes can use the same symbol with distinct signatures. Opaque
+            // pointers let each call retain its own signature independently of the declaration.
+            if (call->IsUnmanaged())
+            {
+                return {nativeType, llvmFunc};
+            }
             return llvmFunc;
         }
 
@@ -3227,18 +3937,20 @@ llvm::FunctionCallee Llvm::consumeCallTarget(GenTreeCall* call)
         calleeValue = _builder.CreateLoad(getPtrLlvmType(), calleeValue);
     }
 
-    FunctionType* calleeFuncType = createFunctionTypeForCall(call);
+    FunctionType* calleeFuncType = createFunctionTypeForCall(call, native.fixedCount);
     return {calleeFuncType, calleeValue};
 }
 
-FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig)
+FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig, CorInfoCallConvExtension convention)
 {
-    assert(!pSig->isVarArg()); // We do not support varargs.
+    // Managed varargs are distinct from native variadic call sites.
+    assert(!pSig->isVarArg());
     bool isManagedCallConv = pSig->getCallConv() == CORINFO_CALLCONV_DEFAULT;
+    bool vectorCall = isVectorCall(convention);
 
     bool isReturnByRef;
-    CorInfoType retType = getLlvmReturnType(pSig->retType, pSig->retTypeClass, &isReturnByRef);
-    Type* retLlvmType = getLlvmTypeForCorInfoType(retType, pSig->retTypeClass);
+    CorInfoType retType = getLlvmReturnType(pSig->retType, pSig->retTypeClass, &isReturnByRef, convention);
+    Type* retLlvmType = getLlvmAbiType(retType, pSig->retTypeClass, vectorCall);
 
     ArrayStack<Type*> llvmParamTypes(_compiler->getAllocator(CMK_Codegen));
     if (isManagedCallConv)
@@ -3266,27 +3978,48 @@ FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig)
         llvmParamTypes.Push(getPtrLlvmType()); // The continuation.
     }
 
+    SysVArgumentRegisters registers(m_context->Module.getTargetTriple(), !isManagedCallConv, llvmParamTypes.Height());
     CORINFO_ARG_LIST_HANDLE sigArgs = pSig->args;
     for (unsigned i = 0; i < pSig->numArgs; i++, sigArgs = m_info->compCompHnd->getArgNext(sigArgs))
     {
         CORINFO_CLASS_HANDLE argSigClass;
         CorInfoType argSigType = strip(m_info->compCompHnd->getArgType(pSig, sigArgs, &argSigClass));
-        CorInfoType argType = getLlvmArgTypeForArg(argSigType, argSigClass);
+        bool byRef;
+        CorInfoType argType = getLlvmArgTypeForArg(argSigType, argSigClass, &byRef, convention);
 
-        llvmParamTypes.Push(getLlvmTypeForCorInfoType(argType, argSigClass));
+        llvmParamTypes.Push(registers.Classify(getLlvmAbiType(argType, argSigClass, vectorCall), byRef));
     }
 
+    if (vectorCall)
+    {
+        return vectorCallFunctionType(retLlvmType, AsRef(llvmParamTypes), TARGET_POINTER_SIZE == 4);
+    }
     return FunctionType::get(retLlvmType, AsRef(llvmParamTypes), /* isVarArg */ false);
 }
 
-FunctionType* Llvm::createFunctionTypeForCall(GenTreeCall* call)
+FunctionType* Llvm::createFunctionTypeForCall(GenTreeCall* call, int fixedCount)
 {
-    llvm::Type* retLlvmType = getLlvmTypeForCorInfoType(call->gtCorInfoType, call->gtRetClsHnd);
+    bool vectorCall = isVectorCall(call->GetUnmanagedCallConv());
+    llvm::Type* retLlvmType = getLlvmAbiType(call->gtCorInfoType, call->gtRetClsHnd, vectorCall);
 
+    SysVArgumentRegisters registers(m_context->Module.getTargetTriple(), call->IsUnmanaged());
     ArrayStack<Type*> argVec(_compiler->getAllocator(CMK_Codegen));
     for (CallArg& arg : call->gtArgs.Args())
     {
-        argVec.Push(getLlvmTypeForCorInfoType(getLlvmArgTypeForCallArg(&arg), arg.GetSignatureClassHandle()));
+        Type* type = getLlvmAbiType(getLlvmArgTypeForCallArg(&arg), arg.GetSignatureClassHandle(), vectorCall);
+        argVec.Push(registers.Classify(type, arg.AbiInfo.IsPassedByReference()));
+    }
+
+    if (vectorCall)
+    {
+        return vectorCallFunctionType(retLlvmType, AsRef(argVec), TARGET_POINTER_SIZE == 4);
+    }
+
+    if (fixedCount >= 0)
+    {
+        unsigned fixed = static_cast<unsigned>(fixedCount) + (call->gtArgs.HasRetBuffer() ? 1 : 0);
+        noway_assert(fixed <= static_cast<unsigned>(argVec.Height()));
+        return FunctionType::get(retLlvmType, AsRef(argVec).take_front(fixed), /* isVarArg */ true);
     }
 
     return FunctionType::get(retLlvmType, AsRef(argVec), /* isVarArg */ false);
@@ -3517,6 +4250,10 @@ Function* Llvm::getOrCreatePersonalityLlvmFunction(CorInfoLlvmEHModel ehModel)
 {
     switch (ehModel)
     {
+        case CORINFO_LLVM_EH_NATIVE:
+            return getOrCreateKnownLlvmFunction(m_context->Module.getTargetTriple().isOSWindows()
+                                                    ? "__C_specific_handler" : "__gxx_personality_v0",
+                [this]() { return FunctionType::get(_builder.getInt32Ty(), true); });
         case CORINFO_LLVM_EH_CPP:
             return getOrCreateKnownLlvmFunction("__gxx_personality_v0", [this]() {
                 Type* ptrLlvmType = getPtrLlvmType();
@@ -3596,7 +4333,7 @@ Value* Llvm::getOrCreateAsyncContinuationAddressValue()
 {
     if (m_asyncContinuationAddressValue == nullptr)
     {
-        // Defined by the runtime in "Runtime\wasm\AsyncHelpers.cpp".
+        // Defined by the runtime in "Runtime\Llvm\AsyncHelpers.cpp".
         m_asyncContinuationAddressValue = getOrCreateDataSymbol("RhpAsyncContinuation", /* isThreadLocal */ true);
     }
 
@@ -3624,10 +4361,16 @@ llvm::GlobalValue* Llvm::getOrCreateSymbol(CORINFO_GENERIC_HANDLE symbolHandle, 
 
     CORINFO_SIG_INFO sig;
     llvm::GlobalValue* symbol;
-    if (GetSignatureForMethodSymbol(symbolHandle, &sig)) // Is this a data symbol or a function symbol?
+    CorInfoCallConvExtension convention;
+    if (GetSignatureForMethodSymbol(symbolHandle, &sig, &convention)) // Is this a data symbol or a function symbol?
     {
-        symbol = getOrCreateKnownLlvmFunction(symbolName, [this, &sig]() {
-            return createFunctionTypeForSignature(&sig);
+        symbol = getOrCreateKnownLlvmFunction(symbolName, [this, &sig, convention]() {
+            return createFunctionTypeForSignature(&sig, convention);
+        }, [this, &sig, convention](Function* function) {
+            if (convention != CorInfoCallConvExtension::Managed)
+            {
+                annotateNativeSignature(function, nullptr, &sig, convention);
+            }
         });
     }
     else
@@ -3648,24 +4391,24 @@ llvm::Constant* Llvm::getIntPtrConst(target_size_t value, Type* llvmType)
 }
 
 // We assume that all the GEPs are for elements of size Int8 (byte)
-Value* Llvm::gepOrAddr(Value* addr, unsigned offset)
+Value* Llvm::gepOrAddr(Value* addr, target_size_t offset)
 {
     if (offset == 0)
     {
         return addr;
     }
 
-    return _builder.CreateGEP(Type::getInt8Ty(m_context->Context), addr, _builder.getInt32(offset));
+    return _builder.CreateGEP(Type::getInt8Ty(m_context->Context), addr, getIntPtrConst(offset));
 }
 
-Value* Llvm::gepOrAddrInBounds(Value* addr, unsigned offset)
+Value* Llvm::gepOrAddrInBounds(Value* addr, target_size_t offset)
 {
     if (offset == 0)
     {
         return addr;
     }
 
-    return _builder.CreateInBoundsGEP(Type::getInt8Ty(m_context->Context), addr, _builder.getInt32(offset));
+    return _builder.CreateInBoundsGEP(Type::getInt8Ty(m_context->Context), addr, getIntPtrConst(offset));
 }
 
 Value* Llvm::getShadowStack()
@@ -3995,7 +4738,7 @@ Value* Llvm::getOrCreateAllocaForLocalInFunclet(unsigned lclNum)
         InsertPoint ambientIp = _builder.saveIP();
 
         _builder.restoreIP(getOrCreateEarlyPrologForFunction(funcIdx));
-        allocaInst = _builder.CreateAlloca(getLlvmTypeForLclVar(varDsc));
+        allocaInst = createLocalAlloca(varDsc, getLlvmTypeForLclVar(varDsc));
         allocaMap->Set(lclNum, allocaInst);
 
         _builder.restoreIP(ambientIp);

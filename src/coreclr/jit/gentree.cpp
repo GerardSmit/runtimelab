@@ -34827,6 +34827,10 @@ void ReturnTypeDesc::InitializeStructReturnType(Compiler*                comp,
                 m_regType[i] = comp->getJitGCType(gcPtrs[i]);
             }
 
+#elif defined(TARGET_LLVM)
+            // NAOT-LLVM: A direct C ABI aggregate is a single LLVM SSA value, even if the native
+            // backend will eventually use several physical registers for it.
+            m_regType[0] = TYP_STRUCT;
 #elif defined(TARGET_WASM)
 
             // For Wasm, structs are either returned by-ref or as primitives.

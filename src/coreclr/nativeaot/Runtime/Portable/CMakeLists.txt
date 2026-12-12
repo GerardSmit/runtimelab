@@ -10,7 +10,7 @@ add_subdirectory(${CLR_SRC_NATIVE_DIR}/minipal minipal)
 add_library(PortableRuntime.GC.Workstation OBJECT ${GC_WKS_SVR_SOURCES})
 set_target_properties(PortableRuntime.GC.Workstation PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 0)
 
-# NAOT-LLVM: AsmOffsetsVerify.cpp validates the offsets in "wasm/AsmOffsetsCpu.h" against the C++ layouts.
+# NAOT-LLVM: AsmOffsetsVerify.cpp validates the offsets in "Llvm/AsmOffsetsCpu.h" against the C++ layouts.
 add_library(PortableRuntime STATIC
     ${COMMON_RUNTIME_SOURCES}
     ${PORTABLE_RUNTIME_SOURCES}
@@ -44,7 +44,7 @@ endif()
 add_custom_command(
    # The AsmOffsetsPortable.cs is consumed later by the managed build
    TARGET PortableRuntime
-   COMMAND ${CMAKE_CXX_COMPILER} ${COMPILER_LANGUAGE} ${DEFINITIONS} ${PREPROCESSOR_FLAGS} -I"${ARCH_SOURCES_DIR}" "${ASM_OFFSETS_CSPP}" >"${CMAKE_CURRENT_BINARY_DIR}/AsmOffsetsPortable.cs"
+   COMMAND ${CMAKE_CXX_COMPILER} ${COMPILER_LANGUAGE} ${DEFINITIONS} ${PREPROCESSOR_FLAGS} -I"${NATIVEAOT_RUNTIME_DIR}/Llvm" "${ASM_OFFSETS_CSPP}" >"${CMAKE_CURRENT_BINARY_DIR}/AsmOffsetsPortable.cs"
    DEPENDS "${NATIVEAOT_RUNTIME_DIR}/AsmOffsets.cpp" "${NATIVEAOT_RUNTIME_DIR}/AsmOffsets.h"
 )
 

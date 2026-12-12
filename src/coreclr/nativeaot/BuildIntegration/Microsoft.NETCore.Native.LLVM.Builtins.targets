@@ -1,0 +1,30 @@
+<!-- Licensed to the .NET Foundation under one or more agreements.
+     The .NET Foundation licenses this file to you under the MIT license. -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Clang normally links libgcc for Linux. A cross toolchain may ship only
+       compiler-rt for the target. Ask the linker driver about that target and
+       let it place the chosen archive after the dependent objects. Windows uses
+       the MSVC CRT's __alldiv and related helpers through its default libraries. -->
+  <Target Name="_ResolveLlvmNativeBuiltins" AfterTargets="_WriteCompileLlvmNativeArgs"
+          Condition="'$(NativeLib)' != 'Static' and $(CppLinker.Contains('clang'))">
+    <PropertyGroup>
+      <_LlvmRuntimeArgs>--target=&quot;$(_IlcCompiledTarget)&quot;</_LlvmRuntimeArgs>
+      <_LlvmRuntimeArgs Condition="'$(SysRoot)' != ''">$(_LlvmRuntimeArgs) --sysroot=&quot;$(SysRoot)&quot;</_LlvmRuntimeArgs>
+    </PropertyGroup>
+    <ItemGroup>
+      <LinkerArg Include="--target=$(_IlcCompiledTarget)" Condition="'$(TargetTriple)' != '$(_IlcCompiledTarget)'" />
+    </ItemGroup>
+    <Exec Command="&quot;$(CppLinker)&quot; $(_LlvmRuntimeArgs) --print-libgcc-file-name"
+          Condition="'$(UsePureLlvmToolchain)' != 'true'" ConsoleToMSBuild="true" StandardOutputImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_LlvmDefaultBuiltins" />
+    </Exec>
+    <Exec Command="&quot;$(CppLinker)&quot; $(_LlvmRuntimeArgs) --rtlib=compiler-rt --print-libgcc-file-name"
+          Condition="'$(UsePureLlvmToolchain)' != 'true' and !Exists('$(_LlvmDefaultBuiltins)')"
+          ConsoleToMSBuild="true" StandardOutputImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_LlvmCompilerRtBuiltins" />
+    </Exec>
+    <ItemGroup Condition="Exists('$(_LlvmCompilerRtBuiltins)')">
+      <LinkerArg Include="--rtlib=compiler-rt" />
+    </ItemGroup>
+  </Target>
+</Project>

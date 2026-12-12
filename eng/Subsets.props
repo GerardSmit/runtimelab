@@ -605,11 +605,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="$(_subset.Contains('+clr.nativeaotlibs+')) and ('$(NativeAotSupported)' == 'true' or ('$(TargetArchitecture)' == 'wasm'))">
-    <!-- NAOT-LLVM: Test.CoreLib does not support the LLVM flavor of the runtime libraries for native targets. -->
-    <ProjectToBuild Include="$(CoreClrProjectRoot)nativeaot\**\src\*.csproj" Category="clr"
-                    Exclude="$(CoreClrProjectRoot)nativeaot\Test.CoreLib\src\Test.CoreLib.csproj"
-                    Condition="'$(NativeAotLlvm)' == 'true'" />
-    <ProjectToBuild Include="$(CoreClrProjectRoot)nativeaot\**\src\*.csproj" Category="clr" Condition="'$(NativeAotLlvm)' != 'true'" />
+    <ProjectToBuild Include="$(CoreClrProjectRoot)nativeaot\**\src\*.csproj" Category="clr" />
   </ItemGroup>
 
   <ItemGroup Condition="$(_subset.Contains('+nativeaot.build+'))">

@@ -3,7 +3,8 @@
 
 #ifndef __NATIVE_CONTEXT_H__
 #define __NATIVE_CONTEXT_H__
-#ifndef HOST_WASM
+// NAOT-LLVM: LLVM targets suspend cooperatively and never inspect native register contexts.
+#ifndef TARGET_LLVM
 
 #if HAVE_UCONTEXT_H
 #include <ucontext.h>
@@ -126,13 +127,6 @@ struct NATIVE_CONTEXT
         lambda((size_t*)&R15());
     }
 
-#elif defined(HOST_WASM)
-    // no registers/IP/SP for WASM
-    template <typename F>
-    void ForEachPossibleObjectRef(F lambda)
-    {
-    }
-    
 #elif defined(TARGET_ARM)
     uint64_t& Pc();
     uint64_t& Sp();
@@ -285,5 +279,5 @@ struct NATIVE_CONTEXT
     PORTABILITY_ASSERT("NATIVE_CONTEXT");
 #endif // TARGET_ARM
 };
-#endif // HOST_WASM
+#endif // !TARGET_LLVM
 #endif // __NATIVE_CONTEXT_H__

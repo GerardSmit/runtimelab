@@ -206,7 +206,8 @@ void PalGetPDBInfo(HANDLE hOsHandle, GUID * pGuidSignature, _Out_ uint32_t * pdw
 
 static void UnmaskActivationSignal()
 {
-#ifndef HOST_WASM
+    // NAOT-LLVM: cooperative suspension uses GC polls and has no activation signal.
+#ifdef FEATURE_HIJACK
     sigset_t signal_set;
     sigemptyset(&signal_set);
     sigaddset(&signal_set, INJECT_ACTIVATION_SIGNAL);

@@ -547,14 +547,12 @@ private:
         }
 
     private:
-#if defined(TARGET_LLVM) && !defined(TARGET_64BIT)
-        // WASM stores function pointers as indices in a function table, so the low bits cannot be used.
-        // TODO-LLVM: make this a runtime (triple-based) choice once the 32 bit LLVM Jit targets native platforms.
-        const int FAT_POINTER_MASK = 0x80000000;
+#ifdef TARGET_LLVM
+        // NAOT-LLVM: the same JIT binary can target either a WASM table index or a native code address.
+        const int FAT_POINTER_MASK = JitConfig.JitFatPointerMask();
 #else
-        // Function pointers are code addresses (the LLVM Jit aligns all functions on 64 bit targets).
         const int FAT_POINTER_MASK = 0x2;
-#endif // TARGET_LLVM && !TARGET_64BIT
+#endif
 
         GenTree*  m_fptrAddress;
         var_types m_pointerType;

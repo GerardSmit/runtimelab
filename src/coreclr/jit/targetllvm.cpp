@@ -11,7 +11,7 @@
 #include "llvm.h"
 #include "target.h"
 
-const char*            Target::g_tgtCPUName           = "wasm";
+const char*            Target::g_tgtCPUName           = TARGET_POINTER_SIZE == 8 ? "llvm64" : "llvm32";
 const Target::ArgOrder Target::g_tgtArgOrder          = ARG_ORDER_R2L;
 const Target::ArgOrder Target::g_tgtUnmanagedArgOrder = ARG_ORDER_R2L;
 
@@ -22,7 +22,7 @@ const regNumber fltArgRegs[] = { REG_STK };
 
 //-----------------------------------------------------------------------------
 // WasmClassifier:
-//   Construct a new instance of the Wasm ABI classifier.
+//   The shared importer uses this classifier before LLVM selects a platform ABI.
 //
 // Parameters:
 //   info - Info about the method being classified.
@@ -34,7 +34,7 @@ WasmClassifier::WasmClassifier(const ClassifierInfo& info)
 
 //-----------------------------------------------------------------------------
 // Classify:
-//   Classify a parameter for the Wasm ABI.
+//   Classify a parameter for the LLVM importer.
 //
 // Parameters:
 //   comp           - Compiler instance
@@ -55,13 +55,11 @@ ABIPassingInformation WasmClassifier::Classify(Compiler*    comp,
     if (varTypeIsStruct(type)) // Including SIMD types, which use the struct ABI.
     {
         structPassingKind wbPassStruct;
-        type = comp->m_llvm->GetArgTypeForStructWasm(structLayout->GetClassHandle(), &wbPassStruct);
+        type = comp->m_llvm->GetArgTypeForStruct(structLayout->GetClassHandle(), m_info.CallConv, &wbPassStruct);
         passedByRef = wbPassStruct == structPassingKind::SPK_ByReference;
     }
 
-    assert(type != TYP_STRUCT);
-
-    unsigned typeSize = genTypeSize(type);
+    unsigned typeSize = type == TYP_STRUCT ? structLayout->GetSize() : genTypeSize(type);
 
     ABIPassingSegment segment = ABIPassingSegment::OnStack(m_stackArgSize, 0, typeSize);
     m_stackArgSize += roundUp(typeSize, TARGET_POINTER_SIZE); // We will effect alignment on the "stack" sizes.

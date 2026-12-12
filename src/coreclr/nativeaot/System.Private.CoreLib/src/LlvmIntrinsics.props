@@ -1,0 +1,31 @@
+<Project>
+  <!-- PlatformNotSupported methods already return false for unsupported families.
+       Keep the vector getter substitutions because those getters are recursive.
+       TODO-LLVM: Enable remaining SSE, AVX and AdvSimd APIs as their recursive methods gain implementations. -->
+  <ItemGroup Condition="'$(Platform)' == 'x64' or '$(Platform)' == 'x86'">
+    <ILLinkSubstitutionsXmls Remove="$(ILLinkSharedDirectory)ILLink.Substitutions.NoX86Intrinsics.xml" />
+    <ILLinkSubstitutionsXmls Include="ILLink\ILLink.Substitutions.LlvmX86.xml" />
+    <Compile Remove="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\Runtime\Intrinsics\X86\X86Base.PlatformNotSupported.cs" />
+    <Compile Remove="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\Runtime\Intrinsics\X86\X86Serialize.PlatformNotSupported.cs" />
+    <Compile Remove="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\Runtime\Intrinsics\X86\Popcnt.PlatformNotSupported.cs" />
+    <Compile Remove="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\Runtime\Intrinsics\X86\Lzcnt.PlatformNotSupported.cs" />
+    <Compile Include="System\Runtime\Intrinsics\X86\X86Base.Llvm.cs" />
+    <Compile Include="System\Runtime\Intrinsics\X86\X86Serialize.Llvm.cs" />
+    <Compile Include="System\Runtime\Intrinsics\X86\BitCounts.Llvm.cs" />
+    <Compile Remove="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\Runtime\Intrinsics\X86\Sse42.PlatformNotSupported.cs" />
+    <Compile Include="System\Runtime\Intrinsics\X86\Sse42.Llvm.cs" />
+    <Compile Remove="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\Runtime\Intrinsics\X86\Aes.PlatformNotSupported.cs" />
+    <Compile Remove="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\Runtime\Intrinsics\X86\Pclmulqdq.PlatformNotSupported.cs" />
+    <Compile Include="System\Runtime\Intrinsics\X86\Crypto.Llvm.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Platform)' == 'arm64'">
+    <ILLinkSubstitutionsXmls Remove="$(ILLinkSharedDirectory)ILLink.Substitutions.NoArmIntrinsics.xml" />
+    <ILLinkSubstitutionsXmls Include="ILLink\ILLink.Substitutions.LlvmArm64.xml" />
+    <Compile Remove="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\Runtime\Intrinsics\Arm\ArmBase.PlatformNotSupported.cs" />
+    <Compile Include="System\Runtime\Intrinsics\Arm\ArmBase.Llvm.cs" />
+    <Compile Remove="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\Runtime\Intrinsics\Arm\Crc32.PlatformNotSupported.cs" />
+    <Compile Include="System\Runtime\Intrinsics\Arm\Crc32.Llvm.cs" />
+    <Compile Remove="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\Runtime\Intrinsics\Arm\Sha256.PlatformNotSupported.cs" />
+    <Compile Include="System\Runtime\Intrinsics\Arm\Sha256.Llvm.cs" />
+  </ItemGroup>
+</Project>

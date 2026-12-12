@@ -9,6 +9,8 @@ using System.IO;
 using System.Threading.Tasks;
 
 using ILCompiler.DependencyAnalysis;
+using ILCompiler.DependencyAnalysis.Llvm;
+using ILCompiler.DependencyAnalysis.Wasm;
 using ILCompiler.DependencyAnalysisFramework;
 using ILCompiler.ObjectWriter;
 using ILLink.Shared;
@@ -26,6 +28,8 @@ namespace ILCompiler
         private Dictionary<int, CorInfoImpl> _compilationContexts = new();
         private readonly LLVMCompilationResults _compilationResults = new();
         private readonly ParallelOptions _parallelOptions;
+        private readonly HashSet<Utf8String> _orderedMethods;
+        private readonly string _methodOrder;
         private string _outputFile;
 
         internal LLVMCodegenConfigProvider Options { get; }
@@ -54,6 +58,15 @@ namespace ILCompiler
             _parallelOptions = new() { MaxDegreeOfParallelism = parallelism };
             NodeFactory = nodeFactory;
             Options = options;
+
+            if (!nodeFactory.Target.IsWasm && orderFile != null)
+            {
+                string[] names = File.ReadAllLines(orderFile);
+                _orderedMethods = new HashSet<Utf8String>();
+                foreach (string name in names)
+                    _orderedMethods.Add(new Utf8String(name));
+                _methodOrder = string.Join('\n', names);
+            }
         }
 
         protected override void CompileInternal(string outputFile, ObjectDumper dumper)
@@ -64,11 +77,20 @@ namespace ILCompiler
             _dependencyGraph.ComputeMarkedNodes();
             Console.WriteLine($"LLVM compilation to IR finished in {stopwatch.Elapsed.TotalSeconds:0.##} seconds");
 
+            // Stubs and data can expose method addresses. Finalize the managed calling convention
+            // only after the object writer has recorded those uses and before serializing any method.
+            NodeFactory.SetMarkingComplete();
+            Parallel.ForEach([EmitTypeDebugInfo, () => EmitObject(dumper)], _parallelOptions, action => action());
+
             stopwatch.Restart();
             FinishCompilation();
             Console.WriteLine($"LLVM generation of bitcode finished in {stopwatch.Elapsed.TotalSeconds:0.##} seconds");
 
-            Parallel.ForEach([EmitTypeDebugInfo, () => EmitObject(dumper)], _parallelOptions, action => action());
+            // Both workers add files. Publish the complete manifest only once both have finished.
+            string objectPath = Path.ChangeExtension(outputFile, null);
+            if (!NodeFactory.Target.IsWasm)
+                File.WriteAllText(Path.ChangeExtension(objectPath, "target.txt"), Options.Target);
+            _compilationResults.SerializeToFile(Path.ChangeExtension(objectPath, "results.txt"));
         }
 
         private void StartCompilation(string outputFile)
@@ -76,12 +98,17 @@ namespace ILCompiler
             _outputFile = outputFile;
         }
 
+        internal void SelectManagedCallingConvention(ReadOnlySpan<byte> names)
+        {
+            if (!names.IsEmpty)
+                CorInfoImpl.JitSelectManagedCallingConvention(_compilationContexts.Values, names);
+        }
+
         private void FinishCompilation()
         {
-            NodeFactory.SetMarkingComplete();
             Parallel.ForEach(_compilationContexts, _parallelOptions, context =>
             {
-                context.Value.JitFinishSingleThreadedCompilation();
+                context.Value.JitFinishSingleThreadedCompilation(context.Key == 0 ? _methodOrder : null);
             });
 
             _compilationContexts = null;
@@ -138,7 +165,7 @@ namespace ILCompiler
             bool isWasm = NodeFactory.Target.IsWasm;
             if (Options.UseLlvmIrObjectWriter ?? !isWasm)
             {
-                LlvmIrObjectWriter.EmitObject(_outputFile, _dependencyGraph.MarkedNodeList, this, dumper);
+                LlvmIrObjectWriter.EmitObject(_outputFile, _dependencyGraph.MarkedNodeList, this, dumper, _parallelOptions);
             }
             else
             {
@@ -224,6 +251,11 @@ namespace ILCompiler
 
         private int GetModuleIndex(MethodDesc method)
         {
+            // Listed methods must be in the same object so their final layout is independent of
+            // both parallel compilation and the order in which the graph discovers them.
+            if (_orderedMethods != null && _orderedMethods.Contains(NodeFactory.NameMangler.GetMangledMethodName(method)))
+                return 0;
+
             // Keep the methods of a type together, along with its nested types (lambdas, state machines) and all of
             // its instantiations. An edit to a source file, which moves the line numbers in the debug info of the
             // methods after it, then changes few modules.
@@ -319,7 +351,10 @@ namespace ILCompiler
         public override ISymbolNode GetExternalMethodCell(MethodDesc method)
         {
             string name = PInvokeILProvider.GetDirectCallExternName(method);
-            return NodeFactory.ExternMethodCell(new Utf8String(name), method);
+            // Only wasm-ld requires all import signatures for a symbol to agree.
+            return NodeFactory.Target.IsWasm
+                ? NodeFactory.ExternMethodCell(new Utf8String(name), method)
+                : NodeFactory.ExternFunctionSymbol(new Utf8String(LlvmAbi.GetNativeImportName(name, method, method.Signature, direct: true)));
         }
 
         public override CorInfoLlvmEHModel GetLlvmExceptionHandlingModel() => Options.ExceptionHandlingModel;

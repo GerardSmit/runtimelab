@@ -245,7 +245,8 @@ namespace Internal.Runtime.CompilerHelpers
             return Marshal.PtrToStringAnsi((IntPtr)buffer, (int)Marshal.SysStringByteLen((IntPtr)buffer));
         }
 
-#if !TARGET_LLVM
+        // NAOT-LLVM: only WASM lacks a native loader for lazy P/Invoke resolution.
+#if !TARGET_WASM
         internal static unsafe IntPtr ResolvePInvoke(MethodFixupCell* pCell)
         {
             if (pCell->Target != IntPtr.Zero)

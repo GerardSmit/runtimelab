@@ -913,10 +913,11 @@ RELEASE_CONFIG_INTEGER(JitVerifyLlvmIR, "JitVerifyLlvmIR", 0)
 RELEASE_CONFIG_INTEGER(JitCheckLlvmIR, "JitCheckLlvmIR", 0)
 RELEASE_CONFIG_INTEGER(JitRunLssaTests, "JitRunLssaTests", 0)
 RELEASE_CONFIG_INTEGER(JitGcStress, "JitGcStress", 0)
-// Give volatile accesses acquire/release ordering and make memory barriers full fences: for threaded
-// WASM (WasmEnableThreads), and later for targets with a weak memory model.
+// NAOT-LLVM: ILC selects the tag by target platform, which cannot be inferred from JIT bitness.
+RELEASE_CONFIG_INTEGER(JitFatPointerMask, "JitFatPointerMask", 2)
+// Give volatile accesses acquire/release ordering and make memory barriers full fences.
 RELEASE_CONFIG_INTEGER(JitOrderedVolatile, "JitOrderedVolatile", 0)
-// Poll for a GC suspension on every loop back edge, for threads that cannot be hijacked (threaded WASM).
+// Poll for a GC suspension on every loop back edge, for threads that cannot be hijacked.
 RELEASE_CONFIG_INTEGER(JitGcPollLoops, "JitGcPollLoops", 0)
 
 CONFIG_STRING(JitDumpSymbol, "JitDumpSymbol")

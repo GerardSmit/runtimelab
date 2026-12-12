@@ -85,6 +85,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <NativeObjectExt Condition="'$(_targetOS)' == 'win'">.obj</NativeObjectExt>
     <NativeObjectExt Condition="'$(_targetOS)' != 'win'">.o</NativeObjectExt>
     <LlvmObjectExt Condition="'$(NativeCodeGen)' == 'llvm'">.bc</LlvmObjectExt>
+    <!-- NAOT-LLVM: accept the original WebAssembly property for existing projects. -->
+    <IlcLlvmMethodLevelVirtualUnwindModel Condition="'$(IlcLlvmMethodLevelVirtualUnwindModel)' == ''">$(IlcWasmMethodLevelVirtualUnwindModel)</IlcLlvmMethodLevelVirtualUnwindModel>
 
     <LibFileExt Condition="'$(_targetOS)' == 'win'">.lib</LibFileExt>
     <LibFileExt Condition="'$(_targetOS)' != 'win'">.a</LibFileExt>
@@ -134,7 +136,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <IlcDynamicBuildPropertyDependencies>SetupProperties</IlcDynamicBuildPropertyDependencies>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(NativeCodeGen)' == 'llvm'">
+  <!-- NAOT-LLVM: Native targets also use LLVM but cannot use WebAssembly features. -->
+  <PropertyGroup Condition="'$(_targetArchitecture)' == 'wasm'">
     <!-- These LLVM options are public and supported. -->
     <WasmEnableJSBigIntIntegration Condition="'$(WasmEnableJSBigIntIntegration)' == ''">true</WasmEnableJSBigIntIntegration>
     <WasmEnableNonTrappingFloatToIntConversions Condition="'$(WasmEnableNonTrappingFloatToIntConversions)' == ''">true</WasmEnableNonTrappingFloatToIntConversions>
@@ -169,22 +172,11 @@ The .NET Foundation licenses this file to you under the MIT license.
     <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == ''">emulated</IlcLlvmExceptionHandlingModel>
   </PropertyGroup>
 
-  <!-- NAOT-LLVM: per-RID LLVM target triple and data layout for native (non-WASM) targets. Both can be overridden. -->
+  <!-- NAOT-LLVM: ILC derives the triple and data layout from the target architecture and OS. -->
   <PropertyGroup Condition="'$(_IlcNativeLlvm)' == 'true'">
-    <IlcLlvmTarget Condition="'$(IlcLlvmTarget)' == '' and '$(_targetOS)' == 'win' and '$(_targetArchitecture)' == 'x64'">x86_64-pc-windows-msvc</IlcLlvmTarget>
-    <IlcLlvmDataLayout Condition="'$(IlcLlvmDataLayout)' == '' and '$(_targetOS)' == 'win' and '$(_targetArchitecture)' == 'x64'">e-m:w-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128</IlcLlvmDataLayout>
-
-    <!-- TODO-LLVM: the arm64 data layouts and the Linux triples below are untested. -->
-    <IlcLlvmTarget Condition="'$(IlcLlvmTarget)' == '' and '$(_targetOS)' == 'win' and '$(_targetArchitecture)' == 'arm64'">aarch64-pc-windows-msvc</IlcLlvmTarget>
-    <IlcLlvmDataLayout Condition="'$(IlcLlvmDataLayout)' == '' and '$(_targetOS)' == 'win' and '$(_targetArchitecture)' == 'arm64'">e-m:w-p:64:64-i32:32-i64:64-i128:128-n32:64-S128-Fn32</IlcLlvmDataLayout>
-
-    <IlcLlvmTarget Condition="'$(IlcLlvmTarget)' == '' and '$(_targetOS)' == 'linux' and '$(_targetArchitecture)' == 'x64' and '$(_linuxLibcFlavor)' != 'musl'">x86_64-unknown-linux-gnu</IlcLlvmTarget>
-    <IlcLlvmTarget Condition="'$(IlcLlvmTarget)' == '' and '$(_targetOS)' == 'linux' and '$(_targetArchitecture)' == 'x64' and '$(_linuxLibcFlavor)' == 'musl'">x86_64-unknown-linux-musl</IlcLlvmTarget>
-    <IlcLlvmDataLayout Condition="'$(IlcLlvmDataLayout)' == '' and '$(_targetOS)' == 'linux' and '$(_targetArchitecture)' == 'x64'">e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128</IlcLlvmDataLayout>
-
-    <IlcLlvmTarget Condition="'$(IlcLlvmTarget)' == '' and '$(_targetOS)' == 'linux' and '$(_targetArchitecture)' == 'arm64' and '$(_linuxLibcFlavor)' != 'musl'">aarch64-unknown-linux-gnu</IlcLlvmTarget>
-    <IlcLlvmTarget Condition="'$(IlcLlvmTarget)' == '' and '$(_targetOS)' == 'linux' and '$(_targetArchitecture)' == 'arm64' and '$(_linuxLibcFlavor)' == 'musl'">aarch64-unknown-linux-musl</IlcLlvmTarget>
-    <IlcLlvmDataLayout Condition="'$(IlcLlvmDataLayout)' == '' and '$(_targetOS)' == 'linux' and '$(_targetArchitecture)' == 'arm64'">e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32</IlcLlvmDataLayout>
+    <!-- NAOT-LLVM: use the platform unwinder on hosts with native EH coverage. -->
+    <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == '' and '$(_targetArchitecture)' == 'x64' and ('$(_targetOS)' == 'win' or '$(_targetOS)' == 'linux')">native</IlcLlvmExceptionHandlingModel>
+    <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == ''">emulated</IlcLlvmExceptionHandlingModel>
 
     <!-- The native LLVM toolchain (clang) used to compile the bitcode/IR produced by ILC. -->
     <IlcLlvmClang Condition="'$(IlcLlvmClang)' == '' and '$(_targetOS)' == 'win' and Exists('$(ProgramFiles)\LLVM\bin\clang.exe')">$(ProgramFiles)\LLVM\bin\clang.exe</IlcLlvmClang>
@@ -359,7 +351,9 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(_targetOS)' != ''" Include="--targetos:$(_targetOS)" />
       <IlcArg Condition="$(_targetArchitectureWithAbi) != ''" Include="--targetarch:$(_targetArchitectureWithAbi)" />
       <IlcArg Condition="$(IlcMultiModule) == 'true'" Include="--multifile" />
-      <!-- NAOT-LLVM: data dehydration is not enabled for LLVM codegen, matching WASM. -->
+      <!-- NAOT-LLVM: the hydration stream needs relative pointers, which Mach-O x64 cannot encode across modules. -->
+      <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(IlcMultiModule)' != 'true' and '$(IlcDehydrate)' == 'true' and
+                         ('$(_targetArchitecture)' == 'arm64' or ('$(_targetArchitecture)' == 'x64' and '$(_IsApplePlatform)' != 'true'))" Include="--dehydrate" />
       <IlcArg Condition="$(IlcMultiModule) != 'true' and '$(IlcDehydrate)' != 'false' and ($(_targetOS) != 'win' or '$(OptimizationPreference)' == 'Size' or '$(IlcDehydrate)' == 'true') and '$(NativeCodeGen)' != 'llvm'" Include="--dehydrate" />
       <IlcArg Condition="$(Optimize) == 'true'" Include="-O" />
       <IlcArg Condition="$(NativeDebugSymbols) == 'true'" Include="-g" />
@@ -374,9 +368,9 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(NativeLib)' != ''" Include="--nativelib" />
       <IlcArg Condition="'$(CustomNativeMain)' == 'true'" Include="--splitinit" />
       <IlcArg Condition="'$(ExportsFile)' != ''" Include="--exportsfile:$(ExportsFile)" />
-      <!-- TODO-LLVM: the runtime contract descriptor is not supported for LLVM code generation yet. -->
-      <IlcArg Condition="'$(_targetOS)' == 'win' and '$(NativeCodeGen)' != 'llvm' and '$(DebuggerSupport)' != 'false'" Include="--export-dynamic-symbol:DotNetRuntimeContractDescriptor,DATA" />
-      <IlcArg Condition="'$(_targetOS)' != 'win' and '$(NativeCodeGen)' != 'llvm' and '$(DebuggerSupport)' != 'false'" Include="--export-dynamic-symbol:DotNetRuntimeContractDescriptor" />
+      <!-- NAOT-LLVM: Native LLVM runtimes include the descriptor. The WebAssembly runtime omits it. -->
+      <IlcArg Condition="'$(_targetOS)' == 'win' and '$(DebuggerSupport)' != 'false'" Include="--export-dynamic-symbol:DotNetRuntimeContractDescriptor,DATA" />
+      <IlcArg Condition="'$(_targetOS)' != 'win' and '$(_targetArchitecture)' != 'wasm' and '$(DebuggerSupport)' != 'false'" Include="--export-dynamic-symbol:DotNetRuntimeContractDescriptor" />
       <IlcArg Condition="'$(_targetOS)' == 'freebsd' and '$(IsNativeExecutable)' == 'true'" Include="--export-dynamic-symbol:__progname;--export-dynamic-symbol:environ" />
       <IlcArg Condition="'$(IlcExportUnmanagedEntrypoints)' == 'true'" Include="--export-unmanaged-entrypoints" />
       <IlcArg Include="@(AutoInitializedAssemblies->'--initassembly:%(Identity)')" />
@@ -422,17 +416,20 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="$(IlcOrderFile) != ''" Include="--order:$(IlcOrderFile)" />
       <IlcArg Condition="$(IlcOrderFile) != ''" Include="--method-layout:explicit" />
 
-      <IlcArg Include="--codegenopt:LlvmExceptionHandlingModel=$(IlcLlvmExceptionHandlingModel)" />
+      <IlcArg Condition="'$(NativeCodeGen)' == 'llvm'" Include="--codegenopt:LlvmExceptionHandlingModel=$(IlcLlvmExceptionHandlingModel)" />
+      <IlcArg Condition="'$(NativeCodeGen)' == 'llvm' and '$(IlcLlvmObjectWriter)' != ''" Include="--codegenopt:ObjectWriter=$(IlcLlvmObjectWriter)" />
       <IlcArg Condition="'$(IlcLlvmTarget)' != ''" Include="--codegenopt:Target=$(IlcLlvmTarget)" />
-      <IlcArg Condition="'$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitOrderedVolatile=1" />
-      <IlcArg Condition="'$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitGcPollLoops=1" />
+      <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(IlcLlvmTarget)' == '' and '$(TargetTriple)' != ''" Include="--codegenopt:Target=$(TargetTriple)" />
+      <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_linuxLibcFlavor)' == 'musl'" Include="--codegenopt:Libc=musl" />
+      <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitOrderedVolatile=1" />
+      <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitGcPollLoops=1" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true'" Include="--codegen:llvm" />
       <IlcArg Condition="'$(IlcLlvmDataLayout)' != ''" Include="--codegenopt:DataLayout=$(IlcLlvmDataLayout)" />
       <IlcArg Condition="'$(IlcMaxLlvmModuleCount)' != ''" Include="--codegenopt:MaxLlvmModuleCount=$(IlcMaxLlvmModuleCount)" />
       <IlcArg Condition="'$(IlcWasmGlobalBase)' != ''" Include="--wasm-global-base:$(IlcWasmGlobalBase)" />
-      <IlcArg Condition="'$(IlcWasmMethodLevelVirtualUnwindModel)' != ''" Include="--wasm-method-level-virtual-unwind-model:$(IlcWasmMethodLevelVirtualUnwindModel)" />
+      <IlcArg Condition="'$(IlcLlvmMethodLevelVirtualUnwindModel)' != ''" Include="--llvm-method-level-virtual-unwind-model:$(IlcLlvmMethodLevelVirtualUnwindModel)" />
       <!-- Let the IL scanner fold "PackedSimd.IsSupported" like the Jit does without "simd128" (see ILLink.Substitutions.Wasm.xml). -->
-      <IlcArg Condition="'$(NativeCodeGen)' == 'llvm' and '$(WasmEnableSIMD)' != 'true'" Include="--feature:System.Runtime.Intrinsics.Wasm.PackedSimd.IsSupported=false" />
+      <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' or ('$(_targetArchitecture)' == 'wasm' and '$(WasmEnableSIMD)' != 'true')" Include="--feature:System.Runtime.Intrinsics.Wasm.PackedSimd.IsSupported=false" />
 
       <!-- The managed debugging support in libraries is unused - trim it -->
       <IlcArg Condition="'$(DebuggerSupport)' != 'true'" Include="--feature:System.Diagnostics.Debugger.IsSupported=false" />
@@ -447,6 +444,10 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(_ReachabilityInstrumentationFile)' != ''" Include="--reachabilityuse:$(_ReachabilityInstrumentationFile)" />
       <IlcArg Condition="'$(_InstrumentReachability)' == 'true' or '$(_ReachabilityInstrumentationFile)' != ''" Include="--noinlinetls" />
       <IlcArg Condition="'$(_InstrumentReachability)' == 'true' or '$(_ReachabilityInstrumentationFile)' != ''" Include="--nopreinitstatics" />
+      <!-- NAOT-LLVM: A rebuilt compiler or JIT can change bitcode and stack layouts without changing the response file. -->
+      <_IlcLlvmToolInput Condition="'$(NativeCodeGen)' == 'llvm' and '$(IlcToolsPath)' != ''"
+                         Include="$(IlcToolsPath)/ilc*;$(IlcToolsPath)/*clrjit_universal_llvm*"
+                         Exclude="$(IlcToolsPath)/*.pdb" />
     </ItemGroup>
 
     <MakeDir Directories="$(NativeIntermediateOutputPath)" />
@@ -454,7 +455,7 @@ The .NET Foundation licenses this file to you under the MIT license.
   </Target>
 
   <Target Name="IlcCompile"
-      Inputs="@(IlcCompileInput);@(IlcReference);@(IlcSatelliteAssembly);@(RdXmlFile);$(IlcOrderFile);%(ManagedBinary.IlcRspFile)"
+      Inputs="@(IlcCompileInput);@(IlcReference);@(IlcSatelliteAssembly);@(RdXmlFile);$(IlcOrderFile);%(ManagedBinary.IlcRspFile);@(_IlcLlvmToolInput)"
       Outputs="%(ManagedBinary.IlcOutputFile)"
       DependsOnTargets="WriteIlcRspFileForCompilation;$(IlcCompileDependsOn)">
     <Message Text="Generating native code" Importance="high" />
@@ -490,8 +491,7 @@ The .NET Foundation licenses this file to you under the MIT license.
     </ReadLinesFromFile>
 
     <ItemGroup>
-      <!-- NAOT-LLVM: native targets also get the ILC data and stubs as textual LLVM IR. -->
-      <LlvmObjects Include="@(_IlcProducedFiles)" Condition="'%(Extension)' == '$(LlvmObjectExt)' or ('$(_IlcNativeLlvm)' == 'true' and '%(Extension)' == '.ll')">
+      <LlvmObjects Include="@(_IlcProducedFiles)" Condition="'%(Extension)' == '$(LlvmObjectExt)'">
         <NativeObject>%(RelativeDir)%(Filename)$(NativeObjectExt)</NativeObject>
       </LlvmObjects>
       <NativeObjects Include="@(_IlcProducedFiles)" Condition="'%(Extension)' == '$(NativeObjectExt)'" />
@@ -542,9 +542,15 @@ The .NET Foundation licenses this file to you under the MIT license.
       DependsOnTargets="InitializeTheListOfLlvmObjects"
       Condition="'$(_IlcNativeLlvm)' == 'true'">
 
+    <!-- NAOT-LLVM: clang otherwise overrides the bitcode triple with the host's default. -->
+    <ReadLinesFromFile File="$(NativeIntermediateOutputPath)$(TargetName).target.txt">
+      <Output TaskParameter="Lines" PropertyName="_IlcCompiledTarget" />
+    </ReadLinesFromFile>
     <PropertyGroup>
-      <!-- TODO-LLVM: debug info for native targets (-g plus the PDB/DWARF link flags). -->
-      <_CompileLlvmArgs>--target=$(IlcLlvmTarget) -c $(IlcLlvmClangOptimization) -Wno-override-module</_CompileLlvmArgs>
+      <_CompileLlvmArgs>--target=$(_IlcCompiledTarget) -c $(IlcLlvmClangOptimization) -Wno-override-module</_CompileLlvmArgs>
+      <_CompileLlvmArgs Condition="'$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -fPIC</_CompileLlvmArgs>
+      <_CompileLlvmArgs Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' == 'win'">$(_CompileLlvmArgs) -g -gcodeview</_CompileLlvmArgs>
+      <_CompileLlvmArgs Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -g</_CompileLlvmArgs>
       <!-- ILC leaves unchanged modules alone, so a change of the compiler or its arguments has to be an input too. -->
       <_CompileLlvmArgsFile>$(NativeIntermediateOutputPath)$(TargetName).clang.txt</_CompileLlvmArgsFile>
     </PropertyGroup>
@@ -569,7 +575,7 @@ The .NET Foundation licenses this file to you under the MIT license.
   </Target>
 
   <Target Name="LinkNativeSingle" Condition="'$(_targetOS)' != 'browser' and '$(_targetOS)' != 'wasi'"
-      Inputs="$(NativeObject);@(NativeLibrary)"
+      Inputs="$(NativeObject);@(NativeLibrary);@(LlvmObjects->'%(NativeObject)')"
       Outputs="$(_LinkNativeOutputs)"
       DependsOnTargets="$(LinkNativeDependsOn)">
 
@@ -586,6 +592,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-Wl,--version-script=&quot;$(ExportsFile)&quot;" Condition="'$(_targetOS)' != 'win' and '$(_IsApplePlatform)' != 'true' and '$(ExportsFile)' != ''" />
       <CustomLinkerArg Include="-Wl,--export-dynamic" Condition="'$(_targetOS)' != 'win' and '$(_IsApplePlatform)' != 'true' and '$(ExportsFile)' != ''" />
       <CustomLinkerArg Include="-Wl,-u,DotNetRuntimeContractDescriptor" Condition="'$(_targetOS)' != 'win' and '$(_IsApplePlatform)' != 'true' and '$(_targetOS)' != 'browser' and '$(DebuggerSupport)' != 'false'" />
+      <!-- NAOT-LLVM: Retain the archive member containing the descriptor when linking with dead stripping. -->
+      <CustomLinkerArg Include="-Wl,-u,_DotNetRuntimeContractDescriptor" Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_IsApplePlatform)' == 'true' and '$(DebuggerSupport)' != 'false'" />
       <CustomLinkerArg Include="-Wl,-dead_strip" Condition="'$(_IsApplePlatform)' == 'true'" />
       <CustomLinkerArg Include="@(LinkerArg)" />
     </ItemGroup>
@@ -600,6 +608,9 @@ The .NET Foundation licenses this file to you under the MIT license.
       <!-- NAOT-LLVM: the object written by ILC is empty for native LLVM, archive the clang-compiled objects instead. -->
       <CustomLibArg Include="&quot;$(NativeObject)&quot;" Condition="'$(_IlcNativeLlvm)' != 'true'" />
       <CustomLibArg Include="@(LlvmObjects->'&quot;%(NativeObject)&quot;')" Condition="'$(_IlcNativeLlvm)' == 'true'" />
+      <!-- NAOT-LLVM: static library consumers need the module sentinels and the runtime initialization callback. -->
+      <CustomLibArg Include="&quot;$(IlcSdkPath)bootstrapperdll.Llvm.obj&quot;" Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_targetOS)' == 'win'" />
+      <CustomLibArg Include="&quot;$(IlcSdkPath)libbootstrapperdll.Llvm.o&quot;" Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_targetOS)' != 'win'" />
     </ItemGroup>
 
     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName($(NativeBinary)))" />

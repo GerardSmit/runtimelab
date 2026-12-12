@@ -13,6 +13,7 @@ public enum CorInfoLlvmEHModel
     CORINFO_LLVM_EH_CPP, // Landingpad-based LLVM IR; compatible with Itanium ABI.
     CORINFO_LLVM_EH_WASM, // WinEH-based LLVM IR; custom WASM EH-based ABI.
     CORINFO_LLVM_EH_EMULATED, // Invoke-free LLVM IR; "unwinding" performed via explicit checks and returns
+    CORINFO_LLVM_EH_NATIVE, // NAOT-LLVM: Use platform unwinding for the second pass (SEH or Itanium).
 };
 
 enum CorInfoLlvmJitTestKind
@@ -31,7 +32,28 @@ enum CorJitApiId
     CJAI_FinishSingleThreadedCompilation,
     CJAI_EmitDebugTypeInfo,
     CJAI_EmitDebugMethodDecl,
+    CJAI_GetDataLayout,
+    CJAI_WriteBitcode,
+    // NAOT-LLVM: All modules must agree on the convention for direct managed calls.
+    CJAI_SelectManagedCallingConvention,
     CJAI_Count
+};
+
+// NAOT-LLVM: A C ABI can pass and return the same struct differently from managed calls.
+enum CorInfoLlvmStructUse
+{
+    CORINFO_LLVM_MANAGED,
+    CORINFO_LLVM_NATIVE_ARG,
+    CORINFO_LLVM_NATIVE_RETURN,
+    CORINFO_LLVM_VECTORCALL_ARG,
+    CORINFO_LLVM_VECTORCALL_RETURN
+};
+
+// NAOT-LLVM: Reserve a private CorInfoCallConvExtension value for vectorcall.
+// The importer needs it when deciding whether a result uses a hidden buffer.
+enum CorInfoLlvmCallConv
+{
+    CORINFO_LLVM_VECTORCALL = 0x40
 };
 
 enum EEApiId
@@ -41,7 +63,7 @@ enum EEApiId
     EEAI_GetMangledFilterFuncletName,
     EEAI_GetSignatureForMethodSymbol,
     EEAI_AddCodeReloc,
-    EEAI_GetPrimitiveTypeForTrivialWasmStruct,
+    EEAI_GetPrimitiveTypeForLlvmStruct,
     EEAI_GetTypeDescriptor,
     EEAI_GetAlternativeFunctionName,
     EEAI_GetExternalMethodAddress,
@@ -58,6 +80,7 @@ enum EEApiId
     EEAI_GetStackTraceCallSiteIndex,
     EEAI_GetStackTraceIpForCallSite,
     EEAI_GetJitTestInfo,
+    EEAI_GetNativeCallInfo,
     EEAI_Count
 };
 

@@ -1,0 +1,10 @@
+set(LLVM_SHARED_SOURCES
+  ${CMAKE_CURRENT_LIST_DIR}/AllocFast.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/AsyncHelpers.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/ExceptionHandling/ExceptionHandling.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/GcStress.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/PInvoke.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/StackOverflow.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/StubDispatch.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/WriteBarriers.cpp
+)

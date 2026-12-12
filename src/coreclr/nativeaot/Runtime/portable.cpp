@@ -316,6 +316,8 @@ FCIMPL2(Object *, RhpCheckedXchg, Object ** location, Object * value)
 }
 FCIMPLEND
 
+#if !defined(TARGET_LLVM) || defined(TARGET_WASM)
+// NAOT-LLVM: Native targets use the platform allocator and common stub from ThunksMapping.
 FCIMPL1(HRESULT, RhAllocateThunksMapping, void ** ppThunksSection)
 {
     return E_FAIL;
@@ -372,40 +374,31 @@ FCIMPLEND
 
 FCIMPL0(void *, RhGetCommonStubAddress)
 {
-    // NAOT-LLVM: there is no common stub; the thunks are compiled ahead of time and call their targets directly.
+    // WebAssembly thunks are compiled ahead of time and call their targets directly.
     return NULL;
 }
 FCIMPLEND
+
+#endif
 
 EXTERN_C void FASTCALL RhpGcPoll2(PInvokeTransitionFrame* pFrame);
 
 FCIMPL0(void, RhpGcPoll)
 {
-#ifdef FEATURE_WASM_MANAGED_THREADS
+#ifdef FEATURE_LLVM_MANAGED_THREADS
     // NAOT-LLVM: threads cannot be hijacked, so the compiler inserts polls into loops. The shadow stack
-    // top is the transition frame: everything below it is reported conservatively.
+    // top is the transition frame used by the GC.
     if (ThreadStore::IsTrapThreadsRequested())
     {
         RhpGcPoll2((PInvokeTransitionFrame*)pShadowStack);
     }
-#endif // FEATURE_WASM_MANAGED_THREADS
+#endif
 }
 FCIMPLEND
 
-#ifdef TARGET_LLVM
-#ifdef TARGET_WINDOWS
-// NAOT-LLVM: the Windows runtime reads the thunk context in assembly helpers, which LLVM targets do not have.
-static PLATFORM_THREAD_LOCAL intptr_t tls_thunkData;
-
-FCIMPL0(intptr_t, RhGetCurrentThunkContext)
-{
-    return tls_thunkData;
-}
-FCIMPLEND
-#else // TARGET_WINDOWS
+#ifdef TARGET_WASM
 // Defined in PalUnix.cpp and read by "RhGetCurrentThunkContext".
 extern PLATFORM_THREAD_LOCAL intptr_t tls_thunkData;
-#endif // TARGET_WINDOWS
 
 // Called by the ahead-of-time compiled thunks (see "WasmThunkPoolNode" in the compiler) before they call their
 // target. This is the equivalent of what "RhCommonStub" does on other targets.
@@ -413,6 +406,6 @@ EXTERN_C void RhpSetThunkContext(intptr_t context)
 {
     tls_thunkData = context;
 }
-#endif // TARGET_LLVM
+#endif // TARGET_WASM
 
 #endif

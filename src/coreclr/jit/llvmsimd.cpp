@@ -7,7 +7,8 @@
 //
 // SIMD values ("TYP_SIMD16", i. e. Vector128<T>) are represented as "<16 x i8>" LLVM values, which the operations
 // below bitcast to "<N x T>" vectors of the node's base type as needed. With the "simd128" target feature, LLVM
-// maps these to Wasm "v128" values and instructions. Vector2 and Vector3 ("TYP_SIMD8" and "TYP_SIMD12") are
+// maps these to Wasm "v128" values and instructions. On x86/x64 and AArch64 the same generic IR maps to SSE
+// and NEON without enabling any WebAssembly instruction set. Vector2 and Vector3 ("TYP_SIMD8" and "TYP_SIMD12") are
 // "<8 x i8>" and "<12 x i8>" values. The managed implementations of their APIs use Vector128<float>, so they are
 // mostly converted to and from "TYP_SIMD16" (see "buildSimdResize"); element accesses (created for their fields)
 // widen their operand and narrow their result the same way.
@@ -28,7 +29,9 @@
 //
 
 #include "llvm.h"
+#include "llvm/IR/IntrinsicsAArch64.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
+#include "llvm/IR/IntrinsicsX86.h"
 
 void Llvm::setSimdAccessAlignment(Value* loadOrStore)
 {
@@ -62,6 +65,66 @@ void Llvm::buildCnsVec(GenTreeVecCon* node)
 #endif // FEATURE_SIMD
 
 #ifdef FEATURE_HW_INTRINSICS
+bool Llvm::SupportsNativeVector128() const
+{
+    const llvm::Triple& triple = m_context->Module.getTargetTriple();
+    return (JitConfig.EnableHWIntrinsic() != 0) && (triple.isX86() || (triple.getArch() == llvm::Triple::aarch64));
+}
+
+// Lower direct calls to platform runtime imports. The native helpers are
+// still needed when a caller takes a function pointer to an intrinsic.
+Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
+{
+    const llvm::Triple& triple = m_context->Module.getTargetTriple();
+    if ((name == "RhpX86Pause") && args.empty() && triple.isX86())
+    {
+        return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse2_pause, ArrayRef<Type*>(), {});
+    }
+    if ((name == "RhpSse42Crc32") && (args.size() == 3) && triple.isX86())
+    {
+        // Each managed overload passes its data width in bytes. The native helper
+        // handles indirect calls, where the width might not be a constant.
+        if (auto* size = llvm::dyn_cast<llvm::ConstantInt>(args[2]))
+        {
+            switch (size->getZExtValue())
+            {
+                case 1:
+                    return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse42_crc32_32_8, {},
+                                                    {args[0], _builder.CreateTrunc(args[1], _builder.getInt8Ty())});
+                case 2:
+                    return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse42_crc32_32_16, {},
+                                                    {args[0], _builder.CreateTrunc(args[1], _builder.getInt16Ty())});
+                case 4:
+                    return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse42_crc32_32_32, {}, args.take_front(2));
+            }
+        }
+    }
+    if ((name == "RhpSse42Crc32X64") && (args.size() == 2) && (triple.getArch() == llvm::Triple::x86_64))
+    {
+        return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse42_crc32_64_64, {}, args);
+    }
+    if ((name == "RhpArmYield") && args.empty() && triple.isAArch64())
+    {
+        return _builder.CreateIntrinsic(llvm::Intrinsic::aarch64_hint, {}, {_builder.getInt32(1)});
+    }
+    if ((args.size() == 1) && (((name == "RhpArmReverseBits32") && args[0]->getType()->isIntegerTy(32)) ||
+                               ((name == "RhpArmReverseBits64") && args[0]->getType()->isIntegerTy(64))))
+    {
+        return _builder.CreateUnaryIntrinsic(llvm::Intrinsic::bitreverse, args[0]);
+    }
+    bool isSigned = name == "RhpMultiplyHighSigned";
+    if ((isSigned || (name == "RhpMultiplyHigh")) && (args.size() == 2) &&
+        args[0]->getType()->isIntegerTy(64) && args[1]->getType()->isIntegerTy(64))
+    {
+        Type* wide = _builder.getInt128Ty();
+        Value* left = _builder.CreateIntCast(args[0], wide, isSigned);
+        Value* right = _builder.CreateIntCast(args[1], wide, isSigned);
+        Value* high = _builder.CreateLShr(_builder.CreateMul(left, right), 64);
+        return _builder.CreateTrunc(high, _builder.getInt64Ty());
+    }
+    return nullptr;
+}
+
 //------------------------------------------------------------------------
 // IsHWIntrinsicSupported: Can the LLVM backend generate code for this intrinsic?
 //
@@ -461,6 +524,37 @@ Value* Llvm::buildSimdByteShuffle(GenTree* indicesNode, Value* lowerValue, Value
     }
 
     Value* indicesValue = consumeSimdOperand(indicesNode, TYP_UBYTE);
+    const llvm::Triple& triple = m_context->Module.getTargetTriple();
+    if (triple.isAArch64())
+    {
+        // NEON table lookups already replace out-of-range indices by zero.
+        if (upperValue == nullptr)
+        {
+            return _builder.CreateIntrinsic(llvm::Intrinsic::aarch64_neon_tbl1, lowerValue->getType(),
+                                            {lowerValue, indicesValue});
+        }
+        return _builder.CreateIntrinsic(llvm::Intrinsic::aarch64_neon_tbl2, lowerValue->getType(),
+                                        {lowerValue, upperValue, indicesValue});
+    }
+    if (triple.isX86())
+    {
+        // PSHUFB only checks the top bit for zeroing. Set it for every index outside
+        // this source's range, then combine the disjoint halves for a two-source shuffle.
+        Value* width = llvm::ConstantInt::get(indicesValue->getType(), byteCount);
+        auto shuffle = [&](Value* source, Value* indices) {
+            Value* valid = _builder.CreateICmpULT(indices, width);
+            Value* mask = _builder.CreateSelect(valid, indices, llvm::Constant::getAllOnesValue(indices->getType()));
+            return _builder.CreateIntrinsic(llvm::Intrinsic::x86_ssse3_pshuf_b_128, {}, {source, mask});
+        };
+        Value* result = shuffle(lowerValue, indicesValue);
+        if (upperValue != nullptr)
+        {
+            result = _builder.CreateOr(result, shuffle(upperValue, _builder.CreateSub(indicesValue, width)));
+        }
+        return result;
+    }
+
+    assert(triple.isWasm());
     Value* result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_swizzle, {}, {lowerValue, indicesValue});
     if (upperValue != nullptr)
     {
@@ -491,6 +585,7 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
 
     bool isFloating = varTypeIsFloating(simdBaseType);
     bool isUnsigned = varTypeIsUnsigned(simdBaseType);
+    bool isWasm = m_context->Module.getTargetTriple().isWasm();
     llvm::FixedVectorType* vectorType = getLlvmVectorType(simdBaseType);
     llvm::VectorType* intVectorType = llvm::VectorType::getInteger(vectorType);
     Type* elementType = vectorType->getElementType();
@@ -678,12 +773,35 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
 
         case NI_PackedSimd_AverageRounded: // (op1 + op2 + 1) >> 1, without overflow.
             assert(isUnsigned);
-            result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_avgr_unsigned, {vectorType}, {simdOp(1), simdOp(2)});
+            if (isWasm)
+            {
+                result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_avgr_unsigned, {vectorType}, {simdOp(1), simdOp(2)});
+            }
+            else
+            {
+                Value* lhs = simdOp(1);
+                Value* rhs = simdOp(2);
+                result = _builder.CreateSub(_builder.CreateOr(lhs, rhs), _builder.CreateLShr(_builder.CreateXor(lhs, rhs), 1));
+            }
             break;
 
         case NI_PackedSimd_MultiplyRoundedSaturateQ15:
             assert(simdBaseType == TYP_SHORT);
-            result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_q15mulr_sat_signed, {}, {simdOp(1), simdOp(2)});
+            if (isWasm)
+            {
+                result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_q15mulr_sat_signed, {}, {simdOp(1), simdOp(2)});
+            }
+            else
+            {
+                // Q15 only overflows for -1 times -1.
+                Type* wide = llvm::FixedVectorType::get(_builder.getInt32Ty(), elementCount);
+                Value* lhs = _builder.CreateSExt(simdOp(1), wide);
+                Value* rhs = _builder.CreateSExt(simdOp(2), wide);
+                Value* rounded = _builder.CreateAdd(_builder.CreateMul(lhs, rhs), llvm::ConstantInt::get(wide, 1 << 14));
+                Value* scaled = _builder.CreateAShr(rounded, 15);
+                Value* maxValue = llvm::ConstantInt::get(wide, INT16_MAX);
+                result = _builder.CreateTrunc(_builder.CreateBinaryIntrinsic(llvm::Intrinsic::smin, scaled, maxValue), vectorType);
+            }
             break;
 
         case NI_PackedSimd_Dot: // Sums of the products of adjacent pairs of 16 bit elements, as 32 bit elements.
@@ -716,9 +834,25 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
         case NI_PackedSimd_AddPairwiseWidening:
         {
             assert(varTypeIsByte(simdBaseType) || varTypeIsShort(simdBaseType));
-            llvm::Intrinsic::ID intrinsicId =
-                isUnsigned ? llvm::Intrinsic::wasm_extadd_pairwise_unsigned : llvm::Intrinsic::wasm_extadd_pairwise_signed;
-            result = _builder.CreateIntrinsic(intrinsicId, {wideVectorType()}, {simdOp(1)});
+            if (isWasm)
+            {
+                llvm::Intrinsic::ID intrinsicId =
+                    isUnsigned ? llvm::Intrinsic::wasm_extadd_pairwise_unsigned : llvm::Intrinsic::wasm_extadd_pairwise_signed;
+                result = _builder.CreateIntrinsic(intrinsicId, {wideVectorType()}, {simdOp(1)});
+            }
+            else
+            {
+                llvm::SmallVector<int, 8> even, odd;
+                for (unsigned i = 0; i < elementCount; i += 2)
+                {
+                    even.push_back(i);
+                    odd.push_back(i + 1);
+                }
+                Value* src = simdOp(1);
+                Value* lhs = _builder.CreateIntCast(_builder.CreateShuffleVector(src, even), wideVectorType(), !isUnsigned);
+                Value* rhs = _builder.CreateIntCast(_builder.CreateShuffleVector(src, odd), wideVectorType(), !isUnsigned);
+                result = _builder.CreateAdd(lhs, rhs);
+            }
             break;
         }
 
@@ -817,7 +951,21 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
             result = buildSimdAllLanes(_builder.CreateIsNotNull(intSimdOp(1)), /* any */ true);
             break;
         case NI_PackedSimd_Bitmask: // The most significant bits of the elements.
-            result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_bitmask, {intVectorType}, {intSimdOp(1)});
+            if (isWasm)
+            {
+                result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_bitmask, {intVectorType}, {intSimdOp(1)});
+            }
+            else if ((elementBits == 8) && m_context->Module.getTargetTriple().isX86())
+            {
+                result = _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse2_pmovmskb_128, {}, {byteSimdOp(1)});
+            }
+            else
+            {
+                // On little-endian targets lane zero becomes bit zero of the integer mask.
+                Value* signs = _builder.CreateICmpSLT(intSimdOp(1), llvm::Constant::getNullValue(intVectorType));
+                Value* bits = _builder.CreateBitCast(signs, _builder.getIntNTy(elementCount));
+                result = _builder.CreateZExt(bits, _builder.getInt32Ty());
+            }
             break;
 
         // Widening, narrowing and conversions. Note the base type is that of the source elements.
@@ -844,7 +992,28 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
                                                   : llvm::Intrinsic::wasm_narrow_unsigned;
             Value* op1Value = simdOp(1);
             Value* op2Value = simdOp(2);
-            result = _builder.CreateIntrinsic(intrinsicId, {narrowVectorType, vectorType}, {op1Value, op2Value});
+            if (isWasm)
+            {
+                result = _builder.CreateIntrinsic(intrinsicId, {narrowVectorType, vectorType}, {op1Value, op2Value});
+            }
+            else
+            {
+                bool signedResult = id == NI_PackedSimd_ConvertNarrowingSaturateSigned;
+                int limit = 1 << ((elementBits / 2) - (signedResult ? 1 : 0));
+                auto clamp = [&](Value* value) {
+                    Value* minValue = llvm::ConstantInt::getSigned(vectorType, signedResult ? -limit : 0);
+                    Value* maxValue = llvm::ConstantInt::getSigned(vectorType, limit - 1);
+                    Value* lowerBounded = _builder.CreateBinaryIntrinsic(llvm::Intrinsic::smax, value, minValue);
+                    return _builder.CreateBinaryIntrinsic(llvm::Intrinsic::smin, lowerBounded, maxValue);
+                };
+                llvm::SmallVector<int, 16> mask;
+                for (unsigned i = 0; i < elementCount * 2; i++)
+                {
+                    mask.push_back(i);
+                }
+                Value* both = _builder.CreateShuffleVector(clamp(op1Value), clamp(op2Value), mask);
+                result = _builder.CreateTrunc(both, narrowVectorType);
+            }
             break;
         }
 

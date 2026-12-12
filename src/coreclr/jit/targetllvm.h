@@ -6,10 +6,12 @@
 #error The file should not be included for this platform.
 #endif
 
-#ifdef TARGET_WASM64
-#define CORINFO_ARCH_TARGET      CORINFO_ARCH_WASM64
+#if defined(TARGET_LLVM64)
+#define CORINFO_ARCH_TARGET      CORINFO_ARCH_LLVM64
+#elif defined(TARGET_LLVM32)
+#define CORINFO_ARCH_TARGET      CORINFO_ARCH_LLVM32
 #else
-#define CORINFO_ARCH_TARGET      CORINFO_ARCH_WASM32
+#error The LLVM JIT needs a pointer size.
 #endif
 
 // clang-format off
@@ -19,7 +21,7 @@
   #define ROUND_FLOAT              0       // Do not round intermed float expression results
   #define CPU_HAS_BYTE_REGS        0
 
-  #define FEATURE_FIXED_OUT_ARGS   0       // Not relevant to LLVM/WASM
+  #define FEATURE_FIXED_OUT_ARGS   0       // LLVM lowers outgoing arguments.
   #define FEATURE_STRUCTPROMOTE    1       // JIT Optimization to promote fields of structs into registers
   #define FEATURE_FASTTAILCALL     0       // Tail calls made as epilog+jmp
   #define FEATURE_TAILCALL_OPT     0       // opportunistic Tail calls (i.e. without ".tail" prefix) made as fast tail calls.
