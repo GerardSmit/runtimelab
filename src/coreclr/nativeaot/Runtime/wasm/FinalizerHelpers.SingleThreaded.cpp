@@ -35,6 +35,17 @@ static void ProcessFinalizers()
     if (!g_FinalizationInProgress)
     {
         g_FinalizationInProgress = true;
+
+        // Run the work items of the GC first, like the finalizer thread of other targets, e. g. the
+        // callback of "GC.RegisterNoGCRegionCallback".
+        FinalizerWorkItem* pWork = GCHeapUtilities::GetGCHeap()->GetExtraWorkForFinalization();
+        while (pWork != nullptr)
+        {
+            FinalizerWorkItem* pNext = pWork->next;
+            pWork->callback(pWork);
+            pWork = pNext;
+        }
+
         RhpProcessFinalizersAndReturn();
 
         // Note that managed code from above may have added new objects into the queue (via, e. g.,
