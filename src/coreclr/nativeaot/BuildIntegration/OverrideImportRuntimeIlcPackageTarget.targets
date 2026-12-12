@@ -1,6 +1,6 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <!-- NativeAOT-LLVM: override ImportRuntimeIlcPackageTarget to not depend on the SDK-provided ResolvedILCompilerPack item -->
-  <Target Name="ImportRuntimeIlcPackageTarget" Condition="'$(BuildingFrameworkLibrary)' != 'true' and '$(_targetArchitecture)' == 'wasm'" DependsOnTargets="$(ImportRuntimeIlcPackageTargetDependsOn)" BeforeTargets="Publish">
+  <!-- NAOT-LLVM: Resolve the LLVM host and runtime packages because the SDK's ResolvedILCompilerPack selects the default compiler. -->
+  <Target Name="ImportRuntimeIlcPackageTarget" Condition="'$(BuildingFrameworkLibrary)' != 'true' and '$(_IlcReferencedAsPackage)' != 'false' and '$(_llvmPackageLayout)' == 'true'" DependsOnTargets="$(ImportRuntimeIlcPackageTargetDependsOn)" BeforeTargets="Publish">
     <Error Condition="'@(PackageDefinitions)' == ''"
            Text="The PackageDefinitions ItemGroup is required for target ImportRuntimeIlcPackageTarget" />
 
@@ -16,6 +16,8 @@
       <IlcHostPackagePath Condition="'%(PackageDefinitions.Name)' == '$(_hostPackageName)'">%(PackageDefinitions.ResolvedPath)</IlcHostPackagePath>
       <RuntimePackagePath Condition="'%(PackageDefinitions.Name)' == '$(_targetPackageName)'">%(PackageDefinitions.ResolvedPath)</RuntimePackagePath>
     </PropertyGroup>
+    <Error Condition="'$(IlcHostPackagePath)' == ''" Text="Missing LLVM compiler package '$(_hostPackageName)'." />
+    <Error Condition="'$(RuntimePackagePath)' == ''" Text="Missing LLVM runtime package '$(_targetPackageName)'." />
 
   </Target>
 </Project>

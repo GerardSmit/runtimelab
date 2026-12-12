@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestPriority>0</CLRTestPriority>
+    <CLRTestExitCode>100</CLRTestExitCode>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DebuggerSupport>true</DebuggerSupport>
+    <EventSourceSupport>true</EventSourceSupport>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Exercises the native LLVM runtime in child processes. -->
+    <CLRTestTargetUnsupported Condition="'$(NativeCodeGen)' != 'llvm' or ('$(TargetOS)' != 'windows' and '$(TargetOS)' != 'linux' and '$(TargetOS)' != 'osx')">true</CLRTestTargetUnsupported>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="LlvmDiagnostics.cs" />
+  </ItemGroup>
+</Project>

@@ -16,7 +16,8 @@ using System.Text;
 // ensure that we can handle this (mostly an issue for C++ code generation).
 namespace PInvokeTests
 {
-    internal class Program
+    // NAOT-LLVM: Keep additional ABI tests in PInvoke.Llvm.cs to reduce upstream merge conflicts.
+    internal partial class Program
     {
         [DllImport("PInvokeNative", CallingConvention = CallingConvention.StdCall)]
         private static extern int Square(int intValue);
@@ -330,9 +331,8 @@ namespace PInvokeTests
             TestStringArray();
             TestSizeParamIndex();
             TestDelegate();
-#if !NATIVE_LLVM // TODO-LLVM: structs are passed per the WASM C ABI on native LLVM targets (#66).
             TestStruct();
-#endif
+            TestStructAbi(); // NAOT-LLVM: Exercise both directions of native aggregate passing.
             TestLayoutClassPtr();
             TestLayoutClass();
             TestAsAny();

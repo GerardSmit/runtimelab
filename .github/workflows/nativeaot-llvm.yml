@@ -17,6 +17,8 @@
 #   target-<os>-threads     per target, on Linux: the runtime of a threaded build (WasmEnableThreads), not packaged
 #   runtime-tests-<os>-threads  after target-<os>-threads and host-linux: the threads smoke tests
 #   library-tests-linux     after target and host-linux: the library tests, one job per test project
+#   native-windows          after host-windows: the win-x64 native LLVM runtime packages and smoke tests;
+#                           on pull requests only when the native LLVM code changed (see build-id)
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests);
 #                           for a tag also the GitHub release
 #
@@ -99,6 +101,13 @@ jobs:
       target-browser-threads-run: ${{ steps.plan.outputs.target-browser-threads-run }}
       host-windows-run: ${{ steps.plan.outputs.host-windows-run }}
       host-linux-run: ${{ steps.plan.outputs.host-linux-run }}
+      # Whether to build and test the native (non-WASM) LLVM targets.
+      native: ${{ steps.native.outputs.native }}
+    permissions:
+      contents: read
+      actions: read
+      # For listing the files of a pull request.
+      pull-requests: read
     steps:
       # Only the file names and hashes of the sources are needed, not their contents.
       - uses: actions/checkout@v4
@@ -111,6 +120,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./eng/pipelines/runtimelab/find-build-outputs.sh
+
+      # The native job is expensive. Pull requests run it only when they change native LLVM code: files with
+      # "llvm" in their path (which excludes most of the WASM-only code), or the job itself. Pushes always run it.
+      - id: native
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          native=true
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            files=$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
+            if ! grep -qiE 'llvm|^eng/pipelines/runtimelab/test-(native|packages)\.ps1$|^\.github/workflows/nativeaot-llvm\.yml$' <<< "$files"; then
+              native=false
+            fi
+          fi
+          echo "native=$native" >> "$GITHUB_OUTPUT"
 
       # For the NativeAOT-LLVM macOS workflow, which builds the osx-arm64 host package after this run.
       - name: Write the build ID and the version argument
@@ -463,6 +487,88 @@ jobs:
         with:
           name: logs-host-linux
           path: artifacts/log/**
+          retention-days: 7
+
+  # Reuse the host compiler, but build a separate package with the native runtime and framework.
+  native-windows:
+    name: win-x64 native LLVM
+    needs: [build-id, host-windows]
+    if: >-
+      !cancelled() && needs.build-id.outputs.native == 'true' &&
+      (needs.host-windows.result == 'success' || needs.build-id.outputs.host-windows-run != '')
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
+    steps:
+      - name: Enable long paths
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ilc-win-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-windows-run || github.run_id }}
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the compiler
+        run: tar -xf "$env:RUNNER_TEMP/ilc/ilc.tar"
+
+      # The installer of clang matching the JIT's LLVM bitcode version (eng/pipelines/runtimelab/install-llvm.ps1).
+      - name: Restore the LLVM installer
+        id: llvm-installer
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/llvm-installer
+          key: llvm-installer-win64-22.1.8
+
+      - name: Download the LLVM installer
+        if: steps.llvm-installer.outputs.cache-hit != 'true'
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/llvm-installer" | Out-Null
+          curl.exe -fLsS --retry 3 https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe -o "$env:RUNNER_TEMP/llvm-installer/LLVM-22.1.8-win64.exe"
+
+      - name: Install clang matching the JIT's LLVM bitcode version
+        run: |
+          $installer = "$env:RUNNER_TEMP/llvm-installer/LLVM-22.1.8-win64.exe"
+          if ((Get-FileHash $installer).Hash -ne '16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c') { throw 'Unexpected LLVM installer hash' }
+          $result = Start-Process -FilePath $installer -ArgumentList /S -WindowStyle Hidden -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw 'LLVM installation failed' }
+
+      - name: Build and pack the LLVM runtime
+        run: |
+          $versionArgs = @($env:VERSION_ARG | Where-Object { $_ })
+          foreach ($subset in 'libs', 'clr.nativeaotruntime+clr.nativeaotlibs+nativeaot.build', 'nativeaot.packages') {
+            $properties = @("/p:OfficialBuildId=$env:OFFICIAL_BUILD_ID")
+            if ($subset -ne 'libs') { $properties += '/p:NativeAotLlvm=true' }
+            ./build.cmd $subset -a x64 -c $env:BUILD_CONFIG @properties @versionArgs
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Publish and run an application from the native packages
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS win -Config $env:BUILD_CONFIG
+
+      - name: Test runtime async
+        run: |
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS win -Config $env:BUILD_CONFIG -Test runtime-async-test -AppConfig Debug
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS win -Config $env:BUILD_CONFIG -Test runtime-async-test -AppConfig Release -GcStress
+
+      - name: Run the native LLVM smoke tests
+        run: ./eng/pipelines/runtimelab/test-native.ps1 -Config $env:BUILD_CONFIG
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-native-windows
+          path: |
+            artifacts/log/**
+            artifacts/naot-llvm-*/**/*.binlog
           retention-days: 7
 
   # Publishes a small application against the packages, the way a user's project consumes them, and runs it.

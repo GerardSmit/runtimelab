@@ -375,7 +375,8 @@ DLL_EXPORT bool __stdcall ReversePInvoke_Array(ArrayFuncPtr fnPtr)
     return fnPtr(a, 42);
 }
 
-bool CheckString(char *str)
+// NAOT-LLVM: Match StringFuncPtr's stack cleanup convention on Windows x86.
+bool __stdcall CheckString(char *str)
 {
    return CompareAnsiString(str, "Hello World!") == 1;
 }
@@ -464,6 +465,9 @@ DLL_EXPORT int* __stdcall ReversePInvoke_Unused(void(__stdcall *fnPtr) (void))
 {
     return 0;
 }
+
+// NAOT-LLVM: Compile the aggregate ABI probes with the native compiler's calling conventions.
+#include "PInvokeNative.Llvm.h"
 
 struct NativeSequentialStruct
 {

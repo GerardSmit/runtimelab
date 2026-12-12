@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 
+using ILCompiler.DependencyAnalysis.Llvm;
 using ILCompiler.DependencyAnalysis.Wasm;
 
 using Internal.Text;
@@ -130,7 +131,7 @@ namespace ILCompiler.DependencyAnalysis
         protected override string GetName(NodeFactory factory) => this.GetMangledName(factory.NameMangler);
 
         // NAOT-LLVM: the type of the thunk in LLVM IR, which is that of its target.
-        public LlvmFunctionType GetLlvmFunctionType(NodeFactory factory) => LlvmAbi.GetFunctionType(_pool.Target, out _);
+        public LlvmFunctionType GetLlvmFunctionType(NodeFactory factory) => LlvmAbi.GetFunctionType(factory, _pool.Target);
 
         public override ObjectData GetData(NodeFactory factory, bool relocsOnly)
         {

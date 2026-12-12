@@ -4,12 +4,14 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 using ILCompiler;
 using ILCompiler.DependencyAnalysis;
+using ILCompiler.DependencyAnalysis.Llvm;
 using ILCompiler.DependencyAnalysis.Wasm;
 using ObjectData = ILCompiler.DependencyAnalysis.ObjectNode.ObjectData;
 
@@ -27,7 +29,7 @@ namespace Internal.JitInterface
         private static readonly void*[] s_jitExports = new void*[(int)CorJitApiId.CJAI_Count + 1];
 
         private void* _pNativeContext; // Per-thread context pointer. Used by the Jit; opaque to the EE.
-        private WasmStackTraceCallSites _stackTraceCallSites;
+        private LlvmStackTraceCallSites _stackTraceCallSites;
 
         [UnmanagedCallersOnly]
         public static void addCodeReloc(IntPtr thisHandle, void* handle)
@@ -128,6 +130,10 @@ namespace Internal.JitInterface
                 if (method.IsUnmanagedCallersOnly)
                 {
                     pSig->callConv = CorInfoCallConv.CORINFO_CALLCONV_UNMANAGED;
+                    // NAOT-LLVM: on native targets, the calling convention comes from the method's attributes, not
+                    // the managed MethodDef signature. Reserve zero for non-function symbols. WASM has one convention.
+                    if (!method.Context.Target.IsWasm)
+                        return 1 + (int)GetUnmanagedCallConv(method, out _);
                 }
                 return 1;
             }
@@ -145,27 +151,79 @@ namespace Internal.JitInterface
             return 0;
         }
 
-        [UnmanagedCallersOnly]
-        public static CorInfoType getPrimitiveTypeForTrivialWasmStruct(IntPtr thisHandle, CORINFO_CLASS_STRUCT_* structHnd)
+        private static CorInfoCallConvExtension GetLlvmVectorCallConvention(UnmanagedCallingConventions conventions, out bool suppressGCTransition)
         {
-            var _this = GetThis(thisHandle);
-            TypeDesc structType = _this.HandleToObject(structHnd);
-            if (WasmAbi.GetPrimitiveTypeForTrivialWasmStruct(structType) is TypeDesc primitiveType)
-            {
-                return _this.asCorInfoType(primitiveType);
-            }
-
-            return CorInfoType.CORINFO_TYPE_UNDEF;
+            suppressGCTransition = (conventions & UnmanagedCallingConventions.IsSuppressGcTransition) != 0;
+            return (CorInfoCallConvExtension)CorInfoLlvmCallConv.CORINFO_LLVM_VECTORCALL;
         }
 
         [UnmanagedCallersOnly]
-        public static byte* getAlternativeFunctionName(IntPtr thisHandle)
+        private static int getNativeCallInfo(IntPtr thisHandle, CORINFO_METHOD_STRUCT_* method, CORINFO_SIG_INFO* signature,
+                                             int* isDllImport)
+        {
+            CorInfoImpl instance = GetThis(thisHandle);
+            MethodDesc target = method == null ? null : instance.HandleToObject(method);
+            MethodSignature sig = signature == null || signature->methodSignature == null
+                ? target?.Signature : instance.HandleToObject(signature->methodSignature);
+            *isDllImport = 0;
+            if (target is { IsPInvoke: true } && target.Context.Target.IsWindows)
+            {
+                string name = instance._compilation.PInvokeILProvider.GetDirectCallExternName(target);
+                var classifier = (ILlvmAbiClassifier)instance._compilation.NodeFactory;
+                *isDllImport = classifier.IsWindowsSdkImport(target.GetPInvokeMethodMetadata().Module, name) ? 1 : 0;
+            }
+            return sig?.LlvmFixedArgumentCount ?? -1;
+        }
+
+        [UnmanagedCallersOnly]
+        public static CorInfoType getPrimitiveTypeForLlvmStruct(IntPtr thisHandle, CORINFO_CLASS_STRUCT_* structHnd,
+                                                               CorInfoLlvmStructUse use, CorInfoType* fields)
+        {
+            var _this = GetThis(thisHandle);
+            TypeDesc type = _this.HandleToObject(structHnd);
+            if (use == CorInfoLlvmStructUse.CORINFO_LLVM_MANAGED || type.Context.Target.IsWasm)
+            {
+                return WasmAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar
+                    ? _this.asCorInfoType(scalar) : CorInfoType.CORINFO_TYPE_UNDEF;
+            }
+
+            static CorInfoType ToCorInfoType(LlvmValueType value) => value switch
+            {
+                LlvmValueType.Void => CorInfoType.CORINFO_TYPE_UNDEF,
+                LlvmValueType.I8 => CorInfoType.CORINFO_TYPE_UBYTE,
+                LlvmValueType.I16 => CorInfoType.CORINFO_TYPE_USHORT,
+                LlvmValueType.I32 => CorInfoType.CORINFO_TYPE_UINT,
+                LlvmValueType.I64 => CorInfoType.CORINFO_TYPE_ULONG,
+                LlvmValueType.Float => CorInfoType.CORINFO_TYPE_FLOAT,
+                LlvmValueType.Double => CorInfoType.CORINFO_TYPE_DOUBLE,
+                LlvmValueType.Ptr => CorInfoType.CORINFO_TYPE_PTR,
+                _ => CorInfoType.CORINFO_TYPE_VALUECLASS
+            };
+
+            bool isReturn = use is CorInfoLlvmStructUse.CORINFO_LLVM_NATIVE_RETURN or CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_RETURN;
+            bool vectorCall = use is CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_ARG or CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_RETURN;
+            LlvmValueType nativeType = LlvmNativeAbi.ClassifyStruct(type, isReturn, vectorCall);
+            if (fields != null)
+            {
+                ReadOnlySpan<LlvmValueType> elements = LlvmAbi.GetStructFields(nativeType);
+                Debug.Assert(elements.Length <= 4);
+                for (int i = 0; i < elements.Length; i++)
+                {
+                    fields[i] = ToCorInfoType(elements[i]);
+                }
+            }
+            return ToCorInfoType(nativeType);
+        }
+
+        [UnmanagedCallersOnly]
+        public static byte* getAlternativeFunctionName(IntPtr thisHandle, int* isExported)
         {
             CorInfoImpl _this = GetThis(thisHandle);
             IMethodNode methodNode = _this._methodCodeNode;
             RyuJitCompilation compilation = _this._compilation;
 
-            Utf8String alternativeName = compilation.NodeFactory.GetSymbolAlternateName(methodNode, out _);
+            Utf8String alternativeName = compilation.NodeFactory.GetSymbolAlternateName(methodNode, out bool hidden);
+            *isExported = !alternativeName.IsNull && !hidden && methodNode.Method.IsUnmanagedCallersOnly ? 1 : 0;
             return !alternativeName.IsNull ? (byte*)_this.GetPin(AppendNullByte(alternativeName.AsSpan())) : null;
         }
 
@@ -209,10 +267,10 @@ namespace Internal.JitInterface
         private CorInfoLlvmVirtualUnwindModel GetVirtualUnwindModelImpl()
         {
             // Note how we are converting between two **different** notions of a virtual unwinding model.
-            // One ("WasmMethodLevelVirtualUnwindModel") is method-granular, suitable for stack traces,
+            // One ("LlvmMethodLevelVirtualUnwindModel") is method-granular, suitable for stack traces,
             // another ("CorInfoLlvmVirtualUnwindModel") is EH-method-granular, suitable for exceptions.
             CompilerTypeSystemContext context = _compilation.TypeSystemContext;
-            return context.WasmMethodLevelVirtualUnwindModel == WasmMethodLevelVirtualUnwindModel.Precise
+            return context.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise
                 ? CorInfoLlvmVirtualUnwindModel.CILVUM_Precise
                 : CorInfoLlvmVirtualUnwindModel.CILVUM_Sparse;
         }
@@ -248,7 +306,7 @@ namespace Internal.JitInterface
             ObjectDataBuilder builder = new(factory, relocsOnly: true);
             bool isLargeFormat = maxEclosingIndex > (byte.MaxValue >> MetadataShift);
 
-            if (factory.TypeSystemContext.WasmMethodLevelVirtualUnwindModel == WasmMethodLevelVirtualUnwindModel.Native &&
+            if (factory.TypeSystemContext.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Native &&
                 factory.Target.OperatingSystem == TargetOS.Browser)
             {
                 // EH info is prefixed by the (unbiased) stack trace IP.
@@ -313,24 +371,24 @@ namespace Internal.JitInterface
 
             Debug.Assert(count != 0);
             ObjectData ehInfo = _this.GetLlvmEHInfo(pClauses, count, out int symbolDefOffset);
-            IWasmMethodCodeNode methodNode = (IWasmMethodCodeNode)_this._methodCodeNode;
+            ILlvmMethodCodeNode methodNode = (ILlvmMethodCodeNode)_this._methodCodeNode;
             ISymbolNode ehInfoNode = new MethodExceptionHandlingInfoNode(methodNode.Method, ehInfo, symbolDefOffset);
 
             return _this.ObjectToHandle(ehInfoNode);
         }
 
         [UnmanagedCallersOnly]
-        private static IntPtr getPreciseVirtualUnwindInfo(IntPtr thisHandle, uint* pAbsoluteValue, uint shadowFrameSize, CORINFO_LLVM_EH_CLAUSE* pClauses, int clauseCount)
+        private static IntPtr getPreciseVirtualUnwindInfo(IntPtr thisHandle, uint* pAbsoluteValue, uint shadowFrameSize, CORINFO_LLVM_EH_CLAUSE* pClauses, int clauseCount, byte* gcMap)
         {
             CorInfoImpl _this = GetThis(thisHandle);
             Debug.Assert(_this.GetVirtualUnwindModelImpl() == CorInfoLlvmVirtualUnwindModel.CILVUM_Precise);
 
-            IWasmMethodCodeNode methodNode = (IWasmMethodCodeNode)_this._methodCodeNode;
+            ILlvmMethodCodeNode methodNode = (ILlvmMethodCodeNode)_this._methodCodeNode;
             ObjectData ehInfo = _this.GetLlvmEHInfo(pClauses, clauseCount, out int symbolDefOffset);
             Debug.Assert(symbolDefOffset == 0); // The unwind info format can't handle non-zero offsets.
-            WasmStackTraceCallSites callSites = _this._stackTraceCallSites?.MethodNode == methodNode ? _this._stackTraceCallSites : null;
-            WasmMethodPreciseVirtualUnwindInfoNode unwindInfo = WasmMethodPreciseVirtualUnwindInfoNode.Create(
-                _this._compilation.NodeFactory, methodNode, shadowFrameSize, ehInfo, callSites, out *pAbsoluteValue);
+            LlvmStackTraceCallSites callSites = _this._stackTraceCallSites?.MethodNode == methodNode ? _this._stackTraceCallSites : null;
+            LlvmMethodPreciseVirtualUnwindInfoNode unwindInfo = LlvmMethodPreciseVirtualUnwindInfoNode.Create(
+                _this._compilation.NodeFactory, methodNode, shadowFrameSize, ehInfo, callSites, gcMap, out *pAbsoluteValue);
             if (unwindInfo != null)
             {
                 methodNode.InitializePreciseVirtualUnwindInfo(unwindInfo);
@@ -346,7 +404,7 @@ namespace Internal.JitInterface
         {
             CorInfoImpl _this = GetThis(thisHandle);
             MetadataManager mdManager = _this._compilation.NodeFactory.MetadataManager;
-            bool isVisible = mdManager.HasStackTraceIpWithPreciseVirtualUnwind((IWasmMethodCodeNode)_this._methodCodeNode);
+            bool isVisible = mdManager.HasStackTraceIpWithPreciseVirtualUnwind((ILlvmMethodCodeNode)_this._methodCodeNode);
             return isVisible ? 1 : 0;
         }
 
@@ -357,10 +415,10 @@ namespace Internal.JitInterface
             Debug.Assert(_this.GetVirtualUnwindModelImpl() == CorInfoLlvmVirtualUnwindModel.CILVUM_Precise);
 
             // Line numbers in stack traces need the frame to record where in the method it is.
-            IWasmMethodCodeNode methodNode = (IWasmMethodCodeNode)_this._methodCodeNode;
+            ILlvmMethodCodeNode methodNode = (ILlvmMethodCodeNode)_this._methodCodeNode;
             MetadataManager mdManager = _this._compilation.NodeFactory.MetadataManager;
             _this._stackTraceCallSites = mdManager.HasStackTraceLineNumbersWithPreciseVirtualUnwind(methodNode)
-                ? WasmStackTraceCallSites.Create(methodNode, _this._debugInfo)
+                ? LlvmStackTraceCallSites.Create(methodNode, _this._debugInfo)
                 : null;
 
             return _this._stackTraceCallSites != null ? 1 : 0;
@@ -383,10 +441,10 @@ namespace Internal.JitInterface
 
             // The stack trace IP of a frame at an unknown call site is the address of its method's unwind info, while
             // that of a frame at a known call site is the address of the call site's entry in the table of call sites
-            // (see "WasmStackTraceCallSites"). Hidden frames do not have stack trace IPs.
+            // (see "LlvmStackTraceCallSites"). Hidden frames do not have stack trace IPs.
             *pOffset = 0;
-            IWasmMethodCodeNode methodNode = (IWasmMethodCodeNode)_this._methodCodeNode;
-            WasmMethodPreciseVirtualUnwindInfoNode unwindInfo = methodNode.PreciseVirtualUnwindInfo;
+            ILlvmMethodCodeNode methodNode = (ILlvmMethodCodeNode)_this._methodCodeNode;
+            LlvmMethodPreciseVirtualUnwindInfoNode unwindInfo = methodNode.PreciseVirtualUnwindInfo;
             MetadataManager mdManager = _this._compilation.NodeFactory.MetadataManager;
             if (unwindInfo == null || !mdManager.HasStackTraceIpWithPreciseVirtualUnwind(methodNode))
             {
@@ -526,9 +584,9 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_GetMangledFilterFuncletName] = (delegate* unmanaged<IntPtr, uint, byte*>)&getMangledFilterFuncletName;
             jitImports[(int)EEApiId.EEAI_GetSignatureForMethodSymbol] = (delegate* unmanaged<IntPtr, void*, CORINFO_SIG_INFO*, int>)&getSignatureForMethodSymbol;
             jitImports[(int)EEApiId.EEAI_AddCodeReloc] = (delegate* unmanaged<IntPtr, void*, void>)&addCodeReloc;
-            jitImports[(int)EEApiId.EEAI_GetPrimitiveTypeForTrivialWasmStruct] = (delegate* unmanaged<IntPtr, CORINFO_CLASS_STRUCT_*, CorInfoType>)&getPrimitiveTypeForTrivialWasmStruct;
+            jitImports[(int)EEApiId.EEAI_GetPrimitiveTypeForLlvmStruct] = (delegate* unmanaged<IntPtr, CORINFO_CLASS_STRUCT_*, CorInfoLlvmStructUse, CorInfoType*, CorInfoType>)&getPrimitiveTypeForLlvmStruct;
             jitImports[(int)EEApiId.EEAI_GetTypeDescriptor] = (delegate* unmanaged<IntPtr, CORINFO_CLASS_STRUCT_*, TypeDescriptor*, void>)&getTypeDescriptor;
-            jitImports[(int)EEApiId.EEAI_GetAlternativeFunctionName] = (delegate* unmanaged<IntPtr, byte*>)&getAlternativeFunctionName;
+            jitImports[(int)EEApiId.EEAI_GetAlternativeFunctionName] = (delegate* unmanaged<IntPtr, int*, byte*>)&getAlternativeFunctionName;
             jitImports[(int)EEApiId.EEAI_GetExternalMethodAddress] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_CONST_LOOKUP*, int>)&getExternalMethodAddress;
             jitImports[(int)EEApiId.EEAI_GetDebugInfoForCurrentMethod] = (delegate* unmanaged<IntPtr, CORINFO_LLVM_METHOD_DEBUG_INFO*, void>)&getDebugInfoForCurrentMethod;
             jitImports[(int)EEApiId.EEAI_GetDebugInfoForInlinee] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_LLVM_METHOD_DEBUG_INFO*, void>)&getDebugInfoForInlinee;
@@ -537,12 +595,13 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_GetExceptionThrownVariable] = (delegate* unmanaged<IntPtr, IntPtr>)&getExceptionThrownVariable;
             jitImports[(int)EEApiId.EEAI_GetVirtualUnwindModel] = (delegate* unmanaged<IntPtr, CorInfoLlvmVirtualUnwindModel>)&getVirtualUnwindModel;
             jitImports[(int)EEApiId.EEAI_GetSparseVirtualUnwindInfo] = (delegate* unmanaged<IntPtr, CORINFO_LLVM_EH_CLAUSE*, int, IntPtr>)&getSparseVirtualUnwindInfo;
-            jitImports[(int)EEApiId.EEAI_GetPreciseVirtualUnwindInfo] = (delegate* unmanaged<IntPtr, uint*, uint, CORINFO_LLVM_EH_CLAUSE*, int, IntPtr>)&getPreciseVirtualUnwindInfo;
+            jitImports[(int)EEApiId.EEAI_GetPreciseVirtualUnwindInfo] = (delegate* unmanaged<IntPtr, uint*, uint, CORINFO_LLVM_EH_CLAUSE*, int, byte*, IntPtr>)&getPreciseVirtualUnwindInfo;
             jitImports[(int)EEApiId.EEAI_IsVirtualUnwindFrameVisible] = (delegate* unmanaged<IntPtr, int>)&isVirtualUnwindFrameVisible;
             jitImports[(int)EEApiId.EEAI_IsStackTraceCallSiteTrackingEnabled] = (delegate* unmanaged<IntPtr, int>)&isStackTraceCallSiteTrackingEnabled;
             jitImports[(int)EEApiId.EEAI_GetStackTraceCallSiteIndex] = (delegate* unmanaged<IntPtr, uint, uint>)&getStackTraceCallSiteIndex;
             jitImports[(int)EEApiId.EEAI_GetStackTraceIpForCallSite] = (delegate* unmanaged<IntPtr, uint, uint*, IntPtr>)&getStackTraceIpForCallSite;
             jitImports[(int)EEApiId.EEAI_GetJitTestInfo] = (delegate* unmanaged<IntPtr, CorInfoLlvmJitTestKind, CORINFO_LLVM_JIT_TEST_INFO*, void>)&getJitTestInfo;
+            jitImports[(int)EEApiId.EEAI_GetNativeCallInfo] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_SIG_INFO*, int*, int>)&getNativeCallInfo;
             jitImports[(int)EEApiId.EEAI_Count] = (void*)0x1234;
 
 #if DEBUG
@@ -573,17 +632,55 @@ namespace Internal.JitInterface
             }
         }
 
-        internal void JitFinishSingleThreadedCompilation()
+        internal static void JitSelectManagedCallingConvention(IEnumerable<CorInfoImpl> modules, ReadOnlySpan<byte> methodNames)
+        {
+            IntPtr[] contexts = modules.Select(module => (IntPtr)module._pNativeContext).ToArray();
+            fixed (IntPtr* pContexts = contexts)
+            fixed (byte* pNames = methodNames)
+            {
+                var select = (delegate* unmanaged<IntPtr*, int, byte*, nuint, void>)GetJitExport(CorJitApiId.CJAI_SelectManagedCallingConvention);
+                select(pContexts, contexts.Length, pNames, (nuint)methodNames.Length);
+            }
+        }
+
+        internal void JitFinishSingleThreadedCompilation(string methodOrder = null)
         {
             const int ErrorBufferSize = 4096;
             byte* errorBuffer = stackalloc byte[ErrorBufferSize];
             errorBuffer[0] = 0;
 
-            var pExport = (delegate* unmanaged<void*, byte*, int, byte>)GetJitExport(CorJitApiId.CJAI_FinishSingleThreadedCompilation);
-            if (pExport(_pNativeContext, errorBuffer, ErrorBufferSize) == 0)
+            fixed (byte* pMethodOrder = methodOrder == null ? null : StringToUTF8(methodOrder))
             {
-                string message = Marshal.PtrToStringUTF8((IntPtr)errorBuffer);
-                throw new InternalCompilerErrorException(string.IsNullOrEmpty(message) ? "Failed to finish the LLVM module" : message);
+                var pExport = (delegate* unmanaged<void*, byte*, byte*, int, byte>)GetJitExport(CorJitApiId.CJAI_FinishSingleThreadedCompilation);
+                if (pExport(_pNativeContext, pMethodOrder, errorBuffer, ErrorBufferSize) == 0)
+                {
+                    string message = Marshal.PtrToStringUTF8((IntPtr)errorBuffer);
+                    throw new InternalCompilerErrorException(string.IsNullOrEmpty(message) ? "Failed to finish the LLVM module" : message);
+                }
+            }
+        }
+
+        internal static string JitGetDataLayout(string triple, string expectedTriple)
+        {
+            Span<byte> layout = stackalloc byte[512];
+            fixed (byte* pTriple = StringToUTF8(triple), pExpected = StringToUTF8(expectedTriple), pLayout = layout)
+            {
+                var getLayout = (delegate* unmanaged<byte*, byte*, byte*, int, int>)GetJitExport(CorJitApiId.CJAI_GetDataLayout);
+                int length = getLayout(pTriple, pExpected, pLayout, layout.Length);
+                if (length <= 0)
+                    throw new ArgumentException($"LLVM target '{triple}' is incompatible with '{expectedTriple}'.");
+                return System.Text.Encoding.UTF8.GetString(layout[..length]);
+            }
+        }
+
+        internal static void JitWriteBitcode(string path, ReadOnlySpan<byte> nullTerminatedIr, bool debugInfo)
+        {
+            Debug.Assert(nullTerminatedIr[^1] == 0);
+            fixed (byte* pPath = StringToUTF8(path), pIr = nullTerminatedIr)
+            {
+                var write = (delegate* unmanaged<byte*, byte*, nuint, int, int>)GetJitExport(CorJitApiId.CJAI_WriteBitcode);
+                if (write(pPath, pIr, (nuint)(nullTerminatedIr.Length - 1), debugInfo ? 1 : 0) == 0)
+                    throw new IOException($"Failed to assemble LLVM bitcode for '{path}'.");
             }
         }
 
@@ -597,25 +694,6 @@ namespace Internal.JitInterface
         {
             void* pExport = GetJitExport(CorJitApiId.CJAI_EmitDebugMethodDecl);
             return ((delegate* unmanaged<void*, CORINFO_LLVM_METHOD_DECL_DEBUG_INFO*, CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE>)pExport)(_pNativeContext, pInfo);
-        }
-
-        // Converts a module in textual LLVM IR to bitcode and writes it to the file, leaving a file with the same content alone.
-        internal static void JitConvertIRToBitcode(ReadOnlySpan<byte> ir, string outputFileName)
-        {
-            const int ErrorBufferSize = 4096;
-            byte* errorBuffer = stackalloc byte[ErrorBufferSize];
-            errorBuffer[0] = 0;
-
-            fixed (byte* pIr = ir)
-            fixed (byte* pOutputFileName = StringToUTF8(outputFileName))
-            {
-                var pExport = (delegate* unmanaged<byte*, int, byte*, byte*, int, byte>)GetJitExport(CorJitApiId.CJAI_ConvertIRToBitcode);
-                if (pExport(pIr, ir.Length, pOutputFileName, errorBuffer, ErrorBufferSize) == 0)
-                {
-                    string message = Marshal.PtrToStringUTF8((IntPtr)errorBuffer);
-                    throw new InternalCompilerErrorException(string.IsNullOrEmpty(message) ? "Failed to convert the LLVM IR to bitcode" : message);
-                }
-            }
         }
 
         private static void* GetJitExport(CorJitApiId id) => s_jitExports[(int)id];

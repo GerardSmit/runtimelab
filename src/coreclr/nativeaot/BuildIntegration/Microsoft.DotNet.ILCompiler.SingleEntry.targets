@@ -29,7 +29,9 @@
     <!-- Determine _targetArchitecture from RuntimeIdentifier -->
     <_targetArchitecture>$(RuntimeIdentifier.SubString($([MSBuild]::Add($(RuntimeIdentifier.LastIndexOf('-')), 1))))</_targetArchitecture>
 
-    <_llvmPackageLayout Condition="'$(_targetArchitecture)' == 'wasm'">true</_llvmPackageLayout>
+    <!-- NAOT-LLVM: native LLVM targets use the same private SDK layout as WebAssembly. -->
+    <_llvmPackageLayout Condition="'$(_targetArchitecture)' == 'wasm' or '$(NativeCodeGen)' == 'llvm'">true</_llvmPackageLayout>
+    <PublishAotUsingRuntimePack Condition="'$(_llvmPackageLayout)' == 'true'">false</PublishAotUsingRuntimePack>
     <_hostPackageName>runtime.$(_hostOS)-$(_hostArchitecture).Microsoft.DotNet.ILCompiler</_hostPackageName>
     <_hostPackageName Condition="'$(_targetsNonPortableSdkRid)' == 'true'">runtime.$(RuntimeIdentifier).Microsoft.DotNet.ILCompiler</_hostPackageName>
     <_hostPackageName Condition="'$(IlcHostRuntimeIdentifier)' != ''">runtime.$(IlcHostRuntimeIdentifier).Microsoft.DotNet.ILCompiler</_hostPackageName>

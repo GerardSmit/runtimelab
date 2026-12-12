@@ -271,6 +271,7 @@ public:
     JitHashTable<CORINFO_CLASS_HANDLE, JitPtrKeyFuncs<CORINFO_CLASS_STRUCT_>, Type*, MallocAllocator> LlvmStructTypesMap = {{}};
     JitHashTable<CORINFO_CLASS_HANDLE, JitPtrKeyFuncs<CORINFO_CLASS_STRUCT_>, StructDesc*, MallocAllocator> StructDescMap = {{}};
     TypeDebugInfoModule* DebugTypes = nullptr;
+    bool ImplicitChecks = false;
 
     SingleThreadedCompilationContext(CorInfoLlvmSingleThreadedCompilationContextFlags flags, StringRef name)
         : Flags(flags)
@@ -282,6 +283,8 @@ public:
     static CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE EmitDebugMethodDecl(SingleThreadedCompilationContext* context, CORINFO_LLVM_METHOD_DECL_DEBUG_INFO* pInfo);
     TypeDebugInfoModule* GetDebugTypes();
     void FinishDebugInfo();
+    static void EmitObjectDebugInfo(llvm::Module& module, StringRef fileName);
+    void InlineRuntimeHelpers();
 };
 
 class Llvm
@@ -331,6 +334,7 @@ private:
     JitHashTable<ThrowHelperKey, ThrowHelperKey, ThrowHelperCode> m_throwHelperBlocksMap;
     JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_hostImportCalls; // Calls to imports the host may not provide.
     jitstd::vector<PhiPair> m_phiPairs;
+    jitstd::vector<std::pair<llvm::CallInst*, llvm::BasicBlock*>> m_tailCalls;
     FunctionInfo* m_functions;
 
     CorInfoLlvmEHModel m_ehModel;
@@ -378,8 +382,8 @@ public:
     static void ConfigureDiagnosticOutput();
     bool EnableVerboseDump();
 
-    var_types GetArgTypeForStructWasm(CORINFO_CLASS_HANDLE structHnd, structPassingKind* pPassKind);
-    var_types GetReturnTypeForStructWasm(CORINFO_CLASS_HANDLE structHnd, structPassingKind* pPassKind);
+    var_types GetArgTypeForStruct(CORINFO_CLASS_HANDLE structHnd, CorInfoCallConvExtension callConv, structPassingKind* pPassKind);
+    var_types GetReturnTypeForStruct(CORINFO_CLASS_HANDLE structHnd, CorInfoCallConvExtension callConv, structPassingKind* pPassKind);
 
 private:
     LIR::Range& CurrentRange()
@@ -402,8 +406,10 @@ private:
 
     static const HelperFuncInfo& getHelperFuncInfo(CorInfoHelpFunc helperFunc);
 
-    CorInfoType getLlvmArgTypeForArg(CorInfoType argSigType, CORINFO_CLASS_HANDLE argSigClass, bool* pIsByRef = nullptr);
-    CorInfoType getLlvmReturnType(CorInfoType sigRetType, CORINFO_CLASS_HANDLE sigRetClass, bool* pIsByRef = nullptr);
+    CorInfoType getLlvmArgTypeForArg(CorInfoType argSigType, CORINFO_CLASS_HANDLE argSigClass,
+                                     bool* pIsByRef = nullptr, CorInfoCallConvExtension convention = CorInfoCallConvExtension::Managed);
+    CorInfoType getLlvmReturnType(CorInfoType sigRetType, CORINFO_CLASS_HANDLE sigRetClass,
+                                  bool* pIsByRef = nullptr, CorInfoCallConvExtension convention = CorInfoCallConvExtension::Managed);
 
     static CorInfoType toCorInfoType(var_types varType);
     static CorInfoType getLlvmArgTypeForCallArg(CallArg* arg);
@@ -416,11 +422,24 @@ private:
     const char* GetMangledMethodName(CORINFO_METHOD_HANDLE methodHandle);
     const char* GetMangledSymbolName(void* symbol);
     const char* GetMangledFilterFuncletName(unsigned index);
-    bool GetSignatureForMethodSymbol(CORINFO_GENERIC_HANDLE symbolHandle, CORINFO_SIG_INFO* pSig);
+    bool GetSignatureForMethodSymbol(CORINFO_GENERIC_HANDLE symbolHandle, CORINFO_SIG_INFO* pSig,
+                                     CorInfoCallConvExtension* convention);
     void AddCodeReloc(void* handle);
-    CorInfoType GetPrimitiveTypeForTrivialWasmStruct(CORINFO_CLASS_HANDLE structHandle);
+    static bool isVectorCall(CorInfoCallConvExtension convention)
+    {
+        return convention == static_cast<CorInfoCallConvExtension>(CORINFO_LLVM_VECTORCALL);
+    }
+    struct NativeCallInfo
+    {
+        int fixedCount = -1;
+        int isDllImport = 0;
+    };
+    NativeCallInfo getNativeCallInfo(GenTreeCall* call);
+    CorInfoType GetStructAbiType(CORINFO_CLASS_HANDLE structHandle, CorInfoLlvmStructUse use,
+                                  CorInfoType* fields = nullptr);
+    Type* getLlvmAbiType(CorInfoType type, CORINFO_CLASS_HANDLE cls, bool vectorCall = false);
     void GetTypeDescriptor(CORINFO_CLASS_HANDLE typeHandle, TypeDescriptor* pTypeDescriptor);
-    const char* GetAlternativeFunctionName();
+    const char* GetAlternativeFunctionName(int* isExported);
     bool GetExternalMethodAddress(CORINFO_METHOD_HANDLE methodHandle, CORINFO_CONST_LOOKUP* pLookup);
     void GetDebugInfoForCurrentMethod(CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo);
     void GetDebugInfoForInlinee(CORINFO_METHOD_HANDLE inlineeHandle, CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo);
@@ -430,7 +449,7 @@ private:
     CorInfoLlvmVirtualUnwindModel GetVirtualUnwindModel();
     CORINFO_GENERIC_HANDLE GetSparseVirtualUnwindInfo(CORINFO_LLVM_EH_CLAUSE* pClauses, int count);
     CORINFO_GENERIC_HANDLE GetPreciseVirtualUnwindInfo(
-        unsigned* pAbsoluteValue, unsigned shadowFrameSize, CORINFO_LLVM_EH_CLAUSE* pClauses, int clauseCount);
+        unsigned* pAbsoluteValue, unsigned shadowFrameSize, CORINFO_LLVM_EH_CLAUSE* pClauses, int clauseCount, const uint8_t* gcMap);
     bool IsVirtualUnwindFrameVisible();
     bool IsStackTraceCallSiteTrackingEnabled();
     unsigned GetStackTraceCallSiteIndex(unsigned ilOffset);
@@ -531,7 +550,7 @@ private:
     bool computeVirtualUnwindabilityFact();
     bool addTentativePreciseVirtualUnwindFrame();
     bool addConcretePreciseVirtualUnwindFrame(unsigned computedShadowFrameSize);
-    void initializePreciseVirtualUnwindFrame();
+    void initializePreciseVirtualUnwindFrame(const uint8_t* gcMap);
     bool addVirtualUnwindFrameForExceptionHandling();
     void computeBlocksInFilters();
     ArrayStack<unsigned>* computeUnwindIndexMap();
@@ -580,6 +599,7 @@ private:
     void annotateFunctions();
     void generateEarlyProlog();
     void initializeLocals();
+    AllocaInst* createLocalAlloca(LclVarDsc* varDsc, Type* llvmType);
     void initializeBlocks();
     void generateLateProlog();
     void emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, bool mayStartAboveLimit);
@@ -587,6 +607,7 @@ private:
     void generateBlocks();
     void generateBlock(BasicBlock* block);
     void generatePhis();
+    void finalizeTailCalls();
     void generateAuxiliaryArtifacts();
     void verifyGeneratedCode();
     void displayGeneratedCode();
@@ -616,7 +637,13 @@ private:
     void buildCnsDouble(GenTreeDblCon* node);
     void buildIntegralConst(GenTreeIntConCommon* node);
     void buildPhysReg(GenTreePhysReg* physReg);
+    template <typename T>
+    void annotateNativeSignature(T* llvmFunctionOrCall, GenTreeCall* call, CORINFO_SIG_INFO* declaration = nullptr,
+                                 CorInfoCallConvExtension convention = CorInfoCallConvExtension::Managed);
+    Value* reinterpretStructValue(Value* value, Type* targetType);
+    Value* copyNativeStructArg(Value* address, CORINFO_CLASS_HANDLE structHnd);
     void buildCall(GenTreeCall* node);
+    bool canEmitMustTail(GenTreeCall* call, FunctionType* calleeType);
     void buildInd(GenTreeIndir* indNode);
     void buildBlk(GenTreeBlk* blkNode);
     void buildStoreInd(GenTreeStoreInd* storeIndOp);
@@ -651,12 +678,18 @@ private:
     bool isIndirAddressAligned(GenTreeIndir* indir);
     void emitVolatileBlockFence(bool isLoad);
     bool orderedVolatileAccesses() const;
+    bool isWasm() const
+    {
+        return m_context->Module.getTargetTriple().isWasm();
+    }
+    llvm::MaybeAlign getBlockAccessAlignment() const;
     void setLocalFieldAccessAlignment(Value* lclAddrValue, unsigned lclOffs, Instruction* loadOrStore);
 #ifdef FEATURE_SIMD
     void buildCnsVec(GenTreeVecCon* node);
 #endif // FEATURE_SIMD
 #ifdef FEATURE_HW_INTRINSICS
     void buildHWIntrinsic(GenTreeHWIntrinsic* node);
+    Value* tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args);
     llvm::FixedVectorType* getLlvmVectorType(var_types simdBaseType);
     Value* consumeSimdOperand(GenTree* operand, var_types simdBaseType);
     Value* consumeSimdScalarOperand(GenTree* operand, var_types simdBaseType);
@@ -671,6 +704,11 @@ private:
     Value* consumeSimdAddress(GenTreeHWIntrinsic* node, unsigned index);
 
 public:
+    bool IsWasmTarget() const
+    {
+        return isWasm();
+    }
+    bool SupportsNativeVector128() const;
     bool IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const;
 
 private:
@@ -688,6 +726,9 @@ private:
     void emitMemSet(Value* addr, uint8_t value, unsigned size, bool isVolatile = false);
 
     void emitJumpToThrowHelper(Value* jumpCondValue, CorInfoHelpFunc helperFunc DEBUGARG(GenTree* nodeThrowing));
+    bool tryEmitFaultingLoad(GenTreeIndir* indir);
+    Value* emitFaultingInstruction(GenTree* node, Type* resultType, ArrayRef<Value*> args, StringRef instruction,
+                                   StringRef constraints, CorInfoHelpFunc helper, Value* divisorForZeroCheck = nullptr);
     Value* emitCheckedArithmeticOperation(
         llvm::Intrinsic::ID intrinsicId, Value* op1Value, Value* op2Value DEBUGARG(GenTree* opNode));
 
@@ -699,8 +740,8 @@ private:
 
     FunctionType* createFunctionType();
     llvm::FunctionCallee consumeCallTarget(GenTreeCall* call);
-    FunctionType* createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig);
-    FunctionType* createFunctionTypeForCall(GenTreeCall* call);
+    FunctionType* createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig, CorInfoCallConvExtension convention);
+    FunctionType* createFunctionTypeForCall(GenTreeCall* call, int fixedCount = -1);
     FunctionType* createFunctionTypeForHelper(CorInfoHelpFunc helperFunc);
     CallSiteFacts getCallSiteFactsForCall(GenTreeCall* call);
     CallSiteFacts getCallSiteFactsForHelper(CorInfoHelpFunc helperFunc);
@@ -722,8 +763,8 @@ private:
     llvm::GlobalVariable* getOrCreateDataSymbol(StringRef symbolName, bool isThreadLocal = false);
     llvm::GlobalValue* getOrCreateSymbol(CORINFO_GENERIC_HANDLE symbolHandle, bool isThreadLocal = false);
 
-    Value* gepOrAddr(Value* addr, unsigned offset);
-    Value* gepOrAddrInBounds(Value* addr, unsigned offset);
+    Value* gepOrAddr(Value* addr, target_size_t offset);
+    Value* gepOrAddrInBounds(Value* addr, target_size_t offset);
     llvm::Constant* getIntPtrConst(target_size_t value, Type* llvmType = nullptr);
     Value* getShadowStack();
     Value* getShadowStackForCallee(bool isTailCall = false);
@@ -762,6 +803,10 @@ private:
     void displayValue(llvm::DbgRecord* record);
 
 public:
+    GenTree* TryImportLog2(GenTree* operand, var_types type, var_types retType);
+    bool KeepIntrinsicCall(GenTreeCall* call);
+    bool IsUnsupportedPInvokeCallConv(CorInfoCallConvExtension callConv) const;
+    bool IsMustTailCandidate(GenTreeCall* call);
     bool IsLlvmIntrinsic(NamedIntrinsic intrinsicName) const;
 
 private:

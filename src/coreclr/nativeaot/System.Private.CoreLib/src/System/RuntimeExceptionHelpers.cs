@@ -37,10 +37,11 @@ namespace System
         [ThreadStatic]
         private static bool t_allocatingOutOfMemoryException;
 
-#if TARGET_WASM
+#if TARGET_LLVM
         // NAOT-LLVM: Thread statics are not inlined on Wasm, so the storage of this one is allocated on the GC heap
         // when it is first accessed. That is in "GetRuntimeException" for the first out-of-memory exception, where the
         // allocation fails and throws again, recursing until the stack is exhausted. Allocate it when the thread starts.
+        // Native LLVM targets share the thread startup path (see "StartupCodeHelpers.Extensions.cs").
         internal static void InitializeThread()
         {
             t_allocatingOutOfMemoryException = false;

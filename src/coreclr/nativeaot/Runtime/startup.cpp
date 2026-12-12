@@ -112,7 +112,12 @@ static bool InitDLL(HANDLE hPalInstance)
         return false;
 
     // Note: The global exception handler uses RuntimeInstance
-#if !defined(FEATURE_PORTABLE_HELPERS)
+#if defined(TARGET_LLVM) && !defined(TARGET_WASM)
+    // NAOT-LLVM: native hardware faults need a fatal diagnostic even without a code manager.
+    extern bool InitializeLlvmHardwareExceptions();
+    if (!InitializeLlvmHardwareExceptions())
+        return false;
+#elif !defined(FEATURE_PORTABLE_HELPERS)
 #ifdef HOST_WINDOWS
     AddVectoredExceptionHandler(1, RhpVectoredExceptionHandler);
 #else
@@ -148,7 +153,7 @@ static bool InitDLL(HANDLE hPalInstance)
     EventPipe_FinishInitialize();
 #endif
 
-#ifndef FEATURE_PORTABLE_HELPERS
+#if !defined(FEATURE_PORTABLE_HELPERS) || (defined(TARGET_LLVM) && !defined(TARGET_WASM)) // NAOT-LLVM: Validate the native baseline.
     if (!DetectCPUFeatures())
         return false;
 #endif
@@ -161,7 +166,7 @@ static bool InitDLL(HANDLE hPalInstance)
     return true;
 }
 
-#ifndef FEATURE_PORTABLE_HELPERS
+#if !defined(FEATURE_PORTABLE_HELPERS) || (defined(TARGET_LLVM) && !defined(TARGET_WASM)) // NAOT-LLVM: Validate the native baseline.
 
 bool DetectCPUFeatures()
 {
@@ -183,6 +188,8 @@ bool DetectCPUFeatures()
         RhFailFast();
     }
 
+#ifndef TARGET_LLVM
+    // NAOT-LLVM: The LLVM writer emits no additional ISA requirements. Optional features use runtime probes.
     int missingCpuFeatures = g_requiredCpuFeatures & ~cpuFeatures;
 
     if (missingCpuFeatures != 0)
@@ -190,13 +197,14 @@ bool DetectCPUFeatures()
         PalPrintFatalError("\nThe current CPU is missing one or more of the required instruction sets.\n");
         RhFailFast();
     }
+#endif
 
     g_cpuFeatures = cpuFeatures;
 #endif // HOST_X86|| HOST_AMD64 || HOST_ARM64
 
     return true;
 }
-#endif // !FEATURE_PORTABLE_HELPERS
+#endif // !FEATURE_PORTABLE_HELPERS || (TARGET_LLVM && !TARGET_WASM)
 
 #ifdef TARGET_UNIX
 inline

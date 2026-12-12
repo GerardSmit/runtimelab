@@ -769,7 +769,8 @@ var_types Compiler::getReturnTypeForStruct(CORINFO_CLASS_HANDLE     clsHnd,
     assert(clsHnd != NO_CLASS_HANDLE);
 
 #ifdef TARGET_LLVM
-    return m_llvm->GetReturnTypeForStructWasm(clsHnd, wbReturnStruct);
+    // NAOT-LLVM: Unmanaged returns must use the target C ABI even when managed code uses a shadow stack.
+    return m_llvm->GetReturnTypeForStruct(clsHnd, callConv, wbReturnStruct);
 #else // !TARGET_LLVM
     if (structSize == 0)
     {
@@ -2011,7 +2012,7 @@ void Compiler::compSetProcessor()
     // Add virtual vector ISA. Vector128 is part of the required Wasm SIMD baseline.
     instructionSetFlags.AddInstructionSet(InstructionSet_Vector128);
 #elif defined(TARGET_LLVM)
-    // NAOT-LLVM: SIMD is opt-in ("simd128", i. e. PackedSimd); add the virtual vector ISA when it is enabled.
+    // NAOT-LLVM: WebAssembly SIMD is opt-in via "simd128" (PackedSimd).
     if (instructionSetFlags.HasInstructionSet(InstructionSet_PackedSimd))
     {
         instructionSetFlags.AddInstructionSet(InstructionSet_Vector128);
@@ -2019,6 +2020,13 @@ void Compiler::compSetProcessor()
 #endif // TARGET_ARM64
 
     assert(instructionSetFlags.Equals(EnsureInstructionSetFlagsAreValid(instructionSetFlags)));
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: The native baseline supports Vector128 independently of the WebAssembly ISA table.
+    if (m_llvm->SupportsNativeVector128())
+    {
+        instructionSetFlags.AddInstructionSet(InstructionSet_Vector128);
+    }
+#endif
     opts.setSupportedISAs(instructionSetFlags);
 
 #ifdef TARGET_XARCH
@@ -2047,6 +2055,13 @@ void Compiler::compSetProcessor()
 
 bool Compiler::notifyInstructionSetUsage(CORINFO_InstructionSet isa, bool supported) const
 {
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: The EE maps this virtual ISA to PackedSimd, which would require WebAssembly.
+    if ((isa == InstructionSet_Vector128) && m_llvm->SupportsNativeVector128())
+    {
+        return supported;
+    }
+#endif
     const char* isaString = InstructionSetToString(isa);
     JITDUMP("Notify VM instruction set (%s) %s be supported.\n", isaString, supported ? "must" : "must not");
     return info.compCompHnd->notifyInstructionSetUsage(isa, supported);

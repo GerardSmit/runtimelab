@@ -17,6 +17,13 @@
     <NoWarn>$(NoWarn);CS1998</NoWarn>
   </PropertyGroup>
 
+  <!-- Native LLVM targets publish with the LLVM code generator. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <PublishAot>true</PublishAot>
+    <NativeCodeGen>llvm</NativeCodeGen>
+    <IlcDehydrate>true</IlcDehydrate>
+  </PropertyGroup>
+
   <!-- "-p:GcStress=true": force a GC at each safe point, the first time it is reached. -->
   <ItemGroup Condition="'$(GcStress)' == 'true'">
     <IlcArg Include="--codegenopt:JitGcStress=1" />

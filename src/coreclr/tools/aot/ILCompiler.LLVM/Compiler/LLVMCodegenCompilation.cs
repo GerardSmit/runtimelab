@@ -9,6 +9,8 @@ using System.IO;
 using System.Threading.Tasks;
 
 using ILCompiler.DependencyAnalysis;
+using ILCompiler.DependencyAnalysis.Llvm;
+using ILCompiler.DependencyAnalysis.Wasm;
 using ILCompiler.DependencyAnalysisFramework;
 using ILCompiler.ObjectWriter;
 using ILLink.Shared;
@@ -26,6 +28,8 @@ namespace ILCompiler
         private Dictionary<int, CorInfoImpl> _compilationContexts = new();
         private readonly LLVMCompilationResults _compilationResults = new();
         private readonly ParallelOptions _parallelOptions;
+        private readonly HashSet<Utf8String> _orderedMethods;
+        private readonly string _methodOrder;
         private string _outputFile;
 
         internal LLVMCodegenConfigProvider Options { get; }
@@ -54,6 +58,15 @@ namespace ILCompiler
             _parallelOptions = new() { MaxDegreeOfParallelism = parallelism };
             NodeFactory = nodeFactory;
             Options = options;
+
+            if (!nodeFactory.Target.IsWasm && orderFile != null)
+            {
+                string[] names = File.ReadAllLines(orderFile);
+                _orderedMethods = new HashSet<Utf8String>();
+                foreach (string name in names)
+                    _orderedMethods.Add(new Utf8String(name));
+                _methodOrder = string.Join('\n', names);
+            }
         }
 
         protected override void CompileInternal(string outputFile, ObjectDumper dumper)
@@ -64,10 +77,21 @@ namespace ILCompiler
             _dependencyGraph.ComputeMarkedNodes();
             Console.WriteLine($"LLVM compilation to IR finished in {stopwatch.Elapsed.TotalSeconds:0.##} seconds");
 
-            // NAOT-LLVM: the data does not depend on the modules of the methods, so it is written while they are finished.
             NodeFactory.SetMarkingComplete();
-            // The metadata is the largest single piece of data: compute it next to the others instead of when the writer asks for it.
-            Parallel.ForEach([FinishModules, () => EmitObject(dumper), PrecomputeMetadata], _parallelOptions, action => action());
+            if (NodeFactory.Target.IsWasm)
+            {
+                // NAOT-LLVM: the data does not depend on the modules of the methods, so it is written while they are finished.
+                // The metadata is the largest single piece of data: compute it next to the others instead of when the writer asks for it.
+                Parallel.ForEach([FinishModules, () => EmitObject(dumper), PrecomputeMetadata], _parallelOptions, action => action());
+            }
+            else
+            {
+                // NAOT-LLVM: on native targets, stubs and data can expose method addresses. Finalize the managed calling
+                // convention only after the object writer has recorded those uses and before serializing any method.
+                EmitObject(dumper);
+                FinishModules();
+                File.WriteAllText(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "target.txt"), Options.Target);
+            }
 
             // The list is complete only now: the module of the debug info is added after the others are finished,
             // and the object writer adds its files. Remove .tmp, then .o.
@@ -84,12 +108,18 @@ namespace ILCompiler
             NodeFactory.MetadataManager.GetMetadataBlob(NodeFactory);
         }
 
+        internal void SelectManagedCallingConvention(ReadOnlySpan<byte> names)
+        {
+            if (!names.IsEmpty)
+                CorInfoImpl.JitSelectManagedCallingConvention(_compilationContexts.Values, names);
+        }
+
         private void FinishModules()
         {
             long start = Stopwatch.GetTimestamp();
             Parallel.ForEach(_compilationContexts, _parallelOptions, context =>
             {
-                context.Value.JitFinishSingleThreadedCompilation();
+                context.Value.JitFinishSingleThreadedCompilation(context.Key == 0 ? _methodOrder : null);
             });
 
             _compilationContexts = null;
@@ -149,7 +179,7 @@ namespace ILCompiler
             bool isWasm = NodeFactory.Target.IsWasm;
             if (Options.UseLlvmIrObjectWriter ?? !isWasm)
             {
-                LlvmIrObjectWriter.EmitObject(_outputFile, _dependencyGraph.MarkedNodeList, this, dumper);
+                LlvmIrObjectWriter.EmitObject(_outputFile, _dependencyGraph.MarkedNodeList, this, dumper, _parallelOptions);
             }
             else
             {
@@ -199,6 +229,9 @@ namespace ILCompiler
         private const int LargeAppMethodCount = 50_000;
 
         private int _moduleCount;
+
+        // NAOT-LLVM: the number of method modules, which also bounds the data partitions of native targets.
+        internal int ModuleCount => _moduleCount != 0 ? _moduleCount : DefaultModuleCount;
 
         private void CompileMethods(List<LLVMMethodCodeNode> methodsToCompile)
         {
@@ -251,6 +284,11 @@ namespace ILCompiler
 
         private int GetModuleIndex(MethodDesc method)
         {
+            // Listed methods must be in the same object so their final layout is independent of
+            // both parallel compilation and the order in which the graph discovers them.
+            if (_orderedMethods != null && _orderedMethods.Contains(NodeFactory.NameMangler.GetMangledMethodName(method)))
+                return 0;
+
             // Keep the methods of a type together, along with its nested types (lambdas, state machines) and the methods
             // of an instantiation of it. An edit to a source file, which moves the line numbers in the debug info of the
             // methods after it, then changes few modules.
@@ -355,6 +393,13 @@ namespace ILCompiler
         public override ISymbolNode GetExternalMethodCell(MethodDesc method, out bool isHostImport)
         {
             string name = PInvokeILProvider.GetDirectCallExternName(method);
+            if (!NodeFactory.Target.IsWasm)
+            {
+                // Only wasm-ld requires all import signatures for a symbol to agree.
+                isHostImport = false;
+                return NodeFactory.ExternFunctionSymbol(new Utf8String(LlvmAbi.GetNativeImportName(name, method, method.Signature, direct: true)));
+            }
+
             MethodDesc target = method is PInvokeTargetNativeMethod nativeMethod ? nativeMethod.Target : method;
             isHostImport = PInvokeILProvider.GetWasmImportCallInfo(target, out _, out _);
             return NodeFactory.ExternMethodCell(new Utf8String(name), method, isHostImport);

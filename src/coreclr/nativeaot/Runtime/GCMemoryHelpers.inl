@@ -170,9 +170,17 @@ extern "C" {
 }
 static const uint32_t INVALIDGCVALUE = 0xcccccccd;
 
+#if defined(TARGET_LLVM) && !defined(TARGET_WASM)
+#include "Llvm/WriteBarrier.inl" // NAOT-LLVM
+#endif
+
 FORCEINLINE void InlineWriteBarrier(void * dst, void * ref)
 {
     ASSERT(((uint8_t*)dst >= g_lowest_address) && ((uint8_t*)dst < g_highest_address))
+
+#if defined(TARGET_LLVM) && !defined(TARGET_WASM)
+    LlvmWriteWatchBarrier(dst); // NAOT-LLVM
+#endif
 
     if (((uint8_t*)ref >= g_ephemeral_low) && ((uint8_t*)ref < g_ephemeral_high))
     {
@@ -181,6 +189,9 @@ FORCEINLINE void InlineWriteBarrier(void * dst, void * ref)
         uint8_t* pCardByte = (uint8_t *)VolatileLoadWithoutBarrier(&g_card_table) + ((size_t)dst >> LOG2_CLUMP_SIZE);
         if (*pCardByte != 0xFF)
             *pCardByte = 0xFF;
+#if defined(TARGET_LLVM) && !defined(TARGET_WASM)
+        LlvmCardBundleBarrier(dst); // NAOT-LLVM
+#endif
     }
 }
 

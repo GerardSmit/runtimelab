@@ -1784,11 +1784,21 @@ namespace Internal.JitInterface
                 callingConventions = methodDesc.Signature.GetStandaloneMethodSignatureCallingConventions();
             }
 
+#if !READYTORUN
+            // NAOT-LLVM: Classify vectorcall aggregates before the importer adds a hidden return buffer.
+            if (methodDesc.Signature.IsLlvmVectorCall(methodDesc))
+                return GetLlvmVectorCallConvention(callingConventions, out suppressGCTransition);
+#endif
             return ToCorInfoCallConvExtension(callingConventions, out suppressGCTransition);
         }
 
         private static CorInfoCallConvExtension GetUnmanagedCallConv(MethodSignature signature, out bool suppressGCTransition)
         {
+#if !READYTORUN
+            // NAOT-LLVM: Indirect calls need the same vectorcall classification as direct calls.
+            if (signature.IsLlvmVectorCall())
+                return GetLlvmVectorCallConvention(signature.GetStandaloneMethodSignatureCallingConventions(), out suppressGCTransition);
+#endif
             return ToCorInfoCallConvExtension(signature.GetStandaloneMethodSignatureCallingConventions(), out suppressGCTransition);
         }
 
@@ -4753,8 +4763,8 @@ namespace Internal.JitInterface
 
             if (_compilation.TypeSystemContext.Target.IsLlvmCodegen)
             {
-                // NAOT-LLVM: The LLVM JIT binaries are built as the abstract WASM32/WASM64 machine, whatever the actual target is.
-                return (uint)(_compilation.TypeSystemContext.Target.PointerSize == 8 ? CorInfoArch.CORINFO_ARCH_WASM64 : CorInfoArch.CORINFO_ARCH_WASM32);
+                // NAOT-LLVM: Match the JIT binary by pointer size. The output architecture stays in TargetDetails.
+                return (uint)(_compilation.TypeSystemContext.Target.PointerSize == 8 ? CorInfoArch.CORINFO_ARCH_LLVM64 : CorInfoArch.CORINFO_ARCH_LLVM32);
             }
 
             switch (arch)

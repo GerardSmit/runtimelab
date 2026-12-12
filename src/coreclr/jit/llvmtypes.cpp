@@ -111,8 +111,8 @@ Type* Llvm::getLlvmTypeForStruct(CORINFO_CLASS_HANDLE structHandle)
     Type* llvmStructType;
     if (!m_context->LlvmStructTypesMap.Lookup(structHandle, &llvmStructType))
     {
-        // We treat trivial structs like their underlying types for compatibility with the native ABI.
-        CorInfoType primitiveType = GetPrimitiveTypeForTrivialWasmStruct(structHandle);
+        // Storage always uses the managed representation. Coerce at native call boundaries only.
+        CorInfoType primitiveType = GetStructAbiType(structHandle, CORINFO_LLVM_MANAGED);
         if (primitiveType != CORINFO_TYPE_UNDEF)
         {
             llvmStructType = getLlvmTypeForCorInfoType(primitiveType, NO_CLASS_HANDLE);
@@ -164,6 +164,49 @@ Type* Llvm::getLlvmTypeForStruct(CORINFO_CLASS_HANDLE structHandle)
     }
 
     return llvmStructType;
+}
+
+// The JIT represents a direct aggregate as one value. LLVM assigns the individual
+// components to physical registers. Packed fields preserve a possible short last lane.
+Type* Llvm::getLlvmAbiType(CorInfoType type, CORINFO_CLASS_HANDLE cls, bool vectorCall)
+{
+    if (type != CORINFO_TYPE_VALUECLASS)
+    {
+        return getLlvmTypeForCorInfoType(type, cls);
+    }
+
+    CorInfoType fields[4] = {};
+    CorInfoType aggregate = GetStructAbiType(cls, vectorCall ? CORINFO_LLVM_VECTORCALL_ARG : CORINFO_LLVM_NATIVE_ARG, fields);
+    assert(aggregate == CORINFO_TYPE_VALUECLASS);
+    if (fields[0] == CORINFO_TYPE_VALUECLASS)
+    {
+        // A homogeneous vector aggregate consists entirely of equal-width short
+        // vectors. Keep each vector intact so the target allocates one SIMD register.
+        unsigned count = 1;
+        while ((count < 4) && (fields[count] == CORINFO_TYPE_VALUECLASS))
+        {
+            count++;
+        }
+        unsigned size = m_info->compCompHnd->getClassSize(cls) / count;
+        assert((size == 8) || (size == 16));
+        Type* element = llvm::FixedVectorType::get(_builder.getInt32Ty(), size / 4);
+        if (count == 1)
+        {
+            return element;
+        }
+        Type* vectors[] = {element, element, element, element};
+        return llvm::StructType::get(m_context->Context, ArrayRef<Type*>(vectors, count), /* isPacked */ true);
+    }
+    ArrayStack<Type*> types(_compiler->getAllocator(CMK_Codegen));
+    for (CorInfoType field : fields)
+    {
+        if (field == CORINFO_TYPE_UNDEF)
+        {
+            break;
+        }
+        types.Push(getLlvmTypeForCorInfoType(field, NO_CLASS_HANDLE));
+    }
+    return llvm::StructType::get(m_context->Context, AsRef(types), /* isPacked */ true);
 }
 
 Type* Llvm::getLlvmTypeForVarType(var_types type)

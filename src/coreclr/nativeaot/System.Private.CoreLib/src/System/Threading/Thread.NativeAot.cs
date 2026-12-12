@@ -411,8 +411,8 @@ namespace System.Threading
             try
             {
                 t_currentThread = thread;
-#if TARGET_WASM
-                // NAOT-LLVM: Preallocate the exception dispatch data of this thread.
+#if TARGET_LLVM
+                // NAOT-LLVM: preallocate dispatch data before this thread can exhaust the heap.
                 System.Runtime.EH.InitializeThread();
                 RuntimeExceptionHelpers.InitializeThread();
 #endif

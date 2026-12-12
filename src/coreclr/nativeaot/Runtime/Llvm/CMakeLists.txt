@@ -1,66 +1,83 @@
 project(LlvmRuntime)
 
 # The runtime for non-WASM targets whose managed code is compiled by the LLVM backend ("TARGET_LLVM").
-# It shares the codegen model with WASM: a shadow stack for GC references, no unwinding of managed
-# frames, emulated exception handling. It is therefore written in pure C/C++ with no assembly code,
-# and does not depend on the target architecture beyond its pointer size.
+# A shadow stack tracks managed frames and GC references for both native and emulated
+# exception handling. The managed frame layout depends only on pointer size.
 
-# The abstract LLVM target replaces the concrete architecture of this build.
-set(LLVM_RUNTIME_DEFINITIONS TARGET_LLVM FEATURE_PORTABLE_HELPERS)
-if (CLR_CMAKE_TARGET_ARCH_AMD64 OR CLR_CMAKE_TARGET_ARCH_ARM64 OR CLR_CMAKE_TARGET_ARCH_RISCV64 OR CLR_CMAKE_TARGET_ARCH_LOONGARCH64)
-  list(APPEND LLVM_RUNTIME_DEFINITIONS TARGET_64BIT)
-else()
-  list(APPEND LLVM_RUNTIME_DEFINITIONS TARGET_32BIT FEATURE_64BIT_ALIGNMENT)
-endif()
+# Only the thunk allocator and its signature-independent entry stubs use the platform ABI.
+# Configure them before replacing the native architecture definitions with the LLVM model.
+add_subdirectory(Thunks)
+include(definitions.cmake)
+add_subdirectory(datadescriptor)
 
-# Features that depend on unwinding managed frames, on native codegen or on the cDAC contract descriptors.
-remove_definitions(
-  -DFEATURE_HIJACK
-  -DFEATURE_PERFTRACING
-  -DFEATURE_EVENT_TRACE
-  -DFEATURE_ETW
-  -DFEATURE_SUSPEND_REDIRECTION
-  -DFEATURE_SPECIAL_USER_MODE_APC
-  -DGC_DESCRIPTOR)
-
-# The architecture-specific headers (e. g. "AsmOffsetsCpu.h") of the LLVM targets.
-include_directories(BEFORE ${NATIVEAOT_RUNTIME_DIR}/wasm)
-
+# The JIT polls for suspension at loop back edges, so threads (including the regular
+# finalizer thread) can cooperate with the GC without a hijack mechanism.
 set(LLVM_RUNTIME_SOURCES ${COMMON_RUNTIME_SOURCES})
-# TODO-LLVM: the native LLVM targets are single-threaded only for now: there is no thread suspension for the GC
-# and finalizers run inline at allocation sites ("FinalizerHelpers.SingleThreaded.cpp"). Supporting threads
-# requires a finalizer thread and thread suspension.
-list(REMOVE_ITEM LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/FinalizerHelpers.cpp)
+if(CLR_CMAKE_TARGET_ARCH_AMD64 OR CLR_CMAKE_TARGET_ARCH_I386)
+  list(APPEND LLVM_RUNTIME_SOURCES X86Serialize.cpp)
+endif()
+if(CLR_CMAKE_TARGET_ARCH_AMD64 OR CLR_CMAKE_TARGET_ARCH_I386 OR CLR_CMAKE_TARGET_ARCH_ARM64)
+  list(APPEND LLVM_RUNTIME_SOURCES PlatformIntrinsics.cpp)
+endif()
+if(CLR_CMAKE_TARGET_UNIX)
+  list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/unix/cgroupcpu.cpp)
+endif()
 list(APPEND LLVM_RUNTIME_SOURCES
+  HardwareExceptions.cpp
+  $<TARGET_OBJECTS:Runtime.Llvm.Thunks>
+  $<FILTER:$<TARGET_OBJECTS:Runtime.AsmHelpers>,INCLUDE,InteropThunksHelpers|ThunkPoolThunks>
   ${NATIVEAOT_RUNTIME_DIR}/AsmOffsetsVerify.cpp
-  ${NATIVEAOT_RUNTIME_DIR}/wasm/FinalizerHelpers.SingleThreaded.cpp
-  ${NATIVEAOT_RUNTIME_DIR}/wasm/AllocFast.cpp
-  ${NATIVEAOT_RUNTIME_DIR}/wasm/ExceptionHandling/ExceptionHandling.cpp
-  ${NATIVEAOT_RUNTIME_DIR}/wasm/GcStress.cpp
-  ${NATIVEAOT_RUNTIME_DIR}/wasm/PInvoke.cpp
-  ${NATIVEAOT_RUNTIME_DIR}/wasm/StackOverflow.cpp
-  ${NATIVEAOT_RUNTIME_DIR}/wasm/StubDispatch.cpp
-  ${NATIVEAOT_RUNTIME_DIR}/wasm/WriteBarriers.cpp
+  ${LLVM_SHARED_SOURCES}
 )
 
-# The GC is compiled the same way as for the full runtime, see Full/CMakeLists.txt.
+# The server variant includes the workstation GC for single-processor hosts,
+# just like the full runtime in Full/CMakeLists.txt.
 add_library(Runtime.Llvm.GC.Workstation OBJECT ${GC_WKS_SVR_SOURCES})
-set_target_properties(Runtime.Llvm.GC.Workstation PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 0)
+add_library(Runtime.Llvm.GC.Server OBJECT ${GC_WKS_SVR_SOURCES})
+target_compile_definitions(Runtime.Llvm.GC.Server PRIVATE FEATURE_SVR_GC SERVER_GC)
+set_target_properties(Runtime.Llvm.GC.Workstation Runtime.Llvm.GC.Server PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 0)
+if(MSVC)
+  set_target_properties(Runtime.Llvm.GC.Workstation Runtime.Llvm.GC.Server PROPERTIES MSVC_DEBUG_INFORMATION_FORMAT Embedded)
+endif()
 
 add_library(Runtime.Llvm STATIC ${LLVM_RUNTIME_SOURCES} $<TARGET_OBJECTS:Runtime.Llvm.GC.Workstation>)
-add_library(EmulatedExceptionHandling STATIC ${NATIVEAOT_RUNTIME_DIR}/wasm/ExceptionHandling/ExceptionHandling.Emulated.cpp)
+add_library(Runtime.Llvm.ServerGC STATIC ${LLVM_RUNTIME_SOURCES}
+  $<TARGET_OBJECTS:Runtime.Llvm.GC.Workstation>
+  $<TARGET_OBJECTS:Runtime.Llvm.GC.Server>)
+target_compile_definitions(Runtime.Llvm.ServerGC PRIVATE FEATURE_SVR_GC)
+target_link_libraries(Runtime.Llvm.ServerGC PRIVATE llvm_gc_svr_descriptor)
+add_library(EmulatedExceptionHandling STATIC ${NATIVEAOT_RUNTIME_DIR}/Llvm/ExceptionHandling/ExceptionHandling.Emulated.cpp)
+add_library(NativeExceptionHandling STATIC NativeExceptionHandling.cpp)
+if(CLR_CMAKE_TARGET_UNIX)
+  target_compile_options(NativeExceptionHandling PRIVATE -fexceptions)
+  # FailedAllocation throws from managed code through the native allocation helper.
+  # Emit unwind info for that frame even when the rest of the runtime omits it.
+  set_property(SOURCE ${NATIVEAOT_RUNTIME_DIR}/Llvm/AllocFast.cpp APPEND PROPERTY COMPILE_OPTIONS -fexceptions)
+endif()
 add_library(standalonegc-disabled.Llvm STATIC ${STANDALONEGC_DISABLED_SOURCES})
 
-foreach(LLVM_RUNTIME_TARGET Runtime.Llvm Runtime.Llvm.GC.Workstation EmulatedExceptionHandling standalonegc-disabled.Llvm)
-  set_target_properties(${LLVM_RUNTIME_TARGET} PROPERTIES IGNORE_DEFAULT_TARGET_ARCH TRUE)
-  target_compile_definitions(${LLVM_RUNTIME_TARGET} PRIVATE ${LLVM_RUNTIME_DEFINITIONS})
-  add_dependencies(${LLVM_RUNTIME_TARGET} aot_eventing_headers)
-  if (MSVC)
-    # The FCall macros use "__VA_OPT__".
-    target_compile_options(${LLVM_RUNTIME_TARGET} PRIVATE /Zc:preprocessor)
+foreach(LLVM_RUNTIME_TARGET Runtime.Llvm.GC.Workstation Runtime.Llvm.GC.Server EmulatedExceptionHandling NativeExceptionHandling standalonegc-disabled.Llvm)
+  configure_llvm_runtime_target(${LLVM_RUNTIME_TARGET})
+endforeach()
+
+# Baseline LLVM targets can lower llvm.roundeven to a C23 libm call.
+if(CLR_CMAKE_TARGET_UNIX)
+  check_library_exists(m roundeven "" HAVE_ROUNDEVEN)
+  check_library_exists(m roundevenf "" HAVE_ROUNDEVENF)
+endif()
+foreach(LLVM_RUNTIME_TARGET Runtime.Llvm Runtime.Llvm.ServerGC)
+  configure_llvm_runtime_target(${LLVM_RUNTIME_TARGET})
+  target_link_libraries(${LLVM_RUNTIME_TARGET} PRIVATE aotminipal llvm_cdac_contract_descriptor llvm_gc_wks_descriptor)
+  if(NOT HAVE_ROUNDEVEN OR NOT HAVE_ROUNDEVENF)
+    target_sources(${LLVM_RUNTIME_TARGET} PRIVATE RoundEven.cpp)
+  endif()
+  if(NOT HAVE_ROUNDEVEN)
+    target_compile_definitions(${LLVM_RUNTIME_TARGET} PRIVATE NEED_ROUNDEVEN)
+  endif()
+  if(NOT HAVE_ROUNDEVENF)
+    target_compile_definitions(${LLVM_RUNTIME_TARGET} PRIVATE NEED_ROUNDEVENF)
   endif()
 endforeach()
-target_link_libraries(Runtime.Llvm PRIVATE aotminipal)
 
 # Get the current list of definitions
 get_compile_definitions(DEFINITIONS)
@@ -83,11 +100,13 @@ add_custom_command(
   TARGET Runtime.Llvm
   POST_BUILD
   COMMAND ${CMAKE_CXX_COMPILER} ${COMPILER_LANGUAGE} ${DEFINITIONS} ${PREPROCESSOR_FLAGS}
-          -I"${NATIVEAOT_RUNTIME_DIR}/wasm" "${ASM_OFFSETS_CSPP}" >"${CMAKE_CURRENT_BINARY_DIR}/AsmOffsets.cs"
+          -I"${NATIVEAOT_RUNTIME_DIR}/Llvm" "${ASM_OFFSETS_CSPP}" >"${CMAKE_CURRENT_BINARY_DIR}/AsmOffsets.cs"
 )
 
 install_static_library(Runtime.Llvm aotsdk nativeaot)
+install_static_library(Runtime.Llvm.ServerGC aotsdk nativeaot)
 install_static_library(EmulatedExceptionHandling aotsdk nativeaot)
+install_static_library(NativeExceptionHandling aotsdk nativeaot)
 install_static_library(standalonegc-disabled.Llvm aotsdk nativeaot)
 
 # The bootstrapper of LLVM targets does not register the OS module with a native code manager.

@@ -127,14 +127,14 @@ namespace ILCompiler.DependencyAnalysis
                 // NAOT-LLVM: code compiled by LLVM uses method-level stack trace "IP"s.
                 if (factory.Target.IsLlvmCodegen)
                 {
-                    Wasm.IWasmMethodCodeNode methodNode = (Wasm.IWasmMethodCodeNode)factory.MethodEntrypoint(entry.Method);
+                    Llvm.ILlvmMethodCodeNode methodNode = (Llvm.ILlvmMethodCodeNode)factory.MethodEntrypoint(entry.Method);
 
                     objData.EmitByte(commandReservation, command);
-                    if (factory.TypeSystemContext.WasmMethodLevelVirtualUnwindModel == Wasm.WasmMethodLevelVirtualUnwindModel.Precise)
+                    if (factory.TypeSystemContext.LlvmMethodLevelVirtualUnwindModel == Llvm.LlvmMethodLevelVirtualUnwindModel.Precise)
                     {
                         // Inlining the unwind info saves one reloc worth of bytes per method with metadata.
                         int offset = objData.CountBytes;
-                        WasmMethodPreciseVirtualUnwindInfoNode.Emit(methodNode, ref objData, factory);
+                        LlvmMethodPreciseVirtualUnwindInfoNode.Emit(methodNode, ref objData, factory);
                         Debug.Assert(offset != objData.CountBytes, $"Missing unwind info: {methodNode.GetMangledName(factory.NameMangler)}");
                     }
                     else if (factory.Target.OperatingSystem == TargetOS.Browser)

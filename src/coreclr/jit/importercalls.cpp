@@ -5507,7 +5507,7 @@ GenTree* Compiler::impIntrinsic(CORINFO_CLASS_HANDLE    clsHnd,
 
                     case CorInfoType::CORINFO_TYPE_INT:
                     case CorInfoType::CORINFO_TYPE_UINT:
-#ifdef TARGET_64BIT
+#if defined(TARGET_64BIT) || defined(TARGET_LLVM) // NAOT-LLVM: LLVM legalizes llvm.bswap.i64 on 32-bit targets.
                     case CorInfoType::CORINFO_TYPE_LONG:
                     case CorInfoType::CORINFO_TYPE_ULONG:
 #endif // TARGET_64BIT
@@ -6997,7 +6997,14 @@ GenTree* Compiler::impPrimitiveNamedIntrinsic(NamedIntrinsic        intrinsic,
                 break;
             }
 
-#if !defined(TARGET_64BIT)
+#if defined(TARGET_LLVM)
+            // NAOT-LLVM: Native LLVM can legalize ctlz for either operand width, including on 32-bit targets.
+            result = m_llvm->TryImportLog2(op1, JitType2PreciseVarType(baseJitType), retType);
+            if (result != nullptr)
+            {
+                impPopStack();
+            }
+#elif !defined(TARGET_64BIT)
             if (varTypeIsLong(baseType))
             {
                 // TODO-CQ: Adding long decomposition support is more complex
@@ -7703,9 +7710,14 @@ void Compiler::impCheckForPInvokeCall(
 
     // If we can't get the unmanaged calling convention or the calling convention is unsupported in the JIT,
     // return here without inlining the native call.
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: native LLVM targets lower x86 fastcall and its register arguments directly.
+    if (m_llvm->IsUnsupportedPInvokeCallConv(unmanagedCallConv))
+#else
     if (unmanagedCallConv == CorInfoCallConvExtension::Managed ||
         unmanagedCallConv == CorInfoCallConvExtension::Fastcall ||
         unmanagedCallConv == CorInfoCallConvExtension::FastcallMemberFunction)
+#endif
     {
         return;
     }
@@ -9155,6 +9167,14 @@ void Compiler::impMarkInlineCandidate(GenTree*               callNode,
     }
 
     GenTreeCall* call = callNode->AsCall();
+
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: some calls are kept for codegen to lower to an LLVM intrinsic.
+    if (m_llvm->KeepIntrinsicCall(call))
+    {
+        return;
+    }
+#endif
 
     // Call might not have an inline candidate info yet (will be set by impMarkInlineCandidateHelper)
     // so we assume there is always a least one candidate:
@@ -11922,7 +11942,7 @@ NamedIntrinsic Compiler::lookupNamedIntrinsic(CORINFO_METHOD_HANDLE method)
         {
             namespaceName += 1;
 
-#if defined(TARGET_XARCH) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#if defined(TARGET_XARCH) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_LLVM)
             if (strcmp(namespaceName, "Buffers.Binary") == 0)
             {
                 if (strcmp(className, "BinaryPrimitives") == 0)
@@ -11930,6 +11950,9 @@ NamedIntrinsic Compiler::lookupNamedIntrinsic(CORINFO_METHOD_HANDLE method)
                     if (strcmp(methodName, "ReverseEndianness") == 0)
                     {
                         RISCV64_ONLY(if (compOpportunisticallyDependsOn(InstructionSet_Zbb)))
+#ifdef TARGET_LLVM
+                        if (!m_llvm->IsWasmTarget()) // NAOT-LLVM: llvm.bswap on native targets.
+#endif
                         {
                             result = NI_System_Buffers_Binary_BinaryPrimitives_ReverseEndianness;
                         }

@@ -20,7 +20,12 @@
 #define STDCALL
 #endif
 
+#ifdef TARGET_LLVM
+// NAOT-LLVM: Runtime imports use the default C convention with an explicit shadow stack, including on x86.
+#define F_CALL_CONV
+#else
 #define F_CALL_CONV FASTCALL
+#endif
 #define QCALLTYPE
 
 #ifdef _MSC_VER
@@ -98,7 +103,7 @@ typedef uint8_t CODE_LOCATION;
 #define FCALL_METHOD_NAME(name, ...) name
 #define FCALL_METHOD_NAME_(tuple) FCALL_METHOD_NAME tuple
 
-#if defined(HOST_X86) && defined(HOST_WINDOWS)
+#if defined(HOST_X86) && defined(HOST_WINDOWS) && !defined(TARGET_LLVM) // NAOT-LLVM: preserve shadow stack and argument order.
 
 // x86 is special case. It supports multiple calling conventions (fastcall, stdcall, cdecl)
 // and mangles the method names according to the calling convention (eg. @fastcall@4, _stdcall@4,

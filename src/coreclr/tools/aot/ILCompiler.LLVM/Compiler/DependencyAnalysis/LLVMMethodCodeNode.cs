@@ -5,7 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 
-using ILCompiler.DependencyAnalysis.Wasm;
+using ILCompiler.DependencyAnalysis.Llvm;
 using ILCompiler.DependencyAnalysisFramework;
 
 using Internal.IL;
@@ -17,7 +17,7 @@ using CombinedDependencyList = System.Collections.Generic.List<ILCompiler.Depend
 
 namespace ILCompiler.DependencyAnalysis
 {
-    internal sealed class LLVMMethodCodeNode : DependencyNodeCore<NodeFactory>, IMethodBodyNode, IMethodCodeNode, IWasmMethodCodeNode, INodeWithDebugInfo, ISpecialUnboxThunkNode
+    internal sealed class LLVMMethodCodeNode : DependencyNodeCore<NodeFactory>, IMethodBodyNode, IMethodCodeNode, ILlvmMethodCodeNode, INodeWithDebugInfo, ISpecialUnboxThunkNode
     {
         private readonly MethodDesc _method;
         private MethodDebugInformation _debugInfo;
@@ -31,7 +31,7 @@ namespace ILCompiler.DependencyAnalysis
         }
 
         public MethodDesc Method => _method;
-        public WasmMethodPreciseVirtualUnwindInfoNode PreciseVirtualUnwindInfo { get; private set; }
+        public LlvmMethodPreciseVirtualUnwindInfoNode PreciseVirtualUnwindInfo { get; private set; }
         public bool HasDebugInfo => _debugInfo != null;
         public bool IsStateMachineMoveNextMethod => _debugInfo.IsStateMachineMoveNextMethod;
         public bool CompilationCompleted { get; set; }
@@ -56,9 +56,20 @@ namespace ILCompiler.DependencyAnalysis
 
         public override IEnumerable<DependencyListEntry> GetStaticDependencies(NodeFactory factory)
         {
-            if (factory.TypeSystemContext.IsWasmThunkTarget(_method))
+            if (factory.Target.IsWasm && factory.TypeSystemContext.IsWasmThunkTarget(_method))
             {
                 AddDependency(((LLVMCodegenNodeFactory)factory).WasmThunkPool(_method), "Thunks for the thunk target");
+            }
+
+            // A special unboxing thunk can inline its canonical target completely. The delegate still
+            // needs that target's unwind record to resolve DiagnosticMethodInfo from the boxed entrypoint.
+            // TODO-LLVM: WASM keeps its existing output for now (#179).
+            if (!factory.Target.IsWasm && IsSpecialUnboxingThunk &&
+                factory.TypeSystemContext.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise &&
+                GetUnboxingThunkTarget(factory) is LLVMMethodCodeNode target &&
+                factory.MetadataManager.HasStackTraceIpWithPreciseVirtualUnwind(target))
+            {
+                AddDependency(target, "Stack trace metadata for unboxing thunk target");
             }
 
             return _dependencies;
@@ -114,7 +125,7 @@ namespace ILCompiler.DependencyAnalysis
             }
         }
 
-        public void InitializePreciseVirtualUnwindInfo(WasmMethodPreciseVirtualUnwindInfoNode info)
+        public void InitializePreciseVirtualUnwindInfo(LlvmMethodPreciseVirtualUnwindInfoNode info)
         {
             Debug.Assert(PreciseVirtualUnwindInfo is null);
             PreciseVirtualUnwindInfo = info;

@@ -16,6 +16,9 @@ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 #endif
 
 #include "allocacheck.h" // for alloca
+#ifdef TARGET_LLVM
+#include "llvm.h" // NAOT-LLVM
+#endif
 
 //-------------------------------------------------------------
 // fgMorphInit: prepare for running the morph phases
@@ -4695,6 +4698,14 @@ GenTree* Compiler::fgMorphPotentialTailCall(GenTreeCall* call)
 
         assert(call->IsTailPrefixedCall());
         assert(call->tailCallInfo != nullptr);
+
+#ifdef TARGET_LLVM
+        // NAOT-LLVM: Keep the call and return intact for codegen to emit as musttail.
+        if (m_llvm->IsMustTailCandidate(call))
+        {
+            return nullptr;
+        }
+#endif
 
         // We do not currently handle non-standard args except for VSD stubs.
         if (!call->IsVirtualStub() && call->HasNonStandardAddedArgs(this))

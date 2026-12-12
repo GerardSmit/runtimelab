@@ -269,7 +269,7 @@ namespace ILCompiler
             Options.Add(ConditionallyRootedAssemblies);
             Options.Add(TrimmedAssemblies);
             Options.Add(RootDefaultAssemblies);
-            InitializeWasmOptions();
+            InitializeLlvmOptions();
             Options.Add(TargetArchitecture);
             Options.Add(TargetOS);
             Options.Add(Codegen);
