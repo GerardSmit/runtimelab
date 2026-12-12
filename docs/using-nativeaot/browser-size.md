@@ -108,6 +108,14 @@ Leaves the debug information out of `dotnet.native.wasm`. The saving is small, b
 
 Targets Cloudflare Workers. It turns on invariant globalization, invariant time zones and the feature switches above by default, so an app gets the savings without setting each property. An explicit value in the project file still wins. A Worker compiles its module when it loads and starts the runtime on its first request, so a smaller module also starts faster.
 
+## Reflection-based JSON
+
+Prefer source-generated JSON (`JsonSerializerContext`): it keeps only the code for the types the app serializes.
+
+When an app uses the reflection-based serializer (Blazor does), the resolver keeps a built-in converter only for types the app can use, such as a property type, an array element or a generic argument. Converters of other built-in types (for example `Int128` or `Decimal128`) are left out. This saves 400 KiB raw / 48 KiB brotli in the Blazor template. Set `TrimUnusedJsonConverters` to `false` to keep them all.
+
+With the reflection-based serializer, collections of value types (`DateOnly[]`, `List<int>`, `Dictionary<string, Guid>`) fail with "missing native code or metadata": their converters are generic types that would have to be created at run time. NativeAOT on other platforms has the same limitation. Use source generation for those types.
+
 ## What not to do
 
 - `<IlcArg Include="--reflectiondata:none" />` and `JsonSerializerIsReflectionEnabledByDefault=false` break Blazor, which needs reflection data at run time.
