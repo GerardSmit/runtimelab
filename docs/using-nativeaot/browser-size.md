@@ -106,7 +106,7 @@ Leaves the debug information out of `dotnet.native.wasm`. The saving is small, b
 <WasmCloudflareWorkers>true</WasmCloudflareWorkers>
 ```
 
-Targets Cloudflare Workers. It turns on invariant globalization, invariant time zones and the feature switches above by default, so an app gets the savings without setting each property. An explicit value in the project file still wins. Workers limit the compressed size of a script and its modules, which makes these savings matter.
+Targets Cloudflare Workers. It turns on invariant globalization, invariant time zones and the feature switches above by default, so an app gets the savings without setting each property. An explicit value in the project file still wins. A Worker compiles its module when it loads and starts the runtime on its first request, so a smaller module also starts faster.
 
 ## What not to do
 
