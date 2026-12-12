@@ -155,6 +155,15 @@ else
         Test-Application "smoke-test-jspi" "SmokeTestJspi" "run-in-browser.mjs"
         # The JS interop, with the application started by the JS runtime of the packages.
         Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs"
+        # A request handler on Cloudflare Workers, in workerd ("npm install workerd"), when it is found.
+        if ($env:WORKERD -or (Get-Command workerd -ErrorAction SilentlyContinue))
+        {
+            Test-Application "smoke-test-workers" "WorkersSmokeTest" "run-in-workerd.mjs"
+        }
+        else
+        {
+            Write-Host "Not testing Cloudflare Workers: workerd is not on the path and WORKERD is not set"
+        }
         # A Blazor application, driven in a headless Chrome.
         Test-Application "smoke-test-blazor" "BlazorSmokeTest" "run-in-browser.mjs"
     }
