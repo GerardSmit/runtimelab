@@ -192,8 +192,24 @@ namespace ILCompiler
             CompileMethods(methodsToCompile);
         }
 
+        // Compiling the methods of a module is sequential, and a batch of methods waits for its biggest module, so a big app
+        // needs smaller modules to use its threads. Small apps keep fewer modules: each one costs the native build some setup.
+        private const int DefaultModuleCount = 64;
+        private const int LargeAppModuleCount = 256;
+        private const int LargeAppMethodCount = 50_000;
+
+        private int _moduleCount;
+
         private void CompileMethods(List<LLVMMethodCodeNode> methodsToCompile)
         {
+            if (_moduleCount == 0)
+            {
+                // The first batch holds most of an app. The count must not change within a compilation.
+                _moduleCount = Options.MaxLlvmModuleCount != 0
+                    ? Options.MaxLlvmModuleCount
+                    : (methodsToCompile.Count >= LargeAppMethodCount ? LargeAppModuleCount : DefaultModuleCount);
+            }
+
             if (Logger.IsVerbose)
             {
                 Logger.LogMessage($"Compiling {methodsToCompile.Count} methods...");
@@ -201,7 +217,7 @@ namespace ILCompiler
 
             // The module of a method depends on nothing but the method, and the methods of a module are compiled in
             // list order. An edit then leaves the other modules unchanged, and the native build can skip them.
-            var methodsByModule = new List<LLVMMethodCodeNode>[Options.MaxLlvmModuleCount];
+            var methodsByModule = new List<LLVMMethodCodeNode>[_moduleCount];
             foreach (LLVMMethodCodeNode methodCodeNode in methodsToCompile)
             {
                 (methodsByModule[GetModuleIndex(methodCodeNode.Method)] ??= new()).Add(methodCodeNode);
@@ -235,8 +251,8 @@ namespace ILCompiler
 
         private int GetModuleIndex(MethodDesc method)
         {
-            // Keep the methods of a type together, along with its nested types (lambdas, state machines) and all of
-            // its instantiations. An edit to a source file, which moves the line numbers in the debug info of the
+            // Keep the methods of a type together, along with its nested types (lambdas, state machines) and the methods
+            // of an instantiation of it. An edit to a source file, which moves the line numbers in the debug info of the
             // methods after it, then changes few modules.
             uint hash = 2166136261;
             if (method.OwningType.GetTypeDefinition() is MetadataType { IsModuleType: false } type)
@@ -249,6 +265,15 @@ namespace ILCompiler
                 hash = Hash(hash, type.Namespace.AsSpan());
                 hash = Hash(hash, "."u8);
                 hash = Hash(hash, type.Name.AsSpan());
+
+                // The instantiations of a generic type go to modules of their own: a type like Dictionary has thousands of
+                // methods over its instantiations, and compiling them on one thread would bound the whole batch.
+                Instantiation instantiation = method.OwningType.Instantiation;
+                for (int i = 0; i < instantiation.Length; i++)
+                {
+                    hash = Hash(hash, "<"u8);
+                    hash = Hash(hash, NodeFactory.NameMangler.GetMangledTypeName(instantiation[i]).AsSpan());
+                }
             }
             else
             {
@@ -256,7 +281,7 @@ namespace ILCompiler
                 hash = Hash(hash, NodeFactory.NameMangler.GetMangledMethodName(method).AsSpan());
             }
 
-            return (int)(hash % (uint)Options.MaxLlvmModuleCount);
+            return (int)(hash % (uint)_moduleCount);
 
             // FNV-1a. "string.GetHashCode" differs between processes.
             static uint Hash(uint hash, ReadOnlySpan<byte> bytes)
