@@ -255,13 +255,16 @@ function downloadFiles(dir) {
             if (statSync(path).isDirectory()) { walk(path); continue; }
             if (/\.(br|gz|debug\.wasm|map|pdb|json|d\.ts|mjs\.map)$/.test(entry) && !/\.boot\.json$/.test(entry)) continue;
             if (/^(run-in-|measure-)/.test(entry)) continue;
+            // The loader picks one ICU shard from the browser's language; the English one is counted.
+            if (/^icudt_(?!EFIGS)/.test(entry)) continue;
             if (/\.(dll|wasm|js|mjs|dat|webcil|html|css|ico|png)$/.test(entry) || /blazor\.boot\.json$/.test(entry)) files.push(path);
         }
     };
     const root = existsSync(join(dir, 'wwwroot')) ? join(dir, 'wwwroot') : dir;
     walk(root);
     return files.map(path => {
-        const content = readFileSync(path);
+        // The published module counts as the analyzed one, which a lever may have post-processed (wasm-opt).
+        const content = /^dotnet\.native(\.[a-z0-9]+)?\.wasm$/.test(basename(path)) ? bytes : readFileSync(path);
         return { name: path.slice(root.length + 1).replace(/\\/g, '/'), raw: content.length, brotli: brotli(content) };
     }).sort((a, b) => b.raw - a.raw);
 }

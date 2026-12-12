@@ -14,9 +14,14 @@ pwsh eng/pipelines/runtimelab/browser-size/measure-browser-size.ps1 -Apps blazor
 - `-Apps`: `blazor` is the Blazor project template (`../smoke-test-blazor`); `worker` is `worker-app`, a
   Workers-style request handler (hello world plus a route that calls `HttpClient` and returns JSON).
 - `-Variants`: the size levers in `$Levers` of the script, for example `nodebug`, `size`
-  (`OptimizationPreference=Size`), `invariant`, `switches` (feature switches), `nostacktrace`,
-  `noreflection` (`--reflectiondata:none`), `wasmopt` (`wasm-opt -Oz` on the linked module), `all`, and
-  `upstream` (the same application on the runtime of the .NET SDK, for reference).
+  (`OptimizationPreference=Size`), `invariant`, `invarianttz` (`InvariantTimezone`), `switches` (feature
+  switches), `nostacktrace`, `noreflection` (`--reflectiondata:none`), `nojsonreflection`
+  (`JsonSerializerIsReflectionEnabledByDefault=false`), `wasmopt` (`wasm-opt -Oz` on a copy of the linked
+  module, which then counts as the downloaded one), `workers` (the defaults of a Cloudflare Workers
+  application), `all`, and `upstream` (the same application on the runtime of the .NET SDK, for reference).
+  Some levers break an application (`noreflection` and `nojsonreflection` break Blazor); the Blazor publish
+  can be checked with the `run-in-browser.mjs` it contains.
+- `-NoPublish` analyzes the existing publishes again.
 - `-PackagesPath` defaults to the packages of this repository's build; `-WorkRoot` to
   `artifacts/naot-llvm-browser-size`.
 
@@ -24,7 +29,8 @@ Each run publishes with `IlcGenerateMstatFile=true`, which also makes the linker
 and runs `analyze-wasm-size.mjs` over the module and the map. Its output (`size.txt`, `size.json` next to each
 publish) has:
 
-- the files a browser downloads, raw and brotli (quality 11);
+- the files a browser downloads, raw and brotli (quality 11); of the ICU shards of the SDK's runtime, only
+  `icudt_EFIGS.dat` is counted, which the loader picks for English;
 - the module's sections;
 - code per input library (managed, ICU, the runtime, the GC, libc, ...), the managed code per assembly and per
   namespace (from the ILC symbol names);

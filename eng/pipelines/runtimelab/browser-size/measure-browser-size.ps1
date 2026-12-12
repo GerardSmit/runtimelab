@@ -34,6 +34,11 @@ $Levers = [ordered]@{
     "nojsonreflection" = @{ Args = @("-p:JsonSerializerIsReflectionEnabledByDefault=false") }
     "nostacktrace" = @{ Args = @("-p:StackTraceSupport=false") }
     "noreflection" = @{ Args = @("-p:SizeIlcArgs=--reflectiondata:none") }
+    # The defaults of a Cloudflare Workers application (WasmCloudflareWorkers).
+    "workers"      = @{ Args = @("-p:InvariantGlobalization=true", "-p:InvariantTimezone=true",
+                                 "-p:UseSystemResourceKeys=true", "-p:EventSourceSupport=false", "-p:DebuggerSupport=false",
+                                 "-p:MetricsSupport=false", "-p:HttpActivityPropagationSupport=false",
+                                 "-p:NullabilityInfoContextSupport=false", "-p:XmlResolverIsNetworkingEnabledByDefault=false") }
     "wasmopt"      = @{ Args = @("-p:NativeDebugSymbols=false"); WasmOpt = @("-Oz") }
     "all"          = @{ Args = @("-p:NativeDebugSymbols=false", "-p:OptimizationPreference=Size", "-p:InvariantGlobalization=true",
                                  "-p:UseSystemResourceKeys=true", "-p:EventSourceSupport=false", "-p:DebuggerSupport=false",

@@ -9,6 +9,8 @@
     <SelfContained>true</SelfContained>
     <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
     <UseAppHost>false</UseAppHost>
+    <!-- The JSExport generator needs it; the NativeAOT-LLVM targets set it, the WebAssembly SDK does not. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 
     <!-- Started from JS ("worker.mjs"), which calls the exported request handler. -->
     <DotNetJsApi>true</DotNetJsApi>
