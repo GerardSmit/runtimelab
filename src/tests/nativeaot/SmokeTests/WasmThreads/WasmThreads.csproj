@@ -9,13 +9,24 @@
     <!-- Needs a threaded runtime and libraries (WasmEnableThreads). -->
     <CLRTestTargetUnsupported Condition="'$(TargetsWasm)' != 'true' or '$(WasmEnableThreads)' != 'true'">true</CLRTestTargetUnsupported>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- On the browser, a thread which ended only gives its worker back once the main thread returns to its event
          loop, and Main does not return until all tests ran. So every thread the tests start needs a worker of its own:
-         about 25, plus the thread pool's. -->
-    <WasmPThreadPoolInitialSize>Math.max(globalThis.navigator?.hardwareConcurrency??0,4)+32</WasmPThreadPoolInitialSize>
+         about 30, plus the thread pool's. -->
+    <WasmPThreadPoolInitialSize>Math.max(globalThis.navigator?.hardwareConcurrency??0,4)+40</WasmPThreadPoolInitialSize>
   </PropertyGroup>
 
   <ItemGroup>
     <Compile Include="WasmThreads.cs" />
+    <Compile Include="MemoryOrdering.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="WasmThreads.IL.ilproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- pthread_create, to attach threads the runtime did not start. -->
+    <DirectPInvoke Include="libc" Condition="'$(TargetOS)' == 'wasi'" />
   </ItemGroup>
 </Project>

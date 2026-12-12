@@ -8,12 +8,13 @@ using System.Threading;
 using System.Threading.Tasks;
 
 // Managed threads on a threaded WebAssembly build (WasmEnableThreads).
-public static class Program
+public static partial class Program
 {
     private static int s_failed;
 
     public static int Main()
     {
+        Run(nameof(UnboxingStubLookupsOnFirstUse), UnboxingStubLookupsOnFirstUse);
         Run(nameof(StartAndJoin), StartAndJoin);
         Run(nameof(ThreadStaticsArePerThread), ThreadStaticsArePerThread);
         Run(nameof(InterlockedAcrossThreads), InterlockedAcrossThreads);
@@ -25,6 +26,9 @@ public static class Program
         Run(nameof(FinalizerThread), FinalizerThread);
         Run(nameof(ThreadPoolTasks), ThreadPoolTasks);
         Run(nameof(StackLimitsOnOtherThreads), StackLimitsOnOtherThreads);
+        Run(nameof(EnterCooperativeModeWhileCompacting), EnterCooperativeModeWhileCompacting);
+        Run(nameof(VolatileFieldsOfPackedStructs), VolatileFieldsOfPackedStructs);
+        Run(nameof(VolatileBlockOperations), VolatileBlockOperations);
 
         Console.WriteLine(s_failed == 0 ? "All passed" : $"{s_failed} failed");
         return s_failed == 0 ? 100 : 1;
