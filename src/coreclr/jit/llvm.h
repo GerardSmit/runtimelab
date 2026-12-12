@@ -670,6 +670,11 @@ private:
     void setSimdAccessAlignment(Value* loadOrStore);
     void setIndirAccessProperties(GenTreeIndir* indir, Instruction* loadOrStore);
     bool orderedVolatileAccesses() const;
+    bool isWasm() const
+    {
+        return m_context->Module.getTargetTriple().isWasm();
+    }
+    llvm::MaybeAlign getBlockAccessAlignment() const;
     void setLocalFieldAccessAlignment(Value* lclAddrValue, unsigned lclOffs, Instruction* loadOrStore);
 #ifdef FEATURE_SIMD
     void buildCnsVec(GenTreeVecCon* node);
@@ -691,6 +696,10 @@ private:
     Value* consumeSimdAddress(GenTreeHWIntrinsic* node, unsigned index);
 
 public:
+    bool IsWasmTarget() const
+    {
+        return isWasm();
+    }
     bool SupportsNativeVector128() const;
     bool IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const;
 
@@ -785,7 +794,9 @@ private:
     void displayValue(llvm::DbgRecord* record);
 
 public:
-    GenTree* TryImportLog2(GenTree* operand, var_types type);
+    GenTree* TryImportLog2(GenTree* operand, var_types type, var_types retType);
+    bool KeepIntrinsicCall(GenTreeCall* call);
+    bool IsMustTailCandidate(GenTreeCall* call);
     bool IsLlvmIntrinsic(NamedIntrinsic intrinsicName) const;
 
 private:

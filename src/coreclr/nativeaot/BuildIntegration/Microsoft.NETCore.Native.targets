@@ -368,7 +368,6 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(NativeLib)' != ''" Include="--nativelib" />
       <IlcArg Condition="'$(CustomNativeMain)' == 'true'" Include="--splitinit" />
       <IlcArg Condition="'$(ExportsFile)' != ''" Include="--exportsfile:$(ExportsFile)" />
-      <!-- NAOT-LLVM: Native LLVM runtimes include the descriptor. The WebAssembly runtime omits it. -->
       <IlcArg Condition="'$(_targetOS)' == 'win' and '$(DebuggerSupport)' != 'false'" Include="--export-dynamic-symbol:DotNetRuntimeContractDescriptor,DATA" />
       <IlcArg Condition="'$(_targetOS)' != 'win' and '$(_targetArchitecture)' != 'wasm' and '$(DebuggerSupport)' != 'false'" Include="--export-dynamic-symbol:DotNetRuntimeContractDescriptor" />
       <IlcArg Condition="'$(_targetOS)' == 'freebsd' and '$(IsNativeExecutable)' == 'true'" Include="--export-dynamic-symbol:__progname;--export-dynamic-symbol:environ" />
@@ -446,7 +445,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(_InstrumentReachability)' == 'true' or '$(_ReachabilityInstrumentationFile)' != ''" Include="--nopreinitstatics" />
       <!-- NAOT-LLVM: A rebuilt compiler or JIT can change bitcode and stack layouts without changing the response file. -->
       <_IlcLlvmToolInput Condition="'$(NativeCodeGen)' == 'llvm' and '$(IlcToolsPath)' != ''"
-                         Include="$(IlcToolsPath)/ilc*;$(IlcToolsPath)/*clrjit_universal_llvm*"
+                         Include="$(IlcToolsPath)/ilc*;$(IlcToolsPath)/ILCompiler.*.dll;$(IlcToolsPath)/*clrjit_universal_llvm*"
                          Exclude="$(IlcToolsPath)/*.pdb" />
     </ItemGroup>
 
@@ -549,6 +548,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     <PropertyGroup>
       <_CompileLlvmArgs>--target=$(_IlcCompiledTarget) -c $(IlcLlvmClangOptimization) -Wno-override-module</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -fPIC</_CompileLlvmArgs>
+      <!-- NAOT-LLVM: the runtime verifies SSE4.2 (including CRC32) and POPCNT at startup. LLVM needs the CRC32
+           feature explicitly to select the crc32 intrinsics. Added to, rather than replacing, the target's features. -->
+      <_CompileLlvmArgs Condition="'$(_targetArchitecture)' == 'x64' or '$(_targetArchitecture)' == 'x86'">$(_CompileLlvmArgs) -msse4.2 -mcrc32 -mpopcnt</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' == 'win'">$(_CompileLlvmArgs) -g -gcodeview</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -g</_CompileLlvmArgs>
       <!-- ILC leaves unchanged modules alone, so a change of the compiler or its arguments has to be an input too. -->

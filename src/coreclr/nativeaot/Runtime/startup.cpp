@@ -123,7 +123,7 @@ static bool InitDLL(HANDLE hPalInstance)
 #else
     PalSetHardwareExceptionHandler(RhpHardwareExceptionHandler);
 #endif
-#endif
+#endif // !FEATURE_PORTABLE_HELPERS
 
 #ifdef STRESS_LOG
     uint32_t dwTotalStressLogSize = (uint32_t)g_pRhConfig->GetTotalStressLogSize();
@@ -153,8 +153,7 @@ static bool InitDLL(HANDLE hPalInstance)
     EventPipe_FinishInitialize();
 #endif
 
-#if !defined(FEATURE_PORTABLE_HELPERS) || (defined(TARGET_LLVM) && !defined(HOST_WASM))
-    // NAOT-LLVM: Native LLVM code relies on the same minimum CPU features as other native AOT code.
+#if !defined(FEATURE_PORTABLE_HELPERS) || (defined(TARGET_LLVM) && !defined(TARGET_WASM)) // NAOT-LLVM: Validate the native baseline.
     if (!DetectCPUFeatures())
         return false;
 #endif
@@ -167,7 +166,7 @@ static bool InitDLL(HANDLE hPalInstance)
     return true;
 }
 
-#if !defined(FEATURE_PORTABLE_HELPERS) || (defined(TARGET_LLVM) && !defined(HOST_WASM)) // NAOT-LLVM: Validate the native baseline.
+#if !defined(FEATURE_PORTABLE_HELPERS) || (defined(TARGET_LLVM) && !defined(TARGET_WASM)) // NAOT-LLVM: Validate the native baseline.
 
 bool DetectCPUFeatures()
 {
@@ -205,7 +204,7 @@ bool DetectCPUFeatures()
 
     return true;
 }
-#endif // !FEATURE_PORTABLE_HELPERS || (TARGET_LLVM && !HOST_WASM)
+#endif // !FEATURE_PORTABLE_HELPERS || (TARGET_LLVM && !TARGET_WASM)
 
 #ifdef TARGET_UNIX
 inline

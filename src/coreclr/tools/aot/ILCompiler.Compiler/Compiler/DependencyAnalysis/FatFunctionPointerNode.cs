@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using Internal.Runtime;
 using Internal.Text;
 using Internal.TypeSystem;
 
@@ -38,11 +37,7 @@ namespace ILCompiler.DependencyAnalysis
         }
 
         int ISymbolDefinitionNode.Offset => 0;
-        int ISymbolNode.Offset => GetTag(Method.Context.Target);
-
-        // NAOT-LLVM: ILC must configure the JIT to test the same bit that it sets on the pointer.
-        public static int GetTag(TargetDetails target) => target.Architecture == TargetArchitecture.Wasm32
-            ? FatFunctionPointerConstants.Wasm32 : FatFunctionPointerConstants.Native;
+        int ISymbolNode.Offset => Method.Context.Target.Architecture == TargetArchitecture.Wasm32 ? 1 << 31 : 2;
 
         public override bool IsShareable => true;
 

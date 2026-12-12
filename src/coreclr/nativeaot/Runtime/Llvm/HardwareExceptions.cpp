@@ -38,22 +38,29 @@ static bool IsStackFault(Thread* thread, uintptr_t address)
 }
 
 #ifdef HOST_WINDOWS
-static LONG WINAPI HandleFault(PEXCEPTION_POINTERS exception)
+static bool IsHardwareFault(DWORD code)
 {
+    return code == EXCEPTION_STACK_OVERFLOW || code == EXCEPTION_ACCESS_VIOLATION ||
+        code == EXCEPTION_IN_PAGE_ERROR || code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_INT_OVERFLOW;
+}
+
+static Thread* GetCooperativeThread()
+{
+    Thread* thread = ThreadStore::GetCurrentThreadIfAvailable();
+    return thread != nullptr && thread->IsCurrentThreadInCooperativeMode() ? thread : nullptr;
+}
+
+// Vectored handlers run before any frame-based handler, so only act on the implicit
+// checks of managed code: the fault map lists the exact IP of each of them.
+static LONG WINAPI RecoverFault(PEXCEPTION_POINTERS exception)
+{
+#ifdef HOST_AMD64
     auto record = exception->ExceptionRecord;
     DWORD code = record->ExceptionCode;
-    if (code != EXCEPTION_STACK_OVERFLOW && code != EXCEPTION_ACCESS_VIOLATION &&
-        code != EXCEPTION_IN_PAGE_ERROR && code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != EXCEPTION_INT_OVERFLOW)
-        return EXCEPTION_CONTINUE_SEARCH;
-
-    Thread* thread = ThreadStore::GetCurrentThreadIfAvailable();
-    if (thread == nullptr || !thread->IsCurrentThreadInCooperativeMode())
-        return EXCEPTION_CONTINUE_SEARCH;
-
-#ifdef HOST_AMD64
     bool divide = code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_INT_OVERFLOW;
-    if (divide || (code == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2 &&
-                   record->ExceptionInformation[0] == 0 && record->ExceptionInformation[1] < 4096))
+    if ((divide || (code == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2 &&
+                    record->ExceptionInformation[0] == 0 && record->ExceptionInformation[1] < 4096)) &&
+        GetCooperativeThread() != nullptr)
     {
         uintptr_t recovery = GetLlvmFaultRecovery(exception->ContextRecord->Rip, divide);
         if (recovery != 0)
@@ -63,6 +70,20 @@ static LONG WINAPI HandleFault(PEXCEPTION_POINTERS exception)
         }
     }
 #endif
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+// Native code can handle its own faults, even in cooperative mode (for example, a
+// SuppressGCTransition P/Invoke). Diagnose only those that no handler claimed.
+static LPTOP_LEVEL_EXCEPTION_FILTER previousFilter;
+
+static LONG WINAPI HandleUnhandledFault(PEXCEPTION_POINTERS exception)
+{
+    auto record = exception->ExceptionRecord;
+    DWORD code = record->ExceptionCode;
+    Thread* thread = IsHardwareFault(code) ? GetCooperativeThread() : nullptr;
+    if (thread == nullptr)
+        return previousFilter != nullptr ? previousFilter(exception) : EXCEPTION_CONTINUE_SEARCH;
 
     const char* message = arithmeticFault;
     if (code == EXCEPTION_STACK_OVERFLOW)
@@ -78,7 +99,10 @@ static LONG WINAPI HandleFault(PEXCEPTION_POINTERS exception)
 
 bool InitializeLlvmHardwareExceptions()
 {
-    return AddVectoredExceptionHandler(0, HandleFault) != nullptr;
+    if (AddVectoredExceptionHandler(1, RecoverFault) == nullptr)
+        return false;
+    previousFilter = SetUnhandledExceptionFilter(HandleUnhandledFault);
+    return true;
 }
 
 void InitializeLlvmExceptionStack()

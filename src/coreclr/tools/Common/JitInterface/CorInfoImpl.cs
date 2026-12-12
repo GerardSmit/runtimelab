@@ -5141,7 +5141,7 @@ namespace Internal.JitInterface
 #else
         private bool notifyInstructionSetUsage(InstructionSet instructionSet, bool supportEnabled)
         {
-            // NAOT-LLVM: Use the configured ISA table, which is shared by the WebAssembly pointer widths.
+            // NAOT-LLVM: the instruction sets of LLVM codegen are those of the abstract LLVM (WASM) machine, not the target architecture.
             instructionSet = InstructionSetFlags.ConvertToImpliedInstructionSetForVectorInstructionSets(_compilation.InstructionSetSupport.Architecture, instructionSet);
 
             Debug.Assert(!_compilation.InstructionSetSupport.NonSpecifiableFlags.HasInstructionSet(instructionSet));

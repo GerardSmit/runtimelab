@@ -1,4 +1,4 @@
-// Licensed to the .NET Foundation under one or more agreements.
+﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
@@ -130,9 +130,10 @@ namespace Internal.JitInterface
                 if (method.IsUnmanagedCallersOnly)
                 {
                     pSig->callConv = CorInfoCallConv.CORINFO_CALLCONV_UNMANAGED;
-                    // A method's calling convention comes from its attributes, not the
-                    // managed MethodDef signature. Reserve zero for non-function symbols.
-                    return 1 + (int)GetUnmanagedCallConv(method, out _);
+                    // NAOT-LLVM: on native targets, the calling convention comes from the method's attributes, not
+                    // the managed MethodDef signature. Reserve zero for non-function symbols. WASM has one convention.
+                    if (!method.Context.Target.IsWasm)
+                        return 1 + (int)GetUnmanagedCallConv(method, out _);
                 }
                 return 1;
             }

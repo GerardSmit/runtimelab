@@ -50,7 +50,7 @@ namespace ILCompiler
             {
                 _ryujitOptions = [.. _ryujitOptions, new("JitGcPollLoops", "1"), new("JitOrderedVolatile", "1")];
             }
-            _ryujitOptions = [.. _ryujitOptions, new("JitFatPointerMask", FatFunctionPointerNode.GetTag(_context.Target).ToString("X"))];
+            _ryujitOptions = [.. _ryujitOptions, new("JitFatPointerMask", (_context.Target.Architecture == TargetArchitecture.Wasm32 ? 1 << 31 : 2).ToString("X"))];
             JitConfigProvider.Initialize(_context.Target, jitFlags, _ryujitOptions, _jitPath);
             _config.ValidateTarget(_context.Target);
             DependencyAnalyzerBase<NodeFactory> graph = CreateDependencyGraph(factory, new ObjectNode.ObjectNodeComparer(new CompilerComparer()));
@@ -100,11 +100,22 @@ namespace ILCompiler
             if (target.IsWasm != (target.OperatingSystem is TargetOS.Browser or TargetOS.Wasi))
                 throw new ArgumentException($"Incompatible LLVM architecture and OS: {arch}-{platform}.");
 
-            Target = _defaultTriple = $"{arch}-{platform}";
-            ExceptionHandlingModel = target.OperatingSystem == TargetOS.Browser
+            // NAOT-LLVM: WASM keeps its historical defaults (the build integration passes the actual target).
+            Target = _defaultTriple = target.IsWasm ? WasmDefaultTarget : $"{arch}-{platform}";
+            ExceptionHandlingModel = target.IsWasm
                 ? CorInfoLlvmEHModel.CORINFO_LLVM_EH_WASM
                 : CorInfoLlvmEHModel.CORINFO_LLVM_EH_EMULATED;
         }
+
+        // https://llvm.org/docs/LangRef.html#langref-datalayout
+        // e litte endian, mangled names
+        // m:e ELF mangling
+        // p:32:32 pointer size 32, abi 32
+        // i64:64 64 ints aligned 64
+        // n:32:64 native widths
+        // S128 natural alignment of stack
+        private const string WasmDefaultDataLayout = "e-m:e-p:32:32-i64:64-n32:64-S128";
+        private const string WasmDefaultTarget = "wasm32-unknown-emscripten";
 
         internal void ValidateTarget(TargetDetails target)
         {
@@ -116,6 +127,12 @@ namespace ILCompiler
                 throw new ArgumentException("Native LLVM exception handling requires an Itanium ABI target or Windows x64/arm64.");
             if (Target.Length == 0 || !Target.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
                 throw new ArgumentException($"Invalid LLVM target '{Target}'.");
+
+            if (target.IsWasm)
+            {
+                DataLayout ??= WasmDefaultDataLayout;
+                return;
+            }
 
             string layout = CorInfoImpl.JitGetDataLayout(Target, _defaultTriple);
             if (DataLayout != null && DataLayout != layout)

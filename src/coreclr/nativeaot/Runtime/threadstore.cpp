@@ -317,8 +317,7 @@ void ThreadStore::SuspendAllThreads(bool waitForGCEvent)
         }
     }
 
-// NAOT-LLVM: native LLVM uses the portable frame layout without the platform TARGET_* definitions.
-#if defined(TARGET_ARM) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(FEATURE_LLVM_WEAK_ORDERING)
+#if defined(TARGET_ARM) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(FEATURE_LLVM_WEAK_ORDERING) // NAOT-LLVM
     // Flush the store buffers on all CPUs, to ensure that all changes made so far are seen
     // by the GC threads. This only matters on weak memory ordered processors as
     // the strong memory ordered processors wouldn't have reordered the relevant writes.
@@ -326,7 +325,7 @@ void ThreadStore::SuspendAllThreads(bool waitForGCEvent)
     // left alone by suspension to flush their writes that they made before they switched to
     // preemptive mode.
     minipal_memory_barrier_process_wide();
-#endif
+#endif //TARGET_ARM || TARGET_ARM64 || TARGET_LOONGARCH64
 }
 
 void ThreadStore::ResumeAllThreads(bool waitForGCEvent)
@@ -337,7 +336,7 @@ void ThreadStore::ResumeAllThreads(bool waitForGCEvent)
     }
     END_FOREACH_THREAD
 
-#if defined(TARGET_ARM) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(FEATURE_LLVM_WEAK_ORDERING)
+#if defined(TARGET_ARM) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(FEATURE_LLVM_WEAK_ORDERING) // NAOT-LLVM
         // Flush the store buffers on all CPUs, to ensure that they all see changes made
         // by the GC threads. This only matters on weak memory ordered processors as
         // the strong memory ordered processors wouldn't have reordered the relevant reads.
@@ -345,7 +344,7 @@ void ThreadStore::ResumeAllThreads(bool waitForGCEvent)
         // the runtime was suspended and that will return to cooperative mode after the runtime
         // is restarted.
         minipal_memory_barrier_process_wide();
-#endif
+#endif //TARGET_ARM || TARGET_ARM64 || TARGET_LOONGARCH64
 
     RhpTrapThreads &= ~(uint32_t)TrapThreadsFlags::TrapThreads;
     GCHeapUtilities::GetGCHeap()->SetSuspensionPending(false);

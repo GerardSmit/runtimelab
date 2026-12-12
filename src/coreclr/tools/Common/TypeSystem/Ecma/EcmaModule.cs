@@ -601,15 +601,16 @@ namespace Internal.TypeSystem.Ecma
                 return parent;
 
             // NAOT-LLVM: A vararg MemberRef can target a local MethodDef or a method on a referenced type.
-            BlobReader signatureReader = _metadataReader.GetBlobReader(memberReference.Signature);
             object nativeCall = null;
-            ResolveLlvmVarArgs(signatureReader, parent, handle, ref nativeCall);
+            ResolveLlvmVarArgs(_metadataReader.GetBlobReader(memberReference.Signature), parent, handle, ref nativeCall);
             if (nativeCall != null)
                 return nativeCall;
 
             TypeDesc parentTypeDesc = parent as TypeDesc;
             if (parentTypeDesc != null)
             {
+                BlobReader signatureReader = _metadataReader.GetBlobReader(memberReference.Signature);
+
                 EcmaSignatureParser parser = new EcmaSignatureParser(this, signatureReader, NotFoundBehavior.ReturnResolutionFailure);
 
                 ReadOnlySpan<byte> name = _metadataReader.GetStringBytes(memberReference.Name);

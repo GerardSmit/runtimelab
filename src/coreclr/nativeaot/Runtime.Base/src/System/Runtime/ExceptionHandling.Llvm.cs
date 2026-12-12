@@ -662,7 +662,7 @@ namespace System.Runtime
 
             public static nint GetStackTraceIp(SparseVirtualUnwindFrame* pFrame)
             {
-#if TARGET_BROWSER
+#if TARGET_BROWSER && SYSTEM_PRIVATE_CORELIB // NAOT-LLVM: Test.CoreLib has no stack traces (nor their function index bias).
                 int wasmFunctionIndex = Unsafe.ReadUnaligned<int>((byte*)pFrame->UnwindTable - sizeof(int));
                 int wasmFunctionIndexWithBias = Exception.GetBiasedWasmFunctionIndex(wasmFunctionIndex);
                 return wasmFunctionIndexWithBias;

@@ -405,6 +405,11 @@ public:
     // NAOT-LLVM: shadow stack storage and guard pages have the lifetime of the thread.
     void                InitializeShadowStack();
     void                DestroyShadowStack();
+    // The frame of the P/Invoke the current thread is in, or null in cooperative mode.
+    PInvokeTransitionFrame* GetCurrentTransitionFrame_Llvm()
+    {
+        return m_pTransitionFrame;
+    }
     void*               GetShadowStackBottom();
     void*               GetShadowStackTop(PInvokeTransitionFrame* pTransitionFrame);
     void*               InlineTryFastReversePInvoke_Wasm(size_t alignment);

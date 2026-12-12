@@ -83,12 +83,6 @@ PInvokeTransitionFrame* Thread::GetTransitionFrameForStackTrace()
 
 PInvokeTransitionFrame* Thread::GetTransitionFrameForSampling()
 {
-#ifdef TARGET_LLVM
-    // NAOT-LLVM: an EventSource event on the current thread can request its own
-    // shadow stack outside suspension, when there is no cached transition frame.
-    if (this == ThreadStore::RawGetCurrentThread())
-        return m_pTransitionFrame != nullptr ? m_pTransitionFrame : m_pDeferredTransitionFrame;
-#endif
     CrossThreadUnhijack();
     return GetTransitionFrame();
 }

@@ -23,6 +23,7 @@ using ILCompiler.DependencyAnalysis;
 using ILLink.Shared;
 
 using Debug = System.Diagnostics.Debug;
+using InstructionSet = Internal.JitInterface.InstructionSet;
 
 namespace ILCompiler
 {

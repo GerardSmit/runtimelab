@@ -7,7 +7,11 @@ namespace
 {
     bool WalkLlvmStack(Thread* thread, EventPipeStackContents* contents)
     {
-        auto frame = thread->GetTransitionFrameForSampling();
+        // An EventSource event on the current thread requests its own stack outside suspension. It is
+        // written from a P/Invoke; in cooperative mode, no frame marks the top of the shadow stack.
+        auto frame = thread == ThreadStore::RawGetCurrentThread()
+            ? thread->GetCurrentTransitionFrame_Llvm()
+            : thread->GetTransitionFrameForSampling();
         if (frame == nullptr || frame == TOP_OF_STACK_MARKER)
             return false;
 

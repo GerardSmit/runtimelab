@@ -17,7 +17,7 @@ set(JIT_LLVM_SOURCES
   llvmdebuginfo.cpp
   llvmsimd.cpp
 )
-set(JIT_LLVM_HEADERS llvm.h llvmtypes.h targetllvm.h)
+set(JIT_LLVM_HEADERS llvm.h llvmabi.h llvmtypes.h targetllvm.h)
 convert_to_absolute_path(JIT_LLVM_SOURCES ${JIT_LLVM_SOURCES})
 convert_to_absolute_path(JIT_LLVM_HEADERS ${JIT_LLVM_HEADERS})
 

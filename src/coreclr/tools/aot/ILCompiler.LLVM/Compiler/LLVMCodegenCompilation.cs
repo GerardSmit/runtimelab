@@ -77,21 +77,29 @@ namespace ILCompiler
             _dependencyGraph.ComputeMarkedNodes();
             Console.WriteLine($"LLVM compilation to IR finished in {stopwatch.Elapsed.TotalSeconds:0.##} seconds");
 
-            // Stubs and data can expose method addresses. Finalize the managed calling convention
-            // only after the object writer has recorded those uses and before serializing any method.
+            // NAOT-LLVM: on native targets, stubs and data can expose method addresses. Finalize the managed calling
+            // convention only after the object writer has recorded those uses and before serializing any method.
             NodeFactory.SetMarkingComplete();
-            Parallel.ForEach([EmitTypeDebugInfo, () => EmitObject(dumper)], _parallelOptions, action => action());
+            bool isWasm = NodeFactory.Target.IsWasm;
+            if (!isWasm)
+                EmitObjectAndTypeDebugInfo(dumper);
 
             stopwatch.Restart();
             FinishCompilation();
             Console.WriteLine($"LLVM generation of bitcode finished in {stopwatch.Elapsed.TotalSeconds:0.##} seconds");
 
+            if (isWasm)
+                EmitObjectAndTypeDebugInfo(dumper);
+
             // Both workers add files. Publish the complete manifest only once both have finished.
             string objectPath = Path.ChangeExtension(outputFile, null);
-            if (!NodeFactory.Target.IsWasm)
+            if (!isWasm)
                 File.WriteAllText(Path.ChangeExtension(objectPath, "target.txt"), Options.Target);
             _compilationResults.SerializeToFile(Path.ChangeExtension(objectPath, "results.txt"));
         }
+
+        private void EmitObjectAndTypeDebugInfo(ObjectDumper dumper) =>
+            Parallel.ForEach([EmitTypeDebugInfo, () => EmitObject(dumper)], _parallelOptions, action => action());
 
         private void StartCompilation(string outputFile)
         {

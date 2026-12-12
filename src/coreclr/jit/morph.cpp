@@ -4697,15 +4697,9 @@ GenTree* Compiler::fgMorphPotentialTailCall(GenTreeCall* call)
         assert(call->tailCallInfo != nullptr);
 
 #ifdef TARGET_LLVM
-        // NAOT-LLVM: Keep the call and return intact until codegen can check the final
-        // function types and shadow frame layout required by musttail.
-        if (((call->gtCallType == CT_USER_FUNC) || (call->gtCallType == CT_INDIRECT)) &&
-            !call->IsUnmanaged() && !call->IsAsync() && !call->IsVirtual() &&
-            !call->IsStressTailCall() && !compLocallocUsed && !info.compHasNextCallRetAddr &&
-            !opts.IsReversePInvoke() && !compIsAsync() && (compHndBBtabCount == 0))
+        // NAOT-LLVM: Keep the call and return intact for codegen to emit as musttail.
+        if (m_llvm->IsMustTailCandidate(call))
         {
-            call->gtCallMoreFlags &= ~GTF_CALL_M_EXPLICIT_TAILCALL;
-            call->gtCallMoreFlags |= GTF_CALL_M_LLVM_TAILCALL;
             return nullptr;
         }
 #endif

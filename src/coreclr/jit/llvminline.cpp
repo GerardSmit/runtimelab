@@ -274,7 +274,10 @@ class RuntimeHelpers
         Value* dst = fn->getArg(0);
         Value* ref = fn->getArg(1);
         auto* done = block(fn, "done");
-        ir.CreateAlignedStore(ref, dst, llvm::Align(1), true);
+        // Publish the object: on weakly ordered targets, its initialization must be visible to
+        // any thread that observes the reference. GC references are always pointer-aligned.
+        llvm::StoreInst* store = ir.CreateAlignedStore(ref, dst, llvm::Align(TARGET_POINTER_SIZE));
+        store->setAtomic(llvm::AtomicOrdering::Release);
         if (checked)
         {
             auto* heap = block(fn, "heap");

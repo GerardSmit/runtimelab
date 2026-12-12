@@ -28,6 +28,19 @@ namespace
         }
     };
 
+    // Keep in sync with ReflectionMapBlob ("MetadataBlob.cs").
+    constexpr uint32_t BlobIdStackTraceMethodRvaToTokenMapping = 27;
+    constexpr uint32_t BlobIdWasmPreciseVirtualUnwindInfo = 37;
+
+    // A frame either starts with (at its top) the address of its precise virtual unwind info, or, when
+    // it has no EH or GC roots, its size in slots. The walker tells them apart by this limit: no image
+    // is mapped below it.
+#ifdef TARGET_WINDOWS
+    constexpr size_t AbsoluteFrameSizeLimit = 64 * 1024;
+#else
+    constexpr size_t AbsoluteFrameSizeLimit = 4 * 1024;
+#endif
+
     struct UnwindSections
     {
         UnwindSection inlineData;
@@ -35,10 +48,10 @@ namespace
 
         void Init(TypeManager* manager)
         {
-            // ReflectionMapBlob.BlobIdStackTraceMethodRvaToTokenMapping and
-            // ReflectionMapBlob.BlobIdWasmPreciseVirtualUnwindInfo, respectively.
-            inlineData.Init(manager, 27);
-            outlinedData.Init(manager, 37);
+            inlineData.Init(manager, BlobIdStackTraceMethodRvaToTokenMapping);
+            outlinedData.Init(manager, BlobIdWasmPreciseVirtualUnwindInfo);
+            ASSERT(inlineData.start == 0 || inlineData.start >= AbsoluteFrameSizeLimit);
+            ASSERT(outlinedData.start == 0 || outlinedData.start >= AbsoluteFrameSizeLimit);
         }
 
         size_t Available(uintptr_t info) const
@@ -121,16 +134,11 @@ namespace
                 return false;
 
             // Hidden frames without EH or GC roots can encode just their size.
-#ifdef TARGET_WINDOWS
-            constexpr size_t absoluteLimit = 64 * 1024;
-#else
-            constexpr size_t absoluteLimit = 4 * 1024;
-#endif
             uintptr_t info = m_top[-1];
             slots = info;
             method = 0;
             gcMap = nullptr;
-            if (info >= absoluteLimit)
+            if (info >= AbsoluteFrameSizeLimit)
             {
                 // Cache the last module's bounds across adjacent frames.
                 size_t available = m_sections.Available(info);

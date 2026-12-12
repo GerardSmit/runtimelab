@@ -189,9 +189,7 @@ namespace Internal.TypeSystem
         {
             // Normalize calling convention details on the signature
             var normalizedSignatureBuilder = new MethodSignatureBuilder(signature);
-            // NAOT-LLVM: Keep calli stubs distinct for vectorcall and each C vararg boundary.
-            normalizedSignatureBuilder.Flags = (signature.Flags & MethodSignatureFlags.Static) | signature.GetLlvmCallFlags() |
-                MethodSignatureFlags.UnmanagedCallingConvention;
+            normalizedSignatureBuilder.Flags = (signature.Flags & MethodSignatureFlags.Static) | MethodSignatureFlags.UnmanagedCallingConvention | signature.GetLlvmCallFlags(); // NAOT-LLVM: vectorcall, C varargs
             normalizedSignatureBuilder.SetEmbeddedSignatureData(signature.GetStandaloneMethodSignatureCallingConventions().EncodeAsEmbeddedSignatureData(moduleContext.Context));
             return _pInvokeCalliHashtable.GetOrCreateValue(new CalliMarshallingMethodThunkKey(normalizedSignatureBuilder.ToSignature(), MarshalHelpers.IsRuntimeMarshallingEnabled(moduleContext)));
         }
