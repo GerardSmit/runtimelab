@@ -1,0 +1,118 @@
+# Reducing the download size of browser apps
+
+A browser app compiled with Native AOT for WebAssembly downloads `dotnet.native.wasm`, which holds the runtime, the framework code the app uses and the app itself, plus the JavaScript files that load it. The wasm file is the largest part. Servers normally send it compressed, so compare sizes after brotli compression rather than the raw file size.
+
+The options below are MSBuild properties. Set them in the project file:
+
+```xml
+  <PropertyGroup>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+```
+
+See [Optimizing programs targeting Native AOT](optimizing.md) for the general options. This page lists the ones that matter most for browser apps, what each one removes and what the app loses.
+
+## Measured effect
+
+The table shows the download in KiB, raw / brotli, with the change in brotli size from the baseline in brackets. Each row changes one thing from the baseline, except where noted. The numbers come from issue #193.
+
+- **worker**: a request handler using the JavaScript API, with `HttpClient` and source-generated JSON.
+- **blazor**: the Blazor WebAssembly template.
+
+| Change | worker | blazor |
+| --- | --- | --- |
+| baseline | 7352 / 1793 | 14353 / 3004 |
+| `InvariantGlobalization=true` | 3917 / 920 (-49%) | 10953 / 2147 (-29%) |
+| `StackTraceSupport=false` | 7032 / 1687 (-6%) | 13754 / 2816 (-6%) |
+| feature switches (see below) | 7121 / 1745 (-3%) | 13001 / 2750 (-8%) |
+| `InvariantTimezone=true` | 6864 / 1714 (-4%) | 13904 / 2930 (-2%) |
+| `OptimizationPreference=Size` | 7141 / 1759 (-2%) | 13861 / 2926 (-3%) |
+| `NativeDebugSymbols=false` | 7004 / 1780 (-1%) | 13549 / 2984 (-1%) |
+| `WasmCloudflareWorkers=true` | 3201 / 793 (-56%) | n/a |
+| all of the above plus wasm-opt | 2324 / 672 (-63%) | 6279 / 1591 (-47%) |
+| same app on the .NET SDK's own WebAssembly runtime | 6501 / 2013 | 8503 / 2652 |
+
+The savings overlap, so they do not add up.
+
+## Opt-outs
+
+### Invariant globalization
+
+```xml
+<InvariantGlobalization>true</InvariantGlobalization>
+```
+
+Removes ICU and its data, which is the largest single saving. The app loses culture-specific behavior: formatting, parsing, comparison and casing of text use the invariant culture, and other cultures are not available.
+
+### Invariant time zones
+
+```xml
+<InvariantTimezone>true</InvariantTimezone>
+```
+
+Removes the time zone data. `TimeZoneInfo` only knows UTC, so conversion to local or named time zones does not work.
+
+### Stack trace support
+
+```xml
+<StackTraceSupport>false</StackTraceSupport>
+```
+
+Removes the data that maps code addresses to method names. Exception stack traces no longer contain method names.
+
+### Feature switches
+
+```xml
+<UseSystemResourceKeys>true</UseSystemResourceKeys>
+<EventSourceSupport>false</EventSourceSupport>
+<DebuggerSupport>false</DebuggerSupport>
+<MetricsSupport>false</MetricsSupport>
+<HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+<NullabilityInfoContextSupport>false</NullabilityInfoContextSupport>
+<XmlResolverIsNetworkingEnabledByDefault>false</XmlResolverIsNetworkingEnabledByDefault>
+```
+
+| Property | What it removes | What the app loses |
+| --- | --- | --- |
+| `UseSystemResourceKeys=true` | framework resource strings | exception messages from the framework become resource keys |
+| `EventSourceSupport=false` | EventSource and its event providers | runtime and library tracing |
+| `DebuggerSupport=false` | debugger attributes and display helpers | debugger display text for framework types |
+| `MetricsSupport=false` | `System.Diagnostics.Metrics` support in the libraries | built-in metrics |
+| `HttpActivityPropagationSupport=false` | distributed tracing headers in `HttpClient` | `traceparent` headers on outgoing requests |
+| `NullabilityInfoContextSupport=false` | `NullabilityInfoContext` | reflection-based nullability queries |
+| `XmlResolverIsNetworkingEnabledByDefault=false` | network access in the default XML resolver | XML documents that load external resources over the network |
+
+Blazor: .NET 11 turns diagnostics on by default. Set `BlazorWebAssemblyDiagnosticsEnabled=false` to turn them off.
+
+### Optimize for size
+
+```xml
+<OptimizationPreference>Size</OptimizationPreference>
+```
+
+The compiler favors smaller code over faster code, for example by inlining less. The app can run slower.
+
+### Native debug symbols
+
+```xml
+<NativeDebugSymbols>false</NativeDebugSymbols>
+```
+
+Leaves the debug information out of `dotnet.native.wasm`. The saving is small, but native debugging of the app is no longer possible.
+
+## Cloudflare Workers
+
+```xml
+<WasmCloudflareWorkers>true</WasmCloudflareWorkers>
+```
+
+Targets Cloudflare Workers. It turns on invariant globalization, invariant time zones and the feature switches above by default, so an app gets the savings without setting each property. An explicit value in the project file still wins. Workers limit the compressed size of a script and its modules, which makes these savings matter.
+
+## What not to do
+
+- `<IlcArg Include="--reflectiondata:none" />` and `JsonSerializerIsReflectionEnabledByDefault=false` break Blazor, which needs reflection data at run time.
+- wasm-opt is not recommended. It rewrites the code that the stack trace data refers to, so stack traces stop matching, and it saves about 1% after brotli. The "plus wasm-opt" row in the table shows the combined result for reference.
+
+## Measuring
+
+The scripts in `eng/pipelines/runtimelab/browser-size` build the sample apps with each option and report the raw and brotli sizes. Issue #193 has the full numbers.
