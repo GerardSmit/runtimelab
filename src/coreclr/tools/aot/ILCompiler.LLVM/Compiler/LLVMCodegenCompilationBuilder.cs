@@ -104,8 +104,9 @@ namespace ILCompiler
         public CorInfoLlvmEHModel ExceptionHandlingModel { get; private set; } = CorInfoLlvmEHModel.CORINFO_LLVM_EH_WASM;
 
         // The number of modules (more precisely, the number of groups of types that the methods are split into). Many
-        // small modules let the native build recompile only the ones that an edit changed.
-        public int MaxLlvmModuleCount { get; private set; } = 64;
+        // small modules let the native build recompile only the ones that an edit changed. Zero means that the compilation
+        // picks the number from the size of the app.
+        public int MaxLlvmModuleCount { get; private set; }
 
         // Whether to emit the compiler's data and stubs as (target-independent) LLVM bitcode instead of a WASM object file.
         // Always used for non-WASM targets; "null" means "the target's default".
