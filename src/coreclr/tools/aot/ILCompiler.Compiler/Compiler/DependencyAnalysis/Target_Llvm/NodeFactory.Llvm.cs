@@ -3,7 +3,7 @@
 
 using System;
 
-using ILCompiler.DependencyAnalysis.Wasm;
+using ILCompiler.DependencyAnalysis.Llvm;
 
 using Internal.Runtime;
 
@@ -20,17 +20,17 @@ namespace ILCompiler.DependencyAnalysis
         // The list of the thunk pools for the runtime (see "WasmThunkPoolNode" in ILCompiler.LLVM). Not used by the scanner.
         protected virtual WasmThunkPoolDirectoryNodeBase CreateWasmThunkPoolDirectoryNode() => null;
 
-        private void AddWasmSpecificSections(ReadyToRunHeaderNode header)
+        private void AddLlvmSpecificSections(ReadyToRunHeaderNode header)
         {
             if (!_context.Target.IsLlvmCodegen)
                 return;
 
-            if (_context.WasmMethodLevelVirtualUnwindModel == WasmMethodLevelVirtualUnwindModel.Precise)
+            if (_context.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise)
             {
-                WasmPreciseVirtualUnwindInfoNode node = new WasmPreciseVirtualUnwindInfoNode();
+                LlvmPreciseVirtualUnwindInfoNode node = new LlvmPreciseVirtualUnwindInfoNode();
                 header.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdWasmPreciseVirtualUnwindInfo), node);
 
-                WasmStackTraceCallSitesNode callSitesNode = new WasmStackTraceCallSitesNode();
+                LlvmStackTraceCallSitesNode callSitesNode = new LlvmStackTraceCallSitesNode();
                 header.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdWasmStackTraceCallSites), callSitesNode);
             }
 

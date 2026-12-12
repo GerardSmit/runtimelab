@@ -4,6 +4,7 @@
 using System;
 using System.Diagnostics;
 
+using ILCompiler.DependencyAnalysis.Llvm;
 using ILCompiler.DependencyAnalysis.Wasm;
 
 using Internal.IL;
@@ -107,7 +108,7 @@ namespace ILCompiler.DependencyAnalysis
 
                     if (hasLazyStaticConstructor)
                     {
-                        // TODO-LLVM-CQ: implement the inline check.
+                        // TODO-LLVM: Implement the inline check.
                         encoder.EmitNaturalConst(factory.TypeNonGCStaticsSymbol(target), -NonGCStaticsNode.GetClassConstructorContextSize(factory.Target));
                         encoder.EmitCall(factory.HelperEntrypoint(HelperEntrypoint.EnsureClassConstructorRunAndReturnThreadStaticBase));
                     }

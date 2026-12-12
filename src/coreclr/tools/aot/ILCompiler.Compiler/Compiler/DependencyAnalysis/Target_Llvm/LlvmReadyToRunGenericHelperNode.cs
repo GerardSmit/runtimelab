@@ -4,6 +4,7 @@
 using System;
 using System.Diagnostics;
 
+using ILCompiler.DependencyAnalysis.Llvm;
 using ILCompiler.DependencyAnalysis.Wasm;
 
 using Internal.TypeSystem;
@@ -264,13 +265,9 @@ namespace ILCompiler.DependencyAnalysis
                 encoder.EmitNaturalEQZ();
                 encoder.EmitIf();
                 {
-                    WasmValueType callerReturnType = _id is ReadyToRunHelperId.DelegateCtor ? WasmValueType.Invalid : encoder.GetNaturalIntType();
-                    WasmValueType calleeReturnType = WasmValueType.Invalid;
-                    Debug.Assert(WasmAbi.GetWasmReturnType(GetBadSlotHelper(factory).Method, out _) == WasmValueType.Invalid);
-
                     encoder.EmitLocalGet(0);
                     encoder.EmitCall(GetBadSlotHelper(factory));
-                    encoder.EmitReturnAfterAlwaysThrowCall(callerReturnType, calleeReturnType, isEnd: false);
+                    encoder.EmitReturnAfterAlwaysThrowCall(this, isEnd: false);
                 }
                 encoder.EmitEnd();
                 encoder.EmitLocalGet(handlesBadEntriesLocal);

@@ -4,6 +4,7 @@
 using System;
 using System.Diagnostics;
 
+using ILCompiler.DependencyAnalysis.Llvm;
 using ILCompiler.DependencyAnalysis.Wasm;
 
 namespace ILCompiler.DependencyAnalysis
@@ -33,12 +34,8 @@ namespace ILCompiler.DependencyAnalysis
 
             encoder.DefineNaturalLocals(0);
             encoder.EmitLocalGet(0);
-            encoder.EmitCall(GetTarget(factory));
-
-            WasmValueType callerReturnType = WasmAbi.GetWasmReturnType(Method, out _);
-            WasmValueType calleeReturnType = WasmValueType.Invalid;
-            Debug.Assert(calleeReturnType == WasmAbi.GetWasmReturnType(target.Method, out _));
-            encoder.EmitReturnAfterAlwaysThrowCall(callerReturnType, calleeReturnType, isEnd: true);
+            encoder.EmitCall(target);
+            encoder.EmitReturnAfterAlwaysThrowCall(this, isEnd: true);
         }
 #endif
     }

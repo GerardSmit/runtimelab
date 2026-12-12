@@ -13,7 +13,7 @@ namespace ILCompiler.DependencyAnalysis
 #if READYTORUN
     public abstract class AssemblyStubNode : ObjectNode, ISymbolDefinitionNode, IPCodeSymbolNode
 #else
-    public abstract class AssemblyStubNode : ObjectNode, ISymbolDefinitionNode, IPCodeSymbolNode, Wasm.ILlvmIrFunctionNode // NAOT-LLVM
+    public abstract class AssemblyStubNode : ObjectNode, ISymbolDefinitionNode, IPCodeSymbolNode, Llvm.ILlvmIrFunctionNode // NAOT-LLVM
 #endif
     {
         public AssemblyStubNode()
@@ -48,7 +48,7 @@ namespace ILCompiler.DependencyAnalysis
             // compute their dependencies. The WASM targets are special in that their stubs are encoded into object data like on others.
             if (factory.Target.IsLlvmCodegen && factory.Target.Architecture is not (TargetArchitecture.Wasm32 or TargetArchitecture.Wasm64))
             {
-                Wasm.LlvmIrEmitter llvmEmitter = new Wasm.LlvmIrEmitter(factory, relocsOnly);
+                Llvm.LlvmIrEmitter llvmEmitter = new Llvm.LlvmIrEmitter(factory, relocsOnly);
                 EmitCode(factory, ref llvmEmitter, relocsOnly);
                 llvmEmitter.Builder.AddSymbol(this);
                 return llvmEmitter.Builder.ToObjectData();
@@ -129,11 +129,11 @@ namespace ILCompiler.DependencyAnalysis
 #else
         protected abstract void EmitCode(NodeFactory factory, ref Wasm.LlvmWasmEmitter instructionEncoder, bool relocsOnly);
 
-        // NAOT-LLVM: emits the stub into a LLVM IR function (see "Wasm.ILlvmIrFunctionNode").
-        public void EmitLlvmIr(NodeFactory factory, ref Wasm.LlvmIrEmitter instructionEncoder) =>
+        // NAOT-LLVM: emits the stub into an LLVM IR function (see "Llvm.ILlvmIrFunctionNode").
+        public void EmitLlvmIr(NodeFactory factory, ref Llvm.LlvmIrEmitter instructionEncoder) =>
             EmitCode(factory, ref instructionEncoder, relocsOnly: false);
 
-        protected abstract void EmitCode(NodeFactory factory, ref Wasm.LlvmIrEmitter instructionEncoder, bool relocsOnly);
+        protected abstract void EmitCode(NodeFactory factory, ref Llvm.LlvmIrEmitter instructionEncoder, bool relocsOnly);
 #endif
     }
 }

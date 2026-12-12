@@ -5,7 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 
-using ILCompiler.DependencyAnalysis.Wasm;
+using ILCompiler.DependencyAnalysis.Llvm;
 using ILCompiler.DependencyAnalysisFramework;
 using ObjectData = ILCompiler.DependencyAnalysis.ObjectNode.ObjectData;
 
@@ -14,7 +14,7 @@ using Internal.TypeSystem;
 
 namespace ILCompiler.DependencyAnalysis
 {
-    internal sealed class WasmPreciseVirtualUnwindInfoNode : ObjectNode, ISymbolDefinitionNode
+    internal sealed class LlvmPreciseVirtualUnwindInfoNode : ObjectNode, ISymbolDefinitionNode
     {
         private int? _size;
 
@@ -26,7 +26,7 @@ namespace ILCompiler.DependencyAnalysis
         public int Offset => 0;
 
         protected internal override int Phase => (int)ObjectNodePhase.Ordered;
-        public override int ClassCode => (int)ObjectNodeOrder.WasmPreciseVirtualUnwindInfoNode; // Must be after the stack trace mappings.
+        public override int ClassCode => (int)ObjectNodeOrder.LlvmPreciseVirtualUnwindInfoNode; // Must be after the stack trace mappings.
 
         public void AppendMangledName(NameMangler nameMangler, Utf8StringBuilder sb)
         {
@@ -46,11 +46,11 @@ namespace ILCompiler.DependencyAnalysis
             builder.AddSymbol(this);
 
             // Most of the unwind data is recorded "inline" in the stack trace info, to save size. Emit the rest.
-            foreach (IWasmMethodCodeNode methodNode in factory.MetadataManager.GetCompiledMethodBodies())
+            foreach (ILlvmMethodCodeNode methodNode in factory.MetadataManager.GetCompiledMethodBodies())
             {
                 if (methodNode is not { PreciseVirtualUnwindInfo.Emitted: true })
                 {
-                    WasmMethodPreciseVirtualUnwindInfoNode.Emit(methodNode, ref builder, factory);
+                    LlvmMethodPreciseVirtualUnwindInfoNode.Emit(methodNode, ref builder, factory);
                 }
             }
 
@@ -59,24 +59,24 @@ namespace ILCompiler.DependencyAnalysis
         }
     }
 
-    public sealed class WasmMethodPreciseVirtualUnwindInfoNode(
-        IWasmMethodCodeNode methodNode, uint shadowFrameSize, ObjectData ehInfo, bool hasStackTraceIp, WasmStackTraceCallSites callSites = null)
+    public sealed class LlvmMethodPreciseVirtualUnwindInfoNode(
+        ILlvmMethodCodeNode methodNode, uint shadowFrameSize, ObjectData ehInfo, bool hasStackTraceIp, LlvmStackTraceCallSites callSites = null, byte[] gcMap = null)
         : DependencyNodeCore<NodeFactory>, ISymbolDefinitionNode
     {
-        private readonly IWasmMethodCodeNode _methodNode = methodNode;
+        private readonly ILlvmMethodCodeNode _methodNode = methodNode;
         private readonly uint _shadowFrameSize = shadowFrameSize;
         private readonly ObjectData _ehInfo = ehInfo;
         private readonly bool _hasStackTraceIp = hasStackTraceIp;
-        private readonly WasmStackTraceCallSites _callSites = callSites;
-        private WasmStackTraceCallSiteTableNode _callSiteTable;
+        private readonly LlvmStackTraceCallSites _callSites = callSites;
+        private LlvmStackTraceCallSiteTableNode _callSiteTable;
         private int? _offset;
 
-        public IWasmMethodCodeNode MethodNode => _methodNode;
+        public ILlvmMethodCodeNode MethodNode => _methodNode;
 
         // Call sites are recorded by codegen and so this must only be called once compilation is complete.
         public int CallSiteCount => _callSites?.Count ?? 0;
-        public WasmStackTraceCallSites CallSites => CallSiteCount != 0 ? _callSites : null;
-        public WasmStackTraceCallSiteTableNode CallSiteTable => CallSiteCount != 0 ? (_callSiteTable ??= new(this)) : null;
+        public LlvmStackTraceCallSites CallSites => CallSiteCount != 0 ? _callSites : null;
+        public LlvmStackTraceCallSiteTableNode CallSiteTable => CallSiteCount != 0 ? (_callSiteTable ??= new(this)) : null;
 
         private unsafe void EmitData(ref ObjectDataBuilder builder, NodeFactory factory)
         {
@@ -110,16 +110,19 @@ namespace ILCompiler.DependencyAnalysis
             //    info (DiagnosticMethodInfo.Create). This is the function pointer -> IP direction. The runtime will
             //    construct a reverse map for this (fairly uncommon) case.
             //
-            bool hasFunctionPointer =
+            bool needsCallableEntrypoint =
                 _hasStackTraceIp && factory.MetadataManager.IsPossibleDelegateOrReflectionTarget(factory, _methodNode);
+            // Native EventPipe samples need executable addresses for symbolication, including methods
+            // that cannot be invoked through reflection and therefore have no unboxing stub.
+            bool hasFunctionPointer = needsCallableEntrypoint || (_hasStackTraceIp && !factory.Target.IsWasm);
 
-            // [small shadow frame size | flags] [large shadow frame size] [function pointer].
+            // [small shadow frame size | flags] [large shadow frame size] [native GC map] [function pointer].
             uint smallShadowFrameSizeAndFlags = 0;
             if (hasFunctionPointer)
             {
                 smallShadowFrameSizeAndFlags |= HasFunctionPointerFlag;
             }
-            WasmStackTraceCallSiteTableNode callSiteTable = CallSiteTable;
+            LlvmStackTraceCallSiteTableNode callSiteTable = CallSiteTable;
             Debug.Assert(callSiteTable == null || (_hasStackTraceIp && _shadowFrameSize != 0));
             bool hasExtendedInfo = ehInfo != null || !_hasStackTraceIp || callSiteTable != null;
             if (hasExtendedInfo)
@@ -141,13 +144,18 @@ namespace ILCompiler.DependencyAnalysis
                 // Only a very small proportion (< 1%) of methods need to use this 'large' format.
                 builder.EmitUInt(shadowFrameSizeInSlots);
             }
+            if (gcMap != null)
+            {
+                Debug.Assert(!factory.Target.IsWasm && gcMap.Length == (shadowFrameSizeInSlots + 7) / 8);
+                builder.EmitBytes(gcMap);
+            }
             if (hasFunctionPointer)
             {
                 // For instance methods on value types, we want the unboxing stub as that's what reflection uses.
                 // The delegate case ('2') may need to map back both entrypoints; that too requires access to
                 // the unboxing version - we can map it to its target at runtime.
                 MethodDesc method = _methodNode.Method;
-                if (method.OwningType.IsValueType && !method.Signature.IsStatic)
+                if (needsCallableEntrypoint && method.OwningType.IsValueType && !method.Signature.IsStatic)
                 {
                     builder.EmitPointerReloc(factory.MethodEntrypoint(method, unboxingStub: true));
                 }
@@ -230,13 +238,13 @@ namespace ILCompiler.DependencyAnalysis
         public override IEnumerable<CombinedDependencyListEntry> GetConditionalStaticDependencies(NodeFactory factory) => null;
         public override IEnumerable<CombinedDependencyListEntry> SearchDynamicDependencies(List<DependencyNodeCore<NodeFactory>> markedNodes, int firstNode, NodeFactory factory) => null;
 
-        public static void Emit(IWasmMethodCodeNode methodNode, ref ObjectDataBuilder builder, NodeFactory factory)
+        public static void Emit(ILlvmMethodCodeNode methodNode, ref ObjectDataBuilder builder, NodeFactory factory)
         {
             Debug.Assert(factory.MarkingComplete);
-            WasmMethodPreciseVirtualUnwindInfoNode unwindInfo = methodNode.PreciseVirtualUnwindInfo;
+            LlvmMethodPreciseVirtualUnwindInfoNode unwindInfo = methodNode.PreciseVirtualUnwindInfo;
             if (unwindInfo == null && factory.MetadataManager.RequiresStackTraceIpWithPreciseVirtualUnwind(factory, methodNode))
             {
-                unwindInfo = new WasmMethodPreciseVirtualUnwindInfoNode(methodNode, 0, null, hasStackTraceIp: true);
+                unwindInfo = new LlvmMethodPreciseVirtualUnwindInfoNode(methodNode, 0, null, hasStackTraceIp: true);
                 methodNode.InitializePreciseVirtualUnwindInfo(unwindInfo);
             }
 
@@ -255,8 +263,8 @@ namespace ILCompiler.DependencyAnalysis
             return context.Target.IsWindows ? 64 * 1024u : 4 * 1024u;
         }
 
-        public static WasmMethodPreciseVirtualUnwindInfoNode Create(
-            NodeFactory factory, IWasmMethodCodeNode methodNode, uint shadowStackSize, ObjectData ehInfo, WasmStackTraceCallSites callSites, out uint absoluteValue)
+        public static unsafe LlvmMethodPreciseVirtualUnwindInfoNode Create(
+            NodeFactory factory, ILlvmMethodCodeNode methodNode, uint shadowStackSize, ObjectData ehInfo, LlvmStackTraceCallSites callSites, byte* gcMap, out uint absoluteValue)
         {
             // In the precise virtual unwinding model, we don't have anything meaningful (for symbolication) to display
             // in case the stack trace metadata is missing. We also don't want to add precise virtual unwind frames to
@@ -266,10 +274,12 @@ namespace ILCompiler.DependencyAnalysis
             // visibility into the unwind info.
             bool hasStackTraceIp = factory.MetadataManager.HasStackTraceIpWithPreciseVirtualUnwind(methodNode);
             Debug.Assert(callSites == null || hasStackTraceIp);
-            if (!hasStackTraceIp && ehInfo == null)
+            uint shadowStackSizeInSlots = shadowStackSize / (uint)factory.Target.PointerSize;
+            Debug.Assert(factory.Target.IsWasm == (gcMap == null));
+            ReadOnlySpan<byte> map = gcMap == null ? default : new(gcMap, (int)((shadowStackSizeInSlots + 7) / 8));
+            if (!hasStackTraceIp && ehInfo == null && !map.ContainsAnyExcept((byte)0))
             {
-                // Optimization: we can encode a hidden frame without EH via an absolute value (the frame size).
-                uint shadowStackSizeInSlots = shadowStackSize / (uint)factory.Target.PointerSize;
+                // Only a hidden frame without EH or GC roots can be encoded as just its size.
                 if (shadowStackSizeInSlots < GetUnwindInfoViaAbsoluteValueLimit(factory.TypeSystemContext))
                 {
                     absoluteValue = shadowStackSizeInSlots;
@@ -278,7 +288,7 @@ namespace ILCompiler.DependencyAnalysis
             }
 
             absoluteValue = 0;
-            return new WasmMethodPreciseVirtualUnwindInfoNode(methodNode, shadowStackSize, ehInfo, hasStackTraceIp, callSites);
+            return new LlvmMethodPreciseVirtualUnwindInfoNode(methodNode, shadowStackSize, ehInfo, hasStackTraceIp, callSites, map.IsEmpty ? null : map.ToArray());
         }
 
         protected override string GetName(NodeFactory factory) => this.GetMangledName(factory.NameMangler);

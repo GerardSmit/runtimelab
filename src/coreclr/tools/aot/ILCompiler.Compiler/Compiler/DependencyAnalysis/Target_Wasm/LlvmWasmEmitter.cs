@@ -6,6 +6,8 @@ using System.Diagnostics;
 
 using ILCompiler.ObjectWriter;
 
+using ILCompiler.DependencyAnalysis.Llvm;
+
 namespace ILCompiler.DependencyAnalysis.Wasm
 {
     public struct LlvmWasmEmitter(NodeFactory factory, bool relocsOnly) : IStubEmitter
@@ -25,19 +27,17 @@ namespace ILCompiler.DependencyAnalysis.Wasm
 
         public void EmitLoadInt32(uint offset = 0) => EmitLoad(WasmValueType.I32, offset);
 
-        public void EmitReturnAfterAlwaysThrowCall(WasmValueType callerReturnType, WasmValueType calleeReturnType, bool isEnd)
+        public void EmitReturnAfterAlwaysThrowCall(ISymbolNode caller, bool isEnd)
         {
-            bool mismatch = callerReturnType != calleeReturnType;
+            WasmFunctionType signature = caller is IWasmFunctionNode function
+                ? function.GetWasmFunctionType(_factory)
+                : WasmAbi.GetWasmFunctionType(((IMethodNode)caller).Method);
+            bool mismatch = !signature.Results.IsEmpty;
             if (_factory.TargetsEmulatedEH())
             {
                 if (mismatch)
                 {
-                    if (calleeReturnType != WasmValueType.Invalid)
-                    {
-                        EmitDrop();
-                    }
-
-                    switch (callerReturnType)
+                    switch (signature.Results[0])
                     {
                         case WasmValueType.I32:
                             EmitI32Const(0);

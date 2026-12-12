@@ -3,7 +3,7 @@
 
 using System.Collections.Generic;
 
-using ILCompiler.DependencyAnalysis.Wasm;
+using ILCompiler.DependencyAnalysis.Llvm;
 
 using Internal.TypeSystem;
 
@@ -15,9 +15,9 @@ namespace ILCompiler.DependencyAnalysis
             NodeFactory factory, MethodDesc method, out ISymbolNode methodSymbol, out IEnumerable<NativeSequencePoint> sequencePoints)
         {
             // With precise virtual unwinding, the stack trace IP of a method is the address of its unwind info, and the
-            // "native offset" is the index of the call site recorded by the frame (see "WasmStackTraceCallSites").
-            if (factory.TypeSystemContext.WasmMethodLevelVirtualUnwindModel == WasmMethodLevelVirtualUnwindModel.Precise &&
-                factory.MethodEntrypoint(method) is IWasmMethodCodeNode { PreciseVirtualUnwindInfo: { CallSites: { } callSites } unwindInfo })
+            // "native offset" is the index of the call site recorded by the frame (see "LlvmStackTraceCallSites").
+            if (factory.TypeSystemContext.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise &&
+                factory.MethodEntrypoint(method) is ILlvmMethodCodeNode { PreciseVirtualUnwindInfo: { CallSites: { } callSites } unwindInfo })
             {
                 methodSymbol = unwindInfo;
                 sequencePoints = callSites.GetNativeSequencePoints();

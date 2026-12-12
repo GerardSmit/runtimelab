@@ -11,7 +11,9 @@ using Internal.Text;
 using Internal.TypeSystem;
 using Internal.TypeSystem.Ecma;
 
-namespace ILCompiler.DependencyAnalysis.Wasm
+using ILCompiler.DependencyAnalysis.Wasm;
+
+namespace ILCompiler.DependencyAnalysis.Llvm
 {
     //
     // The signatures of the functions that "ExternFunctionSymbolNode"s name. These nodes only carry a name, but
@@ -57,7 +59,7 @@ namespace ILCompiler.DependencyAnalysis.Wasm
 
             if (TryGetRuntimeImport(factory, name, out MethodDesc method))
             {
-                type = LlvmAbi.GetFunctionType(method);
+                type = LlvmAbi.GetFunctionType(factory, method);
                 return true;
             }
 

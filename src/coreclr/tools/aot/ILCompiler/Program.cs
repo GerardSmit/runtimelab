@@ -112,11 +112,14 @@ namespace ILCompiler
             {
                 throw new CommandLineException($"Unsupported code generator '{codegen}'");
             }
-            bool isLlvmCodegen = targetArchitecture is TargetArchitecture.Wasm32 or TargetArchitecture.Wasm64 || codegen == "llvm";
+            bool isWasm = targetArchitecture is TargetArchitecture.Wasm32 or TargetArchitecture.Wasm64;
+            bool isLlvmCodegen = isWasm || codegen == "llvm";
 
-            // NAOT-LLVM: LLVM codegen supports no platform instruction sets, use the (empty) WASM set for it.
-            InstructionSetSupport instructionSetSupport = Helpers.ConfigureInstructionSetSupport(Get(_command.InstructionSet), Get(_command.MaxVectorTBitWidth), isVectorTOptimistic,
-                isLlvmCodegen ? TargetArchitecture.Wasm32 : targetArchitecture, targetOS,
+            // NAOT-LLVM: Native LLVM selects features from the target triple. Only WebAssembly uses the shared WASM ISA table.
+            InstructionSetSupport instructionSetSupport = isLlvmCodegen && !isWasm
+                ? GetNativeLlvmInstructionSetSupport(targetArchitecture, Get(_command.InstructionSet))
+                : Helpers.ConfigureInstructionSetSupport(Get(_command.InstructionSet), Get(_command.MaxVectorTBitWidth), isVectorTOptimistic,
+                isWasm ? TargetArchitecture.Wasm32 : targetArchitecture, targetOS,
                 "Unrecognized instruction set {0}", "Unsupported combination of instruction sets: {0}/{1}", logger,
                 allowOptimistic: _command.OptimizationMode != OptimizationMode.PreferSize,
                 isReadyToRun: false);
@@ -138,7 +141,7 @@ namespace ILCompiler
                     genericCycleDepthCutoff: Get(_command.MaxGenericCycleDepth),
                     genericCycleBreadthCutoff: Get(_command.MaxGenericCycleBreadth));
 
-            InitializeWasmCompilationOptions(typeSystemContext);
+            InitializeLlvmCompilationOptions(typeSystemContext);
 
             typeSystemContext.InputFilePaths = _command.Result.GetValue(_command.InputFilePaths);
             typeSystemContext.ReferenceFilePaths = Get(_command.ReferenceFiles);
@@ -197,6 +200,8 @@ namespace ILCompiler
             {
                 // Either single file, or multifile library, or multifile consumption.
                 EcmaModule entrypointModule = null;
+                // NAOT-LLVM: dllexport on a native alias bypasses the exports file, so propagate the switch to the writer.
+                bool hideLlvmExports = isLlvmCodegen && !targetDetails.IsWasm && !Get(_command.ExportUnmanagedEntryPoints);
                 foreach (var inputFile in typeSystemContext.InputFilePaths)
                 {
                     EcmaModule module = typeSystemContext.GetModuleFromPath(inputFile.Value);
@@ -208,7 +213,7 @@ namespace ILCompiler
                         entrypointModule = module;
                     }
 
-                    compilationRoots.Add(new UnmanagedEntryPointsRootProvider(module));
+                    compilationRoots.Add(new UnmanagedEntryPointsRootProvider(module, hideLlvmExports));
                 }
 
                 bool nativeLib = Get(_command.NativeLib);
@@ -306,7 +311,7 @@ namespace ILCompiler
                         continue;
                     }
                     EcmaModule module = typeSystemContext.GetModuleForSimpleName(unmanagedEntryPointsAssembly);
-                    compilationRoots.Add(new UnmanagedEntryPointsRootProvider(module, hidden));
+                    compilationRoots.Add(new UnmanagedEntryPointsRootProvider(module, hidden || hideLlvmExports));
                 }
 
                 foreach (var rdXmlFilePath in Get(_command.RdXmlFilePaths))
@@ -398,7 +403,8 @@ namespace ILCompiler
                 ((RyuJitCompilationBuilder)builder).UseJitPath(jitPath);
 
             PInvokeILEmitterConfiguration pinvokePolicy;
-            if (isLlvmCodegen)
+            // NAOT-LLVM: only WASM requires all P/Invokes to be resolved at link time.
+            if (typeSystemContext.Target.IsWasm)
             {
                 pinvokePolicy = new WasmConfigurablePInvokePolicy(typeSystemContext.Target,
                     Get(_command.DirectPInvokes), Get(_command.DirectPInvokeLists));
@@ -418,7 +424,7 @@ namespace ILCompiler
                     throw new CommandLineException($"Unexpected feature switch pair '{switchPair}'");
                 featureSwitches[switchAndValue[0]] = switchValue;
             }
-            AddInternalWasmFeatureSwitches(typeSystemContext, featureSwitches);
+            AddInternalLlvmFeatureSwitches(typeSystemContext, featureSwitches);
 
             BodyAndFieldSubstitutions substitutions = default;
             IReadOnlyDictionary<ModuleDesc, IReadOnlySet<string>> resourceBlocks = default;
@@ -434,7 +440,7 @@ namespace ILCompiler
                     ManifestResourceBlockingPolicy.SubstitutionsReader.GetSubstitutions(
                         logger, typeSystemContext, XmlReader.Create(fs), substitutionFilePath, featureSwitches));
             }
-            AddInternalWasmSubstitutions(typeSystemContext, ref substitutions);
+            AddInternalLlvmSubstitutions(typeSystemContext, ref substitutions);
 
             CompilerGeneratedState compilerGeneratedState = new CompilerGeneratedState(ilProvider, logger, Get(_command.DisableGeneratedCodeHeuristics));
 

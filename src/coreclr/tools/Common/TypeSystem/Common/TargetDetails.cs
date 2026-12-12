@@ -97,9 +97,10 @@ namespace Internal.TypeSystem
         {
             get
             {
-                // NAOT-LLVM: The LLVM-codegen runtime and object writer do not support relative pointers yet.
-                // TODO-LLVM: support relative pointers.
-                return !IsLlvmCodegen;
+                // NAOT-LLVM: Only native 64-bit targets benefit from relative offsets. Mach-O x64
+                // cannot encode differences to methods defined in another LLVM module.
+                // Keep in sync with FEATURE_LLVM_RELATIVE_POINTERS in the LLVM runtime.
+                return !IsLlvmCodegen || (!IsWasm && PointerSize == 8 && !(IsApplePlatform && Architecture == TargetArchitecture.X64));
             }
         }
 

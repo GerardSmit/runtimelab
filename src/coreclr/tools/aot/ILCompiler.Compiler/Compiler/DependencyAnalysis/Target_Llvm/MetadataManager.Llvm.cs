@@ -4,7 +4,7 @@
 using System.Diagnostics;
 
 using ILCompiler.DependencyAnalysis;
-using ILCompiler.DependencyAnalysis.Wasm;
+using ILCompiler.DependencyAnalysis.Llvm;
 
 using Internal.Text;
 using Internal.TypeSystem;
@@ -13,9 +13,9 @@ namespace ILCompiler
 {
     public partial class MetadataManager
     {
-        public bool HasStackTraceIpWithPreciseVirtualUnwind(IWasmMethodCodeNode methodNode)
+        public bool HasStackTraceIpWithPreciseVirtualUnwind(ILlvmMethodCodeNode methodNode)
         {
-            Debug.Assert(_typeSystemContext.WasmMethodLevelVirtualUnwindModel == WasmMethodLevelVirtualUnwindModel.Precise);
+            Debug.Assert(_typeSystemContext.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise);
             MethodStackTraceVisibilityFlags visibility = _stackTraceEmissionPolicy.GetMethodVisibility(methodNode.Method);
             if ((visibility & MethodStackTraceVisibilityFlags.HasMetadata) != 0)
             {
@@ -28,7 +28,7 @@ namespace ILCompiler
             return false;
         }
 
-        public bool HasStackTraceLineNumbersWithPreciseVirtualUnwind(IWasmMethodCodeNode methodNode)
+        public bool HasStackTraceLineNumbersWithPreciseVirtualUnwind(ILlvmMethodCodeNode methodNode)
         {
             const MethodStackTraceVisibilityFlags flags =
                 MethodStackTraceVisibilityFlags.HasMetadata | MethodStackTraceVisibilityFlags.HasLineNumbers;
@@ -36,7 +36,7 @@ namespace ILCompiler
                 (_stackTraceEmissionPolicy.GetMethodVisibility(methodNode.Method) & flags) == flags;
         }
 
-        public bool RequiresStackTraceIpWithPreciseVirtualUnwind(NodeFactory factory, IWasmMethodCodeNode methodNode)
+        public bool RequiresStackTraceIpWithPreciseVirtualUnwind(NodeFactory factory, ILlvmMethodCodeNode methodNode)
         {
             Debug.Assert(methodNode.Marked);
             if (!HasStackTraceIpWithPreciseVirtualUnwind(methodNode))
@@ -54,7 +54,7 @@ namespace ILCompiler
             return true;
         }
 
-        public bool IsPossibleDelegateOrReflectionTarget(NodeFactory factory, IWasmMethodCodeNode methodNode)
+        public bool IsPossibleDelegateOrReflectionTarget(NodeFactory factory, ILlvmMethodCodeNode methodNode)
         {
             // Note that this check depends on us setting up a 'fake' ObjectInterner, just so that the compiler tracks
             // address-taken nodes. We're also depending on the implementation detail of reflection always "exposing"
@@ -66,7 +66,7 @@ namespace ILCompiler
 
         public ObjectDataInterner CreateObjectInternerForAddressExposureTracking()
         {
-            return _typeSystemContext.WasmMethodLevelVirtualUnwindModel == WasmMethodLevelVirtualUnwindModel.Precise
+            return _typeSystemContext.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise
                 ? ObjectDataInterner.NullWithTracking
                 : null;
         }
@@ -74,8 +74,8 @@ namespace ILCompiler
         private bool SkipGeneratingStackTraceMappingForWasmMethod(NodeFactory factory, IMethodBodyNode methodNode)
         {
             Debug.Assert(methodNode.Marked);
-            if (methodNode is IWasmMethodCodeNode wasmMethodNode &&
-                _typeSystemContext.WasmMethodLevelVirtualUnwindModel == WasmMethodLevelVirtualUnwindModel.Precise)
+            if (methodNode is ILlvmMethodCodeNode wasmMethodNode &&
+                _typeSystemContext.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise)
             {
                 return !RequiresStackTraceIpWithPreciseVirtualUnwind(factory, wasmMethodNode);
             }
@@ -83,7 +83,7 @@ namespace ILCompiler
             return false;
         }
 
-        private static bool IsPossibleDelegateTarget(NodeFactory factory, IWasmMethodCodeNode methodNode)
+        private static bool IsPossibleDelegateTarget(NodeFactory factory, ILlvmMethodCodeNode methodNode)
         {
             // Doing this precisely would require intrusive changes to upstream code; we make do with an approximation.
             Debug.Assert(methodNode.Marked);

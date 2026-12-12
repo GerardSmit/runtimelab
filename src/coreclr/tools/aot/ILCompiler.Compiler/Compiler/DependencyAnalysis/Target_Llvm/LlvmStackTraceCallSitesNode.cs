@@ -5,7 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 
-using ILCompiler.DependencyAnalysis.Wasm;
+using ILCompiler.DependencyAnalysis.Llvm;
 using ILCompiler.DependencyAnalysisFramework;
 
 using Internal.IL;
@@ -26,25 +26,25 @@ namespace ILCompiler.DependencyAnalysis
     // zero means "unknown", in which case the IP of the frame is the address of the unwind info. The line number
     // tables use the call site index as the "native offset".
     //
-    public sealed class WasmStackTraceCallSites
+    public sealed class LlvmStackTraceCallSites
     {
-        private readonly IWasmMethodCodeNode _methodNode;
+        private readonly ILlvmMethodCodeNode _methodNode;
         private readonly int[] _sequencePointOffsets;
         private readonly (string Document, int LineNumber)[] _sequencePoints;
         private readonly Dictionary<(string Document, int LineNumber), int> _callSiteIndices = new();
         private readonly List<(string Document, int LineNumber)> _callSites = new();
 
-        private WasmStackTraceCallSites(IWasmMethodCodeNode methodNode, int[] offsets, (string, int)[] sequencePoints)
+        private LlvmStackTraceCallSites(ILlvmMethodCodeNode methodNode, int[] offsets, (string, int)[] sequencePoints)
         {
             _methodNode = methodNode;
             _sequencePointOffsets = offsets;
             _sequencePoints = sequencePoints;
         }
 
-        public IWasmMethodCodeNode MethodNode => _methodNode;
+        public ILlvmMethodCodeNode MethodNode => _methodNode;
         public int Count => _callSites.Count;
 
-        public static WasmStackTraceCallSites Create(IWasmMethodCodeNode methodNode, MethodDebugInformation debugInfo)
+        public static LlvmStackTraceCallSites Create(ILlvmMethodCodeNode methodNode, MethodDebugInformation debugInfo)
         {
             if (debugInfo == null)
             {
@@ -85,7 +85,7 @@ namespace ILCompiler.DependencyAnalysis
                 points[i] = (sequencePoints[i].Document, sequencePoints[i].LineNumber);
             }
 
-            return new WasmStackTraceCallSites(methodNode, offsets, points);
+            return new LlvmStackTraceCallSites(methodNode, offsets, points);
         }
 
         public int GetCallSiteIndex(int ilOffset)
@@ -124,9 +124,9 @@ namespace ILCompiler.DependencyAnalysis
         }
     }
 
-    public sealed class WasmStackTraceCallSiteTableNode(WasmMethodPreciseVirtualUnwindInfoNode unwindInfo) : DependencyNodeCore<NodeFactory>, ISymbolDefinitionNode
+    public sealed class LlvmStackTraceCallSiteTableNode(LlvmMethodPreciseVirtualUnwindInfoNode unwindInfo) : DependencyNodeCore<NodeFactory>, ISymbolDefinitionNode
     {
-        private readonly WasmMethodPreciseVirtualUnwindInfoNode _unwindInfo = unwindInfo;
+        private readonly LlvmMethodPreciseVirtualUnwindInfoNode _unwindInfo = unwindInfo;
         private int? _offset;
 
         int ISymbolNode.Offset => 0;
@@ -161,7 +161,7 @@ namespace ILCompiler.DependencyAnalysis
         protected override string GetName(NodeFactory factory) => this.GetMangledName(factory.NameMangler);
     }
 
-    internal sealed class WasmStackTraceCallSitesNode : ObjectNode, ISymbolDefinitionNode
+    internal sealed class LlvmStackTraceCallSitesNode : ObjectNode, ISymbolDefinitionNode
     {
         public override bool IsShareable => false;
 
@@ -171,7 +171,7 @@ namespace ILCompiler.DependencyAnalysis
         public int Offset => 0;
 
         protected internal override int Phase => (int)ObjectNodePhase.Ordered;
-        public override int ClassCode => (int)ObjectNodeOrder.WasmStackTraceCallSitesNode;
+        public override int ClassCode => (int)ObjectNodeOrder.LlvmStackTraceCallSitesNode;
 
         public void AppendMangledName(NameMangler nameMangler, Utf8StringBuilder sb)
         {
@@ -193,7 +193,7 @@ namespace ILCompiler.DependencyAnalysis
 
             foreach (IMethodBodyNode methodNode in factory.MetadataManager.GetCompiledMethodBodies())
             {
-                if (methodNode is IWasmMethodCodeNode { PreciseVirtualUnwindInfo: { CallSiteTable: { } table } unwindInfo })
+                if (methodNode is ILlvmMethodCodeNode { PreciseVirtualUnwindInfo: { CallSiteTable: { } table } unwindInfo })
                 {
                     table.Emit(ref builder, unwindInfo.CallSiteCount);
                 }

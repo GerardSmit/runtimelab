@@ -7,7 +7,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 
-namespace ILCompiler.DependencyAnalysis.Wasm
+namespace ILCompiler.DependencyAnalysis.Llvm
 {
     // The part of the LLVM module being written that the stubs need to interact with.
     public interface ILlvmIrModule
@@ -55,7 +55,8 @@ namespace ILCompiler.DependencyAnalysis.Wasm
             Builder = new ObjectDataBuilder(factory, relocsOnly);
         }
 
-        public LlvmIrEmitter(NodeFactory factory, ILlvmIrModule module, LlvmFunctionType functionType, string functionName, int alignment)
+        public LlvmIrEmitter(NodeFactory factory, ILlvmIrModule module, LlvmFunctionType functionType, string functionName,
+            int alignment, string unwindAttribute)
             : this(factory, relocsOnly: false)
         {
             _module = module;
@@ -65,10 +66,11 @@ namespace ILCompiler.DependencyAnalysis.Wasm
             ReadOnlySpan<LlvmValueType> parameterTypes = functionType.Parameters;
             for (int i = 0; i < parameterTypes.Length; i++)
             {
-                parameters += (i != 0 ? ", " : "") + LlvmAbi.GetTypeName(parameterTypes[i]) + " %p" + i;
+                parameters += (i != 0 ? ", " : "") + functionType.ParameterSignature(i) + " %p" + i;
             }
 
-            _out.Append($"define {LlvmAbi.GetTypeName(functionType.Result)} {functionName}({parameters}) align {alignment} {{\nentry:\n");
+            string visibility = factory.Target.IsWasm ? "" : "hidden ";
+            _out.Append($"define {visibility}{functionType.ReturnSignature} {functionName}({parameters}){unwindAttribute} align {alignment} {{\nentry:\n");
 
             // Parameters are the first locals.
             for (int i = 0; i < parameterTypes.Length; i++)
@@ -88,8 +90,6 @@ namespace ILCompiler.DependencyAnalysis.Wasm
             Debug.Assert(!IsCollectingDependencies && _isFinished);
             return _out.ToString();
         }
-
-        public WasmValueType GetNaturalIntType() => _pointerSize == 8 ? WasmValueType.I64 : WasmValueType.I32;
 
         public void EmitPointerReloc(ISymbolNode target)
         {
@@ -296,41 +296,34 @@ namespace ILCompiler.DependencyAnalysis.Wasm
             for (int i = args.Length - 1; i >= 0; i--)
             {
                 string argType = LlvmAbi.GetTypeName(parameterTypes[i]);
-                args[i] = $"{argType} {Pop(argType)}";
+                args[i] = $"{calleeType.ParameterSignature(i)} {Pop(argType)}";
             }
 
             if (calleeType.Result == LlvmValueType.Void)
             {
-                Emit($"call void {calleeName}({string.Join(", ", args)})");
+                Emit($"call {calleeType.ReturnSignature} {calleeName}({string.Join(", ", args)})");
             }
             else
             {
                 string resultType = LlvmAbi.GetTypeName(calleeType.Result);
                 string result = NewValue();
-                Emit($"{result} = call {resultType} {calleeName}({string.Join(", ", args)})");
+                Emit($"{result} = call {calleeType.ReturnSignature} {calleeName}({string.Join(", ", args)})");
                 Push(resultType, result);
             }
         }
 
-        // "callerReturnType" and "calleeReturnType" are the WASM types of the return values. The emitter already
-        // knows the type of the stub's return value, so only whether they differ matters here.
-        public void EmitReturnAfterAlwaysThrowCall(WasmValueType callerReturnType, WasmValueType calleeReturnType, bool isEnd)
+        public void EmitReturnAfterAlwaysThrowCall(ISymbolNode caller, bool isEnd)
         {
             if (IsCollectingDependencies)
             {
                 return;
             }
 
-            bool mismatch = callerReturnType != calleeReturnType;
+            bool mismatch = _functionType.Result != LlvmValueType.Void;
             if (_factory.TargetsEmulatedEH())
             {
                 if (mismatch)
                 {
-                    if (calleeReturnType != WasmValueType.Invalid)
-                    {
-                        EmitDrop();
-                    }
-
                     string returnType = LlvmAbi.GetTypeName(_functionType.Result);
                     string zero = _functionType.Result switch
                     {

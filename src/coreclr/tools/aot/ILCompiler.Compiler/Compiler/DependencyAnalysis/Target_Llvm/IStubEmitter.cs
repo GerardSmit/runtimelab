@@ -1,7 +1,7 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-namespace ILCompiler.DependencyAnalysis.Wasm
+namespace ILCompiler.DependencyAnalysis.Llvm
 {
     //
     // The operations the compiler-generated stubs (see "AssemblyStubNode") are written with. A stub is
@@ -13,8 +13,6 @@ namespace ILCompiler.DependencyAnalysis.Wasm
     //
     public interface IStubEmitter
     {
-        WasmValueType GetNaturalIntType();
-
         // Only reports a dependency on the symbol.
         void EmitPointerReloc(ISymbolNode target);
 
@@ -38,7 +36,8 @@ namespace ILCompiler.DependencyAnalysis.Wasm
         void EmitDrop();
 
         void EmitCall(ISymbolNode target);
-        void EmitReturnAfterAlwaysThrowCall(WasmValueType callerReturnType, WasmValueType calleeReturnType, bool isEnd);
+        // The helper always returns void. Emulated EH still needs a correctly typed default result.
+        void EmitReturnAfterAlwaysThrowCall(ISymbolNode caller, bool isEnd);
     }
 
     // Code nodes that the LLVM IR object writer emits as functions, with the type of their (first) symbol.

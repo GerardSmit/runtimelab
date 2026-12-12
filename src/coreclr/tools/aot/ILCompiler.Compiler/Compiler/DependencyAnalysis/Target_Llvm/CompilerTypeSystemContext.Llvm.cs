@@ -4,7 +4,7 @@
 using System;
 using System.Diagnostics;
 
-using ILCompiler.DependencyAnalysis.Wasm;
+using ILCompiler.DependencyAnalysis.Llvm;
 
 using Internal.IL.Stubs;
 using Internal.TypeSystem;
@@ -13,14 +13,14 @@ namespace ILCompiler
 {
     public partial class CompilerTypeSystemContext
     {
-        private WasmMethodLevelVirtualUnwindModel? _wasmMethodLevelVirtualUnwindModel;
+        private LlvmMethodLevelVirtualUnwindModel? _llvmMethodLevelVirtualUnwindModel;
         private uint? _wasmGlobalBase;
 
-        public WasmMethodLevelVirtualUnwindModel WasmMethodLevelVirtualUnwindModel => _wasmMethodLevelVirtualUnwindModel.Value;
+        public LlvmMethodLevelVirtualUnwindModel LlvmMethodLevelVirtualUnwindModel => _llvmMethodLevelVirtualUnwindModel.Value;
         public uint WasmGlobalBase => _wasmGlobalBase.Value;
 
-        public void InitializeWasmCompilationOptions(
-            WasmMethodLevelVirtualUnwindModel? virtualUnwindModel,
+        public void InitializeLlvmCompilationOptions(
+            LlvmMethodLevelVirtualUnwindModel? virtualUnwindModel,
             bool stackTracesEnabled,
             bool stackTraceLineNumbersEnabled,
             uint globalBase)
@@ -31,11 +31,12 @@ namespace ILCompiler
             // Elsewhere (WASI and native targets), the precise model needs to be used for stack trace support.
             // The native model (Browser) only identifies the function of a frame, with the location within it given as an
             // offset into the final (linked) WASM binary, which the compiler cannot know. Line numbers in stack traces thus
-            // need the precise model, where frames record their current call site (see "WasmStackTraceCallSites").
-            virtualUnwindModel ??= stackTracesEnabled && (Target.OperatingSystem != TargetOS.Browser || stackTraceLineNumbersEnabled)
-                ? WasmMethodLevelVirtualUnwindModel.Precise
-                : WasmMethodLevelVirtualUnwindModel.Native;
-            _wasmMethodLevelVirtualUnwindModel = virtualUnwindModel.Value;
+            // need the precise model, where frames record their current call site (see "LlvmStackTraceCallSites").
+            // Native LLVM also uses precise frames for GC slot maps when stack traces are stripped.
+            virtualUnwindModel ??= !Target.IsWasm || (stackTracesEnabled && (Target.OperatingSystem != TargetOS.Browser || stackTraceLineNumbersEnabled))
+                ? LlvmMethodLevelVirtualUnwindModel.Precise
+                : LlvmMethodLevelVirtualUnwindModel.Native;
+            _llvmMethodLevelVirtualUnwindModel = virtualUnwindModel.Value;
 
             // The global base is the lowest data address of a WASM module. It has no meaning for native targets.
             if (Target.IsWasm)

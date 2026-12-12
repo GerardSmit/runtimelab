@@ -1,6 +1,7 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using ILCompiler.DependencyAnalysis.Llvm;
 using ILCompiler.DependencyAnalysis.Wasm;
 
 // NAOT LLVM: Upstream methods throw in all methods so this assumes they are never called.
@@ -29,7 +30,9 @@ namespace ILCompiler.DependencyAnalysis
 
             encoder.DefineNaturalLocals(0);
 
-            uint argCount = (uint)WasmAbi.GetWasmFunctionType(target.Method).Parameters.Length;
+            uint argCount = factory.Target.IsWasm
+                ? (uint)WasmAbi.GetWasmFunctionType(target.Method).Parameters.Length
+                : (uint)LlvmAbi.GetFunctionType(factory, target.Method).Parameters.Length;
             for (uint argIndex = 0; argIndex < argCount; argIndex++)
             {
                 encoder.EmitLocalGet(argIndex);
