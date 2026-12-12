@@ -26,9 +26,10 @@ namespace SharedLibrary
         {
             // Regression test for https://github.com/dotnet/runtime/issues/107699
             // where creating threads in module initializer would lead to a deadlock.
-            if (OperatingSystem.IsWasi() || OperatingSystem.IsBrowser())
+            // NAOT-LLVM: a build without threads (WebAssembly without WasmEnableThreads) throws
+            // PlatformNotSupportedException from Thread.Start, on the same feature switch.
+            if (!RuntimeFeature.IsMultithreadingSupported)
             {
-                // WebAssembly has no threads, and starting one throws PlatformNotSupportedException.
                 s_primitiveInt = 10;
                 return;
             }
@@ -181,12 +182,15 @@ namespace SharedLibrary
             Stopwatch stopwatch = Stopwatch.StartNew();
             PollWasiEventLoopUntilResolvedVoid(null, TestHttpAsync((ushort)port));
             stopwatch.Stop();
+            Console.WriteLine($"The HTTP test took {stopwatch.ElapsedMilliseconds}ms");
 
             // Verify that `PollWasiEventLoopUntilResolvedVoid` returned
             // promptly once the main task finished, even if there were other
             // tasks (e.g. the default 100 second HttpClient timeout) still in
             // progress.
-            Check(stopwatch.ElapsedMilliseconds < 50000, $"the main task did not finish promptly: {stopwatch.ElapsedMilliseconds}ms");
+            // NAOT-LLVM: the work left over is the answer of /slow-hello, 10 s after it was requested, and the timeout.
+            // A poll which waited for either takes more than 10 s; the main task itself takes a few seconds at most.
+            Check(stopwatch.ElapsedMilliseconds < 10000, $"the main task did not finish promptly: {stopwatch.ElapsedMilliseconds}ms");
         }
 
         // Unlike "Trace.Assert", which can be compiled out, this throws, and so fails the test.

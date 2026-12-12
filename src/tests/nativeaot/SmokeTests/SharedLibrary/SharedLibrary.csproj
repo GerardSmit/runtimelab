@@ -6,6 +6,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NativeLib>Shared</NativeLib>
     <WasiReactorTestUsingNodeJS Condition="'$(TargetOS)' == 'wasi'">true</WasiReactorTestUsingNodeJS>
+    <!-- NAOT-LLVM: the driver runs the library as a WASI component through jco. Threads on WASI (wasi-threads) need a
+         WASI preview 1 core module with shared memory, which is not a component. -->
+    <CLRTestTargetUnsupported Condition="'$(TargetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">true</CLRTestTargetUnsupported>
     <UseNativeLibPrefix>false</UseNativeLibPrefix>
     <BuildAsStandalone>false</BuildAsStandalone>
 
