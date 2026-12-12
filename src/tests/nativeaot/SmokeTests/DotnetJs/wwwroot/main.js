@@ -61,6 +61,12 @@ try {
     console.log(`Thrown expected exception: ${e.message}`);
 }
 
+// Before the HTTP test, whose server keeps NodeJS running.
+if (!await exports.DotnetJs.App.Program.Interop.AwaitResumesOnMainThread()) {
+    console.log("Unexpected result from AwaitResumesOnMainThread");
+    result = 27;
+}
+
 // The request is sent to a local server which holds it until the test cancels it, no external network is involved.
 const http = await import('node:http');
 const heldSockets = new Set();
@@ -87,11 +93,6 @@ try {
 if (cancelResult !== 0) {
     console.log(`Unexpected result from AsyncWithCancel: ${cancelResult}`);
     result = 21;
-}
-
-if (!await exports.DotnetJs.App.Program.Interop.AwaitResumesOnMainThread()) {
-    console.log("Unexpected result from AwaitResumesOnMainThread");
-    result = 27;
 }
 
 var jsObject = { x: 42 };
