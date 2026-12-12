@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -67,6 +69,41 @@ internal static class Program
         Message? message = JsonSerializer.Deserialize(json, SmokeTestJsonContext.Default.Message);
         Check(message is { Name: "wasm", Version: 11 }, "System.Text.Json");
 
+        // The compression native library: zlib backs GZip, Deflate, ZLib and ZIP. There is no Brotli on WebAssembly.
+        byte[] original = new byte[10000];
+        for (int i = 0; i < original.Length; i++) original[i] = (byte)(i % 251 ^ i / 97);
+        Check(RoundTrip(original, s => new GZipStream(s, CompressionLevel.Optimal, leaveOpen: true),
+                        s => new GZipStream(s, CompressionMode.Decompress)), "GZipStream");
+        Check(RoundTrip(original, s => new DeflateStream(s, CompressionLevel.Optimal, leaveOpen: true),
+                        s => new DeflateStream(s, CompressionMode.Decompress)), "DeflateStream");
+        Check(RoundTrip(original, s => new ZLibStream(s, CompressionLevel.Optimal, leaveOpen: true),
+                        s => new ZLibStream(s, CompressionMode.Decompress)), "ZLibStream");
+
+        var zipBytes = new MemoryStream();
+        using (var zip = new ZipArchive(zipBytes, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using Stream entryStream = zip.CreateEntry("data.bin").Open();
+            entryStream.Write(original);
+        }
+        zipBytes.Position = 0;
+        using (var zip = new ZipArchive(zipBytes, ZipArchiveMode.Read))
+        {
+            using var entryContent = new MemoryStream();
+            using (Stream entryStream = zip.GetEntry("data.bin")!.Open()) entryStream.CopyTo(entryContent);
+            Check(entryContent.ToArray().AsSpan().SequenceEqual(original), "ZipArchive");
+        }
+
+        bool brotliUnsupported = false;
+        try
+        {
+            using var brotli = new BrotliStream(new MemoryStream(), CompressionMode.Compress);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            brotliUnsupported = true;
+        }
+        Check(brotliUnsupported, "BrotliStream must throw PlatformNotSupportedException");
+
         // The entry point has to return to the event loop and be resumed by it: timers, yields and
         // the thread pool are all driven by the host here.
         await Task.Yield();
@@ -91,6 +128,24 @@ internal static class Program
 
         Console.WriteLine("PASSED");
         return Pass;
+    }
+
+    private static bool RoundTrip(byte[] original, Func<Stream, Stream> compress, Func<Stream, Stream> decompress)
+    {
+        var compressed = new MemoryStream();
+        using (Stream compressor = compress(compressed))
+        {
+            compressor.Write(original);
+        }
+        if (compressed.Length >= original.Length) return false;
+
+        compressed.Position = 0;
+        var result = new MemoryStream();
+        using (Stream decompressor = decompress(compressed))
+        {
+            decompressor.CopyTo(result);
+        }
+        return result.ToArray().AsSpan().SequenceEqual(original);
     }
 
     private static string RuntimeInformationText() =>
