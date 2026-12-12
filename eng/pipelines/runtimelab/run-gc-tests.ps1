@@ -44,16 +44,11 @@ foreach ($Module in $Modules)
 {
     $Name = [IO.Path]::GetRelativePath($TestRoot, $Module.FullName)
     $StartInfo = [Diagnostics.ProcessStartInfo]::new($Wasmtime)
-    foreach ($Arg in @("run", "-W", "exceptions=y", "-W", "timeout=$($TimeoutSeconds)s", "-S", "http", "--dir", "$($Module.Directory.Parent.FullName)::/", "--env", "DOTNET_WASI_PRINT_EXIT_CODE=1"))
+    # A threaded build is a core module (WASI preview 1 with wasi-threads), which cannot use wasi-http.
+    $HostArgs = $Threads ? @("-W", "threads=y,shared-memory=y", "-S", "threads=y") : @("-S", "http")
+    foreach ($Arg in @("run", "-W", "exceptions=y", "-W", "timeout=$($TimeoutSeconds)s") + $HostArgs + @("--dir", "$($Module.Directory.Parent.FullName)::/", "--env", "DOTNET_WASI_PRINT_EXIT_CODE=1"))
     {
         $StartInfo.ArgumentList.Add($Arg)
-    }
-    if ($Threads)
-    {
-        foreach ($Arg in @("-W", "threads=y", "-W", "shared-memory=y", "-S", "threads=y"))
-        {
-            $StartInfo.ArgumentList.Add($Arg)
-        }
     }
     foreach ($Var in $Environment)
     {
@@ -109,7 +104,7 @@ foreach ($Module in $Modules)
     $Reason = ""
     if ($Status -ne "PASS")
     {
-        $Reason = (($StdErr + "`n" + $Output) -split "`n" | Where-Object { $_ -match "trap|Assert|Exception|fail|Fail|error|Error|corrupt|Corrupt|OutOfMemory" } | Select-Object -First 1)
+        $Reason = (X|Assert|Exception|fail|Fail|error|Error|corrupt|Corrupt|OutOfMemory" } | Select-Object -First 1)
         $Reason = "$Reason".Trim()
         if ($Reason.Length -gt 200) { $Reason = $Reason.Substring(0, 200) }
         $LogDir = Join-Path $RepoRoot "artifacts" "naot-llvm-gc-tests" $Label

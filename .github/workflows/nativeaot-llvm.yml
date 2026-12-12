@@ -938,6 +938,13 @@ jobs:
           test GC/Stress/Framework/ReliabilityFramework.csproj
           /p:LibrariesConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true
 
+      - name: Show the imports of the GC tests that start threads
+        run: |
+          wasmtime --version
+          for m in $(find artifacts/tests/coreclr -name '*.wasm' -path '*/native/*'); do
+            echo "$m"; strings -a "$m" | grep -o 'wasi[:_][a-z0-9_:/@.-]*' | sort -u | head -40
+          done
+
       - name: Run the GC tests that start threads
         shell: pwsh
         run: ./eng/pipelines/runtimelab/run-gc-tests.ps1 -Label threads -Threads -FailOnError
