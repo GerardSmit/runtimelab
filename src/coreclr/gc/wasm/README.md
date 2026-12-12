@@ -1,0 +1,74 @@
+# Experimental NativeAOT Wasm collector
+
+Single-threaded wasm32 apps use the workstation GC by default. This directory holds an experimental nonmoving, generational mark-and-sweep collector for them. It is not part of the runtime library, so apps that don't ask for it don't contain any of its code.
+
+## Using it
+
+Set this property in the app's project:
+
+```xml
+<PropertyGroup>
+  <WasmGCMarkSweep>true</WasmGCMarkSweep>
+</PropertyGroup>
+```
+
+The property links `libWasmGC.o` into the app, or on WASI `libWasmGCSimd.o` when `WasmEnableSIMD` is `true`. The browser runtime is always built with SIMD, so its one object has the SIMD scans. The object's `CreateGCHeap` replaces the runtime's weak one in [gcee.cpp](../gcee.cpp). The property also adds the runtime option `System.GC.WasmMarkSweep=true`, which makes the app pick the collector at startup. In such an app, `DOTNET_GCWasmMarkSweep=0` in the guest environment (or the runtime option set to `false`) keeps the workstation collector. Without the property the switch does nothing. Threaded builds (`WasmEnableThreads`) cannot use the property.
+
+The workstation collector is also kept when the app sets an explicit heap hard limit, a segment, region or budget size, or another tuning option that only the workstation collector honours. `UseWasmMarkSweep` in [wasmgc.cpp](wasmgc.cpp) has the full list. Heap verification (`DOTNET_HeapVerify=1`) and GC stress work with both collectors. The Server GC setting (which the Blazor SDK turns on) is ignored, as there is no server GC on single-threaded Wasm.
+
+Check which collector is active from managed code:
+
+```csharp
+bool active = GC.GetConfigurationVariables().TryGetValue("WasmMarkSweep", out var value)
+              && value is true;
+```
+
+## Heap and collection
+
+* [Allocation](wasmgcalloc.inl) uses 64 KiB blocks from the C allocator, in the same linear memory as the program. Objects bigger than half a block's payload (about 30 KiB) get an allocation of their own, whose header records the age and mark of its one object.
+* Objects of at least 85,000 bytes (`LARGE_OBJECT_SIZE`) and pinned allocations (`GC.AllocateArray(..., pinned: true)`) start in Gen2, like on the large and pinned object heaps of the workstation collector. Smaller objects start in Gen0, including those with an allocation of their own.
+* Allocation contexts come from free runs of a block. A context grows by up to 24 KiB at a time inside its run through the allocation slow path. When the next object doesn't fit, the rest of the run goes back to the free lists, or counts as unusable if it is shorter than 512 bytes.
+* A flat directory maps each 32 KiB interval of linear memory to the block containing its last byte. The conservative scan of the shadow stack uses it, together with a lazily built index of object starts, to find the object an address points into. Addresses of free space, block headers and freed blocks are ignored.
+* Sweep merges adjacent holes and sorts free runs into size classes within each block. Global lists link blocks with space in each class. The allocator prefers empty blocks, so a young collection rarely has to look at blocks of old objects.
+* [Root scanning](wasmgcscan.inl) uses the runtime's stack, handle and finalizer interfaces. The marker follows one edge directly and records other pending work in the block's live bitmap, so it needs no traversal stack. Objects keep their addresses through every collection.
+* Reference arrays of at least 1 KiB are traced one run of equal references at a time. The [scans](wasmgcslots.inl) compare two wasm32 pointers per 64-bit load, or four per 128-bit load in `libWasmGCSimd.o`.
+
+### Generations
+
+* Each object has an age (Gen0, Gen1 or Gen2), stored two bits per minimum object size in its block. Survivors of the collected generations become one generation older. Explicit collections always promote. An automatic nursery collection can keep a small set of survivors in Gen0 for up to sixteen collections, to give short-lived objects another chance to die.
+* Once Gen2 holds at least 256 KiB, the write barrier marks a card (one byte per 1 KiB of linear memory) for stores of references to Gen0 objects. Gen0 objects only live in blocks that allocation contexts or Gen0 allocations used since the last promoting collection. The collector publishes the address range of those blocks as the barrier's ephemeral range and widens it when allocation starts in another block. Stores of references to any other block don't mark a card. Bulk copies mark the cards of the whole range.
+* A nursery collection scans the dirty cards of older blocks instead of tracing the mature graph. A Gen1 collection scans all Gen2 objects that contain references.
+* The handle tables and the finalization queue are aged with the objects, like on the workstation heap. A nursery collection only scans the handles and queue entries that can refer to the generations it collects.
+
+### Memory and fragmentation
+
+The collector never moves objects. This has the following consequences:
+
+* Linear memory never shrinks; WebAssembly has no way to return it. The C allocator reuses freed memory for later blocks and for other native allocations.
+* After a collection the collector keeps empty blocks worth up to 1.125 times the allocation budget (3 to 5 MiB, or the live size when that is bigger) for the next allocations, and hands the rest back to the C allocator. A collection caused by an object with its own allocation hands back every empty block before retrying.
+* Fragmentation is bounded only by reuse: a hole can only take objects that fit into it. A block with a single live object stays allocated. Each object with its own allocation takes at least 32 KiB plus the C allocator's overhead.
+* The directory and the card table grow with the highest block address and don't shrink. The card table is at most 4 MiB.
+
+The fragmentation soak in [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCMarkSweepTests.cs) keeps a changing set of mixed-size objects alive and checks that committed memory and linear memory stay within a multiple of the live data; it prints the peak and final numbers.
+
+### No-GC regions
+
+`GC.TryStartNoGCRegion` creates the blocks for the small-object budget before it returns, with room for the space that partly used blocks can waste. In the region, objects up to a block's payload are allocated in those blocks. The large-object budget (the `lohSize`, or the whole size when it isn't given) is reserved from the C allocator and handed back right before each large allocation, which then uses that memory. Objects between a block's payload (about 61 KiB) and 85,000 bytes count against the small-object budget but need an allocation of their own; they also take it from the reserve while it lasts, and from the C allocator after that. Exceeding either budget ends the region with a collection, as on the workstation heap.
+
+## Scope
+
+This is an experimental, single-mutator, stop-the-world collector. All heap state, including the directory and card-table resizing, assumes one mutator.
+
+* `RegisterForFullGCNotification` works, but the waits can't block on a single thread. They return at once: `Succeeded` when a full collection is near or has happened, otherwise `Timeout`.
+* `GCSettings.LargeObjectHeapCompactionMode` keeps its value, but objects never move.
+* `RefreshMemoryLimit` refreshes the physical memory limit. Setting a hard limit at run time is not supported and fails.
+* A callback registered with `GC.RegisterNoGCRegionCallback` runs on the finalizer, as on the workstation heap.
+* TODO-LLVM: diagnostic heap walks report every block as Gen2.
+
+## Tests
+
+The HelloWasm smoke tests build the collector into these apps:
+
+* [WasmGCTracing](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCTracing.cs) covers selection, the card barriers, handles, bitmap boundaries, packed cycles, exact fits, reference runs, interior roots and alignment. `WasmGCTracing.Simd` runs it with the SIMD scans and heap verification.
+* [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCMarkSweepTests.cs) covers the `GC.Collect` modes, generations, finalization and resurrection, `GetGCMemoryInfo`, pinned handles, large and pinned objects, stale conservative roots, no-GC regions, the API contract and the fragmentation soak. `WasmGCMarkSweepTests.Stress` runs it with GC stress and heap verification.
+* `WasmGCSegments.MarkSweep` covers startup, no-GC regions and block reuse; `NoGCRegionCallback.MarkSweep` the no-GC region callback; `ExceptionHandlingTests.OutOfMemory.MarkSweep` runs out of linear memory.

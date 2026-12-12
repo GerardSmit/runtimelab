@@ -5698,6 +5698,8 @@ class CFinalize
 {
 
     friend class CFinalizeStaticAsserts;
+    // NAOT-LLVM: the opt-in Wasm collector scans the queue without a gc_heap.
+    friend class WasmGCHeap;
     friend struct ::cdac_data<CFinalize>;
 
 private:
