@@ -5,6 +5,7 @@ HRESULT WasmGCHeap::Initialize()
 {
     g_gc_pFreeObjectMethodTable = GCToEEInterface::GetFreeObjectMethodTable();
     g_num_processors = 1;
+    m_latency = (int)GCConfig::GetLatencyMode(pause_batch);
     m_available = GCToOSInterface::GetPhysicalMemoryLimit();
     m_started = GetHighPrecisionTimeStamp();
     if (!m_finalize.Initialize() || !NewBlock(0, false))
@@ -112,6 +113,10 @@ WasmGCHeap::Block* WasmGCHeap::NewBlock(size_t bytes, bool bias)
     block->first = first;
     block->end = end;
     block->next = m_blocks;
+    // A resumed sweep owns the list as it stood at the final root scan.
+    // Fresh allocations at the head must not be swept with it.
+    if (m_sweepLink == &m_blocks)
+        m_sweepLink = &block->next;
     m_blocks = block;
     m_committed += length;
     m_capacity += block->end - block->first;
@@ -248,8 +253,9 @@ void WasmGCHeap::PublishYoungRange()
     WriteBarrierParameters args = {};
     args.operation = WriteBarrierOp::StompEphemeral;
     args.is_runtime_suspended = true;
-    args.ephemeral_low = m_trackWrites ? m_youngLow : MAX_PTR;
-    args.ephemeral_high = m_trackWrites ? m_youngHigh : MAX_PTR;
+    bool all = m_marking && m_condemned == max_generation;
+    args.ephemeral_low = all ? (uint8_t*)1 : m_trackWrites ? m_youngLow : MAX_PTR;
+    args.ephemeral_high = all || !m_trackWrites ? MAX_PTR : m_youngHigh;
     GCToEEInterface::StompWriteBarrier(&args);
 }
 
@@ -310,6 +316,10 @@ bool WasmGCHeap::ExpandContext(gc_alloc_context* ac, size_t needed)
 void WasmGCHeap::StartContext(gc_alloc_context* ac, Work hole, size_t needed)
 {
     uint8_t* object = hole.object;
+    // The first allocation into an old block makes it mixed. Count it
+    // even in Batch mode so a switch to LowLatency takes effect at once.
+    if (hole.owner->youngest != 0)
+        m_reusedOldBytes += BlockSize;
     hole.owner->youngest = 0;
     Small(hole.owner)->indexed = 0;
     AddYoungBlock(hole.owner);
@@ -343,6 +353,30 @@ Object* WasmGCHeap::FinishAllocation(uint8_t* object, size_t bytes, uint32_t fla
     return (Object*)object;
 }
 
+bool WasmGCHeap::PreferFullCollection() const
+{
+    // A nursery cannot reclaim direct-to-old allocations. If they used
+    // most of the budget, counting them all as survivors would also
+    // inflate the next budget and postpone reclaiming them again.
+    if (m_newOldBytes > m_budget / 2)
+        return true;
+
+    // ScanOlderBlocks walks every object in a mixed block, including
+    // dead objects. When most of the heap became mixed and those blocks
+    // alone span twice the last live size, it can be cheaper to trace
+    // the reachable graph. Use bytes as a proxy for work because some
+    // Wasm hosts do not advance their clock while guest code is running.
+    return m_reusedOldBytes > m_committed / 2 && m_reusedOldBytes / 2 > m_live;
+}
+
+bool WasmGCHeap::UseNursery() const
+{
+    return m_trackWrites && m_live < m_lastFullLive + 2 * 1024 * 1024 &&
+           m_committed < m_full.committed + m_budget + 2 * 1024 * 1024 &&
+           m_totalAllocated - m_lastFullAt < m_fullInterval &&
+           (m_latency != pause_low_latency || !PreferFullCollection());
+}
+
 Object* WasmGCHeap::Alloc(gc_alloc_context* ac, size_t bytes, uint32_t flags)
 {
     assert(bytes >= MinObject && bytes == Align(bytes));
@@ -371,17 +405,18 @@ Object* WasmGCHeap::Alloc(gc_alloc_context* ac, size_t bytes, uint32_t flags)
         RetireContext(ac, true);
     }
 
+    // Let an active cycle finish even at high allocation rates. If the
+    // host stops yielding frames, one extra half-budget is the limit.
+    uint64_t limit = m_budget + (m_marking || m_sweepLink ? m_budget / 2 : 0);
     bool collected = m_noGc ? ExceedsNoGCBudget(dedicated, bytes) :
-                              m_totalAllocated - m_collectedAt + m_unusable + bytes > m_budget;
+                              m_totalAllocated - m_collectedAt + m_unusable + bytes > limit;
     if (collected)
     {
         // A nursery is profitable when a substantial graph would otherwise
         // be retraced. Bound the tenure of dead objects by both growth and
         // bytes allocated since the last full collection.
-        bool nursery = !dedicated && !m_noGc && m_trackWrites &&
-                       m_live < m_lastFullLive + 2 * 1024 * 1024 &&
-                       m_committed < m_full.committed + m_budget + 2 * 1024 * 1024 &&
-                       m_totalAllocated - m_lastFullAt < m_fullInterval;
+        InterruptFrame();
+        bool nursery = !dedicated && !m_noGc && UseNursery();
         Collect(dedicated ? reason_alloc_loh : reason_alloc_soh, nursery ? 0 : max_generation);
         collected = !nursery;
     }
@@ -674,10 +709,10 @@ void WasmGCHeap::Mark(Object* obj, uint32_t flags, Block* hint)
     }
 }
 
-void WasmGCHeap::BeginCollection()
+void WasmGCHeap::BeginCollection(bool frame)
 {
     m_lastStart = GetHighPrecisionTimeStamp();
-    Snapshot& info = Current();
+    Snapshot& info = m_collecting;
     info = {};
     m_genBytes[0] += (size_t)(m_totalAllocated - m_collectedAt) - m_newOldBytes;
     m_genBytes[max_generation] += m_newOldBytes;
@@ -690,7 +725,7 @@ void WasmGCHeap::BeginCollection()
         m_genBytes[gen] = 0;
     }
     m_live = m_pins = 0;
-    if (m_condemned == max_generation)
+    if (m_condemned == max_generation || frame)
     {
         m_bins = 0;
         memset(m_free, 0, sizeof(m_free));
@@ -720,14 +755,14 @@ void WasmGCHeap::ScanDirtyRun(Block* block, uint8_t* start, uint8_t* end)
 {
     // Consecutive slots in a reference array often point into the same
     // mature block. Once verified it can be excluded for this whole run.
-    Block* old = block;
+    Block* old = block->youngest ? block : nullptr;
     uint8_t* previous = nullptr;
     // Slots in a reference array can straddle many clean cards. Let the
     // descriptor walker seek to the first relevant slot, including for
     // arrays of structs, and stop at the first slot outside this run.
     for (uint8_t* p = Locate(block, start); p < end; p += ObjectSize(p))
     {
-        if (header(p)->ContainsGCPointers())
+        if (header(p)->ContainsGCPointers() && (block->youngest || Age(block, p) != 0))
         {
             go_through_object(method_table(p), p, size(p), slot, start, true, end, {
                 if ((uint8_t*)slot >= end)
@@ -736,11 +771,13 @@ void WasmGCHeap::ScanDirtyRun(Block* block, uint8_t* start, uint8_t* end)
                 if (target && target != previous)
                 {
                     previous = target;
-                    if (!old->Contains(target))
+                    if (!old || !old->Contains(target))
                     {
                         Block* owner = Find(target);
                         if (owner && owner->youngest > 0)
                             old = owner;
+                        else if (owner && m_marking)
+                            TraceInBlock(target, false, m_next, owner);
                         else if (owner)
                             Mark((Object*)target, 0, owner);
                     }
@@ -750,7 +787,7 @@ void WasmGCHeap::ScanDirtyRun(Block* block, uint8_t* start, uint8_t* end)
     }
 }
 
-void WasmGCHeap::ScanOlderBlocks()
+void WasmGCHeap::ScanOlderBlocks(bool frame)
 {
     // Every older reference to a nursery object was written since the last
     // promoting collection. Keep the corresponding cards until promotion.
@@ -767,7 +804,7 @@ void WasmGCHeap::ScanOlderBlocks()
         size_t firstCard = (size_t)block->first / CardSize;
         size_t lastCard = ((size_t)block->end - 1) / CardSize;
         bool mixed = block->youngest <= m_condemned;
-        if (!mixed && m_trackWrites && m_condemned == 0)
+        if ((!mixed || frame) && m_trackWrites && m_condemned == 0)
         {
             size_t card = firstCard;
             while (card <= lastCard)
@@ -799,22 +836,55 @@ void WasmGCHeap::ScanOlderBlocks()
     }
 }
 
-void WasmGCHeap::Sweep(gc_reason reason)
+bool WasmGCHeap::Sweep(gc_reason reason, FrameBudget* budget)
 {
     // Keep hot blocks for small refills. A dedicated request cannot use
     // those holes, so return empty blocks to libc before trying to grow
     // linear memory or retrying a failed large allocation.
     uint64_t cacheLimit = reason == reason_alloc_loh ? 0 : m_budget + m_budget / 8;
-    size_t cached = 0;
-    Block** link = &m_blocks;
+    size_t cached = m_sweepLink ? m_cached : 0;
+    Block** link = m_sweepLink ? m_sweepLink : &m_blocks;
     while (*link)
     {
         Block* owner = *link;
+        if (budget && !budget->More(owner->dedicated ? 16 : 32 + Small(owner)->markedCount / 2))
+        {
+            m_cached = cached;
+            m_sweepLink = link;
+            return false;
+        }
         assert(owner->dedicated || !Small(owner)->live.groups);
         if (owner->youngest > m_condemned)
         {
+            // Frame sweeps detach every bin. Otherwise a mutator could
+            // allocate into an unswept old block and make it look young.
+            if ((budget || m_sweepLink) && !owner->dedicated)
+            {
+                SmallBlock* old = Small(owner);
+                for (unsigned bin = 0; bin < BinCount; ++bin)
+                {
+                    if (old->holes[bin])
+                    {
+                        old->nextFree[bin] = m_free[bin];
+                        m_free[bin] = old;
+                        m_bins |= 1u << bin;
+                    }
+                }
+            }
             link = &owner->next;
             continue;
+        }
+        // Frame nursery passes only scanned dirty slots during remark.
+        // Preserve the old objects in mixed blocks here, one block per
+        // work unit, instead of walking every mixed block in that pause.
+        if ((budget || m_sweepLink) && owner->oldest > m_condemned)
+        {
+            SmallBlock* mixed = Small(owner);
+            for (uint8_t* p = owner->first; p < owner->end; p += ObjectSize(p))
+            {
+                if (!header(p)->IsFree() && Age(owner, p) > m_condemned && mixed->live.Set(owner->Index(p)))
+                    ++mixed->markedCount;
+            }
         }
         if (owner->dedicated && owner->marked)
         {
@@ -825,7 +895,7 @@ void WasmGCHeap::Sweep(gc_reason reason)
             if (!m_deferPromotion)
             {
                 owner->youngest = owner->oldest = min(owner->oldest + 1u, (unsigned)max_generation);
-                Current().promoted += bytes;
+                m_collecting.promoted += bytes;
             }
             m_genBytes[owner->oldest] += bytes;
             link = &owner->next;
@@ -857,7 +927,7 @@ void WasmGCHeap::Sweep(gc_reason reason)
             block->markedCount = 0;
             block->live = {};
             m_genBytes[max_generation] += block->denseBytes;
-            Current().promoted += block->denseBytes;
+            m_collecting.promoted += block->denseBytes;
             AddHole(block, block->first + block->denseBytes, Capacity - block->denseBytes);
             link = &block->next;
             continue;
@@ -911,7 +981,7 @@ void WasmGCHeap::Sweep(gc_reason reason)
             {
                 age = min(age + 1, (unsigned)max_generation);
                 m_genBytes[age] += bytes;
-                Current().promoted += bytes;
+                m_collecting.promoted += bytes;
                 block->age.Set(offset, age);
             }
             else if (!preserve)
@@ -927,7 +997,7 @@ void WasmGCHeap::Sweep(gc_reason reason)
                 block->youngest = block->oldest = (uint8_t)uniformAge;
                 m_genBytes[uniformAge] += liveBytes;
                 if (uniformAge)
-                    Current().promoted += liveBytes;
+                    m_collecting.promoted += liveBytes;
             }
         }
         assert(cursor <= block->end);
@@ -936,10 +1006,13 @@ void WasmGCHeap::Sweep(gc_reason reason)
         AddHole(block, cursor, block->end - cursor);
         link = &block->next;
     }
+    m_sweepLink = nullptr;
+    return true;
 }
 
-void WasmGCHeap::EndCollection()
+void WasmGCHeap::EndCollection(bool frame)
 {
+    m_live = 0;
     for (size_t bytes : m_genBytes)
         m_live += bytes;
     // Keep old-to-young edges remembered for the entire survival window.
@@ -947,11 +1020,15 @@ void WasmGCHeap::EndCollection()
     // published card when tracking stays active or starts again.
     m_deferred = m_deferPromotion ? m_deferred + 1 : 0;
     bool track = m_genBytes[max_generation] >= 256 * 1024;
-    if (track && !m_deferPromotion)
+    if (!frame && track && !m_deferPromotion)
         memset(m_cards, 0, ((size_t)m_high - 1) / CardSize + 1);
     m_lastLoad = uint64_t(__builtin_wasm_memory_size(0)) * BlockSize;
-    m_collectedAt = m_totalAllocated;
-    m_unusable = 0;
+    if (!frame)
+    {
+        m_reusedOldBytes = 0;
+        m_collectedAt = m_totalAllocated;
+        m_unusable = 0;
+    }
     if (m_condemned == max_generation)
     {
         m_lastFullAt = m_collectedAt;
@@ -962,7 +1039,7 @@ void WasmGCHeap::EndCollection()
         constexpr uint64_t MiB = 1024 * 1024;
         m_fullInterval = min(4096 * MiB, max(256 * MiB, (uint64_t)m_live * 1024));
     }
-    Snapshot& info = Current();
+    Snapshot& info = m_collecting;
     // Small survivor sets benefit from reusing a bounded set of hot blocks.
     // For sustained retention amortize tracing over a larger allocation run.
     size_t youngSurvivors = m_genBytes[0] + m_genBytes[1] - (m_condemned == 0 ? info.before[1] : 0);
@@ -976,10 +1053,16 @@ void WasmGCHeap::EndCollection()
     // when the write barrier has been disabled. The barrier then marks
     // cards only for stores of references into blocks with Gen0 objects.
     m_trackWrites = track;
-    ResetYoungRange();
+    if (!frame)
+        ResetYoungRange();
     PublishYoungRange();
-    m_lastPause = GetHighPrecisionTimeStamp() - m_lastStart;
+    uint64_t end = GetHighPrecisionTimeStamp();
+    m_lastPause = end - m_lastStart;
     m_pauseTotal += m_lastPause;
+    m_lastPause += m_framePause;
+    m_framePause = 0;
+    if (frame)
+        m_lastStart = m_frameStart;
     info.index = m_count;
     info.generation = m_condemned;
     info.committed = m_committed;
@@ -990,9 +1073,10 @@ void WasmGCHeap::EndCollection()
     info.load = m_lastLoad;
     info.pause = m_lastPause;
     m_lastPromoted = info.promoted;
-    uint64_t elapsed = m_lastStart + m_lastPause - m_started;
+    uint64_t elapsed = end - m_started;
     info.pausePercent = elapsed ? (uint32_t)(m_pauseTotal * 10000 / elapsed) : 0;
     memcpy(info.after, m_genBytes, sizeof(m_genBytes));
+    (m_condemned == max_generation ? m_full : m_young) = info;
 }
 
 [[noreturn]] static void HeapCorrupt(const char* message, void* address)

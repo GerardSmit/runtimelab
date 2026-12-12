@@ -23,6 +23,52 @@ bool active = GC.GetConfigurationVariables().TryGetValue("WasmMarkSweep", out va
               && value is true;
 ```
 
+## Low latency
+
+The default mode is `Batch`. To opt in for a latency-sensitive operation, save and restore the current mode.
+
+```csharp
+var saved = GCSettings.LatencyMode;
+try
+{
+    GCSettings.LatencyMode = GCLatencyMode.LowLatency;
+    ProcessRequests();
+}
+finally
+{
+    GCSettings.LatencyMode = saved;
+}
+```
+
+The types are in `System.Runtime`. To start in this mode, set `DOTNET_GCLatencyMode=2` in the guest environment of an app built with `WasmGCMarkSweep=true`. Startup values 0 and 1 select `Batch` and `Interactive`. Unsupported startup settings retain the workstation collector.
+
+`LowLatency` changes the choice of generation at the next automatic collection. A young collection must walk blocks containing both old and new objects. When allocations have made most of the heap mixed and these blocks cover more than twice the last live size, it can be cheaper to trace the reachable objects in a full collection. A full collection also reclaims large and pinned objects when allocations directly into Gen2 have consumed over half the allocation budget.
+
+`Batch` and `Interactive` use the ordinary policy. Explicit collections keep their requested generation. A no-GC region preserves the previous mode and rejects changes. As on workstation GC without background collection, setting `SustainedLowLatency` at run time leaves the current mode unchanged.
+
+### Frame budgets
+
+The runtime cannot infer when a game finishes a frame. In a single-threaded app built with `WasmGCMarkSweep=true`, select `LowLatency` and call the following import once at the end of the outer managed update. Use a normal P/Invoke so the collector can walk the shadow stack.
+
+```csharp
+[System.Runtime.InteropServices.DllImport("*", EntryPoint = "WasmGCFrame")]
+private static extern int WasmGCFrame(int budgetMicroseconds);
+
+private static void Update()
+{
+    Simulate();
+    WasmGCFrame(500); // Allow 0.5 ms. The caller can vary this each frame.
+}
+```
+
+Pass the time remaining in the frame, capped at the amount the game can spare. Each call grants a fresh budget. A zero or negative budget skips work. The result is 0 for no work, 1 for a collection with more work pending, or 2 for a completed collection. The hook does nothing in other modes, in a no-GC region or when the linked app selects workstation GC at startup.
+
+* The hook starts work at seven eighths of the allocation budget. The [frame collector](wasmgcframe.inl) visits remembered edges and traces the live graph across calls. It saves the position in large arrays and sweeps whole blocks. A work limit also yields on hosts whose clock stays fixed during guest execution.
+* While marking, the write barrier distinguishes new stores from previously dirty cards. Full passes also track references to old objects. The final pause rescans changed edges, roots and handles and processes dependent handles, weak references and finalization together. Each sweep slice makes reclaimed space available immediately. New allocations cannot reuse an unswept block.
+* The time budget is a soft target. Root scans, the last tracing pass, individual blocks, finalizer code and heap verification can overrun it. A graph changing on every frame can cost more to rescan than a single synchronous trace. Measure update tails, total CPU cost and memory together with the [frame benchmark](../../../../samples/WasmGCFrameBench/README.md).
+* Without calls the ordinary allocation path still collects synchronously. An active cycle has up to half an additional allocation budget before that fallback. Allocation failure and explicit collections can interrupt it sooner. The collector discards a speculative mark or finishes a committed sweep first. Use `GC.Collect()` during a loading screen to force a synchronous full collection.
+* `GC.CollectionCount` advances at the final root scan. `GC.GetGCMemoryInfo()` publishes a new snapshot when sweeping finishes. Pause time for a completed cycle sums the slices and excludes the intervening game updates.
+
 ## Heap and collection
 
 * [Allocation](wasmgcalloc.inl) uses 64 KiB blocks from the C allocator, in the same linear memory as the program. Objects bigger than half a block's payload (about 30 KiB) get an allocation of their own, whose header records the age and mark of its one object.
@@ -57,7 +103,7 @@ The fragmentation soak in [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeT
 
 ## Scope
 
-This is an experimental, single-mutator, stop-the-world collector. All heap state, including the directory and card-table resizing, assumes one mutator.
+This is an experimental, single-mutator collector. Each pause runs synchronously on the application thread. All heap state, including the directory and card-table resizing, assumes one mutator.
 
 * `RegisterForFullGCNotification` works, but the waits can't block on a single thread. They return at once: `Succeeded` when a full collection is near or has happened, otherwise `Timeout`.
 * `GCSettings.LargeObjectHeapCompactionMode` keeps its value, but objects never move.
@@ -70,5 +116,5 @@ This is an experimental, single-mutator, stop-the-world collector. All heap stat
 The HelloWasm smoke tests build the collector into these apps:
 
 * [WasmGCTracing](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCTracing.cs) covers selection, the card barriers, handles, bitmap boundaries, packed cycles, exact fits, reference runs, interior roots and alignment. `WasmGCTracing.Simd` runs it with the SIMD scans and heap verification.
-* [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCMarkSweepTests.cs) covers the `GC.Collect` modes, generations, finalization and resurrection, `GetGCMemoryInfo`, pinned handles, large and pinned objects, stale conservative roots, no-GC regions, the API contract and the fragmentation soak. `WasmGCMarkSweepTests.Stress` runs it with GC stress and heap verification.
+* [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCMarkSweepTests.cs) covers the `GC.Collect` modes, latency mode changes, automatic generation selection, generations, finalization and resurrection, `GetGCMemoryInfo`, pinned handles, large and pinned objects, stale conservative roots, no-GC regions, the API contract and the fragmentation soak. `WasmGCMarkSweepTests.Stress` runs it with GC stress and heap verification.
 * `WasmGCSegments.MarkSweep` covers startup, no-GC regions and block reuse; `NoGCRegionCallback.MarkSweep` the no-GC region callback; `ExceptionHandlingTests.OutOfMemory.MarkSweep` runs out of linear memory.
