@@ -22,13 +22,27 @@ extern "C" thread_local void* RhpAsyncContinuation;
 // here claims it; the others go on without a collection.
 static bool TryClaimGcStressSite(uint8_t* pFlag)
 {
+#ifdef _MSC_VER
+    // NAOT-LLVM: the Llvm runtime flavor for native targets is also built with MSVC on Windows.
+    return _InterlockedCompareExchange8(reinterpret_cast<char*>(pFlag), 1, 0) == 0;
+#else
     uint8_t unclaimed = 0;
     return __atomic_compare_exchange_n(pFlag, &unclaimed, 1, /* weak */ false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+#endif
+}
+
+static bool IsGcStressSiteClaimed(uint8_t* pFlag)
+{
+#ifdef _MSC_VER
+    return *static_cast<volatile uint8_t*>(pFlag) != 0;
+#else
+    return __atomic_load_n(pFlag, __ATOMIC_RELAXED);
+#endif
 }
 
 FCIMPL2(void*, RhpGcStressOnce, void* obj, uint8_t* pFlag)
 {
-    if (__atomic_load_n(pFlag, __ATOMIC_RELAXED))
+    if (IsGcStressSiteClaimed(pFlag))
     {
         // This helper will only stress each safe point once.
         return obj;

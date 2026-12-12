@@ -71,7 +71,6 @@ namespace ILCompiler.ObjectWriter
             objectFilePath = Path.ChangeExtension(objectFilePath, null);
             compilationResults.Add(objectFilePath);
 
-            compilationResults.SerializeToFile(Path.ChangeExtension(objectFilePath, "results.txt"));
         }
 
         private sealed class StackTraceIpCanaryNode : ObjectNode, ISymbolDefinitionNode

@@ -125,8 +125,6 @@ namespace ILCompiler.ObjectWriter
 
             // Keep an (empty) file at the requested object path so that incremental build logic is satisfied.
             File.WriteAllBytes(objectFilePath, []);
-
-            compilationResults.SerializeToFile(Path.ChangeExtension(Path.ChangeExtension(objectFilePath, null), "results.txt"));
         }
 
         private void WriteModule(string path)

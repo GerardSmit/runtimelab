@@ -62,7 +62,8 @@ namespace ILCompiler.ObjectWriter
 
         public void WriteObject(string objectFilePath)
         {
-            using Stream stream = new FileStream(objectFilePath, FileMode.Create);
+            // The object is written byte by byte (the relocations, the LEB128 values): buffer it in big blocks.
+            using Stream stream = new BufferedStream(new FileStream(objectFilePath, FileMode.Create, FileAccess.Write, FileShare.Read, bufferSize: 1), 1 << 20);
             WriteWasmHeader(stream);
             WriteWasmSection(WasmSectionId.Type, stream, static (w, s) => w.WriteTypeSection(s));
             WriteWasmSection(WasmSectionId.Import, stream, static (w, s) => w.WriteImportSection(s));
