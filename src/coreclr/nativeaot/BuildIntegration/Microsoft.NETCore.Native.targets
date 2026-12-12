@@ -160,6 +160,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     <IlcWasmStackSize Condition="'$(_targetArchitecture)' == 'wasm'">1048576</IlcWasmStackSize> <!-- 1MB -->
     <IlcWasmStackSize Condition="'$(_targetArchitecture)' == 'wasm' and '$(EmccStackSize)' != ''">$(EmccStackSize)</IlcWasmStackSize>
     <IlcWasmGlobalBase Condition="'$(_targetArchitecture)' == 'wasm'">1024</IlcWasmGlobalBase>
+    <!-- NAOT-LLVM: the maximum size of the linear memory on WASI, in bytes. It goes to the linker and to the GC, which
+         cannot query it at run time. -->
+    <WasiMaximumMemory Condition="'$(_targetOS)' == 'wasi' and '$(WasiMaximumMemory)' == ''">2147483648</WasiMaximumMemory>
     <!-- The number of workers loaded for threads before Main runs on a threaded browser build: a number, or a JS expression.
          By default the "pthreadPoolInitialSize" of the dotnet.js config, else room for a thread pool thread per core and
          the runtime's own threads. -->
@@ -435,6 +438,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(IlcLlvmObjectWriter)' != ''" Include="--codegenopt:ObjectWriter=$(IlcLlvmObjectWriter)" />
       <IlcArg Condition="'$(IlcMaxLlvmModuleCount)' != ''" Include="--codegenopt:MaxLlvmModuleCount=$(IlcMaxLlvmModuleCount)" />
       <IlcArg Condition="'$(IlcWasmGlobalBase)' != ''" Include="--wasm-global-base:$(IlcWasmGlobalBase)" />
+      <IlcArg Condition="'$(_targetOS)' == 'wasi' and '$(WasiMaximumMemory)' != ''" Include="--runtimeopt:GCWasmMaximumMemory=$([System.Int64]::Parse('$(WasiMaximumMemory)').ToString('x'))" />
       <IlcArg Condition="'$(IlcWasmMethodLevelVirtualUnwindModel)' != ''" Include="--wasm-method-level-virtual-unwind-model:$(IlcWasmMethodLevelVirtualUnwindModel)" />
       <!-- Let the IL scanner fold "PackedSimd.IsSupported" like the Jit does without "simd128" (see ILLink.Substitutions.Wasm.xml). -->
       <IlcArg Condition="'$(NativeCodeGen)' == 'llvm' and '$(WasmEnableSIMD)' != 'true'" Include="--feature:System.Runtime.Intrinsics.Wasm.PackedSimd.IsSupported=false" />
@@ -752,7 +756,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-lstdc++;-lwasi-emulated-process-clocks;-lwasi-emulated-signal;-lwasi-emulated-mman;-lwasi-emulated-getpid" />
       <CustomLinkerArg Include="-lwasi-emulated-pthread" Condition="'$(_ActualWasiSdkVersion)' == '25.0'" />
       <CustomLinkerArg Include="@(_CustomLinkerArgExport->'-Wl,--export=%(Identity)')" />
-      <CustomLinkerArg Include="-Wl,--max-memory=2147483648" />
+      <CustomLinkerArg Include="-Wl,--max-memory=$(WasiMaximumMemory)" />
       <CustomLinkerArg Include="-Wl,--global-base=$(IlcWasmGlobalBase)" />
       <!-- Newer linkers place the stack before the static data by default, which is incompatible with our global base. -->
       <CustomLinkerArg Include="-Wl,--no-stack-first" Condition="'$(_ActualWasiSdkVersion)' != '25.0' and '$(LinkerFlavor)' == 'lld'" />
