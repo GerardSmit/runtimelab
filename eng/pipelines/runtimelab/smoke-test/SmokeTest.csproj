@@ -17,4 +17,9 @@
     <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <!-- Runs the application in a headless Chrome as well as in Node. -->
+    <Content Include="run-in-browser.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
