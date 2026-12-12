@@ -15,6 +15,7 @@ class StackTraces
         TestStackTraceHidden.Run();
         TestLineNumbers.Run();
         TestLineNumbersAtJoins.Run();
+        TestLineNumbersInHandlers.Run();
 
         return 100;
     }
@@ -247,6 +248,141 @@ class StackTraces
 
             LoopJoinNoOpt(3);
             LoopJoin(3);
+        }
+    }
+
+    class TestLineNumbersInHandlers
+    {
+        // Frames that are in a filter, catch or finally, frames of inlined code and frames that throw before their
+        // first call must also report the right line.
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void InFilter(bool flag)
+        {
+            try
+            {
+                ThrowIfPositive(1);
+            }
+#line 10 "Handlers.cs"
+            catch (Exception ex) when (CheckCallerLine(10, flag ? 1 : 2) && ex != null)
+#line default
+            {
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void InCatch(bool flag)
+        {
+            try
+            {
+                ThrowIfPositive(1);
+            }
+            catch (Exception)
+            {
+#line 20 "Handlers.cs"
+                CheckCallerLine(20, 0);
+                CheckCallerLine(21, flag ? 1 : 2);
+#line default
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void InFinally(bool flag)
+        {
+            try
+            {
+                if (flag)
+                    ThrowIfPositive(1);
+            }
+            finally
+            {
+#line 30 "Handlers.cs"
+                CheckCallerLine(30, 0);
+                CheckCallerLine(31, flag ? 1 : 2);
+#line default
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void InlinedCallee(bool flag)
+        {
+#line 40 "Handlers.cs"
+            CheckCallerLine(40, 0);
+            InlinedChecks(flag ? 1 : 2);
+#line default
+        }
+
+        // Inlined frames are not reported: the frame of the caller reports the line of the call to the inlinee.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void InlinedChecks(int value)
+        {
+            CheckCallerLine(41, value);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static int ThrowBeforeFirstCall(int[] array, int index)
+        {
+#line 50 "Handlers.cs"
+            int value = array[index];
+#line default
+            CheckCallerLine(0, value);
+            return value;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static bool CheckCallerLine(int expectedLine, int value)
+        {
+            StackFrame frame = new StackFrame(1, needFileInfo: true);
+            if (frame.GetFileLineNumber() != expectedLine || !frame.GetFileName().EndsWith("Handlers.cs", StringComparison.Ordinal))
+                throw new Exception($"Expected line {expectedLine} for {value}, got {frame}");
+            return true;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowIfPositive(int value)
+        {
+            if (value > 0)
+                throw new Exception(value.ToString());
+        }
+
+        public static void Run()
+        {
+            foreach (bool flag in new[] { true, false })
+            {
+                InFilter(flag);
+                InCatch(flag);
+                try
+                {
+                    InFinally(flag);
+                }
+                catch (Exception) when (flag)
+                {
+                }
+                InlinedCallee(flag);
+            }
+
+            Exception exception = null;
+            try
+            {
+#line 60 "Handlers.cs"
+                ThrowBeforeFirstCall(new int[1], 1);
+#line default
+            }
+            catch (IndexOutOfRangeException ex)
+            {
+                exception = ex;
+            }
+
+            // The first frames can be those of the throw helper.
+            StackFrame[] frames = new StackTrace(exception, fNeedFileInfo: true).GetFrames();
+            int index = Array.FindIndex(frames, f => f.GetFileName()?.EndsWith("Handlers.cs", StringComparison.Ordinal) == true);
+            if (index < 0 || frames[index].GetFileLineNumber() != 50)
+                throw new Exception($"Expected line 50 of Handlers.cs: {exception}");
+
+            // The call in the try region: the statement before it has no calls.
+            StackFrame callerFrame = frames[index + 1];
+            if (callerFrame.GetFileLineNumber() != 60 || !callerFrame.GetFileName().EndsWith("Handlers.cs", StringComparison.Ordinal))
+                throw new Exception($"Expected line 60, got {callerFrame}: {exception}");
         }
     }
 }

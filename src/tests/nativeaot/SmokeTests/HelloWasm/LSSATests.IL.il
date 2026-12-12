@@ -248,6 +248,9 @@
 
 .class public System.Runtime.JitTesting.LSSATestAttribute extends [mscorlib]System.Attribute
 {
+  // The expected allocation when the method has a precise virtual unwind frame, if it is different.
+  .field public string PreciseVirtualUnwindAllocation
+
   .method public instance void .ctor(string allocation)
   {
     ldarg 0

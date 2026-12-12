@@ -427,6 +427,20 @@ namespace Internal.JitInterface
                     ecmaMethod.GetDecodedCustomAttribute("System.Runtime.JitTesting", "LSSATestAttribute") is { } attribute)
                 {
                     expectedAllocation = (string)attribute.FixedArguments[0].Value;
+
+                    // The precise virtual unwind frame has to stay live wherever the method may throw, which can
+                    // change the allocation. Tests where it does give the precise allocation separately.
+                    if (_this.GetVirtualUnwindModelImpl() == CorInfoLlvmVirtualUnwindModel.CILVUM_Precise)
+                    {
+                        foreach (var namedArgument in attribute.NamedArguments)
+                        {
+                            if (namedArgument.Name == "PreciseVirtualUnwindAllocation")
+                            {
+                                expectedAllocation = (string)namedArgument.Value;
+                            }
+                        }
+                    }
+
                     pInfo->ExpectedLssaAllocation = (byte*)_this.GetPin(StringToUTF8(expectedAllocation));
                 }
             }

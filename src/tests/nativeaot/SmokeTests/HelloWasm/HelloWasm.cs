@@ -5021,14 +5021,9 @@ internal unsafe partial class Program
         *pStackTrace = new StackTrace();
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void TestForeignModuleInStackTrace()
     {
-        if (s_usingPreciseVirtualUnwind)
-        {
-            // With precise virtual unwinding, we do not report unmanaged frames, so we skip this test.
-            return;
-        }
-
         StartTest("Test foreign module in stack trace");
         string reason = null;
         JSInterop.InternalCalls.TestForeignModuleInStackTraceJS(&reason, (delegate* unmanaged<double, void>)&TestForeignModuleInStackTraceCallee);
@@ -5053,17 +5048,28 @@ internal unsafe partial class Program
             *pFailureReason += $"\nFirst frame not {nameof(TestForeignModuleInStackTraceCallee)}";
         }
 
-        const string ForeignFuncName = "ForeignModuleFrame";
         StackFrame ff = st.GetFrame(1);
-        if (!ff.ToString().Contains(ForeignFuncName)) // We generate a "names" section for this.
+        if (s_usingPreciseVirtualUnwind)
         {
-            *pFailureReason += $"\n{ForeignFuncName} frame expected, got: {ff}";
+            // Precise virtual unwinding only sees managed frames: the managed caller follows the foreign frame.
+            if (!ff.ToString().Contains(nameof(TestForeignModuleInStackTrace)))
+            {
+                *pFailureReason += $"\n{nameof(TestForeignModuleInStackTrace)} frame expected, got: {ff}";
+            }
         }
-
-        var dmi = DiagnosticMethodInfo.Create(ff);
-        if (dmi != null)
+        else
         {
-            *pFailureReason += $"\nExpected the foreign frame to not be managed, got: {dmi.DeclaringTypeName}::{dmi.Name}";
+            const string ForeignFuncName = "ForeignModuleFrame";
+            if (!ff.ToString().Contains(ForeignFuncName)) // We generate a "names" section for this.
+            {
+                *pFailureReason += $"\n{ForeignFuncName} frame expected, got: {ff}";
+            }
+
+            var dmi = DiagnosticMethodInfo.Create(ff);
+            if (dmi != null)
+            {
+                *pFailureReason += $"\nExpected the foreign frame to not be managed, got: {dmi.DeclaringTypeName}::{dmi.Name}";
+            }
         }
 
         if (*pFailureReason != null)

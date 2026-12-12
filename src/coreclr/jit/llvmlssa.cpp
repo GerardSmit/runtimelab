@@ -2448,6 +2448,13 @@ private:
                 return;
             }
 
+            if (lclNode->GetLclNum() == m_llvm->m_preciseVirtualUnwindFrameLclNum)
+            {
+                // The precise virtual unwind frame (and its call site updates) is not part of the allocation: the
+                // expected results are the same for both virtual unwind models.
+                return;
+            }
+
             m_allocationResult->SelectBlock(block);
             m_allocationResult->RecordLoadStore(offset, lclNode);
         }
