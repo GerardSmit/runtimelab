@@ -59,7 +59,13 @@ void Compiler::lvaInitTypeRef()
 
     if (!info.compIsStatic)
     {
-        info.compArgsCount++;
+#ifdef TARGET_LLVM
+        // NAOT-LLVM: an explicit 'this' is already counted as the first argument of the signature.
+        if (!info.compMethodInfo->args.hasExplicitThis())
+#endif // TARGET_LLVM
+        {
+            info.compArgsCount++;
+        }
     }
     else
     {
@@ -376,6 +382,16 @@ void Compiler::lvaInitArgs(bool hasRetBuffArg)
 
     unsigned numUserArgsToSkip = 0;
     unsigned numUserArgs       = info.compMethodInfo->args.numArgs;
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: an explicit 'this' is the first argument of the signature. Pass it as 'this', like callers do (see
+    // "impPopCallArgs"), instead of as a user argument after the hidden ones.
+    if (!info.compIsStatic && info.compMethodInfo->args.hasExplicitThis())
+    {
+        assert(numUserArgs >= 1);
+        numUserArgsToSkip++;
+        numUserArgs--;
+    }
+#endif // TARGET_LLVM
 #if !defined(TARGET_ARM)
     if (TargetOS::IsWindows && callConvIsInstanceMethodCallConv(info.compCallConv))
     {

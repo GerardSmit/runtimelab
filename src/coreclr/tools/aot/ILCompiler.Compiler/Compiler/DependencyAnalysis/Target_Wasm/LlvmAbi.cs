@@ -98,7 +98,8 @@ namespace ILCompiler.DependencyAnalysis.Wasm
                 parameters[index++] = LlvmValueType.Ptr; // Shadow stack.
             }
 
-            if (!signature.IsStatic) // TODO-LLVM-Bug: doesn't handle explicit 'this'.
+            // An explicit 'this' is the first parameter of the signature, but it is passed as 'this'.
+            if (!signature.IsStatic)
             {
                 parameters[index++] = LlvmValueType.Ptr;
             }
@@ -113,9 +114,9 @@ namespace ILCompiler.DependencyAnalysis.Wasm
                 parameters[index++] = LlvmValueType.Ptr;
             }
 
-            foreach (TypeDesc type in signature)
+            for (int i = signature.IsExplicitThis ? 1 : 0; i < signature.Length; i++)
             {
-                parameters[index++] = GetArgType(type);
+                parameters[index++] = GetArgType(signature[i]);
             }
 
             Array.Resize(ref parameters, index);

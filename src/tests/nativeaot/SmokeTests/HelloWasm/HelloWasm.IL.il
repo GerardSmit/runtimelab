@@ -239,3 +239,250 @@
     ret
   }
 }
+
+// Calls through function pointers with an explicit 'this' in the signature: the first parameter of the signature is
+// the 'this' of the callee and must be passed where an instance method expects it, before the return buffer.
+.class public value sealed ExplicitThis.Large
+{
+  .field public int32 A
+  .field public int32 B
+  .field public int32 C
+  .field public int32 D
+}
+
+.class public ExplicitThis.Target
+{
+  .field public int32 Value
+
+  .method public specialname rtspecialname instance void .ctor(int32 'value')
+  {
+    ldarg.0
+    call instance void [mscorlib]System.Object::.ctor()
+    ldarg.0
+    ldarg.1
+    stfld int32 ExplicitThis.Target::Value
+    ret
+  }
+
+  .method public instance int32 Add(int32 x) noinlining
+  {
+    ldarg.0
+    ldfld int32 ExplicitThis.Target::Value
+    ldarg.1
+    add
+    ret
+  }
+
+  .method public explicit instance int32 AddExplicit(class ExplicitThis.Target self, int32 x) noinlining
+  {
+    ldarg.0
+    ldfld int32 ExplicitThis.Target::Value
+    ldarg.1
+    add
+    ret
+  }
+
+  .method public explicit instance int32 SubtractExplicit(class ExplicitThis.Target self, int32 x) aggressiveinlining
+  {
+    ldarg.0
+    ldfld int32 ExplicitThis.Target::Value
+    ldarg.1
+    sub
+    ret
+  }
+
+  .method public explicit instance valuetype ExplicitThis.Large GetLargeExplicit(class ExplicitThis.Target self, int32 x) noinlining
+  {
+    .locals init (valuetype ExplicitThis.Large result)
+    ldloca result
+    ldarg.0
+    ldfld int32 ExplicitThis.Target::Value
+    stfld int32 ExplicitThis.Large::A
+    ldloca result
+    ldarg.1
+    stfld int32 ExplicitThis.Large::B
+    ldloc result
+    ret
+  }
+
+  .method public instance valuetype ExplicitThis.Large GetLarge(int32 x) noinlining
+  {
+    .locals init (valuetype ExplicitThis.Large result)
+    ldloca result
+    ldarg.0
+    ldfld int32 ExplicitThis.Target::Value
+    stfld int32 ExplicitThis.Large::A
+    ldloca result
+    ldarg.1
+    stfld int32 ExplicitThis.Large::B
+    ldloca result
+    ldc.i4 3
+    stfld int32 ExplicitThis.Large::C
+    ldloca result
+    ldc.i4 4
+    stfld int32 ExplicitThis.Large::D
+    ldloc result
+    ret
+  }
+
+  .method public instance int32 Sum(valuetype ExplicitThis.Large large) noinlining
+  {
+    ldarg.0
+    ldfld int32 ExplicitThis.Target::Value
+    ldarga large
+    ldfld int32 ExplicitThis.Large::A
+    add
+    ldarga large
+    ldfld int32 ExplicitThis.Large::D
+    add
+    ret
+  }
+}
+
+.class public value sealed ExplicitThis.ValueTarget
+{
+  .field public int32 Value
+
+  .method public instance int32 Add(int32 x) noinlining
+  {
+    ldarg.0
+    ldfld int32 ExplicitThis.ValueTarget::Value
+    ldarg.1
+    add
+    ret
+  }
+}
+
+.class public abstract sealed ExplicitThis.ExplicitThisTest
+{
+  .method public static bool TestClass()
+  {
+    ldc.i4 37
+    newobj instance void ExplicitThis.Target::.ctor(int32)
+    ldc.i4 5
+    ldftn instance int32 ExplicitThis.Target::Add(int32)
+    calli explicit instance int32(class ExplicitThis.Target, int32)
+    ldc.i4 42
+    ceq
+    ret
+  }
+
+  .method public static bool TestReturnBuffer()
+  {
+    .locals init (valuetype ExplicitThis.Large result)
+    ldc.i4 37
+    newobj instance void ExplicitThis.Target::.ctor(int32)
+    ldc.i4 2
+    ldftn instance valuetype ExplicitThis.Large ExplicitThis.Target::GetLarge(int32)
+    calli explicit instance valuetype ExplicitThis.Large(class ExplicitThis.Target, int32)
+    stloc result
+    ldloc result
+    ldfld int32 ExplicitThis.Large::A
+    ldc.i4 37
+    bne.un fail
+    ldloc result
+    ldfld int32 ExplicitThis.Large::B
+    ldc.i4 2
+    bne.un fail
+    ldloc result
+    ldfld int32 ExplicitThis.Large::D
+    ldc.i4 4
+    bne.un fail
+    ldc.i4.1
+    ret
+  fail:
+    ldc.i4.0
+    ret
+  }
+
+  .method public static bool TestStructArgument()
+  {
+    .locals init (valuetype ExplicitThis.Large large)
+    ldloca large
+    ldc.i4 10
+    stfld int32 ExplicitThis.Large::A
+    ldloca large
+    ldc.i4 100
+    stfld int32 ExplicitThis.Large::D
+    ldc.i4 1
+    newobj instance void ExplicitThis.Target::.ctor(int32)
+    ldloc large
+    ldftn instance int32 ExplicitThis.Target::Sum(valuetype ExplicitThis.Large)
+    calli explicit instance int32(class ExplicitThis.Target, valuetype ExplicitThis.Large)
+    ldc.i4 111
+    ceq
+    ret
+  }
+
+  .method public static bool TestDefinitionDirect()
+  {
+    ldc.i4 37
+    newobj instance void ExplicitThis.Target::.ctor(int32)
+    ldc.i4 5
+    call explicit instance int32 ExplicitThis.Target::AddExplicit(class ExplicitThis.Target, int32)
+    ldc.i4 42
+    ceq
+    ret
+  }
+
+  .method public static bool TestDefinitionCalli()
+  {
+    ldc.i4 37
+    newobj instance void ExplicitThis.Target::.ctor(int32)
+    ldc.i4 5
+    ldftn explicit instance int32 ExplicitThis.Target::AddExplicit(class ExplicitThis.Target, int32)
+    calli explicit instance int32(class ExplicitThis.Target, int32)
+    ldc.i4 42
+    ceq
+    ret
+  }
+
+  .method public static bool TestDefinitionInlined()
+  {
+    ldc.i4 47
+    newobj instance void ExplicitThis.Target::.ctor(int32)
+    ldc.i4 5
+    call explicit instance int32 ExplicitThis.Target::SubtractExplicit(class ExplicitThis.Target, int32)
+    ldc.i4 42
+    ceq
+    ret
+  }
+
+  .method public static bool TestDefinitionReturnBuffer()
+  {
+    .locals init (valuetype ExplicitThis.Large result)
+    ldc.i4 37
+    newobj instance void ExplicitThis.Target::.ctor(int32)
+    ldc.i4 2
+    call explicit instance valuetype ExplicitThis.Large ExplicitThis.Target::GetLargeExplicit(class ExplicitThis.Target, int32)
+    stloc result
+    ldloc result
+    ldfld int32 ExplicitThis.Large::A
+    ldc.i4 37
+    bne.un fail
+    ldloc result
+    ldfld int32 ExplicitThis.Large::B
+    ldc.i4 2
+    bne.un fail
+    ldc.i4.1
+    ret
+  fail:
+    ldc.i4.0
+    ret
+  }
+
+  .method public static bool TestValueType()
+  {
+    .locals init (valuetype ExplicitThis.ValueTarget target)
+    ldloca target
+    ldc.i4 30
+    stfld int32 ExplicitThis.ValueTarget::Value
+    ldloca target
+    ldc.i4 12
+    ldftn instance int32 ExplicitThis.ValueTarget::Add(int32)
+    calli explicit instance int32(valuetype ExplicitThis.ValueTarget&, int32)
+    ldc.i4 42
+    ceq
+    ret
+  }
+}

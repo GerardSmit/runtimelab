@@ -292,6 +292,8 @@ internal unsafe partial class Program
 
         TestLdvirtftn();
 
+        TestExplicitThisCalli();
+
         TestValueTypeElementIndexing();
 
         TestArrayItfDispatch();
@@ -1927,6 +1929,33 @@ internal unsafe partial class Program
 
         StartTest("Testing ldvirtftn (interface)");
         EndTest(ILHelpers.ILHelpersTest.TestLdvirtftnInterface(obj));
+    }
+
+    private static void TestExplicitThisCalli()
+    {
+        StartTest("Testing calli with explicit this (class)");
+        EndTest(ExplicitThis.ExplicitThisTest.TestClass());
+
+        StartTest("Testing calli with explicit this (return buffer)");
+        EndTest(ExplicitThis.ExplicitThisTest.TestReturnBuffer());
+
+        StartTest("Testing calli with explicit this (struct argument)");
+        EndTest(ExplicitThis.ExplicitThisTest.TestStructArgument());
+
+        StartTest("Testing calli with explicit this (value type)");
+        EndTest(ExplicitThis.ExplicitThisTest.TestValueType());
+
+        StartTest("Testing explicit this method definition (call)");
+        EndTest(ExplicitThis.ExplicitThisTest.TestDefinitionDirect());
+
+        StartTest("Testing explicit this method definition (calli)");
+        EndTest(ExplicitThis.ExplicitThisTest.TestDefinitionCalli());
+
+        StartTest("Testing explicit this method definition (inlined)");
+        EndTest(ExplicitThis.ExplicitThisTest.TestDefinitionInlined());
+
+        StartTest("Testing explicit this method definition (return buffer)");
+        EndTest(ExplicitThis.ExplicitThisTest.TestDefinitionReturnBuffer());
     }
 
     private static void TestValueTypeElementIndexing()
