@@ -21,6 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="CodeGen\LlvmIrObjectWriter.cs" />
     <Compile Include="CodeGen\WasmObjectWriter.cs" />
     <Compile Include="CodeGen\WasmObjectWriter.EmitObject.cs" />
     <Compile Include="CodeGen\WasmNative.cs" />

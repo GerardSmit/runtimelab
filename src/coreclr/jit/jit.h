@@ -364,8 +364,8 @@
 #define UNIX_AMD64_ABI_ONLY(x)
 #endif // defined(UNIX_AMD64_ABI)
 
-// For Wasm32 doubles are 8 bytes so can't be asserted against the size of a "register"
-#if defined(DEBUG) && !defined(TARGET_LLVM_WASM32)
+// For LLVM targets, the "register" size is not meaningful (e. g. doubles are 8 bytes on 32 bit targets)
+#if defined(DEBUG) && !defined(TARGET_LLVM)
 #define DEBUG_ARG_SLOTS
 #endif
 

@@ -41,6 +41,8 @@ The .NET Foundation licenses this file to you under the MIT license.
 
       <FullRuntimeName>libRuntime.WorkstationGC</FullRuntimeName>
       <FullRuntimeName Condition="'$(ServerGarbageCollection)' == 'true' or '$(IlcLinkServerGC)' == 'true'">libRuntime.ServerGC</FullRuntimeName>
+      <!-- NAOT-LLVM: link the LLVM flavor of the runtime libraries. -->
+      <FullRuntimeName Condition="'$(_IlcNativeLlvm)' == 'true'">libRuntime.Llvm</FullRuntimeName>
 
       <CrossCompileRid />
       <CrossCompileRid Condition="'$(_hostOS)' != '$(_originalTargetOS)' or '$(_hostArchitecture)' != '$(_targetArchitecture)'">$(RuntimeIdentifier)</CrossCompileRid>
@@ -91,6 +93,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <VxSortSupportName Condition="'$(OptimizationPreference)' == 'Speed' or '$(IlcEnableVxsort)' == 'true'">libRuntime.VxsortEnabled</VxSortSupportName>
       <StandaloneGCSupportName>libstandalonegc-disabled</StandaloneGCSupportName>
       <StandaloneGCSupportName Condition="'$(IlcStandaloneGCSupport)' == 'true'">libstandalonegc-enabled</StandaloneGCSupportName>
+      <!-- NAOT-LLVM: link the LLVM flavor of the runtime libraries. -->
+      <StandaloneGCSupportName Condition="'$(_IlcNativeLlvm)' == 'true'">libstandalonegc-disabled.Llvm</StandaloneGCSupportName>
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(_IsiOSLikePlatform)' == 'true'">
@@ -177,11 +181,16 @@ The .NET Foundation licenses this file to you under the MIT license.
     </ItemGroup>
 
     <ItemGroup>
-      <NativeLibrary Condition="'$(NativeLib)' == '' and '$(CustomNativeMain)' != 'true'" Include="$(IlcSdkPath)libbootstrapper.o" />
-      <NativeLibrary Condition="'$(NativeLib)' != '' or '$(CustomNativeMain)' == 'true'" Include="$(IlcSdkPath)libbootstrapperdll.o" />
+      <NativeLibrary Condition="'$(NativeLib)' == '' and '$(CustomNativeMain)' != 'true' and '$(_IlcNativeLlvm)' != 'true'" Include="$(IlcSdkPath)libbootstrapper.o" />
+      <NativeLibrary Condition="('$(NativeLib)' != '' or '$(CustomNativeMain)' == 'true') and '$(_IlcNativeLlvm)' != 'true'" Include="$(IlcSdkPath)libbootstrapperdll.o" />
+      <!-- NAOT-LLVM: LLVM flavor of the bootstrapper and exception handling. TODO-LLVM: untested on Unix. -->
+      <NativeLibrary Condition="'$(NativeLib)' == '' and '$(CustomNativeMain)' != 'true' and '$(_IlcNativeLlvm)' == 'true'" Include="$(IlcSdkPath)libbootstrapper.Llvm.o" />
+      <NativeLibrary Condition="('$(NativeLib)' != '' or '$(CustomNativeMain)' == 'true') and '$(_IlcNativeLlvm)' == 'true'" Include="$(IlcSdkPath)libbootstrapperdll.Llvm.o" />
+      <NativeLibrary Condition="'$(_IlcNativeLlvm)' == 'true' and '$(IlcLlvmExceptionHandlingModel)' == 'emulated'" Include="$(IlcSdkPath)libEmulatedExceptionHandling.a" />
       <NativeLibrary Include="$(IlcSdkPath)$(FullRuntimeName).a" />
       <NativeLibrary Include="$(IlcSdkPath)$(EventPipeName)$(LibFileExt)" />
-      <NativeLibrary Condition="('$(_targetArchitecture)' == 'x64' or '$(_targetArchitecture)' == 'arm64')" Include="$(IlcSdkPath)$(VxSortSupportName)$(LibFileExt)" />
+      <!-- TODO-LLVM: vxsort is not built for the LLVM flavor of the runtime. -->
+      <NativeLibrary Condition="('$(_targetArchitecture)' == 'x64' or '$(_targetArchitecture)' == 'arm64') and '$(_IlcNativeLlvm)' != 'true'" Include="$(IlcSdkPath)$(VxSortSupportName)$(LibFileExt)" />
       <NativeLibrary Include="$(IlcSdkPath)$(StandaloneGCSupportName)$(LibFileExt)" />
       <NativeLibrary Include="$(IlcSdkPath)libaotminipal.a" />
       <NativeLibrary Condition="'$(LinkStandardCPlusPlusLibrary)' != 'true' and '$(StaticICULinking)' != 'true'" Include="$(IlcSdkPath)libstdc++compat.a" />

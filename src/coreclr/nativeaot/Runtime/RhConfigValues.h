@@ -14,10 +14,10 @@ RETAIL_CONFIG_VALUE(StressLogLevel)
 RETAIL_CONFIG_VALUE(TotalStressLogSize)
 RETAIL_CONFIG_VALUE(gcServer)
 
-#if !defined(HOST_WASM)
+#if !defined(TARGET_LLVM)
 RETAIL_CONFIG_VALUE(gcConservative)         // Enables conservative stack reporting
 #else
-RETAIL_CONFIG_VALUE_WITH_DEFAULT(gcConservative, 1) // LLVM/Wasm must use conservative stack reporting for now
+RETAIL_CONFIG_VALUE_WITH_DEFAULT(gcConservative, 1) // LLVM targets must use conservative stack reporting for now
 #endif
 
 DEBUG_CONFIG_VALUE(GcStressThrottleMode)    // gcstm_TriggerAlways / gcstm_TriggerOnFirstHit / gcstm_TriggerRandom

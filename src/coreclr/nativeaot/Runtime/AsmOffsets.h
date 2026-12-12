@@ -52,6 +52,7 @@ ASM_OFFSET(    0,     0, Thread, m_eeAllocContext)
 ASM_OFFSET(   2c,    40, Thread, m_ThreadStateFlags)
 ASM_OFFSET(   30,    48, Thread, m_pTransitionFrame)
 ASM_OFFSET(   34,    50, Thread, m_pDeferredTransitionFrame)
+#ifdef FEATURE_HIJACK
 ASM_OFFSET(   40,    68, Thread, m_ppvHijackedReturnAddressLocation)
 ASM_OFFSET(   44,    70, Thread, m_pvHijackedReturnAddress)
 #if defined(TARGET_ARM64)
@@ -60,6 +61,10 @@ ASM_OFFSET(   4c,    80, Thread, m_pExInfoStackHead)
 #else
 ASM_OFFSET(   48,    78, Thread, m_pExInfoStackHead)
 #endif
+#else // FEATURE_HIJACK
+// NAOT-LLVM: the hijack fields are absent from the thread in the LLVM runtime.
+ASM_OFFSET(   40,    68, Thread, m_pExInfoStackHead)
+#endif // FEATURE_HIJACK
 #ifdef TARGET_X86
 ASM_OFFSET(   4c,    FF, Thread, m_uHijackedReturnValueFlags)
 #endif

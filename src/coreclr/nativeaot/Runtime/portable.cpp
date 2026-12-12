@@ -31,7 +31,7 @@
 
 #include "GCMemoryHelpers.inl"
 
-#if defined(FEATURE_PORTABLE_HELPERS) && !defined(HOST_WASM)
+#if defined(FEATURE_PORTABLE_HELPERS) && !defined(TARGET_LLVM)
 EXTERN_C void* RhpGcAlloc(MethodTable *pEEType, uint32_t uFlags, intptr_t numElements, void * pTransitionFrame);
 
 static Object* AllocateObject(MethodTable* pEEType, uint32_t uFlags, intptr_t numElements)
@@ -275,11 +275,11 @@ FCIMPLEND
 EXTERN_C void * ReturnFromUniversalTransitionTailCall;
 void * ReturnFromUniversalTransitionTailCall;
 
-#endif // defined(FEATURE_PORTABLE_HELPERS) && !defined(HOST_WASM)
+#endif // defined(FEATURE_PORTABLE_HELPERS) && !defined(TARGET_LLVM)
 
 #if defined(FEATURE_PORTABLE_HELPERS)
 
-#ifndef HOST_WASM
+#ifndef TARGET_LLVM
 #if !defined (HOST_ARM64)
 FCIMPL2(void, RhpAssignRef, Object ** dst, Object * ref)
 {
@@ -297,7 +297,7 @@ FCIMPL2(void, RhpCheckedAssignRef, Object ** dst, Object * ref)
 }
 FCIMPLEND
 #endif
-#endif // !HOST_WASM
+#endif // !TARGET_LLVM
 
 FCIMPL3(Object *, RhpCheckedLockCmpXchg, Object ** location, Object * value, Object * comparand)
 {
@@ -391,5 +391,28 @@ FCIMPL0(void, RhpGcPoll)
 #endif // FEATURE_WASM_MANAGED_THREADS
 }
 FCIMPLEND
+
+#ifdef TARGET_LLVM
+#ifdef TARGET_WINDOWS
+// NAOT-LLVM: the Windows runtime reads the thunk context in assembly helpers, which LLVM targets do not have.
+static PLATFORM_THREAD_LOCAL intptr_t tls_thunkData;
+
+FCIMPL0(intptr_t, RhGetCurrentThunkContext)
+{
+    return tls_thunkData;
+}
+FCIMPLEND
+#else // TARGET_WINDOWS
+// Defined in PalUnix.cpp and read by "RhGetCurrentThunkContext".
+extern PLATFORM_THREAD_LOCAL intptr_t tls_thunkData;
+#endif // TARGET_WINDOWS
+
+// Called by the ahead-of-time compiled thunks (see "WasmThunkPoolNode" in the compiler) before they call their
+// target. This is the equivalent of what "RhCommonStub" does on other targets.
+EXTERN_C void RhpSetThunkContext(intptr_t context)
+{
+    tls_thunkData = context;
+}
+#endif // TARGET_LLVM
 
 #endif

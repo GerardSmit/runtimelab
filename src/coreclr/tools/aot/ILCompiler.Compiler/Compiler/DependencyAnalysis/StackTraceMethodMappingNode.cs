@@ -124,7 +124,8 @@ namespace ILCompiler.DependencyAnalysis
                     command |= StackTraceDataCommand.IsStackTraceHidden;
                 }
 
-                if (factory.Target.IsWasm)
+                // NAOT-LLVM: code compiled by LLVM uses method-level stack trace "IP"s.
+                if (factory.Target.IsLlvmCodegen)
                 {
                     Wasm.IWasmMethodCodeNode methodNode = (Wasm.IWasmMethodCodeNode)factory.MethodEntrypoint(entry.Method);
 
@@ -142,7 +143,7 @@ namespace ILCompiler.DependencyAnalysis
                     }
                     else
                     {
-                        // WASI doesn't have a native unwinding mechanism; we only allow this case for orthogonality.
+                        // Only the browser has a native unwinding mechanism; we only allow this case for orthogonality.
                     }
                     continue;
                 }

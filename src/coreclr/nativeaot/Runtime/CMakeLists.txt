@@ -340,6 +340,9 @@ endif()
 
 if (NOT CLR_CMAKE_TARGET_ARCH_WASM)
   add_definitions(-DFEATURE_HIJACK)
+else()
+  # NAOT-LLVM: managed code is compiled by the LLVM backend (see also "Llvm/CMakeLists.txt").
+  add_definitions(-DTARGET_LLVM)
 endif()
 
 add_definitions(-DFEATURE_CONSERVATIVE_GC)
@@ -412,6 +415,10 @@ convert_to_absolute_path(DUMMY_VXSORT_SOURCES ${DUMMY_VXSORT_SOURCES})
 
 if(NOT CLR_CMAKE_TARGET_ARCH_WASM)
   add_subdirectory(Full)
+  if(CLR_CMAKE_BUILD_LLVM_RUNTIME)
+    # NAOT-LLVM: the runtime for (non-WASM) targets with managed code compiled by the LLVM backend.
+    add_subdirectory(Llvm)
+  endif()
 else()
   add_subdirectory(Portable)
   add_subdirectory(wasm/ExceptionHandling)

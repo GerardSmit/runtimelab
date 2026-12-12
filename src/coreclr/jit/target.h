@@ -641,7 +641,7 @@ static uint32_t BitScanForward(const regMaskTP& mask)
 
 #endif // TARGET_XARCH
 
-#if !defined(TARGET_LLVM_WASM32) && !defined(TARGET_LLVM_WASM64) // has no registers
+#if !defined(TARGET_LLVM) // has no registers
 static_assert(REG_FIRST == 0);
 static_assert(REG_INT_FIRST < REG_INT_LAST);
 static_assert(REG_FP_FIRST  < REG_FP_LAST);
@@ -1153,12 +1153,12 @@ inline regNumber regNextOfType(regNumber reg, var_types type)
 
 // If the WINDOWS_AMD64_ABI is defined make sure that TARGET_AMD64 is also defined.
 #if defined(WINDOWS_AMD64_ABI)
-#if !defined(TARGET_AMD64) && !defined(TARGET_LLVM_WASM32) && !defined(TARGET_LLVM_WASM64)
+#if !defined(TARGET_AMD64) && !defined(TARGET_LLVM)
 #error When WINDOWS_AMD64_ABI is defined you must define TARGET_AMD64 defined as well.
 #endif
 #endif
 
-#if !defined(TARGET_LLVM_WASM32) && !defined(TARGET_LLVM_WASM64)
+#if !defined(TARGET_LLVM)
 // RBM_ALLINT is not known at compile time on TARGET_AMD64 since it's dependent on APX support.
 // Check should still be functional minus eGPR registers
 /*****************************************************************************/

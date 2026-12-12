@@ -105,7 +105,18 @@ namespace ILCompiler
 
             (TargetArchitecture targetArchitecture, TargetOS targetOS, TargetAbi targetAbi) =
                 Helpers.GetTargetSpec(Get(_command.TargetArchitecture), Get(_command.TargetOS));
-            InstructionSetSupport instructionSetSupport = Helpers.ConfigureInstructionSetSupport(Get(_command.InstructionSet), Get(_command.MaxVectorTBitWidth), isVectorTOptimistic, targetArchitecture, targetOS,
+
+            // NAOT-LLVM: The LLVM code generator is used for WASM and, when requested, for any other architecture.
+            string codegen = Get(_command.Codegen);
+            if (codegen is not (null or "ryujit" or "llvm"))
+            {
+                throw new CommandLineException($"Unsupported code generator '{codegen}'");
+            }
+            bool isLlvmCodegen = targetArchitecture is TargetArchitecture.Wasm32 or TargetArchitecture.Wasm64 || codegen == "llvm";
+
+            // NAOT-LLVM: LLVM codegen supports no platform instruction sets, use the (empty) WASM set for it.
+            InstructionSetSupport instructionSetSupport = Helpers.ConfigureInstructionSetSupport(Get(_command.InstructionSet), Get(_command.MaxVectorTBitWidth), isVectorTOptimistic,
+                isLlvmCodegen ? TargetArchitecture.Wasm32 : targetArchitecture, targetOS,
                 "Unrecognized instruction set {0}", "Unsupported combination of instruction sets: {0}/{1}", logger,
                 allowOptimistic: _command.OptimizationMode != OptimizationMode.PreferSize,
                 isReadyToRun: false);
@@ -121,7 +132,7 @@ namespace ILCompiler
             SharedGenericsMode genericsMode = SharedGenericsMode.CanonicalReferenceTypes;
 
             var simdVectorLength = instructionSetSupport.GetVectorTSimdVector();
-            var targetDetails = new TargetDetails(targetArchitecture, targetOS, targetAbi, simdVectorLength);
+            var targetDetails = new TargetDetails(targetArchitecture, targetOS, targetAbi, simdVectorLength, isLlvmCodegen);
             CompilerTypeSystemContext typeSystemContext =
                 new CompilerTypeSystemContext(targetDetails, genericsMode, supportsReflection ? DelegateFeature.All : 0,
                     genericCycleDepthCutoff: Get(_command.MaxGenericCycleDepth),
@@ -363,8 +374,6 @@ namespace ILCompiler
             // Compile
             //
             CompilationBuilder builder;
-            bool isLlvmCodegen = targetArchitecture == TargetArchitecture.Wasm32 ||
-                                 targetArchitecture == TargetArchitecture.Wasm64;
             if (isLlvmCodegen)
             {
                 builder = new LLVMCodegenCompilationBuilder(typeSystemContext, compilationGroup);
@@ -606,7 +615,8 @@ namespace ILCompiler
                 }
 
                 // If we have a scanner, we can inline threadstatics storage using the information we collected at scanning time.
-                if (!Get(_command.NoInlineTls) &&
+                // NAOT-LLVM: the LLVM code generator does not implement inlined thread static access.
+                if (!Get(_command.NoInlineTls) && !isLlvmCodegen &&
                     ((targetOS == TargetOS.Linux && targetArchitecture is TargetArchitecture.X64 or TargetArchitecture.ARM64) ||
                      (targetOS == TargetOS.Windows && targetArchitecture is TargetArchitecture.X64 or TargetArchitecture.ARM64)))
                 {

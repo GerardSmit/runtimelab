@@ -18,7 +18,7 @@ namespace System.Diagnostics
         private void InitializeForCurrentThread(int skipFrames, bool needFileInfo)
         {
             const int SystemDiagnosticsStackDepth = 2;
-#if TARGET_WASM
+#if TARGET_LLVM
             if (!RuntimeAugments.PreciseVirtualUnwind)
             {
                 InitializeForCurrentThreadViaNativeUnwind(SystemDiagnosticsStackDepth, skipFrames, needFileInfo);
@@ -38,7 +38,7 @@ namespace System.Diagnostics
         /// </summary>
         private void InitializeForException(Exception exception, int skipFrames, bool needFileInfo)
         {
-#if TARGET_WASM
+#if TARGET_LLVM
             if (!RuntimeAugments.PreciseVirtualUnwind)
             {
                 InitializeForIpAddressArrayViaNativeUnwind(exception.GetStackIPs(), skipFrames, needFileInfo);

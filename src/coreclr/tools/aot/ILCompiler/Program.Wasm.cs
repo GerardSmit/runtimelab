@@ -16,7 +16,7 @@ namespace ILCompiler
     {
         private void InitializeWasmCompilationOptions(CompilerTypeSystemContext context)
         {
-            if (!context.Target.IsWasm)
+            if (!context.Target.IsLlvmCodegen)
                 return;
 
             context.InitializeWasmCompilationOptions(
@@ -34,7 +34,7 @@ namespace ILCompiler
 
         private static void AddInternalWasmFeatureSwitches(CompilerTypeSystemContext context, Dictionary<string, bool> featureSwitches)
         {
-            if (!context.Target.IsWasm)
+            if (!context.Target.IsLlvmCodegen)
                 return;
 
             featureSwitches["Internal.Runtime.PreciseVirtualUnwind"] =
@@ -43,7 +43,7 @@ namespace ILCompiler
 
         private static void AddInternalWasmSubstitutions(CompilerTypeSystemContext context, ref BodyAndFieldSubstitutions substitutions)
         {
-            if (!context.Target.IsWasm)
+            if (!context.Target.IsLlvmCodegen)
                 return;
 
             TypeDesc targetType = context.SystemModule.GetType("System.Runtime"u8, "PreciseVirtualUnwindInfo"u8);

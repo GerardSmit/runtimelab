@@ -303,9 +303,9 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         { FUNC(CORINFO_HELP_NEWARR_1_MAYBEFROZEN) },
 
         // Implemented in "Runtime\wasm\AllocFast.cpp".
-        { FUNC(CORINFO_HELP_NEWARR_1_PTR) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR, CORINFO_TYPE_INT }, HFIF_SS_ARG },
-        { FUNC(CORINFO_HELP_NEWARR_1_VC) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR, CORINFO_TYPE_INT }, HFIF_SS_ARG },
-        { FUNC(CORINFO_HELP_NEWARR_1_ALIGN8) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR, CORINFO_TYPE_INT }, HFIF_SS_ARG },
+        { FUNC(CORINFO_HELP_NEWARR_1_PTR) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR, CORINFO_TYPE_NATIVEINT }, HFIF_SS_ARG },
+        { FUNC(CORINFO_HELP_NEWARR_1_VC) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR, CORINFO_TYPE_NATIVEINT }, HFIF_SS_ARG },
+        { FUNC(CORINFO_HELP_NEWARR_1_ALIGN8) CORINFO_TYPE_CLASS, { CORINFO_TYPE_PTR, CORINFO_TYPE_NATIVEINT }, HFIF_SS_ARG },
 
         // NYI in NativeAOT.
         { FUNC(CORINFO_HELP_INITCLASS) },
@@ -595,6 +595,10 @@ CorInfoType Llvm::getLlvmArgTypeForArg(CorInfoType argSigType, CORINFO_CLASS_HAN
     // WASM C ABI is documented here: https://github.com/WebAssembly/tool-conventions/blob/main/BasicCABI.md.
     // In essence, structs are passed by reference except if they are trivial wrappers of a primitive (scalar).
     // We follow this rule for the native calling convention as well as the managed one.
+    //
+    // TODO-LLVM: the native calling convention is the WASM C ABI for all targets (structs by reference unless
+    // trivially a scalar, no "zeroext"/"signext" for small integers, no calling conventions). Per-target ABI
+    // lowering is needed for the non-WASM targets.
     //
     bool isByRef = false;
     CorInfoType argType = argSigType;
@@ -918,6 +922,18 @@ static void FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
         module.addModuleFlag(llvm::Module::Warning, "Dwarf Version", 4);
         module.addModuleFlag(llvm::Module::Warning, "Debug Info Version", 3);
     }
+
+#ifdef TARGET_64BIT
+    // On native targets, function pointers are code addresses and fat function pointers are tagged
+    // with "FAT_POINTER_MASK" (2), so all of our code must be at least 4-byte aligned.
+    for (llvm::Function& function : module)
+    {
+        if (!function.isDeclaration() && (function.getAlign().valueOrOne() < llvm::Align(4)))
+        {
+            function.setAlignment(llvm::Align(4));
+        }
+    }
+#endif // TARGET_64BIT
 
     if (JitConfig.JitVerifyLlvmIR())
     {

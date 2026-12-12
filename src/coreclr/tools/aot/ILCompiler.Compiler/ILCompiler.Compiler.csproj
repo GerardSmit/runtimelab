@@ -502,6 +502,9 @@
     <Compile Include="Compiler\DependencyAnalysis\Target_ARM\ARMTentativeMethodNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\IWasmFunctionNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\IWasmMethodCodeNode.cs" />
+    <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\IStubEmitter.cs" />
+    <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\LlvmAbi.cs" />
+    <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\LlvmIrEmitter.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\WasmAbi.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\WasmMethodLevelVirtualUnwindModel.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\WasmPreciseVirtualUnwindInfoNode.cs" />

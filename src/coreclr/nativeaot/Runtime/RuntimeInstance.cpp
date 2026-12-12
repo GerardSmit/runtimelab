@@ -65,7 +65,7 @@ FCIMPL1(uint8_t *, RhGetRuntimeVersion, int32_t* pcbLength)
 }
 FCIMPLEND
 
-#ifndef TARGET_WASM
+#ifndef TARGET_LLVM
 FCIMPL1(uint8_t *, RhFindMethodStartAddress, void * codeAddr)
 {
     uint8_t *startAddress = dac_cast<uint8_t *>(GetRuntimeInstance()->FindMethodStartAddress(dac_cast<PTR_VOID>(codeAddr)));
@@ -76,7 +76,16 @@ FCIMPL1(uint8_t *, RhFindMethodStartAddress, void * codeAddr)
 #endif
 }
 FCIMPLEND
-#endif // !TARGET_WASM
+#elif !defined(TARGET_WASM)
+// NAOT-LLVM: WASM defines this in "wasm/StackTrace.cpp", where it also keeps the stack trace helpers of the
+// browser (defined with EM_JS, which defines no symbol to link the file by) in the link.
+FCIMPL1(void*, RhFindMethodStartAddress, void* addr)
+{
+    // NAOT-LLVM: our stack trace "IP"s are method-level and so do not require adjustment.
+    return addr;
+}
+FCIMPLEND
+#endif // !TARGET_LLVM
 
 PTR_uint8_t RuntimeInstance::FindMethodStartAddress(PTR_VOID ControlPC)
 {

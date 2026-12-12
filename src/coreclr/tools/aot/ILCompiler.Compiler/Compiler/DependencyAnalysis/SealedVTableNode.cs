@@ -276,8 +276,8 @@ namespace ILCompiler.DependencyAnalysis
                 {
                     IMethodNode relocTarget = _sealedVTableEntries[i].Target;
 
-                    // NAOT-LLVM: function pointers are WASM table indices and cannot carry flags; see "ThunkPool.Wasm.cs".
-                    int delta = isSharedDynamicInterfaceCastableImpl && !factory.Target.IsWasm ? DispatchMapCodePointerFlags.RequiresInstantiatingThunkFlag : 0;
+                    // NAOT-LLVM: function pointers do not carry flags on LLVM targets (WASM table indices cannot); see "ThunkPool.Wasm.cs".
+                    int delta = isSharedDynamicInterfaceCastableImpl && !factory.Target.IsLlvmCodegen ? DispatchMapCodePointerFlags.RequiresInstantiatingThunkFlag : 0;
 
                     if (factory.Target.SupportsRelativePointers)
                         objData.EmitReloc(relocTarget, RelocType.IMAGE_REL_BASED_RELPTR32, delta);

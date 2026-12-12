@@ -13,21 +13,25 @@ namespace ILCompiler.DependencyAnalysis
 #if READYTORUN
         protected override void EmitCode(NodeFactory factory, ref WasmEmitter encoder, bool relocsOnly)
         {
-            protected override void EmitCode(NodeFactory factory, ref WasmEmitter encoder, bool relocsOnly)
-            {
-                throw new NotImplementedException();
-            }
+            throw new NotImplementedException();
+        }
 #else
-        protected override void EmitCode(NodeFactory factory, ref LlvmWasmEmitter encoder, bool relocsOnly)
+        protected override void EmitCode(NodeFactory factory, ref LlvmWasmEmitter encoder, bool relocsOnly) =>
+            EmitStubCode(factory, ref encoder, relocsOnly);
+
+        protected override void EmitCode(NodeFactory factory, ref LlvmIrEmitter encoder, bool relocsOnly) =>
+            EmitStubCode(factory, ref encoder, relocsOnly);
+
+        private void EmitStubCode<TEmitter>(NodeFactory factory, ref TEmitter encoder, bool relocsOnly) where TEmitter : IStubEmitter
         {
             IMethodNode target = GetTarget(factory);
             if (relocsOnly)
             {
-                encoder.Builder.EmitPointerReloc(target);
+                encoder.EmitPointerReloc(target);
                 return;
             }
 
-            encoder.DefineLocals();
+            encoder.DefineNaturalLocals(0);
             encoder.EmitLocalGet(0);
             encoder.EmitCall(GetTarget(factory));
 
@@ -35,7 +39,7 @@ namespace ILCompiler.DependencyAnalysis
             WasmValueType calleeReturnType = WasmValueType.Invalid;
             Debug.Assert(calleeReturnType == WasmAbi.GetWasmReturnType(target.Method, out _));
             encoder.EmitReturnAfterAlwaysThrowCall(callerReturnType, calleeReturnType, isEnd: true);
-#endif
         }
+#endif
     }
 }

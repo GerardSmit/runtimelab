@@ -131,7 +131,17 @@ namespace ILCompiler
             double allocatedBytes = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
 
-            WasmObjectWriter.EmitObject(_outputFile, _dependencyGraph.MarkedNodeList, this, dumper);
+            // Non-WASM targets emit target-independent LLVM IR that is compiled by the native LLVM toolchain.
+            // WASM targets default to writing the object file directly, but can opt into the LLVM IR path too.
+            bool isWasm = NodeFactory.Target.IsWasm;
+            if (Options.UseLlvmIrObjectWriter ?? !isWasm)
+            {
+                LlvmIrObjectWriter.EmitObject(_outputFile, _dependencyGraph.MarkedNodeList, this, dumper);
+            }
+            else
+            {
+                WasmObjectWriter.EmitObject(_outputFile, _dependencyGraph.MarkedNodeList, this, dumper);
+            }
 
             TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
             allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBytes;

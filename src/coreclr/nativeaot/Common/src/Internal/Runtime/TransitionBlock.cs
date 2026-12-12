@@ -7,7 +7,8 @@
 //
 
 //
-#if TARGET_ARM
+#if TARGET_LLVM // NAOT-LLVM: abstract machine with no registers; tested first as the real architecture symbol may also be defined
+#elif TARGET_ARM
 #define CALLDESCR_ARGREGS                          // CallDescrWorker has ArgumentRegister parameter
 #define CALLDESCR_FPARGREGS                        // CallDescrWorker has FloatArgumentRegisters parameter
 #define ENREGISTERED_RETURNTYPE_MAXSIZE
@@ -34,7 +35,6 @@
 #define ENREGISTERED_RETURNTYPE_MAXSIZE
 #define ENREGISTERED_RETURNTYPE_INTEGER_MAXSIZE
 #define ENREGISTERED_PARAMTYPE_MAXSIZE
-#elif TARGET_WASM
 #elif TARGET_LOONGARCH64 || TARGET_RISCV64
 #define CALLDESCR_ARGREGS                          // CallDescrWorker has ArgumentRegister parameter
 #define CALLDESCR_FPARGREGS                        // CallDescrWorker has FloatArgumentRegisters parameter
@@ -54,7 +54,47 @@ using System.Runtime.InteropServices;
 
 namespace Internal.Runtime
 {
-#if TARGET_AMD64
+#if TARGET_LLVM // NAOT-LLVM: see above
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ReturnBlock
+    {
+        private IntPtr returnValue;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ArgumentRegisters
+    {
+        // No registers in the LLVM model
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FloatArgumentRegisters
+    {
+        // No registers in the LLVM model
+    }
+
+    internal struct ArchitectureConstants
+    {
+        // To avoid corner case bugs, limit maximum size of the arguments with sufficient margin
+        public const int MAX_ARG_SIZE = 0xFFFFFF;
+
+        // TODO-LLVM: the compiler has no equivalent of these constants for the LLVM model; the pointer-sized
+        // values follow the layout of the shadow stack.
+#if TARGET_64BIT
+        private const int POINTER_SIZE = 8;
+#else
+        private const int POINTER_SIZE = 4;
+#endif
+
+        public const int NUM_ARGUMENT_REGISTERS = 0;
+        public const int ARGUMENTREGISTERS_SIZE = NUM_ARGUMENT_REGISTERS * POINTER_SIZE;
+        public const int ENREGISTERED_RETURNTYPE_MAXSIZE = 32;
+        public const int ENREGISTERED_RETURNTYPE_INTEGER_MAXSIZE = POINTER_SIZE;
+        public const int ENREGISTERED_RETURNTYPE_INTEGER_MAXSIZE_PRIMITIVE = 8;
+        public const int STACK_ELEM_SIZE = POINTER_SIZE;
+        public static int StackElemSize(int size) { return (((size) + STACK_ELEM_SIZE - 1) & ~(STACK_ELEM_SIZE - 1)); }
+    }
+#elif TARGET_AMD64
 #if UNIX_AMD64_ABI
     [StructLayout(LayoutKind.Sequential)]
     internal struct ReturnBlock
@@ -274,38 +314,6 @@ namespace Internal.Runtime
         public static int StackElemSize(int size) { return (((size) + STACK_ELEM_SIZE - 1) & ~(STACK_ELEM_SIZE - 1)); }
     }
 
-#elif TARGET_WASM
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct ReturnBlock
-    {
-        private IntPtr returnValue;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct ArgumentRegisters
-    {
-        // No registers on WASM
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct FloatArgumentRegisters
-    {
-        // No registers on WASM
-    }
-
-    internal struct ArchitectureConstants
-    {
-        // To avoid corner case bugs, limit maximum size of the arguments with sufficient margin
-        public const int MAX_ARG_SIZE = 0xFFFFFF;
-
-        public const int NUM_ARGUMENT_REGISTERS = 0;
-        public const int ARGUMENTREGISTERS_SIZE = NUM_ARGUMENT_REGISTERS * 4;
-        public const int ENREGISTERED_RETURNTYPE_MAXSIZE = 32;
-        public const int ENREGISTERED_RETURNTYPE_INTEGER_MAXSIZE = 4;
-        public const int ENREGISTERED_RETURNTYPE_INTEGER_MAXSIZE_PRIMITIVE = 8;
-        public const int STACK_ELEM_SIZE = 4;
-        public static int StackElemSize(int size) { return (((size) + STACK_ELEM_SIZE - 1) & ~(STACK_ELEM_SIZE - 1)); }
-    }
 #elif TARGET_LOONGARCH64
     [StructLayout(LayoutKind.Sequential)]
     internal struct ReturnBlock
@@ -419,7 +427,19 @@ namespace Internal.Runtime
     [StructLayout(LayoutKind.Sequential)]
     internal struct TransitionBlock
     {
-#if TARGET_X86
+#if TARGET_LLVM // NAOT-LLVM: see above
+        public ReturnBlock m_returnBlock;
+        public static unsafe int GetOffsetOfReturnValuesBlock()
+        {
+            return 0;
+        }
+
+        public ArgumentRegisters m_argumentRegisters;
+        public static unsafe int GetOffsetOfArgumentRegisters()
+        {
+            return sizeof(ReturnBlock);
+        }
+#elif TARGET_X86
         public ArgumentRegisters m_argumentRegisters;
         public static unsafe int GetOffsetOfArgumentRegisters()
         {
@@ -490,18 +510,6 @@ namespace Internal.Runtime
         }
 
         public IntPtr m_alignmentPad;
-#elif TARGET_WASM
-        public ReturnBlock m_returnBlock;
-        public static unsafe int GetOffsetOfReturnValuesBlock()
-        {
-            return 0;
-        }
-
-        public ArgumentRegisters m_argumentRegisters;
-        public static unsafe int GetOffsetOfArgumentRegisters()
-        {
-            return sizeof(ReturnBlock);
-        }
 #elif TARGET_LOONGARCH64
         public ReturnBlock m_returnBlock;
         public static unsafe int GetOffsetOfReturnValuesBlock()
@@ -557,7 +565,7 @@ namespace Internal.Runtime
             return offset >= ofsArgRegs && offset < (int)(ofsArgRegs + ArchitectureConstants.ARGUMENTREGISTERS_SIZE);
         }
 
-#if !TARGET_X86
+#if !TARGET_X86 || TARGET_LLVM // NAOT-LLVM: see above, the architecture symbol does not apply to the LLVM model
         public static unsafe int GetArgumentIndexFromOffset(int offset)
         {
             return ((offset - GetOffsetOfArgumentRegisters()) / IntPtr.Size);
@@ -595,7 +603,7 @@ namespace Internal.Runtime
             // This pointer is in the first argument register by default
             int ret = TransitionBlock.GetOffsetOfArgumentRegisters();
 
-#if TARGET_X86
+#if TARGET_X86 && !TARGET_LLVM // NAOT-LLVM: no ecx register in the LLVM model
             // x86 is special as always
             ret += ArgumentRegisters.GetOffsetOfEcx();
 #endif

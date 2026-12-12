@@ -216,14 +216,14 @@ void Thread::SetDeferredTransitionFrameForNativeHelperThread()
 //
 // May only be used from the same thread and while in preemptive mode with an active pinvoke on the stack.
 //
-#if !defined(DACCESS_COMPILE) && !defined(HOST_WASM)
+#if !defined(DACCESS_COMPILE) && !defined(TARGET_LLVM)
 void * Thread::GetCurrentThreadPInvokeReturnAddress()
 {
     ASSERT(ThreadStore::GetCurrentThread() == this);
     ASSERT(!IsCurrentThreadInCooperativeMode());
     return ((PInvokeTransitionFrame*)m_pTransitionFrame)->m_RIP;
 }
-#endif // !defined(DACCESS_COMPILE) && !defined(HOST_WASM)
+#endif // !defined(DACCESS_COMPILE) && !defined(TARGET_LLVM)
 
 #if defined(FEATURE_GC_STRESS) & !defined(DACCESS_COMPILE)
 void Thread::SetRandomSeed(uint32_t seed)
@@ -335,9 +335,9 @@ void Thread::Construct()
 
     ASSERT(m_pGCFrameRegistrations == NULL);
 
-#ifdef HOST_WASM
+#ifdef TARGET_LLVM
     InitializeShadowStack();
-#endif // HOST_WASM
+#endif // TARGET_LLVM
 
 #ifdef FEATURE_SUSPEND_REDIRECTION
     ASSERT(m_redirectionContextBuffer == NULL);
@@ -409,12 +409,12 @@ void Thread::Destroy()
     StressLog::ThreadDetach(ptsl);
 #endif // STRESS_LOG
 
-#ifdef HOST_WASM
+#ifdef TARGET_LLVM
     if (m_pShadowStackBottom != nullptr)
     {
         delete[] m_pShadowStackBottom;
     }
-#endif // HOST_WASM
+#endif // TARGET_LLVM
 
 #ifdef FEATURE_SUSPEND_REDIRECTION
     if (m_redirectionContextBuffer != NULL)
@@ -426,7 +426,7 @@ void Thread::Destroy()
     ASSERT(m_pGCFrameRegistrations == NULL);
 }
 
-#ifdef HOST_WASM
+#ifdef TARGET_LLVM
 void Thread::GcScanRootsWorker_Wasm(ScanFunc * pfnEnumCallback, ScanContext * pvCallbackData)
 {
     // Wasm does not permit iteration of stack frames so is uses a shadow stack instead
@@ -452,7 +452,7 @@ void Thread::GcScanRoots(ScanFunc * pfnEnumCallback, ScanContext * pvCallbackDat
 {
     this->CrossThreadUnhijack();
 
-#ifdef HOST_WASM
+#ifdef TARGET_LLVM
     GcScanRootsWorker_Wasm(pfnEnumCallback, pvCallbackData);
 #else
     StackFrameIterator frameIterator(this, GetTransitionFrame());
@@ -497,7 +497,7 @@ bool Thread::GcScanRoots(GcScanRootsCallbackFunc * pfnEnumCallback, void * token
 }
 #endif //DACCESS_COMPILE
 
-#ifndef TARGET_WASM
+#ifndef TARGET_LLVM
 void Thread::GcScanRootsWorker(ScanFunc * pfnEnumCallback, ScanContext * pvCallbackData, StackFrameIterator & frameIterator)
 {
     PTR_OBJECTREF    pHijackedReturnValue = NULL;
@@ -620,7 +620,7 @@ void Thread::GcScanRootsWorker(ScanFunc * pfnEnumCallback, ScanContext * pvCallb
         }
     }
 }
-#endif //TARGET_WASM
+#endif // TARGET_LLVM
 
 #ifndef DACCESS_COMPILE
 
@@ -1094,7 +1094,7 @@ EXTERN_C void FASTCALL RhpUnsuppressGcStress()
 // Standard calling convention variant and actual implementation for RhpWaitForGC
 EXTERN_C NOINLINE void FASTCALL RhpWaitForGC2(PInvokeTransitionFrame * pFrame)
 {
-#ifdef HOST_WASM
+#ifdef TARGET_LLVM
     Thread* pThread = ThreadStore::GetCurrentThread();
 #else
     Thread* pThread = pFrame->m_pThread;
@@ -1108,12 +1108,12 @@ EXTERN_C NOINLINE void FASTCALL RhpWaitForGC2(PInvokeTransitionFrame * pFrame)
 // Standard calling convention variant and actual implementation for RhpGcPoll
 EXTERN_C NOINLINE void FASTCALL RhpGcPoll2(PInvokeTransitionFrame* pFrame)
 {
-#ifndef HOST_WASM
+#ifndef TARGET_LLVM
     ASSERT(!Thread::IsHijackTarget(pFrame->m_RIP));
 
     Thread* pThread = ThreadStore::GetCurrentThread();
     pFrame->m_pThread = pThread;
-#endif // !HOST_WASM
+#endif // !TARGET_LLVM
 
     RhpWaitForGC2(pFrame);
 }
@@ -1474,7 +1474,7 @@ FCIMPL0(FC_BOOL_RET, RhCheckAndClearPendingInterrupt)
 FCIMPLEND
 #endif // TARGET_WINDOWS
 
-#ifndef HOST_WASM
+#ifndef TARGET_LLVM
 // Standard calling convention variant and actual implementation for RhpReversePInvokeAttachOrTrapThread
 EXTERN_C NOINLINE void FASTCALL RhpReversePInvokeAttachOrTrapThread2(ReversePInvokeFrame* pFrame)
 {
@@ -1520,7 +1520,7 @@ FCIMPL1(void, RhpPInvokeReturn, PInvokeTransitionFrame* pFrame)
 FCIMPLEND
 
 #endif //FEATURE_PORTABLE_HELPERS
-#endif // !HOST_WASM
+#endif // !TARGET_LLVM
 
 #endif // !DACCESS_COMPILE
 

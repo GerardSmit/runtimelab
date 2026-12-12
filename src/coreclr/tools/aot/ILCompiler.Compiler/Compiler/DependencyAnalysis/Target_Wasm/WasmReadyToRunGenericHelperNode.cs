@@ -15,7 +15,7 @@ using WasmEmitter = ILCompiler.DependencyAnalysis.Wasm.LlvmWasmEmitter;
 
 namespace ILCompiler.DependencyAnalysis
 {
-    public partial class ReadyToRunGenericHelperNode : IWasmFunctionNode
+    public partial class ReadyToRunGenericHelperNode : IWasmFunctionNode, ILlvmFunctionNode
     {
         public WasmFunctionType GetWasmFunctionType(NodeFactory factory)
         {
@@ -46,7 +46,42 @@ namespace ILCompiler.DependencyAnalysis
             }
         }
 
-        protected sealed override unsafe void EmitCode(NodeFactory factory, ref WasmEmitter encoder, bool relocsOnly)
+        public LlvmFunctionType GetLlvmFunctionType(NodeFactory factory)
+        {
+            // The types of the arguments and results match the corresponding "CORINFO_HELP_READYTORUN_*" helpers in the Jit.
+            switch (_id)
+            {
+                case ReadyToRunHelperId.GetNonGCStaticBase:
+                case ReadyToRunHelperId.GetGCStaticBase:
+                case ReadyToRunHelperId.GetThreadStaticBase:
+                case ReadyToRunHelperId.TypeHandle:
+                case ReadyToRunHelperId.MethodHandle:
+                case ReadyToRunHelperId.FieldHandle:
+                case ReadyToRunHelperId.MethodDictionary:
+                case ReadyToRunHelperId.MethodEntry:
+                case ReadyToRunHelperId.DispatchCell:
+                case ReadyToRunHelperId.DefaultConstructor:
+                case ReadyToRunHelperId.ObjectAllocator:
+                case ReadyToRunHelperId.TypeHandleForCasting:
+                case ReadyToRunHelperId.ConstrainedDirectCall:
+                case ReadyToRunHelperId.NecessaryTypeHandle:
+                case ReadyToRunHelperId.MetadataTypeHandle:
+                    return new LlvmFunctionType(LlvmValueType.Ptr, [LlvmValueType.Ptr, LlvmValueType.Ptr]);
+                case ReadyToRunHelperId.DelegateCtor:
+                    // (Shadow stack, this, targetObj, GenericContext).
+                    return new LlvmFunctionType(LlvmValueType.Void, [LlvmValueType.Ptr, LlvmValueType.Ptr, LlvmValueType.Ptr, LlvmValueType.Ptr]);
+                default:
+                    throw new NotImplementedException();
+            }
+        }
+
+        protected sealed override void EmitCode(NodeFactory factory, ref WasmEmitter encoder, bool relocsOnly) =>
+            EmitStubCode<WasmEmitter>(factory, ref encoder, relocsOnly);
+
+        protected sealed override void EmitCode(NodeFactory factory, ref LlvmIrEmitter encoder, bool relocsOnly) =>
+            EmitStubCode<LlvmIrEmitter>(factory, ref encoder, relocsOnly);
+
+        private unsafe void EmitStubCode<TEmitter>(NodeFactory factory, ref TEmitter encoder, bool relocsOnly) where TEmitter : IStubEmitter
         {
             uint InitializeLocals(uint argCount, uint* pHandlesInvalidEntriesLocal, uint* pNonGcStaticBaseLocal = null, uint* pCctorContextLocal = null)
             {
@@ -65,7 +100,6 @@ namespace ILCompiler.DependencyAnalysis
 
             const uint ContextArg = 1;
 
-            WasmValueType wasmPointerType = encoder.GetNaturalIntType();
             uint localCount = 0;
             uint handlesInvalidEntriesLocal = WasmEmitter.InvalidIndex;
             uint nonGcStaticBaseLocal = WasmEmitter.InvalidIndex;
@@ -75,14 +109,14 @@ namespace ILCompiler.DependencyAnalysis
                 case ReadyToRunHelperId.GetNonGCStaticBase:
                 {
                     localCount = InitializeLocals(argCount: 2, &handlesInvalidEntriesLocal, &nonGcStaticBaseLocal, &cctorContextLocal);
-                    encoder.DefineLocals([(localCount, wasmPointerType)]);
+                    encoder.DefineNaturalLocals(localCount);
                     bool hasLazyStaticConstructor = cctorContextLocal != WasmEmitter.InvalidIndex;
 
                     EmitLoadGenericContext(factory, ref encoder, ContextArg, hasLazyStaticConstructor, relocsOnly);
                     EmitDictionaryLookup(factory, ref encoder, handlesInvalidEntriesLocal, _lookupSignature, relocsOnly);
                     if (hasLazyStaticConstructor)
                     {
-                        encoder.EmitCctorCheck(factory, nonGcStaticBaseLocal, cctorContextLocal);
+                        StubEmitterHelpers.EmitCctorCheck(ref encoder, factory, nonGcStaticBaseLocal, cctorContextLocal);
                         encoder.EmitLocalGet(nonGcStaticBaseLocal);
                     }
                     encoder.EmitEnd();
@@ -93,7 +127,7 @@ namespace ILCompiler.DependencyAnalysis
                 {
                     MetadataType target = (MetadataType)_target;
                     localCount = InitializeLocals(argCount: 2, &handlesInvalidEntriesLocal, &nonGcStaticBaseLocal, &cctorContextLocal);
-                    encoder.DefineLocals([(localCount, wasmPointerType)]);
+                    encoder.DefineNaturalLocals(localCount);
                     bool hasLazyStaticConstructor = cctorContextLocal != WasmEmitter.InvalidIndex;
 
                     EmitLoadGenericContext(factory, ref encoder, ContextArg, hasLazyStaticConstructor, relocsOnly);
@@ -101,11 +135,11 @@ namespace ILCompiler.DependencyAnalysis
                     {
                         GenericLookupResult nonGcBaseLookup = factory.GenericLookup.TypeNonGCStaticBase(target);
                         EmitDictionaryLookup(factory, ref encoder, handlesInvalidEntriesLocal, nonGcBaseLookup, relocsOnly);
-                        encoder.EmitCctorCheck(factory, nonGcStaticBaseLocal, cctorContextLocal);
+                        StubEmitterHelpers.EmitCctorCheck(ref encoder, factory, nonGcStaticBaseLocal, cctorContextLocal);
                         encoder.EmitLocalGet(ContextArg);
                     }
                     EmitDictionaryLookup(factory, ref encoder, handlesInvalidEntriesLocal, _lookupSignature, relocsOnly);
-                    encoder.EmitLoad(wasmPointerType);
+                    encoder.EmitLoadNatural();
                     encoder.EmitEnd();
                 }
                 break;
@@ -114,16 +148,16 @@ namespace ILCompiler.DependencyAnalysis
                 {
                     localCount = InitializeLocals(argCount: 2, &handlesInvalidEntriesLocal, &nonGcStaticBaseLocal, &cctorContextLocal);
                     uint typeTlsInfoLocal = 2 + localCount++;
-                    encoder.DefineLocals([(localCount, wasmPointerType)]);
+                    encoder.DefineNaturalLocals(localCount);
                     bool hasLazyStaticConstructor = cctorContextLocal != WasmEmitter.InvalidIndex;
 
                     encoder.EmitLocalGet(0);
                     EmitLoadGenericContext(factory, ref encoder, ContextArg, hasLazyStaticConstructor, relocsOnly);
                     EmitDictionaryLookup(factory, ref encoder, handlesInvalidEntriesLocal, _lookupSignature, relocsOnly);
                     encoder.EmitLocalTee(typeTlsInfoLocal);
-                    encoder.EmitLoad(wasmPointerType); // Address of the TypeManager slot.
+                    encoder.EmitLoadNatural(); // Address of the TypeManager slot.
                     encoder.EmitLocalGet(typeTlsInfoLocal);
-                    encoder.EmitLoad(WasmValueType.I32, (uint)factory.Target.PointerSize); // Index of the type in the ThreadStatic section.
+                    encoder.EmitLoadInt32((uint)factory.Target.PointerSize); // Index of the type in the ThreadStatic section.
 
                     if (hasLazyStaticConstructor)
                     {
@@ -149,7 +183,7 @@ namespace ILCompiler.DependencyAnalysis
                     // and the optional 4th parameter, and call the ctor.
                     DelegateCreationInfo target = (DelegateCreationInfo)_target;
                     localCount = InitializeLocals(argCount: 4, &handlesInvalidEntriesLocal);
-                    encoder.DefineLocals([(localCount, wasmPointerType)]);
+                    encoder.DefineNaturalLocals(localCount);
 
                     const uint DelContextArg = 3;
                     encoder.EmitLocalGet(0); // Shadow stack.
@@ -184,7 +218,7 @@ namespace ILCompiler.DependencyAnalysis
                 case ReadyToRunHelperId.MetadataTypeHandle:
                 case ReadyToRunHelperId.NecessaryTypeHandle:
                     localCount = InitializeLocals(argCount: 2, &handlesInvalidEntriesLocal);
-                    encoder.DefineLocals([(localCount, wasmPointerType)]);
+                    encoder.DefineNaturalLocals(localCount);
                     EmitLoadGenericContext(factory, ref encoder, ContextArg, saveIntoContextLocal: false, relocsOnly);
                     EmitDictionaryLookup(factory, ref encoder, handlesInvalidEntriesLocal, _lookupSignature, relocsOnly);
                     encoder.EmitEnd();
@@ -195,12 +229,14 @@ namespace ILCompiler.DependencyAnalysis
             }
         }
 
-        protected virtual void EmitLoadGenericContext(NodeFactory factory, ref WasmEmitter encoder, uint contextLocal, bool saveIntoContextLocal, bool relocsOnly)
+        protected virtual void EmitLoadGenericContext<TEmitter>(
+            NodeFactory factory, ref TEmitter encoder, uint contextLocal, bool saveIntoContextLocal, bool relocsOnly) where TEmitter : IStubEmitter
         {
             encoder.EmitLocalGet(contextLocal); // The context local is already a dictionary.
         }
 
-        private void EmitDictionaryLookup(NodeFactory factory, ref WasmEmitter encoder, uint handlesBadEntriesLocal, GenericLookupResult lookup, bool relocsOnly)
+        private void EmitDictionaryLookup<TEmitter>(
+            NodeFactory factory, ref TEmitter encoder, uint handlesBadEntriesLocal, GenericLookupResult lookup, bool relocsOnly) where TEmitter : IStubEmitter
         {
             // Find the generic dictionary slot
             int dictionarySlot = 0;
@@ -215,8 +251,7 @@ namespace ILCompiler.DependencyAnalysis
             }
 
             // Load the generic dictionary cell. The caller passed the dictionary on the operand stack.
-            WasmValueType wasmPointerType = encoder.GetNaturalIntType();
-            encoder.EmitLoad(wasmPointerType, (uint)(dictionarySlot * factory.Target.PointerSize));
+            encoder.EmitLoadNatural((uint)(dictionarySlot * factory.Target.PointerSize));
 
             // If there's any invalid entries, we need to test for them
             //
@@ -229,7 +264,7 @@ namespace ILCompiler.DependencyAnalysis
                 encoder.EmitNaturalEQZ();
                 encoder.EmitIf();
                 {
-                    WasmValueType callerReturnType = _id is ReadyToRunHelperId.DelegateCtor ? WasmValueType.Invalid : wasmPointerType;
+                    WasmValueType callerReturnType = _id is ReadyToRunHelperId.DelegateCtor ? WasmValueType.Invalid : encoder.GetNaturalIntType();
                     WasmValueType calleeReturnType = WasmValueType.Invalid;
                     Debug.Assert(WasmAbi.GetWasmReturnType(GetBadSlotHelper(factory).Method, out _) == WasmValueType.Invalid);
 
@@ -247,7 +282,8 @@ namespace ILCompiler.DependencyAnalysis
 
     public partial class ReadyToRunGenericLookupFromTypeNode
     {
-        protected override void EmitLoadGenericContext(NodeFactory factory, ref WasmEmitter encoder, uint contextLocal, bool saveIntoContextLocal, bool relocsOnly)
+        protected override void EmitLoadGenericContext<TEmitter>(
+            NodeFactory factory, ref TEmitter encoder, uint contextLocal, bool saveIntoContextLocal, bool relocsOnly)
         {
             if (relocsOnly)
             {
@@ -259,7 +295,7 @@ namespace ILCompiler.DependencyAnalysis
             int vtableSlot = VirtualMethodSlotHelper.GetGenericDictionarySlot(factory, (TypeDesc)_dictionaryOwner);
             int slotOffset = EETypeNode.GetVTableOffset(pointerSize) + (vtableSlot * pointerSize);
             encoder.EmitLocalGet(contextLocal);
-            encoder.EmitLoad(encoder.GetNaturalIntType(), checked((uint)slotOffset));
+            encoder.EmitLoadNatural(checked((uint)slotOffset));
             if (saveIntoContextLocal)
             {
                 encoder.EmitLocalTee(contextLocal);

@@ -151,7 +151,7 @@ namespace System.Diagnostics
         /// </summary>
         public virtual int GetNativeOffset()
         {
-#if NATIVEAOT && TARGET_WASM
+#if NATIVEAOT && TARGET_LLVM
             return GetNativeOffsetImpl();
 #else
             return _nativeOffset;

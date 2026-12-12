@@ -35,6 +35,15 @@ The .NET Foundation licenses this file to you under the MIT license.
     <IlcDefaultStackSize Condition="'$(IlcDefaultStackSize)' == ''">1572864</IlcDefaultStackSize>
   </PropertyGroup>
 
+  <!-- NAOT-LLVM: link the LLVM flavor of the runtime libraries; there is no RyuJIT-specific managed code section to merge. -->
+  <PropertyGroup Condition="'$(_IlcNativeLlvm)' == 'true'">
+    <FullRuntimeName>Runtime.Llvm</FullRuntimeName>
+    <BootstrapperName>bootstrapper.Llvm</BootstrapperName>
+    <BootstrapperName Condition="'$(NativeLib)' != '' or '$(CustomNativeMain)' == 'true'">bootstrapperdll.Llvm</BootstrapperName>
+    <StandaloneGCSupportName>standalonegc-disabled.Llvm</StandaloneGCSupportName>
+    <IlcMergeSections Condition="'$(IlcMergeSections)' == ''">false</IlcMergeSections>
+  </PropertyGroup>
+
   <!-- Ensure that runtime-specific paths have already been set -->
   <Target Name="SetupOSSpecificProps" DependsOnTargets="$(IlcDynamicBuildPropertyDependencies)">
 
@@ -43,7 +52,9 @@ The .NET Foundation licenses this file to you under the MIT license.
       <NativeLibrary Include="$(IlcSdkPath)$(BootstrapperName)$(ObjectSuffix)" />
       <NativeLibrary Include="$(IlcSdkPath)$(FullRuntimeName)$(LibrarySuffix)" />
       <NativeLibrary Include="$(IlcSdkPath)$(EventPipeName)$(LibrarySuffix)" />
-      <NativeLibrary Condition="('$(_targetArchitecture)' == 'x64' or '$(_targetArchitecture)' == 'arm64')" Include="$(IlcSdkPath)$(VxSortSupportName)$(LibrarySuffix)" />
+      <NativeLibrary Condition="('$(_targetArchitecture)' == 'x64' or '$(_targetArchitecture)' == 'arm64') and '$(_IlcNativeLlvm)' != 'true'" Include="$(IlcSdkPath)$(VxSortSupportName)$(LibrarySuffix)" />
+      <!-- TODO-LLVM: vxsort, ICU/globalization natives and the debugger support are not wired up for native LLVM. -->
+      <NativeLibrary Condition="'$(_IlcNativeLlvm)' == 'true' and '$(IlcLlvmExceptionHandlingModel)' == 'emulated'" Include="$(IlcSdkPath)EmulatedExceptionHandling$(LibrarySuffix)" />
       <NativeLibrary Condition="'$(IlcMultiModule)' == 'true'" Include="$(SharedLibrary)" />
       <NativeLibrary Include="$(IlcSdkPath)$(StandaloneGCSupportName)$(LibrarySuffix)" />
       <NativeLibrary Include="$(IlcSdkPath)aotminipal$(LibFileExt)" />

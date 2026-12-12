@@ -4751,6 +4751,12 @@ namespace Internal.JitInterface
         {
             TargetArchitecture arch = _compilation.TypeSystemContext.Target.Architecture;
 
+            if (_compilation.TypeSystemContext.Target.IsLlvmCodegen)
+            {
+                // NAOT-LLVM: The LLVM JIT binaries are built as the abstract WASM32/WASM64 machine, whatever the actual target is.
+                return (uint)(_compilation.TypeSystemContext.Target.PointerSize == 8 ? CorInfoArch.CORINFO_ARCH_WASM64 : CorInfoArch.CORINFO_ARCH_WASM32);
+            }
+
             switch (arch)
             {
                 case TargetArchitecture.X86:
@@ -4839,17 +4845,21 @@ namespace Internal.JitInterface
 
             TargetArchitecture targetArchitecture = _compilation.TypeSystemContext.Target.Architecture;
 
-            switch (targetArchitecture)
+            // NAOT-LLVM: LLVM codegen supports no platform instruction sets, even for architectures that have a baseline.
+            if (!_compilation.TypeSystemContext.Target.IsLlvmCodegen)
             {
-                case TargetArchitecture.X64:
-                case TargetArchitecture.X86:
-                    Debug.Assert(InstructionSet.X86_X86Base == InstructionSet.X64_X86Base);
-                    Debug.Assert(_compilation.InstructionSetSupport.IsInstructionSetSupported(InstructionSet.X86_X86Base));
-                    break;
+                switch (targetArchitecture)
+                {
+                    case TargetArchitecture.X64:
+                    case TargetArchitecture.X86:
+                        Debug.Assert(InstructionSet.X86_X86Base == InstructionSet.X64_X86Base);
+                        Debug.Assert(_compilation.InstructionSetSupport.IsInstructionSetSupported(InstructionSet.X86_X86Base));
+                        break;
 
-                case TargetArchitecture.ARM64:
-                    Debug.Assert(_compilation.InstructionSetSupport.IsInstructionSetSupported(InstructionSet.ARM64_AdvSimd));
-                    break;
+                    case TargetArchitecture.ARM64:
+                        Debug.Assert(_compilation.InstructionSetSupport.IsInstructionSetSupported(InstructionSet.ARM64_AdvSimd));
+                        break;
+                }
             }
 
             if (targetArchitecture == TargetArchitecture.ARM && !_compilation.TypeSystemContext.Target.IsWindows)
@@ -5121,7 +5131,8 @@ namespace Internal.JitInterface
 #else
         private bool notifyInstructionSetUsage(InstructionSet instructionSet, bool supportEnabled)
         {
-            instructionSet = InstructionSetFlags.ConvertToImpliedInstructionSetForVectorInstructionSets(_compilation.TypeSystemContext.Target.Architecture, instructionSet);
+            // NAOT-LLVM: the instruction sets of LLVM codegen are those of the abstract LLVM (WASM) machine, not the target architecture.
+            instructionSet = InstructionSetFlags.ConvertToImpliedInstructionSetForVectorInstructionSets(_compilation.InstructionSetSupport.Architecture, instructionSet);
 
             Debug.Assert(!_compilation.InstructionSetSupport.NonSpecifiableFlags.HasInstructionSet(instructionSet));
 

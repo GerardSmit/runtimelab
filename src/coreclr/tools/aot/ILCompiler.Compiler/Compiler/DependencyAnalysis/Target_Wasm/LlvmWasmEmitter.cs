@@ -8,7 +8,7 @@ using ILCompiler.ObjectWriter;
 
 namespace ILCompiler.DependencyAnalysis.Wasm
 {
-    public struct LlvmWasmEmitter(NodeFactory factory, bool relocsOnly)
+    public struct LlvmWasmEmitter(NodeFactory factory, bool relocsOnly) : IStubEmitter
     {
         public const uint InvalidIndex = uint.MaxValue;
 
@@ -17,22 +17,13 @@ namespace ILCompiler.DependencyAnalysis.Wasm
 
         public ObjectDataBuilder Builder = new ObjectDataBuilder(factory, relocsOnly);
 
-        public void EmitCctorCheck(NodeFactory factory, uint nonGcStaticBaseLocal, uint cctorContextLocal)
-        {
-            EmitLocalTee(nonGcStaticBaseLocal);
-            EmitNaturalAddConst(-NonGCStaticsNode.GetClassConstructorContextSize(factory.Target));
-            EmitLocalTee(cctorContextLocal);
-            EmitLoad(GetNaturalIntType());
-            EmitIf();
-            {
-                EmitLocalGet(0); // Shadow stack.
-                EmitLocalGet(cctorContextLocal);
-                EmitLocalGet(nonGcStaticBaseLocal);
-                EmitCall(factory.HelperEntrypoint(HelperEntrypoint.EnsureClassConstructorRunAndReturnNonGCStaticBase));
-                EmitDrop();
-            }
-            EmitEnd();
-        }
+        public void EmitPointerReloc(ISymbolNode target) => Builder.EmitPointerReloc(target);
+
+        public void DefineNaturalLocals(uint count) => DefineLocals([(count, GetNaturalIntType())]);
+
+        public void EmitLoadNatural(uint offset = 0) => EmitLoad(GetNaturalIntType(), offset);
+
+        public void EmitLoadInt32(uint offset = 0) => EmitLoad(WasmValueType.I32, offset);
 
         public void EmitReturnAfterAlwaysThrowCall(WasmValueType callerReturnType, WasmValueType calleeReturnType, bool isEnd)
         {
@@ -119,7 +110,9 @@ namespace ILCompiler.DependencyAnalysis.Wasm
             Builder.EmitReloc(target, RelocType.R_WASM_FUNCTION_INDEX_LEB);
         }
 
-        public void EmitIf(WasmValueType blockType = WasmValueType.Invalid)
+        public void EmitIf() => EmitIf(WasmValueType.Invalid);
+
+        public void EmitIf(WasmValueType blockType)
         {
             Builder.EmitByte(0x04);
             EmitBlockType(blockType);

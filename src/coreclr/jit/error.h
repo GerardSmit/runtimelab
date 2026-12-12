@@ -217,6 +217,7 @@ extern void notYetImplemented(const char* msg, const char* file, unsigned line);
 #define NYI_WASM64(msg) NYIRAW("NYI_WASM64: " msg)
 #define NYI_LOONGARCH64(msg) do { } while (0)
 #define NYI_RISCV64(msg) do { } while (0)
+#define NYI_WASM(msg) do { } while (0) // NAOT-LLVM: matches the 32 bit LLVM target.
 
 #elif defined(TARGET_LLVM_WASM32)
 

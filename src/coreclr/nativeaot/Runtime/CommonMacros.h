@@ -183,9 +183,9 @@ typedef uint8_t CODE_LOCATION;
 #define FCDECL_RENAME(_rettype, ...)
 #define FCIMPL_RENAME(_rettype, ...)
 
-#ifdef HOST_WASM
+#ifdef TARGET_LLVM
 //
-// WASM's managed calling convention uses an additional argument - the shadow stack.
+// The managed calling convention of LLVM targets uses an additional argument - the shadow stack.
 //
 #define FCALL_METHOD_ARGS_NO_METHOD_NAME(...) (void* pShadowStack __VA_OPT__(,) __VA_ARGS__)
 #else

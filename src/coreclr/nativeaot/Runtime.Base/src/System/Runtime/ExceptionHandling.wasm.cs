@@ -740,9 +740,25 @@ namespace System.Runtime
 
             fixed (byte* p = bytes)
             {
+#if TARGET_WINDOWS
+                uint written;
+                WriteFile(GetStdHandle(-12 /* STD_ERROR_HANDLE */), p, (uint)(bytes.Length - 1), &written, null);
+#else
                 Interop.Sys.Log(p, bytes.Length);
+#endif
             }
         }
+
+#if TARGET_WINDOWS
+        // Declared here as Runtime.Base is also used by Test.CoreLib, which has no Win32 interop sources.
+#pragma warning disable SYSLIB1054 // Use DllImport here instead of LibraryImport because this file is used by Test.CoreLib.
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        private static extern IntPtr GetStdHandle(int nStdHandle);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        private static extern int WriteFile(IntPtr hFile, byte* lpBuffer, uint nNumberOfBytesToWrite, uint* lpNumberOfBytesWritten, void* lpOverlapped);
+#pragma warning restore SYSLIB1054
+#endif
 
         [Conditional("ENABLE_NOISY_WASM_EH_LOG")]
         private static void WasmEHLogFirstPassEnter(object exception, bool isFirstRethrowFrame)

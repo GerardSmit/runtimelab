@@ -10867,7 +10867,7 @@ bool Compiler::impTailCallRetTypeCompatible(bool                     allowWideni
         return true;
     }
 
-#ifdef TARGET_64BIT
+#if defined(TARGET_64BIT) && !defined(TARGET_LLVM) // NAOT-LLVM: LLVM targets do not support explicit tail calls.
     // Jit64 compat:
     if (callerRetType == TYP_VOID)
     {
@@ -10897,7 +10897,7 @@ bool Compiler::impTailCallRetTypeCompatible(bool                     allowWideni
     {
         return (varTypeIsIntegral(calleeRetType) || isCalleeRetTypMBEnreg) && (callerRetTypeSize == calleeRetTypeSize);
     }
-#endif // TARGET_64BIT
+#endif // TARGET_64BIT && !TARGET_LLVM
 
     return false;
 }
