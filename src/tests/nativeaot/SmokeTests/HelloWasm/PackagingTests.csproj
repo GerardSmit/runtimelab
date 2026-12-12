@@ -42,9 +42,14 @@
         <BuildProperties>
           Configuration=$(Test_Configuration);
           RuntimeIdentifier=$(Test_RuntimeIdentifier);
+          RestoreAdditionalProjectSources=$(Test_RestoreSource);
+          RestorePackagesPath=$(Test_RestorePackagesPath);
         </BuildProperties>
       </SampleProject>
       <SampleProject OutputPathRoot="%(RootDir)%(Directory)" />
+
+      <!-- A native library is published as "lib<name>.wasm". -->
+      <SampleProject Condition="'%(FileName)' == 'NativeLibrary'" ExpectedOutputName="libNativeLibrary.wasm" />
 
       <PackagingTestProject Include="@(SampleProject)"
                             Condition="'$(Test_HostPackageRuntimeIdentifier)' == '$(NETCoreSdkPortableRuntimeIdentifier)'" />

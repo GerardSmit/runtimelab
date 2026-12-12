@@ -35,6 +35,7 @@ namespace Internal.Runtime.CompilerHelpers
             throw new ArrayTypeMismatchException();
         }
 
+        // NAOT-LLVM: called by code that calls an unresolved WebAssembly import.
         private static void ThrowEntryPointNotFoundException()
         {
             throw new EntryPointNotFoundException();
