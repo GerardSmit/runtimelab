@@ -83,9 +83,37 @@ if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
     done
 fi
 
+# A new build ID is "<date>.<revision>" (OfficialBuildId), where Arcade only accepts revisions up to 199,
+# so the run number, which counts all runs of the workflow, cannot be used. The date is the one the run was
+# created on, so that a rerun gets the same build ID.
+#   - Runs which can publish (pushes and tags) number themselves among the runs of the workflow that can
+#     publish and were created on the same day, so that their package versions stay unique.
+#   - Pull request runs publish nothing, so any revision in range will do.
+new_build_id() {
+    local run workflow created earlier revision
+    run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '"\(.workflow_id) \(.created_at)"')
+    read -r workflow created <<< "$run"
+    local day=${created%%T*}
+    if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+        revision=$(( GITHUB_RUN_NUMBER % 199 + 1 ))
+    else
+        earlier=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?created=${day}T00:00:00Z..$created&per_page=100" \
+            --jq ".workflow_runs[] | select(.event != \"pull_request\" and .id < $GITHUB_RUN_ID) | .id")
+        revision=$(( $(grep -c . <<< "$earlier" || true) + 1 ))
+        if [ "$revision" -gt 199 ]; then
+            echo "::error::This is run $revision of the day which can publish, and build IDs only allow 199" >&2
+            return 1
+        fi
+    fi
+    echo "${day//-/}.$revision"
+}
+
 # All packages of a run need the same version, so the parts which are built take over the build ID of the
 # reused ones, and a part which was built with another build ID is built again.
-build_id=${id[host-windows]:-${id[target]:-${id[host-linux]:-$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER}}}
+build_id=${id[host-windows]:-${id[target]:-${id[host-linux]:-}}}
+if [ -z "$build_id" ]; then
+    build_id=$(new_build_id)
+fi
 
 {
     echo "id=$build_id"
