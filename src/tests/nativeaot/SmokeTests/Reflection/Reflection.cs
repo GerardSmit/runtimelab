@@ -102,6 +102,7 @@ internal static class ReflectionTest
         TestActivatingThingsInSignature.Run();
         TestArrayInitialize.Run();
         TestDelegateInvokeFromEvent.Run();
+        TestTypeAssembly.Run(); // NAOT-LLVM: Type.Assembly per defining scope.
 
         return 0;
     }
