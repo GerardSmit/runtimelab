@@ -2210,7 +2210,19 @@ gc_heap::get_segment (size_t size, gc_oh_num oh)
     assert(oh != gc_oh_num::unknown);
     BOOL uoh_p = (oh == gc_oh_num::loh) || (oh == gc_oh_num::poh);
     if (heap_hard_limit)
+    {
+#if HARD_LIMIT_SIZES_SEGMENTS // NAOT-LLVM: see HARD_LIMIT_SIZES_SEGMENTS
         return NULL;
+#else
+        // NAOT-LLVM: only hand out a segment that can be committed in full. The allocators do not treat a commit
+        // that fails at the limit as a failure, as with segments sized from the limit there would be no other
+        // segment to get, so they would keep getting a segment they cannot use. This also keeps the memory that
+        // is reserved, which is never returned to the system, close to the limit.
+        size_t committed = current_total_committed;
+        if ((committed > heap_hard_limit) || (size > (heap_hard_limit - committed)))
+            return NULL;
+#endif // HARD_LIMIT_SIZES_SEGMENTS
+    }
 
     heap_segment* result = 0;
 

@@ -8,6 +8,8 @@
 #include <emscripten/heap.h>
 #endif
 
+#define WASM_PAGE_SIZE ((size_t)64 * 1024)
+
 // Emscripten does not provide a complete implementation of mmap and munmap: munmap cannot unmap partial allocations
 // Emscripten does provide an implementation of posix_memalign which is used here.
 
@@ -26,13 +28,29 @@ static void* VirtualReserveInner(size_t size, size_t alignment, uint32_t flags)
         alignment = OS_PAGE_SIZE;
     }
 
+#ifndef FEATURE_WASM_MANAGED_THREADS
+    // The linear memory that the allocation adds is still zero, so only clear the part below the old end, which
+    // malloc may have handed out before. This leaves the pages of a large reservation untouched until the GC uses
+    // them. With threads, another thread may have used the added memory in the meantime, so clear all of it.
+    uint64_t oldEnd = (uint64_t)__builtin_wasm_memory_size(0) * WASM_PAGE_SIZE;
+#endif // !FEATURE_WASM_MANAGED_THREADS
+
     void * pRetVal;
     int result = posix_memalign(&pRetVal, alignment, size);
     if(result != 0)
     {
         return NULL; // failed
     }
-    memset(pRetVal, 0, size);
+
+    size_t sizeToClear = size;
+#ifndef FEATURE_WASM_MANAGED_THREADS
+    uint64_t start = (uint64_t)(size_t)pRetVal;
+    if (start + size > oldEnd)
+    {
+        sizeToClear = (start >= oldEnd) ? 0 : (size_t)(oldEnd - start);
+    }
+#endif // !FEATURE_WASM_MANAGED_THREADS
+    memset(pRetVal, 0, sizeToClear);
     return pRetVal;
 }
 

@@ -1271,6 +1271,9 @@ size_t gc_heap::get_gen0_min_size()
 #ifndef HOST_64BIT
 // Max size of heap hard limit (2^31) to be able to be aligned and rounded up on power of 2 and not overflow
 const size_t max_heap_hard_limit = (size_t)2 * (size_t)1024 * (size_t)1024 * (size_t)1024;
+// NAOT-LLVM: the overflow is in sizing the initial segments from the limit, which WASM does not do (see
+// HARD_LIMIT_SIZES_SEGMENTS), so a single limit can go up to the 2 GiB that a 32-bit size can hold.
+const size_t max_single_heap_hard_limit = HARD_LIMIT_SIZES_SEGMENTS ? (max_heap_hard_limit / 2) : max_heap_hard_limit;
 #endif //!HOST_64BIT
 
 bool gc_heap::compute_hard_limit_from_heap_limits()
@@ -1375,7 +1378,7 @@ bool gc_heap::compute_hard_limit()
         else
         {
             // need to consider overflows
-            if (heap_hard_limit > max_heap_hard_limit / 2)
+            if (heap_hard_limit > max_single_heap_hard_limit) // NAOT-LLVM: see max_single_heap_hard_limit
             {
                 return false;
             }
@@ -1397,7 +1400,7 @@ bool gc_heap::compute_hard_limit()
 
 #ifndef HOST_64BIT
             // need to consider overflows
-            if (heap_hard_limit > max_heap_hard_limit / 2)
+            if (heap_hard_limit > max_single_heap_hard_limit) // NAOT-LLVM: see max_single_heap_hard_limit
             {
                 return false;
             }
@@ -1406,9 +1409,9 @@ bool gc_heap::compute_hard_limit()
     }
 
 #if defined(HOST_WASM) || defined(__wasm__)
-    // NAOT-LLVM: never_decommit_p makes every segment commit its whole size up front. The initial segments are
-    // each at least as large as the hard limit, so that would fail initialization. Commit as memory is used
-    // instead, which the WASM OS layer supports: committing is a no-op and decommitting zeroes the memory.
+    // NAOT-LLVM: never_decommit_p makes every segment commit its whole size up front, which would count all of
+    // it against the hard limit. Commit as memory is used instead, which the WASM OS layer supports: committing
+    // is a no-op and decommitting zeroes the memory.
     never_decommit_p = (heap_hard_limit == 0);
 #endif // defined(HOST_WASM) || defined(__wasm__)
 
@@ -1450,7 +1453,7 @@ bool gc_heap::compute_memory_settings(bool is_initialization, uint32_t& nhp, uin
     if (is_initialization)
     {
 #endif //USE_REGIONS
-        if (heap_hard_limit)
+        if (heap_hard_limit && HARD_LIMIT_SIZES_SEGMENTS) // NAOT-LLVM: see HARD_LIMIT_SIZES_SEGMENTS
         {
             if (is_initialization && (!nhp_from_config))
             {
