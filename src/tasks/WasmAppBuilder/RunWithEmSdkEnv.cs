@@ -34,7 +34,8 @@ namespace Microsoft.WebAssembly.Build.Tasks
                 if (!CheckEnvScript(envScriptPath))
                     return false;
 
-                Command = $"@cmd /c \"call \"{envScriptPath}\" > nul 2>&1 && {Command}\"";
+                // NAOT-LLVM: under Git Bash, MSYSTEM makes the script print bash commands and MSYS paths instead of setting the variables.
+                Command = $"@cmd /c \"set \"MSYSTEM=\" && call \"{envScriptPath}\" > nul 2>&1 && {Command}\"";
             }
             else
             {

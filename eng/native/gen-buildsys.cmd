@@ -22,6 +22,8 @@ if "%EMSDK%" == "" (
     exit /B 1
 )
 set "EMSDK_QUIET=1"
+:: NAOT-LLVM: under Git Bash, MSYSTEM makes emsdk_env.bat print bash commands and MSYS paths instead of setting the variables.
+set "MSYSTEM="
 call "%EMSDK%\emsdk_env.bat"
 
 :AfterEmsdkEnv
