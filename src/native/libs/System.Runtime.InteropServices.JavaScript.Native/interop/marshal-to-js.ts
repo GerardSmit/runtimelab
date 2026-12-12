@@ -20,6 +20,7 @@ import { lookupJsOwnedObject, getJsHandleFromJSObject, getJSObjectFromJSHandle, 
 import { assertRuntimeRunning, fixupPointer, isRuntimeRunning } from "./utils";
 import { ArraySegment, ManagedError, ManagedObject, MemoryViewType, Span } from "./marshaled-types";
 import { callDelegate } from "./managed-exports";
+import { keepAliveWhileTaskPending, releaseTaskKeepAlive } from "./nativeaot"; // NAOT-LLVM
 
 export function initializeMarshalersToJs(): void {
     if (csToJsMarshalers.size == 0) {
@@ -255,6 +256,7 @@ export function releaseEagerTaskHolder(eagerPromise: Promise<any> | null | undef
     const jsHandle = (eagerPromise as any)[eagerTaskHandleSymbol];
     dotnetAssert.check(jsHandle, "Expected JSHandle on the eagerly created promise");
     (eagerPromise as any)[eagerTaskHandleSymbol] = undefined;
+    releaseTaskKeepAlive(getJSObjectFromJSHandle(jsHandle)); // NAOT-LLVM: the task completed synchronously.
     releaseCSOwnedObject(jsHandle);
 }
 
@@ -309,6 +311,7 @@ function tryMarshalSyncTaskToJs(arg: JSMarshalerArgument, type: MarshalerType, r
 function createTaskHolder(resConverter?: MarshalerToJs) {
     const pcs = dotnetLoaderExports.createPromiseCompletionSource<any>();
     const holder = new TaskHolder(pcs.promise, (type, jsHandle, argInner) => {
+        releaseTaskKeepAlive(holder); // NAOT-LLVM
         if (type === MarshalerType.TaskRejected) {
             const reason = marshalExceptionToJs(argInner);
             pcs.reject(reason);
@@ -331,6 +334,7 @@ function createTaskHolder(resConverter?: MarshalerToJs) {
         }
         releaseCSOwnedObject(jsHandle);
     });
+    keepAliveWhileTaskPending(holder); // NAOT-LLVM: see nativeaot.ts.
     return holder;
 }
 

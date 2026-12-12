@@ -121,7 +121,14 @@ partial class Program
         {
             // On a threaded build, the work runs on a thread pool thread, and the continuation back on the main thread.
             int threadId = Environment.CurrentManagedThreadId;
-            int workThreadId = await Task.Run(() => Environment.CurrentManagedThreadId);
+            int workThreadId = await Task.Run(() =>
+            {
+#if WASM_THREADS
+                // Outlasts the turn of the event loop, so that NodeJS has nothing but the promise to wait for.
+                Thread.Sleep(100);
+#endif
+                return Environment.CurrentManagedThreadId;
+            });
             Console.WriteLine($"Awaited work on thread {workThreadId} from thread {threadId}, resumed on thread {Environment.CurrentManagedThreadId}");
             return Environment.CurrentManagedThreadId == threadId && Math(1, 2, 3) == 7;
         }
