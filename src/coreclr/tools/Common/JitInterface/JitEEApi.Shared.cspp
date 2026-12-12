@@ -31,6 +31,7 @@ enum CorJitApiId
     CJAI_FinishSingleThreadedCompilation,
     CJAI_EmitDebugTypeInfo,
     CJAI_EmitDebugMethodDecl,
+    CJAI_ConvertIRToBitcode,
     CJAI_Count
 };
 

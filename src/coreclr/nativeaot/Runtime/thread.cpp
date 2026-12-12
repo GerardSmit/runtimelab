@@ -436,10 +436,12 @@ void Thread::GcScanRootsWorker_Wasm(ScanFunc * pfnEnumCallback, ScanContext * pv
     PTR_OBJECTREF pShadowStackBottom = (PTR_OBJECTREF)GetShadowStackBottom();
     PTR_OBJECTREF pShadowStackTop = (PTR_OBJECTREF)GetShadowStackTop(GetTransitionFrame());
     // NAOT-LLVM: DOTNET_WasmGcRootStats=1 classifies the scanned words, to measure what conservative scanning costs.
+#ifdef HOST_WASM
     if (g_pRhConfig->GetWasmGcRootStats())
     {
         WasmGcRootStats_RecordRange(pShadowStackBottom, pShadowStackTop, pvCallbackData);
     }
+#endif // HOST_WASM
     EnumGcRefsInRegionConservatively(pShadowStackBottom, pShadowStackTop, pfnEnumCallback, pvCallbackData);
 
     // TODO-LLVM-Upstream: unify this method with the general "GcScanRootsWorker" below.

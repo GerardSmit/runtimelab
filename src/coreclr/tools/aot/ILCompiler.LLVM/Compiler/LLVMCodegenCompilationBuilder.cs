@@ -81,7 +81,7 @@ namespace ILCompiler
                     case "ObjectWriter":
                         UseLlvmIrObjectWriter = value switch
                         {
-                            "llvm-ir" => true,
+                            "bitcode" => true,
                             "wasm" => false,
                             _ => throw new ArgumentException("Invalid ObjectWriter value")
                         };
@@ -107,9 +107,8 @@ namespace ILCompiler
         // small modules let the native build recompile only the ones that an edit changed.
         public int MaxLlvmModuleCount { get; private set; } = 64;
 
-        // Whether to emit the compiler's data and stubs as (target-independent) LLVM IR instead of a WASM object file.
-        // Always used for non-WASM targets; "null" means "the target's default". Note that the WASM build integration
-        // does not compile the resulting ".data.ll" file, it must be compiled and linked manually.
+        // Whether to emit the compiler's data and stubs as (target-independent) LLVM bitcode instead of a WASM object file.
+        // Always used for non-WASM targets; "null" means "the target's default".
         public bool? UseLlvmIrObjectWriter { get; private set; }
 
         public bool EmitNativeDebugInfo { get; set; } = true;
