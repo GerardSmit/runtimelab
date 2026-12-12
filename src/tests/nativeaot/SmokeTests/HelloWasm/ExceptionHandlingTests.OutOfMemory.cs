@@ -19,6 +19,8 @@ internal static class Program
     private static OutOfMemoryException? s_oom;
     private static bool s_finallyRan;
     private static bool s_caughtAgain;
+    private static bool s_caughtNested;
+    private static bool s_nestedFinallyRan;
 
     private sealed class Node
     {
@@ -52,6 +54,7 @@ internal static class Program
         // Nothing may allocate (or print) until the heap has been released again.
         ExhaustHeapAndCatchOutOfMemory();
         CatchWithExhaustedHeap();
+        CatchNestedWithExhaustedHeap();
         bool heapWasExhausted = s_list != null;
 
         s_list = null;
@@ -63,6 +66,8 @@ internal static class Program
         success &= Check(s_finallyRan, "finally ran while dispatching the OutOfMemoryException");
         success &= Check(heapWasExhausted, "live objects kept");
         success &= Check(s_caughtAgain, "exception caught again with the heap still exhausted");
+        success &= Check(s_nestedFinallyRan, "finally ran while dispatching the first exception");
+        success &= Check(s_caughtNested, "exception thrown in a finally during another dispatch caught with the heap still exhausted");
         success &= Check(CatchAfterRecovery(), "exception caught after the heap was released");
 
         return success ? Pass : Fail;
@@ -107,6 +112,40 @@ internal static class Program
         catch (OutOfMemoryException e) when (e == oom)
         {
             s_caughtAgain = true;
+        }
+    }
+
+    // An exception thrown in a finally while another dispatch is active is a nested dispatch.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CatchNestedWithExhaustedHeap()
+    {
+        OutOfMemoryException? oom = s_oom;
+        if (oom == null)
+        {
+            return;
+        }
+
+        try
+        {
+            ThrowFromFinally(oom);
+        }
+        catch (OutOfMemoryException e) when (e == oom)
+        {
+            s_caughtNested = true;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowFromFinally(Exception e)
+    {
+        try
+        {
+            ThrowException(e);
+        }
+        finally
+        {
+            s_nestedFinallyRan = true;
+            ThrowException(e);
         }
     }
 

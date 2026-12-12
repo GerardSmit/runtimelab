@@ -14,6 +14,19 @@ namespace Internal.Runtime.CompilerHelpers
 {
     internal partial class StartupCodeHelpers
     {
+#if TARGET_WASM
+        // NAOT-LLVM: Preallocate the exception dispatch data of the main thread.
+        static partial void InitializeMainThreadExceptionDispatch()
+        {
+            System.Runtime.EH.InitializeThread();
+
+            // The first-chance exception callback runs the static constructor of "AppContext" if it has not run
+            // yet, which allocates. Run it now so that the first exception does not have to.
+            // Reading a switch (the result is irrelevant) touches its statics.
+            AppContext.TryGetSwitch("System.Runtime.NativeAotLlvm.EagerInit", out _);
+        }
+#endif
+
         /// <summary>
         /// Return the registered logical modules; optionally copy them into an array.
         /// </summary>

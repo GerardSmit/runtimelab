@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+
+    <!-- The native exception is thrown with the WebAssembly exception handling model. -->
+    <CLRTestTargetUnsupported Condition="'$(WasmEnableExceptionHandling)' == 'false'">true</CLRTestTargetUnsupported>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="ExceptionHandlingTests.ForeignException.cs" />
+  </ItemGroup>
+
+  <!-- Run the program once with a foreign exception, which must fail fast. -->
+  <PropertyGroup>
+    <CLRTestBatchPreCommands><![CDATA[
+$(CLRTestBatchPreCommands)
+IF NOT "!CLRCustomTestLauncher!"=="" (
+  call %CLRCustomTestLauncher% %scriptPath% %ExePath% throw > "foreign.out" 2>&1
+  set __ForeignExitCode=!ERRORLEVEL!
+  type "foreign.out"
+  if "!__ForeignExitCode!" == "0" (
+    ECHO FAILED: the foreign exception did not fail fast
+    popd
+    Exit /b 1
+  )
+  findstr /c:"Failed: the foreign exception was caught" "foreign.out" > nul && (
+    ECHO FAILED: the foreign exception was caught
+    popd
+    Exit /b 1
+  )
+)
+]]></CLRTestBatchPreCommands>
+    <CLRTestBashPreCommands><![CDATA[
+$(CLRTestBashPreCommands)
+if [ -n "$CLRCustomTestLauncher" ]; then
+  $CLRCustomTestLauncher $PWD/ $ExePath throw > "foreign.out" 2>&1
+  __ForeignExitCode=$?
+  cat "foreign.out"
+  if [ $__ForeignExitCode -eq 0 ]; then
+    echo "FAILED: the foreign exception did not fail fast"
+    exit 1
+  fi
+  if grep -q "Failed: the foreign exception was caught" "foreign.out"; then
+    echo "FAILED: the foreign exception was caught"
+    exit 1
+  fi
+fi
+]]></CLRTestBashPreCommands>
+  </PropertyGroup>
+</Project>

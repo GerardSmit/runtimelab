@@ -20,11 +20,16 @@ namespace System.Runtime
     {
         private const nuint UnwindIndexNotInTry = 0;
         private const nuint UnwindIndexBase = 2;
+        private const int DispatchDataPoolSize = 8;
 
         [ThreadStatic]
         private static ExceptionDispatchData? t_lastDispatchedException;
+        // A per-thread pool of preallocated dispatch data (linked through "Prev"), so that dispatch (including nested
+        // dispatch, up to "DispatchDataPoolSize" levels deep) does not need to allocate on the GC heap.
         [ThreadStatic]
         private static ExceptionDispatchData? t_spareDispatchData;
+        [ThreadStatic]
+        private static int t_spareDispatchDataCount;
         [ThreadStatic]
         private static CallFilterFrame* t_pLastCallFilterFrame;
 
@@ -132,14 +137,17 @@ namespace System.Runtime
             // object alive during the second pass and using a thread static is the most straightforward way to achive
             // this. Additionally, not having to inspect the native exception in the second pass is better for code size.
             //
-            // The dispatch data of the last caught exception is reused, so that a dispatch that is not nested inside
-            // another one does not allocate. This is what allows an OutOfMemoryException to be caught when the heap
-            // is exhausted. Should the allocation fail anyway, "FailedAllocation" fails fast instead of throwing,
-            // since the throw would come back here and fail the same allocation again, recursing forever.
+            // The dispatch data is taken from a per-thread pool that is filled when the thread starts (see
+            // "InitializeThread"), so that a dispatch nested up to "DispatchDataPoolSize" levels does not allocate.
+            // This is what allows an OutOfMemoryException to be caught when the heap is exhausted. Should the
+            // allocation fail anyway (the pool is exhausted or the thread was not initialized), "FailedAllocation"
+            // fails fast instead of throwing, since the throw would come back here and fail the same allocation
+            // again, recursing forever.
             ExceptionDispatchData? dispatchData = t_spareDispatchData;
             if (dispatchData != null)
             {
-                t_spareDispatchData = null;
+                t_spareDispatchData = dispatchData.Prev;
+                t_spareDispatchDataCount--;
             }
             else
             {
@@ -228,10 +236,7 @@ namespace System.Runtime
                 InternalCalls.RhpReleaseNativeException();
                 ExceptionDispatchData caughtException = lastException;
                 lastException = lastException.Prev;
-                caughtException.Prev = null;
-                caughtException.ExceptionObject = null!;
-                caughtException.NextCatchFrame = null;
-                t_spareDispatchData = caughtException;
+                ReleaseDispatchData(caughtException);
 
                 // In nested dispatch - when an exception is thrown inside the active fault handler's call stack,
                 // exceptions can go "abandoned", i. e. replaced by the nested one. This happens when the nested
@@ -261,7 +266,9 @@ namespace System.Runtime
                     WasmEHLog("Abandoning an exception (next catch was at " +
                         "[" + ToHex(lastException.NextCatchFrame) + "][" + ToDec(lastException.NextCatchIndex) + "])", 2);
                     InternalCalls.RhpReleaseNativeException();
+                    ExceptionDispatchData abandonedException = lastException;
                     lastException = lastException.Prev;
+                    ReleaseDispatchData(abandonedException);
                 }
                 lastExceptionRef = lastException;
 
@@ -640,6 +647,31 @@ namespace System.Runtime
 #else
                 return 0;
 #endif
+            }
+        }
+
+        // Fills the dispatch data pool of the current thread. Called when a thread starts, while the heap is
+        // (presumably) not exhausted yet.
+        internal static void InitializeThread()
+        {
+            while (t_spareDispatchDataCount < DispatchDataPoolSize)
+            {
+                ExceptionDispatchData data = new ExceptionDispatchData();
+                data.Prev = t_spareDispatchData;
+                t_spareDispatchData = data;
+                t_spareDispatchDataCount++;
+            }
+        }
+
+        private static void ReleaseDispatchData(ExceptionDispatchData data)
+        {
+            if (t_spareDispatchDataCount < DispatchDataPoolSize)
+            {
+                data.ExceptionObject = null!;
+                data.NextCatchFrame = null;
+                data.Prev = t_spareDispatchData;
+                t_spareDispatchData = data;
+                t_spareDispatchDataCount++;
             }
         }
 
