@@ -1,0 +1,6 @@
+*.jsonl
+*-summary.csv
+*-paired.csv
+*-hashes.json
+!reference-hashes.json
+__pycache__/

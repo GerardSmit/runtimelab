@@ -1,0 +1,10 @@
+{
+  "node": "v24.12.0",
+  "hashes": {
+    "FramePrivate.wasm": "74b47086542986722e58ec5369c4c61ee303a7732f90be29cb7b35f32f7f4083",
+    "FrameWorker.wasm": "fcd2f92b7fd5ddeccbc51f0707d5a9370804cb5d7f785b92f80f337efa76f5b6",
+    "WasmGCWorker.wasm": "a962a12d061511b09f5981cbb3506439317be233ffe930354969efdd5ef45777",
+    "run.mjs": "c30e333120f830e45ee26ff1aac39c254539fcc69e917b44e00fb8b3737e23f0",
+    "WasmGCWorker.mjs": "04467517c254db6f707019c35abebf32f340a1b3ade34fd518f2868c73785fe6"
+  }
+}
