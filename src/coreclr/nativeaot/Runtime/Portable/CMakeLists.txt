@@ -10,6 +10,11 @@ add_subdirectory(${CLR_SRC_NATIVE_DIR}/minipal minipal)
 add_library(PortableRuntime.GC.Workstation OBJECT ${GC_WKS_SVR_SOURCES})
 set_target_properties(PortableRuntime.GC.Workstation PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 0)
 
+# NAOT-LLVM: the opt-in collector for single-threaded wasm32, built with the same settings as the GC.
+if (CLR_CMAKE_TARGET_ARCH_WASM AND NOT CMAKE_USE_PTHREADS)
+  include(${NATIVEAOT_RUNTIME_DIR}/${GC_DIR}/wasm/wasmgc.cmake)
+endif()
+
 # NAOT-LLVM: AsmOffsetsVerify.cpp validates the offsets in "Llvm/AsmOffsetsCpu.h" against the C++ layouts.
 add_library(PortableRuntime STATIC
     ${COMMON_RUNTIME_SOURCES}
