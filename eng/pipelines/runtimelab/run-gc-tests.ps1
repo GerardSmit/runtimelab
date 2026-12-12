@@ -46,7 +46,14 @@ foreach ($Module in $Modules)
     $Project = Join-Path $SourceDir "$($Module.BaseName).csproj"
     if (Test-Path $Project)
     {
-        $ArgsMatch = [regex]::Match((Get-Content -Raw $Project), '<CLRTestExecutionArguments>([^<]*)</CLRTestExecutionArguments>')
+        $ProjectText = Get-Content -Raw $Project
+        # And the environment variables it sets (CLRTestEnvironmentVariable).
+        foreach ($EnvMatch in [regex]::Matches($ProjectText, '<CLRTestEnvironmentVariable\s+Include="([^"]+)"\s+Value="([^"]*)"'))
+        {
+            $StartInfo.ArgumentList.Insert($StartInfo.ArgumentList.Count - 1, "--env")
+            $StartInfo.ArgumentList.Insert($StartInfo.ArgumentList.Count - 1, "$($EnvMatch.Groups[1].Value)=$($EnvMatch.Groups[2].Value)")
+        }
+        $ArgsMatch = [regex]::Match($ProjectText, '<CLRTestExecutionArguments>([^<]*)</CLRTestExecutionArguments>')
         if ($ArgsMatch.Success)
         {
             foreach ($TestArg in ($ArgsMatch.Groups[1].Value.Trim() -split '\s+' | Where-Object { $_ }))
