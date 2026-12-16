@@ -226,6 +226,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       Text="IlcLlvmLto must be 'full' or 'thin', or empty to compile without link-time optimization." />
     <Error Condition="'$(IlcLlvmLto)' != '' and '$(_targetOS)' != 'wasi'" Text="IlcLlvmLto is only supported when targeting WASI." />
     <!-- NAOT-LLVM: The JS runtime of DotNetJsApi applications calls the exports synchronously, which JSPI turns into promises. -->
+    <Error Condition="'$(WasmUseBrowserCompression)' == 'true' and ('$(_targetOS)' != 'browser' or '$(WasmEnableJspi)' != 'true')"
+           Text="WasmUseBrowserCompression is only supported for browser applications with WasmEnableJspi=true." />
     <Error Condition="'$(WasmEnableJspi)' == 'true' and ('$(_targetOS)' != 'browser' or '$(DotNetJsApi)' == 'true')"
            Text="WasmEnableJspi is only supported for browser applications that are not started through the JS runtime (DotNetJsApi)." />
     <!-- NAOT-LLVM: Workers run JS on a single thread and start applications through the JS runtime. -->
@@ -730,8 +732,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     <ItemGroup>
       <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.Native.a" />
       <!-- zlib must be added after System.IO.Compression.Native, order matters. -->
-      <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.IO.Compression.Native.a" />
-      <NativeLibrary Include="$(IlcFrameworkNativePath)libz.a" />
+      <!-- NAOT-LLVM: WasmUseBrowserCompression implements the library with the CompressionStream of the host instead (NaotCompression.lib.js). -->
+      <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.IO.Compression.Native.a" Condition="'$(WasmUseBrowserCompression)' != 'true'" />
+      <NativeLibrary Include="$(IlcFrameworkNativePath)libz.a" Condition="'$(WasmUseBrowserCompression)' != 'true'" />
       <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.Native.TimeZoneData.a" Condition="'$(InvariantTimezone)' != 'true'" />
       <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.Native.TimeZoneData.Invariant.a" Condition="'$(InvariantTimezone)' == 'true'" />
       <NativeLibrary Include="$(IlcSdkPath)libbootstrapper.o" Condition="'$(IlcIsLibLikeApp)' != 'true'" />
@@ -774,6 +777,8 @@ The .NET Foundation licenses this file to you under the MIT license.
            a wait ("main") return promises. With threads, the entry points of the threads are promising too, but only the main
            thread suspends. -->
       <CustomLinkerArg Include="-sJSPI;--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotJspi.lib.js&quot;" Condition="'$(WasmEnableJspi)' == 'true'" />
+      <!-- NAOT-LLVM: the deflate, zlib and gzip streams over the CompressionStream of the host, which needs JSPI to wait for it. -->
+      <CustomLinkerArg Include="--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotCompression.lib.js&quot;" Condition="'$(WasmUseBrowserCompression)' == 'true'" />
       <CustomLinkerArg Include="-s GLOBAL_BASE=$(IlcWasmGlobalBase)" />
       <CustomLinkerArg Include="-s TOTAL_STACK=$(IlcWasmStackSize)" />
       <CustomLinkerArg Include="-s ERROR_ON_UNDEFINED_SYMBOLS=0" Condition="'$(IlcTreatWarningsAsErrors)' != 'true'" />

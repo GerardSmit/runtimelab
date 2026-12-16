@@ -52,6 +52,23 @@ Removes ICU and its data, which is the largest single saving. The app loses cult
 
 Removes the time zone data. `TimeZoneInfo` only knows UTC, so conversion to local or named time zones does not work.
 
+### Compression by the browser
+
+```xml
+<WasmEnableJspi>true</WasmEnableJspi>
+<WasmUseBrowserCompression>true</WasmUseBrowserCompression>
+```
+
+Backs `DeflateStream`, `ZLibStream`, `GZipStream` and the Zip classes by the browser's `CompressionStream` and `DecompressionStream`, so zlib is not linked into the module. The managed code is unchanged: the build links `NaotCompression.lib.js`, which implements the zlib functions that `System.IO.Compression` imports.
+
+Measured on the `BrowserCompression` smoke test (Release, single-threaded): the module is 55.8 KB smaller (2361397 to 2305576 bytes, 2.4%), 25.2 KB smaller when compressed with gzip (763334 to 738107 bytes). This is a trade-off, so it is opt-in:
+
+- It needs JSPI (`WasmEnableJspi`), because the synchronous streams wait for the promises of the browser. It is not available with `DotNetJsApi`, so not on Cloudflare Workers.
+- The compression level, the memory level and the strategy are ignored. Flushes (`Flush()`) don't make the browser emit what it has buffered; finishing the stream does.
+- A stream with several concatenated gzip members is not supported, and corrupt data is reported when the browser notices it, which can be only when the stream ends.
+- Every call crosses into JavaScript, so it is slower than zlib. A decompressor emits its output within the microtasks after a write in Chrome, but NodeJS takes several turns of the event loop, so the library waits until the output has been quiet for a short time. Decompression of many small chunks is therefore much slower on NodeJS than with zlib.
+- Brotli is not part of the WebAssembly build of `System.IO.Compression.Native`, so nothing changes for it.
+
 ### Stack trace support
 
 ```xml

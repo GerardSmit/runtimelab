@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestPriority>0</CLRTestPriority>
+    <CLRTestExitCode>100</CLRTestExitCode>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <!-- The deflate, zlib and gzip streams over the CompressionStream of the host, which needs JSPI to wait for it. -->
+    <CLRTestTargetUnsupported Condition="'$(TargetOS)' != 'browser' or '$(WasmEnableThreads)' == 'true'">true</CLRTestTargetUnsupported>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WasmEnableJspi>true</WasmEnableJspi>
+    <WasmUseBrowserCompression Condition="'$(WasmUseBrowserCompression)' == ''">true</WasmUseBrowserCompression>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="BrowserCompression.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- NodeJS before version 25 has JSPI behind a flag. -->
+    <CustomLinkerArg Include="--pre-js &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))BrowserCompression.node.pre.js&quot;" />
+  </ItemGroup>
+</Project>
