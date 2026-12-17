@@ -23,8 +23,6 @@ on:
       - 'src/coreclr/nativeaot/Runtime/**'
       - 'src/coreclr/nativeaot/System.Private.CoreLib/**'
       - 'src/coreclr/nativeaot/Test.CoreLib/**'
-      - 'src/libraries/System.Private.CoreLib/src/System/Numerics/Vector_1.cs'
-      - 'src/libraries/System.Private.CoreLib/src/System/Runtime/Intrinsics/Vector128_1.cs'
       - 'src/native/minipal/**'
       - 'src/native/libs/System.Native/embedded/**'
       - 'src/tests/nativeaot/Embedded/**'
@@ -40,8 +38,6 @@ on:
       - 'src/coreclr/nativeaot/Runtime/**'
       - 'src/coreclr/nativeaot/System.Private.CoreLib/**'
       - 'src/coreclr/nativeaot/Test.CoreLib/**'
-      - 'src/libraries/System.Private.CoreLib/src/System/Numerics/Vector_1.cs'
-      - 'src/libraries/System.Private.CoreLib/src/System/Runtime/Intrinsics/Vector128_1.cs'
       - 'src/native/minipal/**'
       - 'src/native/libs/System.Native/embedded/**'
       - 'src/tests/nativeaot/Embedded/**'
@@ -188,7 +184,7 @@ jobs:
         run: |
           set -euo pipefail
           offsets=("$PWD"/artifacts/obj/coreclr/"$OS_NAME".*.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs)
-          arguments=(-a arm -os linux -c Release -cross /p:NativeAotLlvm=true "/p:NativeAotLlvmEmbeddedPlatform=$OS_NAME" "/p:NativeAotLlvmAsmOffsets=${offsets[0]}")
+          arguments=(-a arm -os linux -c Release -cross /p:NativeAotLlvm=true "/p:NativeAotLlvmAsmOffsets=${offsets[0]}")
           if grep -q '^EMBEDDED_BYTE_ORDER=big' "eng/embedded/$OS_NAME/env.sh"; then
             arguments+=(/p:IsBigEndian=true)
           fi

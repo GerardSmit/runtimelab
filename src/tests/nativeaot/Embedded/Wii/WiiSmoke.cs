@@ -68,7 +68,7 @@ namespace WiiSmoke
 
         // The tests below that depend on the byte order expect the one of the machine they run on, so that the file
         // also builds and runs as a regular .NET program on a development machine. Only IsBigEndian insists on the
-        // Wii's: it passes where the process is ARM, as it is for the armeb code of the port.
+        // Wii's: it passes where the process is ARM, as reported by the shared ARM32 CoreLib build.
         private static bool s_big = !BitConverter.IsLittleEndian;
 
         private static string? Check<T>(T actual, T expected, string what) =>

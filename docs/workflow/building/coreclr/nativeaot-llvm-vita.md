@@ -1,6 +1,6 @@
 # Building the NativeAOT-LLVM runtime for the PS Vita
 
-The PS Vita has a quad-core Cortex-A9 (ARMv7-A, NEON), of which applications get three cores, and 512 MB of memory. ILC compiles the managed code as it would for linux-arm. clang then compiles the bitcode for bare ARMv7, and VitaSDK links it with the Vita runtime into a homebrew `.vpk`.
+The PS Vita has a quad-core Cortex-A9 (ARMv7-A, NEON), of which applications get three cores, and 512 MB of memory. ILC emits native objects and VitaSDK links them with the Vita runtime into a homebrew `.vpk`.
 
 The runtime is the one of [Horizon](nativeaot-llvm-horizon.md): the workstation GC without concurrent collections, the portable helpers and emulated exception handling. Its OS layer sits on newlib and pthread-embedded, and shares most of its code with Horizon (`src/coreclr/gc/embedded`, `src/coreclr/nativeaot/Runtime/embedded`, the embedded platform parts of `PalUnix.cpp` and `src/native/libs/System.Native/embedded`). What is specific to the Vita is in the `vita` directories next to them and in `src/native/minipal/embedded/vita`. The managed libraries are the linux-arm ones, built with the LLVM flavor.
 
@@ -22,8 +22,8 @@ Run the following from the repository root.
 The script sources `eng/embedded/vita/env.sh`, which checks `VITASDK`. It builds the runtime into `artifacts/obj/coreclr/vita.arm.Release` and installs it. It then copies the linux-arm managed libraries next to it. It stops if they are missing or older than the runtime's offsets (`AsmOffsets.cs`), and prints the commands that build them. The managed libraries need the offsets of the Vita runtime, and `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
 
 ```bash
-./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=vita /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/vita.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
-./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=vita /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/vita.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/vita.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/vita.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
 ./eng/embedded/build-embedded-sdk.sh vita
 ```
 
@@ -58,7 +58,8 @@ Pass ILC the same arguments as for Horizon, with an ARMv7 target:
 --targetos:linux
 --targetarch:arm
 --codegen:llvm
---codegenopt:Target=armv7-unknown-linux-gnueabihf
+--codegenopt:LlvmConsole=vita
+--codegenopt:ObjectWriter=native
 --codegenopt:LlvmExceptionHandlingModel=emulated
 --nativelib
 --export-unmanaged-entrypoints
@@ -67,14 +68,7 @@ Pass ILC the same arguments as for Horizon, with an ARMv7 target:
 --resilient
 ```
 
-Compile each bitcode module that ILC writes:
-
-```bash
-clang --target=armv7a-none-eabihf -mthumb -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -femulated-tls -O2 \
-  -ffunction-sections -fdata-sections -Wno-override-module -c module.bc -o module.o
-```
-
-ILC rejects a Thumb triple, so clang chooses the instruction set. Thumb-2 is what VitaSDK and the runtime use. ARM code (`-marm`) works as well, but makes a small application about 30% larger.
+Stage the objects in `managed/` as described under [console object output](nativeaot-llvm-embedded.md#console-object-output).
 
 Link with VitaSDK, then package the ELF:
 

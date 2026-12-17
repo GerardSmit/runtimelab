@@ -23,7 +23,7 @@ The program also checks the results of the operations, so the DOL it links to ca
 
 | Test | What it checks |
 | --- | --- |
-| `IsBigEndian` | `BitConverter.IsLittleEndian` is false when the process is ARM, as it is for the armeb code of the port. |
+| `IsBigEndian` | `BitConverter.IsLittleEndian` is false when the process is ARM, as reported by the shared ARM32 CoreLib build. |
 | `ByteOrder` | `BinaryPrimitives`, `BitConverter`, `MemoryMarshal`, overlaid struct fields, the UTF-16 bytes of a string, the encodings and `Guid` bytes. |
 | `StaticData` | Array initializers, `u8` literals and `ReadOnlySpan` data of every element size, which ILC stores in the byte order of the target. |
 | `Formatting` | Number, `decimal`, `BigInteger`, date and composite formatting, and parsing. |
@@ -42,7 +42,7 @@ To run it in [Dolphin](https://dolphin-emu.org):
    ```
 
    `WiiSmoke.txt` is any text file whose content, up to the end of the line, is `Hello from the Wii` followed by the characters U+00E9 and U+20AC (UTF-8).
-2. Compile the bitcode into `managed/` and link it with a host, as in the build document, then make a DOL.
+2. Stage the objects in `managed/` and link it with a host, as in the build document, then make a DOL.
 3. Let the host initialize the runtime as for any application, then call `wii_smoke_run` from the main thread. It prints `PASS` or `FAIL` and the reason for each test with `Console.WriteLine`. The runtime also writes what `Console.WriteLine` prints to Dolphin's OSReport UART (`SYS_Report`), where its log (Log Configuration, with "OSReport" enabled) shows it.
 
 `Program.Main` runs the same tests, and all but `IsBigEndian` expect the byte order of the machine they run on, so the file also builds and runs as a regular .NET program on a development machine (an `EmbeddedResource` with the logical name `WiiSmoke.txt`). That checks the tests, not the port.

@@ -9,12 +9,22 @@ Managed tests of the parts of the runtime where the embedded platforms differ fr
 | `Waits.cs` | `Monitor.Wait(obj, 100)` returns after about 100 ms, and a pulse ends a longer wait early. A wrong clock for the condition makes a timed wait return at once or never. |
 | `Barrier.cs` | Stress test of the memory barrier. Two threads publish freshly initialized objects with plain stores, two threads read them back, and the main thread calls `GC.Collect` in a loop for 10 seconds. A reader fails if an object is not fully initialized, or if a slot goes back in time. It only means something on an embedded platform with several cores (the PS Vita). |
 
+## Check compiler output
+
+Build the files as `Smoke.dll`. Set `ILC` to the path of the matching `ilc` executable or `ilc.dll`. Put the LLVM tools on PATH and pass the same assembly references as the application build. For example, with the Wii U references in `references.rsp`, run
+
+```bash
+bash eng/embedded/test-codegen.sh wiiu Smoke.dll @references.rsp
+```
+
+The test compiles `Simd.Check` in both output modes, checks the ELF format and verifies the SIMD instructions or helper symbols. It needs no device.
+
 ## Run
 
 These tests cannot run in CI: they need a console or an emulator (Vita3K for the PS Vita). CI only builds the runtime.
 
 1. Compile the files into a native library with ILC and the SDK of the embedded platform, with the arguments of the embedded platform's document. Reference the assemblies in the SDK's `llvm/` and `framework/` directories, and turn on invariant globalization. `Program.Run` is exported as `embedded_smoke_run`, through `--export-unmanaged-entrypoints`.
-2. Compile the bitcode into the `managed/` directory and link it with the host as the document describes.
+2. Stage the objects in the `managed/` directory and link it with the host as the document describes.
 3. Let the host initialize the runtime, as for any application, then call `embedded_smoke_run` from a thread that meets the requirements of the embedded platform (for the PS Vita, a priority number above 64). It returns the number of tests that failed, so 0 means success. Each test prints `PASS` or `FAIL` and the reason through `Console.WriteLine`, which reaches the log only where the host connects the standard streams (on the PS Vita, Vita3K shows them at the trace level).
 
 `Program.Main` runs the same tests, so that the files also build and run as a regular .NET program on a development machine. That checks the tests, not the runtime of an embedded platform.

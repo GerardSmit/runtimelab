@@ -29,6 +29,8 @@
 //
 
 #include "llvm.h"
+#include "llvmconsole.h"
+#include "llvm/IR/IntrinsicsARM.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/IntrinsicsX86.h"
@@ -68,7 +70,8 @@ void Llvm::buildCnsVec(GenTreeVecCon* node)
 bool Llvm::SupportsNativeVector128() const
 {
     const llvm::Triple& triple = m_context->Module.getTargetTriple();
-    return (JitConfig.EnableHWIntrinsic() != 0) && (triple.isX86() || (triple.getArch() == llvm::Triple::aarch64));
+    return (JitConfig.EnableHWIntrinsic() != 0) &&
+           (triple.isX86() || triple.getArch() == llvm::Triple::aarch64 || GetConsoleCpu(triple) != ConsoleCpu::None);
 }
 
 // Lower direct calls to platform runtime imports. The native helpers are
@@ -137,6 +140,33 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
 //
 bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const
 {
+    // Console CPUs support a subset of the portable API. Keep other calls
+    // intact, especially shuffles which otherwise use Wasm-only intrinsics.
+    ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
+    if (cpu != ConsoleCpu::None)
+    {
+        switch (intrinsic)
+        {
+            case NI_Vector_op_Addition:
+            case NI_Vector_op_Subtraction:
+            case NI_Vector_op_Multiply:
+                if (cpu == ConsoleCpu::Arm11)
+                    return intrinsic != NI_Vector_op_Multiply && varTypeIsSmall(simdBaseType);
+                if (cpu == ConsoleCpu::CortexA9)
+                    return simdBaseType == TYP_FLOAT || (varTypeIsIntegral(simdBaseType) && genTypeSize(simdBaseType) <= 4);
+                return simdBaseType == TYP_FLOAT;
+
+            case NI_Vector_LoadUnsafe:
+            case NI_Vector_StoreUnsafe:
+            case NI_Vector_AsVector:
+            case NI_Vector_AsVector128:
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
     // All of PackedSimd is supported, see the header. WasmBase is imported as GT_INTRINSIC nodes.
     CORINFO_InstructionSet isa = HWIntrinsicInfo::lookupIsa(intrinsic);
     if ((isa == InstructionSet_PackedSimd) || (isa == InstructionSet_WasmBase))
@@ -687,14 +717,53 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
 
         // Arithmetic.
         case NI_PackedSimd_Add:
-            result = isFloating ? _builder.CreateFAdd(simdOp(1), simdOp(2)) : _builder.CreateAdd(simdOp(1), simdOp(2));
-            break;
         case NI_PackedSimd_Subtract:
-            result = isFloating ? _builder.CreateFSub(simdOp(1), simdOp(2)) : _builder.CreateSub(simdOp(1), simdOp(2));
-            break;
         case NI_PackedSimd_Multiply:
-            result = isFloating ? _builder.CreateFMul(simdOp(1), simdOp(2)) : _builder.CreateMul(simdOp(1), simdOp(2));
+        {
+            Value* left = simdOp(1);
+            Value* right = simdOp(2);
+            ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
+            bool add = id == NI_PackedSimd_Add;
+            bool sub = id == NI_PackedSimd_Subtract;
+            if (cpu == ConsoleCpu::Arm11 && (add || sub) && elementBits <= 16)
+            {
+                // ARMv6K performs packed wrapping arithmetic in general-purpose registers.
+                auto op = elementBits == 8 ? (add ? llvm::Intrinsic::arm_uadd8 : llvm::Intrinsic::arm_usub8)
+                                           : (add ? llvm::Intrinsic::arm_uadd16 : llvm::Intrinsic::arm_usub16);
+                auto* words = llvm::FixedVectorType::get(_builder.getInt32Ty(), 4);
+                left = _builder.CreateBitCast(left, words);
+                right = _builder.CreateBitCast(right, words);
+                result = llvm::PoisonValue::get(words);
+                for (unsigned i = 0; i < 4; i++)
+                {
+                    Value* word = _builder.CreateIntrinsic(op, {}, {_builder.CreateExtractElement(left, i),
+                                                                  _builder.CreateExtractElement(right, i)});
+                    result = _builder.CreateInsertElement(result, word, i);
+                }
+            }
+            else if ((cpu == ConsoleCpu::PowerPC750 || cpu == ConsoleCpu::Allegrex) && simdBaseType == TYP_FLOAT)
+            {
+                // LLVM has no paired-single or VFPU register class. Only these
+                // operations need the SDK assembly helpers. Allocate once per frame.
+                llvm::IRBuilder<> prolog(m_context->Context);
+                prolog.restoreIP(getOrCreateEarlyPrologForFunction(getCurrentLlvmFunctionIndex()));
+                auto* a = prolog.CreateAlloca(vectorType);
+                auto* b = prolog.CreateAlloca(vectorType);
+                _builder.CreateStore(left, a);
+                _builder.CreateStore(right, b);
+                const char* name = add ? "RhpSimdAddSingle" : sub ? "RhpSimdSubtractSingle" : "RhpSimdMultiplySingle";
+                auto helper = m_context->Module.getOrInsertFunction(name, _builder.getVoidTy(), a->getType(), b->getType());
+                _builder.CreateCall(helper, {a, b});
+                result = _builder.CreateLoad(vectorType, a);
+            }
+            else if (add)
+                result = isFloating ? _builder.CreateFAdd(left, right) : _builder.CreateAdd(left, right);
+            else if (sub)
+                result = isFloating ? _builder.CreateFSub(left, right) : _builder.CreateSub(left, right);
+            else
+                result = isFloating ? _builder.CreateFMul(left, right) : _builder.CreateMul(left, right);
             break;
+        }
         case NI_PackedSimd_Divide:
             assert(isFloating);
             result = _builder.CreateFDiv(simdOp(1), simdOp(2));

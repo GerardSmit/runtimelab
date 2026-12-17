@@ -1,15 +1,4 @@
 <Project>
-  <!-- NAOT-LLVM: All embedded targets use the ARM32 layout. Only the final native toolchain knows the actual CPU. -->
-  <PropertyGroup Condition="'$(NativeAotLlvmEmbeddedPlatform)' != '' and '$(Platform)' == 'arm'">
-    <DefineConstants>$(DefineConstants);FEATURE_EMBEDDED_SIMD</DefineConstants>
-    <DefineConstants Condition="'$(NativeAotLlvmEmbeddedPlatform)' == 'wii' or '$(NativeAotLlvmEmbeddedPlatform)' == 'wiiu' or '$(NativeAotLlvmEmbeddedPlatform)' == 'gamecube'
-                                or '$(NativeAotLlvmEmbeddedPlatform)' == 'vita' or '$(NativeAotLlvmEmbeddedPlatform)' == 'psp'">$(DefineConstants);FEATURE_EMBEDDED_SIMD_FLOAT</DefineConstants>
-    <DefineConstants Condition="'$(NativeAotLlvmEmbeddedPlatform)' == 'horizon' or '$(NativeAotLlvmEmbeddedPlatform)' == 'vita'">$(DefineConstants);FEATURE_EMBEDDED_SIMD_PACKED</DefineConstants>
-    <DefineConstants Condition="'$(NativeAotLlvmEmbeddedPlatform)' == 'vita'">$(DefineConstants);FEATURE_EMBEDDED_SIMD_NEON</DefineConstants>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(NativeAotLlvmEmbeddedPlatform)' != '' and '$(Platform)' == 'arm'">
-    <Compile Include="System\Runtime\Intrinsics\EmbeddedSimd.Llvm.cs" />
-  </ItemGroup>
   <!-- PlatformNotSupported methods already return false for unsupported families.
        Keep the vector getter substitutions because those getters are recursive.
        TODO-LLVM: Enable remaining SSE, AVX and AdvSimd APIs as their recursive methods gain implementations. See issue #318. -->

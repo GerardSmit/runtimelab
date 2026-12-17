@@ -1,18 +1,12 @@
 # Building the NativeAOT-LLVM runtime for the PSP
 
-The PSP has one Allegrex core (MIPS II with Allegrex extensions and a single-precision FPU) and 24 MB of memory for applications, 52 MB on the later models when `PARAM.SFO` sets `MEMSIZE`. ILC compiles the managed code as it would for linux-arm. clang then compiles the bitcode for o32 MIPS, and pspdev links it with the PSP runtime into an `EBOOT.PBP`.
+The PSP has one Allegrex core (MIPS II with Allegrex extensions and a single-precision FPU) and 24 MB of memory for applications, 52 MB on the later models when `PARAM.SFO` sets `MEMSIZE`. ILC emits native objects and pspdev links them with the PSP runtime into an `EBOOT.PBP`.
 
 The runtime is the one of [Horizon](nativeaot-llvm-horizon.md): the workstation GC without concurrent collections, the portable helpers and emulated exception handling, on the shared embedded platform OS layer (`src/coreclr/gc/embedded`, `src/coreclr/nativeaot/Runtime/embedded`, `src/native/minipal/embedded` and `src/native/libs/System.Native/embedded`). What is specific to the PSP is in the `psp` directories of those: the memory window and the thread functions (`gc/embedded/psp/gcenv.psp.cpp`), the stack bounds (`Runtime/embedded/psp/PalPsp.cpp`) and the thread id (`minipal/embedded/psp/thread.c`). The CMake toolchain file is `eng/native/embedded/psp.toolchain.cmake`. The managed libraries are the linux-arm ones, built with the LLVM flavor.
 
-## ARM code on MIPS
+## MIPS code generation
 
-The managed code depends on the target for its layouts, and ARM and o32 MIPS lay out data the same way: 32-bit little-endian pointers, and 8-byte alignment for 64-bit integers and doubles. The bitcode of ILC has no ARM-specific attributes or intrinsics, so clang compiles it for MIPS as it is. The runtime is built with the ARM definitions (`HOST_ARM`, `TARGET_ARM`), and the few places that emit ARM instructions use their MIPS equivalents on the PSP.
-
-The calling conventions differ where ILC lowers aggregates for ARM. ARM returns a structure of up to 4 bytes in a register, o32 returns every structure in memory, and they pass structures of floats differently. Scalars are lowered by LLVM on both sides and match. Of the runtime functions that managed code calls, only `RhpCreateTypeManager` returns a structure; on the PSP it returns the pointer instead.
-
-LLVM's MIPS backend miscompiles some 64-bit shifts by a variable amount on 32-bit targets. `lowerShiftLeftParts` and `lowerShiftRightParts` build them from 32-bit shifts by the whole, unmasked amount and rely on the hardware to use its low 5 bits, but the optimizer treats those shifts as undefined for amounts of 32 or more. When it can prove the amount is that large, it folds the result to zero. `x << BitOperations.LeadingZeroCount(x)` with a zero upper half is such a case, and it broke the shortest formatting of `float` and `Half` (`1.5f` printed `0. `). C and C++ are affected the same way. The pass plugin `ExpandI64Shifts` expands these shifts into 32-bit operations with masked amounts after the optimizer has run. The o32 sysroot script builds it first and the compiler wrappers of the sysroot load it, so the C libraries and the runtime get it too, and the SDK script copies it into the SDK for the managed code. The sysroot script checks that the wrappers load it: it compiles a source with variable 64-bit shifts and fails if any remain in the IR.
-
-TODO-LLVM: no report of this bug was found in LLVM's issue tracker. Remove the plugin from the wrappers and the SDK once LLVM's MIPS backend masks the amounts itself.
+Select `--targetarch:mipsel` for little-endian o32 code. Native aggregate returns use a hidden result pointer. The runtime and managed library build still share ARM32 build settings for offsets.
 
 ## The o32 sysroot
 
@@ -54,8 +48,8 @@ PSPDEV=/path/to/pspdev PSP_O32=/path/to/psp-o32 ./eng/embedded/build-embedded-sd
 The script sources `eng/embedded/psp/env.sh`, which checks `PSPDEV` and `PSP_O32`. It builds the runtime into `artifacts/obj/coreclr/psp.arm.Release` and installs it, then copies the linux-arm managed libraries and the pass plugin next to it, as for Horizon. It stops if the managed libraries are missing or not built with the runtime's offsets (`AsmOffsets.cs`, compared by hash with the `.nativeaot-flavor` stamp that the build of CoreLib writes) or for another byte order, and prints the commands that build them. They need the offsets of the PSP runtime, and `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
 
 ```bash
-./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=psp /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/psp.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
-./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=psp /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/psp.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/psp.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/psp.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
 ./eng/embedded/build-embedded-sdk.sh psp
 ```
 
@@ -69,7 +63,7 @@ Everything is in `artifacts/bin/coreclr/psp.arm.Release/aotsdk`.
 
 | Path | Contents |
 | --- | --- |
-| `ExpandI64Shifts.so` (`.dylib` on macOS) | The pass plugin for clang that the managed code must be compiled with. It runs in the clang of `LLVM_BIN`. |
+| `ExpandI64Shifts.so` (`.dylib` on macOS) | The pass plugin for external bitcode compilation. It runs in the clang of `LLVM_BIN`. |
 | `libRuntime.Llvm.a` | The runtime and the workstation GC. |
 | `libEmulatedExceptionHandling.a` | Exception dispatch for `LlvmExceptionHandlingModel=emulated`. |
 | `libstandalonegc-disabled.Llvm.a` | Turns off loading a standalone GC. |
@@ -81,14 +75,7 @@ Everything is in `artifacts/bin/coreclr/psp.arm.Release/aotsdk`.
 
 ## Compile and link an application
 
-Pass ILC the same arguments as for [Horizon](nativeaot-llvm-horizon.md#compile-and-link-an-application), with the ARMv7 target (`--codegenopt:Target=armv7-unknown-linux-gnueabihf`). Compile each bitcode module that ILC writes into its own directory, here `managed/`, so that the link below does not pick up the host's objects twice, with the pass plugin of the SDK:
-
-```bash
-$PSP_O32/bin/psp-o32-clang -fintegrated-as -O2 -ffunction-sections -fdata-sections -Wno-override-module \
-  -fpass-plugin=$SDK/ExpandI64Shifts.so -c module.bc -o managed/module.o
-```
-
-Managed code needs no Allegrex instructions, and goes through LLVM's assembler: LLVM writes names such as `Array_1<UInt8>` unquoted in the `.ent` directives of MIPS assembly, which `psp-as` rejects.
+Follow the [console object output](nativeaot-llvm-embedded.md#console-object-output) instructions with `--targetarch:mipsel` and `--codegenopt:LlvmConsole=psp`.
 
 Link with the sysroot, then make the module and the `EBOOT.PBP` with pspdev's tools and the sysroot's `psp-prxgen`:
 
@@ -131,7 +118,6 @@ The PSP has one core, which sees its own memory accesses in order. Another threa
 
 - There are no signals. A hardware fault ends the process. The compiler checks null references, integer division and stack overflow explicitly.
 - The runtime does not map executable data pages, so there are no delegate thunks. Use `UnmanagedCallersOnly` function pointers instead of `Marshal.GetFunctionPointerForDelegate`.
-- P/Invokes and unmanaged entry points must not take or return structures by value: ILC lowers them for ARM. Pass pointers to them instead.
 - The FPU is single precision. `double` arithmetic runs in software.
 - System.Native only has what the core managed libraries need. An API that needs more fails to link.
 - There is no EventPipe and no crash dump.
@@ -156,7 +142,7 @@ PPSSPP runs an `EBOOT.PBP` directly. Its log shows what the application writes t
 The test cannot run in CI: it needs PPSSPP or a PSP. To run it:
 
 1. Compile the file with ILC and the SDK, with the arguments above and `--export-unmanaged-entrypoints`. `Program.Run` is exported as `psp_smoke_run`.
-2. Compile the bitcode into `managed/` and link it with a host, as above.
+2. Stage the objects in `managed/` and link it with a host, as above.
 3. Let the host initialize the runtime as for any application, with 256 KB stacks, then call `psp_smoke_run` from the main thread. It returns the number of tests that failed, so 0 means success. Each test prints `PASS` or `FAIL` and the reason with `Console.WriteLine`, which PPSSPP shows as `[Printf]` lines in its log.
 
 `Program.Main` runs the same tests, so the file also builds and runs as a regular .NET program on a development machine. That checks the tests, not the port.

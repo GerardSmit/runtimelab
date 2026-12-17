@@ -135,13 +135,6 @@ namespace System.Runtime.Intrinsics
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector128<T> operator +(Vector128<T> left, Vector128<T> right)
         {
-#if FEATURE_EMBEDDED_SIMD
-            // NAOT-LLVM: Use the console SIMD unit for supported lane types.
-            if (EmbeddedSimd.TryAdd(ref left, ref right))
-            {
-                return left;
-            }
-#endif
             return Vector128.Create(
                 left._lower + right._lower,
                 left._upper + right._upper
@@ -266,13 +259,6 @@ namespace System.Runtime.Intrinsics
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector128<T> operator *(Vector128<T> left, Vector128<T> right)
         {
-#if FEATURE_EMBEDDED_SIMD
-            // NAOT-LLVM: Use the console SIMD unit for supported lane types.
-            if (EmbeddedSimd.TryMultiply(ref left, ref right))
-            {
-                return left;
-            }
-#endif
             return Vector128.Create(
                 left._lower * right._lower,
                 left._upper * right._upper
@@ -288,13 +274,6 @@ namespace System.Runtime.Intrinsics
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector128<T> operator *(Vector128<T> left, T right)
         {
-#if FEATURE_EMBEDDED_SIMD_FLOAT
-            // NAOT-LLVM: Broadcast the scalar for the console vector multiply.
-            if (typeof(T) == typeof(float))
-            {
-                return left * Vector128.Create(right);
-            }
-#endif
             return Vector128.Create(
                 left._lower * right,
                 left._upper * right
@@ -347,13 +326,6 @@ namespace System.Runtime.Intrinsics
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector128<T> operator -(Vector128<T> left, Vector128<T> right)
         {
-#if FEATURE_EMBEDDED_SIMD
-            // NAOT-LLVM: Use the console SIMD unit for supported lane types.
-            if (EmbeddedSimd.TrySubtract(ref left, ref right))
-            {
-                return left;
-            }
-#endif
             return Vector128.Create(
                 left._lower - right._lower,
                 left._upper - right._upper

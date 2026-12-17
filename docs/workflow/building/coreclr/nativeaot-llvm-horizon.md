@@ -1,6 +1,6 @@
 # Building the NativeAOT-LLVM runtime for Horizon (Nintendo 3DS)
 
-Horizon is the OS of the Nintendo 3DS: an ARM11 MPCore (ARMv6K, VFPv2) with 64 MB of application memory. ILC compiles the managed code as it would for linux-arm. clang then compiles the bitcode for bare ARM, and devkitARM links it with the Horizon runtime and libctru into a homebrew `.3dsx`.
+Horizon is the OS of the Nintendo 3DS: an ARM11 MPCore (ARMv6K, VFPv2) with 64 MB of application memory. ILC emits native objects and devkitARM links them with the Horizon runtime and libctru into a homebrew `.3dsx`.
 
 The runtime uses the workstation GC without concurrent collections, the portable helpers and emulated exception handling. Its OS layer sits on newlib and libctru. Horizon is one of the [embedded platforms](nativeaot-llvm-embedded.md), which share most of that layer. The managed libraries are the linux-arm ones, built with the LLVM flavor.
 
@@ -22,8 +22,8 @@ Run the following from the repository root.
 The script sources `eng/embedded/horizon/env.sh`, which checks `DEVKITPRO` and sets `DEVKITARM`. It builds the runtime into `artifacts/obj/coreclr/horizon.arm.Release` and installs it. It then copies the linux-arm managed libraries next to it. It stops if they are missing or not built with the runtime's offsets (`AsmOffsets.cs`, compared by hash with the `.nativeaot-flavor` stamp that the build of CoreLib writes) or for another byte order, and prints the commands that build them. The managed libraries need the offsets of the Horizon runtime, and `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
 
 ```bash
-./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=horizon /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/horizon.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
-./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=horizon /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/horizon.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/horizon.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/horizon.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
 ./eng/embedded/build-embedded-sdk.sh horizon
 ```
 
@@ -59,7 +59,8 @@ Pass ILC the usual arguments for a native library, with these target arguments:
 --targetos:linux
 --targetarch:arm
 --codegen:llvm
---codegenopt:Target=armv6k-unknown-linux-gnueabihf
+--codegenopt:LlvmConsole=horizon
+--codegenopt:ObjectWriter=native
 --codegenopt:LlvmExceptionHandlingModel=emulated
 --nativelib
 --export-unmanaged-entrypoints
@@ -70,12 +71,7 @@ Pass ILC the usual arguments for a native library, with these target arguments:
 
 Reference the assemblies in `llvm/` and `framework/`, and initialize `System.Private.CoreLib`, `System.Private.StackTraceMetadata`, `System.Private.TypeLoader` and `System.Private.Reflection.Execution` with `--initassembly`. Turn on invariant globalization, since there is no ICU. The SDK targets pass `--generateunmanagedentrypoints` and `--resilient` by default. Without the first, the runtime's exception helpers are missing at link time.
 
-Compile each bitcode module that ILC writes into its own directory, here `managed/`, so that the link below does not pick up the host's objects twice:
-
-```bash
-clang --target=armv6k-none-eabihf -mcpu=mpcore -mfpu=vfp2 -mfloat-abi=hard -mtp=soft -O2 \
-  -ffunction-sections -fdata-sections -Wno-override-module -c module.bc -o managed/module.o
-```
+Stage the objects in `managed/` as described under [console object output](nativeaot-llvm-embedded.md#console-object-output).
 
 Link with devkitARM, then turn the ELF into a `.3dsx`:
 

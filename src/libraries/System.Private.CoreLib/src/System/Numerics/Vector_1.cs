@@ -214,13 +214,6 @@ namespace System.Numerics
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector<T> operator +(Vector<T> left, Vector<T> right)
         {
-#if FEATURE_EMBEDDED_SIMD
-            // NAOT-LLVM: The embedded helpers operate on 16-byte vectors.
-            if (sizeof(Vector<T>) == 16)
-            {
-                return (left.AsVector128() + right.AsVector128()).AsVector();
-            }
-#endif
             Unsafe.SkipInit(out Vector<T> result);
 
             for (int index = 0; index < Count; index++)
@@ -480,13 +473,6 @@ namespace System.Numerics
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector<T> operator *(Vector<T> left, Vector<T> right)
         {
-#if FEATURE_EMBEDDED_SIMD
-            // NAOT-LLVM: The embedded helpers operate on 16-byte vectors.
-            if (sizeof(Vector<T>) == 16)
-            {
-                return (left.AsVector128() * right.AsVector128()).AsVector();
-            }
-#endif
             Unsafe.SkipInit(out Vector<T> result);
 
             for (int index = 0; index < Count; index++)
@@ -560,13 +546,6 @@ namespace System.Numerics
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector<T> operator -(Vector<T> left, Vector<T> right)
         {
-#if FEATURE_EMBEDDED_SIMD
-            // NAOT-LLVM: The embedded helpers operate on 16-byte vectors.
-            if (sizeof(Vector<T>) == 16)
-            {
-                return (left.AsVector128() - right.AsVector128()).AsVector();
-            }
-#endif
             Unsafe.SkipInit(out Vector<T> result);
 
             for (int index = 0; index < Count; index++)

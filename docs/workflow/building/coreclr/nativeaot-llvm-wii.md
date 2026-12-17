@@ -1,18 +1,14 @@
 # Building the NativeAOT-LLVM runtime for the Wii
 
-The Wii has one PowerPC 750 core (Broadway), big-endian, with a double-precision FPU, 24 MB of MEM1 and about 54 MB of MEM2 for an application. ILC compiles the managed code as it would for big-endian ARM. clang then compiles the bitcode for the PowerPC EABI, and devkitPPC links it with libogc into a DOL.
+The Wii has one PowerPC 750 core (Broadway), big-endian, with a double-precision FPU, 24 MB of MEM1 and about 54 MB of MEM2 for an application. ILC emits native objects and devkitPPC links them with libogc into a DOL.
 
-For GameCube use `eng/embedded/build-embedded-sdk.sh gamecube` and the printed managed build commands, which select `NativeAotLlvmEmbeddedPlatform=gamecube` and its own offsets. The port uses the same big-endian bitcode and libogc PAL. Link the host with `-mogc` and `-L$DEVKITPRO/libogc/lib/cube` in place of the Wii flags below. The default window is 6 MiB and there is no MEM2. The link test produces a DOL. Running a managed application within MEM1 remains unverified.
+For GameCube use `eng/embedded/build-embedded-sdk.sh gamecube` and the printed managed build commands, which select its own offsets. The port uses the same big-endian bitcode and libogc PAL. Link the host with `-mogc` and `-L$DEVKITPRO/libogc/lib/cube` in place of the Wii flags below. The default window is 6 MiB and there is no MEM2. The link test produces a DOL. Running a managed application within MEM1 remains unverified.
 
 The runtime is the one of the [PSP](nativeaot-llvm-psp.md) and [Horizon](nativeaot-llvm-horizon.md): the workstation GC without concurrent collections, the portable helpers and emulated exception handling, on the embedded platform OS layer (`src/coreclr/gc/embedded`, `src/coreclr/nativeaot/Runtime/embedded`, the embedded platform parts of `PalUnix.cpp` and `src/native/libs/System.Native/embedded`), here over libogc's threads. What is specific to the Wii is in the `wii` directories of that layer and of `src/native/minipal/embedded`, in `eng/native/embedded/wii.toolchain.cmake` and in `eng/embedded/wii`. The managed libraries are the linux-arm ones, with CoreLib and the private libraries built big-endian.
 
-## Big-endian ARM code on PowerPC
+## PowerPC code generation
 
-`--targetarch:armeb` is ARM with big-endian data: the type system, the layouts, the calling convention and every ARM switch in ILC stay as they are, and only the byte order changes. ILC emits its data in target order, gives the RVA data of `InitializeArray` and `CreateSpan` a byte-swapped copy per element size, and passes the JIT `JitBigEndian=1`, which guards the folds and transforms that assume little-endian memory. NativeFormat streams stay little-endian; the managed readers swap under `BIGENDIAN`. The LLVM target is `armebv7-unknown-linux-gnueabihf`.
-
-The bitcode has no ARM intrinsics, and its data layout matches the PowerPC EABI for every type the JIT uses (64-bit integers and doubles are 8-aligned on both), so clang compiles it for PowerPC as it is. The runtime is built with the ARM definitions (`HOST_ARM`, `TARGET_ARM`) and `-DBIGENDIAN`, as the PSP runtime is for MIPS.
-
-The calling conventions differ where ILC lowers aggregates for ARM: a structure passed or returned by value in a P/Invoke, an `UnmanagedCallersOnly` method or an unmanaged function pointer call arrives wrong. Scalars and pointers match.
+Use `--targetarch:powerpc` for big-endian data and the PowerPC EABI. ILC supplies byte-swapped RVA data for array initializers and spans. NativeFormat streams stay little-endian. The runtime and managed library build still share the ARM32 build configuration for offsets.
 
 ## Prerequisites
 
@@ -35,14 +31,14 @@ ninja -C artifacts/obj/coreclr/osx.arm64.Release clrjit_universal_llvm32_arm64 j
 The script sources `eng/embedded/wii/env.sh`, which checks `DEVKITPRO`, sets `DEVKITPPC`, and says that the managed libraries are the linux-arm ones built big-endian (`EMBEDDED_BYTE_ORDER=big`). It builds the runtime into `artifacts/obj/coreclr/wii.arm.Release` and installs it. With `--runtime-only` it stops there: that is what the build-only CI job runs, in the `devkitpro/devkitppc` image, followed by `eng/embedded/wii/test-runtime.sh`. Without it, the script copies the managed libraries next to the runtime. It stops if they are missing or were not built for this runtime, and prints the commands that build them. They must be built big-endian (`IsBigEndian`), with the offsets of the Wii runtime: `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
 
 ```bash
-./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=wii /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/wii.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs /p:IsBigEndian=true
+./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/wii.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs /p:IsBigEndian=true
 ./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true
 ./dotnet.sh build src/libraries/System.Security.Cryptography/src/System.Security.Cryptography.csproj -c Release \
   -f net11.0-browser -p:TargetOS=browser -p:TargetArchitecture=wasm -p:RuntimeFlavor=CoreCLR
 ./eng/embedded/build-embedded-sdk.sh wii
 ```
 
-The managed libraries of every embedded platform land in `artifacts/bin/coreclr/linux.arm.Release/aotsdk/llvm`, and the little-endian ones of Horizon and the PSP and the big-endian ones of the Wii replace each other. The build of CoreLib therefore writes `.nativeaot-flavor` next to them, with the embedded platform, the byte order and the hash of the `AsmOffsets.cs` it was built with, and the script refuses libraries of the other byte order or of another runtime build. Build the SDKs of the embedded platforms one after the other from one checkout, rebuilding the managed libraries for each, or from separate checkouts (`MANAGED_ARTIFACTS`).
+The managed libraries of every embedded platform land in `artifacts/bin/coreclr/linux.arm.Release/aotsdk/llvm`, and the little-endian ones of Horizon and the PSP and the big-endian ones of the Wii replace each other. The build of CoreLib therefore writes `.nativeaot-flavor` next to them, with the byte order and the hash of the `AsmOffsets.cs` it was built with, and the script refuses libraries of the other byte order or of another runtime build. Build the SDKs of the embedded platforms one after the other from one checkout, rebuilding the managed libraries for each, or from separate checkouts (`MANAGED_ARTIFACTS`).
 
 The big-endian build changes only CoreLib and the private libraries, so `FRAMEWORK_ARTIFACTS` can point at the `artifacts` directory of a checkout that built the linux-arm framework instead of `libs.sfx`. `MANAGED_ARTIFACTS` and `JOBS` work as for Horizon.
 
@@ -66,12 +62,7 @@ Everything is in `artifacts/bin/coreclr/wii.arm.Release/aotsdk`.
 
 ## Compile and link an application
 
-Pass ILC the arguments of [Horizon](nativeaot-llvm-horizon.md#compile-and-link-an-application) with the big-endian target: `--targetarch:armeb`, `--codegenopt:Target=armebv7-unknown-linux-gnueabihf` and `--codegenopt:LlvmExceptionHandlingModel=emulated`. Compile each bitcode module that ILC writes for the 750:
-
-```bash
-clang --target=powerpc-unknown-eabi -mcpu=750 -mhard-float -femulated-tls -Xclang -fno-use-init-array \
-  -O2 -ffunction-sections -fdata-sections -Wno-override-module -c module.bc -o managed/module.o
-```
+Follow the [console object output](nativeaot-llvm-embedded.md#console-object-output) instructions with `--targetarch:powerpc` and `--codegenopt:LlvmConsole=wii`. For GameCube select `LlvmConsole=gamecube`.
 
 Thread-locals are emulated: r2 is the EABI small data base and libogc sets up no TLS block. libgcc's `__emutls_get_address` and `__cxa_thread_atexit` need pthread keys, which libogc does not have, so the runtime provides its own over `KThread::user` (`PalWii.cpp`). libogc's linker script keeps only `.ctors`, and `--gc-sections` drops `.init_array`; clang's driver ignores a plain `-fno-use-init-array` for this triple, so it goes through `-Xclang`, for the runtime and for the bitcode.
 
@@ -108,10 +99,9 @@ The 750 has one core. The process-wide memory barrier orders the accesses of the
 ## Limitations
 
 - There is no cryptographic random source: libogc has none, and devkitPPC's newlib `getentropy` needs a `_getentropy_r` that libogc does not provide. `RandomNumberGenerator` and `Guid.NewGuid` throw `CryptographicException`.
-- P/Invokes and unmanaged entry points must not take or return structures by value: ILC lowers them for ARM. Pass pointers to them instead.
 - There are no signals. A hardware fault ends the process. Dolphin with the MMU off reads low addresses without faulting, so a null dereference in native code can pass silently.
 - `Exception.StackTrace` is null, as on every NativeAOT-LLVM embedded platform.
-- On big-endian targets the JIT does not fold `CreateSpan` data (it loads the swapped copy at run time), does not unroll string and span comparisons, and keeps a wide load before a narrowing cast. SIMD constants are still in host order; the 750 has no SIMD the JIT uses.
+- On big-endian targets the JIT does not fold `CreateSpan` data (it loads the swapped copy at run time), does not unroll string and span comparisons, and keeps a wide load before a narrowing cast.
 - There is no EventPipe and no crash dump.
 - GameCube support is experimental. Only the native build and DOL link have been verified.
 - The port has run in Dolphin, not yet on hardware.
