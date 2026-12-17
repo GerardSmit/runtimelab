@@ -4,6 +4,7 @@ Managed tests of the parts of the runtime where the embedded platforms differ fr
 
 | File | What it checks |
 | --- | --- |
+| `Simd.cs` | Float lane ordering, integer wraparound, and fallback arithmetic on `Vector128<T>` and `Vector<T>`. |
 | `Threads.cs` | Threads start, allocate and return, while the main thread collects the GC heap. A thread that returns must be detached, or the next GC reads a thread that is gone. |
 | `Waits.cs` | `Monitor.Wait(obj, 100)` returns after about 100 ms, and a pulse ends a longer wait early. A wrong clock for the condition makes a timed wait return at once or never. |
 | `Barrier.cs` | Stress test of the memory barrier. Two threads publish freshly initialized objects with plain stores, two threads read them back, and the main thread calls `GC.Collect` in a loop for 10 seconds. A reader fails if an object is not fully initialized, or if a slot goes back in time. It only means something on an embedded platform with several cores (the PS Vita). |

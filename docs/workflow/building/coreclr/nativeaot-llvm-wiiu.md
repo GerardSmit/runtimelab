@@ -12,7 +12,7 @@ bash eng/embedded/test-powerpc.sh wiiu
 eng/embedded/build-embedded-sdk.sh wiiu --managed-only
 ```
 
-On a clean checkout, run the managed build commands printed by the last step, then repeat it. They select `/p:IsBigEndian=true` and the offsets from `wiiu.arm.Release`. The output is `artifacts/bin/coreclr/wiiu.arm.Release/aotsdk`.
+On a clean checkout, run the managed build commands printed by the last step, then repeat it. They select `/p:IsBigEndian=true`, `/p:NativeAotLlvmEmbeddedPlatform=wiiu` and the offsets from `wiiu.arm.Release`. The output is `artifacts/bin/coreclr/wiiu.arm.Release/aotsdk`.
 
 ## Compile and link an application
 
@@ -31,7 +31,7 @@ powerpc-eabi-objcopy -R .note.GNU-stack app.elf clean.elf
 elf2rpl clean.elf app.rpx
 ```
 
-The objcopy step removes an empty section that can prevent elf2rpl from calculating section offsets. CI links a native stack and paired-single probe and converts it to RPX. A managed application still needs validation on a console or emulator.
+The objcopy step removes an empty section that can prevent elf2rpl from calculating section offsets. CI links a native stack and [SIMD](nativeaot-llvm-embedded.md#simd) probe and converts it to RPX. A managed application still needs validation on a console or emulator.
 
 ## Host requirements
 

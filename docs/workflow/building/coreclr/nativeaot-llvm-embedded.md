@@ -48,6 +48,23 @@ The compiler cannot run programs for the platform, and the SDKs declare function
 - **Yielding.** The embedded platforms schedule strictly by priority, and a zero sleep or `sched_yield` only lets threads of the same priority run. `EmbeddedPlatformYield` must let every lower priority run, usually with a 1 ms sleep. The GC and `PalSwitchToThread` yield through it.
 - **Threads.** The embedded platforms do not run the destructors of thread locals. System.Native and the runtime detach the threads that they create when they return. A thread that the host creates must not exit after it has run managed code, except where the platform hooks its exit (Wii, GameCube and Wii U).
 
+## SIMD
+
+Build the managed libraries with `/p:NativeAotLlvmEmbeddedPlatform=<os>`. The SDK script checks the platform in `.nativeaot-flavor` because two platforms with matching offsets and byte order can require different native helpers.
+
+CoreLib routes selected `Vector128<T>` and 16-byte `Vector<T>` arithmetic operators to minipal. Operands cross the ABI by address. Other operations retain the managed implementations. The broad `IsHardwareAccelerated` properties remain false, so loops guarded by those properties still take the scalar path.
+
+| Target | Instructions | Operations |
+| --- | --- | --- |
+| `wii`, `gamecube`, `wiiu` | PowerPC paired singles | Float add, subtract and multiply in two pairs |
+| `psp` | Allegrex VFPU | Float add, subtract and multiply in four lanes |
+| `vita` | NEON | Add, subtract and multiply on floats and signed or unsigned 8-, 16- and 32-bit integers |
+| `horizon` | ARM11 packed arithmetic | Wrapping add and subtract on signed or unsigned bytes and halfwords |
+
+Floating-point behavior follows the console vector unit, including its treatment of subnormals. On PowerPC keep GQR0 in its default float format. On PSP the PAL enables VFPU context switching for each attached thread. Native callers must treat C000 and C010 as scratch across managed calls. The helpers have call overhead and have not been benchmarked on hardware.
+
+Run the [managed smoke tests](../../../../src/tests/nativeaot/Embedded/Smoke/README.md) to check lane order, wraparound and fallback behavior. The PowerPC link test also checks the executable for paired-single instructions.
+
 ## Adding a platform
 
 1. Add `eng/native/embedded/<os>.toolchain.cmake` with the compiler, the sysroot and the flags, and the answer for `HAVE_PTHREAD_CONDATTR_SETCLOCK`. Set `NAOT_EMBEDDED_SMALL_GC_SEGMENTS` if the memory of the GC is a few MB.

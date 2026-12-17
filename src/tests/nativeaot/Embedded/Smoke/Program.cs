@@ -14,6 +14,7 @@ namespace EmbeddedSmoke
     {
         private static readonly (string Name, Func<string?> Test)[] s_tests =
         {
+            ("SIMD", Simd.Run),
             ("Threads", Threads.Run),
             ("Monitor", Waits.Run),
             ("Barrier", Barrier.Run),

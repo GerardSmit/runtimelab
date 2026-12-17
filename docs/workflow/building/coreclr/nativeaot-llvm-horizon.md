@@ -22,8 +22,8 @@ Run the following from the repository root.
 The script sources `eng/embedded/horizon/env.sh`, which checks `DEVKITPRO` and sets `DEVKITARM`. It builds the runtime into `artifacts/obj/coreclr/horizon.arm.Release` and installs it. It then copies the linux-arm managed libraries next to it. It stops if they are missing or not built with the runtime's offsets (`AsmOffsets.cs`, compared by hash with the `.nativeaot-flavor` stamp that the build of CoreLib writes) or for another byte order, and prints the commands that build them. The managed libraries need the offsets of the Horizon runtime, and `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
 
 ```bash
-./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/horizon.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
-./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/horizon.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=horizon /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/horizon.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=horizon /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/horizon.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
 ./eng/embedded/build-embedded-sdk.sh horizon
 ```
 

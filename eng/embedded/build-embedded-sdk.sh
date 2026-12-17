@@ -89,14 +89,14 @@ fi
 
 # The managed libraries must be built with the offsets of this runtime. NativeAotLlvmAsmOffsets points the
 # System.Private.CoreLib build at them, so that the offsets of a regular linux build are left alone.
-managed_build="-a $MANAGED_ARCH -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$offsets"
+managed_build="-a $MANAGED_ARCH -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=$os /p:NativeAotLlvmAsmOffsets=$offsets"
 if [[ "$EMBEDDED_BYTE_ORDER" == big ]]; then
   managed_build="$managed_build /p:IsBigEndian=true"
 fi
 # The libraries of every embedded platform, and of a little-endian and a big-endian build, are in one directory. The
 # build of CoreLib stamps it with its byte order and the hash of the offsets it was compiled with
 # (src/coreclr/nativeaot/System.Private.CoreLib/src/LlvmFlavor.targets), and the stamp must be that of this embedded
-# platform.
+# platform, including the SIMD helpers provided by its native libraries.
 flavor_value()
 {
   sed -n "s/^$1=//p" "$private_libs/.nativeaot-flavor" 2>/dev/null | tr -d '\r'
@@ -120,6 +120,11 @@ fi
 if [[ "$(flavor_value byteorder)" != "$EMBEDDED_BYTE_ORDER" ]]; then
   echo "error: $os needs $EMBEDDED_BYTE_ORDER-endian managed libraries, but $private_libs has $(flavor_value byteorder)-endian ones." >&2
   echo "The libraries of every byte order are built into the same directory, so build them again for $os." >&2
+  rebuild_hint
+  exit 1
+fi
+if [[ "$(flavor_value embedded)" != "$os" ]]; then
+  echo "error: build CoreLib for $os so its SIMD imports match the native runtime." >&2
   rebuild_hint
   exit 1
 fi

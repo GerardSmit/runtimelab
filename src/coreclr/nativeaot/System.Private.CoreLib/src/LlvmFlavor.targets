@@ -3,6 +3,7 @@
        of the embedded platforms (eng/embedded/build-embedded-sdk.sh): the managed libraries of a little-endian and a
        big-endian build land in the same place, and neither the file names nor the offsets (which do not encode the
        byte order) tell them apart.
+         embedded    name of the embedded platform whose SIMD helpers this build imports, if any
          byteorder   little, or big when the libraries are built with IsBigEndian
          asmoffsets  the SHA-256 of the AsmOffsets.cs that CoreLib was compiled with, which belongs to one build of
                      the runtime -->
@@ -20,6 +21,7 @@
       <_NativeAotLlvmFlavorFile>$([MSBuild]::NormalizePath('$(OutDir)', '.nativeaot-flavor'))</_NativeAotLlvmFlavorFile>
     </PropertyGroup>
     <ItemGroup>
+      <_NativeAotLlvmFlavorLine Include="embedded=$(NativeAotLlvmEmbeddedPlatform)" Condition="'$(NativeAotLlvmEmbeddedPlatform)' != ''" />
       <_NativeAotLlvmFlavorLine Include="byteorder=$(_NativeAotLlvmByteOrder)" />
       <_NativeAotLlvmFlavorLine Include="asmoffsets=$(_NativeAotLlvmOffsetsSha256.ToLowerInvariant())" />
     </ItemGroup>

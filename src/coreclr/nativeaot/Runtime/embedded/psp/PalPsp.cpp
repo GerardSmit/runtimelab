@@ -19,6 +19,11 @@
 // The PSP has one core, so every thread can run managed code.
 void PalEmbeddedAttachThread()
 {
+    // The kernel must save this thread's VFPU registers on a context switch.
+    if (sceKernelChangeCurrentThreadAttr(0, PSP_THREAD_ATTR_VFPU) < 0)
+    {
+        RhFailFast();
+    }
 }
 
 bool PalEmbeddedGetStackBounds(void** stackLow, void** stackHigh)

@@ -54,8 +54,8 @@ PSPDEV=/path/to/pspdev PSP_O32=/path/to/psp-o32 ./eng/embedded/build-embedded-sd
 The script sources `eng/embedded/psp/env.sh`, which checks `PSPDEV` and `PSP_O32`. It builds the runtime into `artifacts/obj/coreclr/psp.arm.Release` and installs it, then copies the linux-arm managed libraries and the pass plugin next to it, as for Horizon. It stops if the managed libraries are missing or not built with the runtime's offsets (`AsmOffsets.cs`, compared by hash with the `.nativeaot-flavor` stamp that the build of CoreLib writes) or for another byte order, and prints the commands that build them. They need the offsets of the PSP runtime, and `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
 
 ```bash
-./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/psp.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
-./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/psp.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=psp /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/psp.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=psp /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/psp.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
 ./eng/embedded/build-embedded-sdk.sh psp
 ```
 

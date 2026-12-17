@@ -22,8 +22,8 @@ Run the following from the repository root.
 The script sources `eng/embedded/vita/env.sh`, which checks `VITASDK`. It builds the runtime into `artifacts/obj/coreclr/vita.arm.Release` and installs it. It then copies the linux-arm managed libraries next to it. It stops if they are missing or older than the runtime's offsets (`AsmOffsets.cs`), and prints the commands that build them. The managed libraries need the offsets of the Vita runtime, and `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
 
 ```bash
-./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/vita.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
-./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/vita.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=vita /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/vita.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmEmbeddedPlatform=vita /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/vita.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
 ./eng/embedded/build-embedded-sdk.sh vita
 ```
 
