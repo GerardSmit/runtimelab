@@ -3,7 +3,6 @@
 param([string]$Config = "Release")
 $ErrorActionPreference = 'Stop'
 $RepoRoot = [IO.Path]::GetFullPath('../../..', $PSScriptRoot)
-$env:NativeCodeGen = 'llvm'
 $env:MSBUILDDISABLENODEREUSE = '1'
 
 Push-Location $RepoRoot
@@ -11,7 +10,7 @@ try
 {
     $ToolDir = "$RepoRoot/artifacts/bin/coreclr/windows.x64.$Config/ilc-published/"
     $TestDir = "$RepoRoot/artifacts/tests/coreclr/windows.x64.$Config/nativeaot/SmokeTests"
-    ./src/tests/build.cmd nativeaot $Config x64 skipmanaged skipgeneratelayout tree nativeaot cmakeargs -DCLR_CMAKE_NATIVEAOT_LLVM_SMOKE_TESTS ON
+    ./src/tests/build.cmd nativeaot $Config x64 skipmanaged skipgeneratelayout tree nativeaot cmakeargs -DCLR_CMAKE_NATIVEAOT_LLVM_SMOKE_TESTS ON /p:NativeCodeGen=llvm
     if ($LASTEXITCODE) { throw 'Building native test dependencies failed' }
 
     function Test-NativeProject([string]$Project, [string[]]$BuildOptions = @())
@@ -21,7 +20,7 @@ try
         $Path = "$Directory/$Name"
         Write-Host "Testing $Project $BuildOptions"
         ./dotnet.cmd build "src/tests/nativeaot/SmokeTests/$Path.csproj" -c $Config -t:BuildNativeAot `
-            -p:TestBuildMode=nativeaot -p:TargetArchitecture=x64 -p:TargetOS=windows "-p:LibrariesConfiguration=$Config" `
+            -p:NativeCodeGen=llvm -p:TestBuildMode=nativeaot -p:TargetArchitecture=x64 -p:TargetOS=windows "-p:LibrariesConfiguration=$Config" `
             "-p:IlcToolsPath=$ToolDir" -p:IlcUseEnvironmentalTools=false -p:IlcMaxLlvmModuleCount=8 @BuildOptions
         if ($LASTEXITCODE) { throw "Building $Project failed" }
 

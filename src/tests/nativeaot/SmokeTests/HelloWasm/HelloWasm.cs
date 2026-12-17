@@ -321,6 +321,8 @@ internal unsafe partial class Program
 
         TestStaticAbiCompatibleSignatures();
 
+        TestInt128NativeAbi();
+
 #if !CODEGEN_WASI // Easier to test with Javascript/Emscripten.
         TestNamedModuleCall();
 
@@ -1569,6 +1571,8 @@ internal unsafe partial class Program
             FailTest("object not alive when still referenced");
             return wr;
         }
+        // Keep 'o' referenced up to here: its dead shadow stack slot is cleared before the GCs otherwise.
+        GC.KeepAlive(o);
         o = null;
         if (!wr.IsAlive)
         {
@@ -2193,6 +2197,26 @@ internal unsafe partial class Program
 
     [DllImport("StaticModule2", EntryPoint = "CommonStaticFunctionName")]
     private static extern uint CallAbiCompatFunctionWitUint(uint arg);
+
+    // NAOT-LLVM: with "LlvmInt128ByValue" (HelloWasm.props), Int128 follows the C ABI of "__int128".
+    [DllImport("*")]
+    private static extern Int128 Int128MulAdd(Int128 a, int b, Int128 c);
+
+    [DllImport("*")]
+    private static extern unsafe Int128 CallInt128Callback(delegate* unmanaged<int, Int128, double, UInt128, Int128> callback, Int128 a);
+
+    [UnmanagedCallersOnly]
+    private static Int128 Int128Callback(int a, Int128 b, double c, UInt128 d) => a + b + (Int128)(long)(c * 2) + (Int128)d;
+
+    private static unsafe void TestInt128NativeAbi()
+    {
+        StartTest("Int128 in the native ABI");
+        Int128 big = new Int128(0x0123456789ABCDEF, 0xFEDCBA9876543210);
+        Int128 mulAdd = Int128MulAdd(big, 3, -5);
+        Int128 callback = CallInt128Callback(&Int128Callback, big);
+        EndTest(mulAdd == big * 3 - 5 && callback == 7 + big + 5 + (Int128)((UInt128)big << 1),
+            $"Int128MulAdd: {mulAdd}, CallInt128Callback: {callback}");
+    }
 
     private static void TestStaticAbiCompatibleSignatures()
     {

@@ -2376,10 +2376,10 @@ void Liveness<TLiveness>::ComputeLifeLIR(VARSET_TP& life, BasicBlock* block, VAR
 
                                 if (data->isIndir())
                                 {
-#ifndef TARGET_LLVM
+#ifndef TARGET_LLVM // NAOT-LLVM: LLVM codegen handles unused indirections.
                                     Lowering::TransformUnusedIndirection(data->AsIndir(), m_compiler, block);
 #endif // !TARGET_LLVM
-                                } 
+                                }
                                 else if (data->OperIs(GT_LCL_VAR, GT_LCL_FLD))
                                 {
                                     // The unused lcl_var or lcl_field on the rhs of a removed block store may be a
@@ -2424,7 +2424,7 @@ void Liveness<TLiveness>::ComputeLifeLIR(VARSET_TP& life, BasicBlock* block, VAR
                     GenTree* value = lclVarNode->Data();
                     value->SetUnusedValue();
 
-#ifndef TARGET_LLVM
+#ifndef TARGET_LLVM // NAOT-LLVM: LLVM codegen handles unused indirections.
                     if (value->isIndir())
                     {
                         Lowering::TransformUnusedIndirection(value->AsIndir(), m_compiler, block);
@@ -2539,8 +2539,8 @@ void Liveness<TLiveness>::ComputeLifeLIR(VARSET_TP& life, BasicBlock* block, VAR
 
             case GT_BLK:
             {
-#ifndef TARGET_LLVM
                 bool removed = TryRemoveNonLocalLIR(node, &blockRange);
+#ifndef TARGET_LLVM // NAOT-LLVM: LLVM codegen handles unused indirections.
                 if (!removed && node->IsUnusedValue())
                 {
                     // IR doesn't expect dummy uses of `GT_BLK`.

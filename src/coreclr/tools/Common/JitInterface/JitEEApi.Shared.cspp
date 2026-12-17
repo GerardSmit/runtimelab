@@ -49,6 +49,13 @@ enum CorInfoLlvmStructUse
     CORINFO_LLVM_VECTORCALL_RETURN
 };
 
+// NAOT-LLVM: The field type that "getPrimitiveTypeForLlvmStruct" reports for an LLVM i128 (Int128 passed by value in
+// a native ABI). It is outside the range of CorInfoType.
+enum CorInfoLlvmStructField
+{
+    CORINFO_LLVM_FIELD_I128 = 0x40
+};
+
 // NAOT-LLVM: Reserve a private CorInfoCallConvExtension value for vectorcall.
 // The importer needs it when deciding whether a result uses a hidden buffer.
 enum CorInfoLlvmCallConv

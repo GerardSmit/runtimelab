@@ -343,6 +343,13 @@ private:
         BitVecTraits m_candidateBitSetTraits;
         ArrayStack<BitVec> m_candidateBitSetPool;
 
+        // NAOT-LLVM: the dead shadow slot clearing data structures. For each safe point, the set of candidates
+        // live across it; and the set of candidates whose spilled values other values rely on being on the
+        // shadow stack (and so cannot be cleared without tracking the liveness of those other values).
+        JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, BitVec> m_safePointLiveCandidates;
+        BitVec m_borrowedCandidates = BitVecOps::UninitVal();
+        BitVec m_dirtySlotsScratch = BitVecOps::UninitVal();
+
 #ifdef DEBUG
         JitHashTable<LclSsaVarDsc*, JitPtrKeyFuncs<LclSsaVarDsc>, const char*> m_notExposedReasonMap;
 #endif // DEBUG
@@ -362,6 +369,7 @@ private:
             , m_shadowSlotsStates(m_compiler->getAllocator(CMK_LSRA))
             , m_candidateBitSetTraits(lssa->m_largestCandidateVarIndexPlusOne, m_compiler)
             , m_candidateBitSetPool(m_compiler->getAllocator(CMK_LSRA))
+            , m_safePointLiveCandidates(m_compiler->getAllocator(CMK_LSRA))
 #ifdef DEBUG
             , m_notExposedReasonMap(m_compiler->getAllocator(CMK_DebugOnly))
 #endif // DEBUG
@@ -401,6 +409,7 @@ private:
                 }
 
                 InitializeShadowSlotsStates();
+                m_borrowedCandidates = BitVecOps::MakeEmpty(&m_candidateBitSetTraits);
 
                 // When optimizing, we need to keep track of the most recent SSA defininions for locals,
                 // and so process blocks in dominator pre-order.
@@ -408,6 +417,11 @@ private:
 
                 FinalizeShadowSlotsStates();
                 INDEBUG(VerifyActiveUseCounts());
+
+                if (JitConfig.JitClearDeadShadowSlots() != 0)
+                {
+                    ClearDeadShadowSlots();
+                }
             }
             else
             {
@@ -559,6 +573,7 @@ private:
             }
             if (m_anyCandidates)
             {
+                BitVec liveCandidates = BitVecOps::MakeEmpty(&m_candidateBitSetTraits);
                 unsigned lclVarIndex;
                 VarSetOps::Iter iter(m_compiler, m_liveDefs);
                 while (iter.NextElem(&lclVarIndex))
@@ -569,8 +584,11 @@ private:
                     {
                         unsigned ssaNum = m_activeDefs.Top(lclVarIndex);
                         SpillLocalValue(lclNum, ssaNum DEBUGARG(node));
+                        BitVecOps::AddElemD(&m_candidateBitSetTraits, liveCandidates, lclVarIndex);
                     }
                 }
+
+                m_safePointLiveCandidates.Set(node, liveCandidates);
             }
         }
 
@@ -689,7 +707,7 @@ private:
             else if (defNode->IsPhiDefn())
             {
                 defBlockRange.InsertBefore(
-                    defBlockRange.FirstNonPhiOrCatchArgNode(), value, store);
+                    FirstNonPhiOrCatchArgNode(defBlockRange), value, store);
             }
             else
             {
@@ -713,7 +731,16 @@ private:
             LclVarDsc* varDsc;
             if (IsCandidateLocalNode(node, &varDsc))
             {
-                return IsGcExposedLocalValue(varDsc, node->AsLclVarCommon()->GetSsaNum(), defStatus DEBUGARG(pReason));
+                unsigned ssaNum = node->AsLclVarCommon()->GetSsaNum();
+                bool isExposed = IsGcExposedLocalValue(varDsc, ssaNum, defStatus DEBUGARG(pReason));
+
+                // NAOT-LLVM: a value derived from a spilled def relies on its shadow slot, which therefore must
+                // not be cleared when the def itself dies. Exclude such candidates from dead slot clearing.
+                if (!isExposed && (GetGcExposedStatus(varDsc->GetPerSsaData(ssaNum)) == GC_EXPOSED_SPILL))
+                {
+                    BitVecOps::AddElemD(&m_candidateBitSetTraits, m_borrowedCandidates, varDsc->lvVarIndex);
+                }
+                return isExposed;
             }
 
             return IsGcExposedSdsuValue(node, defStatus DEBUGARG(pReason));
@@ -936,6 +963,244 @@ private:
 
             m_lssa->m_candidateBitSetTraits = m_candidateBitSetTraits;
             m_lssa->m_explicitInitShadowSlots = initDefs;
+        }
+
+        //------------------------------------------------------------------------
+        // ClearDeadShadowSlots: Null out shadow slots that hold dead GC values before safe points.
+        //
+        // NAOT-LLVM: a spilled value stays in its shadow slot after its last use, and since the GC scans the
+        // shadow stack conservatively, it keeps the object alive through all safe points of the rest of the
+        // frame. Here, we find the safe points where a committed GC slot may hold such a stale value (one that
+        // is dead, or that is no longer the active def of its local) and store null to the slot before them.
+        //
+        // This is a forward "may" dataflow over two sets of candidates:
+        //  - "Dirty": the slot may hold a value (it was stored to by a spill on some path to this point).
+        //  - "Stale": the slot may hold a value other than the active def of its local.
+        // A spill store makes the slot dirty and not stale, a def that is not spilled makes a dirty slot stale,
+        // and a clear makes it neither. A safe point needs a clear for a dirty slot if its local is not live
+        // across it, or if the slot is stale. As an optimization for size, we skip clearing values that are
+        // used by the safe point itself (the clear is then made at the next safe point, if there is one), as
+        // well as in funclets, in throwing or rarely run blocks, and before no-return and shadow tail calls.
+        //
+        void ClearDeadShadowSlots()
+        {
+            BitVecTraits* traits = &m_candidateBitSetTraits;
+            BitVec clearable = BitVecOps::MakeEmpty(traits);
+            bool anyClearable = false;
+            for (unsigned lclNum = 0; lclNum < m_compiler->lvaCount; lclNum++)
+            {
+                LclVarDsc* varDsc = m_compiler->lvaGetDesc(lclNum);
+                if ((varDsc->GetRegNum() == REG_STK_CANDIDATE_COMMITED) && varTypeIsGC(varDsc) &&
+                    !BitVecOps::IsMember(traits, m_borrowedCandidates, varDsc->lvVarIndex))
+                {
+                    BitVecOps::AddElemD(traits, clearable, varDsc->lvVarIndex);
+                    anyClearable = true;
+                }
+            }
+
+            if (!anyClearable || (m_safePointLiveCandidates.GetCount() == 0))
+            {
+                return;
+            }
+
+            JITDUMP("\nIn Lssa::ClearDeadShadowSlots, clearable: ");
+            JITDUMPEXEC(PrintCandidateBitSet(clearable));
+            JITDUMP("\n");
+
+            struct BlockSlotsState
+            {
+                BitVec Dirty;
+                BitVec Stale;
+            };
+
+            unsigned stateCount = m_compiler->fgBBNumMax + 1;
+            BlockSlotsState* outStates = new (m_compiler->getAllocator(CMK_LSRA)) BlockSlotsState[stateCount];
+            for (unsigned i = 0; i < stateCount; i++)
+            {
+                outStates[i] = {BitVecOps::MakeEmpty(traits), BitVecOps::MakeEmpty(traits)};
+            }
+
+            // Handlers can be entered from any point in their protected regions; we approximate their entry
+            // state with all of the states seen in the method.
+            BlockSlotsState everState = {BitVecOps::MakeEmpty(traits), BitVecOps::MakeEmpty(traits)};
+            BlockSlotsState state = {BitVecOps::MakeEmpty(traits), BitVecOps::MakeEmpty(traits)};
+            BlockSlotsState lastEverState = {BitVecOps::MakeEmpty(traits), BitVecOps::MakeEmpty(traits)};
+            m_dirtySlotsScratch = BitVecOps::MakeEmpty(traits);
+
+            auto computeEntryState = [&](BasicBlock* block) {
+                BitVecOps::ClearD(traits, state.Dirty);
+                BitVecOps::ClearD(traits, state.Stale);
+                if (m_compiler->bbIsHandlerBeg(block))
+                {
+                    BitVecOps::UnionD(traits, state.Dirty, everState.Dirty);
+                    BitVecOps::UnionD(traits, state.Stale, everState.Stale);
+                }
+                for (BasicBlock* predBlock : block->PredBlocks())
+                {
+                    BitVecOps::UnionD(traits, state.Dirty, outStates[predBlock->bbNum].Dirty);
+                    BitVecOps::UnionD(traits, state.Stale, outStates[predBlock->bbNum].Stale);
+                }
+            };
+
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                for (BasicBlock* block : m_compiler->Blocks())
+                {
+                    computeEntryState(block);
+                    ProcessBlockForDeadShadowSlots(block, clearable, state.Dirty, state.Stale, everState.Dirty,
+                                                   everState.Stale, /* insertClears */ false);
+
+                    BlockSlotsState* outState = &outStates[block->bbNum];
+                    if (!BitVecOps::Equal(traits, outState->Dirty, state.Dirty) ||
+                        !BitVecOps::Equal(traits, outState->Stale, state.Stale))
+                    {
+                        BitVecOps::Assign(traits, outState->Dirty, state.Dirty);
+                        BitVecOps::Assign(traits, outState->Stale, state.Stale);
+                        changed = true;
+                    }
+                }
+
+                // Handler entry states depend on all others.
+                if (!BitVecOps::Equal(traits, lastEverState.Dirty, everState.Dirty) ||
+                    !BitVecOps::Equal(traits, lastEverState.Stale, everState.Stale))
+                {
+                    BitVecOps::Assign(traits, lastEverState.Dirty, everState.Dirty);
+                    BitVecOps::Assign(traits, lastEverState.Stale, everState.Stale);
+                    changed = true;
+                }
+            }
+
+            for (BasicBlock* block : m_compiler->Blocks())
+            {
+                computeEntryState(block);
+                ProcessBlockForDeadShadowSlots(block, clearable, state.Dirty, state.Stale, everState.Dirty,
+                                               everState.Stale, /* insertClears */ true);
+            }
+        }
+
+        void ProcessBlockForDeadShadowSlots(BasicBlock* block,
+                                            BitVec    clearable,
+                                            BitVec&   dirty,
+                                            BitVec&   stale,
+                                            BitVec&   everDirty,
+                                            BitVec&   everStale,
+                                            bool      insertClears)
+        {
+            BitVecTraits* traits = &m_candidateBitSetTraits;
+            LIR::Range& blockRange = LIR::AsRange(block);
+            for (GenTree* node : blockRange)
+            {
+                LclVarDsc* varDsc;
+                if (node->OperIsLocalStore() && IsCandidateLocalNode(node, &varDsc))
+                {
+                    unsigned lclVarIndex = varDsc->lvVarIndex;
+                    if (!BitVecOps::IsMember(traits, clearable, lclVarIndex))
+                    {
+                        continue;
+                    }
+                    if (node->GetRegNum() == REG_LLVM)
+                    {
+                        // A def that was not spilled; the slot keeps the previous value.
+                        if (BitVecOps::IsMember(traits, dirty, lclVarIndex))
+                        {
+                            BitVecOps::AddElemD(traits, stale, lclVarIndex);
+                        }
+                    }
+                    else
+                    {
+                        // A spill of the active def.
+                        BitVecOps::AddElemD(traits, dirty, lclVarIndex);
+                        BitVecOps::RemoveElemD(traits, stale, lclVarIndex);
+                    }
+
+                    BitVecOps::UnionD(traits, everDirty, dirty);
+                    BitVecOps::UnionD(traits, everStale, stale);
+                    continue;
+                }
+
+                BitVec liveCandidates;
+                if (!m_safePointLiveCandidates.Lookup(node, &liveCandidates))
+                {
+                    continue;
+                }
+                if (!CanClearShadowSlotsBefore(block, node))
+                {
+                    continue;
+                }
+
+                // Only clearable candidates are ever dirty. Iterate over a copy since we modify the set.
+                BitVecOps::Assign(traits, m_dirtySlotsScratch, dirty);
+                unsigned lclVarIndex;
+                BitVecOps::Iter iter(traits, m_dirtySlotsScratch);
+                while (iter.NextElem(&lclVarIndex))
+                {
+                    if (BitVecOps::IsMember(traits, liveCandidates, lclVarIndex) &&
+                        !BitVecOps::IsMember(traits, stale, lclVarIndex))
+                    {
+                        continue; // The slot holds the live value.
+                    }
+
+                    unsigned lclNum = m_compiler->lvaTrackedIndexToLclNum(lclVarIndex);
+                    if (IsLocalUsedBy(node, lclNum))
+                    {
+                        continue; // Defer to the next safe point.
+                    }
+
+                    if (insertClears)
+                    {
+                        GenTree* zero = m_compiler->gtNewZeroConNode(m_compiler->lvaGetDesc(lclNum)->TypeGet());
+                        GenTree* store = m_compiler->gtNewStoreLclVarNode(lclNum, zero);
+                        blockRange.InsertBefore(node, zero, store);
+
+                        JITDUMP("Clearing the dead shadow slot of V%02u before [%06u]:\n", lclNum,
+                            Compiler::dspTreeID(node));
+                        DISPTREERANGE(blockRange, store);
+                    }
+
+                    BitVecOps::RemoveElemD(traits, dirty, lclVarIndex);
+                    BitVecOps::RemoveElemD(traits, stale, lclVarIndex);
+                }
+            }
+        }
+
+        bool CanClearShadowSlotsBefore(BasicBlock* block, GenTree* safePoint)
+        {
+            // Funclets run on the shadow frame of their parent; we leave its slots alone in them.
+            if (block->hasHndIndex())
+            {
+                return false;
+            }
+
+            // Don't spend code on paths where the frame is about to be unwound or that are rarely run.
+            if (block->KindIs(BBJ_THROW) || block->isRunRarely())
+            {
+                return false;
+            }
+
+            if (safePoint->IsCall())
+            {
+                GenTreeCall* call = safePoint->AsCall();
+                if (call->IsNoReturn() || m_lssa->CanShadowTailCall(block, call))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        static bool IsLocalUsedBy(GenTree* user, unsigned lclNum)
+        {
+            for (GenTree* operand : user->Operands())
+            {
+                if (operand->OperIs(GT_LCL_VAR) && (operand->AsLclVar()->GetLclNum() == lclNum))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         void PushShadowSlotsStateForBlock()
@@ -2501,6 +2766,7 @@ private:
             Load,       // LOAD  <slot> <local>
             StoreField, // STORE_FIELD[<start>..<end>] <slot> <local> <value>
             LoadField,  // LOAD_FIELD[<start>..<end>]  <slot> <local> <value>
+            Clear,      // CLEAR <slot> <local>
             Count
         };
 
@@ -2593,7 +2859,10 @@ private:
             switch (lclNode->OperGet())
             {
                 case GT_STORE_LCL_VAR:
-                    kind = AllocationActionKind::Store;
+                    // Candidates are only stored to by spills, of local values, and dead slot clears, of nulls.
+                    kind = (m_compiler->lvaGetDesc(lclNode)->lvInSsa && lclNode->Data()->IsIntegralConst(0))
+                        ? AllocationActionKind::Clear
+                        : AllocationActionKind::Store;
                     break;
                 case GT_LCL_VAR:
                     kind = AllocationActionKind::Load;
@@ -2619,7 +2888,7 @@ private:
             }
             action.Local = GetLocalValue(lclNode->GetLclNum(), lclNode->GetSsaNum());
 
-            if (lclNode->OperIsLocalStore())
+            if (lclNode->OperIsLocalStore() && (kind != AllocationActionKind::Clear))
             {
                 GenTree* value = lclNode->Data();
                 if (value->OperIsLocalRead())
@@ -2772,6 +3041,7 @@ private:
                 case AllocationActionKind::Load:
                 case AllocationActionKind::StoreField:
                 case AllocationActionKind::LoadField:
+                case AllocationActionKind::Clear:
                     if ((action.Kind == AllocationActionKind::StoreField) ||
                         (action.Kind == AllocationActionKind::LoadField))
                     {
@@ -2830,6 +3100,8 @@ private:
                     return "STORE_FIELD[%u..%u] " FMT_SS_SLOT;
                 case AllocationActionKind::LoadField:
                     return "LOAD_FIELD[%u..%u]  " FMT_SS_SLOT;
+                case AllocationActionKind::Clear:
+                    return "CLEAR " FMT_SS_SLOT;
                 default:
                     unreached();
             }

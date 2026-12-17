@@ -44,6 +44,8 @@
     <Compile Include="DevirtualizationTests.cs" />
     <!-- NAOT-LLVM: Check struct passing rules for targets unavailable on the test host. -->
     <Compile Include="LlvmNativeAbiTests.cs" />
+    <!-- NAOT-LLVM: Pin the WebAssembly signatures. -->
+    <Compile Include="LlvmWasmAbiTests.cs" />
     <Compile Include="SwiftLoweringTests.cs" />
   </ItemGroup>
 </Project>

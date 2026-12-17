@@ -25,26 +25,43 @@ internal static partial class Interop
         public static unsafe partial void CancelPromise(IntPtr gcHandle);
 
 #if FEATURE_WASM_MANAGED_THREADS
-        // Required by JavaScript/JSFunctionBinding.cs
-        [LibraryImport(JSLibrary, EntryPoint = "SystemInteropJS_ReleaseCSOwnedObjectPost", StringMarshalling = StringMarshalling.Utf16)]
-        internal static unsafe partial void ReleaseCSOwnedObjectPost(nint targetNativeTID, IntPtr jsHandle);
-        [LibraryImport(JSLibrary, EntryPoint = "mono_wasm_invoke_js_function_send")]
-        public static unsafe partial void InvokeJSFunctionSend(nint targetNativeTID, nint functionHandle, nint data);
-        [LibraryImport(JSLibrary, EntryPoint = "mono_wasm_invoke_jsimport_MT")]
+        // The natives which the Mono runtime has for FEATURE_WASM_MANAGED_THREADS. The ones which run on the thread
+        // which owns the JS realm are in "DotNetJsThreads.lib.js" of the build integration; the others send the call to
+        // that thread, see "JSThreads.NativeAOT.cs".
+        [LibraryImport(JSLibrary, EntryPoint = "SystemInteropJS_InvokeJSImportMT")]
         public static unsafe partial void InvokeJSImportSync(nint signature, nint args);
-        [LibraryImport(JSLibrary, EntryPoint = "mono_wasm_invoke_jsimport_sync_send")]
-        public static unsafe partial void InvokeJSImportSyncSend(nint targetNativeTID, nint signature, nint args);
-        [LibraryImport(JSLibrary, EntryPoint = "mono_wasm_invoke_jsimport_async_post")]
-        public static unsafe partial void InvokeJSImportAsyncPost(nint targetNativeTID, nint signature, nint args);
-        [LibraryImport(JSLibrary, EntryPoint = "mono_wasm_resolve_or_reject_promise_post")]
-        public static unsafe partial void ResolveOrRejectPromisePost(nint targetNativeTID, nint data);
-        [LibraryImport(JSLibrary, EntryPoint = "mono_wasm_install_js_worker_interop_wrapper")]
-        public static unsafe partial void InstallWebWorkerInterop(nint proxyContextGCHandle, void* beforeSyncJSImport, void* afterSyncJSImport, void* pumpHandler);
-        [LibraryImport(JSLibrary, EntryPoint = "mono_wasm_uninstall_js_worker_interop")]
+        [LibraryImport(JSLibrary, EntryPoint = "SystemInteropJS_UninstallWebWorkerInterop")]
         public static unsafe partial void UninstallWebWorkerInterop();
-        // Required by JavaScript/CancelablePromise.cs
-        [LibraryImport(JSLibrary, EntryPoint = "mono_wasm_cancel_promise_post")]
-        public static unsafe partial void CancelPromisePost(nint targetNativeTID, nint taskHolderGCHandle);
+        [LibraryImport(JSLibrary, EntryPoint = "SystemInteropJS_ScheduleSynchronizationContext")]
+        public static unsafe partial void ScheduleSynchronizationContext();
+        [LibraryImport(JSLibrary, EntryPoint = "SystemInteropJS_InstallWebWorkerInterop")]
+        private static unsafe partial int InstallWebWorkerInterop(nint proxyContextGCHandle, void* pumpHandler);
+
+        // The JS of NativeAOT calls a [JSExport] on the thread which calls it, so it has no use for the callbacks around
+        // a synchronous call of another thread.
+#pragma warning disable IDE0060 // Remove unused parameter
+        public static unsafe void InstallWebWorkerInterop(nint proxyContextGCHandle, void* beforeSyncJSImport, void* afterSyncJSImport, void* pumpHandler)
+#pragma warning restore IDE0060
+        {
+            if (InstallWebWorkerInterop(proxyContextGCHandle, pumpHandler) == 0)
+            {
+                // Not a resource string: this is specific to this runtime.
+                throw new PlatformNotSupportedException("The web worker of this thread has no JS interop: it could not load the JS runtime of .NET (dotnet.runtime.js).");
+            }
+        }
+
+        internal static void ReleaseCSOwnedObjectPost(nint targetNativeTID, IntPtr jsHandle)
+            => System.Runtime.InteropServices.JavaScript.JSThreads.ReleaseCSOwnedObjectPost(targetNativeTID, jsHandle);
+        public static void InvokeJSFunctionSend(nint targetNativeTID, nint functionHandle, nint data)
+            => System.Runtime.InteropServices.JavaScript.JSThreads.InvokeJSFunctionSend(targetNativeTID, functionHandle, data);
+        public static void InvokeJSImportSyncSend(nint targetNativeTID, nint signature, nint args)
+            => System.Runtime.InteropServices.JavaScript.JSThreads.InvokeJSImportSyncSend(targetNativeTID, signature, args);
+        public static void InvokeJSImportAsyncPost(nint targetNativeTID, nint signature, nint args)
+            => System.Runtime.InteropServices.JavaScript.JSThreads.InvokeJSImportAsyncPost(targetNativeTID, signature, args);
+        public static void ResolveOrRejectPromisePost(nint targetNativeTID, nint data)
+            => System.Runtime.InteropServices.JavaScript.JSThreads.ResolveOrRejectPromisePost(targetNativeTID, data);
+        public static void CancelPromisePost(nint targetNativeTID, nint taskHolderGCHandle)
+            => System.Runtime.InteropServices.JavaScript.JSThreads.CancelPromisePost(targetNativeTID, taskHolderGCHandle);
 #endif
 
         #region Not used by NativeAOT

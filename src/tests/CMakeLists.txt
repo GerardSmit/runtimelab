@@ -55,7 +55,11 @@ if (CLR_CMAKE_NATIVEAOT_LLVM_SMOKE_TESTS)
     add_subdirectory(nativeaot/SmokeTests/SharedLibrary)
     return()
 elseif (CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI)
-    # NativeAOT-LLVM: only compile the smoke tests. We do not (currently) need more and 'more' doesn't all compile.
+    # NativeAOT-LLVM: only compile the native parts of the tests that run on WebAssembly. The other native test
+    # directories with a CMakeLists.txt are left out on purpose:
+    #   nativeaot/SmokeTests/SharedLibrary: its native driver loads the library with dlopen. The WebAssembly library is
+    #     driven from JavaScript (SharedLibraryDriver.mjs for WASI, SharedLibraryBrowserDriver.mjs for browser).
+    #   nativeaot/CustomMainWithStubExe: a dlopen-based test, disabled in Common/dirs.proj.
     add_subdirectory(nativeaot/CustomMain)
     add_subdirectory(nativeaot/SmokeTests/HelloWasm)
     add_subdirectory(nativeaot/SmokeTests/PInvoke)

@@ -58,9 +58,6 @@ namespace ILCompiler.DependencyAnalysis
 
         public override bool TargetsEmulatedEH() => _ehModel is CorInfoLlvmEHModel.CORINFO_LLVM_EH_EMULATED;
 
-        public LlvmValueType GetNativeStructType(TypeDesc type, bool isReturn, bool vectorCall) =>
-            LlvmNativeAbi.ClassifyStruct(type, isReturn, vectorCall);
-
         // A direct P/Invoke can target a static archive. Only use dllimport for
         // exact SDK exports, excluding the CRT which can also be linked statically.
         public bool IsWindowsSdkImport(string module, string entryPoint)

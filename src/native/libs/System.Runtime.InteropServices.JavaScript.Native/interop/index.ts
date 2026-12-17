@@ -20,6 +20,7 @@ import { loadLazyAssembly, loadSatelliteAssemblies } from "./lazy";
 import { jsInteropState } from "./marshal";
 import { isPerfMeasureEnabled } from "./perf-measure"; // NAOT-LLVM
 import { initializeScheduling, abortInteropTimers } from "./scheduling";
+import { installWebWorkerInterop, invokeJSImportMT, uninstallWebWorkerInterop } from "./threads"; // NAOT-LLVM
 import { wsAbort, wsClose, wsCreate, wsGetState, wsOpen, wsReceive, wsSend } from "./web-socket";
 import {
     httpSupportsStreamingRequest, httpSupportsStreamingResponse, httpCreateController, httpGetResponseType,
@@ -92,6 +93,10 @@ export function dotnetInitializeModule(internals: InternalExchange): void {
         invokeJSFunction,
         forceDisposeProxies,
         abortInteropTimers,
+        // NAOT-LLVM: threads.ts
+        invokeJSImportMT,
+        installWebWorkerInterop,
+        uninstallWebWorkerInterop,
     });
     dotnetUpdateInternals(internals, dotnetUpdateInternalsSubscriber);
 
@@ -113,6 +118,9 @@ export function dotnetInitializeModule(internals: InternalExchange): void {
             map.invokeJSFunction,
             map.forceDisposeProxies,
             map.abortInteropTimers,
+            map.invokeJSImportMT,
+            map.installWebWorkerInterop,
+            map.uninstallWebWorkerInterop,
         ];
     }
 }

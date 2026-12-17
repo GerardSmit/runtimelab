@@ -63,6 +63,12 @@ namespace System
         public EntryPointNotFoundException() { }
     }
 
+    // NAOT-LLVM: used by "ThrowHelpers.ThrowDataMisalignedException" in the in-place runtime.
+    internal sealed class DataMisalignedException : Exception
+    {
+        public DataMisalignedException() { }
+    }
+
     internal sealed class InvalidCastException : Exception
     {
         public InvalidCastException() { }

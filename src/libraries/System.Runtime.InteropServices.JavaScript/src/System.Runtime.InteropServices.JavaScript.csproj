@@ -10,15 +10,11 @@
   <PropertyGroup>
     <TargetPlatformIdentifier>$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</TargetPlatformIdentifier>
     <GeneratePlatformNotSupportedAssemblyMessage Condition="'$(TargetPlatformIdentifier)' != 'browser'">SR.SystemRuntimeInteropServicesJavaScript_PlatformNotSupported</GeneratePlatformNotSupportedAssemblyMessage>
-    <!-- NAOT-LLVM: the JS runtime of NativeAOT (the CoreCLR one) has no JS interop on other threads (JSWebWorker), so the JS
-         interop of every thread runs on the main thread, see "JSMainThread.NativeAOT.cs". -->
-    <JSInteropOnMainThread Condition="'$(TargetPlatformIdentifier)' == 'browser' and '$(WasmEnableThreads)' == 'true' and '$(RuntimeFlavor)' == 'CoreCLR'">true</JSInteropOnMainThread>
-    <FeatureWasmManagedThreads Condition="'$(TargetPlatformIdentifier)' == 'browser' and '$(WasmEnableThreads)' == 'true' and '$(JSInteropOnMainThread)' != 'true'">true</FeatureWasmManagedThreads>
+    <FeatureWasmManagedThreads Condition="'$(TargetPlatformIdentifier)' == 'browser' and '$(WasmEnableThreads)' == 'true'">true</FeatureWasmManagedThreads>
     <WasmEnableJsInteropByValue Condition="'$(TargetPlatformIdentifier)' == 'browser' and '$(WasmEnableJsInteropByValue)' == '' and '$(WasmEnableThreads)' == 'true'">true</WasmEnableJsInteropByValue>
     <WasmEnableJsInteropByValue Condition="'$(TargetPlatformIdentifier)' == 'browser' and '$(WasmEnableJsInteropByValue)' == '' and '$(RuntimeFlavor)' == 'CoreCLR'">true</WasmEnableJsInteropByValue>
     <WasmEnableJsInteropByValue Condition="'$(TargetPlatformIdentifier)' == 'browser' and '$(WasmEnableJsInteropByValue)' == ''">false</WasmEnableJsInteropByValue>
-    <DefineConstants Condition="'$(WasmEnableThreads)' == 'true' and '$(JSInteropOnMainThread)' != 'true'">$(DefineConstants);FEATURE_WASM_MANAGED_THREADS</DefineConstants>
-    <DefineConstants Condition="'$(JSInteropOnMainThread)' == 'true'">$(DefineConstants);JS_INTEROP_ON_MAIN_THREAD</DefineConstants>
+    <DefineConstants Condition="'$(WasmEnableThreads)' == 'true'">$(DefineConstants);FEATURE_WASM_MANAGED_THREADS</DefineConstants>
     <DefineConstants Condition="'$(WasmEnableJsInteropByValue)' == 'true'">$(DefineConstants);ENABLE_JS_INTEROP_BY_VALUE</DefineConstants>
     <DefineConstants Condition="'$(RuntimeFlavor)' == 'Mono'">$(DefineConstants);MONO</DefineConstants>
     <DefineConstants Condition="'$(RuntimeFlavor)' == 'CoreCLR'">$(DefineConstants);CORECLR</DefineConstants>
@@ -51,7 +47,6 @@
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSHostImplementation.Mono.cs" Condition="'$(RuntimeFlavor)' == 'Mono'" />
     <!-- NAOT-LLVM: "JSHostImplementation.CoreCLR.cs" finds the exported methods with reflection, we use WASM exports. -->
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSHostImplementation.NativeAOT.cs" Condition="'$(RuntimeFlavor)' == 'CoreCLR'" />
-    <Compile Include="System\Runtime\InteropServices\JavaScript\JSMainThread.NativeAOT.cs" Condition="'$(JSInteropOnMainThread)' == 'true'" />
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSHostImplementation.Types.cs" />
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSMarshalerArgument.cs" />
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSException.cs" />
@@ -81,10 +76,12 @@
   </ItemGroup>
 
   <!-- only include threads support when WasmEnableThreads is enabled -->
-  <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'browser' and '$(FeatureWasmManagedThreads)' == 'true'">
+  <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'browser' and '$(WasmEnableThreads)' == 'true'">
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSWebWorker.cs" />
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSSynchronizationContext.cs" />
     <Compile Include="System\Runtime\InteropServices\JavaScript\JSAsyncTaskScheduler.cs" />
+    <!-- NAOT-LLVM: what the Mono runtime implements in natives, see the file. -->
+    <Compile Include="System\Runtime\InteropServices\JavaScript\JSThreads.NativeAOT.cs" Condition="'$(RuntimeFlavor)' == 'CoreCLR'" />
   </ItemGroup>
   <ItemGroup Condition="'$(WasmEnableThreads)' == 'true'">
     <ApiCompatSuppressionFile Include="CompatibilitySuppressions.xml;CompatibilitySuppressions.WasmThreads.xml" />

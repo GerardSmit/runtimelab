@@ -152,6 +152,11 @@ namespace System.Net.Http
 
         protected internal override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+#if FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: wasi:http is a WASI preview 2 interface, and a threaded (wasi-threads) module can't import it.
+            await Task.CompletedTask.ConfigureAwait(false);
+            throw new PlatformNotSupportedException();
+#else
             var wasiRequest = new WasiRequestWrapper();
             try
             {
@@ -164,6 +169,7 @@ namespace System.Net.Http
                 wasiRequest.Dispose();
                 throw;
             }
+#endif
         }
 
         #region PlatformNotSupported

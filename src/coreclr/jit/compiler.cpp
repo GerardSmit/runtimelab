@@ -4994,7 +4994,8 @@ void Compiler::compCompile(void** methodCodePtr, uint32_t* methodCodeSize, JitFl
     DoPhase(this, PHASE_EXPAND_STACK_ARR, &Compiler::fgExpandStackArrayAllocations);
 
 #ifdef TARGET_LLVM
-    m_llvm->MarkLoopsForGcPolls(); // NAOT-LLVM: no hijacking on WASM, so threaded code polls in loops.
+    m_llvm->MarkLoopsForGcPolls(); // NAOT-LLVM: no hijacking on WASM, so threaded code polls in loops
+    m_llvm->InsertEntryGcPoll();   // and in methods that can recurse.
 #endif // TARGET_LLVM
 
     // Insert GC Polls

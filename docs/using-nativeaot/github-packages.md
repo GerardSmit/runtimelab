@@ -52,6 +52,7 @@ The packages are built and tested with the same WebAssembly tool versions as .NE
 | Emscripten | 6.0.2 | `src/mono/browser/emscripten-version.txt` |
 | WASI SDK | 33.0 | `eng/wasm/wasi-sdk-version.txt` |
 | wasmtime (for running/testing) | 45.0.0 | `src/mono/wasi/wasmtime-version.txt` |
+| wasmtime (for running/testing threaded WASI) | see [threads on WASI](wasi-threads.md) | `eng/pipelines/runtimelab/wasmtime-threads-version.txt` |
 
 For `browser-wasm`, point the `EMSDK` environment variable at an [emsdk](https://github.com/emscripten-core/emsdk) checkout with that version installed and activated (`./emsdk install 6.0.2 && ./emsdk activate 6.0.2`). For `wasi-wasm`, set `WASI_SDK_PATH` to an extracted [WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases). See [prerequisites](prerequisites.md).
 
@@ -137,4 +138,5 @@ The RID stays unchanged. The build looks up the threaded runtime under
 `runtimes/multithread.<rid>`. Omitting the property and reference keeps the
 single-threaded runtime. Browser builds require shared memory and web workers,
 typically with COOP and COEP response headers. WASI builds use the preview 1
-threads sysroot and require a host implementing `wasi.thread-spawn`.
+threads sysroot and require a host implementing `wasi.thread-spawn`, see
+[threads on WASI](wasi-threads.md).

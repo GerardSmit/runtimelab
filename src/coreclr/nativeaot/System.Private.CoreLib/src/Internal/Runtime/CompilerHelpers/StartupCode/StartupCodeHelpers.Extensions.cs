@@ -46,8 +46,8 @@ namespace Internal.Runtime.CompilerHelpers
 
         internal static unsafe void InitializeCommandLineArgs(int argc, sbyte** argv)
         {
-#if TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
-            // NAOT-LLVM: The waits of Main can suspend the "main" export (WasmJspi.Browser.Threads.cs).
+#if TARGET_BROWSER
+            // NAOT-LLVM: The waits of Main can suspend the "main" export (WasmJspi.Browser.cs).
             if (WasmJspi.IsSupported)
             {
                 WasmJspi.OnMainStarting();
@@ -95,7 +95,7 @@ namespace Internal.Runtime.CompilerHelpers
                 ReachabilityInstrumentationSupport.Shutdown();
             }
 
-#if TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
+#if TARGET_BROWSER
             // NAOT-LLVM: See InitializeCommandLineArgs.
             if (WasmJspi.IsSupported)
             {

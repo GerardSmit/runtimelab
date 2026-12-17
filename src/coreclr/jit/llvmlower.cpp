@@ -206,6 +206,83 @@ void Llvm::MarkLoopsForGcPolls()
     }
 }
 
+//------------------------------------------------------------------------
+// InsertEntryGcPoll: Poll for a GC on entry to methods that can make more
+// than one call without looping.
+//
+// Recursion has no back edges for "MarkLoopsForGcPolls" to poll on. Most
+// methods call something, so rather than polling in all of them, only
+// methods with two or more call sites poll, on entry. A method with one call
+// site makes at most one call per invocation (a loop around the call polls
+// on its back edge), so code that runs without polling only descends into
+// callees, which the stack bounds, and returns from callees that were chains
+// of such calls themselves. A method that can make several calls, such as a
+// tree walk, can run for an unbounded time without returning, so it polls.
+//
+// Tail calls need the stack to bound them. Explicit tail calls poll before
+// the call ("lowerCall"). LLVM can turn self-recursion into a loop, so self-
+// recursive methods poll, and methods that do not poll disable its tail call
+// optimizations ("disable-tail-calls"), which would otherwise turn mutual
+// recursion into a loop after inlining, or reuse the stack frame.
+//
+// Not counted are calls that never return (they throw, and the dispatch of
+// an exception polls), helper calls (they do not recurse into managed code,
+// a class constructor runs once) and P/Invokes (which are safe points).
+// Reverse P/Invoke methods wait for a GC on entry already.
+//
+void Llvm::InsertEntryGcPoll()
+{
+    if ((JitConfig.JitGcPollLoops() == 0) || _compiler->opts.IsReversePInvoke())
+    {
+        return;
+    }
+
+    unsigned callCount = 0;
+    bool anyCalls = false;
+    bool isRecursive = false;
+    for (BasicBlock* const block : _compiler->Blocks())
+    {
+        for (Statement* const stmt : block->Statements())
+        {
+            for (GenTree* const node : stmt->TreeList())
+            {
+                if (!node->IsCall() || node->AsCall()->IsHelperCall() || node->AsCall()->IsUnmanaged())
+                {
+                    continue;
+                }
+
+                GenTreeCall* call = node->AsCall();
+                anyCalls = true;
+                if ((call->gtCallType == CT_USER_FUNC) && (call->gtCallMethHnd == m_info->compMethodHnd))
+                {
+                    isRecursive = true;
+                }
+                if (!call->IsNoReturn())
+                {
+                    callCount++;
+                }
+            }
+        }
+    }
+
+    if ((callCount < 2) && !isRecursive)
+    {
+        // Keep LLVM from removing the calls that bound this method's time without a poll.
+        m_disableTailCalls = anyCalls;
+        return;
+    }
+
+    JITDUMP("Inserting a GC poll on entry: %u call sites%s\n", callCount, isRecursive ? ", recursive" : "");
+    // A call poll in a block marked for one goes at its start. The first block has no predecessors, so no
+    // back edge leaves it and "MarkLoopsForGcPolls" has not marked it for "fgInsertGCPolls".
+    BasicBlock* block = _compiler->fgFirstBB;
+    assert(!block->HasFlag(BBF_NEEDS_GCPOLL));
+    block->SetFlags(BBF_NEEDS_GCPOLL);
+    BasicBlock* pollBlock = _compiler->fgCreateGCPoll(Compiler::GCPOLL_CALL, block);
+    assert(pollBlock == block);
+    block->RemoveFlags(BBF_NEEDS_GCPOLL);
+}
+
 void Llvm::Lower()
 {
     initializeFunclets();
@@ -632,7 +709,7 @@ void Llvm::lowerRethrow(GenTreeCall* callNode)
     // By IR invariants, CATCH_ARG must either be the first node in a handler, or not present at all.
     BasicBlock* catchArgBlock = ehDsc->ebdHndBeg;
     LIR::Range& catchArgRange = LIR::AsRange(catchArgBlock);
-    GenTree* nonPhiNode = catchArgRange.FirstNonPhiNode();
+    GenTree* nonPhiNode = FirstNonPhiNode(catchArgRange);
     GenTree* catchArgNode;
     if ((nonPhiNode == nullptr) || !nonPhiNode->OperIs(GT_CATCH_ARG))
     {
@@ -1767,8 +1844,6 @@ void Llvm::initializePreciseVirtualUnwindFrame(const uint8_t* gcMap)
 
 bool Llvm::addVirtualUnwindFrameForExceptionHandling()
 {
-    // TODO-LLVM: make a distinct flag; using this alias avoids conflicts.
-    static const BasicBlockFlags BBF_MAY_THROW = BBF_HAS_CALL;
     static const unsigned UNWIND_INDEX_GROUP_NONE = -1;
 
     // Build the mapping of EH table indices to unwind indices.
@@ -1780,16 +1855,15 @@ bool Llvm::addVirtualUnwindFrameForExceptionHandling()
     }
 
     // Compute which blocks may throw and thus need an up-to-date unwind index.
+    BitVecTraits blockTraits(_compiler->fgBBNumMax + 1, _compiler);
+    BitVec blocksThatMayThrow = BitVecOps::MakeEmpty(&blockTraits);
     for (BasicBlock* block : _compiler->Blocks())
     {
-        // BBF_MAY_THROW overlaps with BBF_HAS_CALL.
-        block->RemoveFlags(BBF_MAY_THROW);
-
         for (GenTree* node : LIR::AsRange(block))
         {
             if (mayPhysicallyThrow(node))
             {
-                block->SetFlags(BBF_MAY_THROW);
+                BitVecOps::AddElemD(&blockTraits, blocksThatMayThrow, block->bbNum);
                 break;
             }
         }
@@ -1811,15 +1885,19 @@ bool Llvm::addVirtualUnwindFrameForExceptionHandling()
         Llvm* m_llvm;
         Compiler* m_compiler;
         ArrayStack<unsigned>* m_indexMap;
+        BitVecTraits* m_blockTraits;
+        BitVec m_blocksThatMayThrow;
         ArrayStack<UnwindIndexGroup> m_groups;
         ArrayStack<IndexDef> m_definedIndices;
         unsigned m_initialIndexValue = UNWIND_INDEX_NOT_IN_TRY;
 
     public:
-        Inserter(Llvm* llvm, ArrayStack<unsigned>* indexMap)
+        Inserter(Llvm* llvm, ArrayStack<unsigned>* indexMap, BitVecTraits* blockTraits, BitVec blocksThatMayThrow)
             : m_llvm(llvm)
             , m_compiler(llvm->_compiler)
             , m_indexMap(indexMap)
+            , m_blockTraits(blockTraits)
+            , m_blocksThatMayThrow(blocksThatMayThrow)
             , m_groups(m_compiler->getAllocator(CMK_Codegen))
             , m_definedIndices(m_compiler->getAllocator(CMK_Codegen))
         {
@@ -1834,7 +1912,8 @@ bool Llvm::addVirtualUnwindFrameForExceptionHandling()
         {
             // Exceptions thrown in filters do not unwind to their enclosing protected region and are
             // instead always caught by the dispatcher. Thus, filter blocks do not need the unwind index.
-            return block->HasFlag(BBF_MAY_THROW) && !m_llvm->isBlockInFilter(block);
+            return BitVecOps::IsMember(m_blockTraits, m_blocksThatMayThrow, block->bbNum) &&
+                   !m_llvm->isBlockInFilter(block);
         }
 
         unsigned GetUnwindIndexForBlock(BasicBlock* block)
@@ -1952,7 +2031,7 @@ bool Llvm::addVirtualUnwindFrameForExceptionHandling()
 
                 // No need to lower these nodes at this point in time.
                 LIR::Range& blockRange = LIR::AsRange(def.Block);
-                GenTree* insertionPoint = blockRange.FirstNonPhiOrCatchArgNode();
+                GenTree* insertionPoint = FirstNonPhiOrCatchArgNode(blockRange);
                 blockRange.InsertBefore(insertionPoint, indexValueNode);
                 blockRange.InsertBefore(insertionPoint, indexValueStore);
             }
@@ -2217,7 +2296,7 @@ bool Llvm::addVirtualUnwindFrameForExceptionHandling()
 #endif // DEBUG
     };
 
-    Inserter inserter(this, indexMap);
+    Inserter inserter(this, indexMap, &blockTraits, blocksThatMayThrow);
 
     // We will use the more precise algorithm when optimizing.
     if (_compiler->m_domTree != nullptr)

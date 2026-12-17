@@ -31,11 +31,29 @@ Note that it is important to use _the same version_ for both packages to avoid p
 
 ## Adjust the project configuration
 
-NativeAOT-LLVM is not integrated into the SDK, so first remove
+Set up the project as follows for WebAssembly. `PublishAot` needs the extra `KnownILCompilerPack` item: the SDK has no compiler for the WebAssembly runtime identifiers and otherwise stops with `NETSDK1203: Ahead-of-time compilation is not supported for the target runtime identifier 'browser-wasm'`, before it restores any package. The item tells it to use the packages from the previous step instead (set `IlcLlvmPackageVersion` to the exact version of those packages):
 ```xml
-<PublishAot>true</PublishAot>
+<PropertyGroup>
+  <IlcLlvmPackageVersion>11.0.1-dev</IlcLlvmPackageVersion>
+  <PublishAot>true</PublishAot>
+  <NativeCodeGen>llvm</NativeCodeGen>
+  <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+</PropertyGroup>
+
+<ItemGroup>
+  <KnownILCompilerPack Remove="Microsoft.DotNet.ILCompiler" />
+  <KnownILCompilerPack Include="Microsoft.DotNet.ILCompiler.LLVM"
+                       TargetFramework="net11.0"
+                       ILCompilerPackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler.LLVM"
+                       ILCompilerRuntimePackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler.LLVM"
+                       ILCompilerPackVersion="$(IlcLlvmPackageVersion)"
+                       ILCompilerPortableRuntimeIdentifiers="win-x64;linux-x64;browser-wasm;wasi-wasm"
+                       ILCompilerRuntimeIdentifiers="win-x64;linux-x64;browser-wasm;wasi-wasm" />
+</ItemGroup>
 ```
-from any `PropertyGroup` tags if you have it. Instead, add
+The runtime identifiers of the machine that compiles (`win-x64`, `linux-x64`, and so on) must be in both lists. See the [smoke test project](../../eng/pipelines/runtimelab/smoke-test-publishaot/PublishAotSmokeTest.csproj).
+
+Without `PublishAot`, the packages compile the application when it is published for a WebAssembly runtime identifier. In that case leave the item out and add
 ```xml
 <PropertyGroup>
   <PublishTrimmed>true</PublishTrimmed>
@@ -43,6 +61,10 @@ from any `PropertyGroup` tags if you have it. Instead, add
   <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
 </PropertyGroup>
 ```
+
+Only `dotnet publish` uses NativeAOT. In projects of the SDK's WebAssembly workloads (Blazor WebAssembly and others), build and run keep using the SDK's Mono runtime, and its runtime pack is still restored.
+
+For the native targets (such as `win-x64`), `PublishAot` together with `<NativeCodeGen>llvm</NativeCodeGen>` selects the LLVM compiler; see the [smoke test project](../../eng/pipelines/runtimelab/smoke-test/SmokeTest.csproj).
 
 Note that the wasm-tools workload is identified as a dependency even though its not used, and this confuses the toolchain, hence `MSBuildEnableWorkloadResolver=false`.
 
@@ -74,7 +96,8 @@ Additionally, NativeAOT-LLVM supports the following properties:
 - `WasmEnableExceptionHandling`: `true` (the default for `browser-wasm`) uses WebAssembly exceptions for .NET exceptions; `false` uses a larger and slower fallback (Emscripten's JavaScript exceptions on the browser, emulated exceptions on WASI).
 - `WasmEnableLegacyExceptionHandling`: WebAssembly exceptions use the standardized instructions (`try_table`, `throw_ref`) by default, which need Chrome 137, Firefox 131, Safari 18.4 or Node.js 24 or later. Set this to `true` to use the legacy instructions (`try`, `catch`, `rethrow`) instead, for older engines.
 - `WasmPThreadPoolInitialSize`: on a threaded `browser-wasm` build (`WasmEnableThreads`), the number of web workers loaded for threads before `Main` runs, as a number or a JavaScript expression. The `pthreadPoolInitialSize` of the `dotnet.js` config takes precedence. A browser starts a web worker only once the main thread returns to its event loop, and `Main` runs on the main thread, so the threads which are running at the same time while `Main` waits need a loaded worker each. The default has room for the threads of the thread pool (up to its maximum, 10 by default, or its minimum, `ThreadPoolMaxThreads` and `ThreadPoolMinThreads`) and the runtime's own; an app that starts threads of its own and waits for them on the main thread adds those. A thread which ended gives its worker back even while `Main` waits. A thread which finds no loaded worker waits for one, and starts once another thread ends (an idle thread pool thread does after 20 seconds) or the main thread returns to its event loop; the console shows a warning the first time. The pool keeps `pthreadPoolUnusedSize` (1 by default) more workers loading for threads started later.
-- `WasmEnableJspi` (`browser-wasm`, not with `DotNetJsApi`): `true` makes the blocking waits of `Main` (`Task.Wait`, `.Result`, wait handles, `Thread.Join`, `Monitor.Wait`, contended locks, `Thread.Sleep`) on the browser's main thread return to the event loop until they end, with [JavaScript Promise Integration](https://github.com/WebAssembly/js-promise-integration) (JSPI). It needs Chrome or Edge 137, Firefox 153, Safari 27 or Node.js 25 or later (Node.js 24 with `--experimental-wasm-jspi`). Without threads, such a wait on an incomplete task otherwise throws. With `WasmEnableThreads`, the event loop that runs during a wait creates and loads the web workers of new threads, so `Main` can wait for more threads than the preloaded workers. Code that the event loop runs on the main thread while `Main` waits, such as a callback from JavaScript, can't wait itself, nor enter a lock that it already holds: both throw.
+- `WasmProcessorCount`: the number of processors that `Environment.ProcessorCount` reports on `wasi-wasm`, which has no API for it (1 without this property). A threaded build (`WasmEnableThreads`) reports 4 by default. `DOTNET_PROCESSOR_COUNT` overrides it at run time. The runtime can't create more threads than the host allows: the number is what the app assumes, not a measurement.
+- `WasmEnableJspi` (`browser-wasm`): `true` makes the blocking waits of `Main` (`Task.Wait`, `.Result`, wait handles, `Thread.Join`, `Monitor.Wait`, contended locks, `Thread.Sleep`) on the browser's main thread return to the event loop until they end, with [JavaScript Promise Integration](https://github.com/WebAssembly/js-promise-integration) (JSPI). It needs Chrome or Edge 137, Firefox 153, Safari 27 or Node.js 25 or later (Node.js 24 with `--experimental-wasm-jspi`). Without threads, such a wait on an incomplete task otherwise throws. With `WasmEnableThreads`, the event loop that runs during a wait creates and loads the web workers of new threads, so `Main` can wait for more threads than the preloaded workers. Code that the event loop runs on the main thread while `Main` waits, such as a callback from JavaScript, can't wait itself, nor enter a lock that it already holds: both throw. With `DotNetJsApi`, only the entry point that the JS runtime starts (`runMain`, `dotnet.run()`) is asynchronous, and the loader awaits it, so the JavaScript API doesn't change; the `[JSExport]` methods and the other calls from JavaScript stay synchronous, so a blocking wait in them throws, and so does one after `Main` returned (such as in a continuation).
 - `WasmUseBrowserCompression` (`browser-wasm`, needs `WasmEnableJspi`): `true` backs the deflate, zlib and gzip streams by the browser's `CompressionStream` and `DecompressionStream` instead of zlib, which makes the module smaller. See [Compression by the browser](browser-size.md#compression-by-the-browser) for the limits.
 
 - `IlcLlvmLto` (`wasi-wasm`): `full` or `thin` compiles the app with link-time optimization, so that code is optimized and inlined across the modules that are otherwise compiled separately. The runtime's native libraries stay as they are. Native libraries of your own that are built with `-flto` take part too, and then every P/Invoke of a function in them must have its real signature: a mismatched one, even next to a correct one, makes the calls of that function trap.
@@ -135,6 +158,8 @@ This will create an import from the `wasi_snapshot_preview1` module with the fun
 ```
 (import "wasi_snapshot_preview1" "random_get" (func $random_get (type 3)))
 ```
+On `browser-wasm`, the compiler also generates the JavaScript library which Emscripten needs for such imports from other modules, so the strict link accepts them. The imports of hand-written native code (C or a native library) that the application supplies the same way when it instantiates the WebAssembly module are not known to the compiler: list their names in the `WasmImportSymbol` item group, e.g. `<WasmImportSymbol Include="MyImportedFunction" />`. Any other undefined symbol fails the link.
+
 Note: `WasmImportLinkageAttribute` is currently only available in the nightly SDK. You can either build against the nightly SDK or you can define this attribute in your code:
 ```cs
 namespace System.Runtime.InteropServices

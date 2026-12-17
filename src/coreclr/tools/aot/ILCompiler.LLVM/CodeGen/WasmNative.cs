@@ -3,24 +3,8 @@
 
 namespace ILCompiler.ObjectWriter
 {
-    public enum WasmSectionId
-    {
-        Invalid = -1,
-        Custom,
-        Type,
-        Import,
-        Function,
-        Table,
-        Memory,
-        Global,
-        Export,
-        Start,
-        Element,
-        Code,
-        Data,
-        DataCount
-    }
-
+    // The relocation types of the WebAssembly object file linking convention. Section ids are upstream's
+    // "WasmSectionType"; the relocation types there ("RelocType") do not carry these numbers.
     public enum WasmRelocationKind
     {
         R_WASM_FUNCTION_INDEX_LEB,

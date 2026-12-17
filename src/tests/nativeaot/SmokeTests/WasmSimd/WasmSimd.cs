@@ -31,6 +31,7 @@ public static unsafe class Program
         TestAbiAndStorage();
         TestKernels();
         TestWidening();
+        TestVectorOfT();
 
         Console.WriteLine(s_failures == 0 ? "WasmSimd: all tests passed" : $"WasmSimd: {s_failures} failure(s)");
         return s_failures == 0 ? 0 : 1;
@@ -409,5 +410,220 @@ public static unsafe class Program
         // The zeroing conversions.
         Check("Vector3 AsVector128 upper lane", vector3.AsVector128().AsUInt32().GetElement(3) == 0);
         Check("Vector2 AsVector128 upper lanes", (vector2.AsVector128().AsUInt32().GetElement(2) | vector2.AsVector128().AsUInt32().GetElement(3)) == 0);
+    }
+
+    // Vector<T> is a 16-byte vector with Wasm SIMD, compiled like Vector128<T>.
+    [MethodImpl(MethodImplOptions.NoInlining)] private static Vector<T> AddT<T>(Vector<T> a, Vector<T> b) => a + b;
+    [MethodImpl(MethodImplOptions.NoInlining)] private static Vector<T> SubT<T>(Vector<T> a, Vector<T> b) => a - b;
+    [MethodImpl(MethodImplOptions.NoInlining)] private static Vector<T> MulT<T>(Vector<T> a, Vector<T> b) => a * b;
+    [MethodImpl(MethodImplOptions.NoInlining)] private static Vector<T> XorT<T>(Vector<T> a, Vector<T> b) => a ^ b;
+    [MethodImpl(MethodImplOptions.NoInlining)] private static Vector<T> MinT<T>(Vector<T> a, Vector<T> b) => Vector.Min(a, b);
+    [MethodImpl(MethodImplOptions.NoInlining)] private static Vector<T> MaxT<T>(Vector<T> a, Vector<T> b) => Vector.Max(a, b);
+    [MethodImpl(MethodImplOptions.NoInlining)] private static Vector<T> EqT<T>(Vector<T> a, Vector<T> b) => Vector.Equals(a, b);
+    [MethodImpl(MethodImplOptions.NoInlining)] private static Vector<T> LtT<T>(Vector<T> a, Vector<T> b) => Vector.LessThan(a, b);
+    [MethodImpl(MethodImplOptions.NoInlining)] private static Vector<T> SelectT<T>(Vector<T> m, Vector<T> a, Vector<T> b) => Vector.ConditionalSelect(m, a, b);
+    [MethodImpl(MethodImplOptions.NoInlining)] private static bool OpEqT<T>(Vector<T> a, Vector<T> b) => a == b;
+    [MethodImpl(MethodImplOptions.NoInlining)] private static T SumT<T>(Vector<T> a) => Vector.Sum(a);
+    [MethodImpl(MethodImplOptions.NoInlining)] private static T DotT<T>(Vector<T> a, Vector<T> b) => Vector.Dot(a, b);
+    [MethodImpl(MethodImplOptions.NoInlining)] private static Vector<T> SplatT<T>(T value) => new Vector<T>(value);
+    [MethodImpl(MethodImplOptions.NoInlining)] private static T GetT<T>(Vector<T> a, int index) => a[index];
+
+    private static void CheckElements<T>(string name, Vector<T> actual, Func<int, T> expected) where T : unmanaged
+    {
+        CheckElements(name, actual.AsVector128(), expected);
+    }
+
+    private static void TestVectorOfT()
+    {
+        Check("Vector.IsHardwareAccelerated", Vector.IsHardwareAccelerated);
+        Check("Vector<byte>.Count", Vector<byte>.Count == 16);
+        Check("Vector<int>.Count", Vector<int>.Count == 4);
+        Check("Vector<double>.Count", Vector<double>.Count == 2);
+        Check("sizeof(Vector<long>)", Unsafe.SizeOf<Vector<long>>() == 16);
+
+        TestVectorOfTType<sbyte>(isByte: true);
+        TestVectorOfTType<byte>(isByte: true);
+        TestVectorOfTType<short>();
+        TestVectorOfTType<ushort>();
+        TestVectorOfTType<int>();
+        TestVectorOfTType<uint>();
+        TestVectorOfTType<long>();
+        TestVectorOfTType<ulong>();
+        TestVectorOfTType<float>();
+        TestVectorOfTType<double>();
+
+        TestVectorOfTAbiAndStorage();
+        TestVectorOfTKernels();
+    }
+
+    private static void TestVectorOfTType<T>(bool isByte = false) where T : unmanaged, INumber<T>, IBitwiseOperators<T, T, T>
+    {
+        T[] xs = Values<T>(3);
+        T[] ys = Values<T>(4);
+        ys[1] = xs[1]; // At least one equal element.
+        Vector<T> x = new Vector<T>(xs);
+        Vector<T> y = Vector.LoadUnsafe(ref ys[0]);
+        int count = Vector<T>.Count;
+
+        CheckElements("Vector<T>(T[])", x, i => xs[i]);
+        CheckElements("Vector.Add", AddT(x, y), i => xs[i] + ys[i]);
+        CheckElements("Vector.Subtract", SubT(x, y), i => xs[i] - ys[i]);
+        if (!isByte)
+        {
+            CheckElements("Vector.Multiply", MulT(x, y), i => xs[i] * ys[i]);
+        }
+        CheckElements("Vector.Xor", XorT(x, y), i => xs[i] ^ ys[i]);
+        CheckElements("Vector.Min", MinT(x, y), i => T.Min(xs[i], ys[i]));
+        CheckElements("Vector.Max", MaxT(x, y), i => T.Max(xs[i], ys[i]));
+        CheckElements("Vector.Equals", EqT(x, y), i => Mask<T>(xs[i] == ys[i]));
+        CheckElements("Vector.LessThan", LtT(x, y), i => Mask<T>(xs[i] < ys[i]));
+        CheckElements("Vector.ConditionalSelect", SelectT(LtT(x, y), x, y), i => xs[i] < ys[i] ? xs[i] : ys[i]);
+        Check($"Vector<{typeof(T).Name}> op_Equality", OpEqT(x, x) && !OpEqT(x, y));
+
+        T sum = T.Zero;
+        T dot = T.Zero;
+        for (int i = 0; i < count; i++)
+        {
+            sum += xs[i];
+            dot += xs[i] * ys[i];
+        }
+        Check($"Vector.Sum<{typeof(T).Name}>", BitEquals(SumT(x), sum));
+        if (!isByte && typeof(T) != typeof(float)) // The float products are not exact, so the order of the sum matters.
+        {
+            Check($"Vector.Dot<{typeof(T).Name}>", BitEquals(DotT(x, y), dot));
+        }
+
+        T value = Opaque(xs[count - 1]);
+        CheckElements("Vector<T>(T)", SplatT(value), i => value);
+        for (int i = 0; i < count; i++)
+        {
+            if (!BitEquals(GetT(x, Opaque(i)), xs[i]))
+            {
+                Check($"Vector<{typeof(T).Name}>[{i}]", false);
+            }
+        }
+
+        // Vector<T> and Vector128<T> are the same 16 bytes.
+        Check($"Vector<{typeof(T).Name}>.AsVector128", Vector128.EqualsAll(Opaque(x).AsVector128(), Vector128.LoadUnsafe(ref xs[0])));
+        Check($"Vector128<{typeof(T).Name}>.AsVector", Opaque(Vector128.LoadUnsafe(ref ys[0])).AsVector() == y);
+    }
+
+    private struct VectorOfTHolder
+    {
+        public byte Before;
+        public Vector<int> Vector;
+        public short After;
+    }
+
+    private class VectorOfTBox
+    {
+        public byte Padding;
+        public Vector<float> Vector;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Vector<int> ManyArgsT(int a, Vector<int> v1, long b, Vector<int> v2, VectorOfTHolder h, double c)
+    {
+        return v1 * new Vector<int>(a) + v2 * new Vector<int>((int)b) + h.Vector + new Vector<int>((int)c);
+    }
+
+    private static void TestVectorOfTAbiAndStorage()
+    {
+        Vector<int> v1 = Vector128.Create(1, 2, 3, 4).AsVector();
+        Vector<int> v2 = Vector128.Create(10, 20, 30, 40).AsVector();
+        VectorOfTHolder h = new VectorOfTHolder { Before = 7, Vector = new Vector<int>(100), After = 8 };
+        CheckElements("Vector<T> ManyArgs", ManyArgsT(2, v1, 3, v2, h, 1000.0), i => (i + 1) * 2 + (i + 1) * 10 * 3 + 100 + 1000);
+        Check("Vector<T> holder fields", h.Before == 7 && h.After == 8);
+
+        VectorOfTBox box = new VectorOfTBox { Vector = new Vector<float>(1.5f) };
+        box.Vector *= Opaque(new Vector<float>(2f));
+        CheckElements("Vector<T> box", box.Vector, i => 3f);
+
+        Vector<ushort>[] array = new Vector<ushort>[3];
+        for (int i = 0; i < array.Length; i++)
+        {
+            array[i] = new Vector<ushort>((ushort)(i * 5));
+        }
+        CheckElements("Vector<T> array", array[2] - array[1], i => (ushort)5);
+
+        byte* buffer = stackalloc byte[40];
+        for (int i = 0; i < 40; i++)
+        {
+            buffer[i] = (byte)i;
+        }
+        Vector<byte> unaligned = Vector.Load(buffer + 5);
+        CheckElements("Vector<T> unaligned load", unaligned, i => (byte)(i + 5));
+        (unaligned + Vector<byte>.One).Store(buffer + 19);
+        Check("Vector<T> unaligned store", buffer[19] == 6 && buffer[34] == 21 && buffer[18] == 18 && buffer[35] == 35);
+    }
+
+    // Typical Vector<T> loops, as in code written for any vector width.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long SumKernel(ReadOnlySpan<int> values)
+    {
+        Vector<long> sum = Vector<long>.Zero;
+        int i = 0;
+        for (; i <= values.Length - Vector<int>.Count; i += Vector<int>.Count)
+        {
+            Vector.Widen(new Vector<int>(values.Slice(i)), out Vector<long> low, out Vector<long> high);
+            sum += low + high;
+        }
+
+        long result = Vector.Sum(sum);
+        for (; i < values.Length; i++)
+        {
+            result += values[i];
+        }
+        return result;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int IndexOfKernel(ReadOnlySpan<byte> data, byte value)
+    {
+        Vector<byte> target = new Vector<byte>(value);
+        int i = 0;
+        for (; i <= data.Length - Vector<byte>.Count; i += Vector<byte>.Count)
+        {
+            Vector<byte> matches = Vector.Equals(new Vector<byte>(data.Slice(i)), target);
+            if (matches != Vector<byte>.Zero)
+            {
+                for (int j = 0; j < Vector<byte>.Count; j++)
+                {
+                    if (matches[j] != 0)
+                    {
+                        return i + j;
+                    }
+                }
+            }
+        }
+        for (; i < data.Length; i++)
+        {
+            if (data[i] == value)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static void TestVectorOfTKernels()
+    {
+        int[] values = new int[101];
+        long expectedSum = 0;
+        for (int i = 0; i < values.Length; i++)
+        {
+            values[i] = i * 20_000_000 - 7; // The sum does not fit an int.
+            expectedSum += values[i];
+        }
+        Check("Vector<T> SumKernel", SumKernel(values) == expectedSum);
+
+        byte[] data = new byte[100];
+        for (int i = 0; i < data.Length; i++)
+        {
+            data[i] = (byte)(i % 50);
+        }
+        Check("Vector<T> IndexOfKernel", IndexOfKernel(data, Opaque((byte)37)) == 37);
+        Check("Vector<T> IndexOfKernel tail", IndexOfKernel(data.AsSpan(0, 99), Opaque((byte)48)) == 48);
+        Check("Vector<T> IndexOfKernel missing", IndexOfKernel(data, Opaque((byte)200)) == -1);
     }
 }

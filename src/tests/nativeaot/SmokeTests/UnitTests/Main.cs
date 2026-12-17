@@ -6,9 +6,8 @@ using System.Runtime.CompilerServices;
 
 bool success = true;
 
-#if !CODEGEN_WASM || WASM_THREADS
+// NAOT-LLVM: BasicThreading runs without threads too, it only starts them where Thread.Start works.
 success &= RunTest(BasicThreading.Run);
-#endif
 success &= RunTest(Delegates.Run);
 success &= RunTest(Generics.Run);
 success &= RunTest(Interfaces.Run);

@@ -36,6 +36,11 @@ $Browser = $Target -eq "browser"
 # NAOT-LLVM: a browser test is a plain Emscripten program, <test root>/A/B/<name>/native/<name>.js next to its .wasm.
 $Wasmtime = $Browser ? (Get-Command node).Source : (Get-Command wasmtime).Source
 $ModuleFilter = $Browser ? "*.js" : "*.wasm"
+if ($Threads)
+{
+    . $PSScriptRoot/wasi-threads-wasmtime.ps1
+    Assert-WasiThreadsWasmtime $Wasmtime
+}
 function Test-PathPattern([string]$Path, [string[]]$Patterns)
 {
     foreach ($Pattern in $Patterns) { if ($Path -like $Pattern) { return $true } }

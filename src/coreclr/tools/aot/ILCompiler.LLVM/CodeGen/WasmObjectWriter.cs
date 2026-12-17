@@ -34,8 +34,8 @@ namespace ILCompiler.ObjectWriter
         private readonly LLVMCodegenCompilation _compilation = compilation;
         private readonly bool _is64Bit = compilation.NodeFactory.Target.PointerSize == 8;
 
-        private WasmSection _codeWasmSection = new(WasmSectionId.Code);
-        private WasmSection _dataWasmSection = new(WasmSectionId.Data);
+        private WasmSection _codeWasmSection = new(WasmSectionType.Code);
+        private WasmSection _dataWasmSection = new(WasmSectionType.Data);
 
         private ArrayBuilder<SymbolInfo> _symbols;
         private readonly Dictionary<ISymbolNode, int> _symbolNodeToSymbolIndexMap = [];
@@ -65,13 +65,13 @@ namespace ILCompiler.ObjectWriter
             // The object is written byte by byte (the relocations, the LEB128 values): buffer it in big blocks.
             using Stream stream = new BufferedStream(new FileStream(objectFilePath, FileMode.Create, FileAccess.Write, FileShare.Read, bufferSize: 1), 1 << 20);
             WriteWasmHeader(stream);
-            WriteWasmSection(WasmSectionId.Type, stream, static (w, s) => w.WriteTypeSection(s));
-            WriteWasmSection(WasmSectionId.Import, stream, static (w, s) => w.WriteImportSection(s));
-            WriteWasmSection(WasmSectionId.Function, stream, static (w, s) => w.WriteFunctionSection(s));
-            WriteWasmSection(WasmSectionId.DataCount, stream, static (w, s) => w.WriteDataCountSection(s));
-            WriteWasmSection(WasmSectionId.Code, stream, static (w, s) => w.WriteCodeSection(s));
-            WriteWasmSection(WasmSectionId.Data, stream, static (w, s) => w.WriteDataSection(s));
-            WriteWasmSection(WasmSectionId.Custom, stream, static (w, s) => w.WriteLinkingSection(s));
+            WriteWasmSection(WasmSectionType.Type, stream, static (w, s) => w.WriteTypeSection(s));
+            WriteWasmSection(WasmSectionType.Import, stream, static (w, s) => w.WriteImportSection(s));
+            WriteWasmSection(WasmSectionType.Function, stream, static (w, s) => w.WriteFunctionSection(s));
+            WriteWasmSection(WasmSectionType.DataCount, stream, static (w, s) => w.WriteDataCountSection(s));
+            WriteWasmSection(WasmSectionType.Code, stream, static (w, s) => w.WriteCodeSection(s));
+            WriteWasmSection(WasmSectionType.Data, stream, static (w, s) => w.WriteDataSection(s));
+            WriteWasmSection(WasmSectionType.Custom, stream, static (w, s) => w.WriteLinkingSection(s));
             WriteRelocationSectionForSection(stream, _codeWasmSection);
             WriteRelocationSectionForSection(stream, _dataWasmSection);
         }
@@ -572,12 +572,12 @@ namespace ILCompiler.ObjectWriter
                 return;
             }
 
-            WriteWasmSection(WasmSectionId.Custom, stream, (w, stream) =>
+            WriteWasmSection(WasmSectionType.Custom, stream, (w, stream) =>
             {
                 ReadOnlySpan<byte> name = section.Id switch
                 {
-                    WasmSectionId.Code => "reloc.CODE"u8,
-                    WasmSectionId.Data => "reloc.DATA"u8,
+                    WasmSectionType.Code => "reloc.CODE"u8,
+                    WasmSectionType.Data => "reloc.DATA"u8,
                     _ => throw new NotImplementedException()
                 };
 
@@ -630,7 +630,7 @@ namespace ILCompiler.ObjectWriter
             });
         }
 
-        private void WriteWasmSection(WasmSectionId id, Stream stream, Func<WasmObjectWriter, Stream, uint> write)
+        private void WriteWasmSection(WasmSectionType id, Stream stream, Func<WasmObjectWriter, Stream, uint> write)
         {
             if (WriteSection((byte)id, stream, write) != 0)
             {
@@ -828,7 +828,7 @@ namespace ILCompiler.ObjectWriter
         private static uint AlignUpAddend(uint value, uint alignment)
         {
             Debug.Assert(uint.IsPow2(alignment));
-            return (value + (alignment - 1)) & ~(alignment - 1) - value;
+            return ((value + (alignment - 1)) & ~(alignment - 1)) - value;
         }
 
         private struct SymbolInfo(Utf8String name)
@@ -886,12 +886,12 @@ namespace ILCompiler.ObjectWriter
             public static bool IsDataSymbol(ISymbolNode symbol) => !IsFunctionSymbol(symbol);
         }
 
-        private struct WasmSection(WasmSectionId id)
+        private struct WasmSection(WasmSectionType id)
         {
             private readonly Dictionary<LinkingSectionName, int> _nameToLinkingSectionIndexMap = [];
             private ArrayBuilder<LinkingSection> _linkingSections;
 
-            public WasmSectionId Id { get; } = id;
+            public WasmSectionType Id { get; } = id;
             public uint RelocationCount { get; private set; }
             public uint Index { get; set; } = InvalidIndex;
             public readonly Span<LinkingSection> LinkingSections => _linkingSections.AsSpan();
@@ -902,7 +902,7 @@ namespace ILCompiler.ObjectWriter
 
                 int nextIndex = _linkingSections.Count;
                 int index = nextIndex;
-                if (Id == WasmSectionId.Data) // Only the data section supports multiple chunks in a given linking section.
+                if (Id == WasmSectionType.Data) // Only the data section supports multiple chunks in a given linking section.
                 {
                     ref int indexViaMap = ref CollectionsMarshal.GetValueRefOrAddDefault(_nameToLinkingSectionIndexMap, name, out bool exists);
                     if (exists)

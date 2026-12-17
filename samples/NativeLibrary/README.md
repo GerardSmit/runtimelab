@@ -12,7 +12,7 @@ Open a new shell/command prompt window and run the following commands:
 > emrun NativeLibraryHost.html
 ```
 
-The build produces a `.js` file with the accompanying `.wasm` under `./bin/Release/net9.0/browser-wasm/publish` that the `NativeLibraryHost.html` references.
+The build produces a `.js` file with the accompanying `.wasm` under `./bin/Release/net11.0/browser-wasm/publish` that the `NativeLibraryHost.html` references.
 
 ## Loading native libraries from the host
 

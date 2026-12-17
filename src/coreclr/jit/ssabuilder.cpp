@@ -153,43 +153,6 @@ static Statement* GetPhiNode(BasicBlock* block, unsigned lclNum)
     return nullptr;
 }
 
-#if TARGET_LLVM
-/**
- * As GetPhiNode but uses Gentree rather than Statement.
- *
- * @param block The block for which the existence of a phi node needs to be checked.
- * @param lclNum The lclNum for which the occurrence of a phi node needs to be checked.
- *
- * @return If there is a phi node for the lclNum, returns the GT_PHI tree, else NULL.
- */
-static GenTree* GetPhiNodeForRationalIRForm(BasicBlock* block, unsigned lclNum)
-{
-    assert(block->IsLIR());
-
-    for (GenTree* tree : LIR::AsRange(block))
-    {
-        if (!tree->IsPhiNode())
-        {
-            break;
-        }
-
-        // skip the phi node to get to the GT_STORE_LCL_VAR
-        if (tree->OperIs(GT_PHI_ARG, GT_PHI))
-        {
-            continue;
-        }
-
-        assert(tree->OperIs(GT_STORE_LCL_VAR));
-        if (tree->AsLclVarCommon()->GetLclNum() == lclNum)
-        {
-            return tree->AsOp()->gtOp1;
-        }
-    }
-    
-    return nullptr;
-}
-#endif // TARGET_LLVM
-
 //------------------------------------------------------------------------
 // InsertPhi: Insert a new GT_PHI statement.
 //
@@ -230,31 +193,6 @@ Statement* SsaBuilder::InsertPhi(Compiler* comp, BasicBlock* block, unsigned lcl
     JITDUMP("Added PHI definition for V%02u at start of " FMT_BB ".\n", lclNum, block->bbNum);
     return stmt;
 }
-
-#if defined(TARGET_LLVM)
-void SsaBuilder::InsertPhiToRationalIRForm(BasicBlock* block, unsigned lclNum)
-{
-    assert(block->IsLIR());
-
-    var_types type     = m_compiler->lvaGetDesc(lclNum)->TypeGet();
-    GenTree*  phi      = new (m_compiler, GT_PHI) GenTreePhi(type);
-    GenTree*  storeLcl = m_compiler->gtNewStoreLclVarNode(lclNum, phi);
-
-    GenTree* insertionPoint = nullptr;
-    for (GenTree* node : LIR::AsRange(block))
-    {
-        if (!node->OperIs(GT_PHI))
-        {
-            insertionPoint = node;
-            break;
-        }
-    }
-    LIR::AsRange(block).InsertAtBeginning(phi);
-    LIR::AsRange(block).InsertBefore(insertionPoint, storeLcl);
-
-    JITDUMP("Added PHI definition for V%02u at start of " FMT_BB ".\n", lclNum, block->bbNum);
-}
-#endif // defined(TARGET_LLVM)
 
 //------------------------------------------------------------------------
 // AddPhiArg: Ensure an existing GT_PHI node contains an appropriate PhiArg
@@ -440,16 +378,13 @@ void SsaBuilder::InsertPhiFunctions()
                 }
 
                 // Check if we've already inserted a phi node.
-#if defined(TARGET_LLVM)
+#ifdef TARGET_LLVM
                 if (bbInDomFront->IsLIR())
                 {
-                    if (GetPhiNodeForRationalIRForm(bbInDomFront, lclNum) == nullptr)
-                    {
-                        InsertPhiToRationalIRForm(bbInDomFront, lclNum);
-                    }
+                    InsertPhiLIR(bbInDomFront, lclNum);
                 }
                 else
-#endif
+#endif // TARGET_LLVM
                 if (GetPhiNode(bbInDomFront, lclNum) == nullptr)
                 {
                     // We have a variable i that is defined in block j and live at l, and l belongs to dom frontier of
@@ -641,11 +576,13 @@ unsigned SsaBuilder::RenamePushDef(GenTree* defNode, BasicBlock* block, unsigned
 
 void SsaBuilder::RenamePushMemoryDef(GenTree* defNode, BasicBlock* block)
 {
-    if(block->IsLIR())
+#ifdef TARGET_LLVM
+    if (!HasMemorySsa(block))
     {
         return;
     }
-    
+#endif // TARGET_LLVM
+
     // Figure out if "defNode" may make a new GC heap state (if we care for this block).
     if (((block->bbMemoryHavoc & memoryKindSet(GcHeap)) != 0) || !m_compiler->ehBlockHasExnFlowDsc(block))
     {
@@ -756,57 +693,33 @@ void SsaBuilder::AddDefToEHSuccessorPhis(BasicBlock* block, unsigned lclNum, uns
 #ifdef DEBUG
         bool phiFound = false;
 #endif
-
-#if defined(TARGET_LLVM)
+#ifdef TARGET_LLVM
         if (succ->IsLIR())
         {
-            for (GenTree* tree : LIR::AsRange(succ))
-            {
-                if (!tree->IsPhiNode())
-                {
-                    break;
-                }
-
-                // skip the phi node to get to the GT_STORE_LCL_VAR
-                if (tree->OperIs(GT_PHI_ARG, GT_PHI))
-                {
-                    continue;
-                }
-
-                assert(tree->OperIs(GT_STORE_LCL_VAR));
-                if (tree->AsLclVarCommon()->GetLclNum() == lclNum)
-                {
-                    AddPhiArg(succ, nullptr, tree->gtGetOp1()->AsPhi(), lclNum, ssaNum, block);
-#ifdef DEBUG
-                    phiFound = true;
-#endif
-                }
-            }
+            INDEBUG(phiFound =) AddDefToEHSuccessorPhiLIR(block, succ, lclNum, ssaNum);
         }
         else
-#endif
+#endif // TARGET_LLVM
+        // A prefix of blocks statements will be SSA definitions.  Search those for "lclNum".
+        for (Statement* const stmt : succ->Statements())
         {
-            // A prefix of blocks statements will be SSA definitions.  Search those for "lclNum".
-            for (Statement* const stmt : succ->Statements())
+            // If the tree is not an SSA def, break out of the loop: we're done.
+            if (!stmt->IsPhiDefnStmt())
             {
-                // If the tree is not an SSA def, break out of the loop: we're done.
-                if (!stmt->IsPhiDefnStmt())
-                {
-                    break;
-                }
+                break;
+            }
 
-                GenTreeLclVar* phiDef = stmt->GetRootNode()->AsLclVar();
-                assert(phiDef->IsPhiDefn());
+            GenTreeLclVar* phiDef = stmt->GetRootNode()->AsLclVar();
+            assert(phiDef->IsPhiDefn());
 
-                if (phiDef->GetLclNum() == lclNum)
-                {
-                    // It's the definition for the right local.  Add "ssaNum" to the RHS.
-                    AddPhiArg(succ, stmt, phiDef->Data()->AsPhi(), lclNum, ssaNum, block);
+            if (phiDef->GetLclNum() == lclNum)
+            {
+                // It's the definition for the right local.  Add "ssaNum" to the RHS.
+                AddPhiArg(succ, stmt, phiDef->Data()->AsPhi(), lclNum, ssaNum, block);
 #ifdef DEBUG
-                    phiFound = true;
+                phiFound = true;
 #endif
-                    break;
-                }
+                break;
             }
         }
 
@@ -817,6 +730,7 @@ void SsaBuilder::AddDefToEHSuccessorPhis(BasicBlock* block, unsigned lclNum, uns
         EHblkDsc* ehDsc = m_compiler->ehGetBlockHndDsc(succ);
         assert(phiFound || ((ehDsc != nullptr) && !m_compiler->m_dfsTree->Contains(ehDsc->ebdTryBeg)));
 #endif
+
         return BasicBlockVisit::Continue;
     });
 }
@@ -898,17 +812,17 @@ void SsaBuilder::AddMemoryDefToEHSuccessorPhis(MemoryKind memoryKind, BasicBlock
 //
 void SsaBuilder::BlockRenameVariables(BasicBlock* block)
 {
+#ifdef TARGET_LLVM
+    if (block->IsLIR())
+    {
+        BlockRenameVariablesLIR(block);
+        return;
+    }
+#endif // TARGET_LLVM
+
     // First handle the incoming memory states.
     for (MemoryKind memoryKind : allMemoryKinds())
     {
-#ifdef TARGET_LLVM
-        // TODO-LLVM: LIR memory liveness is NYI upstream. Delete when that is fixed.
-        if (block->IsLIR())
-        {
-            break;
-        }
-#endif // TARGET_LLVM
-
         if ((memoryKind == GcHeap) && m_compiler->byrefStatesMatchGcHeapStates)
         {
             // ByrefExposed and GcHeap share any phi this block may have,
@@ -938,14 +852,12 @@ void SsaBuilder::BlockRenameVariables(BasicBlock* block)
         }
     }
 
-#if defined(TARGET_LLVM)
-    if (block->IsLIR())
+    // Walk the statements of the block and rename definitions and uses.
+    for (Statement* const stmt : block->Statements())
     {
-        // Walk the statements of the block and rename definitions and uses.
-            
-        for (GenTree* tree : LIR::AsRange(block))
+        for (GenTree* const tree : stmt->TreeList())
         {
-            if (tree->OperIsLocalStore())
+            if (tree->OperIsStore() || tree->OperIs(GT_CALL))
             {
                 RenameDef(tree, block);
             }
@@ -956,36 +868,6 @@ void SsaBuilder::BlockRenameVariables(BasicBlock* block)
             }
         }
     }
-    else
-    {
-#endif
-        // Walk the statements of the block and rename definitions and uses.
-        for (Statement* const stmt : block->Statements())
-        {
-            for (GenTree* const tree : stmt->TreeList())
-            {
-                if (tree->OperIsStore() || tree->OperIs(GT_CALL))
-                {
-                    RenameDef(tree, block);
-                }
-                // PHI_ARG nodes already have SSA numbers so we only need to check LCL_VAR and LCL_FLD nodes.
-                else if (tree->OperIs(GT_LCL_VAR, GT_LCL_FLD))
-                {
-                    RenameLclUse(tree->AsLclVarCommon(), block);
-                }
-            }
-        }
-#if defined(TARGET_LLVM)
-    }
-#endif
-
-#ifdef TARGET_LLVM
-    // TODO-LLVM: LIR memory liveness is NYI upstream. Delete when that is fixed.
-    if (block->IsLIR())
-    {
-        return;
-    }
-#endif // TARGET_LLVM
 
     // Now handle the final memory states.
     for (MemoryKind memoryKind : allMemoryKinds())
@@ -1040,24 +922,7 @@ void SsaBuilder::AddPhiArgsToSuccessors(BasicBlock* block)
 #ifdef TARGET_LLVM
         if (block->IsLIR())
         {
-            for (GenTree* tree : LIR::AsRange(succ))
-            {
-                if (!tree->IsPhiNode())
-                {
-                    break;
-                }
-
-                if (!tree->OperIsLocalStore())
-                {
-                    continue; // skip the Phi nodes
-                }
-
-                unsigned    lclNum = tree->AsLclVar()->GetLclNum();
-                GenTreePhi* phi    = tree->AsLclVar()->Data()->AsPhi();
-                unsigned    ssaNum = m_renameStack.Top(lclNum);
-
-                AddPhiArg(succ, nullptr /* no statements in LIR form */, phi, lclNum, ssaNum, block);
-            }
+            AddPhiArgsToSuccessorLIR(block, succ);
         }
         else
 #endif // TARGET_LLVM
@@ -1083,8 +948,7 @@ void SsaBuilder::AddPhiArgsToSuccessors(BasicBlock* block)
         for (MemoryKind memoryKind : allMemoryKinds())
         {
 #ifdef TARGET_LLVM
-            // TODO-LLVM: LIR memory liveness is NYI upstream. Delete when that is fixed.
-            if (block->IsLIR())
+            if (!HasMemorySsa(block))
             {
                 break;
             }
@@ -1242,8 +1106,7 @@ void SsaBuilder::AddPhiArgsToNewlyEnteredHandler(BasicBlock* predEnterBlock,
     for (MemoryKind memoryKind : allMemoryKinds())
     {
 #ifdef TARGET_LLVM
-        // TODO-LLVM: LIR memory liveness is NYI upstream. Delete when that is fixed.
-        if (handlerStart->IsLIR())
+        if (!HasMemorySsa(handlerStart))
         {
             break;
         }

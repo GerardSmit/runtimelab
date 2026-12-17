@@ -102,12 +102,13 @@
 
   </Target>
 
-  <PropertyGroup>
+  <!-- NAOT-LLVM: the replacements below only serve the LLVM package layout, other targets keep the SDK resolution. -->
+  <PropertyGroup Condition="'$(_llvmPackageLayout)' == 'true'">
     <!-- EmitLegacyAssetsFileItems tells the SDK to generate PackageDefinitions -->
     <EmitLegacyAssetsFileItems>true</EmitLegacyAssetsFileItems>
   </PropertyGroup>
 
-  <PropertyGroup Condition="">
+  <PropertyGroup Condition="'$(_llvmPackageLayout)' == 'true'">
     <!-- prevent error: Self-contained applications are required to use the application host. Either set SelfContained to false or set UseAppHost to true. Normally set in SDK -->
     <_RuntimeIdentifierUsesAppHost>false</_RuntimeIdentifierUsesAppHost>
   </PropertyGroup>
@@ -117,9 +118,9 @@
   <PropertyGroup>
     <OverrideImportRuntimeIlcPackageTarget Condition="'$(OverrideImportRuntimeIlcPackageTarget)' == ''">true</OverrideImportRuntimeIlcPackageTarget>
   </PropertyGroup>
-  <Import Project="$(MSBuildThisFileDirectory)\OverrideImportRuntimeIlcPackageTarget.targets" Condition="'$(OverrideImportRuntimeIlcPackageTarget)' == 'true'" />
+  <Import Project="$(MSBuildThisFileDirectory)\OverrideImportRuntimeIlcPackageTarget.targets" Condition="'$(OverrideImportRuntimeIlcPackageTarget)' == 'true' and '$(_llvmPackageLayout)' == 'true'" />
 
-  <Target Name="GenerateILCompilerExplicitPackageReferenceWarning" Condition="'$(_targetArchitecture)' == 'wasm'" />
+  <Target Name="GenerateILCompilerExplicitPackageReferenceWarning" Condition="'$(_llvmPackageLayout)' == 'true'" />
 
   <Import Project="$(MSBuildThisFileDirectory)\Microsoft.NETCore.Native.targets" />
 

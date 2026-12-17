@@ -97,6 +97,9 @@ build_Tests()
     export __CopyNativeProjectsAfterCombinedTestBuild
     export __CopyNativeTestBinaries
     export __Priority
+    # NAOT-LLVM: the properties given on the command line (such as /p:NativeCodeGen=llvm) apply to the inner test build too.
+    __TestBuildProperties="${__UnprocessedBuildArgs[*]}"
+    export __TestBuildProperties
     export __CreatePerfmap
     export __CompositeBuildMode
     export __GenerateLayoutOnly

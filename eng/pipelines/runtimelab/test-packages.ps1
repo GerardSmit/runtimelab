@@ -156,6 +156,40 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     }
 }
 
+# Publishes an application the way a user's project does, with extra properties, and checks which files the publish
+# directory has: the output of the linker, with the files next to it that it links.
+function Test-PublishedFiles([string]$SourceName, [string]$ProjectName, [string[]]$PublishArgs, [string[]]$ExpectedFiles)
+{
+    # Each case has a directory of its own: the intermediate output of a build with another output type must not be reused.
+    $script:PublishedFilesCase++
+    $AppDir = Join-Path $WorkDir "files-$SourceName-$($script:PublishedFilesCase)"
+    New-Item -ItemType Directory -Force $AppDir | Out-Null
+    Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $SourceName "*") $AppDir
+    $PublishDir = Join-Path $WorkDir "publish" "files-$SourceName-$($ExpectedFiles -join '-')"
+
+    Push-Location $AppDir
+    try
+    {
+        & $Dotnet publish "$ProjectName.csproj" -r $TargetRid -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" @PublishArgs
+        if ($LastExitCode -ne 0)
+        {
+            Write-Error "Publishing '$ProjectName' with '$PublishArgs' failed"
+        }
+        foreach ($File in $ExpectedFiles)
+        {
+            if (!(Test-Path (Join-Path $PublishDir $File)))
+            {
+                Write-Error "Publishing '$ProjectName' with '$PublishArgs' did not produce '$File'"
+            }
+        }
+        Write-Host "The $TargetRid publish of '$ProjectName' with '$PublishArgs' produced $($ExpectedFiles -join ', ')"
+    }
+    finally
+    {
+        Pop-Location
+    }
+}
+
 # WASM has no relative pointers, so only the native targets can dehydrate data.
 $IsNative = $TargetOS -eq "win"
 
@@ -165,6 +199,11 @@ if ($Test -eq "runtime-async-test")
 }
 else
 {
+    if (!$IsNative)
+    {
+        # PublishAot on WebAssembly, set up as docs/using-nativeaot/compiling.md describes.
+        Test-Application "smoke-test-publishaot" "PublishAotSmokeTest"
+    }
     # Native LLVM targets dehydrate data like regular NativeAOT: on Windows only when the project asks for it, which this one does.
     Test-Application "smoke-test" "SmokeTest" -Dehydrated $IsNative
     # The reflection-based JSON resolver with TrimUnusedJsonConverters.
@@ -176,6 +215,15 @@ else
         # Optimizing for size turns on dehydration on Windows.
         Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $true -PublishArgs "-p:OptimizationPreference=Size"
     }
+    if ($TargetOS -eq "browser" -or $TargetOS -eq "wasi")
+    {
+        # A shared library has the "lib" prefix unless UseNativeLibPrefix says otherwise, with its companion files.
+        $Companion = $TargetOS -eq "browser" ? @("js", "wasm") : @("wasm")
+        Test-PublishedFiles "smoke-test" "SmokeTest" @("-p:OutputType=Library", "-p:NativeLib=Shared") ($Companion | ForEach-Object { "libSmokeTest.$_" })
+        Test-PublishedFiles "smoke-test" "SmokeTest" @("-p:OutputType=Library", "-p:NativeLib=Shared", "-p:UseNativeLibPrefix=false") ($Companion | ForEach-Object { "SmokeTest.$_" })
+        # The response files of the linker are passed by path, which may have spaces.
+        Test-PublishedFiles "smoke-test" "SmokeTest" @("-p:NativeIntermediateOutputPath=obj/with space/native/") ($TargetOS -eq "browser" ? @("SmokeTest.js", "SmokeTest.wasm") : @("SmokeTest.wasm"))
+    }
     if ($TargetOS -eq "browser")
     {
         # The same application in a headless Chrome, whose APIs are stricter about the memory of the module than Node's.
@@ -185,6 +233,8 @@ else
         Test-Application "smoke-test-jspi" "SmokeTestJspi" "run-in-browser.mjs"
         # The JS interop, with the application started by the JS runtime of the packages.
         Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs"
+        # The same, with blocking waits in Main that return to the event loop through JSPI.
+        Test-Application "smoke-test-js-jspi" "JsSmokeTestJspi" "main.mjs"
         # A request handler on Cloudflare Workers, in workerd ("npm install workerd"), when it is found.
         if ($env:WORKERD -or (Get-Command workerd -ErrorAction SilentlyContinue))
         {

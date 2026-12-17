@@ -21,6 +21,8 @@ namespace SharedLibrary
         static Thread s_setterThread;
         static int s_primitiveInt;
 
+        // NAOT-LLVM: the kebab-case exports are the WASI component exports (see wit/world.wit). Emscripten writes an export
+        // as a JS identifier, which a dash is not, so the browser library has the C-style exports only (and no HTTP test).
         [ModuleInitializer]
         public static void CreateThreadInModuleInitializer()
         {
@@ -38,11 +40,13 @@ namespace SharedLibrary
             s_setterThread.Start();
         }
 
+#if !BROWSER_LIBRARY
         [UnmanagedCallersOnly(EntryPoint = "returns-primitive-int")]
         public static unsafe int wasmExportReturnsPrimitiveInt()
         {
             return 10;
         }
+#endif
 
         [UnmanagedCallersOnly(EntryPoint = "ReturnsPrimitiveInt", CallConvs = [typeof(CallConvStdcall)])]
         public static int ReturnsPrimitiveInt()
@@ -57,11 +61,13 @@ namespace SharedLibrary
             return true;
         }
 
+#if !BROWSER_LIBRARY
         [UnmanagedCallersOnly(EntryPoint = "returns-primitive-bool")]
         public static unsafe int wasmExportReturnsPrimitiveBool()
         {
             return 1;
         }
+#endif
 
         [UnmanagedCallersOnly(EntryPoint = "ReturnsPrimitiveChar", CallConvs = [typeof(CallConvStdcall)])]
         public static char ReturnsPrimitiveChar()
@@ -69,11 +75,13 @@ namespace SharedLibrary
             return 'a';
         }
 
+#if !BROWSER_LIBRARY
         [UnmanagedCallersOnly(EntryPoint = "returns-primitive-char")]
         public static unsafe int wasmExportReturnsPrimitiveChar()
         {
             return (int)'a';
         }
+#endif
 
         [UnmanagedCallersOnly(EntryPoint = "EnsureManagedClassLoaders", CallConvs = [typeof(CallConvStdcall)])]
         public static void EnsureManagedClassLoaders()
@@ -81,11 +89,13 @@ namespace SharedLibrary
             DoEnsureManagedClassLoaders();
         }
 
+#if !BROWSER_LIBRARY
         [UnmanagedCallersOnly(EntryPoint = "ensure-managed-class-loaders")]
         public static unsafe void wasmExportEnsureManagedClassLoaders()
         {
             DoEnsureManagedClassLoaders();
         }
+#endif
 
         private static void DoEnsureManagedClassLoaders()
         {
@@ -99,11 +109,13 @@ namespace SharedLibrary
             return DoCheckSimpleExceptionHandling();
         }
 
+#if !BROWSER_LIBRARY
         [UnmanagedCallersOnly(EntryPoint = "check-simple-exception-handling")]
         public static unsafe int wasmExportCheckSimpleExceptionHandling()
         {
             return DoCheckSimpleExceptionHandling();
         }
+#endif
 
         public static int DoCheckSimpleExceptionHandling()
         {
@@ -153,11 +165,13 @@ namespace SharedLibrary
             return DoCheckSimpleGCCollect();
         }
 
+#if !BROWSER_LIBRARY
         [UnmanagedCallersOnly(EntryPoint = "check-simple-gc-collect")]
         public static unsafe int wasmExportCheckSimpleGcCollect()
         {
             return DoCheckSimpleGCCollect();
         }
+#endif
 
         public static int DoCheckSimpleGCCollect()
         {
@@ -173,6 +187,7 @@ namespace SharedLibrary
             return s_collected ? (myString == "Hello world" ? 100 : 1) : 2;
         }
 
+#if !BROWSER_LIBRARY
         [UnmanagedCallersOnly(EntryPoint = "test-http")]
         public static unsafe void TestHttp(int port)
         {
@@ -192,6 +207,7 @@ namespace SharedLibrary
             // A poll which waited for either takes more than 10 s; the main task itself takes a few seconds at most.
             Check(stopwatch.ElapsedMilliseconds < 10000, $"the main task did not finish promptly: {stopwatch.ElapsedMilliseconds}ms");
         }
+#endif
 
         // Unlike "Trace.Assert", which can be compiled out, this throws, and so fails the test.
         private static void Check(bool condition, string message = "check failed")

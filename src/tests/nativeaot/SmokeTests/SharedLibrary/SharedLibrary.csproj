@@ -9,6 +9,9 @@
     <!-- NAOT-LLVM: the driver runs the library as a WASI component through jco. Threads on WASI (wasi-threads) need a
          WASI preview 1 core module with shared memory, which is not a component. -->
     <CLRTestTargetUnsupported Condition="'$(TargetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">true</CLRTestTargetUnsupported>
+    <!-- NAOT-LLVM: the browser library is an Emscripten module, which a Node.js driver loads. -->
+    <BrowserLibraryTestUsingNodeJS Condition="'$(TargetOS)' == 'browser'">true</BrowserLibraryTestUsingNodeJS>
+    <DefineConstants Condition="'$(BrowserLibraryTestUsingNodeJS)' == 'true'">$(DefineConstants);BROWSER_LIBRARY</DefineConstants>
     <UseNativeLibPrefix>false</UseNativeLibPrefix>
     <BuildAsStandalone>false</BuildAsStandalone>
 
@@ -45,24 +48,44 @@ cp SharedLibraryDriver native/SharedLibrary
   </ItemGroup>
 
   <PropertyGroup>
-    <NativeExtension Condition="'$(WasiReactorTestUsingNodeJS)' == 'true'">.mjs</NativeExtension>
+    <NativeExtension Condition="'$(WasiReactorTestUsingNodeJS)' == 'true' or '$(BrowserLibraryTestUsingNodeJS)' == 'true'">.mjs</NativeExtension>
+    <DriverName Condition="'$(BrowserLibraryTestUsingNodeJS)' == 'true'">SharedLibraryBrowserDriver</DriverName>
+    <DriverName Condition="'$(DriverName)' == ''">SharedLibraryDriver</DriverName>
     <NativeExtension Condition="'$(TargetOS)' == 'windows'">.exe</NativeExtension>
 
     <CLRTestBatchPreCommands><![CDATA[
 $(CLRTestBatchPreCommands)
 mkdir native 2>nul
-copy /y SharedLibraryDriver$(NativeExtension) native\SharedLibrary$(NativeExtension)
+copy /y $(DriverName)$(NativeExtension) native\SharedLibrary$(NativeExtension)
 ]]></CLRTestBatchPreCommands>
 
     <CLRTestBashPreCommands><![CDATA[
 $(CLRTestBashPreCommands)
 mkdir -p native
-cp SharedLibraryDriver$(NativeExtension) native/SharedLibrary$(NativeExtension)
+cp $(DriverName)$(NativeExtension) native/SharedLibrary$(NativeExtension)
 ]]></CLRTestBashPreCommands>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(WasiReactorTestUsingNodeJS)' != 'true'">
+  <!-- NAOT-LLVM: SharedLibrary.js is the Emscripten module. It is named SharedLibrary.module.js so that the test
+       launcher, which runs <test>.js when there is one, runs the driver (SharedLibrary.mjs) instead. -->
+  <PropertyGroup Condition="'$(BrowserLibraryTestUsingNodeJS)' == 'true'">
+    <CLRTestBatchPreCommands><![CDATA[
+$(CLRTestBatchPreCommands)
+move /y native\SharedLibrary.js native\SharedLibrary.module.js
+]]></CLRTestBatchPreCommands>
+
+    <CLRTestBashPreCommands><![CDATA[
+$(CLRTestBashPreCommands)
+mv -f native/SharedLibrary.js native/SharedLibrary.module.js
+]]></CLRTestBashPreCommands>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(WasiReactorTestUsingNodeJS)' != 'true' and '$(BrowserLibraryTestUsingNodeJS)' != 'true'">
     <CMakeProjectReference Include="CMakeLists.txt" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(BrowserLibraryTestUsingNodeJS)' == 'true'">
+    <Content Include="SharedLibraryBrowserDriver.mjs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(WasiReactorTestUsingNodeJS)' == 'true'">

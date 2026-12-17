@@ -11950,9 +11950,6 @@ NamedIntrinsic Compiler::lookupNamedIntrinsic(CORINFO_METHOD_HANDLE method)
                     if (strcmp(methodName, "ReverseEndianness") == 0)
                     {
                         RISCV64_ONLY(if (compOpportunisticallyDependsOn(InstructionSet_Zbb)))
-#ifdef TARGET_LLVM
-                        if (!m_llvm->IsWasmTarget()) // NAOT-LLVM: llvm.bswap on native targets.
-#endif
                         {
                             result = NI_System_Buffers_Binary_BinaryPrimitives_ReverseEndianness;
                         }

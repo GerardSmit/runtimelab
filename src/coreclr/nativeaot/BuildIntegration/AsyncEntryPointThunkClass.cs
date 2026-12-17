@@ -39,7 +39,18 @@ namespace System.Runtime.InteropServices.JavaScript
             args.CopyTo(commandLineArgs, 1);
             CommandLineArgs(null) = commandLineArgs;
 
-            Task<int> task = AsyncEntryPointThunk(0, args, false);
+            // With JSPI ("WasmEnableJspi"), this function is the promising export: the blocking waits in Main suspend it.
+            // The ones after it, in callbacks of the event loop, can't.
+            WasmJspiOnMainStarting(null);
+            Task<int> task;
+            try
+            {
+                task = AsyncEntryPointThunk(0, args, false);
+            }
+            finally
+            {
+                WasmJspiOnMainEnded(null);
+            }
             if (task.IsCompleted)
             {
                 CompleteMainPromise(task);
@@ -74,6 +85,12 @@ namespace System.Runtime.InteropServices.JavaScript
                 SystemJS_RejectMainPromise(pMessage, message.Length, pStackTrace, stackTrace.Length);
             }
         }
+
+        [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "OnMainStarting")]
+        private static extern void WasmJspiOnMainStarting([UnsafeAccessorType("System.Threading.WasmJspi, System.Private.CoreLib")] object jspi);
+
+        [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "OnMainEnded")]
+        private static extern void WasmJspiOnMainEnded([UnsafeAccessorType("System.Threading.WasmJspi, System.Private.CoreLib")] object jspi);
 
         [UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = "s_commandLineArgs")]
         private static extern ref string[] CommandLineArgs([UnsafeAccessorType("System.Environment, System.Private.CoreLib")] object environment);

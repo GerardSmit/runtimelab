@@ -12,8 +12,10 @@
 #pragma warning(push)
 #pragma warning(disable : 4242)
 #pragma warning(disable : 4244)
+#pragma warning(disable : 4267)
 #include "llvm/IR/Verifier.h"
 #include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/MDBuilder.h"
 #pragma warning(pop)
@@ -67,6 +69,7 @@ void Llvm::Compile()
     generateBlocks();
     generatePhis();
     finalizeTailCalls();
+    emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
     generateAuxiliaryArtifacts();
 
@@ -171,12 +174,29 @@ void Llvm::annotateFunctions()
         }
     }
 
+    // Native targets keep buffers on the native stack next to the return address. Protect methods with a localloc
+    // or an unsafe buffer the way the GS cookie of other targets does. WASM has no return address in linear memory.
+    bool protectStack = false;
+    if (!isWasm())
+    {
+        protectStack = _compiler->compLocallocUsed;
+        for (unsigned lclNum = 0; !protectStack && (lclNum < _compiler->lvaCount); lclNum++)
+        {
+            protectStack = _compiler->lvaGetDesc(lclNum)->lvIsUnsafeBuffer;
+        }
+    }
+
     for (unsigned funcIdx = 0; funcIdx < _compiler->compFuncCount(); funcIdx++)
     {
         Function* llvmFunc = m_functions[funcIdx].LlvmFunction;
         if (llvmFunc == nullptr)
         {
             continue;
+        }
+
+        if (protectStack)
+        {
+            llvmFunc->addFnAttr(llvm::Attribute::StackProtectStrong);
         }
 
         // Emulated exceptions propagate by normal returns, including from funclets.
@@ -196,6 +216,12 @@ void Llvm::annotateFunctions()
         if ((funcIdx != ROOT_FUNC_IDX) && funcHasProtectedRegion[funcIdx])
         {
             llvmFunc->addFnAttr(llvm::Attribute::NoInline);
+        }
+
+        // NAOT-LLVM: without a poll, the stack must grow with each call, see "InsertEntryGcPoll".
+        if (m_disableTailCalls)
+        {
+            llvmFunc->addFnAttr("disable-tail-calls", "true");
         }
 
         if (_compiler->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_MIN_OPT))
@@ -1673,7 +1699,7 @@ void Llvm::buildDivMod(GenTree* node)
         // and divisor are identical. idiv and div define both quotient and remainder.
         Type* pair = llvm::StructType::get(m_context->Context, {llvmType, llvmType});
         Value* result = emitFaultingInstruction(node, pair, {dividendValue, divisorValue}, instruction,
-            "=&{ax},=&{dx},0,r,!i,~{flags},~{memory}", isSigned ? CORINFO_HELP_OVERFLOW : CORINFO_HELP_THROWDIVZERO,
+            "=&{ax},=&{dx},0,r,!i,~{flags}", isSigned ? CORINFO_HELP_OVERFLOW : CORINFO_HELP_THROWDIVZERO,
             isSigned ? divisorValue : nullptr);
         mapGenTreeToValue(node, _builder.CreateExtractValue(result, node->OperIs(GT_MOD, GT_UMOD) ? 1 : 0));
         return;
@@ -2074,6 +2100,146 @@ void Llvm::emitNativeStackOverflowCheck(Value* sizeValue)
     Value* availableValue = _builder.CreateSub(stackPointerValue, limitValue);
     Value* isTooLargeValue = _builder.CreateICmpUGT(sizeIntPtrValue, availableValue);
     emitStackOverflowFailFast(_builder.CreateOr(isBelowLimitValue, isTooLargeValue));
+}
+
+//------------------------------------------------------------------------
+// emitNativeFrameOverflowCheck: Fail fast in the prolog of a method whose
+// native (LLVM) frame has been allocated below the native stack limit.
+//
+// Notes:
+//    NAOT-LLVM: methods can recurse through frames that only use the native
+//    stack, which no shadow stack check catches. On WASI, the native stack
+//    sits right after the static data, so such a recursion would overwrite
+//    it. The native frame size is only known after LLVM's optimizations, so
+//    this estimates it from the allocas that are likely to stay in memory.
+//    Methods without calls cannot recurse and are left out. On WASM, these
+//    are all the methods that move the native stack pointer, so a check at
+//    every one of their entries catches any recursion through native frames,
+//    provided a single frame fits in the reserve below the limit, which the
+//    frames of the methods that do not move the pointer do not use.
+//
+//    To keep the code small, the check is a call to a runtime helper that
+//    compares the native stack pointer, which the prolog has already moved
+//    to the end of the frame and stored, with "RhpNativeStackLimit". Native
+//    targets have guard pages instead.
+//
+void Llvm::emitNativeFrameOverflowCheck()
+{
+    int threshold = JitConfig.JitNativeFrameCheckThreshold();
+    if (!isWasm() || (threshold < 0) || (JitConfig.JitStackOverflowChecks() == 0))
+    {
+        return;
+    }
+
+    Function* llvmFunc = getRootLlvmFunction();
+    const llvm::DataLayout& dataLayout = m_context->Module.getDataLayout();
+    uint64_t frameSize = 0;
+    bool hasCalls = false;
+    for (llvm::BasicBlock& llvmBlock : *llvmFunc)
+    {
+        for (Instruction& inst : llvmBlock)
+        {
+            if (llvm::AllocaInst* allocaInst = llvm::dyn_cast<llvm::AllocaInst>(&inst))
+            {
+                // Dynamic allocas ("localloc") are checked where they are allocated.
+                std::optional<llvm::TypeSize> allocaSize = allocaInst->getAllocationSize(dataLayout);
+                if (allocaInst->isStaticAlloca() && allocaSize.has_value() && mayStayInMemory(allocaInst))
+                {
+                    frameSize += allocaSize->getFixedValue();
+                }
+            }
+            else if (llvm::CallBase* call = llvm::dyn_cast<llvm::CallBase>(&inst))
+            {
+                Function* callee = call->getCalledFunction();
+                if ((callee == nullptr) || (!callee->isIntrinsic() && !callee->doesNotReturn()))
+                {
+                    hasCalls = true;
+                }
+            }
+        }
+    }
+
+    if (!hasCalls || (frameSize == 0) || (frameSize <= static_cast<unsigned>(threshold)))
+    {
+        return;
+    }
+
+    JITDUMP("Native frame of about %u bytes: checking the native stack in the prolog\n", (unsigned)frameSize);
+
+    // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
+    Function* checkLlvmFunc = getOrCreateKnownLlvmFunction("RhpCheckNativeStack", [this]() {
+        return FunctionType::get(Type::getVoidTy(m_context->Context), /* isVarArg */ false);
+    });
+    if (!checkLlvmFunc->doesNotThrow())
+    {
+        checkLlvmFunc->setDoesNotThrow();
+    }
+
+    // Static allocas stay static anywhere in the entry block, so the check can precede them and every store to
+    // the frame.
+    llvm::BasicBlock* entryLlvmBlock = &llvmFunc->getEntryBlock();
+    llvm::IRBuilder<> builder(entryLlvmBlock, entryLlvmBlock->getFirstInsertionPt());
+    builder.CreateCall(checkLlvmFunc);
+}
+
+//------------------------------------------------------------------------
+// mayStayInMemory: Whether LLVM is likely to keep the given alloca in
+// memory instead of promoting it to registers.
+//
+// Arguments:
+//    allocaInst - The alloca
+//
+// Return Value:
+//    Whether the alloca's address escapes, or is used other than with
+//    constant offsets by loads, stores and memory intrinsics.
+//
+bool Llvm::mayStayInMemory(llvm::AllocaInst* allocaInst)
+{
+    llvm::SmallVector<Value*, 8> worklist{allocaInst};
+    while (!worklist.empty())
+    {
+        Value* address = worklist.pop_back_val();
+        for (llvm::User* user : address->users())
+        {
+            if (llvm::isa<llvm::LoadInst>(user))
+            {
+                continue;
+            }
+            if (llvm::StoreInst* store = llvm::dyn_cast<llvm::StoreInst>(user))
+            {
+                if (store->getValueOperand() == address)
+                {
+                    return true;
+                }
+                continue;
+            }
+            if (llvm::GetElementPtrInst* gep = llvm::dyn_cast<llvm::GetElementPtrInst>(user))
+            {
+                if (!gep->hasAllConstantIndices())
+                {
+                    return true;
+                }
+                worklist.push_back(gep);
+                continue;
+            }
+            if (llvm::IntrinsicInst* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(user))
+            {
+                if (intrinsic->isLifetimeStartOrEnd() || llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic))
+                {
+                    continue;
+                }
+                if (llvm::MemIntrinsic* memIntrinsic = llvm::dyn_cast<llvm::MemIntrinsic>(intrinsic))
+                {
+                    if (llvm::isa<llvm::ConstantInt>(memIntrinsic->getLength()))
+                    {
+                        continue;
+                    }
+                }
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 //------------------------------------------------------------------------
@@ -2722,13 +2888,12 @@ void Llvm::emitVolatileBlockFence(bool isLoad)
 // getBlockAccessAlignment: The alignment of a struct (block) load or store.
 //
 // Return Value:
-//    One on native targets: blocks can be packed, even when represented as
-//    a single scalar in LLVM. WASM keeps the ABI alignment of the LLVM type.
-//    TODO-LLVM: WASM has the same issue (#179).
+//    One: blocks can be packed, even when represented as a single scalar in
+//    LLVM, so the ABI alignment of the LLVM type does not hold.
 //
 llvm::MaybeAlign Llvm::getBlockAccessAlignment() const
 {
-    return isWasm() ? llvm::MaybeAlign() : llvm::MaybeAlign(1);
+    return llvm::MaybeAlign(1);
 }
 
 //------------------------------------------------------------------------
@@ -3069,7 +3234,7 @@ void Llvm::buildCatchArg(GenTree* catchArg)
 {
     BasicBlock* block = CurrentBlock();
     assert(catchArg->OperIs(GT_CATCH_ARG) && handlerGetsXcptnObj(block->GetCatchType()));
-    assert(catchArg == LIR::AsRange(block).FirstNonPhiNode());
+    assert(catchArg == FirstNonPhiNode(LIR::AsRange(block)));
 
     Value* catchArgValue;
     if (isBlockInFilter(block))
@@ -3918,7 +4083,7 @@ llvm::FunctionCallee Llvm::consumeCallTarget(GenTreeCall* call)
                 {
                     annotateHelperFunction(helperFunc, llvmFunc);
                 }
-            });
+            }, /* isNativeSymbol */ call->IsUnmanaged());
             // Multiple P/Invokes can use the same symbol with distinct signatures. Opaque
             // pointers let each call retain its own signature independently of the declaration.
             if (call->IsUnmanaged())
@@ -4168,20 +4333,33 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
     }
 }
 
-Function* Llvm::getOrCreateKnownLlvmFunction(
-    StringRef name, std::function<FunctionType*()> createFunctionType, std::function<void(Function*)> annotateFunction)
+Function* Llvm::getOrCreateKnownLlvmFunction(StringRef                      name,
+                                              std::function<FunctionType*()> createFunctionType,
+                                              std::function<void(Function*)> annotateFunction,
+                                              bool                           isNativeSymbol)
 {
     llvm::Constant* llvmFuncOrAlias = m_context->Module.getNamedValue(name);
     if (llvmFuncOrAlias != nullptr)
     {
-        // TODO-LLVM: we will miss annotating helpers that come through this path.
         if (llvm::isa<llvm::GlobalAlias>(llvmFuncOrAlias))
         {
             // This must be the alias created by "generateAuxiliaryArtifacts".
             llvmFuncOrAlias = llvm::cast<llvm::GlobalAlias>(llvmFuncOrAlias)->getAliasee();
         }
 
-        return llvm::cast<Function>(llvmFuncOrAlias);
+        Function* llvmFunc = llvm::cast<Function>(llvmFuncOrAlias);
+
+        // NAOT-LLVM: an earlier method of this module may have declared or defined this function through another
+        // path, e. g. a direct call to the managed method that also implements a helper. Annotate it here as well,
+        // or the helper attributes are lost. Native symbols are the exception: calls to one symbol may use different
+        // native signatures, so their declaration keeps the type and attributes of its first use.
+        if (!isNativeSymbol)
+        {
+            assert(llvmFunc->getFunctionType() == createFunctionType());
+            annotateFunction(llvmFunc);
+        }
+
+        return llvmFunc;
     }
 
     Function* llvmFunc = Function::Create(createFunctionType(), Function::ExternalLinkage, name, m_context->Module);
@@ -4396,7 +4574,7 @@ llvm::GlobalValue* Llvm::getOrCreateSymbol(CORINFO_GENERIC_HANDLE symbolHandle, 
             {
                 annotateNativeSignature(function, nullptr, &sig, convention);
             }
-        });
+        }, /* isNativeSymbol */ convention != CorInfoCallConvExtension::Managed);
     }
     else
     {

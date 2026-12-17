@@ -16,6 +16,8 @@ public static partial class Program
 
     public static int Main()
     {
+        // First, while the thread pool has not started any workers.
+        Run(nameof(ProcessorCountOnWasi), ProcessorCountOnWasi);
         Run(nameof(UnboxingStubLookupsOnFirstUse), UnboxingStubLookupsOnFirstUse);
         Run(nameof(StartAndJoin), StartAndJoin);
         Run(nameof(ThreadStaticsArePerThread), ThreadStaticsArePerThread);
@@ -490,6 +492,46 @@ public static partial class Program
             {
                 allRunning.Signal();
                 return allRunning.Wait(TimeSpan.FromMinutes(1));
+            });
+        }
+        Task.WaitAll(tasks);
+        foreach (Task<bool> task in tasks)
+        {
+            if (!task.Result)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // NAOT-LLVM: WASI has no processor count API; a threaded build reports WasmProcessorCount (4 by default) and the
+    // thread pool starts that many workers without waiting for starvation detection.
+    private static bool ProcessorCountOnWasi()
+    {
+        if (!OperatingSystem.IsWasi() || Environment.GetEnvironmentVariable("DOTNET_PROCESSOR_COUNT") is not null)
+        {
+            return true;
+        }
+
+        int count = Environment.ProcessorCount;
+        ThreadPool.GetMinThreads(out int minWorkers, out _);
+        if (count != 4 || minWorkers != count)
+        {
+            Console.WriteLine($"ProcessorCount {count}, minimum worker threads {minWorkers}");
+            return false;
+        }
+
+        // All workers run at once only if the pool started them right away: starvation detection adds a thread
+        // every half second or so, which the short wait does not leave time for.
+        using var allRunning = new CountdownEvent(count);
+        var tasks = new Task<bool>[count];
+        for (int i = 0; i < count; i++)
+        {
+            tasks[i] = Task.Run(() =>
+            {
+                allRunning.Signal();
+                return allRunning.Wait(TimeSpan.FromMilliseconds(400));
             });
         }
         Task.WaitAll(tasks);

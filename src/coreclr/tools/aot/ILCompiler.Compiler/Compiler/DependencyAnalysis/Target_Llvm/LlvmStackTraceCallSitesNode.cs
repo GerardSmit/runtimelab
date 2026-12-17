@@ -64,7 +64,7 @@ namespace ILCompiler.DependencyAnalysis
                     }
                 }
             }
-            catch (TypeSystemException.BadImageFormatException)
+            catch (BadImageFormatException)
             {
                 // Roslyn had a bug where it was generating bad sequence points:
                 // https://github.com/dotnet/roslyn/issues/20118. Do not crash the compiler.

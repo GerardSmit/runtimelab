@@ -111,7 +111,7 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <UsingTask TaskName="OptimizeWasmModule" AssemblyFile="$(IlcBuildTasksPath)" />
 
-  <Target Name="_PrepareOptimizeWasmModule" BeforeTargets="LinkNativeLlvm"
+  <Target Name="_PrepareOptimizeWasmModule" BeforeTargets="_PrepareLinkNativeLlvm"
           Condition="'$(WasmOptimizeModule)' == 'true' and '$(_targetOS)' == 'browser' and '$(NativeLib)' != 'Static'">
     <PropertyGroup>
       <_WasmOptimizeModuleWithStackTraces Condition="'$(StackTraceSupport)' != 'false'">true</_WasmOptimizeModuleWithStackTraces>
@@ -123,7 +123,7 @@ The .NET Foundation licenses this file to you under the MIT license.
   </Target>
 
   <Target Name="OptimizeWasmModule" AfterTargets="LinkNativeLlvm"
-          Condition="'$(WasmOptimizeModule)' == 'true' and '$(_targetOS)' == 'browser' and '$(NativeLib)' != 'Static'">
+          Condition="'$(_LinkNativeLlvmRan)' == 'true' and '$(WasmOptimizeModule)' == 'true' and '$(_targetOS)' == 'browser' and '$(NativeLib)' != 'Static'">
     <PropertyGroup>
       <_WasmModuleToOptimize>$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))</_WasmModuleToOptimize>
       <_WasmOpt>$(_NativeWasmSdkBinPath)wasm-opt$(_HostToolExeExt)</_WasmOpt>

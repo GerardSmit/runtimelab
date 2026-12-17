@@ -256,7 +256,7 @@ void GenTree::InitNodeSize()
     GenTree::s_gtNodeSizes[GT_QMARK]         = TREE_NODE_SZ_LARGE;
     GenTree::s_gtNodeSizes[GT_INTRINSIC]     = TREE_NODE_SZ_LARGE;
     GenTree::s_gtNodeSizes[GT_ALLOCOBJ]      = TREE_NODE_SZ_LARGE;
-#if defined(TARGET_WASM) && defined(FEATURE_HW_INTRINSICS) // NAOT-LLVM: no HW intrinsics for TARGET_LLVM.
+#ifdef TARGET_WASM
     GenTree::s_gtNodeSizes[GT_HWINTRINSIC]   = TREE_NODE_SZ_LARGE;
 #endif
 #if USE_HELPERS_FOR_INT_DIV
@@ -1028,7 +1028,7 @@ bool GenTree::NeedsConsecutiveRegisters() const
 }
 #endif
 
-#if defined(TARGET_WASM) && defined(FEATURE_HW_INTRINSICS) // NAOT-LLVM: no HW intrinsics for TARGET_LLVM.
+#ifdef TARGET_WASM
 //-----------------------------------------------------------------------------------
 // GetImmOp: Get the single immediate operand of this hardware intrinsic node.
 //

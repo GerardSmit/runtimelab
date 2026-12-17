@@ -12,6 +12,7 @@ set(JIT_LLVM_SOURCES
   llvmtypes.cpp
   llvmlower.cpp
   llvmlssa.cpp
+  llvmssabuilder.cpp
   llvmabi.cpp
   llvmcodegen.cpp
   llvminline.cpp
@@ -40,6 +41,11 @@ function(create_llvm_jits)
     create_standalone_jit(TARGET ${jit} OS universal ARCH llvm${width} CMAKE_CXX_STANDARD 17)
     # LLVM is built without /guard:ehcont.
     set_target_properties(${jit} PROPERTIES CLR_EH_CONTINUATION OFF)
+    if (MSVC)
+      # NAOT-LLVM: LLVM's IR objects break at run time under /sdl (IRBuilder::CreatePHI fails), and the LLVM headers
+      # trip C4624 (implicitly deleted destructor) and C4146 (unary minus on an unsigned value).
+      target_compile_options(${jit} PRIVATE /sdl- /wd4624 /wd4146)
+    endif()
     target_include_directories(${jit} PRIVATE "../tools/Common/JitInterface" ${LLVM_INCLUDE_DIRS})
     # Both JITs support vector IR. The target triple or WebAssembly simd128 option enables it.
     target_compile_definitions(${jit} PRIVATE ${LLVM_DEFINITIONS} FEATURE_SIMD FEATURE_HW_INTRINSICS)

@@ -45,13 +45,12 @@ namespace ILCompiler.DependencyAnalysis.Llvm
         Vector128x2,
         Vector128x3,
         Vector128x4,
+        I128, // NAOT-LLVM: Int128 by value in the native ABI (see "ILlvmStructClassifier").
     }
 
-    // Implemented by the LLVM node factory so stubs and the JIT can use the same
-    // target-specific struct classifiers from the JIT interface assembly.
+    // Implemented by the LLVM node factory. The struct classification is "ILlvmStructClassifier".
     public interface ILlvmAbiClassifier
     {
-        LlvmValueType GetNativeStructType(TypeDesc type, bool isReturn, bool vectorCall);
         bool IsWindowsSdkImport(string module, string entryPoint);
     }
 
@@ -181,6 +180,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
             LlvmValueType.Float => "float",
             LlvmValueType.Double => "double",
             LlvmValueType.Ptr => "ptr",
+            LlvmValueType.I128 => "i128",
             LlvmValueType.Vector64 => "<2 x i32>",
             LlvmValueType.Vector128 => "<4 x i32>",
             _ => "<{ " + string.Join(", ", Array.ConvertAll(GetStructFields(type).ToArray(), GetTypeName)) + " }>"
@@ -226,7 +226,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
             TargetDetails target = method.Context.Target;
             bool isNative = method.IsUnmanagedCallersOnly;
             bool nativeAbi = isNative && !target.IsWasm;
-            ILlvmAbiClassifier classifier = nativeAbi ? (ILlvmAbiClassifier)factory : null;
+            ILlvmStructClassifier classifier = nativeAbi ? ((CompilerTypeSystemContext)method.Context).LlvmStructClassifier : null;
             bool vectorCall = nativeAbi && signature.IsLlvmVectorCall(method);
             LlvmValueType returnType = GetAbiType(signature.ReturnType, classifier, vectorCall, isReturn: true, out bool isReturnByRef);
             LlvmValueType[] parameters = new LlvmValueType[signature.Length + 5];
@@ -431,7 +431,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
             }
         }
 
-        private static LlvmValueType GetAbiType(TypeDesc type, ILlvmAbiClassifier classifier, bool vectorCall, bool isReturn, out bool indirect)
+        private static LlvmValueType GetAbiType(TypeDesc type, ILlvmStructClassifier classifier, bool vectorCall, bool isReturn, out bool indirect)
         {
             indirect = false;
             if (!IsStruct(type))
@@ -439,7 +439,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                 return GetTypeForTypeDesc(type);
             }
 
-            LlvmValueType value = classifier != null ? classifier.GetNativeStructType(type, isReturn, vectorCall) :
+            LlvmValueType value = classifier != null ? classifier.ClassifyNativeStruct(type, isReturn, vectorCall) :
                 LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar ? GetTypeForTypeDesc(scalar) : LlvmValueType.Void;
             indirect = value == LlvmValueType.Void;
             return indirect && !isReturn ? LlvmValueType.Ptr : value;

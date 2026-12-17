@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 using ILCompiler.DependencyAnalysis;
@@ -79,6 +80,8 @@ namespace ILCompiler
 
             NodeFactory.SetMarkingComplete();
             if (NodeFactory.Target.IsWasm)
+                WriteWasmImportStubs();
+            if (NodeFactory.Target.IsWasm)
             {
                 // NAOT-LLVM: the data does not depend on the modules of the methods, so it is written while they are finished.
                 // The metadata is the largest single piece of data: compute it next to the others instead of when the writer asks for it.
@@ -96,6 +99,29 @@ namespace ILCompiler
             // The list is complete only now: the module of the debug info is added after the others are finished,
             // and the object writer adds its files. Remove .tmp, then .o.
             _compilationResults.SerializeToFile(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "results.txt"));
+        }
+
+        // NAOT-LLVM: Emscripten expects every imported function to come from its own JS library, whichever module the import names, and
+        // fails the (strict) link for the others. The functions imported with "WasmImportLinkage" are supplied by the host when it
+        // instantiates the module, so they get an empty definition in a JS library, which is never used. The build integration passes
+        // the file to the linker, for browser applications.
+        private void WriteWasmImportStubs()
+        {
+            SortedSet<string> names = new(StringComparer.Ordinal);
+            foreach (DependencyNode node in _dependencyGraph.MarkedNodeList)
+            {
+                if (node is ExternWasmMethodNode import && import.GetImportModuleAndName(this, out _, out string name))
+                    names.Add(name);
+            }
+
+            string path = Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "wasm-imports.lib.js");
+            if (names.Count == 0)
+            {
+                File.Delete(path);
+                return;
+            }
+
+            File.WriteAllLines(path, ["addToLibrary({", .. names.Select(name => $"  \"{name}\": () => {{}},"), "})"]);
         }
 
         private void StartCompilation(string outputFile)

@@ -259,6 +259,8 @@
       <GroupBuildCmd Condition="'$(RunAOTCompilation)' == 'true'">$(GroupBuildCmd) "/p:RunAOTCompilation=true"</GroupBuildCmd>
       <GroupBuildCmd Condition="'$(DevTeamProvisioning)' != ''">$(GroupBuildCmd) "/p:DevTeamProvisioning=$(DevTeamProvisioning)"</GroupBuildCmd>
       <GroupBuildCmd Condition="'$(WasmEnableThreads)' != ''">$(GroupBuildCmd) "/p:WasmEnableThreads=$(WasmEnableThreads)"</GroupBuildCmd>
+      <!-- NAOT-LLVM: pass the arguments build.cmd and build.sh did not process (such as /p:NativeCodeGen=llvm) on to the inner build. -->
+      <GroupBuildCmd Condition="'$(__TestBuildProperties)' != ''">$(GroupBuildCmd) $(__TestBuildProperties)</GroupBuildCmd>
     </PropertyGroup>
 
     <Message Importance="High" Text="$(MsgPrefix)Building managed test group $(__TestGroupToBuild): $(GroupBuildCmd)" />

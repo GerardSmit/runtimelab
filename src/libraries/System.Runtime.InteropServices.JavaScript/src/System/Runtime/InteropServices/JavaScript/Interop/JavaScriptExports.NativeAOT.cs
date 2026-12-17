@@ -23,11 +23,12 @@ namespace System.Runtime.InteropServices.JavaScript
             // What is left to do is to apply the properties of the host and its runtime configuration.
             try
             {
-#if JS_INTEROP_ON_MAIN_THREAD
-                // A threaded runtime runs the finalizers on the finalizer thread, and the release of JS objects
-                // on the main thread, see "JSMainThread.NativeAOT.cs". The continuations of the code which runs
-                // there run there too.
-                JSMainThread.InstallSynchronizationContext();
+#if FEATURE_WASM_MANAGED_THREADS
+                // A threaded runtime runs the finalizers on the finalizer thread, which sends the release of JS
+                // objects to the thread which owns them (see "JSThreads.NativeAOT.cs"). Like the Mono runtime does
+                // with "InstallMainSynchronizationContext", the main thread gets the JS interop of its realm and a
+                // synchronization context, so that the continuations of the code which runs there run there too.
+                JSSynchronizationContext.InstallWebWorkerInterop(isMainThread: true, System.Threading.CancellationToken.None);
 #else
                 // Finalizers release JS objects, which must not happen while a call between JS and
                 // managed code is being marshalled. Like for the other runtimes, they run from the event loop.
@@ -63,7 +64,7 @@ namespace System.Runtime.InteropServices.JavaScript
             return exitCode;
         }
 
-#if !JS_INTEROP_ON_MAIN_THREAD
+#if !FEATURE_WASM_MANAGED_THREADS
         [LibraryImport("*")]
         private static partial void RhSetFinalizationScheduler(delegate* unmanaged<void> scheduleFinalization);
 
@@ -85,6 +86,23 @@ namespace System.Runtime.InteropServices.JavaScript
 
         [UnmanagedCallersOnly(EntryPoint = "SystemJS_ExecuteBackgroundJobCallback")]
         public static void ExecuteBackgroundJobCallback()
+        {
+        }
+
+        // The Mono runtime calls these around a synchronous [JSExport] which JS calls on another thread, so that the
+        // called thread doesn't call back into the JS realm which waits for it. The JS of NativeAOT runs a [JSExport] on
+        // the thread which calls it, so nothing calls these and JSProxyContext.IsPendingSynchronousCall stays false.
+#pragma warning disable CS3016 // Arrays as attribute arguments is not CLS-compliant
+        [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+#pragma warning restore CS3016
+        public static void BeforeSyncJSExport(JSMarshalerArgument* _)
+        {
+        }
+
+#pragma warning disable CS3016 // Arrays as attribute arguments is not CLS-compliant
+        [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+#pragma warning restore CS3016
+        public static void AfterSyncJSExport(JSMarshalerArgument* _)
         {
         }
 #endif

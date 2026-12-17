@@ -81,8 +81,33 @@ namespace System.Runtime.InteropServices.JavaScript
                 var holder = ctx.GetPromiseHolder(arg1.slot.GCHandle);
                 JSHostImplementation.ToManagedCallback callback;
 
+#if FEATURE_WASM_MANAGED_THREADS
+                // NAOT-LLVM: like the Mono runtime: the promise of a JSImport which another thread sent here can settle
+                // before that thread marshalled the result to a Task.
+                lock (ctx)
+                {
+                    // this means that CompleteTask is called before the ToManaged(out Task? value)
+                    if (holder.Callback == null)
+                    {
+                        holder.CallbackReady = new ManualResetEventSlim(false);
+                    }
+                }
+
+                // it's also OK to block here, because we know we will only block shortly, as this is just race with the other thread.
+                if (holder.CallbackReady != null)
+                {
+                    Thread.ForceBlockingWait(static (b) => ((ManualResetEventSlim)b!).Wait(), holder.CallbackReady);
+                }
+
+                lock (ctx)
+                {
+                    callback = holder.Callback!;
+                    ctx.ReleasePromiseHolder(arg1.slot.GCHandle);
+                }
+#else
                 callback = holder.Callback!;
                 ctx.ReleasePromiseHolder(arg1.slot.GCHandle);
+#endif
 
                 // arg_2, arg_3 are processed by the callback
                 // JSProxyContext.PopOperation() is called by the callback

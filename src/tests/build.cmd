@@ -237,6 +237,9 @@ if %__Ninja% == 0 (
 
 set __msbuildArgs=%__CommonMSBuildArgs% /nologo /verbosity:minimal /clp:Summary /maxcpucount %__BuildNeedTargetArg% %__UnprocessedBuildArgs%
 
+REM NAOT-LLVM: the properties given on the command line (such as /p:NativeCodeGen=llvm) apply to the inner test build too.
+set "__TestBuildProperties=%__UnprocessedBuildArgs%"
+
 echo %__MsgPrefix%Common MSBuild args: %__msbuildArgs%
 
 if defined __TestArgParsing (

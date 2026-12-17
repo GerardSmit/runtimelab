@@ -8,11 +8,11 @@ import { dotnetBrowserUtilsExports, dotnetApi, dotnetAssert, dotnetLogger, VoidP
 import type { BindingClosureJS, BoundMarshalerToJs, JSFnHandle, JSFunctionSignature, JSHandle, JSMarshalerArguments, VoidPtr, WrappedJSFunction } from "./types";
 
 import { MarshalerType, MeasuredBlock } from "./types";
-import { getSig, getSignatureArgumentCount, getSignatureFunctionName, getSignatureHandle, getSignatureModuleName, getSignatureType, getSignatureVersion, isReceiverShouldFree, jsInteropState } from "./marshal";
+import { getArg, getArgType, getSig, getSignatureArgumentCount, getSignatureFunctionName, getSignatureHandle, getSignatureModuleName, getSignatureType, getSignatureVersion, isReceiverShouldFree, jsInteropState } from "./marshal";
 import { assertJsInterop, assertRuntimeRunning, endMeasure, fixupPointer, startMeasure } from "./utils";
 import { bindArgMarshalToJs } from "./marshal-to-js";
 import { boundJsFunctionSymbol, getJSObjectFromJSHandle, importedJsFunctionSymbol, jsImportWrapperByFnHandle } from "./gc-handles";
-import { bindArgMarshalToCs, marshalExceptionToCs } from "./marshal-to-cs";
+import { bindArgMarshalToCs, marshalExceptionToCs, marshalTaskToCs } from "./marshal-to-cs";
 import { wrapAsCancelablePromise } from "./cancelable-promise";
 
 export const importedModulesPromises: Map<string, Promise<any>> = new Map();
@@ -41,7 +41,8 @@ export function invokeJSImportST(functionHandle: JSFnHandle, args: JSMarshalerAr
     boundFn(args);
 }
 
-function bindJsImport(signature: JSFunctionSignature): Function {
+// NAOT-LLVM: also binds the imports of the threads with JS interop of their own, see threads.ts.
+export function bindJsImport(signature: JSFunctionSignature): Function {
     assertJsInterop();
     const mark = startMeasure();
 
@@ -227,7 +228,7 @@ function bindFn(closure: BindingClosureJS) {
     const fqn = closure.fqn;
     (<any>closure) = null;
     return function boundFn(args: JSMarshalerArguments) {
-        // TODO-MT: always false until threads are enabled, nothing sets ReceiverShouldFree yet
+        // NAOT-LLVM: set by the calls which another thread posts to this one, see threads.ts.
         const receiverShouldFree = isReceiverShouldFree(args);
         const mark = startMeasure();
         try {
@@ -254,10 +255,14 @@ function bindFn(closure: BindingClosureJS) {
                 }
             }
         } catch (ex) {
-            // TODO-MT: once threads are enabled, an async import posted to another thread leaves the
-            // caller awaiting the pre-created Task and it never reads this slot, so the failure has
-            // to be delivered through the Task instead. See bind_fn in src/mono/browser/runtime.
-            marshalExceptionToCs(<any>args, ex);
+            // NAOT-LLVM: like the Mono runtime: on the async post path the caller already has the pre-created Task
+            // and is gone, so it would never read the exception slot. Deliver the failure through the Task instead.
+            const res = receiverShouldFree ? getArg(args, 1) : null;
+            if (res && getArgType(res) === MarshalerType.TaskPreCreated) {
+                marshalTaskToCs(res, Promise.reject(ex));
+            } else {
+                marshalExceptionToCs(<any>args, ex);
+            }
         } finally {
             if (receiverShouldFree) {
                 Module._free(args as any);

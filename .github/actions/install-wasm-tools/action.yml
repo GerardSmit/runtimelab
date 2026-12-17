@@ -16,6 +16,11 @@ inputs:
       Also set up what running the compiled code needs: Node.js (the one that comes with
       Emscripten) for browser, wasmtime for wasi
     default: 'false'
+  wasmtime-threads:
+    description: >-
+      Install the wasmtime for threaded WASI (eng/pipelines/runtimelab/wasmtime-threads-version.txt) instead of
+      the one that the repository pins: wasmtime 47 removed wasi-threads
+    default: 'false'
   jco:
     description: Also install Node.js and jco, which the wasi SharedLibrary runtime test uses
     default: 'false'
@@ -49,7 +54,7 @@ runs:
     - name: Install wasmtime
       if: inputs.target-os == 'wasi' && inputs.test-tools == 'true'
       shell: pwsh
-      run: ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "${{ inputs.install-dir }}" -CI
+      run: ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "${{ inputs.install-dir }}" -CI ${{ inputs.wasmtime-threads == 'true' && '-Threads' || '' }}
 
     - name: Install Node.js
       if: inputs.target-os == 'wasi' && inputs.jco == 'true'

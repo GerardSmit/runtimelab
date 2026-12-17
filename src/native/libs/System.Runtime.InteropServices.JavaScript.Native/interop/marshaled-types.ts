@@ -4,7 +4,7 @@
 import type { GCHandle, TypedArray, VoidPtr } from "../types";
 import { dotnetApi, dotnetAssert, dotnetLoaderExports, dotnetLogger } from "./cross-module";
 
-import { jsOwnedGcHandleSymbol, promiseHolderSymbol, teardownManagedProxy } from "./gc-handles";
+import { jsOwnedGcHandleSymbol, promiseHolderSymbol, teardownManagedProxy, upgradeManagedProxyToStrongRef } from "./gc-handles";
 import { completeTask, getManagedStackTrace } from "./managed-exports";
 import { GCHandleNull, IMemoryView, MarshalerToCs } from "./types";
 import { isRuntimeRunning } from "./utils";
@@ -181,8 +181,30 @@ export class PromiseHolder extends ManagedObject {
     public reason: any = undefined;
     public constructor(public promise: Promise<any>,
         private gc_handle: GCHandle,
-        private res_converter: MarshalerToCs) {
+        private res_converter: MarshalerToCs,
+        // NAOT-LLVM: the PromiseHolderState of the managed holder on a threaded build (WasmEnableThreads), else 0.
+        private promiseHolderPtr = 0) {
         super();
+    }
+
+    // NAOT-LLVM: on a threaded build, managed code on another thread can cancel the promise while it settles here
+    // (CancelablePromise.CancelPromise). Whichever sets IsResolving first wins; this returns false when the
+    // cancelation won and is on its way to this thread.
+    setIsResolving(): boolean {
+        if (this.promiseHolderPtr === 0) {
+            return true;
+        }
+        // keep in sync with PromiseHolderState in JSHostImplementation.Types.cs: IsResolving is at offset 0.
+        return Atomics.compareExchange(dotnetApi.localHeapViewI32(), this.promiseHolderPtr >>> 2, 0, 1) === 0;
+    }
+
+    // NAOT-LLVM: keeps the result until the cancelation arrives, which completes the task with it.
+    postpone(data: any, reason: any): void {
+        this.data = data;
+        this.reason = reason;
+        this.isPostponed = true;
+        // nothing else holds the weak reference to the holder once the promise settled
+        upgradeManagedProxyToStrongRef(this, this.gc_handle);
     }
 
     resolve(data: any) {
@@ -192,6 +214,10 @@ export class PromiseHolder extends ManagedObject {
         }
         dotnetAssert.check(!this.isResolved, "resolve could be called only once");
         dotnetAssert.check(!this.isDisposed, "resolve is already disposed.");
+        if (!this.setIsResolving()) {
+            this.postpone(data, undefined);
+            return;
+        }
         this.isResolved = true;
         this.completeTaskWrapper(data, null);
     }
@@ -206,6 +232,11 @@ export class PromiseHolder extends ManagedObject {
         }
         dotnetAssert.check(!this.isResolved, "reject could be called only once");
         dotnetAssert.check(!this.isDisposed, "resolve is already disposed.");
+        const isCancelation = reason?.[promiseHolderSymbol] === this;
+        if (!isCancelation && !this.setIsResolving()) {
+            this.postpone(null, reason);
+            return;
+        }
         this.isResolved = true;
         this.completeTaskWrapper(null, reason);
     }

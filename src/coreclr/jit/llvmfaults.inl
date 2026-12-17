@@ -45,7 +45,15 @@ Value* Llvm::emitFaultingInstruction(GenTree* node, Type* resultType, ArrayRef<V
     llvm::InlineAsm* operation = llvm::InlineAsm::get(type, text, constraints, /* hasSideEffects */ true);
     llvm::BasicBlock* success = createInlineLlvmBlock();
     _builder.SetInsertPoint(source);
-    Value* result = _builder.CreateCallBr(type, operation, success, {recovery}, args);
+    llvm::CallBrInst* result = _builder.CreateCallBr(type, operation, success, {recovery}, args);
+
+    // Describe the memory the instruction reads instead of clobbering all memory, so that other loads and
+    // stores can still be combined and moved across the check. A load reads only through its address
+    // argument and a division reads no memory. The side effect keeps the machine scheduler from moving
+    // memory accesses across the instruction, which has no memory operand at that level.
+    result->setMemoryEffects(load ? llvm::MemoryEffects::argMemOnly(llvm::ModRefInfo::Ref)
+                                  : llvm::MemoryEffects::none());
+    result->setDoesNotThrow();
     _builder.SetInsertPoint(success);
     return result;
 }
@@ -77,7 +85,7 @@ bool Llvm::tryEmitFaultingLoad(GenTreeIndir* indir)
         // A byte load leaves EFLAGS intact when LLVM schedules this probe
         // between a comparison and a conditional move or branch.
         emitFaultingInstruction(indir, Type::getInt8Ty(m_context->Context), {base}, "0: movb ($1), $0",
-                                "=q,r,!i,~{memory}", CORINFO_HELP_THROWNULLREF);
+                                "=q,r,!i", CORINFO_HELP_THROWNULLREF);
     }
     else
     {
@@ -85,7 +93,7 @@ bool Llvm::tryEmitFaultingLoad(GenTreeIndir* indir)
         Value* address = gepOrAddr(base, offset);
         Type* type = getLlvmTypeForVarType(indir->TypeGet());
         StringRef instruction = indir->TypeIs(TYP_LONG) ? "0: movq ($1), $0" : "0: movl ($1), $0";
-        Value* value = emitFaultingInstruction(indir, type, {address}, instruction, "=r,r,!i,~{memory}",
+        Value* value = emitFaultingInstruction(indir, type, {address}, instruction, "=r,r,!i",
                                                CORINFO_HELP_THROWNULLREF);
         mapGenTreeToValue(indir, value);
     }

@@ -228,7 +228,6 @@ namespace System.Threading.Tests
 
         [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMobile))]
         [PlatformSpecific(TestPlatforms.AnyUnix)]
-        [ActiveIssue("https://github.com/dotnet/runtime/issues/48720", TestPlatforms.AnyUnix, TargetFrameworkMonikers.Netcoreapp, TestRuntimes.Any /* NativeAOT */)]
         public void Ctor_InvalidNames_Unix()
         {
             Assert.Throws<IOException>(() => new Mutex("Foo/Bar", options: default));

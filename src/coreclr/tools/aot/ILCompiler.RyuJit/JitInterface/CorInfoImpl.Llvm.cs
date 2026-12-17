@@ -131,9 +131,11 @@ namespace Internal.JitInterface
                 {
                     pSig->callConv = CorInfoCallConv.CORINFO_CALLCONV_UNMANAGED;
                     // NAOT-LLVM: on native targets, the calling convention comes from the method's attributes, not
-                    // the managed MethodDef signature. Reserve zero for non-function symbols. WASM has one convention.
-                    if (!method.Context.Target.IsWasm)
-                        return 1 + (int)GetUnmanagedCallConv(method, out _);
+                    // the managed MethodDef signature. Reserve zero for non-function symbols. WASM has one native
+                    // convention, which still classifies structs differently from the managed one (e.g. Int128).
+                    return 1 + (int)(method.Context.Target.IsWasm
+                        ? CorInfoCallConvExtension.C
+                        : GetUnmanagedCallConv(method, out _));
                 }
                 return 1;
             }
@@ -181,10 +183,12 @@ namespace Internal.JitInterface
         {
             var _this = GetThis(thisHandle);
             TypeDesc type = _this.HandleToObject(structHnd);
-            if (use == CorInfoLlvmStructUse.CORINFO_LLVM_MANAGED || type.Context.Target.IsWasm)
+            CorInfoType GetScalarType() => LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar
+                ? _this.asCorInfoType(scalar) : CorInfoType.CORINFO_TYPE_UNDEF;
+
+            if (use == CorInfoLlvmStructUse.CORINFO_LLVM_MANAGED)
             {
-                return LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar
-                    ? _this.asCorInfoType(scalar) : CorInfoType.CORINFO_TYPE_UNDEF;
+                return GetScalarType();
             }
 
             static CorInfoType ToCorInfoType(LlvmValueType value) => value switch
@@ -197,12 +201,29 @@ namespace Internal.JitInterface
                 LlvmValueType.Float => CorInfoType.CORINFO_TYPE_FLOAT,
                 LlvmValueType.Double => CorInfoType.CORINFO_TYPE_DOUBLE,
                 LlvmValueType.Ptr => CorInfoType.CORINFO_TYPE_PTR,
+                LlvmValueType.I128 => (CorInfoType)CorInfoLlvmStructField.CORINFO_LLVM_FIELD_I128,
                 _ => CorInfoType.CORINFO_TYPE_VALUECLASS
             };
 
             bool isReturn = use is CorInfoLlvmStructUse.CORINFO_LLVM_NATIVE_RETURN or CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_RETURN;
             bool vectorCall = use is CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_ARG or CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_RETURN;
-            LlvmValueType nativeType = LlvmNativeAbi.ClassifyStruct(type, isReturn, vectorCall);
+            LlvmValueType nativeType = ((CompilerTypeSystemContext)type.Context).LlvmStructClassifier.ClassifyNativeStruct(type, isReturn, vectorCall);
+            if (nativeType == LlvmValueType.I128)
+            {
+                // NAOT-LLVM: an aggregate whose only field is an LLVM i128.
+                if (fields != null)
+                {
+                    fields[0] = ToCorInfoType(nativeType);
+                }
+                return CorInfoType.CORINFO_TYPE_VALUECLASS;
+            }
+
+            // The WASM C ABI passes the other structs like the managed one.
+            if (type.Context.Target.IsWasm)
+            {
+                return GetScalarType();
+            }
+
             if (fields != null)
             {
                 ReadOnlySpan<LlvmValueType> elements = LlvmAbi.GetStructFields(nativeType);
@@ -488,15 +509,29 @@ namespace Internal.JitInterface
 
                     // The precise virtual unwind frame has to stay live wherever the method may throw, which can
                     // change the allocation. Tests where it does give the precise allocation separately.
-                    if (_this.GetVirtualUnwindModelImpl() == CorInfoLlvmVirtualUnwindModel.CILVUM_Precise)
+                    // NAOT-LLVM: code that polls for a GC in loops also polls on entry to some methods, which spills
+                    // the arguments live across the poll. Tests where it does give that allocation separately.
+                    string preciseAllocation = null;
+                    string gcPollAllocation = null;
+                    foreach (var namedArgument in attribute.NamedArguments)
                     {
-                        foreach (var namedArgument in attribute.NamedArguments)
+                        if (namedArgument.Name == "PreciseVirtualUnwindAllocation")
                         {
-                            if (namedArgument.Name == "PreciseVirtualUnwindAllocation")
-                            {
-                                expectedAllocation = (string)namedArgument.Value;
-                            }
+                            preciseAllocation = (string)namedArgument.Value;
                         }
+                        else if (namedArgument.Name == "GcPollAllocation")
+                        {
+                            gcPollAllocation = (string)namedArgument.Value;
+                        }
+                    }
+
+                    if (gcPollAllocation != null && JitConfigProvider.Instance.GetIntConfigValue("JitGcPollLoops", 0) != 0)
+                    {
+                        expectedAllocation = gcPollAllocation;
+                    }
+                    else if (preciseAllocation != null && _this.GetVirtualUnwindModelImpl() == CorInfoLlvmVirtualUnwindModel.CILVUM_Precise)
+                    {
+                        expectedAllocation = preciseAllocation;
                     }
 
                     pInfo->ExpectedLssaAllocation = (byte*)_this.GetPin(StringToUTF8(expectedAllocation));
@@ -617,6 +652,7 @@ namespace Internal.JitInterface
                 if (registerLlvmCallbacks(jitImports, jitExports) != 0)
                 {
                     Debug.Assert(jitExports[(int)CorJitApiId.CJAI_Count] == (void*)0x1234);
+                    s_jitHasLlvmSupport = true;
                 }
             }
         }
@@ -696,6 +732,17 @@ namespace Internal.JitInterface
             return ((delegate* unmanaged<void*, CORINFO_LLVM_METHOD_DECL_DEBUG_INFO*, CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE>)pExport)(_pNativeContext, pInfo);
         }
 
-        private static void* GetJitExport(CorJitApiId id) => s_jitExports[(int)id];
+        // NAOT-LLVM: set when the Jit registered its exports. Otherwise (e. g. a "--jitpath" to a Jit without LLVM support) they are null.
+        private static bool s_jitHasLlvmSupport;
+
+        private static void* GetJitExport(CorJitApiId id)
+        {
+            if (!s_jitHasLlvmSupport)
+            {
+                throw new InvalidOperationException("The Jit was built without LLVM support. Use the Jit that ships with the NativeAOT-LLVM compiler, not a '--jitpath' to another one.");
+            }
+
+            return s_jitExports[(int)id];
+        }
     }
 }

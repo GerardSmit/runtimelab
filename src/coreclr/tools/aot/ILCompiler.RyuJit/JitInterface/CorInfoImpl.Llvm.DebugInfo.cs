@@ -109,7 +109,7 @@ namespace Internal.JitInterface
             {
                 GetLineNumberDebugInfo(method, _compilation.GetDebugInfo(methodIL), pInfo);
             }
-            catch (TypeSystemException)
+            catch (Exception ex) when (ex is TypeSystemException or BadImageFormatException)
             {
                 // Debug info is best-effort; the Jit will attribute the inlinee's code to the call site.
                 *pInfo = default;
@@ -120,10 +120,19 @@ namespace Internal.JitInterface
         {
             string documentPath = null;
             ArrayBuilder<CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO> lineNumbersBuilder = default;
-            foreach (ILSequencePoint sequencePoint in debugInfo.GetSequencePoints())
+            try
             {
-                lineNumbersBuilder.Add(new() { ILOffset = (uint)sequencePoint.Offset, LineNumber = (uint)sequencePoint.LineNumber });
-                documentPath ??= sequencePoint.Document;
+                foreach (ILSequencePoint sequencePoint in debugInfo.GetSequencePoints())
+                {
+                    lineNumbersBuilder.Add(new() { ILOffset = (uint)sequencePoint.Offset, LineNumber = (uint)sequencePoint.LineNumber });
+                    documentPath ??= sequencePoint.Document;
+                }
+            }
+            catch (BadImageFormatException)
+            {
+                // Roslyn had a bug where it was generating bad sequence points: https://github.com/dotnet/roslyn/issues/20118.
+                // The sequence point enumeration is lazy, so drop the locations of this method instead of crashing the compiler.
+                return false;
             }
 
             if (documentPath == null)
@@ -183,8 +192,12 @@ namespace Internal.JitInterface
             {
                 if (!local.CompilerGenerated && local.Slot < localNames.Length && localNames[local.Slot] != local.Name)
                 {
+                    // NAOT-LLVM: one record is produced for each slot, however often its name changes.
+                    if (localNames[local.Slot] == null)
+                    {
+                        variableCount++;
+                    }
                     localNames[local.Slot] = local.Name;
-                    variableCount++;
                 }
             }
             count = variableCount;

@@ -335,13 +335,30 @@ public:
                                    WellKnownArg wellKnownParam);
 };
 
+#if defined(TARGET_LLVM)
+// NAOT-LLVM: the classifier of the LLVM targets (WebAssembly and native), see "targetllvm.cpp".
+class LlvmClassifier
+{
+    const ClassifierInfo& m_info;
+    unsigned              m_stackArgSize = 0;
+
+public:
+    LlvmClassifier(const ClassifierInfo& info);
+
+    unsigned StackSize()
+    {
+        return m_stackArgSize;
+    }
+
+    ABIPassingInformation Classify(Compiler*    comp,
+                                   var_types    type,
+                                   ClassLayout* structLayout,
+                                   WellKnownArg wellKnownParam);
+};
+#else // !TARGET_LLVM
 class WasmClassifier
 {
-#if TARGET_LLVM
-    const ClassifierInfo& m_info;
-#else
     unsigned m_localIndex = 0;
-#endif
     unsigned m_stackArgSize = 0;
 
 public:
@@ -352,15 +369,14 @@ public:
         return m_stackArgSize;
     }
 
-#if !defined(TARGET_LLVM)
     static var_types ToJitType(CorInfoWasmType wasmType);
-#endif
 
     ABIPassingInformation Classify(Compiler*    comp,
                                    var_types    type,
                                    ClassLayout* structLayout,
                                    WellKnownArg wellKnownParam);
 };
+#endif // !TARGET_LLVM
 
 #if defined(TARGET_X86)
 typedef X86Classifier PlatformClassifier;
@@ -376,7 +392,9 @@ typedef Arm32Classifier PlatformClassifier;
 typedef RiscV64Classifier PlatformClassifier;
 #elif defined(TARGET_LOONGARCH64)
 typedef LoongArch64Classifier PlatformClassifier;
-#elif defined(TARGET_LLVM) || defined(TARGET_WASM)
+#elif defined(TARGET_LLVM)
+typedef LlvmClassifier PlatformClassifier;
+#elif defined(TARGET_WASM)
 typedef WasmClassifier PlatformClassifier;
 #endif
 

@@ -50,7 +50,7 @@ namespace System.Runtime.InteropServices.JavaScript
         private static unsafe int RegisterWrapperForReflectionInvoke(string assemblyName, string nameSpace, string shortClassName, string methodName, string wrapperName)
         {
             MethodInfo? wrapper = null;
-            var ctx = JSProxyContext.CurrentThreadContext;
+            var ctx = JSProxyContext.AssertIsInteropThread();
             int methodHandle = ctx.NextJSExportHandle++;
             ctx.JSExportByHandle[methodHandle] = (IntPtr args) =>
             {

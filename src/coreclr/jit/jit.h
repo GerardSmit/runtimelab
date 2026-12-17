@@ -202,9 +202,9 @@
 #if defined(TARGET_RISCV64)
 #error Cannot define both TARGET_ARM64 and TARGET_RISCV64
 #endif
-
-#elif defined(TARGET_LLVM) || defined(TARGET_WASM32)
-
+#if defined(TARGET_WASM32)
+#error Cannot define both TARGET_ARM64 and TARGET_WASM32
+#endif
 #elif defined(TARGET_LOONGARCH64)
 #if defined(TARGET_X86)
 #error Cannot define both TARGET_LOONGARCH64 and TARGET_X86
@@ -264,6 +264,8 @@
 #error Cannot define both TARGET_WASM32 and TARGET_RISCV64
 #endif
 
+#elif defined(TARGET_LLVM) // NAOT-LLVM: the abstract machine of the 64-bit LLVM Jit.
+
 #else
 #error Unsupported or unset target architecture
 #endif
@@ -302,7 +304,7 @@
 #endif
 #endif
 
-    typedef ptrdiff_t ssize_t;
+typedef ptrdiff_t ssize_t;
 
 // Include the AMD64 unwind codes when appropriate.
 #if defined(TARGET_AMD64)

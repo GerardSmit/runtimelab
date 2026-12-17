@@ -59,6 +59,27 @@ namespace ILCompiler.Compiler.Tests
             Check(module, "ByteFourteen"u8, fourteen);
         }
 
+        [Theory]
+        // NAOT-LLVM: "__int128" exists on 64-bit targets only.
+        [InlineData(TargetArchitecture.X64, TargetOS.Linux, true)]
+        [InlineData(TargetArchitecture.X64, TargetOS.Windows, true)]
+        [InlineData(TargetArchitecture.ARM64, TargetOS.OSX, true)]
+        [InlineData(TargetArchitecture.ARM, TargetOS.Linux, false)]
+        [InlineData(TargetArchitecture.X86, TargetOS.Windows, false)]
+        public void Int128ByValueIsAnLlvmI128(TargetArchitecture architecture, TargetOS os, bool byValue)
+        {
+            ModuleDesc module = GetTypes(architecture, os);
+            TypeDesc int128 = module.Context.SystemModule.GetType("System"u8, "Int128"u8);
+            ILlvmStructClassifier classifier = LlvmStructClassifiers.Create(module.Context.Target, int128ByValue: true);
+            LlvmValueType expected = byValue ? I128 : LlvmNativeAbi.ClassifyStruct(int128, isReturn: false);
+            Assert.Equal(expected, classifier.ClassifyNativeStruct(int128, isReturn: false, vectorCall: false));
+            Assert.Equal(LlvmNativeAbi.ClassifyStruct(int128, isReturn: false),
+                LlvmStructClassifiers.Create(module.Context.Target).ClassifyNativeStruct(int128, isReturn: false, vectorCall: false));
+
+            TypeDesc pair = module.GetType("ILCompiler.Compiler.Tests.Assets.LlvmTypes"u8, "IntPair"u8);
+            Assert.Equal(LlvmNativeAbi.ClassifyStruct(pair, isReturn: false), classifier.ClassifyNativeStruct(pair, isReturn: false, vectorCall: false));
+        }
+
         [Fact]
         public void ArmSoftFloatDoesNotUseHfaRegisters()
         {
@@ -146,6 +167,7 @@ namespace ILCompiler.Compiler.Tests
             };
             context.ReferenceFilePaths = new Dictionary<string, string>();
             context.SetSystemModule(context.GetModuleForSimpleName("Test.CoreLib"));
+            context.LlvmStructClassifier = LlvmStructClassifiers.Create(target);
             return context.GetModuleForSimpleName("ILCompiler.Compiler.Tests.Assets");
         }
     }

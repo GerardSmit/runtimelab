@@ -200,6 +200,43 @@ enum CallSiteFacts
     CSF_FUNCLET = 1 << 16,
 };
 
+//------------------------------------------------------------------------
+// FirstNonPhiNode: The first node of a block's range after its PHI
+// definitions, ignoring IL offset nodes among them.
+//
+inline GenTree* FirstNonPhiNode(LIR::Range& range)
+{
+    for (GenTree* node : range)
+    {
+        if (!node->IsPhiNode() && !node->OperIs(GT_IL_OFFSET))
+        {
+            return node;
+        }
+    }
+
+    return nullptr;
+}
+
+//------------------------------------------------------------------------
+// FirstNonPhiOrCatchArgNode: The first node of a block's range after its
+// PHI definitions and catch argument (and its store), ignoring IL offset
+// nodes among them.
+//
+inline GenTree* FirstNonPhiOrCatchArgNode(LIR::Range& range)
+{
+    for (GenTree* node : range)
+    {
+        bool isCatchArg = node->OperIs(GT_CATCH_ARG) ||
+                          (node->OperIs(GT_STORE_LCL_VAR) && node->gtGetOp1()->OperIs(GT_CATCH_ARG));
+        if (!node->IsPhiNode() && !isCatchArg && !node->OperIs(GT_IL_OFFSET))
+        {
+            return node;
+        }
+    }
+
+    return nullptr;
+}
+
 inline CallSiteFacts& operator |=(CallSiteFacts& a, CallSiteFacts b)
 {
     return a = static_cast<CallSiteFacts>(static_cast<int>(a) | static_cast<int>(b));
@@ -279,6 +316,9 @@ public:
     {
     }
 
+    // NAOT-LLVM: the struct descriptors are owned by the context.
+    ~SingleThreadedCompilationContext();
+
     static CORINFO_LLVM_DEBUG_TYPE_HANDLE EmitDebugTypeInfo(SingleThreadedCompilationContext* context, CORINFO_LLVM_TYPE_DEBUG_INFO* pInfo);
     static CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE EmitDebugMethodDecl(SingleThreadedCompilationContext* context, CORINFO_LLVM_METHOD_DECL_DEBUG_INFO* pInfo);
     TypeDebugInfoModule* GetDebugTypes();
@@ -311,6 +351,9 @@ private:
     // Optimization facts provided by lowering.
     BooleanFact m_anyVirtuallyUnwindableCalleesViaLowering = BooleanFact::Unknown;
     bool m_anyReturnsViaLowering = false;
+
+    // Set by "InsertEntryGcPoll" for codegen: this method calls but does not poll on entry.
+    bool m_disableTailCalls = false;
 
     // Shared between virtual unwind frame insertion and LSSA.
     unsigned m_initialUnwindIndex = UNWIND_INDEX_NONE;
@@ -487,6 +530,7 @@ public:
     void AddUnhandledExceptionHandler();
     bool NeedsSingleEntryTryRegions() const;
     void MarkLoopsForGcPolls();
+    void InsertEntryGcPoll();
     void Lower();
 
 private:
@@ -632,6 +676,8 @@ private:
     void buildCast(GenTreeCast* cast);
     void buildLclHeap(GenTreeUnOp* lclHeap);
     void emitNativeStackOverflowCheck(Value* sizeValue);
+    void emitNativeFrameOverflowCheck();
+    static bool mayStayInMemory(llvm::AllocaInst* allocaInst);
     void emitStackOverflowFailFast(Value* isOverflowValue);
     void buildCmp(GenTreeOp* node);
     void buildCnsDouble(GenTreeDblCon* node);
@@ -748,7 +794,8 @@ private:
     void annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc);
     Function* getOrCreateKnownLlvmFunction(StringRef name,
         std::function<FunctionType* ()> createFunctionType,
-        std::function<void(Function*)> annotateFunction = [](Function*) {});
+        std::function<void(Function*)> annotateFunction = [](Function*) {},
+        bool isNativeSymbol = false);
 
     EHRegionInfo& getEHRegionInfo(unsigned ehIndex);
     llvm::BasicBlock* getUnwindLlvmBlockForCurrentInvoke();

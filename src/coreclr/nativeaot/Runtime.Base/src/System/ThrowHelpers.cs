@@ -41,6 +41,12 @@ namespace Internal.Runtime.CompilerHelpers
             throw new EntryPointNotFoundException();
         }
 
+        // NAOT-LLVM: called by the code of atomic operations on a misaligned address.
+        private static void ThrowDataMisalignedException()
+        {
+            throw new DataMisalignedException();
+        }
+
         private static void ThrowPlatformNotSupportedException()
         {
             throw new PlatformNotSupportedException();

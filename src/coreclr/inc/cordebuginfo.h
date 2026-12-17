@@ -200,8 +200,6 @@ public:
         REGNUM_XMM13,
         REGNUM_XMM14,
         REGNUM_XMM15,
-#elif TARGET_WASM
-// TODO????
 #elif TARGET_LOONGARCH64
         REGNUM_R0,
         REGNUM_RA,

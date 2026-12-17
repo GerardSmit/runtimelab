@@ -155,7 +155,7 @@ namespace ILCompiler
             return result;
         }
 
-        public virtual void AddToReadyToRunHeader(ReadyToRunHeaderNode header, NodeFactory nodeFactory, ExternalReferencesTableNode commonFixupsTableNode, bool isWasm)
+        public virtual void AddToReadyToRunHeader(ReadyToRunHeaderNode header, NodeFactory nodeFactory, ExternalReferencesTableNode commonFixupsTableNode)
         {
             var metadataNode = new MetadataNode();
             header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.EmbeddedMetadata), metadataNode);
@@ -243,7 +243,7 @@ namespace ILCompiler
             header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdStackTraceDocuments), stackTraceDocumentsNode);
 
             // NAOT-LLVM: on WASM, line numbers are only supported with precise virtual unwinding.
-            if (!isWasm || nodeFactory.TypeSystemContext.LlvmMethodLevelVirtualUnwindModel == DependencyAnalysis.Llvm.LlvmMethodLevelVirtualUnwindModel.Precise)
+            if (!nodeFactory.Target.IsWasm || nodeFactory.TypeSystemContext.LlvmMethodLevelVirtualUnwindModel == DependencyAnalysis.Llvm.LlvmMethodLevelVirtualUnwindModel.Precise)
             {
                 var stackTraceLineNumbersNode = new StackTraceLineNumbersNode(commonFixupsTableNode, stackTraceDocumentsNode);
                 header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdStackTraceLineNumbers), stackTraceLineNumbersNode);

@@ -10468,6 +10468,13 @@ public:
             return XMM_REGSIZE_BYTES;
         }
 #elif defined(TARGET_ARM64) || defined(TARGET_WASM)
+#ifdef TARGET_LLVM
+        // NAOT-LLVM: there are no vectors without WASM SIMD ("simd128") or a native Vector128.
+        if (!compOpportunisticallyDependsOn(InstructionSet_Vector128))
+        {
+            return 0;
+        }
+#endif // TARGET_LLVM
         return FP_REGSIZE_BYTES;
 #else
         assert(!"getMaxVectorByteLength() unimplemented on target arch");
@@ -10566,6 +10573,12 @@ public:
         // Return 0 if size is even less than XMM, otherwise - XMM
         return (size >= XMM_REGSIZE_BYTES) ? XMM_REGSIZE_BYTES : 0;
 #elif defined(TARGET_ARM64) || defined(TARGET_WASM)
+#ifdef TARGET_LLVM
+        if (getMaxVectorByteLength() == 0) // NAOT-LLVM: no SIMD.
+        {
+            return 0;
+        }
+#endif // TARGET_LLVM
         assert(getMaxVectorByteLength() == FP_REGSIZE_BYTES);
         return (size >= FP_REGSIZE_BYTES) ? FP_REGSIZE_BYTES : 0;
 #else
@@ -10765,6 +10778,9 @@ public:
         unsigned threshold  = maxRegSize;
 
 #if defined(FEATURE_SIMD)
+#ifdef TARGET_LLVM
+        canUseSimd = canUseSimd && (getPreferredVectorByteLength() != 0); // NAOT-LLVM: no SIMD.
+#endif // TARGET_LLVM
         if (canUseSimd)
         {
             maxRegSize = getPreferredVectorByteLength();

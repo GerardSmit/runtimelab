@@ -293,7 +293,13 @@ GenTree* Compiler::fgMorphExpandCast(GenTreeCast* tree)
     var_types srcType = genActualType(oper);
     var_types dstType = tree->CastToType();
 
-#if !defined(TARGET_LLVM) // LLVM codegen supports all casts directly.
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: LLVM codegen supports all casts directly, except those casting away GC information.
+    if (varTypeIsGC(srcType) == varTypeIsGC(dstType))
+    {
+    }
+    else
+#endif // TARGET_LLVM
     if (varTypeIsFloating(srcType) && varTypeIsIntegral(dstType))
     {
         // Do we need to do it in two steps R -> I -> smallType?
@@ -522,9 +528,7 @@ GenTree* Compiler::fgMorphExpandCast(GenTreeCast* tree)
     }
 #endif // TARGET_AMD64
 
-    else 
-#endif // !defined(TARGET_LLVM)
-        if (varTypeIsGC(srcType) != varTypeIsGC(dstType))
+    else if (varTypeIsGC(srcType) != varTypeIsGC(dstType))
     {
         // We are casting away GC information.  we would like to just
         // change the type to int, however this gives the emitter fits because
@@ -4161,7 +4165,6 @@ GenTree* Compiler::fgMorphExpandTlsFieldAddr(GenTree* tree)
 //    caller({ double, double, double, double, double, double }) // 48 byte stack
 //    callee(int, int) -- 2 int registers
 //
-
 bool Compiler::fgCanFastTailCall(GenTreeCall* callee, const char** failReason)
 {
 #if FEATURE_FASTTAILCALL
@@ -4721,8 +4724,7 @@ GenTree* Compiler::fgMorphPotentialTailCall(GenTreeCall* call)
         {
             tailCallViaJitHelper = true;
         }
-
-        if (!tailCallViaJitHelper)
+        else
         {
             // Make sure we can get the helpers. We do this last as the runtime
             // will likely be required to generate these.
@@ -5026,7 +5028,6 @@ GenTree* Compiler::fgMorphPotentialTailCall(GenTreeCall* call)
 
         // Do some target-specific transformations (before we process the args,
         // etc.) for the JIT helper case.
-#ifdef TARGET_X86
         if (tailCallViaJitHelper)
         {
             fgMorphTailCallViaJitHelper(call);
@@ -5035,7 +5036,7 @@ GenTree* Compiler::fgMorphPotentialTailCall(GenTreeCall* call)
             // argument list, invalidating the argInfo.
             call->gtArgs.ResetFinalArgsAndABIInfo();
         }
-#endif
+
         // Tail call via JIT helper: The VM can't use return address hijacking
         // if we're not going to return and the helper doesn't have enough info
         // to safely poll, so we poll before the tail call, if the block isn't
@@ -5811,7 +5812,6 @@ GenTree* Compiler::getTokenHandleTree(CORINFO_RESOLVED_TOKEN* pResolvedToken, bo
     return result;
 }
 
-#ifdef TARGET_X86
 /*****************************************************************************
  *
  *  Transform the given GT_CALL tree for tail call via JIT helper.
@@ -5994,7 +5994,6 @@ void Compiler::fgMorphTailCallViaJitHelper(GenTreeCall* call)
     JITDUMP("fgMorphTailCallViaJitHelper (after):\n");
     DISPTREE(call);
 }
-#endif //TARGET_X86
 
 //------------------------------------------------------------------------
 // fgGetStubAddrArg: Return the virtual stub address for the given call.
@@ -10759,7 +10758,7 @@ GenTree* Compiler::fgOptimizeMultiply(GenTreeOp* mul)
 {
     assert(mul->OperIs(GT_MUL));
 
-#ifdef TARGET_WASM
+#if defined(TARGET_WASM) && !defined(TARGET_LLVM64) // NAOT-LLVM: native ints are 64-bit in the 64-bit LLVM Jit.
     // TODO-WASM: code below doesn't support a 32 bit target with 64 bit integer ops.
     // For example, for wasm32 op2->IsCnsIntOrI() will return false for long constants,
     // since both "int" and "I" are int32.

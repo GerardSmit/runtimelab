@@ -1215,6 +1215,14 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     return true;
 }
 
+SingleThreadedCompilationContext::~SingleThreadedCompilationContext()
+{
+    for (auto* const node : decltype(StructDescMap)::KeyValueIteration(&StructDescMap))
+    {
+        delete node->GetValue();
+    }
+}
+
 extern "C" DLLEXPORT int registerLlvmCallbacks(void** jitImports, void** jitExports)
 {
     assert((jitImports != nullptr) && (jitImports[EEAI_Count] == (void*)0x1234));

@@ -60,6 +60,8 @@ internal static class Program
             Check(RuntimeFeature.IsMultithreadingSupported, "native threading");
 #if NATIVE_LLVM
             CheckThunkGrowth();
+            // The LLVM code generation model must not leak WebAssembly into the target's description.
+            Check(RuntimeInformation.ProcessArchitecture == Architecture.X64 && IntPtr.Size == 8, "native LLVM targets report their real architecture");
 #endif
             int resolutions = 0;
             NativeLibrary.SetDllImportResolver(typeof(Program).Assembly, (name, _, _) =>

@@ -189,11 +189,13 @@ public unsafe class LSSATests
      BB01:
        STORE SS00 ARG01 ARG01/1
      BB02:
+       CLEAR SS00 ARG01
        STORE SS00 ARG01 ARG01/2
      """)]
     private static void Optimized_LastUses_OutOfOrderMultiple(bool flag, object x)
     {
-        // Same as above, but checks a case with multiple definitions in different blocks.
+        // Same as above, but checks a case with multiple definitions in different blocks. The dead first
+        // definition is cleared from the slot before the safe point of "NewObject".
         SafePoint(x, SafePointWithReturn(x));
 
         if (flag)
@@ -204,10 +206,16 @@ public unsafe class LSSATests
     }
 
     // With precise virtual unwinding the frame stays live where the method may throw, so 'x' is zero-init-ed.
+    // The poll on entry (two calls) spills 'valueRef' and precedes 'x', so 'x' is zero-init-ed there too.
     [MethodImpl(MethodImplOptions.NoInlining), LSSATest("BB01: STORE SS00 USR02 USR02/2", PreciseVirtualUnwindAllocation = """
      BB01:
        ZEROINIT SS00
        STORE SS00 USR02 USR02/2
+     """, GcPollAllocation = """
+     BB01:
+       ZEROINIT SS01
+       STORE SS00 ARG00 ARG00/1
+       STORE SS01 USR02 USR02/2
      """)]
     private static void Optimized_ExplicitInit_NotExposed(ref int valueRef, object* pObj)
     {
@@ -394,6 +402,8 @@ public unsafe class LSSATests
        ZEROINIT SS00
      BB02:
        STORE SS00 USR02 USR02/2
+     BB03:
+       CLEAR SS00 USR02
      """)]
     private static unsafe void Optimized_ExplicitInit_NotExposed_ShadowTailCall(bool flag, object* pObj)
     {
@@ -451,6 +461,8 @@ public unsafe class LSSATests
        ZEROINIT SS00
      BB02:
        STORE SS00 USR02 USR02/2
+     BB03:
+       CLEAR SS00 USR02
      """)]
     private static unsafe void Optimized_ExplicitInit_Exposed_DeadSlotAfter(int value, object* pObj)
     {
@@ -696,6 +708,12 @@ public unsafe class FunctionalLSSATests
         if (!FunctionalTestSucceeded(nameof(SpilledCandidateSlotInvalidated)))
             return;
 
+#if !DEBUG
+        DeadSpilledCandidateCollected();
+        if (!FunctionalTestSucceeded(nameof(DeadSpilledCandidateCollected)))
+            return;
+#endif
+
         Program.PassTest();
     }
 
@@ -728,6 +746,17 @@ public unsafe class FunctionalLSSATests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void DeadSpilledCandidateCollected()
+    {
+        // 'chkObj' is live across the first safe point, and so is spilled to the shadow stack. Its slot must
+        // not keep it alive through the collection below, after its last use, while this frame is still live.
+        ClassWithField chkObj = NewCheckedObject();
+        LogicalSafePoint(chkObj);
+        LogicalSafePoint(chkObj);
+        ValidateCheckedObjectIsDead();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static ClassWithField NewCheckedObject()
     {
         ClassWithField obj = new();
@@ -740,6 +769,16 @@ public unsafe class FunctionalLSSATests
     {
         GC.Collect();
         if (s_chkObjWeakHandle.Target is null)
+        {
+            s_failed = true;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ValidateCheckedObjectIsDead()
+    {
+        GC.Collect();
+        if (s_chkObjWeakHandle.Target is not null)
         {
             s_failed = true;
         }
