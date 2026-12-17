@@ -1084,20 +1084,18 @@ namespace Internal.JitInterface
         private bool isIntrinsic(CORINFO_METHOD_STRUCT_* ftn)
         {
             MethodDesc method = HandleToObject(ftn);
-            // NAOT-LLVM: Let ILC supply native CPU checks instead of folding them to false.
+            // NAOT-LLVM: Native vector widths use the target CPU checks emitted by ILC.
             return IsJitIntrinsic(method) || HardwareIntrinsicHelpers.IsHardwareIntrinsic(method);
         }
 
         private static bool IsJitIntrinsic(MethodDesc method)
         {
-            if (method.IsIntrinsic && method.Context.Target.IsLlvmCodegen && method.Name == "get_IsSupported"u8 &&
-                method.OwningType is MetadataType type)
-            {
-                MetadataType family = type.ContainingType as MetadataType ?? type;
-                if (family.Namespace == "System.Runtime.Intrinsics.X86"u8 || family.Namespace == "System.Runtime.Intrinsics.Arm"u8)
-                    return false;
-            }
-            return method.IsIntrinsic;
+            if (!method.IsIntrinsic)
+                return false;
+
+            return !(method.Context.Target.IsLlvmCodegen && !method.Context.Target.IsWasm &&
+                method.Name == "get_IsHardwareAccelerated"u8 && method.OwningType is MetadataType type &&
+                type.Namespace == "System.Runtime.Intrinsics"u8 && type.Name != "Vector128"u8);
         }
 
         private bool canValueClassInstancePointerEscape(CORINFO_METHOD_STRUCT_* ftn)
@@ -1139,7 +1137,7 @@ namespace Internal.JitInterface
 
             if (method.IsSynchronized)
                 result |= CorInfoFlag.CORINFO_FLG_SYNCH;
-            // NAOT-LLVM: Match isIntrinsic for the native CPU checks supplied by ILC.
+            // NAOT-LLVM: Match isIntrinsic for the vector width checks.
             if (IsJitIntrinsic(method))
                 result |= CorInfoFlag.CORINFO_FLG_INTRINSIC;
             if (method.IsVirtual)
@@ -1195,7 +1193,9 @@ namespace Internal.JitInterface
                 // NoOptimization implies NoInlining.
                 result |= CorInfoFlag.CORINFO_FLG_DONT_INLINE;
             }
-            else if (method.IsAggressiveInlining)
+            // NAOT-LLVM: Inline the IL stubs so LLVM can optimize the operands in the caller.
+            else if (method.IsAggressiveInlining || (method.Context.Target.IsLlvmCodegen && !method.Context.Target.IsWasm &&
+                HardwareIntrinsicHelpers.IsHardwareIntrinsic(method, includeLlvm: true)))
             {
                 result |= CorInfoFlag.CORINFO_FLG_FORCEINLINE;
             }

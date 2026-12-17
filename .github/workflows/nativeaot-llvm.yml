@@ -581,6 +581,9 @@ jobs:
       - name: Run the native LLVM smoke tests
         run: ./eng/pipelines/runtimelab/test-native.ps1 -Config $env:BUILD_CONFIG
 
+      - name: Test LLVM intrinsic lowering for x86, x64 and Arm64
+        run: ./eng/pipelines/runtimelab/test-intrinsics.ps1 -Config $env:BUILD_CONFIG
+
       - name: Upload the logs
         if: failure()
         uses: actions/upload-artifact@v4

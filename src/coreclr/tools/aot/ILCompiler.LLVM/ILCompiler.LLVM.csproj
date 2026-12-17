@@ -36,6 +36,7 @@
     <Compile Include="Compiler\DependencyAnalysis\LLVMMethodCodeNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\LlvmThunkPoolNode.cs" />
     <Compile Include="Compiler\LlvmIntrinsicILProvider.cs" />
+    <Compile Include="Compiler\LlvmIntrinsicILProvider.Native.cs" />
     <Compile Include="Compiler\LLVMCompilationResults.cs" />
     <Compile Include="Compiler\LLVMNameMangler.cs" />
     <Compile Include="Compiler\LLVMNodeMangler.cs" />

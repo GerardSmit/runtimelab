@@ -23,6 +23,7 @@ internal static class LlvmCodegenTests
         TestLog2((1UL << 40) | 3, 33, 0x1234);
         TestRoundToEven(0.5, 0.5f);
         TestPlatformIntrinsics(0x0010000000000030);
+        TestBmi1(0xB0);
         TestCrc32(0x3837363534333231);
         TestVectorIntrinsics();
         TestVector128(Vector128.Create(-1, 2, -3, 4), Vector128.Create((byte)15, 0, 1, 2, 16, 255, 7, 8, 3, 4, 5, 6, 9, 10, 11, 12));
@@ -43,6 +44,33 @@ internal static class LlvmCodegenTests
             BitOperations.TrailingZeroCount(value) != trailing ||
             BitOperations.Log2(value) != (value == 0 ? 0 : 63 - leading))
             throw new Exception("Incorrect population or zero count");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void TestBmi1(uint value)
+    {
+        if (Bmi1.X64.IsSupported != (Bmi1.IsSupported && Environment.Is64BitProcess))
+            throw new Exception("Inconsistent BMI1 flags");
+
+        if (Bmi1.IsSupported)
+        {
+            delegate*<uint, uint> reset = &Bmi1.ResetLowestSetBit;
+            if (Bmi1.AndNot(value, 255) != 0x4F || Bmi1.BitFieldExtract(value, 4, 3) != 3 ||
+                Bmi1.BitFieldExtract(value, 0xFF04) != 11 || Bmi1.BitFieldExtract(value, 32, 1) != 0 ||
+                Bmi1.ExtractLowestSetBit(value) != 16 || Bmi1.GetMaskUpToLowestSetBit(value) != 31 ||
+                reset(value) != 0xA0 || Bmi1.TrailingZeroCount(value) != 4 || Bmi1.TrailingZeroCount(0) != 32)
+                throw new Exception("Incorrect BMI1 result");
+        }
+
+        if (Bmi1.X64.IsSupported)
+        {
+            ulong wide = (ulong)value << 32;
+            if (Bmi1.X64.AndNot(wide, 0xFF00000000) != 0x4F00000000 || Bmi1.X64.BitFieldExtract(wide, 36, 3) != 3 ||
+                Bmi1.X64.BitFieldExtract(wide, 0xFF24) != 11 || Bmi1.X64.ExtractLowestSetBit(wide) != 1UL << 36 ||
+                Bmi1.X64.GetMaskUpToLowestSetBit(wide) != (1UL << 37) - 1 ||
+                Bmi1.X64.ResetLowestSetBit(wide) != 0xA000000000 || Bmi1.X64.TrailingZeroCount(wide) != 36)
+                throw new Exception("Incorrect 64-bit BMI1 result");
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

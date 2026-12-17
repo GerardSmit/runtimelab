@@ -2546,7 +2546,7 @@ void Llvm::buildCall(GenTreeCall* call)
     if (!call->IsUnmanaged() && (argVec.Height() != 0) && llvm::isa<Function>(llvmFuncCallee.getCallee()))
     {
         StringRef name = llvmFuncCallee.getCallee()->getName();
-        if (name.starts_with("Rhp") && !isWasm())
+        if (!isWasm() && (name.starts_with("Rhp") || name.starts_with("__naot_llvm_")))
         {
             if (Value* result = tryBuildPlatformIntrinsic(name, AsRef(argVec).drop_front()))
             {

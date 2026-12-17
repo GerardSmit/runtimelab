@@ -1,9 +1,5 @@
 <Project>
-  <!-- ILC supplies bodies for the upstream PlatformNotSupported methods. Keep the
-       vector substitutions, but allow ILC to select the supported ISA getters. -->
   <ItemGroup Condition="'$(Platform)' == 'x64' or '$(Platform)' == 'x86'">
-    <ILLinkSubstitutionsXmls Remove="$(ILLinkSharedDirectory)ILLink.Substitutions.NoX86Intrinsics.xml" />
-    <ILLinkSubstitutionsXmls Include="ILLink\ILLink.Substitutions.LlvmX86.xml" />
     <Compile Include="System\Runtime\Intrinsics\X86\X86Base.Llvm.cs" />
     <Compile Include="System\Runtime\Intrinsics\X86\X86Serialize.Llvm.cs" />
     <Compile Include="System\Runtime\Intrinsics\X86\BitCounts.Llvm.cs" />
@@ -11,8 +7,6 @@
     <Compile Include="System\Runtime\Intrinsics\X86\Crypto.Llvm.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(Platform)' == 'arm64'">
-    <ILLinkSubstitutionsXmls Remove="$(ILLinkSharedDirectory)ILLink.Substitutions.NoArmIntrinsics.xml" />
-    <ILLinkSubstitutionsXmls Include="ILLink\ILLink.Substitutions.LlvmArm64.xml" />
     <Compile Include="System\Runtime\Intrinsics\Arm\ArmBase.Llvm.cs" />
     <Compile Include="System\Runtime\Intrinsics\Arm\Crc32.Llvm.cs" />
     <Compile Include="System\Runtime\Intrinsics\Arm\Sha256.Llvm.cs" />

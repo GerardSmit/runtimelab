@@ -14,8 +14,12 @@ namespace ILCompiler
         /// <summary>
         /// Gets a value indicating whether this is a hardware intrinsic on the platform that we're compiling for.
         /// </summary>
-        public static bool IsHardwareIntrinsic(MethodDesc method)
+        public static bool IsHardwareIntrinsic(MethodDesc method, bool includeLlvm = false) // NAOT-LLVM: Native ISA bodies can be inlined.
         {
+            // NAOT-LLVM: ILC supplies native ISA bodies. Only Wasm uses the JIT hardware importer.
+            if (!includeLlvm && method.Context.Target.IsLlvmCodegen && !method.Context.Target.IsWasm)
+                return false;
+
             // Matches logic in
             // https://github.com/dotnet/runtime/blob/5c40bb5636b939fb548492fdeb9d501b599ac5f5/src/coreclr/vm/methodtablebuilder.cpp#L1491-L1512
             TypeDesc owningType = method.OwningType;

@@ -32,6 +32,8 @@
 #include "llvm/IR/IntrinsicsAArch64.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/IntrinsicsX86.h"
+#include "llvm/IR/InlineAsm.h"
+#include "llvmbmi.h"
 
 void Llvm::setSimdAccessAlignment(Value* loadOrStore)
 {
@@ -76,6 +78,22 @@ bool Llvm::SupportsNativeVector128() const
 Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
 {
     const llvm::Triple& triple = m_context->Module.getTargetTriple();
+    if (name.consume_front("__naot_llvm_"))
+    {
+        // The pointer-only marker ABI avoids platform-specific vector passing rules.
+        // Ordinary LLVM promotion removes these stack slots in optimized callers.
+        llvm::SmallVector<Value*, 6> storage;
+        for (Value* arg : args)
+            storage.push_back(_builder.CreateIntToPtr(arg, _builder.getPtrTy()));
+
+        Value* result = nullptr;
+        if (triple.isX86() && name.consume_front("Bmi1_"))
+            result = lowerBmi(_builder, name, storage);
+
+        if (result == nullptr)
+            NYI("LLVM/native intrinsic");
+        return result;
+    }
     if ((name == "RhpX86Pause") && args.empty() && triple.isX86())
     {
         return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse2_pause, ArrayRef<Type*>(), {});

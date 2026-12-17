@@ -26,6 +26,7 @@ namespace ILCompiler
             _typeNames.TryGetValue(type, out Utf8String name) ? name : _typeNames.GetOrAdd(type, base.GetMangledTypeName(type));
 
         public override Utf8String GetMangledMethodName(MethodDesc method) =>
+            method is LlvmIntrinsicILProvider.IntrinsicMarker marker ? marker.Symbol :
             _methodNames.TryGetValue(method, out Utf8String name) ? name : _methodNames.GetOrAdd(method, base.GetMangledMethodName(method));
 
         public override Utf8String GetMangledFieldName(FieldDesc field) =>

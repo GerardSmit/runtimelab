@@ -1,0 +1,82 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System;
+using System.Collections.Concurrent;
+using System.Text;
+using Internal.IL;
+using Internal.IL.Stubs;
+using Internal.Text;
+using Internal.TypeSystem;
+
+namespace ILCompiler
+{
+    public sealed partial class LlvmIntrinsicILProvider
+    {
+        private readonly ConcurrentDictionary<MethodDesc, IntrinsicMarker> _markers = new();
+
+        // The scanner sees a leaf. LLVM consumes the marker before emitting the call,
+        // including when compiling the address-taken version of the original method.
+        internal sealed class IntrinsicMarker : ILStubMethod
+        {
+            private readonly MethodDesc _method;
+            public Utf8String Symbol { get; }
+
+            public IntrinsicMarker(MethodDesc method)
+            {
+                _method = method;
+                var type = (MetadataType)method.OwningType;
+                var name = new StringBuilder("__naot_llvm_");
+                if (type.ContainingType is MetadataType parent)
+                    name.Append(parent.GetName()).Append('_');
+                name.Append(type.GetName()).Append('_').Append(method.GetName());
+                TypeDesc[] parameters = new TypeDesc[method.Signature.Length + 1];
+                Array.Fill(parameters, Context.GetWellKnownType(WellKnownType.IntPtr));
+                for (int i = 0; i < method.Signature.Length; i++)
+                    name.Append('_').Append(method.Signature[i].Category);
+                Symbol = new Utf8String(name.ToString());
+                Signature = new MethodSignature(MethodSignatureFlags.Static, 0,
+                    Context.GetWellKnownType(WellKnownType.Void), parameters);
+            }
+
+            public override TypeSystemContext Context => _method.Context;
+            public override TypeDesc OwningType => Context.GetWellKnownType(WellKnownType.Object);
+            public override MethodSignature Signature { get; }
+            public override Utf8Span Name => Symbol.AsSpan();
+            public override string DiagnosticName => Symbol.ToString();
+            public override bool IsNoInlining => true;
+            protected override int ClassCode => 1782436251;
+            protected override int CompareToImpl(MethodDesc other, TypeSystemComparer comparer) =>
+                comparer.Compare(_method, ((IntrinsicMarker)other)._method);
+
+            public override MethodIL EmitIL() =>
+                new ILStubMethodIL(this, [(byte)ILOpcode.ret], [], null);
+        }
+
+        private MethodIL EmitIntrinsic(MethodDesc method, MethodDesc probe)
+        {
+            var emitter = new ILEmitter();
+            ILCodeStream code = StartBody(emitter, probe);
+            MethodSignature sig = method.Signature;
+            Internal.IL.Stubs.ILLocalVariable result = default;
+            if (sig.ReturnType.IsVoid)
+                code.EmitLdc(0);
+            else
+            {
+                result = emitter.NewLocal(sig.ReturnType);
+                code.EmitLdLoca(result);
+            }
+            code.Emit(ILOpcode.conv_u);
+            for (int i = 0; i < sig.Length; i++)
+            {
+                code.EmitLdArga(i);
+                code.Emit(ILOpcode.conv_u);
+            }
+            code.Emit(ILOpcode.call, emitter.NewToken(_markers.GetOrAdd(method, static m => new IntrinsicMarker(m))));
+            if (!sig.ReturnType.IsVoid)
+                code.EmitLdLoc(result);
+            code.Emit(ILOpcode.ret);
+            return emitter.Link(method);
+        }
+    }
+}

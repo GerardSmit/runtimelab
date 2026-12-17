@@ -133,6 +133,9 @@ namespace ILCompiler.DependencyAnalysis
 
         protected override IMethodNode CreateMethodEntrypointNode(MethodDesc method)
         {
+            if (method is LlvmIntrinsicILProvider.IntrinsicMarker)
+                return new ExternMethodSymbolNode(this, method);
+
             if (method.IsInternalCall)
             {
                 if (method.IsArrayAddressMethod())

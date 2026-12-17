@@ -7,7 +7,7 @@ using Internal.TypeSystem;
 
 namespace ILCompiler
 {
-    public sealed class LlvmIntrinsicILProvider(ILProvider nestedProvider) : ILProvider
+    public sealed partial class LlvmIntrinsicILProvider(ILProvider nestedProvider) : ILProvider
     {
         public override MethodIL GetMethodIL(MethodDesc method)
         {
@@ -21,24 +21,53 @@ namespace ILCompiler
                     return EmitCall(method, method);
                 }
 
-                MetadataType family = type.ContainingType as MetadataType ?? type;
                 TargetArchitecture arch = method.Context.Target.Architecture;
-                if ((arch is TargetArchitecture.X86 or TargetArchitecture.X64 && family.Namespace == "System.Runtime.Intrinsics.X86"u8) ||
-                    (arch == TargetArchitecture.ARM64 && family.Namespace == "System.Runtime.Intrinsics.Arm"u8))
+                if (arch is TargetArchitecture.X86 or TargetArchitecture.X64 or TargetArchitecture.ARM64 &&
+                    type.Namespace == "System.Runtime.Intrinsics"u8 && method.Name == "get_IsHardwareAccelerated"u8 &&
+                    (type.Name == "Vector64"u8 || type.Name == "Vector256"u8 || type.Name == "Vector512"u8))
+                    return EmitBoolean(method, false);
+
+                if (type.IsIntrinsic && !method.Context.Target.IsWasm)
                 {
-                    MethodIL body = TryEmitHardwareIntrinsic(method, type, family);
-                    if (body != null)
-                        return body;
+                    // ISA subsets can be nested more than once, for example Avx10v1.V512.X64.
+                    MetadataType family = type;
+                    while (family.ContainingType is MetadataType parent)
+                        family = parent;
+
+                    if ((arch is TargetArchitecture.X86 or TargetArchitecture.X64 && family.Namespace == "System.Runtime.Intrinsics.X86"u8) ||
+                        (arch == TargetArchitecture.ARM64 && family.Namespace == "System.Runtime.Intrinsics.Arm"u8))
+                    {
+                        return TryEmitHardwareIntrinsic(method, type, family) ?? EmitUnsupported(method);
+                    }
                 }
             }
 
             return nestedProvider.GetMethodIL(method);
         }
 
-        private static MethodIL TryEmitHardwareIntrinsic(MethodDesc method, MetadataType type, MetadataType family)
+        private static ILStubMethodIL EmitBoolean(MethodDesc method, bool value) =>
+            new ILStubMethodIL(method, [(byte)(value ? ILOpcode.ldc_i4_1 : ILOpcode.ldc_i4_0), (byte)ILOpcode.ret], [], null);
+
+        private static MethodIL EmitUnsupported(MethodDesc method)
         {
-            // Leave unsupported methods with their upstream PlatformNotSupported bodies.
-            if (type != family && (method.Context.Target.PointerSize != 8 ||
+            // The upstream ISA bodies call themselves. Never fall back to them on unsupported targets.
+            if (method.Name == "get_IsSupported"u8)
+                return EmitBoolean(method, false);
+
+            var emitter = new ILEmitter();
+            EmitPlatformNotSupported(emitter, emitter.NewCodeStream(), method.Context);
+            return emitter.Link(method);
+        }
+
+        private static void EmitPlatformNotSupported(ILEmitter emitter, ILCodeStream code, TypeSystemContext context)
+        {
+            code.EmitCallThrowHelper(emitter, context.GetHelperEntryPoint("ThrowHelpers"u8, "ThrowPlatformNotSupportedException"u8));
+        }
+
+        private MethodIL TryEmitHardwareIntrinsic(MethodDesc method, MetadataType type, MetadataType family)
+        {
+            // Only the immediate 64-bit variants share the parent implementation.
+            if (type != family && (type.ContainingType != family || method.Context.Target.PointerSize != 8 ||
                 (type.Name != "X64"u8 && type.Name != "Arm64"u8)))
                 return null;
 
@@ -54,9 +83,12 @@ namespace ILCompiler
             if (method.Name == "get_IsSupported"u8)
             {
                 return baseline
-                    ? new ILStubMethodIL(method, [(byte)ILOpcode.ldc_i4_1, (byte)ILOpcode.ret], [], null)
+                    ? EmitBoolean(method, true)
                     : EmitCall(method, probe);
             }
+
+            if (family.Name == "Bmi1"u8)
+                return EmitIntrinsic(method, probe);
 
             if (popcnt && method.Name == "PopCount"u8 ||
                 family.Name == "X86Base"u8 && (method.Name == "BitScanForward"u8 || method.Name == "BitScanReverse"u8) ||
@@ -80,8 +112,7 @@ namespace ILCompiler
                 ILCodeLabel supported = emitter.NewCodeLabel();
                 code.Emit(ILOpcode.call, emitter.NewToken(probe));
                 code.Emit(ILOpcode.brtrue, supported);
-                MetadataType helpers = probe.Context.SystemModule.GetKnownType("Internal.Runtime.CompilerHelpers"u8, "ThrowHelpers"u8);
-                code.Emit(ILOpcode.call, emitter.NewToken(helpers.GetKnownMethod("ThrowPlatformNotSupportedException"u8, null)));
+                EmitPlatformNotSupported(emitter, code, probe.Context);
                 code.EmitLabel(supported);
             }
             return code;
