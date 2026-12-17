@@ -149,7 +149,7 @@ namespace ILCompiler
             });
 
             _compilationContexts = null;
-            Console.WriteLine($"LLVM generation of bitcode finished in {Stopwatch.GetElapsedTime(start).TotalSeconds:0.##} seconds");
+            Console.WriteLine($"LLVM module emission finished in {Stopwatch.GetElapsedTime(start).TotalSeconds:0.##} seconds");
 
             EmitTypeDebugInfo();
         }
@@ -418,7 +418,7 @@ namespace ILCompiler
         {
             CorInfoImpl corInfo = new CorInfoImpl(this);
             // Remove .tmp, then remove .o
-            string outputFilePath = Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), $".{kind}.bc");
+            string outputFilePath = Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), $".{kind}{Options.ModuleExtension}");
 
             corInfo.JitStartSingleThreadedCompilation(flags, outputFilePath, Options.Target, Options.DataLayout);
             _compilationResults.Add(outputFilePath);

@@ -87,6 +87,8 @@ void Llvm::annotateNativeSignature(T* value, GenTreeCall* call, CORINFO_SIG_INFO
     }
 
     const bool arm32 = triple.isARM() || triple.isThumb();
+    const bool ppc32 = triple.getArch() == llvm::Triple::ppc;
+    const bool o32 = triple.getArch() == llvm::Triple::mipsel;
     if (arm32 && triple.isOSWindows())
     {
         value->setCallingConv(llvm::CallingConv::ARM_AAPCS_VFP);
@@ -94,7 +96,7 @@ void Llvm::annotateNativeSignature(T* value, GenTreeCall* call, CORINFO_SIG_INFO
 
     const bool extend = (triple.getArch() == llvm::Triple::x86) ||
                         isSysVAmd64(triple) ||
-                        arm32 || (triple.isAArch64() && triple.isOSDarwin());
+                        arm32 || ppc32 || o32 || (triple.isAArch64() && triple.isOSDarwin());
     auto extension = [extend](CorInfoType type) {
         if (extend)
         {
@@ -141,12 +143,12 @@ void Llvm::annotateNativeSignature(T* value, GenTreeCall* call, CORINFO_SIG_INFO
         }
         else if (llvmType->isPointerTy() && (byRefStruct != NO_CLASS_HANDLE) &&
                  (!vectorCall || (GetStructAbiType(byRefStruct, CORINFO_LLVM_VECTORCALL_ARG) == CORINFO_TYPE_UNDEF)) &&
-                 (arm32 || (triple.getArch() == llvm::Triple::x86) ||
+                 (arm32 || ppc32 || o32 || (triple.getArch() == llvm::Triple::x86) ||
                   isSysVAmd64(triple)))
         {
             unsigned size = m_info->compCompHnd->getClassSize(byRefStruct);
-            unsigned align = arm32 && (m_info->compCompHnd->getClassAlignmentRequirement(byRefStruct) >= 8)
-                                 ? 8 : TARGET_POINTER_SIZE;
+            unsigned required = m_info->compCompHnd->getClassAlignmentRequirement(byRefStruct);
+            unsigned align = ppc32 ? required : ((arm32 || o32) && required >= 8 ? 8 : TARGET_POINTER_SIZE);
             Type* buffer = llvm::ArrayType::get(_builder.getInt8Ty(), size);
             value->addParamAttr(index, llvm::Attribute::getWithByValType(m_context->Context, buffer));
             value->addParamAttr(index, llvm::Attribute::getWithAlignment(m_context->Context, llvm::Align(align)));

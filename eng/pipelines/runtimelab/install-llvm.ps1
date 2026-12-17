@@ -98,7 +98,8 @@ foreach ($Config in $Configs | % { if ($_ -eq "Checked") { "Debug" } else { $_ }
         "-B", $BuildDirPath,
         "-DLLVM_INCLUDE_BENCHMARKS=OFF",
         "-DLLVM_ENABLE_TERMINFO=0",
-        "-DLLVM_TARGETS_TO_BUILD=WebAssembly",
+        # NAOT-LLVM: The LLVM32 JIT can emit console objects in process.
+        "-DLLVM_TARGETS_TO_BUILD=WebAssembly;PowerPC;Mips;ARM",
         "-DCMAKE_BUILD_TYPE=$LlvmConfig"
     if ($IsWindows)
     {
@@ -145,7 +146,7 @@ foreach ($Config in $Configs | % { if ($_ -eq "Checked") { "Debug" } else { $_ }
             "--build", $BuildDirPath,
             "--parallel", $([Environment]::ProcessorCount),
             "--config", $LlvmConfig,
-            "--target", "LLVMCore", "LLVMBitWriter", "LLVMAsmParser"
+            "--target", "LLVMCore", "LLVMBitWriter", "LLVMAsmParser", "LLVMPasses", "LLVMPowerPCCodeGen", "LLVMMipsCodeGen", "LLVMARMCodeGen"
 
         Write-Host "Invoking Cmake build: 'cmake $CmakeBuildCommandLine'"
         cmake @CmakeBuildCommandLine || Write-Error "CMake build failed"

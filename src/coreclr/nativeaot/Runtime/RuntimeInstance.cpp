@@ -282,24 +282,12 @@ bool RuntimeInstance::RegisterTypeManager(TypeManager * pTypeManager)
     return true;
 }
 
-// TODO-LLVM: the embedded platforms whose CPU is not ARM build the runtime with the ARM model; remove once ILC and the
-//   LLVM JIT target MIPS32 and PowerPC32. See issue #428.
-// NAOT-LLVM: the PSP returns the pointer that the managed TypeManagerHandle wraps. Its managed code is compiled
-// for ARM, which returns this one-pointer struct in a register, while o32 MIPS returns every struct in memory.
-#ifdef TARGET_PSP
-FCIMPL4(TypeManager*, RhpCreateTypeManager, HANDLE osModule, void* pModuleHeader, PTR_PTR_VOID pClasslibFunctions, uint32_t nClasslibFunctions)
-#else
 FCIMPL4(TypeManagerHandle, RhpCreateTypeManager, HANDLE osModule, void* pModuleHeader, PTR_PTR_VOID pClasslibFunctions, uint32_t nClasslibFunctions)
-#endif
 {
     TypeManager * typeManager = TypeManager::Create(osModule, pModuleHeader, pClasslibFunctions, nClasslibFunctions);
     GetRuntimeInstance()->RegisterTypeManager(typeManager);
 
-#ifdef TARGET_PSP
-    return typeManager;
-#else
     return TypeManagerHandle::Create(typeManager);
-#endif
 }
 FCIMPLEND
 

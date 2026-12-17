@@ -68,6 +68,18 @@ namespace Internal.JitInterface
                         _ => Integer(size, pad: true)
                     };
 
+                case TargetArchitecture.PowerPC:
+                    // PowerPC EABI passes aggregates by address and returns up to two words in r3:r4.
+                    // Rounding i24/i40/i48/i56 up would put the padding in the low bits on big endian.
+                    if (isReturn && size is 3 or 5 or 6 or 7)
+                        throw new System.NotSupportedException($"PowerPC EABI requires an exact i{size * 8} return for '{type}'.");
+                    return isReturn ? Integer(size) : LlvmValueType.Void;
+
+                case TargetArchitecture.Mipsel:
+                    // LLVM's MIPS byval lowering splits o32 arguments between a0-a3 and the stack.
+                    // Even single-field aggregate results use a hidden return buffer.
+                    return LlvmValueType.Void;
+
                 case TargetArchitecture.ARM:
                 case TargetArchitecture.ARM64:
                     // Homogeneous aggregates can use up to four FP/SIMD registers,

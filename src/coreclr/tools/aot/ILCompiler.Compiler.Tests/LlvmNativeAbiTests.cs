@@ -148,6 +148,57 @@ namespace ILCompiler.Compiler.Tests
             Assert.Fail("Expected a variable-argument MemberRef.");
         }
 
+        [Theory]
+        [InlineData("wii", TargetArchitecture.PowerPC, "powerpc-unknown-unknown-eabi", false)]
+        [InlineData("gamecube", TargetArchitecture.PowerPC, "powerpc-unknown-unknown-eabi", false)]
+        [InlineData("wiiu", TargetArchitecture.PowerPC, "powerpc-unknown-unknown-eabi", false)]
+        [InlineData("psp", TargetArchitecture.Mipsel, "mipsel-unknown-unknown-elf", true)]
+        [InlineData("horizon", TargetArchitecture.ARM, "armv6k-unknown-none-eabihf", true)]
+        [InlineData("vita", TargetArchitecture.ARM, "thumbv7-unknown-none-eabihf", true)]
+        public void ConsoleModulesUseTheNativeTriple(string console, TargetArchitecture arch, string triple, bool littleEndian)
+        {
+            var target = new TargetDetails(arch, TargetOS.Linux, TargetAbi.NativeAot, llvmCodegen: true);
+            var config = new LLVMCodegenConfigProvider(target);
+            Assert.Equal(4, target.PointerSize);
+            Assert.Equal(littleEndian, target.IsLittleEndian);
+            Assert.Equal(8, target.GetObjectAlignment(new LayoutInt(8)).AsInt);
+            Assert.Equal(".bc", config.ModuleExtension);
+            config.SetOptions([new("ObjectWriter", "native"), new("LlvmConsole", console)]);
+            Assert.Equal(triple, config.Target);
+            Assert.Equal(".o", config.ModuleExtension);
+        }
+
+        [Theory]
+        [InlineData("LlvmConsole", "wiiu")]
+        [InlineData("LlvmConsole", "unknown")]
+        [InlineData("ObjectWriter", "native")]
+        public void RejectWrongConsoleTarget(string key, string value)
+        {
+            var config = new LLVMCodegenConfigProvider(new TargetDetails(TargetArchitecture.X64, TargetOS.Linux, TargetAbi.NativeAot, llvmCodegen: true));
+            Assert.Throws<System.ArgumentException>(() => config.SetOptions([new(key, value)]));
+        }
+
+        [Theory]
+        [InlineData(TargetArchitecture.PowerPC, I32, I64)]
+        [InlineData(TargetArchitecture.Mipsel, Void, Void)]
+        public void ConsoleAggregateArgumentsAndResults(TargetArchitecture arch, LlvmValueType scalar, LlvmValueType pair)
+        {
+            ModuleDesc module = GetTypes(arch, TargetOS.Linux);
+            Check(module, "FloatWrapper"u8, Void, scalar);
+            Check(module, "IntPair"u8, Void, pair);
+            Check(module, "FloatTriple"u8, Void);
+            Check(module, "DoubleTriple"u8, Void);
+        }
+
+        [Fact]
+        public void PowerPcDoesNotPadAggregateReturnsOnTheWrongSide()
+        {
+            ModuleDesc module = GetTypes(TargetArchitecture.PowerPC, TargetOS.Linux);
+            TypeDesc type = module.GetType("ILCompiler.Compiler.Tests.Assets.LlvmTypes"u8, "ByteTriple"u8);
+            Assert.Equal(Void, LlvmNativeAbi.ClassifyStruct(type, isReturn: false));
+            Assert.Throws<System.NotSupportedException>(() => LlvmNativeAbi.ClassifyStruct(type, isReturn: true));
+        }
+
         // Data layouts that LLVM reports for the triples below.
         private const string ArmebLayout = "E-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64";
         private const string ArmLayout = "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64";

@@ -83,6 +83,9 @@ namespace Internal.TypeSystem
                     case TargetArchitecture.RiscV64:
                     case TargetArchitecture.Wasm64: // NAOT-LLVM: 64 bit WASM.
                         return 8;
+                    // NAOT-LLVM: Both console ABIs have 32-bit pointers.
+                    case TargetArchitecture.PowerPC:
+                    case TargetArchitecture.Mipsel:
                     case TargetArchitecture.ARM:
                     case TargetArchitecture.X86:
                     case TargetArchitecture.Wasm32:
@@ -111,7 +114,8 @@ namespace Internal.TypeSystem
         {
             get
             {
-                if (Architecture == TargetArchitecture.ARM)
+                // NAOT-LLVM: All three 32-bit ABIs align 64-bit primitives to eight bytes.
+                if (Architecture is TargetArchitecture.ARM or TargetArchitecture.PowerPC or TargetArchitecture.Mipsel)
                 {
                     // Corresponds to alignment required for __m128 (there's no __m256/__m512)
                     return 8;
@@ -187,6 +191,9 @@ namespace Internal.TypeSystem
                         return 2;
                     case TargetArchitecture.ARM64:
                     case TargetArchitecture.LoongArch64:
+                    // NAOT-LLVM: PowerPC and Allegrex instructions are word aligned.
+                    case TargetArchitecture.PowerPC:
+                    case TargetArchitecture.Mipsel:
                         return 4;
                     default:
                         return 1;
@@ -197,6 +204,8 @@ namespace Internal.TypeSystem
         public TargetDetails(TargetArchitecture architecture, TargetOS targetOS, TargetAbi abi, bool llvmCodegen = false)
         {
             Architecture = architecture;
+            // NAOT-LLVM: PowerPC EABI is big endian even for callers outside the command line.
+            IsLittleEndian = architecture != TargetArchitecture.PowerPC;
             OperatingSystem = targetOS;
             Abi = abi;
 
@@ -303,6 +312,9 @@ namespace Internal.TypeSystem
         {
             switch (Architecture)
             {
+                // NAOT-LLVM: The console GC supports both four- and eight-byte alignment.
+                case TargetArchitecture.PowerPC:
+                case TargetArchitecture.Mipsel:
                 case TargetArchitecture.ARM:
                 case TargetArchitecture.Wasm32:
                     // ARM & Wasm32 support two alignments for objects on the GC heap (4 byte and 8 byte)
@@ -399,7 +411,8 @@ namespace Internal.TypeSystem
         {
             get
             {
-                return Architecture is TargetArchitecture.ARM or TargetArchitecture.Wasm32;
+                // NAOT-LLVM: The console runtimes use aligned 64-bit loads.
+                return Architecture is TargetArchitecture.ARM or TargetArchitecture.Wasm32 or TargetArchitecture.PowerPC or TargetArchitecture.Mipsel;
             }
         }
     }

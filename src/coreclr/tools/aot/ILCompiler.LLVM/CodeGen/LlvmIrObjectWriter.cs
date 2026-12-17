@@ -131,7 +131,7 @@ namespace ILCompiler.ObjectWriter
                 if (index != 0 && partitions[index].Count == 0)
                     return;
                 var writer = new LlvmIrObjectWriter(compilation, sizes);
-                string path = index == 0 ? basePath + ".bc" : $"{basePath}.{index}.bc";
+                string path = (index == 0 ? basePath : $"{basePath}.{index}") + compilation.Options.ModuleExtension;
                 writer.EmitPartition(partitions[index], path);
                 lock (candidates)
                 {

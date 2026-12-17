@@ -70,11 +70,37 @@ namespace ILCompiler
     internal sealed class LLVMCodegenConfigProvider
     {
         private readonly string _defaultTriple;
+        private readonly TargetDetails _targetDetails;
+        private string _consoleTriple;
+        private bool _explicitTarget;
+        public bool EmitNativeObjects { get; private set; }
+        public string ModuleExtension => EmitNativeObjects ? ".o" : ".bc";
+
+        private void SelectConsole(string name)
+        {
+            (TargetArchitecture architecture, string triple) = name switch
+            {
+                "wii" or "gamecube" or "wiiu" => (TargetArchitecture.PowerPC, "powerpc-unknown-unknown-eabi"),
+                "psp" => (TargetArchitecture.Mipsel, "mipsel-unknown-unknown-elf"),
+                "horizon" => (TargetArchitecture.ARM, "armv6k-unknown-none-eabihf"),
+                "vita" => (TargetArchitecture.ARM, "thumbv7-unknown-none-eabihf"),
+                _ => throw new ArgumentException($"Unsupported LLVM console '{name}'.")
+            };
+            if (_targetDetails.Architecture != architecture || _targetDetails.OperatingSystem != TargetOS.Linux ||
+                _targetDetails.Abi != TargetAbi.NativeAot || _targetDetails.IsLittleEndian != (architecture != TargetArchitecture.PowerPC))
+                throw new ArgumentException($"LLVM console '{name}' requires the {architecture} target and linux managed libraries.");
+            if (_explicitTarget && Target != triple)
+                throw new ArgumentException($"LLVM console '{name}' requires target '{triple}'.");
+            Target = _consoleTriple = triple;
+        }
 
         internal LLVMCodegenConfigProvider(TargetDetails target)
         {
+            _targetDetails = target;
             string arch = target.Architecture switch
             {
+                TargetArchitecture.PowerPC => "powerpc",
+                TargetArchitecture.Mipsel => "mipsel",
                 TargetArchitecture.X86 => "i686",
                 TargetArchitecture.X64 => "x86_64",
                 TargetArchitecture.ARM => target.IsWindows ? "thumbv7" : target.IsLittleEndian ? "armv7" : "armebv7",
@@ -87,6 +113,8 @@ namespace ILCompiler
             };
             string platform = target.OperatingSystem switch
             {
+                TargetOS.Linux when target.Architecture == TargetArchitecture.PowerPC => "unknown-unknown-eabi",
+                TargetOS.Linux when target.Architecture == TargetArchitecture.Mipsel => "unknown-unknown-elf",
                 TargetOS.Windows => "pc-windows-msvc",
                 TargetOS.Linux when target.Abi == TargetAbi.NativeAotArmel => "unknown-linux-gnueabi",
                 TargetOS.Linux when target.Architecture == TargetArchitecture.ARM => "unknown-linux-gnueabihf",
@@ -110,6 +138,8 @@ namespace ILCompiler
 
             // NAOT-LLVM: WASM keeps its historical defaults (the build integration passes the actual target).
             Target = _defaultTriple = target.IsWasm ? WasmDefaultTarget : $"{arch}-{platform}";
+            if (target.Architecture is TargetArchitecture.PowerPC or TargetArchitecture.Mipsel)
+                _consoleTriple = Target;
             ExceptionHandlingModel = target.IsWasm
                 ? CorInfoLlvmEHModel.CORINFO_LLVM_EH_WASM
                 : CorInfoLlvmEHModel.CORINFO_LLVM_EH_EMULATED;
@@ -142,7 +172,7 @@ namespace ILCompiler
                 return;
             }
 
-            ValidateDataLayout(target, CorInfoImpl.JitGetDataLayout(Target, _defaultTriple));
+            ValidateDataLayout(target, CorInfoImpl.JitGetDataLayout(Target, _consoleTriple ?? _defaultTriple));
         }
 
         // Checks the data layout that LLVM reports for "Target" against the options and the ILC target.
@@ -168,7 +198,11 @@ namespace ILCompiler
             {
                 switch (name)
                 {
+                    case "LlvmConsole":
+                        SelectConsole(value);
+                        break;
                     case "Target":
+                        _explicitTarget = true;
                         Target = value;
                         break;
                     case "Libc":
@@ -210,9 +244,10 @@ namespace ILCompiler
                         }
                         break;
                     case "ObjectWriter":
+                        EmitNativeObjects = value == "native";
                         UseLlvmIrObjectWriter = value switch
                         {
-                            "bitcode" => true,
+                            "bitcode" or "native" => true,
                             "wasm" => false,
                             _ => throw new ArgumentException("Invalid ObjectWriter value")
                         };
@@ -221,6 +256,11 @@ namespace ILCompiler
                         break;
                 }
             }
+            if (EmitNativeObjects && _consoleTriple == null)
+                throw new ArgumentException("ObjectWriter=native requires a console target.");
+            if (_consoleTriple != null && (Target != _consoleTriple || useMusl || UseLlvmIrObjectWriter == false ||
+                ExceptionHandlingModel != CorInfoLlvmEHModel.CORINFO_LLVM_EH_EMULATED))
+                throw new ArgumentException($"Console code generation requires '{_consoleTriple}' and emulated exceptions.");
             if (useMusl && Target == _defaultTriple)
                 Target = Target.Replace("-linux-gnu", "-linux-musl");
         }

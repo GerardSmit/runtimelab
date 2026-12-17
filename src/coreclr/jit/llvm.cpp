@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 #include "llvm.h"
+#include "llvmconsole.h"
 #include "phase.h"
 
 // TODO-LLVM-Upstream: figure out how to fix these warnings in LLVM headers.
@@ -1044,11 +1045,20 @@ static int GetDataLayout(const char* target, const char* expectedTarget, char* b
     return static_cast<int>(layout.size());
 }
 
-static std::string WriteModuleBitcode(Module& module, StringRef path)
+static std::string WriteModuleOutput(Module& module, StringRef path)
 {
     llvm::SmallVector<char, 0> bitCode;
     llvm::raw_svector_ostream bitCodeStream(bitCode);
-    llvm::WriteBitcodeToFile(module, bitCodeStream);
+    if (path.ends_with(".o"))
+    {
+        std::string error = EmitConsoleObject(module, bitCodeStream);
+        if (!error.empty())
+            return error;
+    }
+    else
+    {
+        llvm::WriteBitcodeToFile(module, bitCodeStream);
+    }
     return WriteFileIfChanged(path, bitCodeStream.str());
 }
 
@@ -1087,7 +1097,7 @@ static int WriteBitcode(const char* path, const char* ir, size_t length, int deb
     {
         return 0;
     }
-    std::string error = WriteModuleBitcode(*module, path);
+    std::string error = WriteModuleOutput(*module, path);
     if (!error.empty())
     {
         llvm::errs() << error << '\n';
@@ -1260,7 +1270,7 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
 
     if (error.empty())
     {
-        error = WriteModuleBitcode(module, outputFilePath);
+        error = WriteModuleOutput(module, outputFilePath);
     }
 
     delete context;

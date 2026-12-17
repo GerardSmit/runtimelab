@@ -336,9 +336,11 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                         parameters[index] = LlvmValueType.Ptr;
                         byRefStruct = true;
                     }
-                    if (byRefStruct && (target.Architecture is TargetArchitecture.X86 or TargetArchitecture.ARM || sysV))
+                    if (byRefStruct && (target.Architecture is TargetArchitecture.X86 or TargetArchitecture.ARM or TargetArchitecture.PowerPC or TargetArchitecture.Mipsel || sysV))
                     {
-                        int alignment = target.Architecture == TargetArchitecture.ARM && ((DefType)type).RequiresAlign8()
+                        int alignment = target.Architecture == TargetArchitecture.PowerPC
+                            ? ((DefType)type).InstanceFieldAlignment.AsInt
+                            : target.Architecture is TargetArchitecture.ARM or TargetArchitecture.Mipsel && ((DefType)type).RequiresAlign8()
                             ? 8 : target.PointerSize;
                         attributes[index] = $" byval([{type.GetElementSize().AsInt} x i8]) align {alignment}";
                     }
@@ -398,7 +400,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
         private static string GetExtension(TypeDesc type)
         {
             TargetDetails target = type.Context.Target;
-            if (target.Architecture is TargetArchitecture.X86 or TargetArchitecture.ARM ||
+            if (target.Architecture is TargetArchitecture.X86 or TargetArchitecture.ARM or TargetArchitecture.PowerPC or TargetArchitecture.Mipsel ||
                 (target.Architecture == TargetArchitecture.X64 && !target.IsWindows) ||
                 (target.Architecture == TargetArchitecture.ARM64 && target.IsApplePlatform))
             {

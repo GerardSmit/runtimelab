@@ -122,6 +122,9 @@ namespace System.CommandLine
                     "wasm" => TargetArchitecture.Wasm32,
                     "loongarch64" => TargetArchitecture.LoongArch64,
                     "riscv64" => TargetArchitecture.RiscV64,
+                    // NAOT-LLVM: PowerPC EABI and little-endian MIPS o32.
+                    "powerpc" => TargetArchitecture.PowerPC,
+                    "mipsel" => TargetArchitecture.Mipsel,
                     _ => throw new CommandLineException($"Target architecture '{token}' is not supported")
                 };
             }
@@ -131,7 +134,8 @@ namespace System.CommandLine
         // endian targets. See issue #395.
         // NAOT-LLVM: "armeb" lays out data like 32-bit ARM, in big-endian order (see TargetDetails.IsLittleEndian).
         public static bool IsBigEndianArchitecture(string targetArchitectureToken) =>
-            string.Equals(targetArchitectureToken, "armeb", StringComparison.OrdinalIgnoreCase);
+            string.Equals(targetArchitectureToken, "armeb", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(targetArchitectureToken, "powerpc", StringComparison.OrdinalIgnoreCase);
 
         public static (TargetArchitecture, TargetOS, TargetAbi) GetTargetSpec(string targetArchitectureToken, string targetOSToken)
         {
