@@ -14,8 +14,14 @@ bool EmbeddedPlatformInitializeWindow(uintptr_t *base, size_t *n)
     *base = (uintptr_t)aligned_alloc(65536, *n * 4096);
     return *base != 0;
 }
-bool EmbeddedPlatformMapPages(uintptr_t, size_t, bool)
+static size_t committed;
+size_t peakCommitted;
+
+bool EmbeddedPlatformMapPages(uintptr_t, size_t bytes, bool map)
 {
+    committed = map ? committed + bytes : committed - bytes;
+    if (committed > peakCommitted)
+        peakCommitted = committed;
     return true;
 }
 void EmbeddedPlatformGetCommitValues(uint64_t *limit, uint64_t *used)

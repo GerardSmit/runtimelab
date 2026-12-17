@@ -122,7 +122,10 @@ void WriteBarrier(Object ** dst, Object * ref)
 
 extern "C" HRESULT LOCALGC_CALLCONV GC_Initialize(IGCToCLR* clrToGC, IGCHeap** gcHeap, IGCHandleManager** gcHandleManager, GcDacVars* gcDacVars);
 
-#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+// NAOT-LLVM: Measure the same collector with either allocator layout.
+#ifdef EMBEDDED_HEADER_BENCHMARK
+#include "benchmark.inl"
+#elif defined(FEATURE_COMPACT_OBJECT_HEADERS)
 #include "compactheaders_tests.inl"
 #endif
 
@@ -161,7 +164,9 @@ int __cdecl main(int argc, char* argv[])
     //
     ThreadStore::AttachCurrentThread();
 
-#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+#ifdef EMBEDDED_HEADER_BENCHMARK
+    return BenchmarkHeaders(pGCHeap, argc, argv);
+#elif defined(FEATURE_COMPACT_OBJECT_HEADERS)
     // NAOT-LLVM: Exercise compact allocations and relocation with a real 32-bit GC.
     TestCompactHeaders(pGCHeap);
 #endif

@@ -73,7 +73,7 @@ cmake --build artifacts/obj/compact-headers
 ctest --test-dir artifacts/obj/compact-headers --output-on-failure
 ```
 
-This test uses the embedded memory window and workstation collector. The [managed smoke tests](../../../../src/tests/nativeaot/Embedded/Smoke/README.md) exercise identity hashes and monitor recursion on the target.
+This test uses the embedded memory window and workstation collector. The [layout benchmark](../../../../src/tests/nativeaot/Embedded/HostTests/CompactHeaders/README.md) compares their memory use and timings with compact headers enabled and disabled. The [managed smoke tests](../../../../src/tests/nativeaot/Embedded/Smoke/README.md) exercise identity hashes and monitor recursion on the target.
 
 ## Console object output
 

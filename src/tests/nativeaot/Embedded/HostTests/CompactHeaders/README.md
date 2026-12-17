@@ -1,0 +1,28 @@
+# Benchmarking compact headers
+
+Run on x86 Linux with 4 KiB pages, Clang, Ninja, CMake, Python 3 and multilib C++ libraries. From the repository root, run
+
+```bash
+CC=clang CXX=clang++ python3 src/tests/nativeaot/Embedded/HostTests/CompactHeaders/benchmark.py \
+    artifacts/obj/header-bench > headers.csv
+```
+
+The driver builds two Release versions of the 32-bit GC sample against the embedded memory window. Both use the workstation collector with concurrent collection disabled. The driver pins itself and its child processes to one logical CPU. Each sample starts a new process. For each payload it discards two warmup pairs and records twenty pairs, alternating which layout runs first.
+
+Each node has one reference followed by zero or more scalar fields. A strong handle keeps the list alive. The CSV records these measurements.
+
+| Column | Meaning |
+| --- | --- |
+| `layout` | `NAOT_EMBEDDED_COMPACT_OBJECT_HEADERS` build setting |
+| `payload` | Bytes of fields including the next reference |
+| `stride` | Byte distance between consecutive object references in a fresh allocation context |
+| `live_estimate` | Change in the GC's approximate bytes in use after retaining 50,000 nodes and collecting |
+| `peak_commit` | Maximum bytes committed in the embedded window from startup through the first full collection of the list |
+| `resident_window_kib` | Resident window pages in KiB from Linux mincore after the retained-list phase |
+| `peak_rss_kib` | Whole-process high-water RSS through that phase, in KiB |
+| `build_ns` | Construction time per retained node including allocation, linking, root updates and automatic collections |
+| `walk_ns` | Time per node for 32 walks including method table checks |
+| `full_gc_us` | Mean time in microseconds for eight blocking full collections requesting compaction with the list live |
+| `churn_ns` | Time per node to build a million nodes, dropping the root every 512 nodes, including automatic collections |
+
+Compare distributions across the 20 processes for each configuration. Do not equate committed bytes with physical RAM. The 32 MiB test window keeps touched pages resident after logical decommit. A flat console window may require the full capacity at startup. The sample does not execute CoreLib, use monitors or compute identity hashes. Measure those separately when sizing an application.
