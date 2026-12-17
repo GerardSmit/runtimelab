@@ -48,6 +48,20 @@ namespace Internal.JitInterface
             return ((ISymbolNode)_this.HandleToObject(handle)).Offset;
         }
 
+        // Only concrete, fixed-size allocations can bypass the runtime EEType load.
+        [UnmanagedCallersOnly]
+        private static int getCompactAllocationSize(IntPtr thisHandle, void* handle)
+        {
+            if (GetThis(thisHandle).HandleToObject(handle) is ConstructedEETypeNode node &&
+                node.Type is DefType type && !type.IsString && !type.IsInterface &&
+                !type.IsCanonicalSubtype(CanonicalFormKind.Any) && !type.HasFinalizer &&
+                !type.InstanceByteCount.IsIndeterminate)
+            {
+                return node.AllocationBaseSize - type.Context.Target.PointerSize;
+            }
+            return 0;
+        }
+
         // So the char* in cpp is terminated.
         private static byte[] AppendNullByte(ReadOnlySpan<byte> inputArray)
         {
@@ -663,6 +677,7 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_GetNativeCallInfo] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_SIG_INFO*, int*, int>)&getNativeCallInfo;
             jitImports[(int)EEApiId.EEAI_GetSymbolOffset] = (delegate* unmanaged<IntPtr, void*, int>)&getSymbolOffset;
             jitImports[(int)EEApiId.EEAI_GetArrayInitializationData] = (delegate* unmanaged<IntPtr, CORINFO_FIELD_STRUCT_*, uint, uint, void*>)&getArrayInitializationDataForElements;
+            jitImports[(int)EEApiId.EEAI_GetCompactAllocationSize] = (delegate* unmanaged<IntPtr, void*, int>)&getCompactAllocationSize;
             jitImports[(int)EEApiId.EEAI_Count] = (void*)0x1234;
 
 #if DEBUG

@@ -26,6 +26,7 @@ namespace
 class RuntimeHelpers
 {
     Module& module;
+    const llvm::DenseMap<Value*, unsigned>& compactSizes;
     llvm::IRBuilder<> ir;
     Type* ptr;
     llvm::IntegerType* sizeType;
@@ -48,15 +49,18 @@ class RuntimeHelpers
         return storage;
     }
 
-    Function* redirect(Function* helper)
+    Function* redirect(Function* helper, bool redirectAll = true)
     {
         Function* fn = Function::Create(helper->getFunctionType(), Function::InternalLinkage,
                                         helper->getName() + ".inline", &module);
         fn->addFnAttr(llvm::Attribute::AlwaysInline);
-        helper->replaceUsesWithIf(fn, [helper](llvm::Use& use) {
-            auto* call = llvm::dyn_cast<llvm::CallBase>(use.getUser());
-            return (call != nullptr) && call->isCallee(&use) && (call->getCalledFunction() == helper);
-        });
+        if (redirectAll)
+        {
+            helper->replaceUsesWithIf(fn, [helper](llvm::Use& use) {
+                auto* call = llvm::dyn_cast<llvm::CallBase>(use.getUser());
+                return (call != nullptr) && call->isCallee(&use) && (call->getCalledFunction() == helper);
+            });
+        }
         ir.SetInsertPoint(block(fn, "entry"));
         return fn;
     }
@@ -202,14 +206,41 @@ class RuntimeHelpers
         {
             return;
         }
+        // Group direct EEType references by physical size. Retarget only the
+        // original sites so the specialized slow paths still call the runtime.
         Function* fn = redirect(helper);
+        if (!array && !compactSizes.empty())
+        {
+            llvm::DenseMap<unsigned, Function*> stubs;
+            for (auto it = fn->use_begin(); it != fn->use_end();)
+            {
+                auto* call = llvm::cast<llvm::CallBase>((it++)->getUser());
+                unsigned bytes = compactSizes.lookup(call->getArgOperand(1));
+                if (bytes == 0)
+                    continue;
+                Function*& stub = stubs[bytes];
+                if (stub == nullptr)
+                {
+                    llvm::IRBuilderBase::InsertPointGuard guard(ir);
+                    stub = redirect(helper, false);
+                    allocationBody(helper, stub, false, bytes);
+                }
+                call->setCalledFunction(stub);
+            }
+        }
+        allocationBody(helper, fn, array, 0);
+    }
+
+    void allocationBody(Function* helper, Function* fn, bool array, unsigned fixedSize)
+    {
         Value* mt = fn->getArg(1);
         auto* slow = block(fn, "slow");
         auto* fast = block(fn, "fast");
-        Value* bytes = ir.CreateZExtOrTrunc(ir.CreateLoad(ir.getInt32Ty(), offset(mt, MethodTable_m_uBaseSize)), sizeType);
+        Value* bytes = fixedSize ? llvm::ConstantInt::get(sizeType, fixedSize)
+                                 : ir.CreateZExtOrTrunc(ir.CreateLoad(ir.getInt32Ty(), offset(mt, MethodTable_m_uBaseSize)), sizeType);
         // Only non-finalizable objects reach these helpers. EEType sizes
         // still describe the logical layout used by GC series and frozen data.
-        if (JitConfig.JitCompactObjectHeaders() != 0)
+        if (!fixedSize && JitConfig.JitCompactObjectHeaders() != 0)
             bytes = ir.CreateSub(bytes, llvm::ConstantInt::get(sizeType, TARGET_POINTER_SIZE));
         if (array)
         {
@@ -337,8 +368,9 @@ class RuntimeHelpers
     }
 
 public:
-    explicit RuntimeHelpers(Module& m)
-        : module(m), ir(m.getContext()), ptr(ir.getPtrTy()), sizeType(ir.getIntPtrTy(m.getDataLayout()))
+    explicit RuntimeHelpers(SingleThreadedCompilationContext& context)
+        : module(context.Module), compactSizes(context.CompactAllocationSizes), ir(module.getContext()),
+          ptr(ir.getPtrTy()), sizeType(ir.getIntPtrTy(module.getDataLayout()))
     {
     }
 
@@ -363,5 +395,5 @@ public:
 
 void SingleThreadedCompilationContext::InlineRuntimeHelpers()
 {
-    RuntimeHelpers(Module).emit();
+    RuntimeHelpers(*this).emit();
 }

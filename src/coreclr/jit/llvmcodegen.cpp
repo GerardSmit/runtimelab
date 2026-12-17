@@ -2350,6 +2350,12 @@ void Llvm::buildIntegralConst(GenTreeIntConCommon* node)
             symbolValue = llvm::ConstantExpr::getGetElementPtr(Type::getInt8Ty(m_context->Context), symbolValue,
                                                                getIntPtrConst(static_cast<target_size_t>(symbolOffset)));
         }
+        if (JitConfig.JitCompactObjectHeaders() != 0 && node->GetIconHandleFlag() == GTF_ICON_CLASS_HDL)
+        {
+            int bytes = GetCompactAllocationSize(symbolHandle);
+            if (bytes > 0)
+                m_context->CompactAllocationSizes[symbolValue] = static_cast<unsigned>(bytes);
+        }
         constValue = symbolValue;
     }
     else

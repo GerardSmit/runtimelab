@@ -790,6 +790,11 @@ void Llvm::AddCodeReloc(void* handle)
     CallEEApi<EEAI_AddCodeReloc, void>(m_pEECorInfo, handle);
 }
 
+int Llvm::GetCompactAllocationSize(void* handle)
+{
+    return CallEEApi<EEAI_GetCompactAllocationSize, int>(m_pEECorInfo, handle);
+}
+
 int Llvm::GetSymbolOffset(void* handle)
 {
     return CallEEApi<EEAI_GetSymbolOffset, int>(m_pEECorInfo, handle);

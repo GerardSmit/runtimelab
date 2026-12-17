@@ -317,6 +317,7 @@ public:
     Module Module;
     JitHashTable<CORINFO_CLASS_HANDLE, JitPtrKeyFuncs<CORINFO_CLASS_STRUCT_>, Type*, MallocAllocator> LlvmStructTypesMap = {{}};
     JitHashTable<CORINFO_CLASS_HANDLE, JitPtrKeyFuncs<CORINFO_CLASS_STRUCT_>, StructDesc*, MallocAllocator> StructDescMap = {{}};
+    llvm::DenseMap<llvm::Value*, unsigned> CompactAllocationSizes;
     TypeDebugInfoModule* DebugTypes = nullptr;
     bool ImplicitChecks = false;
 
@@ -480,6 +481,7 @@ private:
                                      CorInfoCallConvExtension* convention);
     void AddCodeReloc(void* handle);
     int GetSymbolOffset(void* handle);
+    int GetCompactAllocationSize(void* handle);
     static bool isVectorCall(CorInfoCallConvExtension convention)
     {
         return convention == static_cast<CorInfoCallConvExtension>(CORINFO_LLVM_VECTORCALL);
