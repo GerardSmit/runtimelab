@@ -1,0 +1,257 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+
+internal static unsafe class Differential
+{
+    private const int SlotBytes = 32;
+    private const int MemoryBytes = 512;
+    private const int MemoryOffset = 256;
+    private const int BufferBytes = MemoryOffset + 2 * MemoryBytes;
+    private const int Iterations = 256;
+
+    private static readonly Type[] s_families =
+    {
+        typeof(Bmi1), typeof(Bmi2), typeof(Sse), typeof(Sse2), typeof(Sse3),
+        typeof(Ssse3), typeof(Sse41), typeof(Avx), typeof(Avx2),
+    };
+
+    private static readonly MethodInfo s_read = GetHelper(nameof(Read));
+    private static readonly MethodInfo s_write = GetHelper(nameof(Write));
+    private static readonly MethodInfo s_sizeOf = GetHelper(nameof(SizeOf));
+
+    private static MethodInfo GetHelper(string name) =>
+        typeof(Differential).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)!;
+
+    private static object Read<T>(nint address) where T : unmanaged => Unsafe.ReadUnaligned<T>((void*)address);
+    private static void Write<T>(nint address, object value) where T : unmanaged => Unsafe.WriteUnaligned((void*)address, (T)value);
+    private static int SizeOf<T>() where T : unmanaged => Unsafe.SizeOf<T>();
+
+    private static IEnumerable<MethodInfo> GetMethods()
+    {
+        const BindingFlags Flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly;
+        foreach (Type family in s_families)
+        {
+            Type x64 = family.GetNestedType("X64")!;
+            foreach (MethodInfo method in family.GetMethods(Flags).Concat(x64.GetMethods(Flags)))
+            {
+                if (!method.IsSpecialName)
+                {
+                    yield return method;
+                }
+            }
+        }
+    }
+
+    private static string EncodeType(Type type)
+    {
+        if (type.IsPointer)
+            return "P" + EncodeType(type.GetElementType()!);
+        if (type.IsGenericType)
+        {
+            string width = type.GetGenericTypeDefinition() == typeof(Vector128<>) ? "V128" : "V256";
+            return width + type.GenericTypeArguments[0].Name;
+        }
+        return type.Name;
+    }
+
+    private static string EncodeName(MethodInfo method)
+    {
+        Type type = method.DeclaringType!;
+        string prefix = type.IsNested ? type.DeclaringType!.Name + "_" + type.Name : type.Name;
+        return prefix + "_" + method.Name + string.Concat(method.GetParameters().Select(p => "_" + EncodeType(p.ParameterType)));
+    }
+
+    private static int Main(string[] args)
+    {
+        if (args.Length == 0)
+        {
+            foreach (MethodInfo method in GetMethods())
+            {
+                int resultBytes = method.ReturnType == typeof(void)
+                    ? 0
+                    : (int)s_sizeOf.MakeGenericMethod(method.ReturnType).Invoke(null, null)!;
+                Console.WriteLine($"{EncodeName(method)} {method.GetParameters().Length} {resultBytes}");
+            }
+            return 0;
+        }
+
+        if (!Avx2.IsSupported || !Bmi1.X64.IsSupported || !Bmi2.X64.IsSupported)
+        {
+            Console.Error.WriteLine("The reference test requires .NET 11 x64 with AVX2, BMI1 and BMI2 enabled.");
+            return 1;
+        }
+
+        nint library = NativeLibrary.Load(args[0]);
+        byte* data = (byte*)NativeMemory.AlignedAlloc(BufferBytes, 64);
+        if (data == null)
+            throw new OutOfMemoryException();
+
+        try
+        {
+            return CompareAll(library, data);
+        }
+        finally
+        {
+            NativeMemory.AlignedFree(data);
+            NativeLibrary.Free(library);
+        }
+    }
+
+    private static int CompareAll(nint library, byte* data)
+    {
+        Random random = new(13);
+        int checks = 0;
+        int failures = 0;
+        int methods = 0;
+        foreach (MethodInfo method in GetMethods())
+        {
+            string name = EncodeName(method);
+            nint native = NativeLibrary.GetExport(library, name);
+            failures += CompareMethod(method, name, native, data, random, ref checks);
+            methods++;
+        }
+
+        Console.WriteLine($"{methods} overloads, {checks} comparisons, {failures} failures");
+        return failures == 0 ? 0 : 1;
+    }
+
+    private static int CompareMethod(MethodInfo method, string name, nint native, byte* data, Random random, ref int checks)
+    {
+        ParameterInfo[] parameters = method.GetParameters();
+        MethodInfo?[] readers = parameters.Select(p => p.ParameterType.IsPointer
+            ? null
+            : s_read.MakeGenericMethod(p.ParameterType)).ToArray();
+        MethodInfo? writer = method.ReturnType == typeof(void) ? null : s_write.MakeGenericMethod(method.ReturnType);
+        object?[] args = new object?[parameters.Length];
+        bool gather = method.Name.StartsWith("Gather", StringComparison.Ordinal);
+        Span<byte> all = new(data, BufferBytes);
+        Span<byte> output = new(data + 5 * SlotBytes, SlotBytes);
+        Span<byte> expected = new(data + 6 * SlotBytes, SlotBytes);
+        Span<byte> memory = new(data + MemoryOffset, MemoryBytes);
+        Span<byte> referenceMemory = new(data + MemoryOffset + MemoryBytes, MemoryBytes);
+        byte* address = data + MemoryOffset + MemoryBytes / 2;
+        byte* referenceAddress = address + MemoryBytes;
+        int failures = 0;
+
+        for (int iteration = 0; iteration < Iterations; iteration++)
+        {
+            random.NextBytes(all);
+            if (iteration < 2)
+            {
+                all.Slice(0, 5 * SlotBytes).Fill((byte)(iteration * 255));
+            }
+            output.Fill(0xCD);
+            expected.Fill(0xCD);
+            memory.CopyTo(referenceMemory);
+            for (int index = 0; index < args.Length; index++)
+            {
+                ParameterInfo parameter = parameters[index];
+                byte* slot = data + index * SlotBytes;
+                if (parameter.ParameterType.IsPointer)
+                {
+                    args[index] = Pointer.Box(referenceAddress, parameter.ParameterType);
+                    *(byte**)slot = address;
+                }
+                else
+                {
+                    PrepareArgument(parameter, slot, gather, iteration, random);
+                    args[index] = readers[index]!.Invoke(null, new object[] { (nint)slot });
+                }
+            }
+
+            try
+            {
+                object? result = method.Invoke(null, args);
+                writer?.Invoke(null, new object?[] { (nint)(data + 6 * SlotBytes), result });
+            }
+            catch (TargetInvocationException ex)
+            {
+                if (failures++ == 0)
+                    Console.Error.WriteLine($"{name} iteration {iteration}: {ex.InnerException}");
+                continue;
+            }
+
+            InvokeNative(native, parameters.Length, writer == null ? null : data + 5 * SlotBytes, data);
+            Sse2.MemoryFence();
+            checks++;
+            bool outputMatches = output.SequenceEqual(expected);
+            bool memoryMatches = memory.SequenceEqual(referenceMemory);
+            if ((!outputMatches || !memoryMatches) && failures++ == 0)
+            {
+                Console.Error.WriteLine($"{name} iteration {iteration}: " +
+                    $"got {Convert.ToHexString(output)}, expected {Convert.ToHexString(expected)}, " +
+                    $"memory matches: {memoryMatches}");
+            }
+        }
+
+        return failures;
+    }
+
+    private static void PrepareArgument(ParameterInfo parameter, byte* slot, bool gather, int iteration, Random random)
+    {
+        Type type = parameter.ParameterType;
+        if (type == typeof(byte))
+        {
+            // Gather accepts only hardware scale factors. Other imm8 operands
+            // cover all byte values, including the ignored high bits.
+            *slot = gather ? (byte)(1 << (iteration % 4)) : (byte)iteration;
+        }
+        else if (type == typeof(FloatComparisonMode))
+        {
+            *slot = (byte)(iteration % 32);
+        }
+        else if (gather && parameter.Name == "index")
+        {
+            // Give each lane a signed index within the allocation, even at scale 8.
+            int width = type.GetGenericTypeDefinition() == typeof(Vector128<>) ? 16 : 32;
+            if (type.GenericTypeArguments[0] == typeof(int))
+            {
+                for (int lane = 0; lane < width / sizeof(int); lane++)
+                    ((int*)slot)[lane] = random.Next(-27, 28);
+            }
+            else
+            {
+                for (int lane = 0; lane < width / sizeof(long); lane++)
+                    ((long*)slot)[lane] = random.Next(-27, 28);
+            }
+        }
+    }
+
+    private static void InvokeNative(nint native, int arity, byte* result, byte* data)
+    {
+        byte* a = data;
+        byte* b = a + SlotBytes;
+        byte* c = b + SlotBytes;
+        byte* d = c + SlotBytes;
+        byte* e = d + SlotBytes;
+        switch (arity)
+        {
+            case 0:
+                ((delegate* unmanaged<void*, void>)native)(result);
+                break;
+            case 1:
+                ((delegate* unmanaged<void*, void*, void>)native)(result, a);
+                break;
+            case 2:
+                ((delegate* unmanaged<void*, void*, void*, void>)native)(result, a, b);
+                break;
+            case 3:
+                ((delegate* unmanaged<void*, void*, void*, void*, void>)native)(result, a, b, c);
+                break;
+            case 5:
+                ((delegate* unmanaged<void*, void*, void*, void*, void*, void*, void>)native)(result, a, b, c, d, e);
+                break;
+            default:
+                throw new InvalidOperationException($"Unexpected intrinsic arity {arity}");
+        }
+    }
+}
