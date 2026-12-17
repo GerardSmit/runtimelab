@@ -56,6 +56,49 @@ namespace ILCompiler.Compiler.Tests
             };
         }
 
+        private static LlvmIntrinsicILProvider CreateX86Provider(TargetArchitecture arch, string preset, string exclude = "")
+        {
+            var builder = new InstructionSetSupportBuilder(arch);
+            Assert.True(builder.AddSupportedInstructionSet(preset));
+            if (exclude.Length != 0)
+                Assert.True(builder.RemoveInstructionSetSupport(exclude));
+            Assert.True(builder.ComputeInstructionSetFlags(128, false, out var supported, out var unsupported,
+                (specified, implied) => Assert.Fail($"{specified} requires {implied}")));
+            return new LlvmIntrinsicILProvider(new NoFallback(), new InstructionSetSupport(supported, unsupported, arch));
+        }
+
+        [Theory]
+        [InlineData("x86-64-v3", "", true, true)]
+        [InlineData("avx512", "", true, true)]
+        [InlineData("x86-64-v3", "avx2", false, false)]
+        [InlineData("avx", "avx2", true, false)]
+        [InlineData("x86-64-v2", "avx", false, false)]
+        public void CpuPresetAndExclusionsApplyToManagedFamilies(string preset, string exclude, bool avx, bool avx2)
+        {
+            EcmaModule coreLib = LoadCoreLib(TargetArchitecture.X64);
+            var provider = CreateX86Provider(TargetArchitecture.X64, preset, exclude);
+            foreach (string family in new[] { "Avx", "Avx2", "Bmi1", "Bmi2", "Lzcnt" })
+            {
+                var type = coreLib.GetType("System.Runtime.Intrinsics.X86"u8, System.Text.Encoding.UTF8.GetBytes(family));
+                bool supported = family == "Avx" ? avx : avx2;
+                MethodDesc getter = type.GetMethod("get_IsSupported"u8, null);
+                var reader = new ILReader(provider.GetMethodIL(getter).GetILBytes());
+                Assert.Equal(supported ? ILOpcode.ldc_i4_1 : ILOpcode.ldc_i4_0, reader.ReadILOpcode());
+                if (supported)
+                    continue;
+
+                foreach (MethodDesc method in type.GetMethods())
+                {
+                    if (!method.Signature.IsStatic || method == getter)
+                        continue;
+                    MethodIL body = provider.GetMethodIL(method);
+                    reader = new ILReader(body.GetILBytes());
+                    Assert.Equal(ILOpcode.call, reader.ReadILOpcode());
+                    Assert.Equal("ThrowPlatformNotSupportedException", ((MethodDesc)body.GetObject(reader.ReadILToken())).GetName());
+                }
+            }
+        }
+
         [Theory]
         [InlineData(TargetArchitecture.X86, "Avx", 243)]
         [InlineData(TargetArchitecture.X64, "Avx", 243)]
@@ -64,11 +107,7 @@ namespace ILCompiler.Compiler.Tests
         public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected)
         {
             EcmaModule coreLib = LoadCoreLib(arch);
-            InstructionSetFlags flags = default;
-            flags.AddInstructionSet(InstructionSet.X64_AVX);
-            if (family == "Avx2")
-                flags.AddInstructionSet(InstructionSet.X64_AVX2);
-            var provider = new LlvmIntrinsicILProvider(new NoFallback(), new InstructionSetSupport(flags, default, arch));
+            var provider = CreateX86Provider(arch, "avx2");
             var type = coreLib.GetType("System.Runtime.Intrinsics.X86"u8, System.Text.Encoding.UTF8.GetBytes(family));
             int count = 0;
             foreach (MethodDesc method in type.GetMethods())

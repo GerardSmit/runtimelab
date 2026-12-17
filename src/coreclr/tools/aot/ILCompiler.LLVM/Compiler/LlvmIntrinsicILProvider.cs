@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Generic;
+using System.Linq;
 using Internal.IL;
 using Internal.IL.Stubs;
 using Internal.JitInterface;
@@ -10,6 +12,11 @@ namespace ILCompiler
 {
     public sealed partial class LlvmIntrinsicILProvider(ILProvider nestedProvider, InstructionSetSupport instructionSets = null) : ILProvider
     {
+        private readonly Dictionary<string, InstructionSet> _instructionSetMap = instructionSets == null ? null :
+            InstructionSetFlags.ArchitectureToValidInstructionSets(instructionSets.Architecture)
+                .Where(info => info.ManagedName != "")
+                .ToDictionary(info => info.ManagedName, info => info.InstructionSet);
+
         public override MethodIL GetMethodIL(MethodDesc method)
         {
             if (method.OwningType is MetadataType type && type.Module == method.Context.SystemModule && method.Signature.IsStatic)
@@ -108,8 +115,15 @@ namespace ILCompiler
                 (type.Name != "X64"u8 && type.Name != "Arm64"u8)))
                 return null;
 
-            if ((family.Name == "Avx"u8 && instructionSets?.IsInstructionSetSupported(InstructionSet.X64_AVX) == true) ||
-                (family.Name == "Avx2"u8 && instructionSets?.IsInstructionSetSupported(InstructionSet.X64_AVX2) == true))
+            bool required = false;
+            if (_instructionSetMap != null && _instructionSetMap.TryGetValue(family.GetName(), out InstructionSet isa))
+            {
+                if (instructionSets.IsInstructionSetExplicitlyUnsupported(isa))
+                    return EmitUnsupported(method);
+                required = instructionSets.IsInstructionSetSupported(isa);
+            }
+
+            if (required && (family.Name == "Avx"u8 || family.Name == "Avx2"u8))
                 return method.Name == "get_IsSupported"u8 ? EmitBoolean(method, true) : EmitIntrinsic(method, null);
 
             if (family.Name == "AdvSimd"u8 || family.Name == "Sse"u8 || family.Name == "Sse2"u8 || family.Name == "Sse3"u8 ||
@@ -123,7 +137,7 @@ namespace ILCompiler
                 return null;
 
             // Optional instruction sets use the same cached CPU probe for both widths.
-            bool baseline = popcnt || family.Name == "X86Base"u8 || family.Name == "Sse42"u8 || family.Name == "ArmBase"u8;
+            bool baseline = required || popcnt || family.Name == "X86Base"u8 || family.Name == "Sse42"u8 || family.Name == "ArmBase"u8;
             MethodDesc probe = baseline ? null : helper.GetKnownMethod("get_IsSupported"u8, null);
             if (method.Name == "get_IsSupported"u8)
             {

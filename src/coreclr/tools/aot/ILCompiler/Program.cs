@@ -115,10 +115,10 @@ namespace ILCompiler
             bool isWasm = targetArchitecture is TargetArchitecture.Wasm32 or TargetArchitecture.Wasm64;
             bool isLlvmCodegen = isWasm || codegen == "llvm";
 
-            // NAOT-LLVM: Native LLVM selects features from the target triple. Only WebAssembly uses the shared WASM ISA table.
-            InstructionSetSupport instructionSetSupport = isLlvmCodegen && !isWasm
-                ? GetNativeLlvmInstructionSetSupport(targetArchitecture, Get(_command.InstructionSet))
-                : Helpers.ConfigureInstructionSetSupport(Get(_command.InstructionSet), Get(_command.MaxVectorTBitWidth), isVectorTOptimistic,
+            // NAOT-LLVM: The universal JIT supports at most 128 bits for System.Numerics.Vector<T>.
+            // Both WebAssembly widths use the Wasm32 instruction set table.
+            int maxVectorTBitWidth = isLlvmCodegen && !isWasm ? 128 : Get(_command.MaxVectorTBitWidth);
+            InstructionSetSupport instructionSetSupport = Helpers.ConfigureInstructionSetSupport(Get(_command.InstructionSet), maxVectorTBitWidth, isVectorTOptimistic,
                 isWasm ? TargetArchitecture.Wasm32 : targetArchitecture, targetOS,
                 "Unrecognized instruction set {0}", "Unsupported combination of instruction sets: {0}/{1}", logger,
                 allowOptimistic: _command.OptimizationMode != OptimizationMode.PreferSize,

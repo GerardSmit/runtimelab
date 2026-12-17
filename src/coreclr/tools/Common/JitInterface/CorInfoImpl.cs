@@ -4859,7 +4859,9 @@ namespace Internal.JitInterface
             foreach (var flag in JitConfigProvider.Instance.Flags)
                 flags.Set(flag);
 
-            flags.InstructionSetFlags.Add(_compilation.InstructionSetSupport.OptimisticFlags);
+            // NAOT-LLVM: The universal LLVM JIT interprets ISA bit positions using the WebAssembly table.
+            if (!_compilation.TypeSystemContext.Target.IsLlvmCodegen || _compilation.TypeSystemContext.Target.IsWasm)
+                flags.InstructionSetFlags.Add(_compilation.InstructionSetSupport.OptimisticFlags);
 
             // Set the rest of the flags that don't make sense to expose publicly.
             flags.Set(CorJitFlag.CORJIT_FLAG_AOT);
@@ -4871,22 +4873,17 @@ namespace Internal.JitInterface
 
             TargetArchitecture targetArchitecture = _compilation.TypeSystemContext.Target.Architecture;
 
-            // TODO-LLVM: LLVM codegen reports no platform instruction sets; remove once native targets pick a baseline ISA like RyuJIT NativeAOT. See issue #318.
-            // NAOT-LLVM: LLVM codegen supports no platform instruction sets, even for architectures that have a baseline.
-            if (!_compilation.TypeSystemContext.Target.IsLlvmCodegen)
+            switch (targetArchitecture)
             {
-                switch (targetArchitecture)
-                {
-                    case TargetArchitecture.X64:
-                    case TargetArchitecture.X86:
-                        Debug.Assert(InstructionSet.X86_X86Base == InstructionSet.X64_X86Base);
-                        Debug.Assert(_compilation.InstructionSetSupport.IsInstructionSetSupported(InstructionSet.X86_X86Base));
-                        break;
+                case TargetArchitecture.X64:
+                case TargetArchitecture.X86:
+                    Debug.Assert(InstructionSet.X86_X86Base == InstructionSet.X64_X86Base);
+                    Debug.Assert(_compilation.InstructionSetSupport.IsInstructionSetSupported(InstructionSet.X86_X86Base));
+                    break;
 
-                    case TargetArchitecture.ARM64:
-                        Debug.Assert(_compilation.InstructionSetSupport.IsInstructionSetSupported(InstructionSet.ARM64_AdvSimd));
-                        break;
-                }
+                case TargetArchitecture.ARM64:
+                    Debug.Assert(_compilation.InstructionSetSupport.IsInstructionSetSupported(InstructionSet.ARM64_AdvSimd));
+                    break;
             }
 
             if (targetArchitecture == TargetArchitecture.ARM && !_compilation.TypeSystemContext.Target.IsWindows)
