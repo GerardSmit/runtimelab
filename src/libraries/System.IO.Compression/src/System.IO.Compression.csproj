@@ -38,6 +38,8 @@
     <Compile Include="System\IO\Compression\DeflateZLib\Deflater.cs" />
     <Compile Include="System\IO\Compression\DeflateZLib\DeflateStream.cs" />
     <Compile Include="System\IO\Compression\DeflateZLib\Inflater.cs" />
+    <Compile Include="System\IO\Compression\DeflateZLib\Inflater.Llvm.cs" />
+    <Compile Include="System\IO\Compression\DeflateZLib\DeflateStream.Llvm.cs" />
     <Compile Include="System\IO\Compression\DeflateZLib\ZLibException.cs" />
     <Compile Include="$(CommonPath)Interop\Interop.zlib.cs" />
     <Compile Include="$(CommonPath)System\IO\Compression\ZLibNative.cs"

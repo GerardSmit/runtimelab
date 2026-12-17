@@ -10,7 +10,7 @@ namespace System.IO.Compression
     /// <summary>
     /// Provides a wrapper around the ZLib decompression API.
     /// </summary>
-    internal sealed class Inflater : IDisposable
+    internal sealed partial class Inflater : IDisposable
     {
         private const int MinWindowBits = -15;                      // WindowBits must be between -8..-15 to ignore the header, 8..15 for
         private const int MaxWindowBits = 47;                       // zlib headers, 24..31 for GZip headers, or 40..47 for either Zlib or GZip

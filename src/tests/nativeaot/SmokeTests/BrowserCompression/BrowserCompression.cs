@@ -40,16 +40,17 @@ public static class Program
         Run(nameof(InvalidData), InvalidData);
         Run(nameof(ZipArchiveRoundTrip), ZipArchiveRoundTrip);
 
-        Console.WriteLine(s_failures == 0 ? "All passed" : $"{s_failures} failed");
+        Console.WriteLine(s_failures == 0 ? "All passed. PASSED" : $"{s_failures} failed. FAILED");
         return s_failures == 0 ? 100 : 1;
     }
 
     private static void Run(string name, Action test)
     {
+        System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             test();
-            Console.WriteLine($"PASS {name}");
+            Console.WriteLine($"PASS {name} ({stopwatch.ElapsedMilliseconds} ms)");
         }
         catch (Exception e)
         {

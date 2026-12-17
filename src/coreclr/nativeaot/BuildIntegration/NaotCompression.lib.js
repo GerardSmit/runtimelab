@@ -9,7 +9,9 @@
 //
 // Limits compared to zlib:
 // - The compression level, the memory level and the strategy are ignored; the host picks them.
-// - "Z_SYNC_FLUSH" and "Z_FULL_FLUSH" do not force the host to emit what it has buffered. "Z_FINISH" does.
+// - The host holds back its output, so the output of a write is only what the host has already produced; the callers
+//   end the stream with "Z_FINISH" ("Inflater.FinishAtEndOfInput", "Deflater"), which returns the rest.
+//   "Z_SYNC_FLUSH" and "Z_FULL_FLUSH" do not force the host to emit what it has buffered.
 // - Z_PARTIAL_FLUSH, Z_BLOCK and Z_TREES are not supported and give Z_STREAM_ERROR.
 // - Several concatenated gzip members are not supported.
 // - An invalid stream is reported when the host notices it, which can be only when the stream is finished.
@@ -25,7 +27,7 @@ addToLibrary({
     // Z_OK 0, Z_STREAM_END 1, Z_STREAM_ERROR -2, Z_DATA_ERROR -3, Z_BUF_ERROR -5.
     $naotCompressionCreate__deps: ['$naotCompression'],
     $naotCompressionCreate: (stream, compress, windowBits) => {
-        const state = { compress, windowBits, format: null, writer: null, reader: null, queue: [], received: 0, offset: 0, closed: false, done: false, failed: false, pump: null };
+        const state = { compress, windowBits, format: null, writer: null, reader: null, queue: [], emitted: 0, offset: 0, closed: false, done: false, failed: false, pump: null };
         if (compress) {
             state.format = windowBits < 0 ? 'deflate-raw' : windowBits > 15 ? 'gzip' : 'deflate';
         } else if (windowBits < 0) {
@@ -54,7 +56,7 @@ addToLibrary({
                     const result = await state.reader.read();
                     if (result.done) break;
                     state.queue.push(result.value);
-                    state.received += result.value.length;
+                    state.emitted += result.value.length;
                 }
             } catch {
                 state.failed = true;
@@ -107,56 +109,11 @@ addToLibrary({
         return total;
     },
 
-    // A turn of the event loop that is cheaper than a timer: after it, the promise callbacks that were pending have run.
-    $naotCompressionTurn: () => new Promise(resolve => {
-        if (typeof setImmediate == 'function') {
-            setImmediate(resolve);
-        } else if (typeof MessageChannel == 'function') {
-            const channel = new MessageChannel();
-            channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
-            channel.port2.postMessage(0);
-        } else {
-            setTimeout(resolve, 0);
-        }
-    }),
-
-    // Lets the pump collect what the transform produced for the data written so far. A decompressor emits output as
-    // soon as it has the data for it. Browsers deliver it within the microtasks that follow the write, but NodeJS takes
-    // a few turns of the event loop, and the caller may not call again after the last input, so for such a host there is
-    // no better signal than waiting: first for the output to start, then until it has been quiet for a while. A
-    // compressor buffers, so its output may come later and it does not wait.
-    $naotCompressionSettle__deps: ['$naotCompressionTurn'],
-    $naotCompressionSettle: async (state, wait) => {
-        for (let i = 0; i < 8 && !state.done; i++) {
-            await null;
-        }
-        const received = state.received;
-        for (let i = 0; i < 8 && !state.done; i++) {
-            await null;
-        }
-        if (!wait || state.done || (state.queue.length > 0 && state.received == received)) return;
-
-        const start = performance.now();
-        // The output starts: at most 250 milliseconds, as the data may need more input before it produces any.
-        while (state.queue.length == 0 && !state.done && performance.now() - start < 250) {
-            await naotCompressionTurn();
-        }
-        let quietTurns = 0;
-        let quietSince = performance.now();
-        let seen = state.received;
-        while (!state.done && (quietTurns < 3 || performance.now() - quietSince < 15)) {
-            await naotCompressionTurn();
-            if (state.received != seen) {
-                seen = state.received;
-                quietTurns = 0;
-                quietSince = performance.now();
-            } else {
-                quietTurns++;
-            }
-        }
-    },
-
-    $naotCompressionRun__deps: ['$naotCompressionOpen', '$naotCompressionSettle', '$naotCompressionDrain'],
+    // Zlib semantics over the streams of the host: input is consumed and the output that the host has already produced
+    // is returned, without waiting for more. The host may keep its output until it is finished, so a caller that has
+    // reached the end of its input has to say so with Z_FINISH (see "Inflater.FinishAtEndOfInput" and "Deflater"),
+    // which closes the stream and returns everything that is left: nothing depends on timing.
+    $naotCompressionRun__deps: ['$naotCompressionOpen', '$naotCompressionDrain'],
     $naotCompressionRun: async (stream, state, flush) => {
         const p = stream >> 2;
         // Z_NO_FLUSH, Z_SYNC_FLUSH, Z_FULL_FLUSH and Z_FINISH.
@@ -164,8 +121,11 @@ addToLibrary({
             return -2;
         }
 
-        let consumed = HEAPU32[p + 4];
+        const consumed = HEAPU32[p + 4];
         if (consumed > 0) {
+            if (state.closed) {
+                return -2; // input after the end
+            }
             const input = HEAPU8.slice(HEAPU32[p], HEAPU32[p] + consumed);
             HEAPU32[p] += consumed;
             HEAPU32[p + 4] = 0;
@@ -178,25 +138,30 @@ addToLibrary({
                 state.failed = true;
                 return -3;
             }
-            await naotCompressionSettle(state, !state.compress || flush != 0);
+            // What the host enqueued for the data is delivered by the microtasks that follow.
+            for (let i = 0; i < 8 && !state.done; i++) {
+                await null;
+            }
         } else if (!state.writer && flush == 4) {
             naotCompressionOpen(state, state.format ?? 'deflate');
         }
 
+        let finishFailed = false;
         if (flush == 4 && state.writer && !state.closed) {
             state.closed = true;
             try {
                 await state.writer.close();
-                await state.pump;
             } catch {
-                state.failed = true;
-                return -3;
+                finishFailed = true;
             }
+            await state.pump;
+            finishFailed = finishFailed || state.failed;
         }
 
         const produced = naotCompressionDrain(stream, state);
-        if (state.failed) {
-            return -3;
+        if (state.failed && state.queue.length == 0) {
+            // Corrupt data. Data that ends too early after output gives that output, like zlib: Z_BUF_ERROR.
+            return state.closed && state.emitted > 0 && finishFailed ? -5 : -3;
         }
         if (state.closed && state.done && state.queue.length == 0) {
             return 1;

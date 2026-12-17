@@ -327,6 +327,7 @@ namespace System.IO.Compression
                     int n = _stream.Read(_buffer, 0, _buffer.Length);
                     if (n <= 0)
                     {
+                        if (InflateAtEndOfInput(buffer, out bytesRead)) break; // NAOT-LLVM
                         // - Inflater didn't return any data although a non-empty output buffer was passed by the caller.
                         // - More input is needed but there is no more input available.
                         // - Inflation is not finished yet.
@@ -479,6 +480,7 @@ namespace System.IO.Compression
                             int n = await _stream.ReadAsync(new Memory<byte>(_buffer, 0, _buffer.Length), cancellationToken).ConfigureAwait(false);
                             if (n <= 0)
                             {
+                                if (InflateAtEndOfInput(buffer.Span, out bytesRead)) break; // NAOT-LLVM
                                 // - Inflater didn't return any data although a non-empty output buffer was passed by the caller.
                                 // - More input is needed but there is no more input available.
                                 // - Inflation is not finished yet.
@@ -961,6 +963,7 @@ namespace System.IO.Compression
 
                     // Now, use the source stream's CopyToAsync to push directly to our inflater via this helper stream
                     await _deflateStream._stream.CopyToAsync(this, _arrayPoolBuffer.Length, _cancellationToken).ConfigureAwait(false);
+                    await CopyOutputAtEndOfInputAsync(_deflateStream._inflater!, _destination, _arrayPoolBuffer, _cancellationToken).ConfigureAwait(false); // NAOT-LLVM
                     if (s_useStrictValidation && !_deflateStream._inflater.Finished())
                     {
                         ThrowTruncatedInvalidData();
@@ -1004,6 +1007,7 @@ namespace System.IO.Compression
 
                     // Now, use the source stream's CopyToAsync to push directly to our inflater via this helper stream
                     _deflateStream._stream.CopyTo(this, _arrayPoolBuffer.Length);
+                    CopyOutputAtEndOfInput(_deflateStream._inflater!, _destination, _arrayPoolBuffer); // NAOT-LLVM
                     if (s_useStrictValidation && !_deflateStream._inflater.Finished())
                     {
                         ThrowTruncatedInvalidData();
