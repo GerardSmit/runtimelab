@@ -27,6 +27,7 @@ internal static class LlvmCodegenTests
         TestVectorIntrinsics();
         TestVector128(Vector128.Create(-1, 2, -3, 4), Vector128.Create((byte)15, 0, 1, 2, 16, 255, 7, 8, 3, 4, 5, 6, 9, 10, 11, 12));
         TestStructAccess();
+        TestOutOfLineIntrinsics();
         TestAtomics64(0x1_0000_0001);
         TestGenericVirtualMethods();
         TestBlockAccess();
@@ -270,6 +271,29 @@ internal static class LlvmCodegenTests
         UpdateCounters(ref counters);
         if (counters.First != 2 || counters.Second != 3)
             throw new Exception("Incorrect atomic field access");
+    }
+
+    // Taking the address also tests the body ILC supplies when the caller cannot expand the intrinsic.
+    private static unsafe void TestOutOfLineIntrinsics()
+    {
+        delegate*<ref byte, byte, byte> exchangeByte = &Interlocked.Exchange;
+        delegate*<ref byte, byte, byte, byte> compareByte = &Interlocked.CompareExchange;
+        delegate*<ref ushort, ushort, ushort> exchangeShort = &Interlocked.Exchange;
+        delegate*<ref ushort, ushort, ushort, ushort> compareShort = &Interlocked.CompareExchange;
+        delegate*<ref int, int, int> exchangeInt = &Interlocked.Exchange;
+        delegate*<ref int, int, int, int> compareInt = &Interlocked.CompareExchange;
+        delegate*<ref long, long, long> exchangeLong = &Interlocked.Exchange;
+        delegate*<ref long, long, long, long> compareLong = &Interlocked.CompareExchange;
+
+        byte b = 0xFF;
+        ushort s = 0xFFFF;
+        int i = -1;
+        long l = 1L << 40;
+        if (exchangeByte(ref b, 0x80) != 0xFF || compareByte(ref b, 1, 0x80) != 0x80 || b != 1 ||
+            exchangeShort(ref s, 0x8000) != 0xFFFF || compareShort(ref s, 2, 0x8000) != 0x8000 || s != 2 ||
+            exchangeInt(ref i, 4) != -1 || compareInt(ref i, 3, 5) != 4 || i != 4 ||
+            exchangeLong(ref l, -1) != 1L << 40 || compareLong(ref l, 4, -1) != -1 || l != 4)
+            throw new Exception("Incorrect out-of-line interlocked operation");
     }
 
     // NAOT-LLVM: 64-bit atomics on 32-bit targets must not tear between the two halves of the value, also

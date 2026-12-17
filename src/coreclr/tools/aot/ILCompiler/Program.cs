@@ -169,6 +169,10 @@ namespace ILCompiler
                 new ExternSymbolMappedField(typeSystemContext.GetWellKnownType(WellKnownType.Int32), "g_cpuFeatures"),
                 ilProvider);
 
+            // NAOT-LLVM: Give the scanner and code generator the same atomic bodies.
+            if (isLlvmCodegen)
+                ilProvider = new LlvmIntrinsicILProvider(ilProvider);
+
             SecurityMitigationOptions securityMitigationOptions = 0;
             string guard = Get(_command.Guard);
             if (StringComparer.OrdinalIgnoreCase.Equals(guard, "cf"))
