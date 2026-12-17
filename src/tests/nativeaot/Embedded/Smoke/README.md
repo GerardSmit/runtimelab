@@ -4,6 +4,7 @@ Managed tests of the parts of the runtime where the embedded platforms differ fr
 
 | File | What it checks |
 | --- | --- |
+| `ObjectHeaders.cs` | Identity hashes, recursive monitors and payloads across a compacting GC. |
 | `Simd.cs` | Float lane ordering, integer wraparound, and fallback arithmetic on `Vector128<T>` and `Vector<T>`. |
 | `Threads.cs` | Threads start, allocate and return, while the main thread collects the GC heap. A thread that returns must be detached, or the next GC reads a thread that is gone. |
 | `Waits.cs` | `Monitor.Wait(obj, 100)` returns after about 100 ms, and a pulse ends a longer wait early. A wrong clock for the condition makes a timed wait return at once or never. |

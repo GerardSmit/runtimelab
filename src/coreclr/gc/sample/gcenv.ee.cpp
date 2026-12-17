@@ -3,13 +3,17 @@
 
 #include "common.h"
 
+// NAOT-LLVM: The compact heap host test uses unix/events.cpp.
+#ifndef FEATURE_COMPACT_OBJECT_HEADERS
 #include "windows.h"
+#endif
 
 #include "gcenv.h"
 #include "gc.h"
 
 EEConfig * g_pConfig;
 
+#ifndef FEATURE_COMPACT_OBJECT_HEADERS
 bool CLREventStatic::CreateManualEventNoThrow(bool bInitialState)
 {
     m_hEvent = CreateEventW(NULL, TRUE, bInitialState, NULL);
@@ -94,6 +98,8 @@ uint32_t CLREventStatic::Wait(uint32_t dwMilliseconds, bool bAlertable)
 
     return result;
 }
+
+#endif
 
 thread_local Thread * pCurrentThread;
 
