@@ -294,6 +294,20 @@ internal static class LlvmCodegenTests
             exchangeInt(ref i, 4) != -1 || compareInt(ref i, 3, 5) != 4 || i != 4 ||
             exchangeLong(ref l, -1) != 1L << 40 || compareLong(ref l, 4, -1) != -1 || l != 4)
             throw new Exception("Incorrect out-of-line interlocked operation");
+
+        if (Popcnt.IsSupported)
+        {
+            delegate*<uint, uint> count = &Popcnt.PopCount;
+            if (count(0x80000001) != 2)
+                throw new Exception("Incorrect out-of-line population count");
+        }
+
+        if (ArmBase.Arm64.IsSupported)
+        {
+            delegate*<long, int> count = &ArmBase.Arm64.LeadingSignCount;
+            if (count(-1) != 63 || count(long.MinValue) != 0)
+                throw new Exception("Incorrect out-of-line leading sign count");
+        }
     }
 
     // NAOT-LLVM: 64-bit atomics on 32-bit targets must not tear between the two halves of the value, also

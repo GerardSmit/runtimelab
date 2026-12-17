@@ -3,36 +3,29 @@
 
 using System.Runtime.CompilerServices;
 
-namespace System.Runtime.Intrinsics.Arm
+namespace System.Runtime.Intrinsics.Llvm
 {
-    [CLSCompliant(false)]
-    public abstract class Crc32 : ArmBase
+    internal static class Crc32
     {
-        internal Crc32() { }
+        internal static bool IsSupported { get; } = IsSupportedCore();
 
-        public static new bool IsSupported { get; } = IsSupportedCore();
-
-        public new abstract class Arm64 : ArmBase.Arm64
+        internal static class Arm64
         {
-            internal Arm64() { }
-
-            public static new bool IsSupported => Crc32.IsSupported;
-
-            public static uint ComputeCrc32(uint crc, ulong data) => Compute(crc, data, sizeof(ulong), false);
-            public static uint ComputeCrc32C(uint crc, ulong data) => Compute(crc, data, sizeof(ulong), true);
+            internal static uint ComputeCrc32(uint crc, ulong data) => Compute(crc, data, sizeof(ulong), false);
+            internal static uint ComputeCrc32C(uint crc, ulong data) => Compute(crc, data, sizeof(ulong), true);
         }
 
-        public static uint ComputeCrc32(uint crc, byte data) => Compute(crc, data, sizeof(byte), false);
-        public static uint ComputeCrc32(uint crc, ushort data) => Compute(crc, data, sizeof(ushort), false);
-        public static uint ComputeCrc32(uint crc, uint data) => Compute(crc, data, sizeof(uint), false);
-        public static uint ComputeCrc32(uint crc, nuint data) => Arm64.ComputeCrc32(crc, data);
-        public static uint ComputeCrc32C(uint crc, byte data) => Compute(crc, data, sizeof(byte), true);
-        public static uint ComputeCrc32C(uint crc, ushort data) => Compute(crc, data, sizeof(ushort), true);
-        public static uint ComputeCrc32C(uint crc, uint data) => Compute(crc, data, sizeof(uint), true);
-        public static uint ComputeCrc32C(uint crc, nuint data) => Arm64.ComputeCrc32C(crc, data);
+        internal static uint ComputeCrc32(uint crc, byte data) => Compute(crc, data, sizeof(byte), false);
+        internal static uint ComputeCrc32(uint crc, ushort data) => Compute(crc, data, sizeof(ushort), false);
+        internal static uint ComputeCrc32(uint crc, uint data) => Compute(crc, data, sizeof(uint), false);
+        internal static uint ComputeCrc32(uint crc, nuint data) => Compute(crc, data, sizeof(ulong), false);
+        internal static uint ComputeCrc32C(uint crc, byte data) => Compute(crc, data, sizeof(byte), true);
+        internal static uint ComputeCrc32C(uint crc, ushort data) => Compute(crc, data, sizeof(ushort), true);
+        internal static uint ComputeCrc32C(uint crc, uint data) => Compute(crc, data, sizeof(uint), true);
+        internal static uint ComputeCrc32C(uint crc, nuint data) => Compute(crc, data, sizeof(ulong), true);
 
         private static uint Compute(uint crc, ulong data, int size, bool castagnoli)
-            => IsSupported ? ComputeCore(crc, data, size, castagnoli ? 1 : 0) : throw new PlatformNotSupportedException();
+            => ComputeCore(crc, data, size, castagnoli ? 1 : 0);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeImports.RuntimeLibrary, "RhpIsArmCrc32Supported")]

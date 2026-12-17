@@ -43,11 +43,8 @@ namespace ILCompiler
             {
                 InstructionSet instructionSet = _instructionSetMap[intrinsicId];
 
-                // TODO-LLVM: platform intrinsics are never supported with LLVM codegen; remove once native targets pick a baseline ISA. See issue #318.
-                // NAOT-LLVM: The LLVM ISA flags describe the abstract machine. Native CoreLib probes optional CPU features.
-                bool isLlvm = _context.Target.IsLlvmCodegen;
-                bool isSupported = !isLlvm && _isaSupport.IsInstructionSetSupported(instructionSet);
-                bool isOptimisticallySupported = !isLlvm && _isaSupport.OptimisticFlags.HasInstructionSet(instructionSet);
+                bool isSupported = _isaSupport.IsInstructionSetSupported(instructionSet);
+                bool isOptimisticallySupported = _isaSupport.OptimisticFlags.HasInstructionSet(instructionSet);
 
                 // If this is an instruction set that is optimistically supported, but is not one of the
                 // intrinsics that are known to be always available, emit IL that checks the support level

@@ -29,12 +29,6 @@ FCIMPL0(void, RhpX86Pause)
 }
 FCIMPLEND
 
-FCIMPL1(CPU_FEATURE("lzcnt") uint32_t, RhpLeadingZeroCount32, uint32_t value)
-{
-    return _lzcnt_u32(value);
-}
-FCIMPLEND
-
 FCIMPL3(CPU_FEATURE("sse4.2") uint32_t, RhpSse42Crc32, uint32_t crc, uint32_t data, int size)
 {
     switch (size)
@@ -88,12 +82,6 @@ FCIMPLEND
 FCIMPL2(CPU_FEATURE("sse4.2") uint64_t, RhpSse42Crc32X64, uint64_t crc, uint64_t data)
 {
     return _mm_crc32_u64(crc, data);
-}
-FCIMPLEND
-
-FCIMPL1(CPU_FEATURE("lzcnt") uint64_t, RhpLeadingZeroCount64, uint64_t value)
-{
-    return _lzcnt_u64(value);
 }
 FCIMPLEND
 

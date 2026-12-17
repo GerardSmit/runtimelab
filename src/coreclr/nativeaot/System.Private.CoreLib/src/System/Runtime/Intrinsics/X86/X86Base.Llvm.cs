@@ -1,23 +1,13 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.Diagnostics.CodeAnalysis;
-using System.Numerics;
 using System.Runtime.CompilerServices;
 
-namespace System.Runtime.Intrinsics.X86
+namespace System.Runtime.Intrinsics.Llvm
 {
-    [CLSCompliant(false)]
-    public abstract class X86Base
+    internal static class X86Base
     {
-        internal X86Base() { }
-
-        public static bool IsSupported => true;
-
-        internal static uint BitScanForward(uint value) => (uint)BitOperations.TrailingZeroCount(value);
-        internal static uint BitScanReverse(uint value) => 31u ^ (uint)BitOperations.LeadingZeroCount(value);
-
-        public static unsafe (int Eax, int Ebx, int Ecx, int Edx) CpuId(int functionId, int subFunctionId)
+        internal static unsafe (int Eax, int Ebx, int Ecx, int Edx) CpuId(int functionId, int subFunctionId)
         {
             int* info = stackalloc int[4];
             CpuId(info, functionId, subFunctionId);
@@ -30,26 +20,23 @@ namespace System.Runtime.Intrinsics.X86
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeImports.RuntimeLibrary, "RhpX86Pause")]
-        public static extern void Pause();
+        internal static extern void Pause();
 
-        [Experimental(Experimentals.X86BaseDivRemDiagId, UrlFormat = Experimentals.SharedUrlFormat)]
-        public static (uint Quotient, uint Remainder) DivRem(uint lower, uint upper, uint divisor)
+        internal static (uint Quotient, uint Remainder) DivRem(uint lower, uint upper, uint divisor)
         {
             (ulong quotient, ulong remainder) = Math.DivRem(((ulong)upper << 32) | lower, divisor);
             return (checked((uint)quotient), (uint)remainder);
         }
 
-        [Experimental(Experimentals.X86BaseDivRemDiagId, UrlFormat = Experimentals.SharedUrlFormat)]
-        public static (int Quotient, int Remainder) DivRem(uint lower, int upper, int divisor)
+        internal static (int Quotient, int Remainder) DivRem(uint lower, int upper, int divisor)
         {
             (long quotient, long remainder) = Math.DivRem(((long)upper << 32) | lower, divisor);
             return (checked((int)quotient), (int)remainder);
         }
 
-        [Experimental(Experimentals.X86BaseDivRemDiagId, UrlFormat = Experimentals.SharedUrlFormat)]
-        public static (nuint Quotient, nuint Remainder) DivRem(nuint lower, nuint upper, nuint divisor)
+        internal static (nuint Quotient, nuint Remainder) DivRem(nuint lower, nuint upper, nuint divisor)
         {
-            if (X64.IsSupported)
+            if (Environment.Is64BitProcess)
             {
                 (ulong quotient, ulong remainder) = X64.DivRem(lower, upper, divisor);
                 return ((nuint)quotient, (nuint)remainder);
@@ -57,10 +44,9 @@ namespace System.Runtime.Intrinsics.X86
             return DivRem((uint)lower, (uint)upper, (uint)divisor);
         }
 
-        [Experimental(Experimentals.X86BaseDivRemDiagId, UrlFormat = Experimentals.SharedUrlFormat)]
-        public static (nint Quotient, nint Remainder) DivRem(nuint lower, nint upper, nint divisor)
+        internal static (nint Quotient, nint Remainder) DivRem(nuint lower, nint upper, nint divisor)
         {
-            if (X64.IsSupported)
+            if (Environment.Is64BitProcess)
             {
                 (long quotient, long remainder) = X64.DivRem(lower, upper, divisor);
                 return ((nint)quotient, (nint)remainder);
@@ -68,17 +54,9 @@ namespace System.Runtime.Intrinsics.X86
             return DivRem((uint)lower, (int)upper, (int)divisor);
         }
 
-        public abstract class X64
+        internal static class X64
         {
-            internal X64() { }
-
-            public static bool IsSupported => Environment.Is64BitProcess;
-
-            internal static ulong BitScanForward(ulong value) => (ulong)BitOperations.TrailingZeroCount(value);
-            internal static ulong BitScanReverse(ulong value) => 63ul ^ (ulong)BitOperations.LeadingZeroCount(value);
-
-            [Experimental(Experimentals.X86BaseDivRemDiagId, UrlFormat = Experimentals.SharedUrlFormat)]
-            public static unsafe (ulong Quotient, ulong Remainder) DivRem(ulong lower, ulong upper, ulong divisor)
+            internal static unsafe (ulong Quotient, ulong Remainder) DivRem(ulong lower, ulong upper, ulong divisor)
             {
 #if TARGET_64BIT
                 // DIV faults on either condition. Throw in managed code before entering the helper.
@@ -94,8 +72,7 @@ namespace System.Runtime.Intrinsics.X86
 #endif
             }
 
-            [Experimental(Experimentals.X86BaseDivRemDiagId, UrlFormat = Experimentals.SharedUrlFormat)]
-            public static (long Quotient, long Remainder) DivRem(ulong lower, long upper, long divisor)
+            internal static (long Quotient, long Remainder) DivRem(ulong lower, long upper, long divisor)
             {
                 // Divide the magnitudes, then restore the signs. Int128.DivRem uses
                 // X86Base itself and cannot serve as the implementation of this API.

@@ -1084,7 +1084,20 @@ namespace Internal.JitInterface
         private bool isIntrinsic(CORINFO_METHOD_STRUCT_* ftn)
         {
             MethodDesc method = HandleToObject(ftn);
-            return method.IsIntrinsic || HardwareIntrinsicHelpers.IsHardwareIntrinsic(method);
+            // NAOT-LLVM: Let ILC supply native CPU checks instead of folding them to false.
+            return IsJitIntrinsic(method) || HardwareIntrinsicHelpers.IsHardwareIntrinsic(method);
+        }
+
+        private static bool IsJitIntrinsic(MethodDesc method)
+        {
+            if (method.IsIntrinsic && method.Context.Target.IsLlvmCodegen && method.Name == "get_IsSupported"u8 &&
+                method.OwningType is MetadataType type)
+            {
+                MetadataType family = type.ContainingType as MetadataType ?? type;
+                if (family.Namespace == "System.Runtime.Intrinsics.X86"u8 || family.Namespace == "System.Runtime.Intrinsics.Arm"u8)
+                    return false;
+            }
+            return method.IsIntrinsic;
         }
 
         private bool canValueClassInstancePointerEscape(CORINFO_METHOD_STRUCT_* ftn)
@@ -1126,7 +1139,8 @@ namespace Internal.JitInterface
 
             if (method.IsSynchronized)
                 result |= CorInfoFlag.CORINFO_FLG_SYNCH;
-            if (method.IsIntrinsic)
+            // NAOT-LLVM: Match isIntrinsic for the native CPU checks supplied by ILC.
+            if (IsJitIntrinsic(method))
                 result |= CorInfoFlag.CORINFO_FLG_INTRINSIC;
             if (method.IsVirtual)
             {

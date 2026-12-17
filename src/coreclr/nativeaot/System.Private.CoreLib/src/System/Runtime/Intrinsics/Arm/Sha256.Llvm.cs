@@ -3,31 +3,22 @@
 
 using System.Runtime.CompilerServices;
 
-namespace System.Runtime.Intrinsics.Arm
+namespace System.Runtime.Intrinsics.Llvm
 {
-    [CLSCompliant(false)]
-    public abstract class Sha256 : ArmBase
+    internal static class Sha256
     {
-        internal Sha256() { }
+        internal static bool IsSupported { get; } = IsSupportedCore();
 
-        public static new bool IsSupported { get; } = IsSupportedCore();
-
-        public new abstract class Arm64 : ArmBase.Arm64
-        {
-            internal Arm64() { }
-            public static new bool IsSupported => Sha256.IsSupported;
-        }
-
-        public static Vector128<uint> HashUpdate1(Vector128<uint> hash_abcd, Vector128<uint> hash_efgh, Vector128<uint> wk)
+        internal static Vector128<uint> HashUpdate1(Vector128<uint> hash_abcd, Vector128<uint> hash_efgh, Vector128<uint> wk)
             => Update(hash_abcd, hash_efgh, wk, Operation.HashUpdate1);
 
-        public static Vector128<uint> HashUpdate2(Vector128<uint> hash_efgh, Vector128<uint> hash_abcd, Vector128<uint> wk)
+        internal static Vector128<uint> HashUpdate2(Vector128<uint> hash_efgh, Vector128<uint> hash_abcd, Vector128<uint> wk)
             => Update(hash_efgh, hash_abcd, wk, Operation.HashUpdate2);
 
-        public static Vector128<uint> ScheduleUpdate0(Vector128<uint> w0_3, Vector128<uint> w4_7)
+        internal static Vector128<uint> ScheduleUpdate0(Vector128<uint> w0_3, Vector128<uint> w4_7)
             => Update(w0_3, w4_7, default, Operation.ScheduleUpdate0);
 
-        public static Vector128<uint> ScheduleUpdate1(Vector128<uint> w0_3, Vector128<uint> w8_11, Vector128<uint> w12_15)
+        internal static Vector128<uint> ScheduleUpdate1(Vector128<uint> w0_3, Vector128<uint> w8_11, Vector128<uint> w12_15)
             => Update(w0_3, w8_11, w12_15, Operation.ScheduleUpdate1);
 
         // Must match the operations in RhpArmSha256.
@@ -41,9 +32,6 @@ namespace System.Runtime.Intrinsics.Arm
 
         private static Vector128<uint> Update(Vector128<uint> a, Vector128<uint> b, Vector128<uint> c, Operation operation)
         {
-            if (!IsSupported)
-                throw new PlatformNotSupportedException();
-
             UpdateCore(ref a, in b, in c, operation);
             return a;
         }
