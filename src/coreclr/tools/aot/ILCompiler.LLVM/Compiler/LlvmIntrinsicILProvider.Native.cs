@@ -49,6 +49,8 @@ namespace ILCompiler
                     name.Append('P');
                     AppendType(name, pointer.ParameterType);
                 }
+                else if (type.IsEnum)
+                    name.Append(((MetadataType)type).GetName());
                 else if (type.HasInstantiation)
                 {
                     string vector = ((MetadataType)type).GetName();
@@ -78,6 +80,16 @@ namespace ILCompiler
             var emitter = new ILEmitter();
             ILCodeStream code = StartBody(emitter, probe);
             MethodSignature sig = method.Signature;
+            if (((MetadataType)method.OwningType).Name == "Avx"u8 && (method.Name == "Compare"u8 || method.Name == "CompareScalar"u8))
+            {
+                ILCodeLabel valid = emitter.NewCodeLabel();
+                code.EmitLdArg(2);
+                code.EmitLdc(31);
+                code.Emit(ILOpcode.ble_un, valid);
+                code.EmitCallThrowHelper(emitter, method.Context.GetHelperEntryPoint("ThrowHelpers"u8, "ThrowArgumentOutOfRangeException"u8));
+                code.EmitLabel(valid);
+            }
+
             Internal.IL.Stubs.ILLocalVariable result = default;
             if (sig.ReturnType.IsVoid)
                 code.EmitLdc(0);

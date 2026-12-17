@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Internal.IL;
+using Internal.JitInterface;
 using Internal.TypeSystem;
 using Internal.TypeSystem.Ecma;
 using Xunit;
@@ -53,6 +54,47 @@ namespace ILCompiler.Compiler.Tests
                 "Bmi1" or "Bmi2" or "Crc32" or "Sha256" or "Lzcnt" or "Pclmulqdq" or "X86Serialize" => Support.Optional,
                 _ => Support.None
             };
+        }
+
+        [Theory]
+        [InlineData(TargetArchitecture.X86, "Avx", 243)]
+        [InlineData(TargetArchitecture.X64, "Avx", 243)]
+        public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected)
+        {
+            EcmaModule coreLib = LoadCoreLib(arch);
+            InstructionSetFlags flags = default;
+            flags.AddInstructionSet(InstructionSet.X64_AVX);
+            var provider = new LlvmIntrinsicILProvider(new NoFallback(), new InstructionSetSupport(flags, default, arch));
+            var type = coreLib.GetType("System.Runtime.Intrinsics.X86"u8, System.Text.Encoding.UTF8.GetBytes(family));
+            int count = 0;
+            foreach (MethodDesc method in type.GetMethods())
+            {
+                if (!method.Signature.IsStatic)
+                    continue;
+                MethodIL body = provider.GetMethodIL(method);
+                var reader = new ILReader(body.GetILBytes());
+                if (method.GetName() == "get_IsSupported")
+                {
+                    Assert.Equal(ILOpcode.ldc_i4_1, reader.ReadILOpcode());
+                    continue;
+                }
+                bool lowered = false;
+                while (reader.HasNext)
+                {
+                    ILOpcode opcode = reader.ReadILOpcode();
+                    if (opcode != ILOpcode.call)
+                    {
+                        reader.Skip(opcode);
+                        continue;
+                    }
+                    var callee = (MethodDesc)body.GetObject(reader.ReadILToken());
+                    Assert.NotSame(method, callee);
+                    lowered |= callee.GetName().StartsWith($"__naot_llvm_{family}_", StringComparison.Ordinal);
+                }
+                Assert.True(lowered, method.ToString());
+                count++;
+            }
+            Assert.Equal(expected, count);
         }
 
         [Theory]

@@ -25,6 +25,7 @@ internal static class LlvmCodegenTests
         TestPlatformIntrinsics(0x0010000000000030);
         TestUnsupportedIntrinsics();
         TestSse(3);
+        TestAvx(3);
         TestBmi1(0xB0);
         TestBmi2(0xB0);
         TestCrc32(0x3837363534333231);
@@ -131,6 +132,18 @@ internal static class LlvmCodegenTests
                 Sse2.MoveMask(Vector128.Create((byte)128)) != 65535 ||
                 Sse2.MultiplyAddAdjacent(Vector128.Create((short)2), Vector128.Create((short)3)).GetElement(0) != 12)
                 throw new Exception("Incorrect SSE2 result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TestAvx(int value)
+    {
+        if (Avx.IsSupported)
+        {
+            Vector256<float> input = Vector256.Create((float)value);
+            if (!Sse42.IsSupported || Avx.Add(input, input).GetElement(7) != 6 ||
+                Avx.MoveMask(Avx.Compare(input, input, FloatComparisonMode.OrderedEqualNonSignaling)) != 255)
+                throw new Exception("Incorrect AVX result");
         }
     }
 

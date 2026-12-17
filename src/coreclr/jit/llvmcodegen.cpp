@@ -2550,6 +2550,13 @@ void Llvm::buildCall(GenTreeCall* call)
         {
             if (Value* result = tryBuildPlatformIntrinsic(name, AsRef(argVec).drop_front()))
             {
+                // Intrinsics with dynamic immediates can expand into multiple adjacent blocks.
+                LlvmBlockRange* blocks = getCurrentLlvmBlocks();
+                while (blocks->LastBlock != _builder.GetInsertBlock())
+                {
+                    blocks->LastBlock = blocks->LastBlock->getNextNode();
+                    INDEBUG(blocks->Count++);
+                }
                 mapGenTreeToValue(call, result);
                 return;
             }

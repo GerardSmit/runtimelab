@@ -3,11 +3,12 @@
 
 using Internal.IL;
 using Internal.IL.Stubs;
+using Internal.JitInterface;
 using Internal.TypeSystem;
 
 namespace ILCompiler
 {
-    public sealed partial class LlvmIntrinsicILProvider(ILProvider nestedProvider) : ILProvider
+    public sealed partial class LlvmIntrinsicILProvider(ILProvider nestedProvider, InstructionSetSupport instructionSets = null) : ILProvider
     {
         public override MethodIL GetMethodIL(MethodDesc method)
         {
@@ -70,6 +71,9 @@ namespace ILCompiler
             if (type != family && (type.ContainingType != family || method.Context.Target.PointerSize != 8 ||
                 (type.Name != "X64"u8 && type.Name != "Arm64"u8)))
                 return null;
+
+            if (family.Name == "Avx"u8 && instructionSets?.IsInstructionSetSupported(InstructionSet.X64_AVX) == true)
+                return method.Name == "get_IsSupported"u8 ? EmitBoolean(method, true) : EmitIntrinsic(method, null);
 
             if (family.Name == "Sse"u8 || family.Name == "Sse2"u8 || family.Name == "Sse3"u8 ||
                 family.Name == "Ssse3"u8 || family.Name == "Sse41"u8)
