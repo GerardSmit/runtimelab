@@ -23,6 +23,8 @@ internal static class LlvmCodegenTests
         TestLog2((1UL << 40) | 3, 33, 0x1234);
         TestRoundToEven(0.5, 0.5f);
         TestPlatformIntrinsics(0x0010000000000030);
+        TestUnsupportedIntrinsics();
+        TestSse(3);
         TestBmi1(0xB0);
         TestBmi2(0xB0);
         TestCrc32(0x3837363534333231);
@@ -101,6 +103,62 @@ internal static class LlvmCodegenTests
                 Bmi2.X64.MultiplyNoFlags(wide, ulong.MaxValue) != wide - 1 ||
                 Bmi2.X64.MultiplyNoFlags(wide, ulong.MaxValue, &low) != wide - 1 || low != 0UL - wide)
                 throw new Exception("Incorrect 64-bit BMI2 result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void TestSse(byte count)
+    {
+        if (Sse.IsSupported != X86Base.IsSupported || Sse2.IsSupported != X86Base.IsSupported ||
+            Sse3.IsSupported != X86Base.IsSupported || Ssse3.IsSupported != X86Base.IsSupported ||
+            Sse41.IsSupported != X86Base.IsSupported || Sse42.IsSupported != X86Base.IsSupported ||
+            Sse2.X64.IsSupported != X86Base.X64.IsSupported || Sse41.X64.IsSupported != X86Base.X64.IsSupported)
+            throw new Exception("Inconsistent SSE baseline");
+
+        if (Sse2.IsSupported)
+        {
+            Vector128<byte> bytes = Vector128<byte>.Indices;
+            delegate*<Vector128<byte>, byte, Vector128<byte>> shift = &Sse2.ShiftRightLogical128BitLane;
+            Vector128<byte> moved = shift(bytes, count);
+            if (Sse3.HorizontalAdd(Vector128.Create(2f), Vector128.Create(3f)).GetElement(2) != 6f ||
+                Ssse3.AlignRight(bytes, bytes, count).GetElement(15) != 2 ||
+                Sse41.Extract(Sse41.Insert(bytes, (byte)42, count), count) != 42)
+                throw new Exception("Incorrect SSE3, SSSE3 or SSE4.1 result");
+            if (moved.GetElement(0) != 3 || moved.GetElement(12) != 15 || moved.GetElement(13) != 0 ||
+                shift(bytes, 16) != Vector128<byte>.Zero ||
+                Sse2.ShiftLeftLogical128BitLane(bytes, 8).GetElement(15) != 7 ||
+                Sse2.AddSaturate(bytes, Vector128.Create((byte)250)).GetElement(9) != 255 ||
+                Sse2.MoveMask(Vector128.Create((byte)128)) != 65535 ||
+                Sse2.MultiplyAddAdjacent(Vector128.Create((short)2), Vector128.Create((short)3)).GetElement(0) != 12)
+                throw new Exception("Incorrect SSE2 result");
+        }
+    }
+
+    private static unsafe void TestUnsupportedIntrinsics()
+    {
+        if (Avx10v1.V512.X64.IsSupported && (!Environment.Is64BitProcess || !Avx10v1.V512.IsSupported))
+            throw new Exception("Inconsistent nested AVX10 support");
+
+        // Exercise both a direct call and an address-taken intrinsic with no implementation.
+        if (!Avx.IsSupported)
+        {
+            try
+            {
+                _ = Avx.Add(Vector256<float>.Zero, Vector256<float>.Zero);
+                throw new Exception("Unsupported AVX operation returned");
+            }
+            catch (PlatformNotSupportedException) { }
+        }
+
+        if (!AdvSimd.IsSupported)
+        {
+            delegate*<Vector128<int>, Vector128<int>, Vector128<int>> add = &AdvSimd.Add;
+            try
+            {
+                _ = add(default, default);
+                throw new Exception("Unsupported AdvSimd operation returned");
+            }
+            catch (PlatformNotSupportedException) { }
         }
     }
 

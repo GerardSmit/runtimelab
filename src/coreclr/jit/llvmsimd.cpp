@@ -34,6 +34,7 @@
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/InlineAsm.h"
 #include "llvmbmi.h"
+#include "llvmsse.h"
 
 void Llvm::setSimdAccessAlignment(Value* loadOrStore)
 {
@@ -89,6 +90,8 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
         Value* result = nullptr;
         if (triple.isX86() && (name.consume_front("Bmi1_") || name.consume_front("Bmi2_")))
             result = lowerBmi(_builder, name, storage);
+        else if (triple.isX86() && name.starts_with("S"))
+            result = lowerSse(_builder, name, storage);
 
         if (result == nullptr)
             NYI("LLVM/native intrinsic");

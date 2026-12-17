@@ -71,6 +71,10 @@ namespace ILCompiler
                 (type.Name != "X64"u8 && type.Name != "Arm64"u8)))
                 return null;
 
+            if (family.Name == "Sse"u8 || family.Name == "Sse2"u8 || family.Name == "Sse3"u8 ||
+                family.Name == "Ssse3"u8 || family.Name == "Sse41"u8)
+                return method.Name == "get_IsSupported"u8 ? EmitBoolean(method, true) : EmitIntrinsic(method, null);
+
             // The native x86 runtime requires POPCNT and SSE4.2 at startup.
             bool popcnt = family.Name == "Popcnt"u8;
             MetadataType helper = family.Module.GetType("System.Runtime.Intrinsics.Llvm"u8, family.Name, false);

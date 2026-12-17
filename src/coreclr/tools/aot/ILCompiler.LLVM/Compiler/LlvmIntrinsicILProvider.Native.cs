@@ -33,10 +33,30 @@ namespace ILCompiler
                 TypeDesc[] parameters = new TypeDesc[method.Signature.Length + 1];
                 Array.Fill(parameters, Context.GetWellKnownType(WellKnownType.IntPtr));
                 for (int i = 0; i < method.Signature.Length; i++)
-                    name.Append('_').Append(method.Signature[i].Category);
+                {
+                    name.Append('_');
+                    AppendType(name, method.Signature[i]);
+                }
                 Symbol = new Utf8String(name.ToString());
                 Signature = new MethodSignature(MethodSignatureFlags.Static, 0,
                     Context.GetWellKnownType(WellKnownType.Void), parameters);
+            }
+
+            private static void AppendType(StringBuilder name, TypeDesc type)
+            {
+                if (type is PointerType pointer)
+                {
+                    name.Append('P');
+                    AppendType(name, pointer.ParameterType);
+                }
+                else if (type.HasInstantiation)
+                {
+                    string vector = ((MetadataType)type).GetName();
+                    name.Append('V').Append(vector.AsSpan(6, vector.IndexOf('`') - 6));
+                    AppendType(name, type.Instantiation[0]);
+                }
+                else
+                    name.Append(type.Category);
             }
 
             public override TypeSystemContext Context => _method.Context;

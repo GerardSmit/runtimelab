@@ -48,7 +48,7 @@ namespace ILCompiler.Compiler.Tests
 
             return type.GetName() switch
             {
-                "X86Base" or "Sse42" or "Popcnt" or "ArmBase" => Support.Baseline,
+                "X86Base" or "Sse" or "Sse2" or "Sse3" or "Ssse3" or "Sse41" or "Sse42" or "Popcnt" or "ArmBase" => Support.Baseline,
                 "Aes" when arch != TargetArchitecture.ARM64 => Support.Optional,
                 "Bmi1" or "Bmi2" or "Crc32" or "Sha256" or "Lzcnt" or "Pclmulqdq" or "X86Serialize" => Support.Optional,
                 _ => Support.None
