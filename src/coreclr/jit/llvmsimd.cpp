@@ -87,7 +87,7 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             storage.push_back(_builder.CreateIntToPtr(arg, _builder.getPtrTy()));
 
         Value* result = nullptr;
-        if (triple.isX86() && name.consume_front("Bmi1_"))
+        if (triple.isX86() && (name.consume_front("Bmi1_") || name.consume_front("Bmi2_")))
             result = lowerBmi(_builder, name, storage);
 
         if (result == nullptr)

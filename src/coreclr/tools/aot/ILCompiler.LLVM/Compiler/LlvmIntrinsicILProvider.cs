@@ -87,7 +87,7 @@ namespace ILCompiler
                     : EmitCall(method, probe);
             }
 
-            if (family.Name == "Bmi1"u8)
+            if (family.Name == "Bmi1"u8 || family.Name == "Bmi2"u8)
                 return EmitIntrinsic(method, probe);
 
             if (popcnt && method.Name == "PopCount"u8 ||

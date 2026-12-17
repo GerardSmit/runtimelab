@@ -24,6 +24,7 @@ internal static class LlvmCodegenTests
         TestRoundToEven(0.5, 0.5f);
         TestPlatformIntrinsics(0x0010000000000030);
         TestBmi1(0xB0);
+        TestBmi2(0xB0);
         TestCrc32(0x3837363534333231);
         TestVectorIntrinsics();
         TestVector128(Vector128.Create(-1, 2, -3, 4), Vector128.Create((byte)15, 0, 1, 2, 16, 255, 7, 8, 3, 4, 5, 6, 9, 10, 11, 12));
@@ -70,6 +71,36 @@ internal static class LlvmCodegenTests
                 Bmi1.X64.GetMaskUpToLowestSetBit(wide) != (1UL << 37) - 1 ||
                 Bmi1.X64.ResetLowestSetBit(wide) != 0xA000000000 || Bmi1.X64.TrailingZeroCount(wide) != 36)
                 throw new Exception("Incorrect 64-bit BMI1 result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void TestBmi2(uint value)
+    {
+        if (Bmi2.X64.IsSupported != (Bmi2.IsSupported && Environment.Is64BitProcess))
+            throw new Exception("Inconsistent BMI2 flags");
+
+        if (Bmi2.IsSupported)
+        {
+            uint low;
+            uint bits = Bmi2.ParallelBitExtract(value, 0xF0);
+            if (bits != 11 || Bmi2.ParallelBitDeposit(bits, 0xF0) != value ||
+                Bmi2.ZeroHighBits(value, 6) != 0x30 || Bmi2.ZeroHighBits(value, 256) != 0 ||
+                Bmi2.MultiplyNoFlags(value, uint.MaxValue) != value - 1 ||
+                Bmi2.MultiplyNoFlags(value, uint.MaxValue, &low) != value - 1 || low != 0U - value)
+                throw new Exception("Incorrect BMI2 result");
+        }
+
+        if (Bmi2.X64.IsSupported)
+        {
+            ulong low;
+            ulong wide = (ulong)value << 32;
+            ulong bits = Bmi2.X64.ParallelBitExtract(wide, 0xF000000000);
+            if (bits != 11 || Bmi2.X64.ParallelBitDeposit(bits, 0xF000000000) != wide ||
+                Bmi2.X64.ZeroHighBits(wide, 38) != 0x3000000000 ||
+                Bmi2.X64.MultiplyNoFlags(wide, ulong.MaxValue) != wide - 1 ||
+                Bmi2.X64.MultiplyNoFlags(wide, ulong.MaxValue, &low) != wide - 1 || low != 0UL - wide)
+                throw new Exception("Incorrect 64-bit BMI2 result");
         }
     }
 

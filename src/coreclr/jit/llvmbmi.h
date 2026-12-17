@@ -43,8 +43,32 @@ static llvm::Value* lowerBmi(llvm::IRBuilder<>& builder, llvm::StringRef op, llv
         InlineAsm* bextr = InlineAsm::get(signature, "bextr $2, $1, $0", "=r,r,r,~{flags}", false);
         result = builder.CreateCall(bextr, {value, control});
     }
+    else if (op.starts_with("MultiplyNoFlags_"))
+    {
+        // The managed API returns the high half and optionally writes the low half.
+        Type* productType = builder.getIntNTy(type->getBitWidth() * 2);
+        Value* product = builder.CreateMul(builder.CreateZExt(value, productType),
+                                           builder.CreateZExt(load(2, type), productType));
+        if (args.size() == 4)
+            builder.CreateAlignedStore(builder.CreateTrunc(product, type), load(3, builder.getPtrTy()), Align(1));
+        result = builder.CreateTrunc(builder.CreateLShr(product, type->getBitWidth()), type);
+    }
     else
-        return nullptr;
+    {
+        const char* instruction;
+        if (op.starts_with("ZeroHighBits_"))
+            instruction = "bzhi $2, $1, $0";
+        else if (op.starts_with("ParallelBitDeposit_"))
+            instruction = "pdep $2, $1, $0";
+        else if (op.starts_with("ParallelBitExtract_"))
+            instruction = "pext $2, $1, $0";
+        else
+            return nullptr;
+
+        FunctionType* signature = FunctionType::get(type, {type, type}, false);
+        InlineAsm* operation = InlineAsm::get(signature, instruction, "=r,r,r,~{flags}", false);
+        result = builder.CreateCall(operation, {value, load(2, type)});
+    }
 
     return builder.CreateAlignedStore(result, args[0], Align(1));
 }
