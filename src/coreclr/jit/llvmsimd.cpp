@@ -35,7 +35,7 @@
 #include "llvm/IR/InlineAsm.h"
 #include "llvmbmi.h"
 #include "llvmsse.h"
-#include "llvmavx.h"
+#include "llvmavx2.h"
 
 void Llvm::setSimdAccessAlignment(Value* loadOrStore)
 {
@@ -93,11 +93,14 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             result = lowerBmi(_builder, name, storage);
         else if (triple.isX86() && name.starts_with("S"))
             result = lowerSse(_builder, name, storage);
-        else if (triple.isX86() && name.starts_with("Avx_"))
+        else if (triple.isX86() && (name.starts_with("Avx_") || name.starts_with("Avx2_")))
         {
             // ILC emits AVX markers only when startup requires AVX for the entire image.
-            _builder.GetInsertBlock()->getParent()->addFnAttr("target-features", "+sse4.2,+popcnt,+avx");
-            result = lowerAvx(_builder, name, storage);
+            Function* function = _builder.GetInsertBlock()->getParent();
+            bool avx2 = name.starts_with("Avx2_");
+            if (avx2 || !function->hasFnAttribute("target-features"))
+                function->addFnAttr("target-features", avx2 ? "+sse4.2,+popcnt,+avx,+avx2" : "+sse4.2,+popcnt,+avx");
+            result = avx2 ? lowerAvx2(_builder, name, storage) : lowerAvx(_builder, name, storage);
         }
 
         if (result == nullptr)

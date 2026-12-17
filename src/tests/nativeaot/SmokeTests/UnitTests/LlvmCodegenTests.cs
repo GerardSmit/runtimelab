@@ -26,6 +26,7 @@ internal static class LlvmCodegenTests
         TestUnsupportedIntrinsics();
         TestSse(3);
         TestAvx(3);
+        TestAvx2(3);
         TestBmi1(0xB0);
         TestBmi2(0xB0);
         TestCrc32(0x3837363534333231);
@@ -147,8 +148,29 @@ internal static class LlvmCodegenTests
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void TestAvx2(int value)
+    {
+        if (Avx2.IsSupported)
+        {
+            int* data = stackalloc int[2] { value, value + 1 };
+            Vector256<int> gathered = Avx2.GatherVector256(data, Vector256.Create(1), 4);
+            if (!Avx.IsSupported || Avx2.Add(gathered, gathered).GetElement(7) != 8)
+                throw new Exception("Incorrect AVX2 result");
+        }
+    }
+
     private static unsafe void TestUnsupportedIntrinsics()
     {
+        if (Avx2.IsSupported)
+        {
+            try
+            {
+                _ = Avx2.GatherVector128((int*)null, Vector128<int>.Zero, 3);
+                throw new Exception("Expected a gather scale exception");
+            }
+            catch (ArgumentOutOfRangeException) { }
+        }
         if (Avx10v1.V512.X64.IsSupported && (!Environment.Is64BitProcess || !Avx10v1.V512.IsSupported))
             throw new Exception("Inconsistent nested AVX10 support");
 

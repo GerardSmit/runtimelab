@@ -72,7 +72,8 @@ namespace ILCompiler
                 (type.Name != "X64"u8 && type.Name != "Arm64"u8)))
                 return null;
 
-            if (family.Name == "Avx"u8 && instructionSets?.IsInstructionSetSupported(InstructionSet.X64_AVX) == true)
+            if ((family.Name == "Avx"u8 && instructionSets?.IsInstructionSetSupported(InstructionSet.X64_AVX) == true) ||
+                (family.Name == "Avx2"u8 && instructionSets?.IsInstructionSetSupported(InstructionSet.X64_AVX2) == true))
                 return method.Name == "get_IsSupported"u8 ? EmitBoolean(method, true) : EmitIntrinsic(method, null);
 
             if (family.Name == "Sse"u8 || family.Name == "Sse2"u8 || family.Name == "Sse3"u8 ||

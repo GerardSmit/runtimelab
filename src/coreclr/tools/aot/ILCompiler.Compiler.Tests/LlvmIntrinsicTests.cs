@@ -59,11 +59,15 @@ namespace ILCompiler.Compiler.Tests
         [Theory]
         [InlineData(TargetArchitecture.X86, "Avx", 243)]
         [InlineData(TargetArchitecture.X64, "Avx", 243)]
+        [InlineData(TargetArchitecture.X86, "Avx2", 393)]
+        [InlineData(TargetArchitecture.X64, "Avx2", 393)]
         public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected)
         {
             EcmaModule coreLib = LoadCoreLib(arch);
             InstructionSetFlags flags = default;
             flags.AddInstructionSet(InstructionSet.X64_AVX);
+            if (family == "Avx2")
+                flags.AddInstructionSet(InstructionSet.X64_AVX2);
             var provider = new LlvmIntrinsicILProvider(new NoFallback(), new InstructionSetSupport(flags, default, arch));
             var type = coreLib.GetType("System.Runtime.Intrinsics.X86"u8, System.Text.Encoding.UTF8.GetBytes(family));
             int count = 0;

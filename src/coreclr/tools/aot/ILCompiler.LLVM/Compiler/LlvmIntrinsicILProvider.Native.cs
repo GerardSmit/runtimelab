@@ -90,6 +90,19 @@ namespace ILCompiler
                 code.EmitLabel(valid);
             }
 
+            if (((MetadataType)method.OwningType).Name == "Avx2"u8 && method.GetName().StartsWith("Gather", StringComparison.Ordinal))
+            {
+                ILCodeLabel valid = emitter.NewCodeLabel();
+                for (int scale = 1; scale <= 8; scale *= 2)
+                {
+                    code.EmitLdArg(sig.Length - 1);
+                    code.EmitLdc(scale);
+                    code.Emit(ILOpcode.beq, valid);
+                }
+                code.EmitCallThrowHelper(emitter, method.Context.GetHelperEntryPoint("ThrowHelpers"u8, "ThrowArgumentOutOfRangeException"u8));
+                code.EmitLabel(valid);
+            }
+
             Internal.IL.Stubs.ILLocalVariable result = default;
             if (sig.ReturnType.IsVoid)
                 code.EmitLdc(0);
