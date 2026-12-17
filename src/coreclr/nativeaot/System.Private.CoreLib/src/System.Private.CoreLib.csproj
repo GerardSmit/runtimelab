@@ -264,7 +264,7 @@
     <!-- NAOT-LLVM: Embedded compact heaps have no negative object offsets. -->
     <Compile Include="System\Threading\ObjectHeader.Compact.Llvm.cs" Condition="'$(NativeAotLlvm)' == 'true' and '$(NativeAotLlvmCompactObjectHeaders)' == 'ON'" />
     <Compile Include="System\Threading\ObjectHeader.NativeAot.cs" Condition="'$(NativeAotLlvm)' != 'true' or '$(NativeAotLlvmCompactObjectHeaders)' != 'ON'" />
-    <Compile Include="System\Threading\SyncTable.cs" />
+    <Compile Include="System\Threading\SyncTable.cs" Condition="'$(NativeAotLlvm)' != 'true' or '$(NativeAotLlvmCompactObjectHeaders)' != 'ON'" />
     <Compile Include="System\Threading\Thread.NativeAot.cs" />
     <Compile Include="System\Type.NativeAot.cs" />
     <Compile Include="System\TypedReference.cs" />
