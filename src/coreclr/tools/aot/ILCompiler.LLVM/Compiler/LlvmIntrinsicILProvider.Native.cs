@@ -29,7 +29,7 @@ namespace ILCompiler
                 var name = new StringBuilder("__naot_llvm_");
                 if (type.ContainingType is MetadataType parent)
                     name.Append(parent.GetName()).Append('_');
-                name.Append(type.GetName()).Append('_').Append(method.GetName());
+                name.Append(type.HasInstantiation ? "Vector" : type.GetName()).Append('_').Append(method.GetName());
                 TypeDesc[] parameters = new TypeDesc[method.Signature.Length + 1];
                 Array.Fill(parameters, Context.GetWellKnownType(WellKnownType.IntPtr));
                 for (int i = 0; i < method.Signature.Length; i++)

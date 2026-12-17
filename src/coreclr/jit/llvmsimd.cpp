@@ -76,6 +76,61 @@ bool Llvm::SupportsNativeVector128() const
     return (JitConfig.EnableHWIntrinsic() != 0) && (triple.isX86() || (triple.getArch() == llvm::Triple::aarch64));
 }
 
+// A caller can inline several intrinsic families. Preserve the strongest requirement.
+static void requireVectorFeatures(llvm::Function* function, unsigned width)
+{
+    llvm::Attribute attr = function->getFnAttribute("target-features");
+    llvm::StringRef current = attr.isValid() ? attr.getValueAsString() : llvm::StringRef();
+    if (current.contains("+avx512f") || (width <= 256 && current.contains("+avx2")))
+        return;
+
+    const char* features = width == 512 ? "+sse4.2,+popcnt,+avx,+avx2,+avx512f,+avx512bw,+avx512cd,+avx512dq,+avx512vl"
+                         : width == 256 ? "+sse4.2,+popcnt,+avx,+avx2"
+                                        : "+sse4.2,+popcnt,+avx";
+    function->addFnAttr("target-features", features);
+}
+
+static llvm::Value* lowerVectorOperator(llvm::IRBuilder<>& builder, llvm::StringRef name, llvm::ArrayRef<llvm::Value*> args)
+{
+    using namespace llvm;
+    auto [op, parameters] = name.split('_');
+    StringRef lane = parameters.split('_').first;
+    unsigned width = lane.consume_front("V64") ? 64 : lane.consume_front("V256") ? 256 : lane.consume_front("V512") ? 512 : 0;
+    if (width == 0 || args.size() != 3)
+        return nullptr;
+    if (width > 64)
+        requireVectorFeatures(builder.GetInsertBlock()->getParent(), width);
+    Type* element = (lane == "IntPtr" || lane == "UIntPtr")
+                        ? builder.getIntPtrTy(builder.GetInsertBlock()->getModule()->getDataLayout())
+                        : llvmavx::Arguments::elementType(builder, lane);
+    if (element == nullptr)
+        return nullptr;
+    bool floating = element->isFloatingPointTy();
+    if (op == "BitwiseAnd" || op == "BitwiseOr" || op == "ExclusiveOr")
+        element = builder.getIntNTy(element->getScalarSizeInBits());
+    auto* type = FixedVectorType::get(element, width / element->getScalarSizeInBits());
+    Value* left = builder.CreateAlignedLoad(type, args[1], Align(1));
+    Value* right = builder.CreateAlignedLoad(type, args[2], Align(1));
+    Value* result;
+    if (op == "Addition")
+        result = floating ? builder.CreateFAdd(left, right) : builder.CreateAdd(left, right);
+    else if (op == "Subtraction")
+        result = floating ? builder.CreateFSub(left, right) : builder.CreateSub(left, right);
+    else if (op == "Multiply")
+        result = floating ? builder.CreateFMul(left, right) : builder.CreateMul(left, right);
+    else if (op == "Division" && floating)
+        result = builder.CreateFDiv(left, right);
+    else if (op == "BitwiseAnd")
+        result = builder.CreateAnd(left, right);
+    else if (op == "BitwiseOr")
+        result = builder.CreateOr(left, right);
+    else if (op == "ExclusiveOr")
+        result = builder.CreateXor(left, right);
+    else
+        return nullptr;
+    return builder.CreateAlignedStore(result, args[0], Align(1));
+}
+
 // Lower direct calls to platform runtime imports. The native helpers are
 // still needed when a caller takes a function pointer to an intrinsic.
 Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
@@ -90,7 +145,9 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             storage.push_back(_builder.CreateIntToPtr(arg, _builder.getPtrTy()));
 
         Value* result = nullptr;
-        if (triple.isAArch64() && name.starts_with("AdvSimd_"))
+        if (name.consume_front("Vector_op_"))
+            result = lowerVectorOperator(_builder, name, storage);
+        else if (triple.isAArch64() && name.starts_with("AdvSimd_"))
             result = lowerAdvSimd(_builder, name, storage);
         else if (triple.isX86() && (name.consume_front("Bmi1_") || name.consume_front("Bmi2_")))
             result = lowerBmi(_builder, name, storage);
@@ -101,8 +158,7 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             // ILC emits AVX markers only when startup requires AVX for the entire image.
             Function* function = _builder.GetInsertBlock()->getParent();
             bool avx2 = name.starts_with("Avx2_");
-            if (avx2 || !function->hasFnAttribute("target-features"))
-                function->addFnAttr("target-features", avx2 ? "+sse4.2,+popcnt,+avx,+avx2" : "+sse4.2,+popcnt,+avx");
+            requireVectorFeatures(function, avx2 ? 256 : 128);
             result = avx2 ? lowerAvx2(_builder, name, storage) : lowerAvx(_builder, name, storage);
         }
 

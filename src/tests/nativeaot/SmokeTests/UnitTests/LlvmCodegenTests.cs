@@ -25,6 +25,7 @@ internal static class LlvmCodegenTests
         TestPlatformIntrinsics(0x0010000000000030);
         TestUnsupportedIntrinsics();
         TestSse(3);
+        TestVectorWidths(7, 11);
         TestAdvSimd(3, 2);
         TestAvx(3);
         TestAvx2(3);
@@ -135,6 +136,23 @@ internal static class LlvmCodegenTests
                 Sse2.MultiplyAddAdjacent(Vector128.Create((short)2), Vector128.Create((short)3)).GetElement(0) != 12)
                 throw new Exception("Incorrect SSE2 result");
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TestVectorWidths(int left, int right)
+    {
+        if (Vector64.IsHardwareAccelerated != AdvSimd.IsSupported ||
+            Vector256.IsHardwareAccelerated != Avx2.IsSupported ||
+            (Vector512.IsHardwareAccelerated && !Vector256.IsHardwareAccelerated))
+            throw new Exception("Inconsistent vector width flags");
+
+        // Exercise the same operators on processors with and without wide registers.
+        Vector64<int> small = Vector64.Create(left, right) + Vector64.Create(right, left);
+        Vector256<int> medium = (Vector256.Create(left) * Vector256.Create(right)) - Vector256.Create(left);
+        Vector512<int> wide = (Vector512.Create(medium, Vector256.Create(left)) + Vector512.Create(right)) ^ Vector512.Create(1);
+        if (small.GetElement(1) != 18 || medium.GetElement(7) != 70 ||
+            wide.GetElement(0) != 80 || wide.GetElement(15) != 19)
+            throw new Exception("Incorrect vector arithmetic");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

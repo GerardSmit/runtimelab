@@ -24,9 +24,23 @@ namespace ILCompiler
 
                 TargetArchitecture arch = method.Context.Target.Architecture;
                 if (arch is TargetArchitecture.X86 or TargetArchitecture.X64 or TargetArchitecture.ARM64 &&
-                    type.Namespace == "System.Runtime.Intrinsics"u8 && method.Name == "get_IsHardwareAccelerated"u8 &&
-                    (type.Name == "Vector64"u8 || type.Name == "Vector256"u8 || type.Name == "Vector512"u8))
-                    return EmitBoolean(method, false);
+                    type.Namespace == "System.Runtime.Intrinsics"u8)
+                {
+                    bool accelerated;
+                    if (type.Name == "Vector64"u8 || type.Name == "Vector64`1"u8)
+                        accelerated = arch == TargetArchitecture.ARM64;
+                    else if (type.Name == "Vector256"u8 || type.Name == "Vector256`1"u8)
+                        accelerated = arch != TargetArchitecture.ARM64 && instructionSets?.IsInstructionSetSupported(InstructionSet.X64_AVX2) == true;
+                    else if (type.Name == "Vector512"u8 || type.Name == "Vector512`1"u8)
+                        accelerated = arch != TargetArchitecture.ARM64 && instructionSets?.IsInstructionSetSupported(InstructionSet.X64_AVX512) == true;
+                    else
+                        return nestedProvider.GetMethodIL(method);
+
+                    if (method.Name == "get_IsHardwareAccelerated"u8)
+                        return EmitBoolean(method, accelerated);
+                    if (accelerated && type.HasInstantiation && IsVectorOperator(method, type))
+                        return EmitIntrinsic(method, null);
+                }
 
                 if (type.IsIntrinsic && !method.Context.Target.IsWasm)
                 {
@@ -44,6 +58,28 @@ namespace ILCompiler
             }
 
             return nestedProvider.GetMethodIL(method);
+        }
+
+        private static bool IsVectorOperator(MethodDesc method, MetadataType type)
+        {
+            MethodSignature sig = method.Signature;
+            if (sig.Length != 2 || sig[0] != type || sig[1] != type || sig.ReturnType != type)
+                return false;
+
+            TypeFlags lane = type.Instantiation[0].Category;
+            if (lane is not (TypeFlags.Byte or TypeFlags.SByte or TypeFlags.Int16 or TypeFlags.UInt16 or
+                             TypeFlags.Int32 or TypeFlags.UInt32 or TypeFlags.Int64 or TypeFlags.UInt64 or
+                             TypeFlags.IntPtr or TypeFlags.UIntPtr or TypeFlags.Single or TypeFlags.Double))
+                return false;
+
+            // Integer division needs the managed overflow and divide-by-zero checks.
+            return method.GetName() switch
+            {
+                "op_Addition" or "op_Subtraction" or "op_Multiply" or
+                "op_BitwiseAnd" or "op_BitwiseOr" or "op_ExclusiveOr" => true,
+                "op_Division" => lane is TypeFlags.Single or TypeFlags.Double,
+                _ => false
+            };
         }
 
         private static ILStubMethodIL EmitBoolean(MethodDesc method, bool value) =>

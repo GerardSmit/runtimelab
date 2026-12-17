@@ -105,6 +105,68 @@ namespace ILCompiler.Compiler.Tests
         [InlineData(TargetArchitecture.X86)]
         [InlineData(TargetArchitecture.X64)]
         [InlineData(TargetArchitecture.ARM64)]
+        public void VectorWidthsMatchTarget(TargetArchitecture arch)
+        {
+            EcmaModule coreLib = LoadCoreLib(arch);
+            foreach (int width in new[] { 64, 256, 512 })
+            {
+                string name = $"Vector{width}";
+                var type = coreLib.GetType("System.Runtime.Intrinsics"u8, System.Text.Encoding.UTF8.GetBytes(name));
+                MethodDesc getter = type.GetMethod("get_IsHardwareAccelerated"u8, null);
+                InstructionSetFlags flags = default;
+                if (arch != TargetArchitecture.ARM64)
+                {
+                    flags.AddInstructionSet(InstructionSet.X64_AVX);
+                    flags.AddInstructionSet(InstructionSet.X64_AVX2);
+                    flags.AddInstructionSet(InstructionSet.X64_AVX512);
+                }
+                var baseline = new LlvmIntrinsicILProvider(new NoFallback());
+                bool small = width == 64 && arch == TargetArchitecture.ARM64;
+                Assert.Equal(small ? ILOpcode.ldc_i4_1 : ILOpcode.ldc_i4_0, new ILReader(baseline.GetMethodIL(getter).GetILBytes()).ReadILOpcode());
+                var provider = new LlvmIntrinsicILProvider(new NoFallback(), new InstructionSetSupport(flags, default, arch));
+                bool accelerated = small || (width != 64 && arch != TargetArchitecture.ARM64);
+                Assert.Equal(accelerated ? ILOpcode.ldc_i4_1 : ILOpcode.ldc_i4_0, new ILReader(provider.GetMethodIL(getter).GetILBytes()).ReadILOpcode());
+                if (!accelerated)
+                    continue;
+
+                var generic = coreLib.GetType("System.Runtime.Intrinsics"u8, System.Text.Encoding.UTF8.GetBytes(name + "`1"));
+                int count = 0;
+                foreach (WellKnownType lane in new[] { WellKnownType.Byte, WellKnownType.SByte, WellKnownType.Int16, WellKnownType.UInt16,
+                    WellKnownType.Int32, WellKnownType.UInt32, WellKnownType.Int64, WellKnownType.UInt64, WellKnownType.IntPtr,
+                    WellKnownType.UIntPtr, WellKnownType.Single, WellKnownType.Double })
+                {
+                    var vector = generic.MakeInstantiatedType(coreLib.Context.GetWellKnownType(lane));
+                    foreach (MethodDesc method in vector.GetMethods())
+                    {
+                        MethodSignature sig = method.Signature;
+                        if (sig.Length != 2 || sig[0] != vector || sig[1] != vector || sig.ReturnType != vector ||
+                            (method.GetName() == "op_Division" && lane is not (WellKnownType.Single or WellKnownType.Double)))
+                            continue;
+                        if (!method.GetName().StartsWith("op_", StringComparison.Ordinal))
+                            continue;
+                        MethodIL body = provider.GetMethodIL(method);
+                        var reader = new ILReader(body.GetILBytes());
+                        while (reader.HasNext)
+                        {
+                            ILOpcode op = reader.ReadILOpcode();
+                            if (op == ILOpcode.call)
+                            {
+                                Assert.StartsWith("__naot_llvm_Vector_op_", ((MethodDesc)body.GetObject(reader.ReadILToken())).GetName());
+                                count++;
+                            }
+                            else
+                                reader.Skip(op);
+                        }
+                    }
+                }
+                Assert.Equal(74, count);
+            }
+        }
+
+        [Theory]
+        [InlineData(TargetArchitecture.X86)]
+        [InlineData(TargetArchitecture.X64)]
+        [InlineData(TargetArchitecture.ARM64)]
         public void EveryIsaMethodHasAnImplementationOrThrows(TargetArchitecture arch)
         {
             EcmaModule coreLib = LoadCoreLib(arch);

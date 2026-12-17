@@ -21,11 +21,14 @@ namespace ILCompiler
                 {
                     if (name is "base" or "+base" or "-simd128")
                         continue;
-                    if (architecture is TargetArchitecture.X86 or TargetArchitecture.X64 && name is "avx" or "+avx" or "avx2" or "+avx2")
+                    if (architecture is TargetArchitecture.X86 or TargetArchitecture.X64 &&
+                        name is "avx" or "+avx" or "avx2" or "+avx2" or "avx512" or "+avx512")
                     {
                         required.AddInstructionSet(InstructionSet.X64_AVX);
-                        if (name is "avx2" or "+avx2")
+                        if (name is "avx2" or "+avx2" or "avx512" or "+avx512")
                             required.AddInstructionSet(InstructionSet.X64_AVX2);
+                        if (name is "avx512" or "+avx512")
+                            required.AddInstructionSet(InstructionSet.X64_AVX512);
                         continue;
                     }
                     if (name is "simd128" or "+simd128")
