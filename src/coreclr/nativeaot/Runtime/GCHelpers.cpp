@@ -154,7 +154,12 @@ void MethodTable::InitializeAsGcFreeType()
     // big-endian targets. See issue #396.
     // NAOT-LLVM: the component size (1) is the low half of m_uFlags, in either byte order.
     m_uFlags = ParameterizedEEType | HasComponentSizeFlag | 1;
+    // NAOT-LLVM: A free array has no preheader in the compact heap.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    m_uBaseSize = sizeof(Array);
+#else
     m_uBaseSize = sizeof(Array) + SYNC_BLOCK_SKEW;
+#endif
 }
 
 EXTERN_C void QCALLTYPE RhCollect(uint32_t uGeneration, uint32_t uMode, UInt32_BOOL lowMemoryP)
@@ -554,6 +559,11 @@ void FireAllocationSampled(GC_ALLOC_FLAGS flags, size_t size, size_t samplingBud
 #endif
 }
 
+// NAOT-LLVM: Account for the omitted preheader in the managed heap.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+#include "../../gc/embedded/compactheaders.h"
+#endif
+
 static Object* GcAllocInternal(MethodTable* pEEType, uint32_t uFlags, uintptr_t numElements, Thread* pThread)
 {
     ASSERT(!pThread->IsDoNotTriggerGcSet());
@@ -566,6 +576,9 @@ static Object* GcAllocInternal(MethodTable* pEEType, uint32_t uFlags, uintptr_t 
     }
 
     size_t cbSize = pEEType->GetBaseSize();
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    cbSize -= CompactHeaderSaving(pEEType);
+#endif
 
     if (pEEType->HasComponentSize())
     {

@@ -927,6 +927,8 @@ RELEASE_CONFIG_INTEGER(JitGcPollLoops, "JitGcPollLoops", 0)
 // from the host. See issue #394.
 // NAOT-LLVM: the target is big-endian: the host-built JIT must not assume host byte order for target data.
 RELEASE_CONFIG_INTEGER(JitBigEndian, "JitBigEndian", 0)
+// NAOT-LLVM: The compact embedded allocator omits the sync word.
+RELEASE_CONFIG_INTEGER(JitCompactObjectHeaders, "JitCompactObjectHeaders", 0)
 
 CONFIG_STRING(JitDumpSymbol, "JitDumpSymbol")
 CONFIG_STRING(JitEnableLssaRange, "JitEnableLssaRange")

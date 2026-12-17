@@ -48,6 +48,33 @@ The compiler cannot run programs for the platform, and the SDKs declare function
 - **Yielding.** The embedded platforms schedule strictly by priority, and a zero sleep or `sched_yield` only lets threads of the same priority run. `EmbeddedPlatformYield` must let every lower priority run, usually with a 1 ms sleep. The GC and `PalSwitchToThread` yield through it.
 - **Threads.** The embedded platforms do not run the destructors of thread locals. System.Native and the runtime detach the threads that they create when they return. A thread that the host creates must not exit after it has run managed code, except where the platform hooks its exit (Wii, GameCube and Wii U).
 
+## Compact object headers
+
+All six 32-bit embedded targets support experimental compact headers. The default is `OFF`. To opt in for a Wii U build, for example, run
+
+```bash
+export NAOT_EMBEDDED_COMPACT_OBJECT_HEADERS=ON
+eng/embedded/build-embedded-sdk.sh wiiu --runtime-only
+eng/embedded/build-embedded-sdk.sh wiiu --managed-only
+```
+
+Run the managed build commands printed by the SDK script if the libraries need rebuilding, then repeat the last command. Keep the environment variable set for both steps. The commands pass `/p:NativeAotLlvmCompactObjectHeaders=ON` and select the generated offsets for that runtime. Rebuild ILC and the LLVM32 JIT together. Use the console profiles below. ILC detects the layout in CoreLib and emits a reference to the matching runtime symbol. Rebuild all managed objects when switching layouts.
+
+With `FEATURE_COMPACT_OBJECT_HEADERS`, the method table is the first word of each ordinary heap allocation. A one-int class occupies 8 bytes and a two-int class occupies 12 bytes before any extra alignment. The runtime keeps 32-bit references, field offsets, logical EEType base sizes and frozen objects unchanged. Finalizable objects keep a word at the end for the finalizer flag. The nonconcurrent collector uses a method table tag for pinning and encodes short gaps in the relocation tree.
+
+Identity hashes and monitors use dependent handles in the synchronization table. Lookups scan the table under a lock, and assigning an identity hash also allocates synchronization state. Measure peak memory and contention for the application before enabling this option. Savings depend on the object mix.
+
+To run the 32-bit collector test on x86 Linux with Clang and multilib C++ libraries, run
+
+```bash
+CC=clang CXX=clang++ cmake -G Ninja -S src/tests/nativeaot/Embedded/HostTests/CompactHeaders \
+  -B artifacts/obj/compact-headers -DCMAKE_BUILD_TYPE=Release
+cmake --build artifacts/obj/compact-headers
+ctest --test-dir artifacts/obj/compact-headers --output-on-failure
+```
+
+This test uses the embedded memory window and workstation collector. The [managed smoke tests](../../../../src/tests/nativeaot/Embedded/Smoke/README.md) exercise identity hashes and monitor recursion on the target.
+
 ## Console object output
 
 Build ILC and the LLVM32 JIT together with LLVM's ARM, Mips and PowerPC backends enabled. Use the [Horizon application options](nativeaot-llvm-horizon.md#compile-and-link-an-application) with the architecture and console from this table. Keep the SDK's managed library build architecture and offsets unchanged.

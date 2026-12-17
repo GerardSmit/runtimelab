@@ -193,7 +193,8 @@ inline void FATAL_GC_ERROR()
 #define FEATURE_PREMORTEM_FINALIZATION
 #define GC_HISTORY
 
-#if !defined(TARGET_WASM) || defined(FEATURE_WASM_MANAGED_THREADS)
+// NAOT-LLVM: Compact objects use the second EEType bit for STW pinning.
+#if !defined(FEATURE_COMPACT_OBJECT_HEADERS) && (!defined(TARGET_WASM) || defined(FEATURE_WASM_MANAGED_THREADS))
 #define BACKGROUND_GC   //concurrent background GC (requires WRITE_WATCH)
 #endif
 
@@ -6106,15 +6107,25 @@ size_t& generation_allocated_since_last_pin (generation* inst)
 }
 #endif //FREE_USAGE_STATS
 
+// NAOT-LLVM: The first word at the allocation address is the method table.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+#if defined(HOST_64BIT) || defined(BACKGROUND_GC) || defined(DOUBLY_LINKED_FL) || defined(FEATURE_STRUCTALIGN)
+#error Compact headers require the embedded 32-bit workstation collector
+#endif
+#define plug_skew 0
+#else
 #define plug_skew           sizeof(ObjHeader)
+#endif
 // We always use USE_PADDING_TAIL when fitting so items on the free list should be
 // twice the min_obj_size.
 #define min_free_list       (2*min_obj_size)
 #define min_free_item_no_prev  (min_obj_size+sizeof(uint8_t*))
+#ifndef FEATURE_COMPACT_OBJECT_HEADERS
 struct plug
 {
     uint8_t *  skew[plug_skew / sizeof(uint8_t *)];
 };
+#endif
 
 class pair
 {
@@ -6129,31 +6140,43 @@ public:
 struct plug_and_pair
 {
     pair        m_pair;
+#ifndef FEATURE_COMPACT_OBJECT_HEADERS
     plug        m_plug;
+#endif
 };
 
 struct plug_and_reloc
 {
     ptrdiff_t   reloc;
     pair        m_pair;
+#ifndef FEATURE_COMPACT_OBJECT_HEADERS
     plug        m_plug;
+#endif
 };
 
+// NAOT-LLVM: Adjacent pinned objects must be able to save both neighbors
+// without overlapping the relocation records of consecutive 8-byte objects.
 struct plug_and_gap
 {
+#ifndef FEATURE_COMPACT_OBJECT_HEADERS
     ptrdiff_t   gap;
+#endif
     ptrdiff_t   reloc;
     union
     {
         pair    m_pair;
         int     lr;  //for clearing the entire pair in one instruction
     };
+#ifndef FEATURE_COMPACT_OBJECT_HEADERS
     plug        m_plug;
+#endif
 };
 
 struct gap_reloc_pair
 {
+#ifndef FEATURE_COMPACT_OBJECT_HEADERS
     size_t gap;
+#endif
     size_t reloc;
     pair   m_pair;
 };
@@ -6169,7 +6192,9 @@ struct DECLSPEC_ALIGN(8) aligned_plug_and_gap
 struct loh_obj_and_pad
 {
     ptrdiff_t   reloc;
+#ifndef FEATURE_COMPACT_OBJECT_HEADERS
     plug        m_plug;
+#endif
 };
 
 struct loh_padding_obj
@@ -6177,7 +6202,9 @@ struct loh_padding_obj
     uint8_t*    mt;
     size_t      len;
     ptrdiff_t   reloc;
+#ifndef FEATURE_COMPACT_OBJECT_HEADERS
     plug        m_plug;
+#endif
 };
 #define loh_padding_obj_size (sizeof(loh_padding_obj))
 

@@ -853,7 +853,8 @@ void gc_heap::verify_pins_with_post_plug_info (const char* msg)
                 post_plug_debug++;
                 // can't do node_relocation_distance here as it clears the left bit.
                 //if (node_relocation_distance (next_obj) != *post_plug_debug)
-                if (*((size_t*)(next_obj - 3 * sizeof (size_t))) != *post_plug_debug)
+                // NAOT-LLVM: The compact relocation record has no trailing sync word.
+                if (*((size_t*)(next_obj - sizeof(plug_and_reloc))) != *post_plug_debug)
                 {
                     dprintf (1, ("obj: %p reloc should be %zx but it is %zx",
                         next_obj, *post_plug_debug, (size_t)(node_relocation_distance (next_obj))));

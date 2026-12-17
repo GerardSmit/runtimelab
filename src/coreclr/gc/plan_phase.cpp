@@ -4254,7 +4254,13 @@ void gc_heap::plan_phase (int condemned_gen_number)
                                 dprintf (3, ("Ginfo: %zx, %zx, %zx",
                                     *current_plug_gap_start, *(current_plug_gap_start + 1),
                                     *(current_plug_gap_start + 2)));
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+                                // NAOT-LLVM: The short gap length is encoded in the child offset.
+                                m.saved_post_plug_debug.gap = node_gap_size(plug_start);
+                                memcpy (&m.saved_post_plug_debug.record, current_plug_gap_start, sizeof (gap_reloc_pair));
+#else
                                 memcpy (&(m.saved_post_plug_debug), current_plug_gap_start, sizeof (gap_reloc_pair));
+#endif
                             }
                         }
                     }

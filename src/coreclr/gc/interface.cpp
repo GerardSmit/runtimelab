@@ -1476,8 +1476,14 @@ Object* AllocAlign8(alloc_context* acontext, gc_heap* hp, size_t size, uint32_t 
         //
         // We allocate both together then decide based on the result whether we'll format the space as
         // free object + real object or real object + free object.
-        ASSERT((Align(min_obj_size) & 7) == 4);
-        CObjectHeader *freeobj = (CObjectHeader*) hp->allocate (Align(size) + Align(min_obj_size), acontext, flags);
+        // NAOT-LLVM: The 8-byte compact minimum cannot reverse alignment.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+        const size_t fillerSize = Align(min_obj_size) + sizeof(void*);
+#else
+        const size_t fillerSize = Align(min_obj_size);
+#endif
+        ASSERT((fillerSize & 7) == 4);
+        CObjectHeader *freeobj = (CObjectHeader*) hp->allocate (Align(size) + fillerSize, acontext, flags);
         if (freeobj)
         {
             if (((size_t)freeobj & 7) == desiredAlignment)
@@ -1491,15 +1497,17 @@ Object* AllocAlign8(alloc_context* acontext, gc_heap* hp, size_t size, uint32_t 
             {
                 // New allocation is still mis-aligned, format the initial space as a free object and the
                 // rest of the space should be correctly aligned for the real object.
-                newAlloc = (Object*)((uint8_t*)freeobj + Align(min_obj_size));
+                newAlloc = (Object*)((uint8_t*)freeobj + fillerSize);
+#ifndef FEATURE_COMPACT_OBJECT_HEADERS
                 ASSERT(((size_t)newAlloc & 7) == desiredAlignment);
                 if (flags & GC_ALLOC_ZEROING_OPTIONAL)
                 {
                     // clean the syncblock of the aligned object.
                     *(((PTR_PTR)newAlloc)-1) = 0;
                 }
+#endif
             }
-            freeobj->SetFree(min_obj_size);
+            freeobj->SetFree(fillerSize);
         }
     }
 

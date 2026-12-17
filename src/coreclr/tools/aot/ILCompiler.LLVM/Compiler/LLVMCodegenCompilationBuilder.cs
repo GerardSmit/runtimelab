@@ -59,6 +59,12 @@ namespace ILCompiler
             {
                 _ryujitOptions = [.. _ryujitOptions, new("JitBigEndian", "1")];
             }
+            // Derive the allocator layout from CoreLib, never from a second user option.
+            bool compact = _context.SystemModule.GetType("System.Threading"u8, "CompactObjectHeaders"u8, throwIfNotFound: false) != null;
+            _config.CompactObjectHeaders = compact;
+            if (compact && !_config.IsConsole)
+                throw new ArgumentException("Compact object headers require a 32-bit embedded console profile.");
+            _ryujitOptions = [.. _ryujitOptions, new("JitCompactObjectHeaders", compact ? "1" : "0")];
             JitConfigProvider.Initialize(_context.Target, jitFlags, _ryujitOptions, _jitPath);
             _config.ValidateTarget(_context.Target);
             DependencyAnalyzerBase<NodeFactory> graph = CreateDependencyGraph(factory, new ObjectNode.ObjectNodeComparer(new CompilerComparer()));
@@ -73,6 +79,8 @@ namespace ILCompiler
         private readonly TargetDetails _targetDetails;
         private string _consoleTriple;
         private bool _explicitTarget;
+        public bool CompactObjectHeaders { get; set; }
+        public bool IsConsole => _consoleTriple != null;
         public bool EmitNativeObjects { get; private set; }
         public string ModuleExtension => EmitNativeObjects ? ".o" : ".bc";
 

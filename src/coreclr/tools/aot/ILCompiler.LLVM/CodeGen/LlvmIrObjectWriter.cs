@@ -131,6 +131,15 @@ namespace ILCompiler.ObjectWriter
                 if (index != 0 && partitions[index].Count == 0)
                     return;
                 var writer = new LlvmIrObjectWriter(compilation, sizes);
+                if (index == 0 && compilation.Options.IsConsole)
+                {
+                    // Retain a relocation even with --gc-sections. A mixed SDK must fail
+                    // at link time before two allocators can disagree on the heap stride.
+                    string layout = compilation.Options.CompactObjectHeaders ? "Compact" : "Standard";
+                    writer._body.AppendLine($"@Rhp{layout}ObjectHeaders = external constant i8");
+                    writer._body.AppendLine($"@__object_header_layout = private constant ptr @Rhp{layout}ObjectHeaders");
+                    writer._usedGlobals.Add("@__object_header_layout");
+                }
                 string path = (index == 0 ? basePath : $"{basePath}.{index}") + compilation.Options.ModuleExtension;
                 writer.EmitPartition(partitions[index], path);
                 lock (candidates)

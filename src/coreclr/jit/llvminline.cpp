@@ -207,6 +207,10 @@ class RuntimeHelpers
         auto* slow = block(fn, "slow");
         auto* fast = block(fn, "fast");
         Value* bytes = ir.CreateZExtOrTrunc(ir.CreateLoad(ir.getInt32Ty(), offset(mt, MethodTable_m_uBaseSize)), sizeType);
+        // Only non-finalizable objects reach these helpers. EEType sizes
+        // still describe the logical layout used by GC series and frozen data.
+        if (JitConfig.JitCompactObjectHeaders() != 0)
+            bytes = ir.CreateSub(bytes, llvm::ConstantInt::get(sizeType, TARGET_POINTER_SIZE));
         if (array)
         {
             Value* count = fn->getArg(2);

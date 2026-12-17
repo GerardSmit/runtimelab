@@ -33,7 +33,12 @@ ASM_OFFSET(    8,     C, String, m_FirstChar)
 ASM_CONST(     2,     2, STRING_COMPONENT_SIZE)
 ASM_CONST(     E,    16, STRING_BASE_SIZE)
 ASM_CONST(     C,    18, SZARRAY_BASE_SIZE)
+// NAOT-LLVM: Only the physical allocation minimum shrinks. Array metadata stays logical.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+ASM_CONST(     8,    18, MIN_OBJECT_SIZE)
+#else
 ASM_CONST(     C,    18, MIN_OBJECT_SIZE)
+#endif
 ASM_CONST(3FFFFFDF,3FFFFFDF,MAX_STRING_LENGTH)
 
 

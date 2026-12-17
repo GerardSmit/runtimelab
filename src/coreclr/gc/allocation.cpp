@@ -2698,7 +2698,8 @@ found_fit:
     }
 #endif //FEATURE_LOH_COMPACTION
 
-#if defined (VERIFY_HEAP) && defined (_DEBUG)
+// NAOT-LLVM: Compact objects have no preceding sync word.
+#if defined (VERIFY_HEAP) && defined (_DEBUG) && !defined(FEATURE_COMPACT_OBJECT_HEADERS)
     // we are responsible for cleaning the syncblock and we will do it later
     // as a part of cleanup routine and when not holding the heap lock.
     // However, once we move "allocated" forward and if another thread initiate verification of

@@ -94,6 +94,29 @@ namespace System.Threading
 #endif
         }
 
+#if FEATURE_COMPACT_OBJECT_HEADERS
+        // NAOT-LLVM: Dependent handles follow their targets during compaction. Compare
+        // identities under the table lock so the finalizer cannot recycle a handle.
+        internal static int FindEntry(object obj)
+        {
+            using (s_lock.EnterScope())
+            {
+                return FindEntryLocked(obj);
+            }
+        }
+
+        private static int FindEntryLocked(object obj)
+        {
+            for (int i = 1; i < s_unusedEntryIndex; i++)
+            {
+                ref Entry entry = ref s_entries[i];
+                if (entry.Owner.IsAllocated && ReferenceEquals(entry.Owner.Target, obj))
+                    return i;
+            }
+            return 0;
+        }
+#endif
+
         /// <summary>
         /// Assigns a sync table entry to the object in a thread-safe way.
         /// </summary>
@@ -109,7 +132,13 @@ namespace System.Threading
                 using (s_lock.EnterScope())
                 {
                     // After acquiring the lock check whether another thread already assigned the sync entry
+#if FEATURE_COMPACT_OBJECT_HEADERS
+                    // NAOT-LLVM: Recheck after allocating outside the table lock.
+                    int syncIndex = FindEntryLocked(obj);
+                    if (syncIndex != 0)
+#else
                     if (ObjectHeader.GetSyncEntryIndex(*pHeader, out int syncIndex))
+#endif
                     {
                         return syncIndex;
                     }
@@ -154,7 +183,12 @@ namespace System.Threading
                     collector = default!;
 
                     // Finally, store the entry index in the object header
+#if FEATURE_COMPACT_OBJECT_HEADERS
+                    // NAOT-LLVM: All monitors start inflated and unowned.
+                    MoveThinLockToNewEntry(syncIndex, 0, 0);
+#else
                     ObjectHeader.SetSyncEntryIndex(pHeader, syncIndex);
+#endif
                     return syncIndex;
                 }
             }

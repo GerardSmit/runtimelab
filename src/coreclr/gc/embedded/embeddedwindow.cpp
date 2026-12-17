@@ -191,6 +191,14 @@ extern "C" bool EmbeddedInitializeWindow()
     return true;
 }
 
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+// The static frozen image retains its original sync words outside the GC window.
+extern "C" bool EmbeddedInHeapWindow(const void* object)
+{
+    return (uintptr_t)object - s_windowBase < s_windowPageCount * PageSize;
+}
+#endif
+
 extern "C" size_t EmbeddedGetWindowSize()
 {
     return s_windowPageCount * PageSize;

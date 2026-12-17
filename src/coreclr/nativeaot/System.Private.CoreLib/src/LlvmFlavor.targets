@@ -6,6 +6,9 @@
          byteorder   little, or big when the libraries are built with IsBigEndian
          asmoffsets  the SHA-256 of the AsmOffsets.cs that CoreLib was compiled with, which belongs to one build of
                      the runtime -->
+  <PropertyGroup Condition="'$(NativeAotLlvmCompactObjectHeaders)' == 'ON'">
+    <DefineConstants>$(DefineConstants);FEATURE_COMPACT_OBJECT_HEADERS</DefineConstants>
+  </PropertyGroup>
   <Target Name="WriteNativeAotLlvmFlavor" AfterTargets="CopyFilesToOutputDirectory">
     <ItemGroup>
       <_NativeAotLlvmOffsetsFile Include="@(Compile)" Condition="'%(Filename)%(Extension)' == 'AsmOffsets.cs'" />
@@ -20,6 +23,7 @@
       <_NativeAotLlvmFlavorFile>$([MSBuild]::NormalizePath('$(OutDir)', '.nativeaot-flavor'))</_NativeAotLlvmFlavorFile>
     </PropertyGroup>
     <ItemGroup>
+      <_NativeAotLlvmFlavorLine Include="compact=ON" Condition="'$(NativeAotLlvmCompactObjectHeaders)' == 'ON'" />
       <_NativeAotLlvmFlavorLine Include="byteorder=$(_NativeAotLlvmByteOrder)" />
       <_NativeAotLlvmFlavorLine Include="asmoffsets=$(_NativeAotLlvmOffsetsSha256.ToLowerInvariant())" />
     </ItemGroup>

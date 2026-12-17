@@ -67,6 +67,11 @@ export __CMakeBinDir="$repo/artifacts/bin/coreclr/$os.$EMBEDDED_ARCH.Release"
 obj="$repo/artifacts/obj/coreclr/$os.$EMBEDDED_ARCH.Release"
 sdk="$__CMakeBinDir/aotsdk"
 managed="${MANAGED_ARTIFACTS:-$repo/artifacts}"
+compact=${NAOT_EMBEDDED_COMPACT_OBJECT_HEADERS:-OFF}
+case "$compact" in
+  ON|OFF) ;;
+  *) echo "error: NAOT_EMBEDDED_COMPACT_OBJECT_HEADERS must be ON or OFF" >&2; exit 1 ;;
+esac
 offsets="$obj/nativeaot/Runtime/Llvm/AsmOffsets.cs"
 private_libs="$managed/bin/coreclr/linux.$MANAGED_ARCH.Release/aotsdk/llvm"
 framework="${FRAMEWORK_ARTIFACTS:-$managed}/bin/microsoft.netcore.app.runtime.$MANAGED_RID/Release/runtimes/$MANAGED_RID/lib/net11.0"
@@ -76,20 +81,34 @@ crypto="$repo/artifacts/bin/System.Security.Cryptography/Release/net11.0-browser
 if [[ "$mode" != "--managed-only" ]]; then
   mkdir -p "$repo/artifacts/obj"
   "$repo/eng/native/version/copy_version_files.sh"
-  "$repo/eng/native/gen-buildsys.sh" "$repo/src/coreclr" "$obj" "$EMBEDDED_ARCH" "$os" default Release ninja -DCLR_CMAKE_BUILD_LLVM_RUNTIME=1
+  "$repo/eng/native/gen-buildsys.sh" "$repo/src/coreclr" "$obj" "$EMBEDDED_ARCH" "$os" default Release ninja -DCLR_CMAKE_BUILD_LLVM_RUNTIME=1 -DNAOT_EMBEDDED_COMPACT_OBJECT_HEADERS="$compact"
   ninja -C "$obj" -j "$JOBS" nativeaot
   cmake --install "$obj" --component nativeaot
   if declare -F embedded_post_install >/dev/null; then
     embedded_post_install "$sdk"
   fi
-  if [[ "$mode" == "--runtime-only" ]]; then
-    exit 0
-  fi
+fi
+
+# Check the actual generated layout even when reusing an existing runtime.
+if [[ ! -s "$offsets" ]]; then
+  echo "error: missing runtime offsets at $offsets" >&2
+  exit 1
+fi
+runtime_compact=OFF
+if grep -q 'const bool CompactObjectHeaders = true;' "$offsets"; then
+  runtime_compact=ON
+fi
+if [[ "$compact" != "$runtime_compact" ]]; then
+  echo "error: $os runtime has compact headers $runtime_compact, requested $compact. Rebuild the runtime." >&2
+  exit 1
+fi
+if [[ "$mode" == "--runtime-only" ]]; then
+  exit 0
 fi
 
 # The managed libraries must be built with the offsets of this runtime. NativeAotLlvmAsmOffsets points the
 # System.Private.CoreLib build at them, so that the offsets of a regular linux build are left alone.
-managed_build="-a $MANAGED_ARCH -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$offsets"
+managed_build="/p:NativeAotLlvmCompactObjectHeaders=$compact -a $MANAGED_ARCH -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$offsets"
 if [[ "$EMBEDDED_BYTE_ORDER" == big ]]; then
   managed_build="$managed_build /p:IsBigEndian=true"
 fi
@@ -115,6 +134,11 @@ rebuild_hint()
 if [[ ! -f "$private_libs/System.Private.CoreLib.dll" || ! -f "$private_libs/.nativeaot-flavor" ]]; then
   echo "error: $private_libs has no managed libraries built for the embedded platforms (or they predate the .nativeaot-flavor stamp)." >&2
   rebuild_hint
+  exit 1
+fi
+managed_compact="$(flavor_value compact)"
+if [[ "$compact" != "${managed_compact:-OFF}" ]]; then
+  echo "error: $os needs managed libraries built with compact headers $compact." >&2
   exit 1
 fi
 if [[ "$(flavor_value byteorder)" != "$EMBEDDED_BYTE_ORDER" ]]; then
