@@ -31,8 +31,8 @@ endif()
 
 # NAOT-LLVM: the embedded platforms' parts of minipal, see embedded/minipalembedded.h.
 if(CLR_CMAKE_TARGET_EMBEDDED)
-    file(GLOB EMBEDDED_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/embedded/${CLR_CMAKE_TARGET_OS}/*.c)
-    if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/embedded/${CLR_CMAKE_TARGET_OS}/barrier.c)
+    file(GLOB EMBEDDED_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/embedded/${NAOT_EMBEDDED_PLATFORM_DIR}/*.c)
+    if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/embedded/${NAOT_EMBEDDED_PLATFORM_DIR}/barrier.c)
         list(APPEND EMBEDDED_SOURCES embedded/barrier.c)
     endif()
     list(APPEND SOURCES ${EMBEDDED_SOURCES})

@@ -1,29 +1,43 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// The embedded platform platform layer of the Wii and the GameCube, see embeddedplatform.h.
+// The embedded platform layer of the Wii, Wii U and GameCube, see embeddedplatform.h.
 //
 // The window is one block that the runtime allocates at startup (a flat window, see embeddedwindow.cpp), so
 // committing only marks and zeroes pages, and decommitting only unmarks them: the system cannot take them back,
 // and a decommitted page stays accessible. The block is one that the host places (_nativeaot_memory_reserve), or
-// else one that newlib allocates from the heap of libogc, which spans the MEM1 and MEM2 arenas.
+// else one that newlib allocates from the application heap.
 
 #include <malloc.h>
 #include <stdint.h>
 #include <time.h>
 
+#ifdef TARGET_WIIU
+#include <coreinit/debug.h>
+#else
 #include <ogc/system.h>
+#endif
 
 #include "embeddedplatform.h"
 
 static const size_t PageSize = 0x1000;
 
+#if defined(TARGET_WIIU)
+// WUT allocates the window from the application heap.
+static const size_t DefaultWindowSize = 128 * 1024 * 1024;
+static const size_t MaxWindowSize = 1024 * 1024 * 1024;
+#elif defined(TARGET_GAMECUBE)
+// There is no MEM2 on the GameCube.
+static const size_t DefaultWindowSize = 6 * 1024 * 1024;
+static const size_t MaxWindowSize = 24 * 1024 * 1024;
+#else
 // The Wii has 24 MB of MEM1 and 64 MB of MEM2, shared with the code, the stacks and the libraries.
 static const size_t DefaultWindowSize = 16 * 1024 * 1024;
 
 // The largest window that the host can ask for through _nativeaot_memory_size. This is a guess that only has to be
 // larger than what the Wii has to give.
 static const size_t MaxWindowSize = 64 * 1024 * 1024;
+#endif
 
 // The host can place the window itself, aligned to the alignment it is given. newlib's heap moves on to MEM2 for
 // good once MEM1 cannot take a request, so a window from newlib would leave the rest of MEM1 unused; a host can
@@ -70,13 +84,14 @@ void EmbeddedPlatformSleep(uint32_t milliseconds)
     nanosleep(&duration, nullptr);
 }
 
-// The scheduler runs strictly by priority, and sched_yield only lets threads of the same priority run, so sleep.
+// TODO-LLVM: Sleep on each yield so lower-priority threads run. Remove once YieldThread
+// honours the switch count and escalates after repeated yields. See issue #434.
 void EmbeddedPlatformYield(void)
 {
     EmbeddedPlatformSleep(1);
 }
 
-// The Wii has one core.
+// Wii and GameCube have one core. The Wii U PAL pins managed threads to CPU 1.
 uint32_t EmbeddedPlatformProcessorCount(void)
 {
     return 1;
@@ -87,7 +102,7 @@ uint32_t EmbeddedPlatformCurrentProcessor(void)
     return 0;
 }
 
-// The Wii has one process and no id for it: newlib's getpid fails.
+// Each port runs one application process.
 uint32_t EmbeddedPlatformProcessId(void)
 {
     return 1;
@@ -101,11 +116,18 @@ void EmbeddedPlatformDebugBreak(void)
 // Dolphin shows what is written to its OSReport UART. SYS_Report writes nothing on a retail console.
 void EmbeddedPlatformDebugOutput(const char* message, size_t length)
 {
+#ifdef TARGET_WIIU
+    OSReport("%.*s", (int)length, message);
+#else
     SYS_Report("%.*s", (int)length, message);
+#endif
 }
 
-// The L2 cache of the Broadway.
 size_t EmbeddedPlatformCacheSize(void)
 {
+#ifdef TARGET_WIIU
+    return 2 * 1024 * 1024; // CPU 1
+#else
     return 256 * 1024;
+#endif
 }

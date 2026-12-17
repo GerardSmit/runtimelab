@@ -2,7 +2,7 @@
 
 The Wii has one PowerPC 750 core (Broadway), big-endian, with a double-precision FPU, 24 MB of MEM1 and about 54 MB of MEM2 for an application. ILC compiles the managed code as it would for big-endian ARM. clang then compiles the bitcode for the PowerPC EABI, and devkitPPC links it with libogc into a DOL.
 
-The GameCube has the same CPU family (Gekko) and the same libogc, but this port is for the Wii and the GameCube is not supported. Nothing builds or links against libogc's GameCube libraries (`-mogc`, `lib/cube`): the toolchain file compiles the runtime for the Wii (`-DHW_RVL -D__wii__`, whose libogc headers differ from the GameCube's) and its link flags use the Wii libraries (`-mrvl`, `lib/wii`). Neither the build nor CI links a GameCube program, and no GameCube program has run. Treat it as untested: someone who wants it has to build the runtime with the GameCube flags and check the memory map and the libogc differences.
+For GameCube use `eng/embedded/build-embedded-sdk.sh gamecube` and the printed managed build commands, which select its own offsets. The port uses the same big-endian bitcode and libogc PAL. Link the host with `-mogc` and `-L$DEVKITPRO/libogc/lib/cube` in place of the Wii flags below. The default window is 6 MiB and there is no MEM2. The link test produces a DOL. Running a managed application within MEM1 remains unverified.
 
 The runtime is the one of the [PSP](nativeaot-llvm-psp.md) and [Horizon](nativeaot-llvm-horizon.md): the workstation GC without concurrent collections, the portable helpers and emulated exception handling, on the embedded platform OS layer (`src/coreclr/gc/embedded`, `src/coreclr/nativeaot/Runtime/embedded`, the embedded platform parts of `PalUnix.cpp` and `src/native/libs/System.Native/embedded`), here over libogc's threads. What is specific to the Wii is in the `wii` directories of that layer and of `src/native/minipal/embedded`, in `eng/native/embedded/wii.toolchain.cmake` and in `eng/embedded/wii`. The managed libraries are the linux-arm ones, with CoreLib and the private libraries built big-endian.
 
@@ -113,7 +113,7 @@ The 750 has one core. The process-wide memory barrier orders the accesses of the
 - `Exception.StackTrace` is null, as on every NativeAOT-LLVM embedded platform.
 - On big-endian targets the JIT does not fold `CreateSpan` data (it loads the swapped copy at run time), does not unroll string and span comparisons, and keeps a wide load before a narrowing cast. SIMD constants are still in host order; the 750 has no SIMD the JIT uses.
 - There is no EventPipe and no crash dump.
-- The GameCube is not supported, see the top of this document.
+- GameCube support is experimental. Only the native build and DOL link have been verified.
 - The port has run in Dolphin, not yet on hardware.
 
 ## Run in Dolphin

@@ -221,9 +221,10 @@ else()
       unix/PalCreateDump.cpp
     )
     # The OS layer of each platform is in gc/embedded/<os> and embedded/<os> (see gc/embedded/embeddedplatform.h).
+    # NAOT-LLVM: Console targets can share the GC layer or the entire PAL.
     file(GLOB EMBEDDED_PLATFORM_SOURCES CONFIGURE_DEPENDS
-      ${GC_DIR}/embedded/${CLR_CMAKE_TARGET_OS}/*.cpp
-      embedded/${CLR_CMAKE_TARGET_OS}/*.cpp
+      ${GC_DIR}/embedded/${NAOT_EMBEDDED_GC_DIR}/*.cpp
+      embedded/${NAOT_EMBEDDED_PLATFORM_DIR}/*.cpp
     )
     list(APPEND COMMON_RUNTIME_SOURCES
       ${GC_DIR}/embedded/gcenv.embedded.cpp

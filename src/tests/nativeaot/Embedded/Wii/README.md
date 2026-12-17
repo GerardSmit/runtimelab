@@ -1,6 +1,10 @@
 # Wii smoke tests
 
-Tests of the Wii port ([build document](../../../../../docs/workflow/building/coreclr/nativeaot-llvm-wii.md)). Nothing here runs in CI, and nothing has run on a Wii or in Dolphin yet: the managed test needs a console or an emulator.
+Tests of the Wii port ([build document](../../../../../docs/workflow/building/coreclr/nativeaot-llvm-wii.md)). CI builds and links the native probes. The managed test needs a console or an emulator.
+
+## PowerPC link test
+
+After building a runtime, run `bash eng/embedded/test-powerpc.sh <os>` with `wii`, `gamecube` or `wiiu`. It links `PowerPC.cpp` with that SDK, checks the disassembly for paired-single arithmetic and converts the executable to DOL or RPX. CI runs the link test without booting the executable.
 
 ## Atomics link test
 

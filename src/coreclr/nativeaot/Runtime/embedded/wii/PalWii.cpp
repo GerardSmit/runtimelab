@@ -36,30 +36,18 @@ void PalEmbeddedAttachThread()
 // (pthread_key_create returns ENOSYS), so this keeps the variables of each thread, and the destructors that
 // __cxa_thread_atexit registers, in the user field of its libogc thread. The host and other libraries must not use
 // that field.
-struct EmuTlsObject
-{
-    size_t size;
-    size_t align;
-    uintptr_t index;
-    const void* initialValue;
-};
+//
+// libogc runs no thread-exit hooks. The threads that the runtime creates run PalEmbeddedThreadExit when their start
+// routine returns. For any other thread, a thread of the host, the first use of thread-locals returns from the
+// thread's first function to WiiThreadExit rather than to KThreadExit: this replaces the return address in the
+// initial frame. Such a thread must end by returning from its first function: pthread_exit and KThreadExit skip
+// the hook.
+static void HookThreadExit();
 
-struct ThreadDestructor
-{
-    ThreadDestructor* next;
-    void (*destructor)(void*);
-    void* object;
-};
+static void* GetThreadStorage() { return KThreadGetSelf()->user; }
+static void SetThreadStorage(void* value) { KThreadGetSelf()->user = value; }
 
-struct EmuTlsBlock
-{
-    ThreadDestructor* destructors;
-    // The size of the stack that the runtime asked for when it created the thread, or 0 (see
-    // PalEmbeddedThreadStarted).
-    size_t stackSize;
-    uintptr_t count;
-    void* variables[];
-};
+#include "../EmuTls.h"
 
 // libogc's main thread runs on a stack of 128 KB that default_stacks.o defines, and this points to its top.
 // The symbol is weak so that a host can replace the stack; such a host sets _nativeaot_main_stack_size too.
@@ -129,103 +117,6 @@ bool PalEmbeddedGetStackBounds(void** stackLow, void** stackHigh)
     return true;
 }
 
-static uintptr_t s_emuTlsCount;
-
-// TODO-LLVM: detaches threads from a start trampoline because the C library never runs thread-local destructors; remove
-//   once the PAL has a thread-exit notification that does not need them. See issue #429.
-// libogc runs no thread-exit hooks. The threads that the runtime creates run PalEmbeddedThreadExit when their start
-// routine returns. For any other thread, a thread of the host, the first use of thread-locals returns from the
-// thread's first function to WiiThreadExit rather than to KThreadExit: this replaces the return address in the
-// initial frame. Such a thread must end by returning from its first function: pthread_exit and KThreadExit skip
-// the hook.
-static void HookThreadExit();
-
-// Returns the thread-locals of the current thread, with room for at least the given number of variables. The first
-// call of a thread that the runtime did not create (stackSize is 0) hooks its exit.
-static EmuTlsBlock* GetTlsBlock(uintptr_t index, size_t stackSize = 0)
-{
-    KThread* self = KThreadGetSelf();
-    EmuTlsBlock* block = (EmuTlsBlock*)self->user;
-    if (block == nullptr || block->count < index)
-    {
-        if (block == nullptr && stackSize == 0)
-        {
-            HookThreadExit();
-        }
-        uintptr_t oldCount = block != nullptr ? block->count : 0;
-        uintptr_t count = __atomic_load_n(&s_emuTlsCount, __ATOMIC_RELAXED) + 16;
-        block = (EmuTlsBlock*)realloc(block, sizeof(EmuTlsBlock) + count * sizeof(void*));
-        if (block == nullptr)
-        {
-            abort();
-        }
-        if (oldCount == 0)
-        {
-            block->destructors = nullptr;
-            block->stackSize = stackSize;
-        }
-        memset(&block->variables[oldCount], 0, (count - oldCount) * sizeof(void*));
-        block->count = count;
-        self->user = block;
-    }
-    return block;
-}
-
-void PalEmbeddedThreadStarted(size_t stackSize)
-{
-    GetTlsBlock(0, stackSize);
-}
-
-extern "C" void* __emutls_get_address(EmuTlsObject* object)
-{
-    uintptr_t index = __atomic_load_n(&object->index, __ATOMIC_ACQUIRE);
-    if (index == 0)
-    {
-        // A number lost to a concurrent first access is not reused.
-        uintptr_t fresh = __atomic_add_fetch(&s_emuTlsCount, 1, __ATOMIC_RELAXED);
-        index = __atomic_compare_exchange_n(&object->index, &index, fresh, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)
-            ? fresh : index;
-    }
-
-    EmuTlsBlock* block = GetTlsBlock(index);
-    void* variable = block->variables[index - 1];
-    if (variable == nullptr)
-    {
-        variable = memalign(object->align > sizeof(void*) ? object->align : sizeof(void*), object->size);
-        if (variable == nullptr)
-        {
-            abort();
-        }
-        if (object->initialValue != nullptr)
-        {
-            memcpy(variable, object->initialValue, object->size);
-        }
-        else
-        {
-            memset(variable, 0, object->size);
-        }
-        block->variables[index - 1] = variable;
-    }
-    return variable;
-}
-
-// Registers a destructor for a thread-local object, to run when the thread exits (the destructors of a thread run
-// in the reverse order of their registration).
-extern "C" int __cxa_thread_atexit(void (*destructor)(void*), void* object, void* dso)
-{
-    ThreadDestructor* entry = (ThreadDestructor*)malloc(sizeof(ThreadDestructor));
-    if (entry == nullptr)
-    {
-        return -1;
-    }
-    EmuTlsBlock* block = GetTlsBlock(0);
-    entry->destructor = destructor;
-    entry->object = object;
-    entry->next = block->destructors;
-    block->destructors = entry;
-    return 0;
-}
-
 // libogc up to 3.2.1 leaves an exiting thread the owner of the FPU (SPRG3), so the next thread to use it saves the
 // FPU registers into the control block of the finished thread, which pthread_join has freed by then. libogc fixed
 // this in its commit 7d4b8b3 ("avoid keeping stale FPU context on thread exit"), which no release has yet: 3.2.1 is
@@ -250,26 +141,7 @@ static void ReleaseFpu()
 // Runs the destructors of the thread-locals of the current thread, frees them, and releases the FPU.
 void PalEmbeddedThreadExit()
 {
-    KThread* self = KThreadGetSelf();
-    EmuTlsBlock* block = (EmuTlsBlock*)self->user;
-    if (block != nullptr)
-    {
-        // A destructor can register another one.
-        while (block->destructors != nullptr)
-        {
-            ThreadDestructor* entry = block->destructors;
-            block->destructors = entry->next;
-            entry->destructor(entry->object);
-            free(entry);
-        }
-        for (uintptr_t i = 0; i < block->count; i++)
-        {
-            free(block->variables[i]);
-        }
-        free(block);
-        self->user = nullptr;
-    }
-
+    FreeThreadStorage();
     ReleaseFpu();
 }
 

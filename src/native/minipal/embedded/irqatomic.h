@@ -12,14 +12,17 @@
 //                         for the 8 byte functions only
 //   IRQ_ATOMIC_ATTRIBUTES attributes of every function, for example __attribute__((weak)) so that a host can link
 //                         its own
-// The interrupt mask comes from the CPU below.
+// The interrupt mask comes from the CPU below. A multicore platform can instead
+// define IRQ_ATOMIC_CUSTOM_LOCK and supply a lock that covers all its cores.
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
-#if defined(__mips__)
+#if defined(IRQ_ATOMIC_CUSTOM_LOCK)
+// The including platform supplies irq_atomic_lock and irq_atomic_unlock.
+#elif defined(__mips__)
 // The Allegrex: mfic/mtic, the same sequence as pspSdkDisableInterrupts, with the nops the pipeline needs.
 #define IRQ_ATOMIC_NOPS20 "nop\nnop\nnop\nnop\nnop\nnop\nnop\nnop\nnop\nnop\n" \
                           "nop\nnop\nnop\nnop\nnop\nnop\nnop\nnop\nnop\nnop\n"

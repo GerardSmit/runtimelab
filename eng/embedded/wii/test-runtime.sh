@@ -95,3 +95,4 @@ if [[ "$failures" != 0 ]]; then
   exit 1
 fi
 echo "PASS atomics8 links against libaotminipal.a"
+bash "$repo/eng/embedded/test-powerpc.sh" wii "$sdk"

@@ -1,5 +1,5 @@
 # NAOT-LLVM: the embedded platform family: systems without virtual memory, signals, a dynamic linker or procfs, on newlib
-# or a similar C library (the Nintendo 3DS, PS Vita, PSP and Wii today, and bare-metal or RTOS boards would share it).
+# or a similar C library (the Nintendo 3DS, PS Vita, PSP, GameCube, Wii and Wii U today, and bare-metal or RTOS boards would share it).
 # An embedded platform is any CLR_CMAKE_TARGET_OS with a CMake toolchain file in eng/native/embedded, which
 # gen-buildsys.sh passes to CMake. They are cross compiled with bare-metal toolchains, so the target also names the host.
 # Every embedded platform builds the runtime with the ARM model, because its managed code is compiled for linux-arm (or
@@ -10,11 +10,21 @@
 # The toolchain file of an embedded platform can set:
 #   NAOT_EMBEDDED_SMALL_GC_SEGMENTS  the GC reserves small segments (FEATURE_SMALL_GC_SEGMENTS), for platforms whose GC
 #                                    window is a few MB of memory taken at startup.
+#   NAOT_EMBEDDED_PLATFORM_DIR     source folder for platforms sharing the same PAL (defaults to the target OS).
+#   NAOT_EMBEDDED_GC_DIR           GC source folder when only the GC layer is shared.
 #   NAOT_EMBEDDED_TRYRUN             the platform's answers to the checks that cannot run when cross compiling (see
 #                                    tryrun.embedded.cmake).
 
 if(DEFINED CLR_CMAKE_TARGET_OS AND NOT CLR_CMAKE_TARGET_OS STREQUAL "" AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/embedded/${CLR_CMAKE_TARGET_OS}.toolchain.cmake")
     string(TOUPPER "${CLR_CMAKE_TARGET_OS}" naot_embedded_os)
+
+    if(NOT DEFINED NAOT_EMBEDDED_PLATFORM_DIR)
+        set(NAOT_EMBEDDED_PLATFORM_DIR ${CLR_CMAKE_TARGET_OS})
+    endif()
+
+    if(NOT DEFINED NAOT_EMBEDDED_GC_DIR)
+        set(NAOT_EMBEDDED_GC_DIR ${NAOT_EMBEDDED_PLATFORM_DIR})
+    endif()
 
     set(CLR_CMAKE_HOST_OS ${CLR_CMAKE_TARGET_OS})
     set(CLR_CMAKE_HOST_UNIX 1)

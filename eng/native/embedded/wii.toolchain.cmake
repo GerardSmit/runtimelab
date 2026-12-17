@@ -31,7 +31,16 @@ set(cxx_include "${sysroot}/include/c++/${gcc_version}")
 # use it for native thread-local storage: TLS is emulated, through the runtime's __emutls_get_address (see
 # PalWii.cpp). libogc's headers require GEKKO, HW_RVL and __wii__, which gcc's -mrvl defines. These are the
 # initial flags, rather than compile options, so that the configuration checks use them too.
-set(wii_flags "--sysroot=${sysroot} -isystem ${DEVKITPRO}/libogc/include -mcpu=750 -mhard-float -femulated-tls -DGEKKO -DHW_RVL -D__wii__")
+if(NAOT_LIBOGC_GAMECUBE)
+  set(ogc_defines "-DHW_DOL -D__gamecube__")
+  set(ogc_link "-specs=${DEVKITPRO}/libogc/share/ogc.specs -mogc")
+  set(ogc_lib cube)
+else()
+  set(ogc_defines "-DHW_RVL -D__wii__")
+  set(ogc_link "-specs=${DEVKITPRO}/libogc/share/rvl.specs -mrvl")
+  set(ogc_lib wii)
+endif()
+set(wii_flags "--sysroot=${sysroot} -isystem ${DEVKITPRO}/libogc/include -mcpu=750 -mhard-float -femulated-tls -DGEKKO ${ogc_defines}")
 # libogc's linker script keeps only .ctors, so static constructors must not go to .init_array. The driver ignores
 # -fno-use-init-array for this target, so it goes to the compiler itself.
 set(ctor_flags "-Xclang -fno-use-init-array")
@@ -39,7 +48,7 @@ set(CMAKE_C_FLAGS_INIT "${wii_flags} ${ctor_flags}")
 set(CMAKE_CXX_FLAGS_INIT "${wii_flags} ${ctor_flags} -nostdinc++ -isystem ${cxx_include} -isystem ${cxx_include}/powerpc-eabi")
 set(CMAKE_ASM_FLAGS_INIT "${wii_flags}")
 
-set(link_flags "-specs=${DEVKITPRO}/libogc/share/rvl.specs -mrvl -mcpu=750 -meabi -mhard-float -L${DEVKITPRO}/libogc/lib/wii")
+set(link_flags "${ogc_link} -mcpu=750 -meabi -mhard-float -L${DEVKITPRO}/libogc/lib/${ogc_lib}")
 set(CMAKE_C_LINK_EXECUTABLE "${DEVKITPPC}/bin/powerpc-eabi-gcc ${link_flags} <LINK_FLAGS> <OBJECTS> -o <TARGET> <LINK_LIBRARIES> -logc -lm")
 set(CMAKE_CXX_LINK_EXECUTABLE "${DEVKITPPC}/bin/powerpc-eabi-g++ ${link_flags} <LINK_FLAGS> <OBJECTS> -o <TARGET> <LINK_LIBRARIES> -logc -lm")
 
