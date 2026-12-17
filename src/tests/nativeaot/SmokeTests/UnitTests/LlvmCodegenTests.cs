@@ -25,6 +25,7 @@ internal static class LlvmCodegenTests
         TestPlatformIntrinsics(0x0010000000000030);
         TestUnsupportedIntrinsics();
         TestSse(3);
+        TestAdvSimd(3, 2);
         TestAvx(3);
         TestAvx2(3);
         TestBmi1(0xB0);
@@ -133,6 +134,20 @@ internal static class LlvmCodegenTests
                 Sse2.MoveMask(Vector128.Create((byte)128)) != 65535 ||
                 Sse2.MultiplyAddAdjacent(Vector128.Create((short)2), Vector128.Create((short)3)).GetElement(0) != 12)
                 throw new Exception("Incorrect SSE2 result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void TestAdvSimd(int value, byte index)
+    {
+        if (AdvSimd.IsSupported)
+        {
+            Vector128<int> input = Vector128.Create(value);
+            int* data = stackalloc int[4];
+            AdvSimd.Store(data, AdvSimd.Add(input, input));
+            if (AdvSimd.Extract(AdvSimd.LoadVector128(data), index) != 6 ||
+                !AdvSimd.Arm64.IsSupported || AdvSimd.Arm64.AddAcross(input).ToScalar() != 12)
+                throw new Exception("Incorrect AdvSimd result");
         }
     }
 

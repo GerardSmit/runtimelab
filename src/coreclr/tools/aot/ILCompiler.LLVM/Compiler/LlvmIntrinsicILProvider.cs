@@ -76,7 +76,7 @@ namespace ILCompiler
                 (family.Name == "Avx2"u8 && instructionSets?.IsInstructionSetSupported(InstructionSet.X64_AVX2) == true))
                 return method.Name == "get_IsSupported"u8 ? EmitBoolean(method, true) : EmitIntrinsic(method, null);
 
-            if (family.Name == "Sse"u8 || family.Name == "Sse2"u8 || family.Name == "Sse3"u8 ||
+            if (family.Name == "AdvSimd"u8 || family.Name == "Sse"u8 || family.Name == "Sse2"u8 || family.Name == "Sse3"u8 ||
                 family.Name == "Ssse3"u8 || family.Name == "Sse41"u8)
                 return method.Name == "get_IsSupported"u8 ? EmitBoolean(method, true) : EmitIntrinsic(method, null);
 

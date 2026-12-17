@@ -36,6 +36,7 @@
 #include "llvmbmi.h"
 #include "llvmsse.h"
 #include "llvmavx2.h"
+#include "llvmadvsimd.h"
 
 void Llvm::setSimdAccessAlignment(Value* loadOrStore)
 {
@@ -89,7 +90,9 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             storage.push_back(_builder.CreateIntToPtr(arg, _builder.getPtrTy()));
 
         Value* result = nullptr;
-        if (triple.isX86() && (name.consume_front("Bmi1_") || name.consume_front("Bmi2_")))
+        if (triple.isAArch64() && name.starts_with("AdvSimd_"))
+            result = lowerAdvSimd(_builder, name, storage);
+        else if (triple.isX86() && (name.consume_front("Bmi1_") || name.consume_front("Bmi2_")))
             result = lowerBmi(_builder, name, storage);
         else if (triple.isX86() && name.starts_with("S"))
             result = lowerSse(_builder, name, storage);

@@ -54,7 +54,10 @@ namespace ILCompiler
                 else if (type.HasInstantiation)
                 {
                     string vector = ((MetadataType)type).GetName();
-                    name.Append('V').Append(vector.AsSpan(6, vector.IndexOf('`') - 6));
+                    if (vector.StartsWith("ValueTuple", StringComparison.Ordinal))
+                        name.Append('T').Append(type.Instantiation.Length);
+                    else
+                        name.Append('V').Append(vector.AsSpan(6, vector.IndexOf('`') - 6));
                     AppendType(name, type.Instantiation[0]);
                 }
                 else
@@ -80,6 +83,28 @@ namespace ILCompiler
             var emitter = new ILEmitter();
             ILCodeStream code = StartBody(emitter, probe);
             MethodSignature sig = method.Signature;
+            IntrinsicMarker marker = _markers.GetOrAdd(method, static m => new IntrinsicMarker(m));
+            if (method.Context.Target.Architecture == TargetArchitecture.ARM64)
+            {
+                string operation = marker.DiagnosticName.Substring("__naot_llvm_".Length);
+                for (int i = 0; i < sig.Length; i++)
+                {
+                    if (sig[i].Category != TypeFlags.Byte)
+                        continue;
+                    (int min, int max) = AdvSimdBounds(operation, i);
+                    if (min == 0 && max == 255)
+                        continue;
+                    ILCodeLabel valid = emitter.NewCodeLabel();
+                    code.EmitLdArg(i);
+                    code.EmitLdc(min);
+                    code.Emit(ILOpcode.sub);
+                    code.EmitLdc(max - min);
+                    code.Emit(ILOpcode.ble_un, valid);
+                    code.EmitCallThrowHelper(emitter, method.Context.GetHelperEntryPoint("ThrowHelpers"u8, "ThrowArgumentOutOfRangeException"u8));
+                    code.EmitLabel(valid);
+                }
+            }
+
             if (((MetadataType)method.OwningType).Name == "Avx"u8 && (method.Name == "Compare"u8 || method.Name == "CompareScalar"u8))
             {
                 ILCodeLabel valid = emitter.NewCodeLabel();
@@ -117,7 +142,7 @@ namespace ILCompiler
                 code.EmitLdArga(i);
                 code.Emit(ILOpcode.conv_u);
             }
-            code.Emit(ILOpcode.call, emitter.NewToken(_markers.GetOrAdd(method, static m => new IntrinsicMarker(m))));
+            code.Emit(ILOpcode.call, emitter.NewToken(marker));
             if (!sig.ReturnType.IsVoid)
                 code.EmitLdLoc(result);
             code.Emit(ILOpcode.ret);
