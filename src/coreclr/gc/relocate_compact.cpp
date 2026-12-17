@@ -805,7 +805,8 @@ void gc_heap::relocate_survivor_helper (uint8_t* plug, uint8_t* plug_end)
     uint8_t*  x = plug;
     while (x < plug_end)
     {
-        size_t s = size (x);
+        // NAOT-LLVM: Relocated plugs cannot be frozen.
+        size_t s = collected_size (x);
         uint8_t* next_obj = x + Align (s);
         Prefetch (next_obj);
         relocate_obj_helper (x, s);
@@ -949,7 +950,8 @@ void gc_heap::relocate_shortened_survivor_helper (uint8_t* plug, uint8_t* plug_e
             break;
         }
 
-        size_t s = size (x);
+        // NAOT-LLVM: Relocated plugs cannot be frozen.
+        size_t s = collected_size (x);
         uint8_t* next_obj = x + Align (s);
         Prefetch (next_obj);
 

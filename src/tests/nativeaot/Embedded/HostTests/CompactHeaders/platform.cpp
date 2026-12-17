@@ -10,7 +10,10 @@
 #include <time.h>
 bool EmbeddedPlatformInitializeWindow(uintptr_t *base, size_t *n)
 {
-    *n = 8192;
+    const char* mib = getenv("HEADER_WINDOW_MIB");
+    *n = mib ? (size_t)atoi(mib) * 256 : 8192;
+    if (*n < 512 || *n > 8192)
+        return false;
     *base = (uintptr_t)aligned_alloc(65536, *n * 4096);
     return *base != 0;
 }

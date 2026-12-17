@@ -21,6 +21,14 @@
 #include "embeddedmemory.h"
 #include "embeddedplatform.h"
 
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+extern "C"
+{
+    uintptr_t g_embeddedHeapStart;
+    size_t g_embeddedHeapBytes;
+}
+#endif
+
 static const size_t PageSize = 0x1000;
 static const size_t BitsPerWord = 32;
 
@@ -188,16 +196,12 @@ extern "C" bool EmbeddedInitializeWindow()
     s_committedPages = committed;
     s_windowBase = base;
     s_windowPageCount = pageCount;
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    g_embeddedHeapStart = base;
+    g_embeddedHeapBytes = pageCount * PageSize;
+#endif
     return true;
 }
-
-#ifdef FEATURE_COMPACT_OBJECT_HEADERS
-// The static frozen image retains its original sync words outside the GC window.
-extern "C" bool EmbeddedInHeapWindow(const void* object)
-{
-    return (uintptr_t)object - s_windowBase < s_windowPageCount * PageSize;
-}
-#endif
 
 extern "C" size_t EmbeddedGetWindowSize()
 {

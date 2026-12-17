@@ -62,7 +62,19 @@ Run the managed build commands printed by the SDK script if the libraries need r
 
 With `FEATURE_COMPACT_OBJECT_HEADERS`, the method table is the first word of each ordinary heap allocation. A one-int class occupies 8 bytes and a two-int class occupies 12 bytes before any extra alignment. The runtime keeps 32-bit references, field offsets, logical EEType base sizes and frozen objects unchanged. Finalizable objects keep a word at the end for the finalizer flag. The nonconcurrent collector uses a method table tag for pinning and encodes short gaps in the relocation tree.
 
-Identity hashes and monitors use dependent handles in the synchronization table. Lookups scan the table under a lock, and assigning an identity hash also allocates synchronization state. Measure peak memory and contention for the application before enabling this option. Savings depend on the object mix.
+For fixed-size allocations with a known concrete type, ILC passes the physical allocation size to the LLVM helper inliner. Dynamic types still read the EEType. The collector skips the frozen-window check for objects from the mark queue and collected plugs.
+
+Identity hashes and monitors share a sparse table of dependent handles. A hash alone does not allocate a lock. Lookups validate cached indices and address buckets against the handle target. The first miss after a GC rebuilds the index under the table lock and releases dead handles. This costs time proportional to the table population. The backing arrays retain their capacity. Measure peak memory and contention for the application before enabling this option.
+
+For 32-bit builds with `FEATURE_SMALL_GC_SEGMENTS`, both layouts choose initial segment sizes from the shared memory window. Explicit GC settings still take precedence.
+
+| Window | Small object segment | Each large and pinned segment | Default minimum gen0 budget |
+| --- | --- | --- | --- |
+| Up to 4 MiB | 512 KiB | 256 KiB | 64 KiB |
+| Above 4 through 8 MiB | 1 MiB | 512 KiB | 128 KiB |
+| Above 8 MiB | 2 MiB | 1 MiB | Cache-based |
+
+Smaller segments leave space for growth and other window users. Flat windows still allocate the configured capacity at startup. Size `_nativeaot_memory_size` against the peak needs of the linked application, including native allocations and overhead.
 
 To run the 32-bit collector test on x86 Linux with Clang and multilib C++ libraries, run
 

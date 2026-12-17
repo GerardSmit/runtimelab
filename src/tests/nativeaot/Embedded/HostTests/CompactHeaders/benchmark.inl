@@ -70,7 +70,9 @@ static int BenchmarkHeaders(IGCHeap* heap, int argc, char** argv)
     HndAssignHandle(root, nullptr);
     collect();
     size_t initial = heap->GetTotalBytesInUse();
-    constexpr int count = 50000;
+    const char* nodes = getenv("HEADER_NODES");
+    int count = nodes ? atoi(nodes) : 50000;
+    CheckBenchmark(count > 0 && count <= 50000);
     int64_t start = NowNs();
     for (int i = 0; i < count; ++i)
         append();
@@ -103,11 +105,11 @@ static int BenchmarkHeaders(IGCHeap* heap, int argc, char** argv)
     // window pages separately from the collector's logical commit count.
     unsigned char resident[8192];
     size_t window = EmbeddedGetWindowSize();
-    CheckBenchmark(window == sizeof(resident) * 4096);
+    CheckBenchmark(window <= sizeof(resident) * 4096);
     CheckBenchmark(mincore((void*)(EmbeddedGetWindowEnd() - window), window, resident) == 0);
     int windowKiB = 0;
-    for (unsigned char page : resident)
-        windowKiB += (page & 1) * 4;
+    for (size_t i = 0; i < window / 4096; ++i)
+        windowKiB += (resident[i] & 1) * 4;
 
     // ru_maxrss includes the parent's resident set at fork. VmHWM describes
     // this executable and excludes the benchmark driver.

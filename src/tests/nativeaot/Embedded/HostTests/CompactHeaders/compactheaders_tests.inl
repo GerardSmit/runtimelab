@@ -115,4 +115,28 @@ static void TestCompactHeaders(IGCHeap* pGCHeap)
     bool registered = pGCHeap->RegisterForFinalization(-1, obj);
     assert(registered && !(obj->GetHeader()->GetBits() & BIT_SBLK_FINALIZER_RUN));
     HndDestroyHandle(table, HNDTYPE_DEFAULT, root);
+
+    // Larger than the smallest UOH segment. Exercise growth and array sizing
+    // for both large and pinned objects, one live allocation at a time.
+    static MethodTable bytes;
+    bytes.m_baseSize = 12;
+    bytes.m_flags = MTFlag_HasComponentSize | MTFlag_IsArray | 1;
+    constexpr size_t lengthInBytes = 300 * 1024;
+    for (int kind = 0; kind < 2; ++kind)
+    {
+        pGCHeap->GarbageCollect(2, false, collection_blocking | collection_compacting);
+        Object* array = pGCHeap->Alloc(context, lengthInBytes + 8,
+            GC_ALLOC_LARGE_OBJECT_HEAP | (kind ? GC_ALLOC_PINNED_OBJECT_HEAP : 0));
+        assert(array);
+        array->RawSetMethodTable(&bytes);
+        ((uint32_t*)array)[1] = lengthInBytes;
+        ((uint8_t*)array)[lengthInBytes + 7] = 123;
+        root = HndCreateHandle(table, HNDTYPE_DEFAULT, array);
+        pGCHeap->GarbageCollect(2, false, collection_blocking | collection_compacting);
+        Object* live = HndFetchHandle(root);
+        assert(live->RawGetMethodTable() == &bytes);
+        assert(((uint8_t*)live)[lengthInBytes + 7] == 123);
+        assert(!kind || live == array);
+        HndDestroyHandle(table, HNDTYPE_DEFAULT, root);
+    }
 }

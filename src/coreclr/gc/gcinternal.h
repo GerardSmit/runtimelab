@@ -1197,15 +1197,28 @@ BOOL is_induced (gc_reason reason)
 // NAOT-LLVM: Account for the omitted preheader in the managed heap.
 #ifdef FEATURE_COMPACT_OBJECT_HEADERS
 #include "embedded/compactheaders.h"
-#endif
 
+// The mark queue and plugs in collected segments exclude frozen objects.
+// Arbitrary heap walks must still check the window.
+#define collected_size(i) my_get_size<true>(header(i))
+template<bool collected = false>
+#else
+#define collected_size(i) size(i)
+#endif
 inline size_t my_get_size (Object* ob)
 {
     MethodTable* mT = header(ob)->GetMethodTable();
 
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    // Fixed-size, non-finalizable objects always save a word. Synthetic free
+    // objects have a component size and take the general path.
+    if (collected && !mT->HasComponentSize() && !mT->HasFinalizer())
+        return mT->GetBaseSize() - sizeof(void*);
+#endif
+
     return (mT->GetBaseSize()
 #ifdef FEATURE_COMPACT_OBJECT_HEADERS
-            - CompactHeaderSaving(mT, ob)
+            - (collected ? CompactHeaderSaving(mT) : CompactHeaderSaving(mT, ob))
 #endif
             +
             (mT->HasComponentSize() ?
@@ -2854,7 +2867,7 @@ void destroy_card_table (uint32_t* c_table);
 
 // NAOT-LLVM: Series lengths are relative to the logical EEType size.
 #ifdef FEATURE_COMPACT_OBJECT_HEADERS
-#define gc_series_size(mt,o,s) ((s) + CompactHeaderSaving((mt), (o)))
+#define gc_series_size(mt,o,s) ((mt)->HasComponentSize() ? ((s) + CompactHeaderSaving((mt), (o))) : (mt)->GetBaseSize())
 #else
 #define gc_series_size(mt,o,s) (s)
 #endif
@@ -4546,11 +4559,17 @@ inline bool wasm_gc_large_soh_layout()
 
 // TODO-LLVM: serves the GC, PAL and System.Native from a fixed memory window instead of reserved virtual memory; remove
 //   once the GC OS interface supports platforms without virtual memory. See issue #430.
-// NAOT-LLVM: embedded platforms whose GC window is a few MB of memory taken at startup (FEATURE_SMALL_GC_SEGMENTS, see
-// eng/native/configureembedded.cmake). The 48 MB of the default segments would not fit: these reserve 4 MB at
-// startup, and the heap grows by 2 MB segments. GCSegmentSize still overrides them.
-#define INITIAL_ALLOC ((size_t)(1024*1024*2))
-#define LHEAP_ALLOC   ((size_t)(1024*1024))
+// NAOT-LLVM: scale the initial SOH and two UOH reservations to the shared
+// window. The minimum combined reservation is 1 MiB. GCSegmentSize still
+// overrides the defaults. See eng/native/configureembedded.cmake.
+inline size_t embedded_soh_size()
+{
+    size_t limit = GCToOSInterface::GetVirtualMemoryLimit();
+    return limit && limit <= 4 * 1024 * 1024 ? 512 * 1024 :
+           limit && limit <= 8 * 1024 * 1024 ? 1024 * 1024 : 2 * 1024 * 1024;
+}
+#define INITIAL_ALLOC embedded_soh_size()
+#define LHEAP_ALLOC   (INITIAL_ALLOC / 2)
 
 #else
 

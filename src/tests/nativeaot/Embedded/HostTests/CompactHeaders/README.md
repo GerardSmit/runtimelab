@@ -9,6 +9,14 @@ CC=clang CXX=clang++ python3 src/tests/nativeaot/Embedded/HostTests/CompactHeade
 
 The driver builds two Release versions of the 32-bit GC sample against the embedded memory window. Both use the workstation collector with concurrent collection disabled. The driver pins itself and its child processes to one logical CPU. Each sample starts a new process. For each payload it discards two warmup pairs and records twenty pairs, alternating which layout runs first.
 
+For a smaller window, set `HEADER_WINDOW_MIB` (2 to 32), `HEADER_NODES` (1 to 50,000) and `HEADER_PAYLOADS` (comma-separated multiples of four from 4 to 252). Choose a retained list that fits the window. For example, run
+
+```bash
+HEADER_WINDOW_MIB=2 HEADER_NODES=10000 HEADER_PAYLOADS=4,12 \
+    CC=clang CXX=clang++ python3 src/tests/nativeaot/Embedded/HostTests/CompactHeaders/benchmark.py \
+    artifacts/obj/header-bench > headers-2m.csv
+```
+
 Each node has one reference followed by zero or more scalar fields. A strong handle keeps the list alive. The CSV records these measurements.
 
 | Column | Meaning |
@@ -16,7 +24,7 @@ Each node has one reference followed by zero or more scalar fields. A strong han
 | `layout` | `NAOT_EMBEDDED_COMPACT_OBJECT_HEADERS` build setting |
 | `payload` | Bytes of fields including the next reference |
 | `stride` | Byte distance between consecutive object references in a fresh allocation context |
-| `live_estimate` | Change in the GC's approximate bytes in use after retaining 50,000 nodes and collecting |
+| `live_estimate` | Change in the GC's approximate bytes in use after retaining the list (default 50,000 nodes) and collecting |
 | `peak_commit` | Maximum bytes committed in the embedded window from startup through the first full collection of the list |
 | `resident_window_kib` | Resident window pages in KiB from Linux mincore after the retained-list phase |
 | `peak_rss_kib` | Whole-process high-water RSS through that phase, in KiB |
@@ -25,4 +33,4 @@ Each node has one reference followed by zero or more scalar fields. A strong han
 | `full_gc_us` | Mean time in microseconds for eight blocking full collections requesting compaction with the list live |
 | `churn_ns` | Time per node to build a million nodes, dropping the root every 512 nodes, including automatic collections |
 
-Compare distributions across the 20 processes for each configuration. Do not equate committed bytes with physical RAM. The 32 MiB test window keeps touched pages resident after logical decommit. A flat console window may require the full capacity at startup. The sample does not execute CoreLib, use monitors or compute identity hashes. Measure those separately when sizing an application.
+Compare distributions across the 20 processes for each configuration. Do not equate committed bytes with physical RAM. The test window (default 32 MiB) keeps touched pages resident after logical decommit. A flat console window may require the full capacity at startup. The sample does not execute CoreLib, use monitors or compute identity hashes. Measure those separately when sizing an application.

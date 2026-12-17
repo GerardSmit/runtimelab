@@ -29,7 +29,7 @@ def main():
     out.writerow(["run", "layout", "payload", "stride", "live_estimate", "peak_commit",
                   "resident_window_kib", "peak_rss_kib", "build_ns", "walk_ns", "full_gc_us", "churn_ns"])
     for trial in range(22):
-        for payload in (4, 12, 60, 252):
+        for payload in map(int, os.getenv("HEADER_PAYLOADS", "4,12,60,252").split(",")):
             for layout in (("OFF", "ON") if trial % 2 == 0 else ("ON", "OFF")):
                 args = [binaries[layout], str(payload)]
                 line = subprocess.check_output(args, text=True, timeout=60).strip()
