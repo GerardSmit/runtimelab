@@ -63,6 +63,7 @@ Pass ILC the usual arguments for a native library, with these target arguments:
 --codegenopt:ObjectWriter=native
 --codegenopt:LlvmExceptionHandlingModel=emulated
 --nativelib
+--stacktracedata:none
 --export-unmanaged-entrypoints
 --generateunmanagedentrypoints:System.Private.CoreLib,HIDDEN
 --directpinvoke:libSystem.Native
@@ -81,13 +82,16 @@ arm-none-eabi-g++ -specs=3dsx.specs -march=armv6k -mtune=mpcore -mfloat-abi=hard
   $SDK/libbootstrapperdll.Llvm.o $SDK/libRuntime.Llvm.a $SDK/libEmulatedExceptionHandling.a \
   $SDK/libstandalonegc-disabled.Llvm.a $SDK/libSystem.Native.a $SDK/libaotminipal.a \
   -L$DEVKITPRO/libctru/lib -lctru -lm
-python3 $SDK/strip-unaligned-relocs.py app.elf
 3dsxtool app.elf app.3dsx
 ```
 
 clang uses 32-bit enums and devkitARM uses short enums. No structure that crosses between the two has an enum field, so the linker warning about it is turned off.
 
-The unwind and EH data that ILC emits is byte packed, so some of its pointers are not 4-byte aligned, and the 3dsx format cannot relocate them. The loaders map the image at the address it was linked for, so the linked values are already right. `strip-unaligned-relocs.py` drops these relocations so that 3dsxtool accepts the ELF.
+3DSX can only relocate aligned words. With stack traces disabled, ILC pads the start of each outlined exception record as needed and uses the wide encoding for multiple clauses. Full and Compact library builds can go straight to `3dsxtool`.
+
+For Minimal, run `python3 $SDK/strip-unaligned-relocs.py --thumb-only app.elf` before packaging. This removes relocation entries for halfword-aligned Thumb calls whose PC-relative displacements are already resolved. It rejects unaligned pointers. See the [package script](../../../../eng/embedded/package-smoke/link.sh) for the additional veneer handling.
+
+With stack trace data enabled, the sequential stack trace mapping still contains packed pointers. Run `python3 $SDK/strip-unaligned-relocs.py app.elf` before `3dsxtool` in that case. This relies on the loader mapping the segments at their link addresses.
 
 ## Host requirements
 
