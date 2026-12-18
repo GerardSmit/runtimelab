@@ -61,11 +61,12 @@ namespace ILCompiler.Compiler.Tests
             };
         }
 
-        private static LlvmIntrinsicILProvider CreateX86Provider(EcmaModule coreLib, string preset, string exclude = "")
+        private static LlvmIntrinsicILProvider CreateIsaProvider(EcmaModule coreLib, string preset, string exclude = "")
         {
             TargetArchitecture arch = coreLib.Context.Target.Architecture;
             var builder = new InstructionSetSupportBuilder(arch);
-            Assert.True(builder.AddSupportedInstructionSet(preset));
+            foreach (string isa in preset.Split(','))
+                Assert.True(builder.AddSupportedInstructionSet(isa));
             if (exclude.Length != 0)
                 Assert.True(builder.RemoveInstructionSetSupport(exclude));
             Assert.True(builder.ComputeInstructionSetFlags(128, false, out var supported, out var unsupported,
@@ -82,7 +83,7 @@ namespace ILCompiler.Compiler.Tests
         public void CpuPresetAndExclusionsApplyToManagedFamilies(string preset, string exclude, bool avx, bool avx2)
         {
             EcmaModule coreLib = LoadCoreLib(TargetArchitecture.X64);
-            var provider = CreateX86Provider(coreLib, preset, exclude);
+            var provider = CreateIsaProvider(coreLib, preset, exclude);
             foreach (string family in new[] { "Avx", "Avx2", "Fma", "Bmi1", "Bmi2", "Lzcnt" })
             {
                 var type = coreLib.GetType("System.Runtime.Intrinsics.X86"u8, System.Text.Encoding.UTF8.GetBytes(family));
@@ -121,16 +122,19 @@ namespace ILCompiler.Compiler.Tests
         [InlineData(TargetArchitecture.X64, "Avx512Vbmi2", 48)]
         [InlineData(TargetArchitecture.X64, "Avx512Bmm", 7)]
         [InlineData(TargetArchitecture.X86, "Avx512Bmm", 7)]
-        public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected)
+        public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected, string preset = null)
         {
             EcmaModule coreLib = LoadCoreLib(arch);
-            var provider = CreateX86Provider(coreLib, family == "Avx512Bmm" ? "avx512bmm" : "avx512v3");
-            var type = coreLib.GetType("System.Runtime.Intrinsics.X86"u8, System.Text.Encoding.UTF8.GetBytes(family));
-            IEnumerable<MethodDesc> methods = type.GetMethods();
-            if (type.GetNestedType("VL"u8) is MetadataType vl)
-                methods = methods.Concat(vl.GetMethods());
-            if (arch == TargetArchitecture.X64 && type.GetNestedType("X64"u8) is MetadataType x64)
-                methods = methods.Concat(x64.GetMethods());
+            var provider = CreateIsaProvider(coreLib, preset ?? (family == "Avx512Bmm" ? "avx512bmm" : "avx512v3"));
+            string ns = arch == TargetArchitecture.ARM64 ? "System.Runtime.Intrinsics.Arm" : "System.Runtime.Intrinsics.X86";
+            IEnumerable<MethodDesc> methods = coreLib.GetAllTypes().Where(type =>
+            {
+                MetadataType root = type;
+                while (root.ContainingType is MetadataType parent)
+                    root = parent;
+                return root.GetNamespace() == ns && root.GetName() == family &&
+                    InstructionSetSupport.GetHardwareIntrinsicId(arch, type) != "";
+            }).SelectMany(type => type.GetMethods());
 
             int count = 0;
             foreach (MethodDesc method in methods)

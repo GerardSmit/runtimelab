@@ -39,6 +39,7 @@
 #include "llvmavx512.h"
 #include "llvmavx512bmm.h"
 #include "llvmfma.h"
+#include "llvmtargetfeatures.h"
 #include "llvmadvsimd.h"
 
 void Llvm::setSimdAccessAlignment(Value* loadOrStore)
@@ -90,7 +91,7 @@ static void requireVectorFeatures(llvm::Function* function, unsigned width)
     const char* features = width == 512 ? "+sse4.2,+popcnt,+avx,+avx2,+fma,+avx512f,+avx512bw,+avx512cd,+avx512dq,+avx512vl"
                          : width == 256 ? "+sse4.2,+popcnt,+avx,+avx2,+fma"
                                         : "+sse4.2,+popcnt,+avx";
-    function->addFnAttr("target-features", features);
+    addTargetFeatures(function, features);
 }
 
 static llvm::Value* lowerVectorOperator(llvm::IRBuilder<>& builder, llvm::StringRef name, llvm::ArrayRef<llvm::Value*> args)

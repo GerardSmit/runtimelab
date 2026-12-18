@@ -27,12 +27,18 @@ namespace ILCompiler
                 _method = method;
                 var type = (MetadataType)method.OwningType;
                 var name = new StringBuilder("__naot_llvm_");
-                MetadataType family = type.ContainingType as MetadataType ?? type;
-                if (family.Name == "X86Serialize"u8 || (optional && (family.Name == "Avx2"u8 || family.Name == "Fma"u8 ||
-                    family.Name == "Avx512Vbmi"u8 || family.Name == "Avx512Vbmi2"u8)))
+                // BMI uses portable IR and needs no target-specific attributes.
+                MetadataType family = type;
+                while (family.ContainingType is MetadataType parent)
+                    family = parent;
+                if (family.Name == "X86Serialize"u8 || (optional && family.Name != "Bmi1"u8 && family.Name != "Bmi2"u8))
                     name.Append("Optional_");
-                if (type.ContainingType is MetadataType parent)
-                    name.Append(parent.GetName()).Append('_');
+                if (type.ContainingType is MetadataType container)
+                {
+                    if (container != family)
+                        name.Append(family.GetName()).Append('_');
+                    name.Append(container.GetName()).Append('_');
+                }
                 name.Append(type.HasInstantiation ? "Vector" : type.GetName()).Append('_').Append(method.GetName());
                 TypeDesc[] parameters = new TypeDesc[method.Signature.Length + 1];
                 Array.Fill(parameters, Context.GetWellKnownType(WellKnownType.IntPtr));

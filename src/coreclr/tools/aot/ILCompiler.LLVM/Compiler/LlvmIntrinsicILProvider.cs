@@ -121,10 +121,6 @@ namespace ILCompiler
         {
             bool avx512 = family.Name == "Avx512F"u8 || family.Name == "Avx512BW"u8 || family.Name == "Avx512CD"u8 ||
                 family.Name == "Avx512DQ"u8 || family.Name == "Avx512Vbmi"u8 || family.Name == "Avx512Vbmi2"u8;
-            bool wide = method.Context.Target.PointerSize == 8 && (type.Name == "X64"u8 || type.Name == "Arm64"u8);
-            if (type != family && (type.ContainingType != family || !(wide || (avx512 && type.Name == "VL"u8))))
-                return null;
-
             string id = InstructionSetSupport.GetHardwareIntrinsicId(method.Context.Target.Architecture, type);
             if (!_instructionSetMap.TryGetValue(id, out InstructionSet isa))
                 return null;
@@ -144,7 +140,7 @@ namespace ILCompiler
             if (HardwareIntrinsicHelpers.IsIsSupportedMethod(method))
                 return nestedProvider.GetMethodIL(method);
 
-            MethodDesc probe = required ? null : family.GetKnownMethod("get_IsSupported"u8, null);
+            MethodDesc probe = required ? null : type.GetKnownMethod("get_IsSupported"u8, null);
             if (direct)
                 return EmitIntrinsic(method, probe);
 
