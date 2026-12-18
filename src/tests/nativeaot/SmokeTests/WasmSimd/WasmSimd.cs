@@ -225,6 +225,12 @@ public static unsafe class Program
 
     private static void TestFloatingPoint()
     {
+        // Pairwise addition cancels the large values after each small addend rounds away.
+        Vector128<float> terms = Opaque(Vector128.Create(1e20f, 1f, -1e20f, 2f));
+        Check("Sum grouping", Vector128.Sum(terms) == 0f);
+        Check("Dot grouping", Vector128.Dot(terms, Opaque(Vector128.Create(1f))) == 0f);
+        Check("Sum negative zero", BitEquals(Vector128.Sum(Opaque(Vector128.Create(-0.0))), -0.0));
+
         Vector128<float> a = Vector128.Create(1.5f, -2.0f, float.NaN, 0.0f);
         Vector128<float> b = Vector128.Create(0.5f, -2.0f, float.NaN, -0.0f);
         CheckElements("Div", Opaque(a) / Opaque(b), i => a.GetElement(i) / b.GetElement(i));
