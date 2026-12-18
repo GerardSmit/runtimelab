@@ -37,20 +37,14 @@
     <RuntimeBasePath>..\..\Runtime.Base\src\</RuntimeBasePath>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(TargetsSingleThreadedLlvm)' != 'true'">
+  <!-- NAOT-LLVM: Only threaded runtimes use the portable thread pool and timer. -->
+  <PropertyGroup Condition="'$(TargetsSingleThreadedWasm)' != 'true'">
     <FeaturePortableThreadPool>true</FeaturePortableThreadPool>
     <FeaturePortableTimer>true</FeaturePortableTimer>
-    <!-- TODO-LLVM: Remove FeatureWasmManagedThreads in favor of WasmEnableThreads. -->
-    <FeatureWasmManagedThreads Condition="'$(WasmEnableThreads)' == 'true'">true</FeatureWasmManagedThreads>
-    <DefineConstants Condition="'$(WasmEnableThreads)' == 'true'">$(DefineConstants);FEATURE_WASM_MANAGED_THREADS</DefineConstants>
   </PropertyGroup>
   <PropertyGroup>
     <FeatureHardwareIntrinsics>true</FeatureHardwareIntrinsics>
     <FeatureSharedLowLevelLock>true</FeatureSharedLowLevelLock>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(TargetsLlvm)' == 'true'">
-    <FeaturePortableGetUnboxingStubTarget>true</FeaturePortableGetUnboxingStubTarget>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -152,9 +146,6 @@
     <Compile Include="Internal\Runtime\Augments\TypeLoaderCallbacks.cs" />
     <Compile Include="Internal\Runtime\Augments\StackTraceMetadataCallbacks.cs" />
     <Compile Include="Internal\Runtime\Augments\DynamicDelegateAugments.cs" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(FeaturePortableGetUnboxingStubTarget)' == 'true'">
-    <Compile Include="Internal\Runtime\CompilerServices\UnboxingStubTargetsMap.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Internal\Reflection\Extensions\NonPortable\CustomAttributeInheritanceRules.cs" />
@@ -324,29 +315,28 @@
     </Compile>
   </ItemGroup>
 
-  <!-- Things specific to the LLVM backend's codegen model (and the WASM platforms). -->
+  <!-- NAOT-LLVM: Sources for LLVM code generation and Wasm platforms. -->
   <ItemGroup Condition="'$(TargetsLlvm)' == 'true'">
     <Compile Include="Internal\Runtime\Augments\RuntimeAugments.Llvm.cs" />
+    <Compile Include="Internal\Runtime\CompilerServices\UnboxingStubTargetsMap.cs" />
     <Compile Include="Internal\Runtime\Augments\RuntimeAugments.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
     <Compile Include="System\Exception.NativeAot.Llvm.cs" />
-    <Compile Include="System\Exception.NativeAot.Llvm.NonBrowser.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
+    <Compile Include="System\Exception.NativeAot.Llvm.NonBrowser.cs" Condition="'$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Exception.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
-    <Compile Include="System\Diagnostics\StackTrace.NativeAot.Llvm.NonBrowser.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
+    <Compile Include="System\Diagnostics\StackTrace.NativeAot.Llvm.NonBrowser.cs" Condition="'$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Diagnostics\StackTrace.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
     <Compile Include="System\Diagnostics\StackFrame.NativeAot.Llvm.cs" />
-    <Compile Include="System\Diagnostics\StackFrame.NativeAot.Llvm.NonBrowser.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsBrowser)' != 'true'" />
+    <Compile Include="System\Diagnostics\StackFrame.NativeAot.Llvm.NonBrowser.cs" Condition="'$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Diagnostics\StackFrame.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
     <Compile Include="System\Threading\WasmJspi.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
     <Compile Include="System\Threading\WasmJspi.Browser.Threads.cs" Condition="'$(TargetsBrowser)' == 'true' and '$(WasmEnableThreads)' == 'true'" />
-    <Compile Include="System\Threading\Thread.NativeAot.Wasm.cs" Condition="'$(WasmEnableThreads)' == 'true'" />
+    <Compile Include="System\Threading\Thread.NativeAot.Wasm.cs" Condition="'$(TargetsWasm)' == 'true' and '$(WasmEnableThreads)' == 'true'" />
     <Compile Include="System\Threading\WasiEventLoop.Wasi.Threads.cs" Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' == 'true'" />
   </ItemGroup>
 
-  <!-- WASM-specific things. Keep in sync with Mono. -->
+  <!-- NAOT-LLVM: Single-threaded Wasm has no worker or finalizer threads. -->
   <PropertyGroup>
-    <MonoBclSourcesRoot>$([MSBuild]::NormalizePath('$(MonoProjectRoot)', 'System.Private.CoreLib', 'src'))</MonoBclSourcesRoot>
-    <FeatureSingleThread Condition="'$(TargetsSingleThreadedLlvm)' == 'true'">true</FeatureSingleThread>
-    <DefineConstants Condition="'$(FeatureSingleThread)' == 'true'">$(DefineConstants);FEATURE_SINGLE_THREADED</DefineConstants>
+    <DefineConstants Condition="'$(TargetsSingleThreadedWasm)' == 'true'">$(DefineConstants);FEATURE_SINGLE_THREADED</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -543,7 +533,8 @@
     <DefineConstants Condition="'$(Platform)' == 'arm'">FEATURE_64BIT_ALIGNMENT;$(DefineConstants)</DefineConstants>
     <DefineConstants Condition="'$(Platform)' == 'armel'">FEATURE_64BIT_ALIGNMENT;$(DefineConstants)</DefineConstants>
     <DefineConstants Condition="'$(Platform)' == 'wasm'">FEATURE_64BIT_ALIGNMENT;$(DefineConstants)</DefineConstants>
-    <DefineConstants Condition="'$(FeaturePortableGetUnboxingStubTarget)' == 'true'">FEATURE_PORTABLE_GET_UNBOXING_STUB_TARGET;$(DefineConstants)</DefineConstants>
+    <!-- NAOT-LLVM: Resolve unboxing stubs through the portable map. -->
+    <DefineConstants Condition="'$(TargetsLlvm)' == 'true'">FEATURE_PORTABLE_GET_UNBOXING_STUB_TARGET;$(DefineConstants)</DefineConstants>
 
     <IntermediatesDir>$(ArtifactsObjDir)\coreclr\$(TargetOS).$(TargetArchitecture).$(CoreCLRConfiguration)</IntermediatesDir>
     <IntermediatesDir Condition="'$(Ninja)' == 'false' and $([MSBuild]::IsOsPlatform('Windows'))">$(IntermediatesDir)\ide</IntermediatesDir>
@@ -559,10 +550,10 @@
       <Link>Runtime.Base\src\System\Runtime\GCStress.cs</Link>
     </Compile>
     <!-- NAOT-LLVM: native LLVM uses the regular finalizer thread. -->
-    <Compile Include="$(RuntimeBasePath)System\Runtime\__Finalizer.cs" Condition="'$(TargetsSingleThreadedLlvm)' != 'true'">
+    <Compile Include="$(RuntimeBasePath)System\Runtime\__Finalizer.cs" Condition="'$(TargetsSingleThreadedWasm)' != 'true'">
       <Link>Runtime.Base\src\System\Runtime\__Finalizer.cs</Link>
     </Compile>
-    <Compile Include="$(RuntimeBasePath)System\Runtime\__Finalizer.SingleThreaded.cs" Condition="'$(TargetsSingleThreadedLlvm)' == 'true'">
+    <Compile Include="$(RuntimeBasePath)System\Runtime\__Finalizer.SingleThreaded.cs" Condition="'$(TargetsSingleThreadedWasm)' == 'true'">
       <Link>Runtime.Base\src\System\Runtime\__Finalizer.SingleThreaded.cs</Link>
     </Compile>
     <Compile Include="$(RuntimeBasePath)System\Runtime\MethodTable.Runtime.cs">
