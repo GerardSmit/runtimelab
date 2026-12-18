@@ -231,6 +231,8 @@ int32_t SystemNative_MProtect(void* address, uint64_t length, int32_t protection
 // Calico immediately expires finite pthread waits. WUT arms an alarm before
 // entering OSWaitCond, so a short deadline can fire before the thread queues.
 // Register a stack waiter under the caller's lock to retain even a short pulse.
+// TODO-LLVM: emulates timed condition waits with a registered waiter; remove once Calico and WUT timed
+// condition waits work. See issue #461.
 #if defined(TARGET_NDS) || defined(TARGET_WIIU)
 #define EMBEDDED_TIMED_WAIT
 

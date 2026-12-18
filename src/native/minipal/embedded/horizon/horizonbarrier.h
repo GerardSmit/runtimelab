@@ -12,6 +12,8 @@ extern "C" {
 bool minipal_horizon_can_attach(void);
 bool minipal_horizon_multicore(void);
 
+// TODO-LLVM: only trusts a positive core number because some emulators leave r0 unchanged; remove once the
+// supported emulators return the result. See issue #460.
 // Some emulators leave r0 unchanged for this SVC. Require positive
 // identification of core 2 before exposing it to managed threads.
 static inline int minipal_horizon_cpu(void)

@@ -227,6 +227,7 @@ static void UnmaskActivationSignal()
 #endif
 }
 
+// NAOT-LLVM: Unused on the DS and Wii U, which poll timed waits.
 [[maybe_unused]] static void TimeSpecAdd(timespec* time, uint32_t milliseconds)
 {
     uint64_t nsec = time->tv_nsec + (uint64_t)milliseconds * tccMilliSecondsToNanoSeconds;
@@ -346,6 +347,8 @@ public:
     uint32_t Wait(uint32_t milliseconds)
     {
 #if defined(TARGET_NDS) || defined(TARGET_WIIU)
+        // TODO-LLVM: polls the deadline instead of a timed wait; remove once Calico and WUT timed condition
+        //   waits work. See issue #461.
         // NAOT-LLVM: Calico expires finite waits immediately and WUT can miss its timeout alarm.
         int64_t deadline = minipal_lowres_ticks() + milliseconds;
 #else
@@ -407,6 +410,7 @@ public:
                     }
                 }
 #else // HAVE_CLOCK_GETTIME_NSEC_NP
+                // NAOT-LLVM: See the deadline above.
 #if defined(TARGET_NDS) || defined(TARGET_WIIU)
                 if (minipal_lowres_ticks() >= deadline)
                     st = ETIMEDOUT;
