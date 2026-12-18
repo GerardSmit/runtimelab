@@ -410,6 +410,11 @@ HRESULT GCHeap::Initialize()
     {
         large_seg_size = get_valid_segment_size (TRUE);
         pin_seg_size = large_seg_size;
+#ifdef NAOT_EMBEDDED_GC_POH_SIZE_KB
+        // NAOT-LLVM: allow a separate initial pinned segment on small consoles.
+        if (!GCConfig::GetSegmentSize())
+            pin_seg_size = (size_t)NAOT_EMBEDDED_GC_POH_SIZE_KB * 1024;
+#endif
     }
     assert (g_theGCHeap->IsValidSegmentSize (seg_size));
 #ifdef WASM_UOH_SEGMENT_SIZE_VALID
@@ -1202,6 +1207,7 @@ void GCHeap::Relocate (Object** ppObject, ScanContext* sc,
 
     uint8_t* pheader;
 
+#ifdef FEATURE_LOH_COMPACTION // NAOT-LLVM: Optional on DS.
     if ((flags & GC_CALL_INTERIOR) && gc_heap::settings.loh_compaction)
     {
 #ifdef USE_REGIONS
@@ -1227,6 +1233,7 @@ void GCHeap::Relocate (Object** ppObject, ScanContext* sc,
             return;
         }
     }
+#endif // FEATURE_LOH_COMPACTION
 
     {
         pheader = object;

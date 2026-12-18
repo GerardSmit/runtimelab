@@ -11,6 +11,8 @@
 
 # The GC window is memory that the runtime takes at startup, see configureembedded.cmake.
 set(NAOT_EMBEDDED_SMALL_GC_SEGMENTS 1)
+include("${CMAKE_CURRENT_LIST_DIR}/gcsettings.cmake")
+naot_embedded_gc_defaults(2048 1024 1024 2048 8192)
 
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR mipsel)

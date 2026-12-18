@@ -117,6 +117,30 @@ add_custom_command(
           -I"${NATIVEAOT_RUNTIME_DIR}/Llvm" "${ASM_OFFSETS_CSPP}" >"${CMAKE_CURRENT_BINARY_DIR}/AsmOffsets.cs"
 )
 
+# NAOT-LLVM: Keep the native runtime and managed compiler experiments independent.
+if(CLR_CMAKE_TARGET_NDS)
+  foreach(target Runtime.Llvm Runtime.Llvm.GC.Workstation)
+    if(NAOT_NDS_RUNTIME_OZ)
+      target_compile_options(${target} PRIVATE -Oz)
+    endif()
+    if(NAOT_NDS_RUNTIME_THUMB)
+      target_compile_options(${target} PRIVATE -mthumb)
+    endif()
+  endforeach()
+endif()
+
+# NAOT-LLVM: Optimize the DS runtime across translation units, retaining a
+# native archive for devkitARM's GNU linker and its Calico linker script.
+if(CLR_CMAKE_TARGET_NDS AND NAOT_NDS_LTO)
+  find_program(NDS_LLD ld.lld HINTS "$ENV{LLVM_BIN}" REQUIRED)
+  target_compile_options(Runtime.Llvm PRIVATE -flto)
+  add_custom_command(TARGET Runtime.Llvm POST_BUILD
+    COMMAND ${NDS_LLD} -r --lto-O3 --whole-archive $<TARGET_FILE:Runtime.Llvm> -o nds-runtime.o
+    COMMAND ${CMAKE_AR} rcs nds-runtime.a nds-runtime.o
+    COMMAND ${CMAKE_COMMAND} -E rename nds-runtime.a $<TARGET_FILE:Runtime.Llvm>
+    VERBATIM)
+endif()
+
 install_static_library(Runtime.Llvm aotsdk nativeaot)
 install_static_library(Runtime.Llvm.ServerGC aotsdk nativeaot)
 install_static_library(EmulatedExceptionHandling aotsdk nativeaot)

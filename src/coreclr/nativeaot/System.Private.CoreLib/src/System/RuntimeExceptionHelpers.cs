@@ -26,6 +26,12 @@ namespace System
 
     internal static class RuntimeExceptionHelpers
     {
+#if TARGET_LLVM && !TARGET_WINDOWS
+        // NAOT-LLVM: Small embedded images can omit exception formatting and crash dumps.
+        [FeatureSwitchDefinition("Internal.Runtime.MinimalFailFast")]
+        private static bool MinimalFailFast => false;
+#endif
+
         //------------------------------------------------------------------------------------------------------------
         // @TODO: this function is related to throwing exceptions out of Rtm. If we did not have to throw
         // out of Rtm, then we would note have to have the code below to get a classlib exception object given
@@ -209,6 +215,11 @@ namespace System
 
         internal static void SerializeCrashInfo(RhFailFastReason reason, string? message, Exception? exception)
         {
+#if TARGET_LLVM && !TARGET_WINDOWS
+            // NAOT-LLVM: Unhandled exception notifications also enter this method directly.
+            if (MinimalFailFast)
+                return;
+#endif
             int previousState = Interlocked.CompareExchange(ref s_crashInfoPresent, -1, 0);
             if (previousState == 0)
             {
@@ -247,6 +258,24 @@ namespace System
             RhFailFastReason reason = RhFailFastReason.EnvironmentFailFast,
             IntPtr pExAddress = 0, IntPtr pExContext = 0)
         {
+#if TARGET_LLVM && !TARGET_WINDOWS
+            // NAOT-LLVM: Retain termination even when writing the diagnostic fails.
+            if (MinimalFailFast)
+            {
+                try
+                {
+                    if (Interlocked.CompareExchange(ref s_crashingThreadId, 1, 0) == 0)
+                    {
+                        Internal.Console.Error.Write(message ?? "Fatal runtime error.");
+                        Internal.Console.Error.WriteLine();
+                    }
+                }
+                catch { }
+                // Make the end of this path explicit to the IL scanner.
+                while (true)
+                    Interop.Sys.Abort();
+            }
+#endif
             int errorCode = 0;
 
             ulong currentThreadId = Thread.CurrentOSThreadId;

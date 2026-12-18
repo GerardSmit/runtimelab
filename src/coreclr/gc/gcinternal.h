@@ -3113,6 +3113,7 @@ size_t gc_heap::generation_unusable_fragmentation (generation* inst, int hn)
     }
 }
 
+#ifdef FEATURE_LOH_COMPACTION // NAOT-LLVM: Optional on DS.
 inline
 void gc_heap::check_loh_compact_mode (BOOL all_heaps_compacted_p)
 {
@@ -3126,6 +3127,7 @@ void gc_heap::check_loh_compact_mode (BOOL all_heaps_compacted_p)
         }
     }
 }
+#endif // FEATURE_LOH_COMPACTION
 
 inline
 gc_history_global* gc_heap::get_gc_data_global()
@@ -3342,11 +3344,13 @@ BOOL gc_heap::loh_pinned_plug_que_empty_p()
 }
 #endif // FEATURE_LOH_COMPACTION
 
+#ifdef FEATURE_LOH_COMPACTION // NAOT-LLVM: Optional on DS.
 inline
 mark* gc_heap::loh_pinned_plug_of (size_t bos)
 {
     return &loh_pinned_queue[bos];
 }
+#endif // FEATURE_LOH_COMPACTION
 
 #ifdef USE_REGIONS
 inline bool gc_heap::is_in_gc_range (uint8_t* o)
@@ -4562,6 +4566,10 @@ inline bool wasm_gc_large_soh_layout()
 // NAOT-LLVM: scale the initial SOH and two UOH reservations to the shared
 // window. The minimum combined reservation is 1 MiB. GCSegmentSize still
 // overrides the defaults. See eng/native/configureembedded.cmake.
+#ifdef NAOT_EMBEDDED_GC_SOH_SIZE_KB
+#define INITIAL_ALLOC ((size_t)NAOT_EMBEDDED_GC_SOH_SIZE_KB * 1024)
+#define LHEAP_ALLOC   ((size_t)NAOT_EMBEDDED_GC_LOH_SIZE_KB * 1024)
+#else
 inline size_t embedded_soh_size()
 {
     size_t limit = GCToOSInterface::GetVirtualMemoryLimit();
@@ -4570,6 +4578,7 @@ inline size_t embedded_soh_size()
 }
 #define INITIAL_ALLOC embedded_soh_size()
 #define LHEAP_ALLOC   (INITIAL_ALLOC / 2)
+#endif
 
 #else
 

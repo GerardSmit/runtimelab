@@ -174,10 +174,16 @@ static void RecommittedPagesAreZero()
     CHECK(EmbeddedReleaseMemory(range, 2 * PageSize));
 }
 
-static void FlatWindowSizeIsWholeBitmapWords()
+static void FlatWindowSizeIsPageAligned()
 {
-    // No _nativeaot_memory_size here, so the default, rounded up to 32 pages.
+#ifdef TARGET_NDS
+    CHECK(EmbeddedGetFlatWindowSize(PageSize) == PageSize);
+    CHECK(EmbeddedGetFlatWindowSize(PageSize + 1) == 2 * PageSize);
+    CHECK(EmbeddedGetFlatWindowSize(928 * 1024) == 928 * 1024);
+#else
     CHECK(EmbeddedGetFlatWindowSize(PageSize) == 32 * PageSize);
+    CHECK(EmbeddedGetFlatWindowSize(33 * PageSize) == 64 * PageSize);
+#endif
     CHECK(EmbeddedGetFlatWindowSize(64 * PageSize) == 64 * PageSize);
 }
 
@@ -191,7 +197,7 @@ int main()
     PartialReleaseFreesOnlyThoseRanges();
     FailedCommitRollsBack();
     RecommittedPagesAreZero();
-    FlatWindowSizeIsWholeBitmapWords();
+    FlatWindowSizeIsPageAligned();
 
     if (s_failures != 0)
     {

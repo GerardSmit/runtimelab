@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compile the managed SIMD smoke method without linking or booting a console.
+# Check managed SIMD, GC polling and volatile reads without linking or booting a console.
 set -euo pipefail
 
 os=${1:?expected a console name}
@@ -8,7 +8,7 @@ shift 2
 case "$os" in
     wii|gamecube|wiiu) arch=powerpc; format=elf32-powerpc ;;
     psp) arch=mipsel; format=elf32-mips ;;
-    horizon|vita) arch=arm; format=elf32-littlearm ;;
+    nds|horizon|vita) arch=arm; format=elf32-littlearm ;;
     *) echo "Unknown console: $os" >&2; exit 1 ;;
 esac
 
@@ -18,11 +18,12 @@ compiler=("${ILC:-ilc}")
 if [[ ${compiler[0]} == *.dll ]]; then compiler=(dotnet "${compiler[0]}"); fi
 flags=("$smoke" "$@" --targetos:linux --targetarch:"$arch" --codegen:llvm
     --codegenopt:LlvmConsole="$os" --codegenopt:JitVerifyLlvmIR=1
-    --singlemethodtypename:"EmbeddedSmoke.Simd, $(basename "$smoke" .dll)"
-    --singlemethodname:Check --nativelib -O)
+    --nativelib)
+assembly=$(basename "$smoke" .dll)
 
 for mode in native bitcode; do
-    "${compiler[@]}" "${flags[@]}" --codegenopt:ObjectWriter="$mode" -o:"$work/$mode.o"
+    "${compiler[@]}" "${flags[@]}" -O --singlemethodtypename:"EmbeddedSmoke.Simd, $assembly" \
+        --singlemethodname:Check --codegenopt:ObjectWriter="$mode" -o:"$work/$mode.o"
     methods=0
     data=0
     while IFS= read -r file; do
@@ -41,6 +42,9 @@ for mode in native bitcode; do
         methods=1
         if [[ "$mode" == native ]]; then
             case "$os" in
+                nds)
+                    llvm-readobj --arch-specific "$file" > "$work/attrs"
+                    grep -qi 'arm946e-s' "$work/attrs" ;;
                 horizon)
                     llvm-objdump -d --mcpu=mpcore "$file" > "$work/asm"
                     for op in uadd8 usub8 uadd16 usub16; do grep -qw "$op" "$work/asm"; done ;;
@@ -55,3 +59,50 @@ for mode in native bitcode; do
     done < "$work/$mode.results.txt"
     (( methods && data ))
 done
+
+# Check an integer loop in the size-oriented configuration used by games.
+# Its only volatile access is the runtime's GC trap probe.
+if [[ $os == nds ]]; then
+    flags+=(--codegenopt:LlvmNdsThumb=1 --codegenopt:LlvmConsoleOz=1)
+elif [[ $os == wiiu ]]; then
+    flags+=(--codegenopt:LlvmPpcDisableCrBits=1)
+fi
+"${compiler[@]}" "${flags[@]}" --Os --singlemethodtypename:"EmbeddedSmoke.Motion, $assembly" \
+    --singlemethodname:Advance --codegenopt:ObjectWriter=native -o:"$work/motion.o"
+methods=0
+while IFS= read -r file; do
+    if [[ "$file" == *.data.* ]]; then continue; fi
+    methods=1
+    llvm-readobj --relocations "$file" > "$work/relocs"
+    grep -qw RhpTrapThreads "$work/relocs"
+    grep -qw RhpGcPoll "$work/relocs"
+    if [[ $os == nds ]]; then
+        # The hot function uses ARM even when the module defaults to Thumb.
+        grep -qw R_ARM_CALL "$work/relocs"
+    fi
+    llvm-objdump -dr "$file" > "$work/asm"
+    if grep -Ew '__atomic_load_4|dmb|mcr|isync|sync' "$work/asm"; then
+        echo "Unexpected atomic helper or barrier in the GC probe for $os" >&2
+        exit 1
+    fi
+done < "$work/motion.results.txt"
+(( methods ))
+
+# The lighter trap probe must not change the ordering of managed volatile reads.
+case "$os" in
+    nds) acquire=__atomic_load_4 ;;
+    horizon) acquire=mcr ;;
+    vita) acquire=dmb ;;
+    psp) acquire=sync ;;
+    *) acquire=isync ;;
+esac
+"${compiler[@]}" "${flags[@]}" --Os --singlemethodtypename:"EmbeddedSmoke.Motion, $assembly" \
+    --singlemethodname:ReadPublished --codegenopt:ObjectWriter=native -o:"$work/published.o"
+methods=0
+while IFS= read -r file; do
+    if [[ "$file" == *.data.* ]]; then continue; fi
+    methods=1
+    llvm-objdump -dr "$file" > "$work/asm"
+    grep -qw "$acquire" "$work/asm"
+done < "$work/published.results.txt"
+(( methods ))

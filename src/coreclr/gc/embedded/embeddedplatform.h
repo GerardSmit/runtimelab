@@ -66,8 +66,7 @@ size_t EmbeddedPlatformCacheSize(void);
 void EmbeddedGetWindowCommitValues(uint64_t* limit, uint64_t* used);
 
 // The size of a flat window: _nativeaot_memory_size if the host defines it (like newlib's
-// _newlib_heap_size_user), or else the given default. The result is rounded up so that the window is a whole
-// number of bitmap words.
+// _newlib_heap_size_user), or else the given default. Round up to a page on DS and 32 pages elsewhere.
 size_t EmbeddedGetFlatWindowSize(size_t defaultSize);
 
 #ifdef __cplusplus

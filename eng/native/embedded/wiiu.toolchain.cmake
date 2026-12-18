@@ -1,5 +1,7 @@
 # Wii U Espresso, using devkitPPC and WUT.
 set(NAOT_EMBEDDED_SMALL_GC_SEGMENTS 1)
+include("${CMAKE_CURRENT_LIST_DIR}/gcsettings.cmake")
+naot_embedded_gc_defaults(2048 1024 1024 2048 131072)
 set(NAOT_EMBEDDED_GC_DIR wii)
 
 set(CMAKE_SYSTEM_NAME Generic)

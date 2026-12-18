@@ -1,9 +1,10 @@
 # The NativeAOT-LLVM embedded platforms
 
-The embedded platform family is the systems that the NativeAOT-LLVM runtime supports without an operating system that the Unix code of the runtime can run on: no virtual memory, no signals, no dynamic linker and no procfs, on newlib or a similar C library. A single static image runs on one to a few cores. Today the family is the Nintendo 3DS, the PS Vita, the PSP, the GameCube, the Wii and the Wii U. A bare-metal or RTOS board has the same profile and would join it.
+The embedded platform family is the systems that the NativeAOT-LLVM runtime supports without an operating system that the Unix code of the runtime can run on: no virtual memory, no signals, no dynamic linker and no procfs, on newlib or a similar C library. A single static image runs on one to a few cores. Today the family is the Nintendo DS and DS Lite, the Nintendo 3DS, the PS Vita, the PSP, the GameCube, the Wii and the Wii U. A bare-metal or RTOS board has the same profile and would join it.
 
 Each platform has a document that says how to build its SDK:
 
+- [Nintendo DS and DS Lite](nativeaot-llvm-nds.md)
 - [Horizon (Nintendo 3DS)](nativeaot-llvm-horizon.md)
 - [PS Vita](nativeaot-llvm-vita.md)
 - [PSP](nativeaot-llvm-psp.md)
@@ -18,7 +19,7 @@ A release has the SDK of each platform as `nativeaot-llvm-sdk-<os>-<version>.tar
 
 ## Layout
 
-The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in the way of `wasm`. What is specific to one platform is in a subfolder named after its OS (`horizon`, `psp`, `vita`, `wii`, `wiiu`). The build uses `CLR_CMAKE_TARGET_OS` unless the toolchain selects a shared source folder through `NAOT_EMBEDDED_PLATFORM_DIR`. GameCube shares the Wii sources. Wii U shares the GC layer through `NAOT_EMBEDDED_GC_DIR`.
+The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in the way of `wasm`. What is specific to one platform is in a subfolder named after its OS (`nds`, `horizon`, `psp`, `vita`, `wii`, `wiiu`). The build uses `CLR_CMAKE_TARGET_OS` unless the toolchain selects a shared source folder through `NAOT_EMBEDDED_PLATFORM_DIR`. GameCube shares the Wii sources. Wii U shares the GC layer through `NAOT_EMBEDDED_GC_DIR`.
 
 | Folder | What it holds |
 | --- | --- |
@@ -50,7 +51,7 @@ The compiler cannot run programs for the platform, and the SDKs declare function
 
 ## Compact object headers
 
-All six 32-bit embedded targets support experimental compact headers. The default is `OFF`. To opt in for a Wii U build, for example, run
+All seven 32-bit embedded targets support experimental compact headers. The default is `OFF`. To opt in for a Wii U build, for example, run
 
 ```bash
 export NAOT_EMBEDDED_COMPACT_OBJECT_HEADERS=ON
@@ -66,15 +67,21 @@ For fixed-size allocations with a known concrete type, ILC passes the physical a
 
 Identity hashes and monitors share a sparse table of dependent handles. A hash alone does not allocate a lock. Lookups validate cached indices and address buckets against the handle target. The first miss after a GC rebuilds the index under the table lock and releases dead handles. This costs time proportional to the table population. The backing arrays retain their capacity. Measure peak memory and contention for the application before enabling this option.
 
-For 32-bit builds with `FEATURE_SMALL_GC_SEGMENTS`, both layouts choose initial segment sizes from the shared memory window. Explicit GC settings still take precedence.
+### Flat window budgets
 
-| Window | Small object segment | Each large and pinned segment | Default minimum gen0 budget |
-| --- | --- | --- | --- |
-| Up to 4 MiB | 512 KiB | 256 KiB | 64 KiB |
-| Above 4 through 8 MiB | 1 MiB | 512 KiB | 128 KiB |
-| Above 8 MiB | 2 MiB | 1 MiB | Cache-based |
+The toolchain files in `eng/native/embedded` set the following defaults for both header layouts. All sizes are in KiB.
 
-Smaller segments leave space for growth and other window users. Flat windows still allocate the configured capacity at startup. Size `_nativeaot_memory_size` against the peak needs of the linked application, including native allocations and overhead.
+| Platform | Initial SOH | Initial LOH | Initial POH | SOH growth | Window |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DS and DS Lite | 512 | 128 | 128 | 256 | 1,536 |
+| GameCube | 2,048 | 1,024 | 1,024 | 2,048 | 6,144 |
+| PSP | 2,048 | 1,024 | 1,024 | 2,048 | 8,192 |
+| Wii | 2,048 | 1,024 | 1,024 | 2,048 | 16,384 |
+| Wii U | 2,048 | 1,024 | 1,024 | 2,048 | 131,072 |
+
+The CMake cache entries are `NAOT_EMBEDDED_GC_SOH_SIZE_KB`, `NAOT_EMBEDDED_GC_LOH_SIZE_KB`, `NAOT_EMBEDDED_GC_POH_SIZE_KB`, `NAOT_EMBEDDED_GC_GROWTH_SIZE_KB` and `NAOT_EMBEDDED_GC_WINDOW_SIZE_KB`. Use a fresh build directory after changing toolchain defaults. Explicit runtime segment settings and the host's `_nativeaot_memory_size` override their respective defaults. The collector requests a larger SOH segment if the survivors and minimum nursery budget would not fit in the growth segment. The host test without a profile still sizes segments from the window. Horizon and Vita retain their existing memory policies.
+
+The three initial segments share the window with the runtime, handle tables and other native users. A flat window takes its entire capacity at startup. Budget for executable code, stacks and the platform heap separately.
 
 To run the 32-bit collector test on x86 Linux with Clang and multilib C++ libraries, run
 
@@ -95,6 +102,7 @@ Build ILC and the LLVM32 JIT together with LLVM's ARM, Mips and PowerPC backends
 | --- | --- | --- |
 | `gamecube`, `wii`, `wiiu` | `powerpc` | 750, big-endian EABI |
 | `psp` | `mipsel` | MIPS II, o32, single-float |
+| `nds` | `arm` | ARM946E-S, ARMv5TE, soft-float |
 | `horizon` | `arm` | ARM11 MPCore, hard-float |
 | `vita` | `arm` | Cortex-A9, Thumb-2, hard-float |
 

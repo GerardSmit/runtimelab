@@ -282,12 +282,23 @@ bool RuntimeInstance::RegisterTypeManager(TypeManager * pTypeManager)
     return true;
 }
 
-FCIMPL4(TypeManagerHandle, RhpCreateTypeManager, HANDLE osModule, void* pModuleHeader, PTR_PTR_VOID pClasslibFunctions, uint32_t nClasslibFunctions)
+// NAOT-LLVM: o32 returns even a one-pointer struct through a hidden buffer.
+// The managed FCall returns this handle directly, with the shadow stack in a0.
+#if defined(TARGET_LLVM) && defined(TARGET_PSP)
+using TypeManagerResult = TypeManager*;
+#else
+using TypeManagerResult = TypeManagerHandle;
+#endif
+FCIMPL4(TypeManagerResult, RhpCreateTypeManager, HANDLE osModule, void* pModuleHeader, PTR_PTR_VOID pClasslibFunctions, uint32_t nClasslibFunctions)
 {
     TypeManager * typeManager = TypeManager::Create(osModule, pModuleHeader, pClasslibFunctions, nClasslibFunctions);
     GetRuntimeInstance()->RegisterTypeManager(typeManager);
 
+#if defined(TARGET_LLVM) && defined(TARGET_PSP)
+    return typeManager;
+#else
     return TypeManagerHandle::Create(typeManager);
+#endif
 }
 FCIMPLEND
 
