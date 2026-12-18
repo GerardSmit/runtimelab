@@ -7,6 +7,9 @@ sdk=${SDK:-$repo/artifacts/bin/coreclr/$os.arm.Release/aotsdk}
 out=${OUT:-$repo/artifacts/package-smoke/$os}
 sdk=$(realpath "$sdk")
 out=$(realpath "$out")
+if [[ $os == nds && ${NDS_CODE_MODE:-Static} != Static && -n ${NDS_OVERLAY_RULES:-} ]]; then
+    NDS_OVERLAY_RULES=$(realpath "$NDS_OVERLAY_RULES")
+fi
 host="$repo/eng/embedded/package-smoke/host.c"
 objects=()
 while IFS= read -r obj; do objects+=("$out/${obj##*/}"); done < "$out/app.results.txt"
@@ -80,11 +83,51 @@ case $os in
             # Keep the ARM9 load image below 0x022c0000 for this package heap profile.
             sed 's/LENGTH = 0x27c000/LENGTH = 0x2bc000/' "$DEVKITPRO/calico/lib/ds9.ld" > ds9-smoke.ld
             flags=(-mcpu=arm946e-s -mfloat-abi=soft -marm -specs="$DEVKITPRO/calico/share/ds9.specs")
+            rom=()
+            overlay="$repo/eng/embedded/nds/overlays"
+            mode=${NDS_CODE_MODE:-Static}
+            case "$mode" in
+                Static) ;;
+                Plan|Overlay)
+                    if [[ ${CONCURRENCY:-OFF} == ON || ${SMOKE_THREAD_STRESS:-OFF} == ON ]]; then
+                        echo "NDS150 overlays require a single execution context" >&2
+                        exit 1
+                    fi
+                    plan=(python3 "$overlay/banks.py" plan --rules "${NDS_OVERLAY_RULES:?set NDS_OVERLAY_RULES}")
+                    if [[ $mode == Plan ]]; then
+                        "${plan[@]}" --out overlay-plan "${objects[@]}"
+                        exit 0
+                    fi
+                    "${plan[@]}" --out banks --emit --script "$DEVKITPRO/calico/lib/ds9.ld" "${objects[@]}"
+                    cp banks/bank.ld ds9-smoke.ld
+                    for i in "${!objects[@]}"; do libs[i]="banks/${objects[i]##*/}"; done
+                    trace=${NDS_TRACE_ENTRIES:-0}
+                    [[ $trace =~ ^(0|[1-9][0-9]{0,4})$ ]] || { echo "Invalid NDS_TRACE_ENTRIES" >&2; exit 1; }
+                    arm-none-eabi-gcc "${flags[@]}" -Os -DDS -D__NDS__ -DARM9 -DNDS_TRACE_ENTRIES="$trace" -I"$DEVKITPRO/libnds/include" \
+                        -I"$DEVKITPRO/calico/include" -Ibanks -c "$overlay/loader.c" -o banks/loader.o
+                    arm-none-eabi-gcc "${flags[@]}" -c "$overlay/gate.S" -o banks/gate.o
+                    arm-none-eabi-gcc "${flags[@]}" -c banks/entries.S -o banks/entries.o
+                    libs=(banks/entries.o banks/gate.o banks/loader.o "${libs[@]}")
+                    defines+=(-DNDS_OVERLAYS)
+                    rom=(-d banks/rom)
+                    ;;
+                *) echo "NDS_CODE_MODE must be Static, Plan or Overlay" >&2; exit 1 ;;
+            esac
             arm-none-eabi-gcc "${flags[@]}" -DDS -D__NDS__ -DARM9 -I"$DEVKITPRO/libnds/include" -I"$DEVKITPRO/calico/include" "${defines[@]}" -c "$host" -o host.o
             arm-none-eabi-g++ "${flags[@]}" -T ds9-smoke.ld -Wl,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -L"$DEVKITPRO/libnds/lib" -L"$DEVKITPRO/calico/lib" -lnds9 -lcalico_ds9 -lm -Wl,--end-group
+            if [[ $mode == Overlay ]]; then
+                python3 "$overlay/banks.py" pack --out banks app.elf
+            fi
+            python3 "$overlay/banks.py" budget --reserve "${NDS_RUNTIME_RESERVE:-16384}" app.elf
             python3 "${host%/*}/specialize-arm-unwind.py" "$os" app.elf
             validate_instructions
-            ndstool -c app.nds -9 app.elf -7 "$DEVKITPRO/calico/bin/ds7_maine.elf"
+            if [[ $mode == Overlay ]]; then
+                ndstool -c banks/candidate.nds -9 app.elf -7 "$DEVKITPRO/calico/bin/ds7_maine.elf" "${rom[@]}"
+                python3 "$overlay/banks.py" verify-rom --out banks banks/candidate.nds
+                mv -f banks/candidate.nds app.nds
+            else
+                ndstool -c app.nds -9 app.elf -7 "$DEVKITPRO/calico/bin/ds7_maine.elf"
+            fi
         else
             if [[ ${FOOTPRINT:-OFF} == ON && ${MEASURE:-OFF} == ON ]]; then
                 libs+=(-Wl,--wrap=RhpGcPoll)

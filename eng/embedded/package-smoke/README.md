@@ -25,6 +25,9 @@ For DS source `eng/embedded/nds/profile.sh min` before building the SDK.
 The DS host uses a 960 KiB window, 16 KiB main stack and an expanded ARM9
 load region in a local copy of Calico's linker script.
 
+See [ARM9 overlays](../nds/overlays/README.md) to check a DS memory budget,
+plan banks or stream selected Thumb methods from NitroFS.
+
 ```bash
 smoke=eng/embedded/package-smoke
 dotnet build "$smoke/PackageSmoke.csproj" -c Release \

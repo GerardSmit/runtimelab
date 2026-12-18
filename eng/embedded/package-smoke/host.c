@@ -154,6 +154,10 @@ int main(void)
 #if defined(DS)
     consoleDemoInit();
     tickInit();
+#ifdef NDS_OVERLAYS
+    extern void nds_preload(void);
+    nds_preload();
+#endif
 #elif defined(WUT) && !defined(WIIU_HEADLESS)
     WHBProcInit();
     WHBLogConsoleInit();
@@ -202,6 +206,10 @@ int main(void)
 #endif
     smoke_report(smoke_result, 0);
 #if defined(DS)
+#ifdef NDS_OVERLAYS
+    extern volatile unsigned nds_loads, nds_hits, nds_peak;
+    printf("Loads %u hits %u peak %u\n", nds_loads, nds_hits, nds_peak);
+#endif
     for (;;) swiWaitForVBlank();
 #elif defined(CTR)
     while (aptMainLoop()) gspWaitForVBlank();

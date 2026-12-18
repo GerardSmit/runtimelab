@@ -1,6 +1,8 @@
 # Bounded ARM9 code overlays for NativeAOT-LLVM
 
-Design proposal for Nintendo DS. All settings, diagnostics and file formats below are proposed. No loader or compiler option is shipped by this document.
+See [Build and test ARM9 overlays](overlays/README.md) for the experimental package linker.
+It implements interchangeable slots with position-independent Thumb bodies. The architecture
+and acceptance criteria below are design goals, including the proposed MSBuild options.
 
 ## Decision
 
