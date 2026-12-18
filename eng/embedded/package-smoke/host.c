@@ -1,0 +1,188 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+#include <stdio.h>
+#if defined(DS)
+#include <nds.h>
+unsigned int __stacksize__ = 16 * 1024;
+#ifdef GAME_LOOP
+unsigned int _nativeaot_memory_size = GAME_WINDOW_KB * 1024;
+#elif defined(SMOKE_EXE)
+unsigned int _nativeaot_memory_size = 1024 * 1024;
+#else
+unsigned int _nativeaot_memory_size = 960 * 1024;
+#endif
+#elif defined(CTR)
+#include <3ds.h>
+#if defined(GAME_LOOP)
+unsigned int __stacksize__ = GAME_STACK_KB * 1024;
+u32 __ctru_heap_size = GAME_HEAP_KB * 1024;
+u32 __ctru_linear_heap_size = GAME_LINEAR_KB * 1024;
+#elif defined(SMOKE_THREAD_STRESS)
+// UnitTests starts 2048 short-lived threads before joining them.
+unsigned int __stacksize__ = 512 * 1024;
+u32 __ctru_heap_size = 24 * 1024 * 1024;
+u32 __ctru_linear_heap_size = 2 * 1024 * 1024;
+#elif defined(SMOKE_EXE)
+// Leave space for the two 2-million-element arrays in DynamicGenerics.
+unsigned int __stacksize__ = 512 * 1024;
+u32 __ctru_heap_size = 6 * 1024 * 1024;
+u32 __ctru_linear_heap_size = 2 * 1024 * 1024;
+#else
+unsigned int __stacksize__ = 256 * 1024;
+// The package test needs space for workers, but has no GPU assets.
+u32 __ctru_heap_size = 3 * 1024 * 1024;
+u32 __ctru_linear_heap_size = 128 * 1024;
+#endif
+#elif defined(OGC)
+#include <gccore.h>
+#elif defined(WUT)
+#include <coreinit/debug.h>
+#include <whb/log.h>
+#include <whb/proc.h>
+#include <coreinit/time.h>
+#include <whb/log_console.h>
+#include <coreinit/thread.h>
+#elif defined(SONY_PSP)
+#include <pspkernel.h>
+PSP_MODULE_INFO("PackageSmoke", 0, 1, 0);
+PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU);
+PSP_MAIN_THREAD_STACK_SIZE_KB(256);
+PSP_HEAP_SIZE_KB(4096);
+#elif defined(SONY_VITA)
+#include <psp2/kernel/clib.h>
+unsigned int sceUserMainThreadStackSize = 256 * 1024;
+#endif
+
+#ifdef GAME_LOOP
+#include "tests/GameLoop/metrics.h"
+#endif
+
+#if defined(SMOKE_EXE)
+#include <stdlib.h>
+void SystemNative_Exit(int code)
+{
+#if defined(CTR)
+    // Environment.Exit bypasses main's return path, including on successful tests.
+    extern volatile int smoke_result;
+    extern void smoke_report(int, int);
+    smoke_result = code;
+    smoke_report(code, 0);
+    while (aptMainLoop()) gspWaitForVBlank();
+#endif
+    exit(code);
+}
+
+void smoke_write(const unsigned short *text, int length)
+{
+    for (int i = 0; i < length; i++)
+    {
+        int ch = text[i] < 128 ? text[i] : '?';
+        putchar(ch);
+#if defined(CTR)
+        static FILE *log;
+        if (!log) log = fopen("sdmc:/smoke.log", "w");
+        if (log)
+        {
+            fputc(ch, log);
+            if (ch == '\n') fflush(log);
+        }
+#endif
+    }
+}
+
+extern int smoke_main(int argc, char **argv);
+static int package_smoke_run(void)
+{
+    char name[] = "SmokeTest";
+    char *args[] = {name, NULL};
+    return smoke_main(1, args);
+}
+#else
+extern int package_smoke_run(void);
+#endif
+// Allow headless emulators to read the return value even without stdout.
+volatile int smoke_result = -1;
+
+volatile int smoke_stage;
+void smoke_report(int value, int detail)
+{
+    smoke_stage = value;
+#if defined(WUT)
+    OSReport("PackageSmoke %d %x\n", value, detail);
+#elif defined(SONY_VITA)
+    sceClibPrintf("PackageSmoke %d %x\n", value, detail);
+#elif defined(OGC)
+    SYS_Report("PackageSmoke %d %x\n", value, detail);
+    printf("PackageSmoke %d %x\n", value, detail);
+#else
+    printf("PackageSmoke %d %x\n", value, detail);
+#endif
+}
+
+#ifdef WUT
+static OSThread worker;
+static unsigned char stack[512 * 1024] __attribute__((aligned(32)));
+static int run(int argc, void *arg)
+{
+    return package_smoke_run();
+}
+#endif
+
+int main(void)
+{
+#if defined(DS)
+    consoleDemoInit();
+    tickInit();
+#elif defined(WUT)
+    WHBProcInit();
+    WHBLogConsoleInit();
+#elif defined(CTR)
+#if defined(GAME_VRAM) || (!defined(SMOKE_EXE) && !defined(GAME_LOOP))
+    gfxInit(GSP_RGB565_OES, GSP_RGB565_OES, true);
+#else
+    gfxInitDefault();
+#endif
+    consoleInit(GFX_TOP, NULL);
+#elif defined(OGC)
+    VIDEO_Init();
+    GXRModeObj *mode = VIDEO_GetPreferredMode(NULL);
+    void *xfb = MEM_K0_TO_K1(SYS_AllocateFramebuffer(mode));
+    console_init(xfb, 20, 20, mode->fbWidth, mode->xfbHeight, mode->fbWidth * VI_DISPLAY_PIX_SZ);
+    VIDEO_Configure(mode);
+    VIDEO_SetNextFramebuffer(xfb);
+    VIDEO_SetBlack(false);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+#endif
+    smoke_result = -2;
+    smoke_report(smoke_result, 0);
+#ifdef WUT
+    if (!OSCreateThread(&worker, run, 0, NULL, stack + sizeof(stack), sizeof(stack), 16, OS_THREAD_ATTRIB_AFFINITY_CPU1))
+        return 2;
+    OSResumeThread(&worker);
+    int status;
+    // Draw only after managed work finishes. Concurrent WHB refreshes can stall Cemu.
+    OSJoinThread(&worker, &status);
+    WHBLogPrintf("PackageSmoke result %d", status);
+    WHBLogConsoleDraw();
+    smoke_result = status;
+#else
+    smoke_result = package_smoke_run();
+#endif
+    smoke_report(smoke_result, 0);
+#if defined(DS)
+    for (;;) swiWaitForVBlank();
+#elif defined(CTR)
+    while (aptMainLoop()) gspWaitForVBlank();
+#elif defined(OGC)
+    for (;;) VIDEO_WaitVSync();
+#elif defined(SONY_PSP)
+    sceKernelSleepThread();
+#elif defined(WUT)
+    while (WHBProcIsRunning()) OSSleepTicks(OSMillisecondsToTicks(100));
+    WHBLogConsoleFree();
+    WHBProcShutdown();
+#endif
+    return smoke_result == SMOKE_EXPECTED ? 0 : 1;
+}
