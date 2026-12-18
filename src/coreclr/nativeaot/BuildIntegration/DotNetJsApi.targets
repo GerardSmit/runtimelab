@@ -222,6 +222,9 @@
       <_DotNetJsGlobalizationConfig>"globalizationMode":"invariant",</_DotNetJsGlobalizationConfig>
       <_DotNetJsGlobalizationConfig Condition="'$(InvariantGlobalization)' != 'true'">"globalizationMode":"$(_DotNetJsGlobalizationMode)",</_DotNetJsGlobalizationConfig>
       <_DotNetJsIcuResources Condition="'$(InvariantGlobalization)' != 'true'">"icu":[@(_DotNetJsIcuFile->'{"name":"%(Filename)%(Extension)","virtualPath":"%(OriginalName)"}', ',')],</_DotNetJsIcuResources>
+      <!-- NAOT-LLVM: Select the loader before either build system embeds the boot config. -->
+      <_DotNetJsLoader>$(_DotNetJsDir)dotnet.js</_DotNetJsLoader>
+      <_DotNetJsLoader Condition="'$(WasmEnableSIMD)' != 'true'">$(_DotNetJsDir)dotnet.scalar.js</_DotNetJsLoader>
       <_DotNetJsBootConfig>{"mainAssemblyName":"$(TargetName)",$(_DotNetJsGlobalizationConfig)"resources":{"jsModuleNative":[{"name":"dotnet.native.js"}],"jsModuleRuntime":[{"name":"dotnet.runtime.js"}],$(_DotNetJsDiagnosticModule)$(_DotNetJsIcuResources)"wasmNative":[{"name":"dotnet.native.wasm"}]}}</_DotNetJsBootConfig>
     </PropertyGroup>
     <ItemGroup>
@@ -234,10 +237,10 @@
       <_FilesToCopyToNative Include="$(MSBuildThisFileDirectory)dotnet.workers.js" Condition="'$(WasmCloudflareWorkers)' == 'true'" />
       <_FilesToCopyToNative Include="@(WasmExtraFilesToDeploy)" /><!-- User defined extra files to be included in the build output -->
     </ItemGroup>
-    <WriteDotNetJsLoader SourcePath="$(_DotNetJsDir)dotnet.js" DestinationPath="$(NativeOutputPath)dotnet.js" BootConfig="$(_DotNetJsBootConfig)"
+    <WriteDotNetJsLoader SourcePath="$(_DotNetJsLoader)" DestinationPath="$(NativeOutputPath)dotnet.js" BootConfig="$(_DotNetJsBootConfig)"
                          Condition="'$(UsingMicrosoftNETSdkWebAssembly)' != 'true'" />
     <!-- The WebAssembly SDK writes the boot config into the loader itself. -->
-    <Copy SourceFiles="$(_DotNetJsDir)dotnet.js" DestinationFolder="$(NativeOutputPath)" Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true'" />
+    <Copy SourceFiles="$(_DotNetJsLoader)" DestinationFiles="$(NativeOutputPath)dotnet.js" Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true'" />
     <Copy SourceFiles="@(_FilesToCopyToNative)" DestinationFolder="$(NativeOutputPath)" />
   </Target>
 

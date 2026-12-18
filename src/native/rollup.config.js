@@ -42,10 +42,12 @@ const dotnetDTS = {
     onwarn
 };
 
-const dotnetJS = configure({
+// NAOT-LLVM: A scalar browser app needs a loader that can start without engine SIMD support.
+const dotnetJS = (wasmEnableSIMD) => configure({
+    wasmEnableSIMD,
     input: "./libs/Common/JavaScript/loader/dotnet.ts",
     output: [{
-        file: staticLibDestination + "/dotnet.js",
+        file: staticLibDestination + (wasmEnableSIMD ? "/dotnet.js" : "/dotnet.scalar.js"),
         intro: "/*! bundlerFriendlyImports */",
     }],
     terser: {
@@ -168,7 +170,9 @@ const libBrowserHost = configure({
 });
 
 export default defineConfig([
-    dotnetJS,
+    dotnetJS(true),
+    // NAOT-LLVM: Only NativeAOT ships both loaders.
+    ...(runtimeFlavor === "NativeAOT" ? [dotnetJS(false)] : []),
     dotnetDTS,
     libNativeBrowser,
     libBrowserUtils,
@@ -178,7 +182,7 @@ export default defineConfig([
     libBrowserHost,
 ]);
 
-function configure({ input, output, terser, external }) {
+function configure({ input, output, terser, external, wasmEnableSIMD }) {
     return {
         treeshake: !isDebug,
         input,
@@ -198,7 +202,7 @@ function configure({ input, output, terser, external }) {
         plugins: [
             nodeResolve(),
             regexReplace([...inlinefastCheck]),
-            consts(envConstants),
+            consts({ ...envConstants, wasmEnableSIMD }), // NAOT-LLVM: Select the loader's feature check at bundle time.
             typescript({
                 tsconfig: "./tsconfig.json",
             })

@@ -12,7 +12,7 @@ Set this property in the app's project:
 </PropertyGroup>
 ```
 
-The property links `libWasmGC.o` into the app, or on WASI `libWasmGCSimd.o` when `WasmEnableSIMD` is `true`. The browser runtime is always built with SIMD, so its one object has the SIMD scans. The object's `CreateGCHeap` replaces the runtime's weak one in [gcee.cpp](../gcee.cpp). The property also adds the runtime option `System.GC.WasmMarkSweep=true`, which makes the app pick the collector at startup. In such an app, `DOTNET_GCWasmMarkSweep=0` in the guest environment (or the runtime option set to `false`) keeps the workstation collector. Without the property the switch does nothing. Threaded builds (`WasmEnableThreads`) cannot use the property.
+The property links `libWasmGC.o` into the app, or `libWasmGCSimd.o` when `WasmEnableSIMD` is `true`. The object's `CreateGCHeap` replaces the runtime's weak one in [gcee.cpp](../gcee.cpp). The property also adds the runtime option `System.GC.WasmMarkSweep=true`, which makes the app pick the collector at startup. In such an app, `DOTNET_GCWasmMarkSweep=0` in the guest environment (or the runtime option set to `false`) keeps the workstation collector. Without the property the switch does nothing. Threaded builds (`WasmEnableThreads`) cannot use the property.
 
 The workstation collector is also kept when the app sets an explicit heap hard limit, a segment, region or budget size, or another tuning option that only the workstation collector honours. `UseWasmMarkSweep` in [wasmgc.cpp](wasmgc.cpp) has the full list. Heap verification (`DOTNET_HeapVerify=1`) and GC stress work with both collectors. The Server GC setting (which the Blazor SDK turns on) is ignored, as there is no server GC on single-threaded Wasm.
 

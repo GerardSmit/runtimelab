@@ -131,8 +131,11 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
             $Node = Get-NodeExecutable
             $FileToRun = Join-Path $PublishDir ($EntryFile ? $EntryFile : "$ProjectName.js")
 
-            Write-Host "Running: $Node $FileToRun"
-            $Output = & $Node $FileToRun 2>&1 | ForEach-Object { "$_" }
+            # V8 on x64 disables WebAssembly SIMD when SSSE3 is unavailable.
+            $NodeArgs = @()
+            if ($Variant -eq "-scalar" -and $HostArch -eq "x64") { $NodeArgs += "--no-enable-ssse3" }
+            Write-Host "Running: $Node $NodeArgs $FileToRun"
+            $Output = & $Node @NodeArgs $FileToRun 2>&1 | ForEach-Object { "$_" }
         }
         else
         {
@@ -241,6 +244,16 @@ else
     }
     if ($TargetOS -eq "browser")
     {
+        # Check the final module because a native archive can introduce SIMD even when ILC emits scalar code.
+        Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs" -Variant "-scalar" -PublishArgs @("-p:WasmEnableSIMD=false", "-p:WasmGCMarkSweep=true")
+        $SdkRoot = (Test-Path "$env:EMSDK/upstream/emscripten") ? "$env:EMSDK/upstream" : $env:EMSDK
+        $Module = Join-Path $WorkDir "publish" "smoke-test-js-scalar" "dotnet.native.wasm"
+        $Features = & (Join-Path $SdkRoot "bin" "wasm-opt$($IsWindows ? '.exe' : '')") $Module --print-features
+        if ($LastExitCode -ne 0 -or $Features -match 'simd')
+        {
+            Write-Error "Expected a SIMD-free browser module with WasmEnableSIMD=false"
+        }
+
         # The same application in a headless Chrome, whose APIs are stricter about the memory of the module than Node's.
         Test-Application "smoke-test" "SmokeTest" "run-in-browser.mjs"
         # Blocking waits that return to the event loop through JSPI (WasmEnableJspi).
