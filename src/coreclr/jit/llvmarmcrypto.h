@@ -179,6 +179,33 @@ class ArmCryptoLowering
         return m_builder.CreateInsertElement(Constant::getNullValue(vector), scalar, uint64_t(0));
     }
 
+    Value* sha1(StringRef name)
+    {
+        Type* i32 = m_builder.getInt32Ty();
+        Type* words = FixedVectorType::get(i32, 4);
+        if (name == "FixedRotate")
+        {
+            Value* hash = m_builder.CreateIntrinsic(Intrinsic::aarch64_crypto_sha1h, {load(i32, 0)});
+            return lowLane(FixedVectorType::get(i32, 2), hash);
+        }
+
+        Intrinsic::ID id = StringSwitch<Intrinsic::ID>(name)
+            .Case("HashUpdateChoose", Intrinsic::aarch64_crypto_sha1c)
+            .Case("HashUpdateMajority", Intrinsic::aarch64_crypto_sha1m)
+            .Case("HashUpdateParity", Intrinsic::aarch64_crypto_sha1p)
+            .Default(Intrinsic::not_intrinsic);
+        if (id != Intrinsic::not_intrinsic)
+        {
+            return m_builder.CreateIntrinsic(id, {load(words, 0), load(i32, 1), load(words, 2)});
+        }
+
+        id = StringSwitch<Intrinsic::ID>(name)
+            .Case("ScheduleUpdate0", Intrinsic::aarch64_crypto_sha1su0)
+            .Case("ScheduleUpdate1", Intrinsic::aarch64_crypto_sha1su1)
+            .Default(Intrinsic::not_intrinsic);
+        return call(id, words);
+    }
+
 public:
     ArmCryptoLowering(IRBuilder<>& builder, ArrayRef<Value*> storage) : m_builder(builder), m_storage(storage)
     {
@@ -201,6 +228,7 @@ public:
             .Case("Crc32", &ArmCryptoLowering::crc32)
             .Case("Dp", &ArmCryptoLowering::dotProduct)
             .Case("Rdm", &ArmCryptoLowering::roundedDoublingMultiply)
+            .Case("Sha1", &ArmCryptoLowering::sha1)
             .Default(nullptr);
         Value* value = lowerFamily == nullptr ? nullptr : (this->*lowerFamily)(name);
         return value == nullptr ? nullptr : m_builder.CreateAlignedStore(value, m_storage[0], Align(1));
