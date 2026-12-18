@@ -14,8 +14,8 @@ namespace Internal.Runtime
 
         private static void* ClrVirtualReserve(nuint size) => NativeMemory.AllocZeroed(size);
 
-        private static void* ClrVirtualCommit(void* pBase, nuint size) => pBase;
+        private static void* ClrVirtualCommit(void* pBase, nuint _) => pBase;
 
-        private static void ClrVirtualFree(void* pBase, nuint size) => NativeMemory.Free(pBase);
+        private static void ClrVirtualFree(void* pBase, nuint _) => NativeMemory.Free(pBase);
     }
 }
