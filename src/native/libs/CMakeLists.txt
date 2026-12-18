@@ -9,6 +9,11 @@ if ("${CMAKE_CURRENT_SOURCE_DIR}" STREQUAL "${CMAKE_SOURCE_DIR}")
     include(../../../eng/native/configurepaths.cmake)
     include(${CLR_ENG_NATIVE_DIR}/configurecompiler.cmake)
 
+    # NAOT-LLVM: Browser framework archives are shared with scalar NativeAOT applications.
+    if (CLR_CMAKE_TARGET_BROWSER AND CLR_CMAKE_RUNTIME_CORECLR)
+        add_compile_options(-mno-simd128)
+    endif()
+
     add_subdirectory(${CLR_SRC_NATIVE_DIR}/minipal minipal)
 endif()
 

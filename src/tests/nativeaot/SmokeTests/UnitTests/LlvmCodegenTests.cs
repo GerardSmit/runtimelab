@@ -23,10 +23,40 @@ internal static class LlvmCodegenTests
         TestLog2((1UL << 40) | 3, 33, 0x1234);
         TestRoundToEven(0.5, 0.5f);
         TestPlatformIntrinsics(0x0010000000000030);
+        TestUnsupportedIntrinsics();
+        TestSse(3);
+        TestVectorWidths(7, 11);
+        TestAdvSimd(3, 2);
+#pragma warning disable SYSLIB5003 // Exercise the experimental SVE APIs when targeted.
+        if (Sve.IsSupported)
+        {
+            Sve.SetFfr(Vector<byte>.Indices);
+            Vector<byte> mask = Sve.GetFfrByte();
+            if (mask[0] != 0 || mask[15] != byte.MaxValue ||
+                Sve.Add(Vector<int>.Indices, new Vector<int>(3))[3] != 6)
+                throw new Exception("Incorrect SVE arithmetic or first-fault state");
+        }
+#pragma warning restore SYSLIB5003
+        TestAvx(3);
+        TestAvx2(3);
+        TestAvx512(3);
+        if (Avx512Bmm.IsSupported)
+        {
+            Vector512<ushort> x = Vector512.Create((ushort)1);
+            Vector512<ushort> y = Vector512.Create(Vector256.Create((ushort)0x1011), Vector256.Create((ushort)0x1000));
+            Vector512<ushort> product = Avx512Bmm.BitMultiplyMatrix16x16WithXorReduction(x, x, y);
+            if (product.GetElement(0) != 0x1010 || product.GetElement(31) != 0x1001 ||
+                Avx512Bmm.ReverseBits(Vector128.Create((byte)1)).ToScalar() != 128)
+                throw new Exception("Incorrect AVX-512 BMM result");
+        }
+        TestFma(1.0f / 8192);
+        TestBmi1(0xB0);
+        TestBmi2(0xB0);
         TestCrc32(0x3837363534333231);
         TestVectorIntrinsics();
         TestVector128(Vector128.Create(-1, 2, -3, 4), Vector128.Create((byte)15, 0, 1, 2, 16, 255, 7, 8, 3, 4, 5, 6, 9, 10, 11, 12));
         TestStructAccess();
+        TestOutOfLineIntrinsics();
         TestAtomics64(0x1_0000_0001);
         TestGenericVirtualMethods();
         TestBlockAccess();
@@ -45,6 +75,217 @@ internal static class LlvmCodegenTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void TestBmi1(uint value)
+    {
+        if (Bmi1.X64.IsSupported != (Bmi1.IsSupported && Environment.Is64BitProcess))
+            throw new Exception("Inconsistent BMI1 flags");
+
+        if (Bmi1.IsSupported)
+        {
+            delegate*<uint, uint> reset = &Bmi1.ResetLowestSetBit;
+            if (Bmi1.AndNot(value, 255) != 0x4F || Bmi1.BitFieldExtract(value, 4, 3) != 3 ||
+                Bmi1.BitFieldExtract(value, 0xFF04) != 11 || Bmi1.BitFieldExtract(value, 32, 1) != 0 ||
+                Bmi1.ExtractLowestSetBit(value) != 16 || Bmi1.GetMaskUpToLowestSetBit(value) != 31 ||
+                reset(value) != 0xA0 || Bmi1.TrailingZeroCount(value) != 4 || Bmi1.TrailingZeroCount(0) != 32)
+                throw new Exception("Incorrect BMI1 result");
+        }
+
+        if (Bmi1.X64.IsSupported)
+        {
+            ulong wide = (ulong)value << 32;
+            if (Bmi1.X64.AndNot(wide, 0xFF00000000) != 0x4F00000000 || Bmi1.X64.BitFieldExtract(wide, 36, 3) != 3 ||
+                Bmi1.X64.BitFieldExtract(wide, 0xFF24) != 11 || Bmi1.X64.ExtractLowestSetBit(wide) != 1UL << 36 ||
+                Bmi1.X64.GetMaskUpToLowestSetBit(wide) != (1UL << 37) - 1 ||
+                Bmi1.X64.ResetLowestSetBit(wide) != 0xA000000000 || Bmi1.X64.TrailingZeroCount(wide) != 36)
+                throw new Exception("Incorrect 64-bit BMI1 result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void TestBmi2(uint value)
+    {
+        if (Bmi2.X64.IsSupported != (Bmi2.IsSupported && Environment.Is64BitProcess))
+            throw new Exception("Inconsistent BMI2 flags");
+
+        if (Bmi2.IsSupported)
+        {
+            uint low;
+            uint bits = Bmi2.ParallelBitExtract(value, 0xF0);
+            if (bits != 11 || Bmi2.ParallelBitDeposit(bits, 0xF0) != value ||
+                Bmi2.ZeroHighBits(value, 6) != 0x30 || Bmi2.ZeroHighBits(value, 256) != 0 ||
+                Bmi2.MultiplyNoFlags(value, uint.MaxValue) != value - 1 ||
+                Bmi2.MultiplyNoFlags(value, uint.MaxValue, &low) != value - 1 || low != 0U - value)
+                throw new Exception("Incorrect BMI2 result");
+        }
+
+        if (Bmi2.X64.IsSupported)
+        {
+            ulong low;
+            ulong wide = (ulong)value << 32;
+            ulong bits = Bmi2.X64.ParallelBitExtract(wide, 0xF000000000);
+            if (bits != 11 || Bmi2.X64.ParallelBitDeposit(bits, 0xF000000000) != wide ||
+                Bmi2.X64.ZeroHighBits(wide, 38) != 0x3000000000 ||
+                Bmi2.X64.MultiplyNoFlags(wide, ulong.MaxValue) != wide - 1 ||
+                Bmi2.X64.MultiplyNoFlags(wide, ulong.MaxValue, &low) != wide - 1 || low != 0UL - wide)
+                throw new Exception("Incorrect 64-bit BMI2 result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void TestSse(byte count)
+    {
+        if (Sse.IsSupported != X86Base.IsSupported || Sse2.IsSupported != X86Base.IsSupported ||
+            Sse3.IsSupported != X86Base.IsSupported || Ssse3.IsSupported != X86Base.IsSupported ||
+            Sse41.IsSupported != X86Base.IsSupported || Sse42.IsSupported != X86Base.IsSupported ||
+            Sse2.X64.IsSupported != X86Base.X64.IsSupported || Sse41.X64.IsSupported != X86Base.X64.IsSupported)
+            throw new Exception("Inconsistent SSE baseline");
+
+        if (Sse2.IsSupported)
+        {
+            Vector128<byte> bytes = Vector128<byte>.Indices;
+            delegate*<Vector128<byte>, byte, Vector128<byte>> shift = &Sse2.ShiftRightLogical128BitLane;
+            Vector128<byte> moved = shift(bytes, count);
+            if (Sse3.HorizontalAdd(Vector128.Create(2f), Vector128.Create(3f)).GetElement(2) != 6f ||
+                Ssse3.AlignRight(bytes, bytes, count).GetElement(15) != 2 ||
+                Sse41.Extract(Sse41.Insert(bytes, (byte)42, count), count) != 42)
+                throw new Exception("Incorrect SSE3, SSSE3 or SSE4.1 result");
+            if (moved.GetElement(0) != 3 || moved.GetElement(12) != 15 || moved.GetElement(13) != 0 ||
+                shift(bytes, 16) != Vector128<byte>.Zero ||
+                Sse2.ShiftLeftLogical128BitLane(bytes, 8).GetElement(15) != 7 ||
+                Sse2.AddSaturate(bytes, Vector128.Create((byte)250)).GetElement(9) != 255 ||
+                Sse2.MoveMask(Vector128.Create((byte)128)) != 65535 ||
+                Sse2.MultiplyAddAdjacent(Vector128.Create((short)2), Vector128.Create((short)3)).GetElement(0) != 12)
+                throw new Exception("Incorrect SSE2 result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TestVectorWidths(int left, int right)
+    {
+        if (Vector64.IsHardwareAccelerated != AdvSimd.IsSupported ||
+            (Vector256.IsHardwareAccelerated && !Avx2.IsSupported) ||
+            (Vector512.IsHardwareAccelerated && !Vector256.IsHardwareAccelerated))
+            throw new Exception("Inconsistent vector width flags");
+
+        // Exercise the same operators on processors with and without wide registers.
+        var native = System.Numerics.Vector<int>.Indices + new System.Numerics.Vector<int>(left);
+        int last = System.Numerics.Vector<int>.Count - 1;
+        if (native[last] != left + last || Unsafe.SizeOf<System.Numerics.Vector<int>>() != (last + 1) * sizeof(int))
+            throw new Exception("Incorrect native vector width");
+
+        Vector64<int> small = Vector64.Create(left, right) + Vector64.Create(right, left);
+        Vector256<int> medium = (Vector256.Create(left) * Vector256.Create(right)) - Vector256.Create(left);
+        Vector512<int> wide = (Vector512.Create(medium, Vector256.Create(left)) + Vector512.Create(right)) ^ Vector512.Create(1);
+        if (small.GetElement(1) != 18 || medium.GetElement(7) != 70 ||
+            wide.GetElement(0) != 80 || wide.GetElement(15) != 19)
+            throw new Exception("Incorrect vector arithmetic");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void TestAdvSimd(int value, byte index)
+    {
+        if (AdvSimd.IsSupported)
+        {
+            Vector128<int> input = Vector128.Create(value);
+            int* data = stackalloc int[4];
+            AdvSimd.Store(data, AdvSimd.Add(input, input));
+            if (AdvSimd.Extract(AdvSimd.LoadVector128(data), index) != 6 ||
+                !AdvSimd.Arm64.IsSupported || AdvSimd.Arm64.AddAcross(input).ToScalar() != 12)
+                throw new Exception("Incorrect AdvSimd result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TestAvx(int value)
+    {
+        if (Avx.IsSupported)
+        {
+            Vector256<float> input = Vector256.Create((float)value);
+            if (!Sse42.IsSupported || Avx.Add(input, input).GetElement(7) != 6 ||
+                Avx.MoveMask(Avx.Compare(input, input, FloatComparisonMode.OrderedEqualNonSignaling)) != 255)
+                throw new Exception("Incorrect AVX result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TestAvx512(int value)
+    {
+        if (Avx512F.IsSupported)
+        {
+            Vector512<int> x = Vector512.Create(value);
+            if (!Avx512F.VL.IsSupported || !Avx512BW.IsSupported || !Avx512DQ.IsSupported || !Avx512CD.IsSupported ||
+                Avx512F.Add(x, x).GetElement(15) != 6 ||
+                Avx512DQ.MultiplyLow(Vector512.Create((long)value), Vector512.Create(4L)).GetElement(7) != 12 ||
+                Avx512CD.LeadingZeroCount(x).GetElement(2) != 30 ||
+                Avx512BW.AddSaturate(Vector512.Create((byte)value), Vector512.Create((byte)254)).GetElement(63) != 255)
+                throw new Exception("Incorrect AVX-512 result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TestFma(float epsilon)
+    {
+        if (Fma.IsSupported)
+        {
+            // The product alone rounds to 1. Only a fused operation preserves the difference.
+            Vector128<float> a = Vector128.Create(1 + epsilon, 2, 3, 4);
+            Vector128<float> b = Vector128.Create(1 - epsilon);
+            Vector128<float> result = Fma.MultiplyAddScalar(a, b, Vector128.Create(-1f));
+            if (result.ToScalar() != -epsilon * epsilon || result.GetElement(3) != 4)
+                throw new Exception("Incorrect FMA result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void TestAvx2(int value)
+    {
+        if (Avx2.IsSupported)
+        {
+            int* data = stackalloc int[2] { value, value + 1 };
+            Vector256<int> gathered = Avx2.GatherVector256(data, Vector256.Create(1), 4);
+            if (!Avx.IsSupported || Avx2.Add(gathered, gathered).GetElement(7) != 8)
+                throw new Exception("Incorrect AVX2 result");
+        }
+    }
+
+    private static unsafe void TestUnsupportedIntrinsics()
+    {
+        if (Avx2.IsSupported)
+        {
+            try
+            {
+                _ = Avx2.GatherVector128((int*)null, Vector128<int>.Zero, 3);
+                throw new Exception("Expected a gather scale exception");
+            }
+            catch (ArgumentOutOfRangeException) { }
+        }
+        if (Avx10v1.V512.X64.IsSupported && (!Environment.Is64BitProcess || !Avx10v1.V512.IsSupported))
+            throw new Exception("Inconsistent nested AVX10 support");
+
+        // Exercise both a direct call and an address-taken intrinsic with no implementation.
+        if (!Avx.IsSupported)
+        {
+            try
+            {
+                _ = Avx.Add(Vector256<float>.Zero, Vector256<float>.Zero);
+                throw new Exception("Unsupported AVX operation returned");
+            }
+            catch (PlatformNotSupportedException) { }
+        }
+
+        if (!AdvSimd.IsSupported)
+        {
+            delegate*<Vector128<int>, Vector128<int>, Vector128<int>> add = &AdvSimd.Add;
+            try
+            {
+                _ = add(default, default);
+                throw new Exception("Unsupported AdvSimd operation returned");
+            }
+            catch (PlatformNotSupportedException) { }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void TestPlatformIntrinsics(ulong value)
     {
         if (X86Base.IsSupported != (RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.X86) ||
@@ -60,15 +301,37 @@ internal static class LlvmCodegenTests
             bool popcnt = (X86Base.CpuId(1, 0).Ecx & (1 << 23)) != 0;
             bool lzcnt = (uint)X86Base.CpuId(unchecked((int)0x80000000), 0).Eax >= 0x80000001 &&
                 (X86Base.CpuId(unchecked((int)0x80000001), 0).Ecx & (1 << 5)) != 0;
-            if (Popcnt.IsSupported != popcnt || Lzcnt.IsSupported != lzcnt)
-                throw new Exception("x86 features disagree with CPUID");
+            // POPCNT is in NativeAOT's x86-64-v2 baseline. LZCNT requires a higher
+            // instruction set, even when the host CPU reports it.
+            if (Popcnt.IsSupported != popcnt || (Lzcnt.IsSupported && !lzcnt))
+                throw new Exception("Enabled x86 features disagree with CPUID");
 
 #pragma warning disable SYSLIB5004 // X86Base.DivRem is experimental.
             if (X86Base.DivRem((uint)value, 1u, 3u) != (1431655781u, 1u) ||
                 X86Base.DivRem((uint)value, -1, 3) != (-1431655749, -1))
                 throw new Exception("Incorrect x86 division");
+            try
+            {
+                _ = X86Base.DivRem((uint)value, 0u, 0u);
+                throw new Exception("Missing x86 divide-by-zero exception");
+            }
+            catch (DivideByZeroException) { }
+            try
+            {
+                _ = X86Base.DivRem((uint)value, 3u, 3u);
+                throw new Exception("Missing x86 quotient overflow");
+            }
+            catch (OverflowException) { }
             if (X86Base.X64.IsSupported)
             {
+                if (X86Base.X64.DivRem(1ul << 63, -1L, 1L) != (long.MinValue, 0L))
+                    throw new Exception("Incorrect minimum signed quotient");
+                try
+                {
+                    _ = X86Base.X64.DivRem(1ul << 63, -1L, -1L);
+                    throw new Exception("Missing signed quotient overflow");
+                }
+                catch (OverflowException) { }
                 if (X86Base.X64.DivRem(2ul, 1ul, 3ul) != (6148914691236517206ul, 0ul) ||
                     X86Base.X64.DivRem(1ul, -1L, 2L) != (-long.MaxValue, -1L) ||
                     Math.BigMul(value, ulong.MaxValue, out ulong low) != value - 1 || low != 0 - value ||
@@ -270,6 +533,43 @@ internal static class LlvmCodegenTests
         UpdateCounters(ref counters);
         if (counters.First != 2 || counters.Second != 3)
             throw new Exception("Incorrect atomic field access");
+    }
+
+    // Taking the address also tests the body ILC supplies when the caller cannot expand the intrinsic.
+    private static unsafe void TestOutOfLineIntrinsics()
+    {
+        delegate*<ref byte, byte, byte> exchangeByte = &Interlocked.Exchange;
+        delegate*<ref byte, byte, byte, byte> compareByte = &Interlocked.CompareExchange;
+        delegate*<ref ushort, ushort, ushort> exchangeShort = &Interlocked.Exchange;
+        delegate*<ref ushort, ushort, ushort, ushort> compareShort = &Interlocked.CompareExchange;
+        delegate*<ref int, int, int> exchangeInt = &Interlocked.Exchange;
+        delegate*<ref int, int, int, int> compareInt = &Interlocked.CompareExchange;
+        delegate*<ref long, long, long> exchangeLong = &Interlocked.Exchange;
+        delegate*<ref long, long, long, long> compareLong = &Interlocked.CompareExchange;
+
+        byte b = 0xFF;
+        ushort s = 0xFFFF;
+        int i = -1;
+        long l = 1L << 40;
+        if (exchangeByte(ref b, 0x80) != 0xFF || compareByte(ref b, 1, 0x80) != 0x80 || b != 1 ||
+            exchangeShort(ref s, 0x8000) != 0xFFFF || compareShort(ref s, 2, 0x8000) != 0x8000 || s != 2 ||
+            exchangeInt(ref i, 4) != -1 || compareInt(ref i, 3, 5) != 4 || i != 4 ||
+            exchangeLong(ref l, -1) != 1L << 40 || compareLong(ref l, 4, -1) != -1 || l != 4)
+            throw new Exception("Incorrect out-of-line interlocked operation");
+
+        if (Popcnt.IsSupported)
+        {
+            delegate*<uint, uint> count = &Popcnt.PopCount;
+            if (count(0x80000001) != 2)
+                throw new Exception("Incorrect out-of-line population count");
+        }
+
+        if (ArmBase.Arm64.IsSupported)
+        {
+            delegate*<long, int> count = &ArmBase.Arm64.LeadingSignCount;
+            if (count(-1) != 63 || count(long.MinValue) != 0)
+                throw new Exception("Incorrect out-of-line leading sign count");
+        }
     }
 
     // NAOT-LLVM: 64-bit atomics on 32-bit targets must not tear between the two halves of the value, also

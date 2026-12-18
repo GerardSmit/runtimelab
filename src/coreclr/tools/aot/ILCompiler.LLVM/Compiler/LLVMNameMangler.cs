@@ -26,7 +26,22 @@ namespace ILCompiler
             _typeNames.TryGetValue(type, out Utf8String name) ? name : _typeNames.GetOrAdd(type, base.GetMangledTypeName(type));
 
         public override Utf8String GetMangledMethodName(MethodDesc method) =>
-            _methodNames.TryGetValue(method, out Utf8String name) ? name : _methodNames.GetOrAdd(method, base.GetMangledMethodName(method));
+            method is LlvmIntrinsicILProvider.IntrinsicMarker marker ? marker.Symbol :
+            _methodNames.TryGetValue(method, out Utf8String name) ? name : _methodNames.GetOrAdd(method, MangleMethod);
+
+        private Utf8String MangleMethod(MethodDesc method)
+        {
+            Utf8String name = base.GetMangledMethodName(method);
+            if (method.Context.Target.Architecture == TargetArchitecture.ARM64 &&
+                method.OwningType is MetadataType type && type.Name == "Sve"u8 && type.IsIntrinsic &&
+                type.Namespace == "System.Runtime.Intrinsics.Arm"u8)
+            {
+                string operation = method.GetName();
+                if (operation.Contains("Ffr") || operation.Contains("FirstFaulting") || operation.Contains("NonFaulting"))
+                    return new Utf8String("__naot_ffr_" + name.ToString());
+            }
+            return name;
+        }
 
         public override Utf8String GetMangledFieldName(FieldDesc field) =>
             _fieldNames.TryGetValue(field, out Utf8String name) ? name : _fieldNames.GetOrAdd(field, base.GetMangledFieldName(field));

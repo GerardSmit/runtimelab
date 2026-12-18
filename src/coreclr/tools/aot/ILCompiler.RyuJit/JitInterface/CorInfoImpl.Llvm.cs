@@ -140,40 +140,47 @@ namespace Internal.JitInterface
             var _this = GetThis(thisHandle);
             var node = (ISymbolNode)_this.HandleToObject(symbolHandle);
 
-            MethodDesc method = null;
+            // Lowering only needs to know whether a direct call targets a native leaf import.
+            if (pSig == null)
+                return node is RuntimeImportMethodNode import ? GetLeafImportConvention(import.Method) : 0;
+
+            MethodDesc method;
             if (node is IMethodNode { Offset: 0 } methodNode)
             {
                 method = methodNode.Method;
             }
-
-            if (method != null)
+            else if (node is not ExternFunctionSymbolNode symbol ||
+                     !_this._compilation.NodeFactory.ExternFunctionSignatures.TryGetRuntimeImport(
+                         _this._compilation.NodeFactory, symbol.Utf8Name, out method))
             {
-                _this.Get_CORINFO_SIG_INFO(method, pSig, scope: null);
-                if (method.IsUnmanagedCallersOnly)
-                {
-                    pSig->callConv = CorInfoCallConv.CORINFO_CALLCONV_UNMANAGED;
-                    // NAOT-LLVM: on native targets, the calling convention comes from the method's attributes, not
-                    // the managed MethodDef signature. Reserve zero for non-function symbols. WASM has one native
-                    // convention, which still classifies structs differently from the managed one (e.g. Int128).
-                    return 1 + (int)(method.Context.Target.IsWasm
-                        ? CorInfoCallConvExtension.C
-                        : GetUnmanagedCallConv(method, out _));
-                }
-                return 1;
+                return 0;
             }
 
-            // Extern function symbols (e. g. the allocators that object allocator lookups resolve to) are runtime functions:
-            // their signatures come from their "RuntimeImport" declarations.
-            if (node is ExternFunctionSymbolNode externSymbolNode &&
-                _this._compilation.NodeFactory.ExternFunctionSignatures.TryGetRuntimeImport(
-                    _this._compilation.NodeFactory, externSymbolNode.Utf8Name, out MethodDesc runtimeImport))
+            _this.Get_CORINFO_SIG_INFO(method, pSig, scope: null);
+            int leaf = GetLeafImportConvention(method);
+            if (leaf != 0)
             {
-                _this.Get_CORINFO_SIG_INFO(runtimeImport, pSig, scope: null);
-                return 1;
+                pSig->callConv = CorInfoCallConv.CORINFO_CALLCONV_UNMANAGED;
+                return leaf;
             }
-
-            return 0;
+            if (method.IsUnmanagedCallersOnly)
+            {
+                pSig->callConv = CorInfoCallConv.CORINFO_CALLCONV_UNMANAGED;
+                // WASM has one native convention, which still classifies structs differently from managed calls.
+                return 1 + (int)(method.Context.Target.IsWasm
+                    ? CorInfoCallConvExtension.C
+                    : GetUnmanagedCallConv(method, out _));
+            }
+            return 1;
         }
+
+        // Zero is reserved for a missing signature. Managed calls use one.
+        private static int GetLeafImportConvention(MethodDesc method) => LlvmAbi.GetLeafImportConvention(method) switch
+        {
+            UnmanagedCallingConventions.Cdecl => 1 + (int)CorInfoCallConvExtension.C,
+            UnmanagedCallingConventions.Fastcall => 1 + (int)CorInfoCallConvExtension.Fastcall,
+            _ => 0,
+        };
 
         private static CorInfoCallConvExtension GetLlvmVectorCallConvention(UnmanagedCallingConventions conventions, out bool suppressGCTransition)
         {

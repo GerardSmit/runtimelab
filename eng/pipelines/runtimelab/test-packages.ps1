@@ -92,15 +92,15 @@ function Get-NodeExecutable
 # Publishes the application in the directory "$SourceName" next to this script and runs it.
 # "$EntryFile" is the JS file to run for an application which is started from JS.
 # "$Dehydrated" tells whether the compiler should dehydrate the data of the application (IlcDehydrate).
-function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @())
+function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @(), [string]$Variant = "")
 {
     # The project lives in a subdirectory so that the package cache (see NuGet.config above) is not
     # picked up by the default item globs of the project.
-    $AppDir = Join-Path $WorkDir $SourceName
+    $AppDir = Join-Path $WorkDir "$SourceName$Variant"
     New-Item -ItemType Directory -Force $AppDir | Out-Null
     Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $SourceName "*") $AppDir
 
-    $PublishDir = Join-Path $WorkDir "publish" $SourceName
+    $PublishDir = Join-Path $WorkDir "publish" "$SourceName$Variant"
 
     Push-Location $AppDir
     try
@@ -131,8 +131,11 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
             $Node = Get-NodeExecutable
             $FileToRun = Join-Path $PublishDir ($EntryFile ? $EntryFile : "$ProjectName.js")
 
-            Write-Host "Running: $Node $FileToRun"
-            $Output = & $Node $FileToRun 2>&1 | ForEach-Object { "$_" }
+            # V8 on x64 disables WebAssembly SIMD when SSSE3 is unavailable.
+            $NodeArgs = @()
+            if ($Variant -eq "-scalar" -and $HostArch -eq "x64") { $NodeArgs += "--no-enable-ssse3" }
+            Write-Host "Running: $Node $NodeArgs $FileToRun"
+            $Output = & $Node @NodeArgs $FileToRun 2>&1 | ForEach-Object { "$_" }
         }
         else
         {
@@ -213,6 +216,14 @@ else
     }
     # Native LLVM targets dehydrate data like regular NativeAOT: on Windows only when the project asks for it, which this one does.
     Test-Application "smoke-test" "SmokeTest" -Dehydrated $IsNative
+    if ($TargetOS -eq "wasi" -and $AppConfig -eq "Release")
+    {
+        # Publish each mode from scratch so the test exercises the linked runtime callback table.
+        foreach ($Mode in "full", "thin")
+        {
+            Test-Application "smoke-test" "SmokeTest" -Variant "-$Mode" -PublishArgs "-p:IlcLlvmLto=$Mode"
+        }
+    }
     # The reflection-based JSON resolver with TrimUnusedJsonConverters.
     Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $DehydratesByDefault
     # Server-side rendering of Razor components to HTML (HtmlRenderer), without a web server.
@@ -233,6 +244,16 @@ else
     }
     if ($TargetOS -eq "browser")
     {
+        # Check the final module because a native archive can introduce SIMD even when ILC emits scalar code.
+        Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs" -Variant "-scalar" -PublishArgs @("-p:WasmEnableSIMD=false", "-p:WasmGCMarkSweep=true")
+        $SdkRoot = (Test-Path "$env:EMSDK/upstream/emscripten") ? "$env:EMSDK/upstream" : $env:EMSDK
+        $Module = Join-Path $WorkDir "publish" "smoke-test-js-scalar" "dotnet.native.wasm"
+        $Features = & (Join-Path $SdkRoot "bin" "wasm-opt$($IsWindows ? '.exe' : '')") $Module --print-features
+        if ($LastExitCode -ne 0 -or $Features -match 'simd')
+        {
+            Write-Error "Expected a SIMD-free browser module with WasmEnableSIMD=false"
+        }
+
         # The same application in a headless Chrome, whose APIs are stricter about the memory of the module than Node's.
         Test-Application "smoke-test" "SmokeTest" "run-in-browser.mjs"
         # Blocking waits that return to the event loop through JSPI (WasmEnableJspi).

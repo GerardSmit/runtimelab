@@ -16,6 +16,8 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <PropertyGroup Condition="'$(_targetArchitecture)' == 'wasm'">
     <NativeCodeGen>llvm</NativeCodeGen>
+    <!-- NAOT-LLVM: Omit native DWARF from optimized Wasm unless debugging was requested. -->
+    <NativeDebugSymbols Condition="'$(NativeDebugSymbols)' == '' and '$(Optimize)' == 'true' and '$(WasmEmitSourceMap)' != 'true'">false</NativeDebugSymbols>
   </PropertyGroup>
 
   <!-- NAOT-LLVM: LLVM code generation for non-WASM targets produces LLVM IR/bitcode that is compiled with clang and linked with the platform linker. -->
@@ -146,8 +148,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- These LLVM options are public and supported. -->
     <WasmEnableJSBigIntIntegration Condition="'$(WasmEnableJSBigIntIntegration)' == ''">true</WasmEnableJSBigIntIntegration>
     <WasmEnableNonTrappingFloatToIntConversions Condition="'$(WasmEnableNonTrappingFloatToIntConversions)' == ''">true</WasmEnableNonTrappingFloatToIntConversions>
-    <!-- SIMD (Vector128 acceleration, "v128" instructions) is experimental and incomplete, so it is opt-in. -->
-    <WasmEnableSIMD Condition="'$(WasmEnableSIMD)' == ''">false</WasmEnableSIMD>
+    <!-- NAOT-LLVM: Use SIMD128 on browser and WASI unless the application targets a scalar engine. -->
+    <WasmEnableSIMD Condition="'$(WasmEnableSIMD)' == '' and ('$(_targetOS)' == 'browser' or '$(_targetOS)' == 'wasi') and !$(IlcInstructionSet.Contains('-simd128'))">true</WasmEnableSIMD>
     <IlcInstructionSet Condition="'$(WasmEnableSIMD)' == 'true' and '$(IlcInstructionSet)' == ''">simd128</IlcInstructionSet>
     <IlcInstructionSet Condition="'$(WasmEnableSIMD)' == 'true' and !$(IlcInstructionSet.Contains('simd128'))">$(IlcInstructionSet),simd128</IlcInstructionSet>
     <!-- Most browsers support WASM EH, so we enable it by default. This is aligned with the upstream behavior. -->
@@ -771,9 +773,9 @@ The .NET Foundation licenses this file to you under the MIT license.
       <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.Native.TimeZoneData.Invariant.a" Condition="'$(InvariantTimezone)' == 'true'" />
       <NativeLibrary Include="$(IlcSdkPath)libbootstrapper.o" Condition="'$(IlcIsLibLikeApp)' != 'true'" />
       <NativeLibrary Include="$(IlcSdkPath)libbootstrapperdll.o" Condition="'$(IlcIsLibLikeApp)' == 'true'" />
-      <!-- NAOT-LLVM: the opt-in collector, see Microsoft.NETCore.Native.Wasm.targets. -->
+      <!-- NAOT-LLVM: Select the collector and runtime variants in Microsoft.NETCore.Native.Wasm.targets. -->
       <NativeLibrary Include="$(IlcSdkPath)libWasmGC$(_WasmGCSimdSuffix).o" Condition="'$(WasmGCMarkSweep)' == 'true'" />
-      <NativeLibrary Include="$(IlcSdkPath)libPortableRuntime.a" />
+      <NativeLibrary Include="$(IlcSdkPath)libPortableRuntime$(_WasmRuntimeSimdSuffix).a" />
       <NativeLibrary Include="$(IlcSdkPath)libstandalonegc-disabled$(LibFileExt)" />
       <NativeLibrary Include="$(IlcSdkPath)libaotminipal.a" />
       <NativeLibrary Include="$(IlcSdkPath)libCppExceptionHandling.a" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'cpp'" />

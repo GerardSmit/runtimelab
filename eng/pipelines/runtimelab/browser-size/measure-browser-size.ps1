@@ -24,7 +24,7 @@ $Levers = [ordered]@{
     "baseline"     = @{ Args = @() }
     # The same application on the runtime of the .NET SDK, for reference.
     "upstream"     = @{ Args = @(); Upstream = $true }
-    "nodebug"      = @{ Args = @("-p:NativeDebugSymbols=false") }
+    "nodebug"      = @{ Args = @("-p:NativeDebugSymbols=false", "-p:WasmOptimizeModule=false") }
     "size"         = @{ Args = @("-p:OptimizationPreference=Size") }
     "invariant"    = @{ Args = @("-p:InvariantGlobalization=true") }
     "switches"     = @{ Args = @("-p:UseSystemResourceKeys=true", "-p:EventSourceSupport=false", "-p:DebuggerSupport=false",
@@ -39,8 +39,8 @@ $Levers = [ordered]@{
                                  "-p:UseSystemResourceKeys=true", "-p:EventSourceSupport=false", "-p:DebuggerSupport=false",
                                  "-p:MetricsSupport=false", "-p:HttpActivityPropagationSupport=false",
                                  "-p:NullabilityInfoContextSupport=false", "-p:XmlResolverIsNetworkingEnabledByDefault=false") }
-    "wasmopt"      = @{ Args = @("-p:NativeDebugSymbols=false"); WasmOpt = @("-Oz") }
-    "all"          = @{ Args = @("-p:NativeDebugSymbols=false", "-p:OptimizationPreference=Size", "-p:InvariantGlobalization=true",
+    "wasmopt"      = @{ Args = @("-p:NativeDebugSymbols=false", "-p:WasmOptimizeModule=false"); WasmOpt = @("-Oz") }
+    "all"          = @{ Args = @("-p:WasmOptimizeModule=false", "-p:OptimizationPreference=Size", "-p:InvariantGlobalization=true",
                                  "-p:UseSystemResourceKeys=true", "-p:EventSourceSupport=false", "-p:DebuggerSupport=false",
                                  "-p:MetricsSupport=false", "-p:HttpActivityPropagationSupport=false",
                                  "-p:NullabilityInfoContextSupport=false", "-p:XmlResolverIsNetworkingEnabledByDefault=false",
@@ -165,8 +165,7 @@ foreach ($App in $Apps)
 
         if ($Lever.WasmOpt)
         {
-            # wasm-opt is not part of the publish (it would rewrite the code that stack trace data refers to);
-            # this measures what it would save.
+            # These variants disable the publish pass to measure one unrestricted pass on a copy.
             $Optimized = Join-Path $WorkDir "dotnet.native.wasm-opt.wasm"
             & wasm-opt @($Lever.WasmOpt) --strip-dwarf --strip-producers $Wasm -o $Optimized
             if ($LastExitCode -ne 0)

@@ -118,10 +118,8 @@ namespace ILCompiler
             if (targetArchitecture is TargetArchitecture.PowerPC or TargetArchitecture.Mipsel && (!isLlvmCodegen || targetOS != TargetOS.Linux))
                 throw new CommandLineException("PowerPC and MIPS console targets require --codegen:llvm --targetos:linux.");
 
-            // NAOT-LLVM: Native LLVM selects features from the target triple. Only WebAssembly uses the shared WASM ISA table.
-            InstructionSetSupport instructionSetSupport = isLlvmCodegen && !isWasm
-                ? GetNativeLlvmInstructionSetSupport(targetArchitecture, Get(_command.InstructionSet))
-                : Helpers.ConfigureInstructionSetSupport(Get(_command.InstructionSet), Get(_command.MaxVectorTBitWidth), isVectorTOptimistic,
+            // NAOT-LLVM: Both WebAssembly widths use the Wasm32 instruction set table.
+            InstructionSetSupport instructionSetSupport = Helpers.ConfigureInstructionSetSupport(Get(_command.InstructionSet), Get(_command.MaxVectorTBitWidth), isVectorTOptimistic,
                 isWasm ? TargetArchitecture.Wasm32 : targetArchitecture, targetOS,
                 "Unrecognized instruction set {0}", "Unsupported combination of instruction sets: {0}/{1}", logger,
                 allowOptimistic: _command.OptimizationMode != OptimizationMode.PreferSize,
@@ -171,6 +169,9 @@ namespace ILCompiler
                 instructionSetSupport,
                 new ExternSymbolMappedField(typeSystemContext.GetWellKnownType(WellKnownType.Int32), "g_cpuFeatures"),
                 ilProvider);
+            // NAOT-LLVM: Gate the shared IsSupported bodies on LLVM lowering availability.
+            if (isLlvmCodegen)
+                ilProvider = new LlvmIntrinsicILProvider(ilProvider, instructionSetSupport);
 
             SecurityMitigationOptions securityMitigationOptions = 0;
             string guard = Get(_command.Guard);

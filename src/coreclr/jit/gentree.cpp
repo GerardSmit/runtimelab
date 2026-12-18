@@ -31034,7 +31034,12 @@ GenTree* Compiler::gtNewSimdSumNode(var_types type, GenTree* op1, var_types simd
 
         for (unsigned index = 0; index < vectorLength; index++)
         {
+#ifdef TARGET_LLVM
+            // NAOT-LLVM: Swap adjacent groups so discarded lanes need no zero vector as a second shuffle input.
+            indices->SetElementIntegral(indexType, index, index ^ stride);
+#else
             indices->SetElementIntegral(indexType, index, index + stride);
+#endif
         }
 
         assert(IsValidForShuffle(indices, simdSize, simdBaseType, nullptr, false));

@@ -13,11 +13,16 @@ The .NET Foundation licenses this file to you under the MIT license.
 ***********************************************************************************************
 -->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- NAOT-LLVM: Only browser ships a SIMD build of the portable runtime. -->
+  <PropertyGroup Condition="'$(WasmEnableSIMD)' == 'true' and '$(_targetOS)' == 'browser'">
+    <_WasmRuntimeSimdSuffix>Simd</_WasmRuntimeSimdSuffix>
+  </PropertyGroup>
+
   <!-- NAOT-LLVM: WasmGCMarkSweep=true links the experimental mark-and-sweep collector (src/coreclr/gc/wasm) for
        single-threaded apps and selects it at startup. DOTNET_GCWasmMarkSweep=0 then keeps the workstation collector.
        Apps without the property do not contain the collector, and the switch has no effect in them. -->
   <PropertyGroup Condition="'$(WasmGCMarkSweep)' == 'true'">
-    <_WasmGCSimdSuffix Condition="'$(WasmEnableSIMD)' == 'true' and '$(_targetOS)' == 'wasi'">Simd</_WasmGCSimdSuffix>
+    <_WasmGCSimdSuffix Condition="'$(WasmEnableSIMD)' == 'true'">Simd</_WasmGCSimdSuffix>
   </PropertyGroup>
   <ItemGroup Condition="'$(WasmGCMarkSweep)' == 'true' and '@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'System.GC.WasmMarkSweep'))' == ''">
     <RuntimeHostConfigurationOption Include="System.GC.WasmMarkSweep" Value="true" />
@@ -108,6 +113,9 @@ The .NET Foundation licenses this file to you under the MIT license.
        wasm-opt. It keeps the methods that have stack trace data from being inlined, and leaves out the passes that
        merge similar and identical functions, so their frames stay. -->
   <PropertyGroup>
+    <!-- NAOT-LLVM: Post-link rewriting invalidates native debug locations. -->
+    <WasmOptimizeModule Condition="'$(WasmOptimizeModule)' == '' and '$(_targetOS)' == 'browser' and '$(Optimize)' == 'true' and '$(NativeDebugSymbols)' != 'true' and '$(WasmEmitSourceMap)' != 'true'">true</WasmOptimizeModule>
+    <WasmOptimizeModuleFlags Condition="'$(WasmOptimizeModuleFlags)' == '' and '$(OptimizationPreference)' == 'Speed'">-O3</WasmOptimizeModuleFlags>
     <WasmOptimizeModuleFlags Condition="'$(WasmOptimizeModuleFlags)' == ''">-Oz</WasmOptimizeModuleFlags>
   </PropertyGroup>
 

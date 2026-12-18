@@ -6,6 +6,8 @@ using System.Runtime;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
+using Internal.Runtime.Augments;
+
 namespace System
 {
     public partial class Exception
@@ -17,24 +19,12 @@ namespace System
         private int _eipConsumedCount;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private unsafe void AppendStack(IntPtr ip, bool isFirstFrame, bool isFirstRethrowFrame)
+        private unsafe void AppendStack(IntPtr ip, bool isFirstFrame)
         {
-            if (AppendIpForPreciseVirtualUnwind(ip, isFirstFrame, isFirstRethrowFrame))
+            if (RuntimeAugments.PreciseVirtualUnwind)
             {
-                return;
-            }
-
-            if (isFirstRethrowFrame)
-            {
-                // A rethrow means we should already have a valid stack trace data array on our hands. Just use it.
-                // The right 'catch' frame has already been appended by the previous dispatch - below should logically
-                // hold... but the stack trace could have been truncated, or is JS-only, so we can't assert it.
-                // Debug.Assert(IsWasmFrame(_eips[_eipConsumedCount - 2], out lastCatchIP) && ip == lastCatchIP);
-                // Q: perhaps we should re-initialize the array in the above case then, to supply more frames?
-                // A: "Resupplying" frames could be a valid strategy for all calls to this function, if we detect
-                //    truncated input. But it could lead to confusing user experience: missing frames instead
-                //    of the current 'small number of frames; disable truncation!'. So we leave this be for now.
-                Debug.Assert(_eips != null);
+                if (ip != 0)
+                    AppendStackIP(ip);
                 return;
             }
 
@@ -134,8 +124,6 @@ namespace System
             Debug.Assert(index <= eips.Length);
             _eipConsumedCount = index;
         }
-
-        private StackFrame GetTargetSiteStackFrameViaNativeUnwind() => new StackFrame(_corDbgStackTrace, 0, needFileInfo: false);
 
         // The WASM binary may be modified post-link (e.g. by wasm-opt), which will invalidate our stack trace metadata.
         // To handle this scenario gracefully, we fall back to using 'JS' frames for everything in that case. Obviously,

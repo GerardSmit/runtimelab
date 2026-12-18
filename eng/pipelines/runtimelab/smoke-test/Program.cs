@@ -7,6 +7,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -80,12 +81,24 @@ internal static class Program
 #endif
 #endif
 
+    // Keep arguments unknown to the compiler so the tests exercise the runtime import ABI.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CheckMathImports(double x, float y)
+    {
+        Check(Math.Acosh(x) > 2 && Math.Acosh(x) < 3, "double math import");
+        Check(MathF.Asinh(y) < -1 && MathF.Asinh(y) > -2, "float math import");
+        Check(x % y == 2 && y % 2f == -1, "floating-point remainder");
+        Check(double.IsNegative(Math.Atan2(-0.0, x)), "Atan2 negative zero");
+        Check(float.IsNaN(MathF.Acos(y)), "Acos domain error");
+    }
+
     private static async Task<int> Main(string[] args)
     {
 #if !EMBEDDED_LLVM
         Console.WriteLine($"Hello from NativeAOT-LLVM on {Environment.Version} ({RuntimeInformationText()})");
 
 #endif
+        CheckMathImports(8, -3);
         Check(!RuntimeFeature.IsDynamicCodeSupported, "dynamic code must not be supported");
 #if EMBEDDED_LLVM
         // NAOT-LLVM: Static linking and invariant globalization on 32-bit consoles.
@@ -142,6 +155,17 @@ internal static class Program
         catch (Exception e) when (e.Message == "expected")
         {
             finallyCount++;
+            string? originalStack = e.StackTrace;
+            try
+            {
+                ExceptionDispatchInfo.Capture(e).Throw();
+            }
+            catch (InvalidOperationException rethrown)
+            {
+                Check(ReferenceEquals(e, rethrown), "exception dispatch identity");
+                if (!string.IsNullOrEmpty(originalStack))
+                    Check(rethrown.StackTrace?.StartsWith(originalStack, StringComparison.Ordinal) == true, "exception dispatch stack");
+            }
         }
         Check(finallyCount == 2, "exception handling");
 

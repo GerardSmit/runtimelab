@@ -23,6 +23,7 @@ namespace Build.Tasks
     public class OptimizeWasmModule : Task
     {
         private const uint R_WASM_FUNCTION_INDEX_I32 = 26;
+        private const byte ElementSectionId = 9;
         private const byte DataSectionId = 11;
         private const string NoInlinePrefix = "n$";
         private const string OtherPrefix = "f$";
@@ -54,7 +55,9 @@ namespace Build.Tasks
                 return false;
             }
 
-            // The function indices in the data, by their address in memory.
+            // Active data has a memory address. Threaded modules initialize shared memory
+            // from passive segments, where only the offset within the segment is known.
+            HashSet<Segment> passiveSegments = new HashSet<Segment>();
             List<Slot> slots = new List<Slot>();
             int dataSectionIndex = sections.IndexOf(dataSection);
             foreach (Section section in sections)
@@ -78,19 +81,32 @@ namespace Build.Tasks
 
                     int position = dataSection.BodyStart + (int)offset;
                     Segment segment = segments.Find(s => position >= s.DataStart && position + 4 <= s.DataEnd);
-                    if (segment == null || !segment.IsActive)
+                    if (segment == null)
                     {
-                        Log.LogError($"'{Module}': a function index in data at offset {offset} is not in an active data segment.");
+                        Log.LogError($"'{Module}': a function index in data at offset {offset} is not in a data segment.");
                         return false;
                     }
 
-                    slots.Add(new Slot { Address = segment.Address + (uint)(position - segment.DataStart), FunctionIndex = ReadUInt32(module, position) });
+                    if (!segment.IsActive)
+                        passiveSegments.Add(segment);
+                    slots.Add(new Slot
+                    {
+                        PassiveSegment = segment.IsActive ? null : segment,
+                        Address = segment.Address + (uint)(position - segment.DataStart),
+                        FunctionIndex = ReadUInt32(module, position)
+                    });
                 }
             }
 
             HashSet<uint> noInline = new HashSet<uint>();
             foreach (Slot slot in slots)
                 noInline.Add(slot.FunctionIndex);
+
+            // Reflection-visible methods can be identified through their function pointers
+            // instead of a function-index relocation. Preserve their frames as well.
+            Section elements = sections.Find(s => s.Id == ElementSectionId);
+            if (elements != null)
+                AddTableFunctions(module, elements, noInline);
 
             string inputPath = Module + ".opt-in.wasm";
             string outputPath = Module + ".opt-out.wasm";
@@ -113,7 +129,8 @@ namespace Build.Tasks
                     input.Write(names, 0, names.Length);
                 }
 
-                string arguments = $"--no-inline={NoInlinePrefix}* {Flags} -g \"{inputPath}\" -o \"{outputPath}\" --symbolmap=\"{symbolsPath}\"";
+                string preserveSegments = passiveSegments.Count == 0 ? "" : "--skip-pass=memory-packing";
+                string arguments = $"--no-inline={NoInlinePrefix}* {Flags} {preserveSegments} -g \"{inputPath}\" -o \"{outputPath}\" --symbolmap=\"{symbolsPath}\"";
                 if (!Run(WasmOpt, arguments))
                     return false;
 
@@ -140,6 +157,22 @@ namespace Build.Tasks
                 Section optimizedDataSection = optimizedSections.Find(s => s.Id == DataSectionId);
                 List<Segment> optimizedSegments = optimizedDataSection != null ? ReadDataSegments(optimized, optimizedDataSection) : new List<Segment>();
 
+                // Match passive payloads before writing any indices. wasm-opt can renumber
+                // segments, so neither the original segment index nor a memory address is safe.
+                var passiveMap = new Dictionary<Segment, Segment>();
+                foreach (Segment source in passiveSegments)
+                {
+                    int length = source.DataEnd - source.DataStart;
+                    List<Segment> matches = optimizedSegments.FindAll(s => !s.IsActive && s.DataEnd - s.DataStart == length &&
+                        module.AsSpan(source.DataStart, length).SequenceEqual(optimized.AsSpan(s.DataStart, length)));
+                    if (matches.Count != 1)
+                    {
+                        Log.LogError($"'{Module}': cannot uniquely identify the passive data at offset {source.DataStart} after wasm-opt.");
+                        return false;
+                    }
+                    passiveMap.Add(source, matches[0]);
+                }
+
                 int removed = 0;
                 foreach (Slot slot in slots)
                 {
@@ -149,7 +182,13 @@ namespace Build.Tasks
                         removed++;
                     }
 
-                    // wasm-opt may split and merge data segments, but it leaves the data at its address.
+                    if (slot.PassiveSegment != null)
+                    {
+                        WriteUInt32(optimized, passiveMap[slot.PassiveSegment].DataStart + (int)slot.Address, newIndex);
+                        continue;
+                    }
+
+                    // wasm-opt may split and merge active segments, but it leaves the data at its address.
                     Segment segment = optimizedSegments.Find(s => s.IsActive && slot.Address >= s.Address && slot.Address + 4 <= s.Address + (uint)(s.DataEnd - s.DataStart));
                     if (segment == null)
                     {
@@ -276,6 +315,35 @@ namespace Build.Tasks
                 count += new Reader(module, functions.BodyStart).ReadULeb();
 
             return count;
+        }
+
+        private static void AddTableFunctions(byte[] module, Section elements, HashSet<uint> noInline)
+        {
+            Reader reader = new Reader(module, elements.BodyStart);
+            uint count = reader.ReadULeb();
+            for (uint i = 0; i < count; i++)
+            {
+                // wasm-ld emits vectors of function indices in active or passive segments.
+                uint flags = reader.ReadULeb();
+                if (flags > 3)
+                    throw new InvalidDataException("Unsupported element segment encoding.");
+                if (flags == 2)
+                    reader.ReadULeb(); // Table index.
+                if (flags == 0 || flags == 2)
+                {
+                    if (reader.ReadByte() != 0x41)
+                        throw new InvalidDataException("Unsupported element segment offset.");
+                    reader.ReadSLeb();
+                    if (reader.ReadByte() != 0x0b)
+                        throw new InvalidDataException("Unsupported element segment offset.");
+                }
+                if (flags != 0)
+                    reader.ReadByte(); // Element kind.
+
+                uint length = reader.ReadULeb();
+                for (uint j = 0; j < length; j++)
+                    noInline.Add(reader.ReadULeb());
+            }
         }
 
         private static byte[] CreateNameSection(uint functionCount, HashSet<uint> noInline)
@@ -410,6 +478,7 @@ namespace Build.Tasks
 
         private struct Slot
         {
+            public Segment PassiveSegment;
             public uint Address;
             public uint FunctionIndex;
         }

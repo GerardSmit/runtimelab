@@ -1084,7 +1084,29 @@ namespace Internal.JitInterface
         private bool isIntrinsic(CORINFO_METHOD_STRUCT_* ftn)
         {
             MethodDesc method = HandleToObject(ftn);
-            return method.IsIntrinsic || HardwareIntrinsicHelpers.IsHardwareIntrinsic(method);
+            // NAOT-LLVM: Native vector widths use the target CPU checks emitted by ILC.
+            return IsJitIntrinsic(method) || HardwareIntrinsicHelpers.IsHardwareIntrinsic(method);
+        }
+
+        private static bool IsJitIntrinsic(MethodDesc method)
+        {
+            if (!method.IsIntrinsic)
+                return false;
+
+            // NAOT-LLVM: Explicit [Intrinsic] annotations on ISA members must not bypass the ILC body.
+            if (method.Context.Target.IsLlvmCodegen && !method.Context.Target.IsWasm &&
+                HardwareIntrinsicHelpers.IsHardwareIntrinsic(method, includeLlvm: true))
+                return false;
+
+            // NAOT-LLVM: The universal JIT can only expand 128-bit numerics intrinsics.
+            if (method.Context.Target.IsLlvmCodegen && method.Context.Target.MaximumSimdVectorLength > SimdVectorLength.Vector128Bit &&
+                method.OwningType is MetadataType owner && owner.Namespace == "System.Numerics"u8 &&
+                (owner.Name == "Vector"u8 || owner.Name == "Vector`1"u8))
+                return false;
+
+            return !(method.Context.Target.IsLlvmCodegen && !method.Context.Target.IsWasm &&
+                method.Name == "get_IsHardwareAccelerated"u8 && method.OwningType is MetadataType type &&
+                type.Namespace == "System.Runtime.Intrinsics"u8 && type.Name != "Vector128"u8);
         }
 
         private bool canValueClassInstancePointerEscape(CORINFO_METHOD_STRUCT_* ftn)
@@ -1126,7 +1148,8 @@ namespace Internal.JitInterface
 
             if (method.IsSynchronized)
                 result |= CorInfoFlag.CORINFO_FLG_SYNCH;
-            if (method.IsIntrinsic)
+            // NAOT-LLVM: Match isIntrinsic for the vector width checks.
+            if (IsJitIntrinsic(method))
                 result |= CorInfoFlag.CORINFO_FLG_INTRINSIC;
             if (method.IsVirtual)
             {
@@ -1181,7 +1204,9 @@ namespace Internal.JitInterface
                 // NoOptimization implies NoInlining.
                 result |= CorInfoFlag.CORINFO_FLG_DONT_INLINE;
             }
-            else if (method.IsAggressiveInlining)
+            // NAOT-LLVM: Inline the IL stubs so LLVM can optimize the operands in the caller.
+            else if (method.IsAggressiveInlining || (method.Context.Target.IsLlvmCodegen && !method.Context.Target.IsWasm &&
+                HardwareIntrinsicHelpers.IsHardwareIntrinsic(method, includeLlvm: true)))
             {
                 result |= CorInfoFlag.CORINFO_FLG_FORCEINLINE;
             }
@@ -2349,7 +2374,9 @@ namespace Internal.JitInterface
             if (_compilation.IsEffectivelySealed(type))
                 result |= CorInfoFlag.CORINFO_FLG_FINAL;
 
-            if (type.IsIntrinsic)
+            // NAOT-LLVM: Pass wide Vector<T> as a struct just like Vector256<T> and Vector512<T>.
+            if (type.IsIntrinsic && !(type.Context.Target.IsLlvmCodegen && type.Context.Target.MaximumSimdVectorLength > SimdVectorLength.Vector128Bit &&
+                type is MetadataType vector && VectorOfTFieldLayoutAlgorithm.IsVectorOfTType(vector)))
                 result |= CorInfoFlag.CORINFO_FLG_INTRINSIC_TYPE;
 
             if (metadataType != null)
@@ -4845,7 +4872,9 @@ namespace Internal.JitInterface
             foreach (var flag in JitConfigProvider.Instance.Flags)
                 flags.Set(flag);
 
-            flags.InstructionSetFlags.Add(_compilation.InstructionSetSupport.OptimisticFlags);
+            // NAOT-LLVM: The universal LLVM JIT interprets ISA bit positions using the WebAssembly table.
+            if (!_compilation.TypeSystemContext.Target.IsLlvmCodegen || _compilation.TypeSystemContext.Target.IsWasm)
+                flags.InstructionSetFlags.Add(_compilation.InstructionSetSupport.OptimisticFlags);
 
             // Set the rest of the flags that don't make sense to expose publicly.
             flags.Set(CorJitFlag.CORJIT_FLAG_AOT);
@@ -4857,22 +4886,17 @@ namespace Internal.JitInterface
 
             TargetArchitecture targetArchitecture = _compilation.TypeSystemContext.Target.Architecture;
 
-            // TODO-LLVM: LLVM codegen reports no platform instruction sets; remove once native targets pick a baseline ISA like RyuJIT NativeAOT. See issue #318.
-            // NAOT-LLVM: LLVM codegen supports no platform instruction sets, even for architectures that have a baseline.
-            if (!_compilation.TypeSystemContext.Target.IsLlvmCodegen)
+            switch (targetArchitecture)
             {
-                switch (targetArchitecture)
-                {
-                    case TargetArchitecture.X64:
-                    case TargetArchitecture.X86:
-                        Debug.Assert(InstructionSet.X86_X86Base == InstructionSet.X64_X86Base);
-                        Debug.Assert(_compilation.InstructionSetSupport.IsInstructionSetSupported(InstructionSet.X86_X86Base));
-                        break;
+                case TargetArchitecture.X64:
+                case TargetArchitecture.X86:
+                    Debug.Assert(InstructionSet.X86_X86Base == InstructionSet.X64_X86Base);
+                    Debug.Assert(_compilation.InstructionSetSupport.IsInstructionSetSupported(InstructionSet.X86_X86Base));
+                    break;
 
-                    case TargetArchitecture.ARM64:
-                        Debug.Assert(_compilation.InstructionSetSupport.IsInstructionSetSupported(InstructionSet.ARM64_AdvSimd));
-                        break;
-                }
+                case TargetArchitecture.ARM64:
+                    Debug.Assert(_compilation.InstructionSetSupport.IsInstructionSetSupported(InstructionSet.ARM64_AdvSimd));
+                    break;
             }
 
             if (targetArchitecture == TargetArchitecture.ARM && !_compilation.TypeSystemContext.Target.IsWindows)

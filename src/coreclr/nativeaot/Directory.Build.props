@@ -70,7 +70,6 @@
   <!-- NAOT-LLVM: whether the managed code is compiled by the LLVM backend (shadow stack and explicit GC polls). -->
   <PropertyGroup>
     <TargetsLlvm Condition="'$(TargetsWasm)' == 'true' or '$(NativeAotLlvm)' == 'true'">true</TargetsLlvm>
-    <TargetsSingleThreadedLlvm Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsSingleThreadedWasm)' == 'true'">true</TargetsSingleThreadedLlvm>
     <DefineConstants Condition="'$(TargetsLlvm)' == 'true'">TARGET_LLVM;$(DefineConstants)</DefineConstants>
     <!-- TODO-LLVM: a BIGENDIAN define for the managed libraries; remove once ILC and the type system support big-endian targets. See issue #395. -->
     <!-- NAOT-LLVM: big-endian targets ("armeb" in ILC) build the libraries with -p:IsBigEndian=true. -->

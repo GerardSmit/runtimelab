@@ -769,6 +769,22 @@ public:
     {
         return isWasm();
     }
+    bool IsWideVector(CORINFO_CLASS_HANDLE cls, unsigned size) const
+    {
+        if (((size != 32) && (size != 64)) || !m_context->Module.getTargetTriple().isX86() ||
+            !m_info->compCompHnd->isIntrinsicType(cls))
+            return false;
+
+        const char* ns;
+        const char* name = m_info->compCompHnd->getClassNameFromMetadata(cls, &ns);
+        // Vector<T> declares only 128 bits of fields even when ILC widens its
+        // layout. Field promotion would discard the upper lanes during copies.
+        if ((strcmp(ns, "System.Numerics") == 0) && (strcmp(name, "Vector`1") == 0))
+            return true;
+
+        return (strcmp(ns, "System.Runtime.Intrinsics") == 0) &&
+               (strcmp(name, (size == 32) ? "Vector256`1" : "Vector512`1") == 0);
+    }
     bool SupportsNativeVector128() const;
     bool IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const;
 

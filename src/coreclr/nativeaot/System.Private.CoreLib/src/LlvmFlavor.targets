@@ -10,10 +10,7 @@
     <DefineConstants>$(DefineConstants);FEATURE_COMPACT_OBJECT_HEADERS</DefineConstants>
   </PropertyGroup>
   <Target Name="WriteNativeAotLlvmFlavor" AfterTargets="CopyFilesToOutputDirectory">
-    <ItemGroup>
-      <_NativeAotLlvmOffsetsFile Include="@(Compile)" Condition="'%(Filename)%(Extension)' == 'AsmOffsets.cs'" />
-    </ItemGroup>
-    <GetFileHash Files="@(_NativeAotLlvmOffsetsFile)" Algorithm="SHA256">
+    <GetFileHash Files="$(NativeAotLlvmAsmOffsets)" Algorithm="SHA256">
       <Output TaskParameter="Items" ItemName="_NativeAotLlvmOffsetsHash" />
     </GetFileHash>
     <PropertyGroup>

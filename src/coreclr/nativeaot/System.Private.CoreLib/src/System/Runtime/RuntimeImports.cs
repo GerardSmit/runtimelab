@@ -335,8 +335,6 @@ namespace System.Runtime
         // calls to runtime for thunk pool
         //
 
-#if !TARGET_LLVM || TARGET_WASM
-        // NAOT-LLVM: Native thunk helpers use the platform ABI without a shadow stack (see RuntimeImports.Llvm.cs).
         [RuntimeImport(RuntimeLibrary, "RhpGetNumThunkBlocksPerMapping")]
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern int RhpGetNumThunkBlocksPerMapping();
@@ -360,7 +358,6 @@ namespace System.Runtime
         [RuntimeImport(RuntimeLibrary, "RhpGetThunkBlockSize")]
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern int RhpGetThunkBlockSize();
-#endif
 
         [LibraryImport(RuntimeLibrary, EntryPoint = "RhAllocateThunksMapping")]
         internal static unsafe partial int RhAllocateThunksMapping(IntPtr* ppMapping);
@@ -489,10 +486,7 @@ namespace System.Runtime
 
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeLibrary,
-#if TARGET_WINDOWS && TARGET_X86 && TARGET_LLVM
-            // NAOT-LLVM: LLVM adds the leading underscore of C names itself.
-            "RhIUnknown_AddRef@4"
-#elif TARGET_WINDOWS && TARGET_X86
+#if TARGET_WINDOWS && TARGET_X86
             "_RhIUnknown_AddRef@4"
 #else
             "RhIUnknown_AddRef"
@@ -502,10 +496,7 @@ namespace System.Runtime
 
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeLibrary,
-#if TARGET_WINDOWS && TARGET_X86 && TARGET_LLVM
-            // NAOT-LLVM: LLVM adds the leading underscore of C names itself.
-            "RhUntracked_AddRefRelease@4"
-#elif TARGET_WINDOWS && TARGET_X86
+#if TARGET_WINDOWS && TARGET_X86
             "_RhUntracked_AddRefRelease@4"
 #else
             "RhUntracked_AddRefRelease"
@@ -677,7 +668,6 @@ namespace System.Runtime
         [RuntimeImport(RuntimeLibrary, "RhpCheckedXchg")]
         internal static extern object InterlockedExchange([NotNullIfNotNull(nameof(value))] ref object? location1, object? value);
 
-#if !TARGET_LLVM
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeLibrary, "acos")]
         internal static extern double acos(double x);
@@ -877,7 +867,6 @@ namespace System.Runtime
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeLibrary, "modff")]
         internal static extern unsafe float modff(float x, float* intptr);
-#endif
 
 #if TARGET_UNIX
         [LibraryImport(RuntimeLibrary, StringMarshalling = StringMarshalling.Utf8)]
