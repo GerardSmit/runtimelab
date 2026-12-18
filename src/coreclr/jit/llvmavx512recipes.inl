@@ -32734,7 +32734,7 @@ declare <4 x float> @llvm.x86.avx512.cvtsi2ss64(<4 x float>, i64, i32 immarg)
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load <4 x float>, ptr %1, align 1
   %5 = load i64, ptr %2, align 1
-  %6 = sitofp i64 %5 to float
+  %6 = uitofp i64 %5 to float
   %7 = insertelement <4 x float> %4, float %6, i64 0
   store <4 x float> %7, ptr %0, align 1
   ret void
@@ -32817,7 +32817,7 @@ declare <2 x double> @llvm.x86.avx512.cvtsi2sd64(<2 x double>, i64, i32 immarg)
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load <2 x double>, ptr %1, align 1
   %5 = load i64, ptr %2, align 1
-  %6 = sitofp i64 %5 to double
+  %6 = uitofp i64 %5 to double
   %7 = insertelement <2 x double> %4, double %6, i64 0
   store <2 x double> %7, ptr %0, align 1
   ret void
@@ -34412,11 +34412,48 @@ declare void @llvm.masked.compressstore.v16f32(<16 x float>, ptr captures(none),
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load <4 x float>, ptr %1, align 1
   %5 = load i32, ptr %2, align 1
-  %6 = sitofp i32 %5 to float
+  %6 = uitofp i32 %5 to float
   %7 = insertelement <4 x float> %4, float %6, i64 0
   store <4 x float> %7, ptr %0, align 1
   ret void
 }
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <4 x float>, ptr %1, align 1
+  %6 = load i32, ptr %2, align 1
+  %7 = load i8, ptr %3, align 1
+  switch i8 %7, label %16 [
+    i8 8, label %8
+    i8 9, label %10
+    i8 10, label %12
+    i8 11, label %14
+  ]
+
+8:
+  %9 = call <4 x float> @llvm.x86.avx512.cvtusi2ss(<4 x float> %5, i32 %6, i32 8)
+  br label %17
+
+10:
+  %11 = call <4 x float> @llvm.x86.avx512.cvtusi2ss(<4 x float> %5, i32 %6, i32 9)
+  br label %17
+
+12:
+  %13 = call <4 x float> @llvm.x86.avx512.cvtusi2ss(<4 x float> %5, i32 %6, i32 10)
+  br label %17
+
+14:
+  %15 = call <4 x float> @llvm.x86.avx512.cvtusi2ss(<4 x float> %5, i32 %6, i32 11)
+  br label %17
+
+16:
+  unreachable
+
+17:
+  %18 = phi <4 x float> [ %9, %8 ], [ %11, %10 ], [ %13, %12 ], [ %15, %14 ]
+  store <4 x float> %18, ptr %0, align 1
+  ret void
+}
+declare <4 x float> @llvm.x86.avx512.cvtusi2ss(<4 x float>, i32, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %5 = load <4 x float>, ptr %1, align 1
@@ -34495,7 +34532,7 @@ declare <4 x float> @llvm.x86.avx512.mask.cvtsd2ss.round(<4 x float>, <2 x doubl
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load <2 x double>, ptr %1, align 1
   %5 = load i32, ptr %2, align 1
-  %6 = sitofp i32 %5 to double
+  %6 = uitofp i32 %5 to double
   %7 = insertelement <2 x double> %4, double %6, i64 0
   store <2 x double> %7, ptr %0, align 1
   ret void
@@ -35135,6 +35172,42 @@ R"ir(define void @recipe(ptr %0, ptr %1) {
   store <16 x float> %4, ptr %0, align 1
   ret void
 }
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
+  %4 = load <16 x i32>, ptr %1, align 1
+  %5 = load i8, ptr %2, align 1
+  switch i8 %5, label %14 [
+    i8 8, label %6
+    i8 9, label %8
+    i8 10, label %10
+    i8 11, label %12
+  ]
+
+6:
+  %7 = call <16 x float> @llvm.x86.avx512.uitofp.round.v16f32.v16i32(<16 x i32> %4, i32 8)
+  br label %15
+
+8:
+  %9 = call <16 x float> @llvm.x86.avx512.uitofp.round.v16f32.v16i32(<16 x i32> %4, i32 9)
+  br label %15
+
+10:
+  %11 = call <16 x float> @llvm.x86.avx512.uitofp.round.v16f32.v16i32(<16 x i32> %4, i32 10)
+  br label %15
+
+12:
+  %13 = call <16 x float> @llvm.x86.avx512.uitofp.round.v16f32.v16i32(<16 x i32> %4, i32 11)
+  br label %15
+
+14:
+  unreachable
+
+15:
+  %16 = phi <16 x float> [ %7, %6 ], [ %9, %8 ], [ %11, %10 ], [ %13, %12 ]
+  store <16 x float> %16, ptr %0, align 1
+  ret void
+}
+declare <16 x float> @llvm.x86.avx512.uitofp.round.v16f32.v16i32(<16 x i32>, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1) {
   %3 = load <16 x float>, ptr %1, align 1
@@ -41151,39 +41224,37 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %7 = load <16 x float>, ptr %2, align 1
   %8 = load <16 x float>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = fneg <16 x float> %8
-  switch i8 %9, label %19 [
-    i8 8, label %11
-    i8 9, label %13
-    i8 10, label %15
-    i8 11, label %17
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
-11:
-  %12 = call <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float> %6, <16 x float> %7, <16 x float> %10, i32 8)
-  br label %20
+10:
+  %11 = call <16 x float> asm "vfmsub213ps {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
-13:
-  %14 = call <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float> %6, <16 x float> %7, <16 x float> %10, i32 9)
-  br label %20
+12:
+  %13 = call <16 x float> asm "vfmsub213ps {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
-15:
-  %16 = call <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float> %6, <16 x float> %7, <16 x float> %10, i32 10)
-  br label %20
+14:
+  %15 = call <16 x float> asm "vfmsub213ps {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
-17:
-  %18 = call <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float> %6, <16 x float> %7, <16 x float> %10, i32 11)
-  br label %20
+16:
+  %17 = call <16 x float> asm "vfmsub213ps {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
-19:
+18:
   unreachable
 
-20:
-  %21 = phi <16 x float> [ %12, %11 ], [ %14, %13 ], [ %16, %15 ], [ %18, %17 ]
-  store <16 x float> %21, ptr %0, align 1
+19:
+  %20 = phi <16 x float> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <16 x float> %20, ptr %0, align 1
   ret void
 }
-declare <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float>, <16 x float>, <16 x float>, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %5 = load <8 x double>, ptr %1, align 1
@@ -41201,125 +41272,111 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %7 = load <8 x double>, ptr %2, align 1
   %8 = load <8 x double>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = fneg <8 x double> %8
-  switch i8 %9, label %19 [
-    i8 8, label %11
-    i8 9, label %13
-    i8 10, label %15
-    i8 11, label %17
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
-11:
-  %12 = call <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double> %6, <8 x double> %7, <8 x double> %10, i32 8)
-  br label %20
+10:
+  %11 = call <8 x double> asm "vfmsub213pd {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
 
-13:
-  %14 = call <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double> %6, <8 x double> %7, <8 x double> %10, i32 9)
-  br label %20
+12:
+  %13 = call <8 x double> asm "vfmsub213pd {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
 
-15:
-  %16 = call <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double> %6, <8 x double> %7, <8 x double> %10, i32 10)
-  br label %20
+14:
+  %15 = call <8 x double> asm "vfmsub213pd {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
 
-17:
-  %18 = call <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double> %6, <8 x double> %7, <8 x double> %10, i32 11)
-  br label %20
+16:
+  %17 = call <8 x double> asm "vfmsub213pd {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
 
-19:
+18:
   unreachable
 
-20:
-  %21 = phi <8 x double> [ %12, %11 ], [ %14, %13 ], [ %16, %15 ], [ %18, %17 ]
-  store <8 x double> %21, ptr %0, align 1
+19:
+  %20 = phi <8 x double> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <8 x double> %20, ptr %0, align 1
   ret void
 }
-declare <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double>, <8 x double>, <8 x double>, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %6 = load <4 x float>, ptr %1, align 1
   %7 = load <4 x float>, ptr %2, align 1
   %8 = load <4 x float>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = extractelement <4 x float> %6, i64 0
-  %11 = extractelement <4 x float> %7, i64 0
-  %12 = extractelement <4 x float> %8, i64 0
-  %13 = fneg float %12
-  switch i8 %9, label %22 [
-    i8 8, label %14
-    i8 9, label %16
-    i8 10, label %18
-    i8 11, label %20
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
+10:
+  %11 = call <4 x float> asm "vfmsub213ss {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<4 x float> %7, <4 x float> %8, <4 x float> %6)
+  br label %19
+
+12:
+  %13 = call <4 x float> asm "vfmsub213ss {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<4 x float> %7, <4 x float> %8, <4 x float> %6)
+  br label %19
+
 14:
-  %15 = call float @llvm.x86.avx512.vfmadd.f32(float %10, float %11, float %13, i32 8)
-  br label %23
+  %15 = call <4 x float> asm "vfmsub213ss {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<4 x float> %7, <4 x float> %8, <4 x float> %6)
+  br label %19
 
 16:
-  %17 = call float @llvm.x86.avx512.vfmadd.f32(float %10, float %11, float %13, i32 9)
-  br label %23
+  %17 = call <4 x float> asm "vfmsub213ss {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<4 x float> %7, <4 x float> %8, <4 x float> %6)
+  br label %19
 
 18:
-  %19 = call float @llvm.x86.avx512.vfmadd.f32(float %10, float %11, float %13, i32 10)
-  br label %23
-
-20:
-  %21 = call float @llvm.x86.avx512.vfmadd.f32(float %10, float %11, float %13, i32 11)
-  br label %23
-
-22:
   unreachable
 
-23:
-  %24 = phi float [ %21, %20 ], [ %19, %18 ], [ %17, %16 ], [ %15, %14 ]
-  %25 = insertelement <4 x float> %6, float %24, i64 0
-  store <4 x float> %25, ptr %0, align 1
+19:
+  %20 = phi <4 x float> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <4 x float> %20, ptr %0, align 1
   ret void
 }
-declare float @llvm.x86.avx512.vfmadd.f32(float, float, float, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %6 = load <2 x double>, ptr %1, align 1
   %7 = load <2 x double>, ptr %2, align 1
   %8 = load <2 x double>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = extractelement <2 x double> %6, i64 0
-  %11 = extractelement <2 x double> %7, i64 0
-  %12 = extractelement <2 x double> %8, i64 0
-  %13 = fneg double %12
-  switch i8 %9, label %22 [
-    i8 8, label %14
-    i8 9, label %16
-    i8 10, label %18
-    i8 11, label %20
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
+10:
+  %11 = call <2 x double> asm "vfmsub213sd {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<2 x double> %7, <2 x double> %8, <2 x double> %6)
+  br label %19
+
+12:
+  %13 = call <2 x double> asm "vfmsub213sd {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<2 x double> %7, <2 x double> %8, <2 x double> %6)
+  br label %19
+
 14:
-  %15 = call double @llvm.x86.avx512.vfmadd.f64(double %10, double %11, double %13, i32 8)
-  br label %23
+  %15 = call <2 x double> asm "vfmsub213sd {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<2 x double> %7, <2 x double> %8, <2 x double> %6)
+  br label %19
 
 16:
-  %17 = call double @llvm.x86.avx512.vfmadd.f64(double %10, double %11, double %13, i32 9)
-  br label %23
+  %17 = call <2 x double> asm "vfmsub213sd {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<2 x double> %7, <2 x double> %8, <2 x double> %6)
+  br label %19
 
 18:
-  %19 = call double @llvm.x86.avx512.vfmadd.f64(double %10, double %11, double %13, i32 10)
-  br label %23
-
-20:
-  %21 = call double @llvm.x86.avx512.vfmadd.f64(double %10, double %11, double %13, i32 11)
-  br label %23
-
-22:
   unreachable
 
-23:
-  %24 = phi double [ %21, %20 ], [ %19, %18 ], [ %17, %16 ], [ %15, %14 ]
-  %25 = insertelement <2 x double> %6, double %24, i64 0
-  store <2 x double> %25, ptr %0, align 1
+19:
+  %20 = phi <2 x double> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <2 x double> %20, ptr %0, align 1
   ret void
 }
-declare double @llvm.x86.avx512.vfmadd.f64(double, double, double, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %5 = load <16 x float>, ptr %1, align 1
@@ -41337,39 +41394,37 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %7 = load <16 x float>, ptr %2, align 1
   %8 = load <16 x float>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = fneg <16 x float> %8
-  switch i8 %9, label %19 [
-    i8 8, label %11
-    i8 9, label %13
-    i8 10, label %15
-    i8 11, label %17
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
-11:
-  %12 = call <16 x float> @llvm.x86.avx512.vfmaddsub.ps.512(<16 x float> %6, <16 x float> %7, <16 x float> %10, i32 8)
-  br label %20
+10:
+  %11 = call <16 x float> asm "vfmsubadd213ps {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
-13:
-  %14 = call <16 x float> @llvm.x86.avx512.vfmaddsub.ps.512(<16 x float> %6, <16 x float> %7, <16 x float> %10, i32 9)
-  br label %20
+12:
+  %13 = call <16 x float> asm "vfmsubadd213ps {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
-15:
-  %16 = call <16 x float> @llvm.x86.avx512.vfmaddsub.ps.512(<16 x float> %6, <16 x float> %7, <16 x float> %10, i32 10)
-  br label %20
+14:
+  %15 = call <16 x float> asm "vfmsubadd213ps {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
-17:
-  %18 = call <16 x float> @llvm.x86.avx512.vfmaddsub.ps.512(<16 x float> %6, <16 x float> %7, <16 x float> %10, i32 11)
-  br label %20
+16:
+  %17 = call <16 x float> asm "vfmsubadd213ps {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
-19:
+18:
   unreachable
 
-20:
-  %21 = phi <16 x float> [ %12, %11 ], [ %14, %13 ], [ %16, %15 ], [ %18, %17 ]
-  store <16 x float> %21, ptr %0, align 1
+19:
+  %20 = phi <16 x float> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <16 x float> %20, ptr %0, align 1
   ret void
 }
-declare <16 x float> @llvm.x86.avx512.vfmaddsub.ps.512(<16 x float>, <16 x float>, <16 x float>, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %5 = load <8 x double>, ptr %1, align 1
@@ -41381,6 +41436,43 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   ret void
 }
 declare <8 x double> @llvm.x86.avx512.vfmaddsub.pd.512(<8 x double>, <8 x double>, <8 x double>, i32 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
+  %6 = load <8 x double>, ptr %1, align 1
+  %7 = load <8 x double>, ptr %2, align 1
+  %8 = load <8 x double>, ptr %3, align 1
+  %9 = load i8, ptr %4, align 1
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
+  ]
+
+10:
+  %11 = call <8 x double> asm "vfmsubadd213pd {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
+
+12:
+  %13 = call <8 x double> asm "vfmsubadd213pd {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
+
+14:
+  %15 = call <8 x double> asm "vfmsubadd213pd {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
+
+16:
+  %17 = call <8 x double> asm "vfmsubadd213pd {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
+
+18:
+  unreachable
+
+19:
+  %20 = phi <8 x double> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <8 x double> %20, ptr %0, align 1
+  ret void
+}
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %5 = load <16 x float>, ptr %1, align 1
@@ -41398,39 +41490,37 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %7 = load <16 x float>, ptr %2, align 1
   %8 = load <16 x float>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = fneg <16 x float> %7
-  switch i8 %9, label %19 [
-    i8 8, label %11
-    i8 9, label %13
-    i8 10, label %15
-    i8 11, label %17
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
-11:
-  %12 = call <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float> %6, <16 x float> %10, <16 x float> %8, i32 8)
-  br label %20
+10:
+  %11 = call <16 x float> asm "vfnmadd213ps {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
-13:
-  %14 = call <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float> %6, <16 x float> %10, <16 x float> %8, i32 9)
-  br label %20
+12:
+  %13 = call <16 x float> asm "vfnmadd213ps {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
-15:
-  %16 = call <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float> %6, <16 x float> %10, <16 x float> %8, i32 10)
-  br label %20
+14:
+  %15 = call <16 x float> asm "vfnmadd213ps {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
-17:
-  %18 = call <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float> %6, <16 x float> %10, <16 x float> %8, i32 11)
-  br label %20
+16:
+  %17 = call <16 x float> asm "vfnmadd213ps {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
-19:
+18:
   unreachable
 
-20:
-  %21 = phi <16 x float> [ %12, %11 ], [ %14, %13 ], [ %16, %15 ], [ %18, %17 ]
-  store <16 x float> %21, ptr %0, align 1
+19:
+  %20 = phi <16 x float> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <16 x float> %20, ptr %0, align 1
   ret void
 }
-declare <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float>, <16 x float>, <16 x float>, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %5 = load <8 x double>, ptr %1, align 1
@@ -41448,125 +41538,111 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %7 = load <8 x double>, ptr %2, align 1
   %8 = load <8 x double>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = fneg <8 x double> %6
-  switch i8 %9, label %19 [
-    i8 8, label %11
-    i8 9, label %13
-    i8 10, label %15
-    i8 11, label %17
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
-11:
-  %12 = call <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double> %10, <8 x double> %7, <8 x double> %8, i32 8)
-  br label %20
+10:
+  %11 = call <8 x double> asm "vfnmadd213pd {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
 
-13:
-  %14 = call <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double> %10, <8 x double> %7, <8 x double> %8, i32 9)
-  br label %20
+12:
+  %13 = call <8 x double> asm "vfnmadd213pd {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
 
-15:
-  %16 = call <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double> %10, <8 x double> %7, <8 x double> %8, i32 10)
-  br label %20
+14:
+  %15 = call <8 x double> asm "vfnmadd213pd {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
 
-17:
-  %18 = call <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double> %10, <8 x double> %7, <8 x double> %8, i32 11)
-  br label %20
+16:
+  %17 = call <8 x double> asm "vfnmadd213pd {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
 
-19:
+18:
   unreachable
 
-20:
-  %21 = phi <8 x double> [ %12, %11 ], [ %14, %13 ], [ %16, %15 ], [ %18, %17 ]
-  store <8 x double> %21, ptr %0, align 1
+19:
+  %20 = phi <8 x double> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <8 x double> %20, ptr %0, align 1
   ret void
 }
-declare <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double>, <8 x double>, <8 x double>, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %6 = load <4 x float>, ptr %1, align 1
   %7 = load <4 x float>, ptr %2, align 1
   %8 = load <4 x float>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = extractelement <4 x float> %6, i64 0
-  %11 = extractelement <4 x float> %7, i64 0
-  %12 = fneg float %11
-  %13 = extractelement <4 x float> %8, i64 0
-  switch i8 %9, label %22 [
-    i8 8, label %14
-    i8 9, label %16
-    i8 10, label %18
-    i8 11, label %20
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
+10:
+  %11 = call <4 x float> asm "vfnmadd213ss {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<4 x float> %7, <4 x float> %8, <4 x float> %6)
+  br label %19
+
+12:
+  %13 = call <4 x float> asm "vfnmadd213ss {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<4 x float> %7, <4 x float> %8, <4 x float> %6)
+  br label %19
+
 14:
-  %15 = call float @llvm.x86.avx512.vfmadd.f32(float %10, float %12, float %13, i32 8)
-  br label %23
+  %15 = call <4 x float> asm "vfnmadd213ss {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<4 x float> %7, <4 x float> %8, <4 x float> %6)
+  br label %19
 
 16:
-  %17 = call float @llvm.x86.avx512.vfmadd.f32(float %10, float %12, float %13, i32 9)
-  br label %23
+  %17 = call <4 x float> asm "vfnmadd213ss {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<4 x float> %7, <4 x float> %8, <4 x float> %6)
+  br label %19
 
 18:
-  %19 = call float @llvm.x86.avx512.vfmadd.f32(float %10, float %12, float %13, i32 10)
-  br label %23
-
-20:
-  %21 = call float @llvm.x86.avx512.vfmadd.f32(float %10, float %12, float %13, i32 11)
-  br label %23
-
-22:
   unreachable
 
-23:
-  %24 = phi float [ %21, %20 ], [ %19, %18 ], [ %17, %16 ], [ %15, %14 ]
-  %25 = insertelement <4 x float> %6, float %24, i64 0
-  store <4 x float> %25, ptr %0, align 1
+19:
+  %20 = phi <4 x float> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <4 x float> %20, ptr %0, align 1
   ret void
 }
-declare float @llvm.x86.avx512.vfmadd.f32(float, float, float, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %6 = load <2 x double>, ptr %1, align 1
   %7 = load <2 x double>, ptr %2, align 1
   %8 = load <2 x double>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = extractelement <2 x double> %6, i64 0
-  %11 = extractelement <2 x double> %7, i64 0
-  %12 = fneg double %11
-  %13 = extractelement <2 x double> %8, i64 0
-  switch i8 %9, label %22 [
-    i8 8, label %14
-    i8 9, label %16
-    i8 10, label %18
-    i8 11, label %20
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
+10:
+  %11 = call <2 x double> asm "vfnmadd213sd {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<2 x double> %7, <2 x double> %8, <2 x double> %6)
+  br label %19
+
+12:
+  %13 = call <2 x double> asm "vfnmadd213sd {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<2 x double> %7, <2 x double> %8, <2 x double> %6)
+  br label %19
+
 14:
-  %15 = call double @llvm.x86.avx512.vfmadd.f64(double %10, double %12, double %13, i32 8)
-  br label %23
+  %15 = call <2 x double> asm "vfnmadd213sd {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<2 x double> %7, <2 x double> %8, <2 x double> %6)
+  br label %19
 
 16:
-  %17 = call double @llvm.x86.avx512.vfmadd.f64(double %10, double %12, double %13, i32 9)
-  br label %23
+  %17 = call <2 x double> asm "vfnmadd213sd {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<2 x double> %7, <2 x double> %8, <2 x double> %6)
+  br label %19
 
 18:
-  %19 = call double @llvm.x86.avx512.vfmadd.f64(double %10, double %12, double %13, i32 10)
-  br label %23
-
-20:
-  %21 = call double @llvm.x86.avx512.vfmadd.f64(double %10, double %12, double %13, i32 11)
-  br label %23
-
-22:
   unreachable
 
-23:
-  %24 = phi double [ %21, %20 ], [ %19, %18 ], [ %17, %16 ], [ %15, %14 ]
-  %25 = insertelement <2 x double> %6, double %24, i64 0
-  store <2 x double> %25, ptr %0, align 1
+19:
+  %20 = phi <2 x double> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <2 x double> %20, ptr %0, align 1
   ret void
 }
-declare double @llvm.x86.avx512.vfmadd.f64(double, double, double, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %5 = load <16 x float>, ptr %1, align 1
@@ -41585,40 +41661,37 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %7 = load <16 x float>, ptr %2, align 1
   %8 = load <16 x float>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = fneg <16 x float> %7
-  %11 = fneg <16 x float> %8
-  switch i8 %9, label %20 [
-    i8 8, label %12
-    i8 9, label %14
-    i8 10, label %16
-    i8 11, label %18
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
+10:
+  %11 = call <16 x float> asm "vfnmsub213ps {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
+
 12:
-  %13 = call <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float> %6, <16 x float> %10, <16 x float> %11, i32 8)
-  br label %21
+  %13 = call <16 x float> asm "vfnmsub213ps {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
 14:
-  %15 = call <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float> %6, <16 x float> %10, <16 x float> %11, i32 9)
-  br label %21
+  %15 = call <16 x float> asm "vfnmsub213ps {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
 16:
-  %17 = call <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float> %6, <16 x float> %10, <16 x float> %11, i32 10)
-  br label %21
+  %17 = call <16 x float> asm "vfnmsub213ps {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<16 x float> %7, <16 x float> %8, <16 x float> %6)
+  br label %19
 
 18:
-  %19 = call <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float> %6, <16 x float> %10, <16 x float> %11, i32 11)
-  br label %21
-
-20:
   unreachable
 
-21:
-  %22 = phi <16 x float> [ %13, %12 ], [ %15, %14 ], [ %17, %16 ], [ %19, %18 ]
-  store <16 x float> %22, ptr %0, align 1
+19:
+  %20 = phi <16 x float> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <16 x float> %20, ptr %0, align 1
   ret void
 }
-declare <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float>, <16 x float>, <16 x float>, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %5 = load <8 x double>, ptr %1, align 1
@@ -41637,128 +41710,111 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %7 = load <8 x double>, ptr %2, align 1
   %8 = load <8 x double>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = fneg <8 x double> %6
-  %11 = fneg <8 x double> %8
-  switch i8 %9, label %20 [
-    i8 8, label %12
-    i8 9, label %14
-    i8 10, label %16
-    i8 11, label %18
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
+10:
+  %11 = call <8 x double> asm "vfnmsub213pd {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
+
 12:
-  %13 = call <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double> %10, <8 x double> %7, <8 x double> %11, i32 8)
-  br label %21
+  %13 = call <8 x double> asm "vfnmsub213pd {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
 
 14:
-  %15 = call <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double> %10, <8 x double> %7, <8 x double> %11, i32 9)
-  br label %21
+  %15 = call <8 x double> asm "vfnmsub213pd {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
 
 16:
-  %17 = call <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double> %10, <8 x double> %7, <8 x double> %11, i32 10)
-  br label %21
+  %17 = call <8 x double> asm "vfnmsub213pd {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<8 x double> %7, <8 x double> %8, <8 x double> %6)
+  br label %19
 
 18:
-  %19 = call <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double> %10, <8 x double> %7, <8 x double> %11, i32 11)
-  br label %21
-
-20:
   unreachable
 
-21:
-  %22 = phi <8 x double> [ %13, %12 ], [ %15, %14 ], [ %17, %16 ], [ %19, %18 ]
-  store <8 x double> %22, ptr %0, align 1
+19:
+  %20 = phi <8 x double> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <8 x double> %20, ptr %0, align 1
   ret void
 }
-declare <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double>, <8 x double>, <8 x double>, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %6 = load <4 x float>, ptr %1, align 1
   %7 = load <4 x float>, ptr %2, align 1
   %8 = load <4 x float>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = extractelement <4 x float> %6, i64 0
-  %11 = extractelement <4 x float> %7, i64 0
-  %12 = fneg float %11
-  %13 = extractelement <4 x float> %8, i64 0
-  %14 = fneg float %13
-  switch i8 %9, label %23 [
-    i8 8, label %15
-    i8 9, label %17
-    i8 10, label %19
-    i8 11, label %21
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
-15:
-  %16 = call float @llvm.x86.avx512.vfmadd.f32(float %10, float %12, float %14, i32 8)
-  br label %24
+10:
+  %11 = call <4 x float> asm "vfnmsub213ss {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<4 x float> %7, <4 x float> %8, <4 x float> %6)
+  br label %19
 
-17:
-  %18 = call float @llvm.x86.avx512.vfmadd.f32(float %10, float %12, float %14, i32 9)
-  br label %24
+12:
+  %13 = call <4 x float> asm "vfnmsub213ss {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<4 x float> %7, <4 x float> %8, <4 x float> %6)
+  br label %19
 
-19:
-  %20 = call float @llvm.x86.avx512.vfmadd.f32(float %10, float %12, float %14, i32 10)
-  br label %24
+14:
+  %15 = call <4 x float> asm "vfnmsub213ss {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<4 x float> %7, <4 x float> %8, <4 x float> %6)
+  br label %19
 
-21:
-  %22 = call float @llvm.x86.avx512.vfmadd.f32(float %10, float %12, float %14, i32 11)
-  br label %24
+16:
+  %17 = call <4 x float> asm "vfnmsub213ss {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<4 x float> %7, <4 x float> %8, <4 x float> %6)
+  br label %19
 
-23:
+18:
   unreachable
 
-24:
-  %25 = phi float [ %22, %21 ], [ %20, %19 ], [ %18, %17 ], [ %16, %15 ]
-  %26 = insertelement <4 x float> %6, float %25, i64 0
-  store <4 x float> %26, ptr %0, align 1
+19:
+  %20 = phi <4 x float> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <4 x float> %20, ptr %0, align 1
   ret void
 }
-declare float @llvm.x86.avx512.vfmadd.f32(float, float, float, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %6 = load <2 x double>, ptr %1, align 1
   %7 = load <2 x double>, ptr %2, align 1
   %8 = load <2 x double>, ptr %3, align 1
   %9 = load i8, ptr %4, align 1
-  %10 = extractelement <2 x double> %6, i64 0
-  %11 = extractelement <2 x double> %7, i64 0
-  %12 = fneg double %11
-  %13 = extractelement <2 x double> %8, i64 0
-  %14 = fneg double %13
-  switch i8 %9, label %23 [
-    i8 8, label %15
-    i8 9, label %17
-    i8 10, label %19
-    i8 11, label %21
+  switch i8 %9, label %18 [
+    i8 8, label %10
+    i8 9, label %12
+    i8 10, label %14
+    i8 11, label %16
   ]
 
-15:
-  %16 = call double @llvm.x86.avx512.vfmadd.f64(double %10, double %12, double %14, i32 8)
-  br label %24
+10:
+  %11 = call <2 x double> asm "vfnmsub213sd {rn-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<2 x double> %7, <2 x double> %8, <2 x double> %6)
+  br label %19
 
-17:
-  %18 = call double @llvm.x86.avx512.vfmadd.f64(double %10, double %12, double %14, i32 9)
-  br label %24
+12:
+  %13 = call <2 x double> asm "vfnmsub213sd {rd-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<2 x double> %7, <2 x double> %8, <2 x double> %6)
+  br label %19
 
-19:
-  %20 = call double @llvm.x86.avx512.vfmadd.f64(double %10, double %12, double %14, i32 10)
-  br label %24
+14:
+  %15 = call <2 x double> asm "vfnmsub213sd {ru-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<2 x double> %7, <2 x double> %8, <2 x double> %6)
+  br label %19
 
-21:
-  %22 = call double @llvm.x86.avx512.vfmadd.f64(double %10, double %12, double %14, i32 11)
-  br label %24
+16:
+  %17 = call <2 x double> asm "vfnmsub213sd {rz-sae}, $2, $1, $0", "=v,v,v,0,~{dirflag},~{fpsr},~{flags}"(<2 x double> %7, <2 x double> %8, <2 x double> %6)
+  br label %19
 
-23:
+18:
   unreachable
 
-24:
-  %25 = phi double [ %22, %21 ], [ %20, %19 ], [ %18, %17 ], [ %16, %15 ]
-  %26 = insertelement <2 x double> %6, double %25, i64 0
-  store <2 x double> %26, ptr %0, align 1
+19:
+  %20 = phi <2 x double> [ %11, %10 ], [ %13, %12 ], [ %15, %14 ], [ %17, %16 ]
+  store <2 x double> %20, ptr %0, align 1
   ret void
 }
-declare double @llvm.x86.avx512.vfmadd.f64(double, double, double, i32 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1) {
   %3 = load <16 x float>, ptr %1, align 1
@@ -116468,440 +116524,441 @@ static const unsigned Avx512Offsets[] = {
     490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505,
     506, 507, 508, 509, 510, 511, 512, 513, 514, 515, 516, 517, 518, 519, 520, 521,
     522, 523, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 536, 537,
-    538, 539, 544, 549, 554, 559, 560, 561, 562, 563, 564, 565, 566, 567, 568, 569,
+    538, 539, 540, 541, 546, 551, 556, 561, 562, 563, 564, 565, 566, 567, 568, 569,
     570, 571, 572, 573, 574, 575, 576, 577, 578, 579, 580, 581, 582, 583, 584, 585,
     586, 587, 588, 589, 590, 591, 592, 593, 594, 595, 596, 597, 598, 599, 600, 601,
     602, 603, 604, 605, 606, 607, 608, 609, 610, 611, 612, 613, 614, 615, 616, 617,
     618, 619, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 632, 633,
     634, 635, 636, 637, 638, 639, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649,
-    650, 651, 652, 653, 654, 655, 656, 657, 658, 663, 669, 673, 678, 679, 680, 681,
+    650, 651, 652, 653, 654, 655, 656, 657, 658, 659, 660, 661, 666, 672, 676, 681,
     682, 683, 684, 685, 686, 687, 688, 689, 690, 691, 692, 693, 694, 695, 696, 697,
-    698, 699, 700, 701, 702, 703, 704, 705, 706, 707, 708, 713, 718, 723, 728, 733,
-    738, 739, 740, 741, 742, 743, 744, 745, 746, 747, 748, 749, 750, 751, 752, 753,
-    754, 759, 762, 763, 764, 765, 766, 767, 768, 769, 770, 778, 784, 789, 794, 798,
-    804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819,
-    820, 821, 822, 823, 824, 825, 826, 827, 835, 843, 851, 852, 853, 854, 855, 856,
+    698, 699, 700, 701, 702, 703, 704, 705, 706, 707, 708, 709, 710, 711, 716, 721,
+    726, 731, 736, 741, 742, 743, 744, 745, 746, 747, 748, 749, 750, 751, 752, 753,
+    754, 755, 756, 757, 762, 765, 766, 767, 768, 769, 770, 771, 772, 773, 781, 787,
+    792, 797, 801, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819,
+    820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 838, 846, 854, 855, 856,
     857, 858, 859, 860, 861, 862, 863, 864, 865, 866, 867, 868, 869, 870, 871, 872,
     873, 874, 875, 876, 877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888,
     889, 890, 891, 892, 893, 894, 895, 896, 897, 898, 899, 900, 901, 902, 903, 904,
     905, 906, 907, 908, 909, 910, 911, 912, 913, 914, 915, 916, 917, 918, 919, 920,
-    921, 922, 923, 924, 925, 926, 927, 928, 932, 936, 937, 938, 939, 940, 941, 942,
-    943, 944, 947, 948, 949, 950, 951, 952, 953, 954, 955, 956, 957, 958, 959, 960,
+    921, 922, 923, 924, 925, 926, 927, 928, 929, 930, 931, 935, 939, 940, 941, 942,
+    943, 944, 945, 946, 947, 950, 951, 952, 953, 954, 955, 956, 957, 958, 959, 960,
     961, 962, 963, 964, 965, 966, 967, 968, 969, 970, 971, 972, 973, 974, 975, 976,
     977, 978, 979, 980, 981, 982, 983, 984, 985, 986, 987, 988, 989, 990, 991, 992,
-    993, 994, 995, 996, 997, 998, 999, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1009,
-    1010, 1011, 1016, 1017, 1018, 1019, 1021, 1022, 1023, 1033, 1043, 1044, 1045, 1046, 1047, 1048,
-    1049, 1050, 1054, 1055, 1056, 1057, 1058, 1059, 1060, 1061, 1062, 1063, 1064, 1065, 1066, 1067,
-    1068, 1069, 1070, 1071, 1072, 1073, 1077, 1081, 1085, 1089, 1090, 1091, 1092, 1093, 1094, 1095,
+    993, 994, 995, 996, 997, 998, 999, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008,
+    1009, 1010, 1012, 1013, 1014, 1019, 1020, 1021, 1022, 1024, 1025, 1026, 1036, 1046, 1047, 1048,
+    1049, 1050, 1051, 1052, 1053, 1057, 1058, 1059, 1060, 1061, 1062, 1063, 1064, 1065, 1066, 1067,
+    1068, 1069, 1070, 1071, 1072, 1073, 1074, 1075, 1076, 1080, 1084, 1088, 1092, 1093, 1094, 1095,
     1096, 1097, 1098, 1099, 1100, 1101, 1102, 1103, 1104, 1105, 1106, 1107, 1108, 1109, 1110, 1111,
-    1112, 1113, 1114, 1115, 1116, 1117, 1118, 1119, 1123, 1127, 1131, 1135, 1136, 1137, 1138, 1139,
-    1140, 1141, 1142, 1143, 1147, 1151, 1155, 1159, 1160, 1161, 1162, 1163, 1164, 1165, 1166, 1167,
+    1112, 1113, 1114, 1115, 1116, 1117, 1118, 1119, 1120, 1121, 1122, 1126, 1130, 1134, 1138, 1139,
+    1140, 1141, 1142, 1143, 1144, 1145, 1146, 1150, 1154, 1158, 1162, 1163, 1164, 1165, 1166, 1167,
     1168, 1169, 1170, 1171, 1172, 1173, 1174, 1175, 1176, 1177, 1178, 1179, 1180, 1181, 1182, 1183,
-    1184, 1185, 1186, 1187, 1188, 1189, 1190, 1191, 1196, 1201, 1206, 1211, 1216, 1221, 1222, 1223,
+    1184, 1185, 1186, 1187, 1188, 1189, 1190, 1191, 1192, 1193, 1194, 1199, 1204, 1209, 1214, 1219,
     1224, 1225, 1226, 1227, 1228, 1229, 1230, 1231, 1232, 1233, 1234, 1235, 1236, 1237, 1238, 1239,
     1240, 1241, 1242, 1243, 1244, 1245, 1246, 1247, 1248, 1249, 1250, 1251, 1252, 1253, 1254, 1255,
+    1256, 1257, 1258,
 };
 
 static const IntrinsicRecipeEntry Avx512Entries[] = {
-    {"Avx512BW_Abs_V512Int16", 746},
-    {"Avx512BW_Abs_V512SByte", 745},
-    {"Avx512BW_AddSaturate_V512Byte_V512Byte", 750},
-    {"Avx512BW_AddSaturate_V512Int16_V512Int16", 751},
-    {"Avx512BW_AddSaturate_V512SByte_V512SByte", 749},
-    {"Avx512BW_AddSaturate_V512UInt16_V512UInt16", 752},
-    {"Avx512BW_Add_V512Byte_V512Byte", 747},
-    {"Avx512BW_Add_V512Int16_V512Int16", 748},
-    {"Avx512BW_Add_V512SByte_V512SByte", 747},
-    {"Avx512BW_Add_V512UInt16_V512UInt16", 748},
-    {"Avx512BW_AlignRight_V512Byte_V512Byte_Byte", 753},
-    {"Avx512BW_AlignRight_V512SByte_V512SByte_Byte", 753},
-    {"Avx512BW_Average_V512Byte_V512Byte", 754},
-    {"Avx512BW_Average_V512UInt16_V512UInt16", 755},
-    {"Avx512BW_BlendVariable_V512Byte_V512Byte_V512Byte", 756},
-    {"Avx512BW_BlendVariable_V512Int16_V512Int16_V512Int16", 757},
-    {"Avx512BW_BlendVariable_V512SByte_V512SByte_V512SByte", 756},
-    {"Avx512BW_BlendVariable_V512UInt16_V512UInt16_V512UInt16", 757},
-    {"Avx512BW_BroadcastScalarToVector512_V128Byte", 758},
-    {"Avx512BW_BroadcastScalarToVector512_V128Int16", 759},
-    {"Avx512BW_BroadcastScalarToVector512_V128SByte", 758},
-    {"Avx512BW_BroadcastScalarToVector512_V128UInt16", 759},
-    {"Avx512BW_CompareEqual_V512Byte_V512Byte", 760},
-    {"Avx512BW_CompareEqual_V512Int16_V512Int16", 766},
-    {"Avx512BW_CompareEqual_V512SByte_V512SByte", 760},
-    {"Avx512BW_CompareEqual_V512UInt16_V512UInt16", 766},
-    {"Avx512BW_CompareGreaterThanOrEqual_V512Byte_V512Byte", 762},
-    {"Avx512BW_CompareGreaterThanOrEqual_V512Int16_V512Int16", 768},
-    {"Avx512BW_CompareGreaterThanOrEqual_V512SByte_V512SByte", 773},
-    {"Avx512BW_CompareGreaterThanOrEqual_V512UInt16_V512UInt16", 777},
-    {"Avx512BW_CompareGreaterThan_V512Byte_V512Byte", 761},
-    {"Avx512BW_CompareGreaterThan_V512Int16_V512Int16", 767},
-    {"Avx512BW_CompareGreaterThan_V512SByte_V512SByte", 772},
-    {"Avx512BW_CompareGreaterThan_V512UInt16_V512UInt16", 776},
-    {"Avx512BW_CompareLessThanOrEqual_V512Byte_V512Byte", 764},
-    {"Avx512BW_CompareLessThanOrEqual_V512Int16_V512Int16", 770},
-    {"Avx512BW_CompareLessThanOrEqual_V512SByte_V512SByte", 775},
-    {"Avx512BW_CompareLessThanOrEqual_V512UInt16_V512UInt16", 779},
-    {"Avx512BW_CompareLessThan_V512Byte_V512Byte", 763},
-    {"Avx512BW_CompareLessThan_V512Int16_V512Int16", 769},
-    {"Avx512BW_CompareLessThan_V512SByte_V512SByte", 774},
-    {"Avx512BW_CompareLessThan_V512UInt16_V512UInt16", 778},
-    {"Avx512BW_CompareNotEqual_V512Byte_V512Byte", 765},
-    {"Avx512BW_CompareNotEqual_V512Int16_V512Int16", 771},
-    {"Avx512BW_CompareNotEqual_V512SByte_V512SByte", 765},
-    {"Avx512BW_CompareNotEqual_V512UInt16_V512UInt16", 771},
-    {"Avx512BW_ConvertToVector256ByteWithSaturation_V512UInt16", 781},
-    {"Avx512BW_ConvertToVector256Byte_V512Int16", 780},
-    {"Avx512BW_ConvertToVector256Byte_V512UInt16", 780},
-    {"Avx512BW_ConvertToVector256SByteWithSaturation_V512Int16", 782},
-    {"Avx512BW_ConvertToVector256SByte_V512Int16", 780},
-    {"Avx512BW_ConvertToVector256SByte_V512UInt16", 780},
-    {"Avx512BW_ConvertToVector512Int16_V256Byte", 784},
-    {"Avx512BW_ConvertToVector512Int16_V256SByte", 783},
-    {"Avx512BW_ConvertToVector512UInt16_V256Byte", 784},
-    {"Avx512BW_ConvertToVector512UInt16_V256SByte", 783},
-    {"Avx512BW_LoadVector512_PByte", 524},
-    {"Avx512BW_LoadVector512_PInt16", 524},
-    {"Avx512BW_LoadVector512_PSByte", 524},
-    {"Avx512BW_LoadVector512_PUInt16", 524},
-    {"Avx512BW_MaskLoad_PByte_V512Byte_V512Byte", 785},
-    {"Avx512BW_MaskLoad_PInt16_V512Int16_V512Int16", 786},
-    {"Avx512BW_MaskLoad_PSByte_V512SByte_V512SByte", 785},
-    {"Avx512BW_MaskLoad_PUInt16_V512UInt16_V512UInt16", 786},
-    {"Avx512BW_MaskStore_PByte_V512Byte_V512Byte", 787},
-    {"Avx512BW_MaskStore_PInt16_V512Int16_V512Int16", 788},
-    {"Avx512BW_MaskStore_PSByte_V512SByte_V512SByte", 787},
-    {"Avx512BW_MaskStore_PUInt16_V512UInt16_V512UInt16", 788},
-    {"Avx512BW_Max_V512Byte_V512Byte", 790},
-    {"Avx512BW_Max_V512Int16_V512Int16", 791},
-    {"Avx512BW_Max_V512SByte_V512SByte", 789},
-    {"Avx512BW_Max_V512UInt16_V512UInt16", 792},
-    {"Avx512BW_Min_V512Byte_V512Byte", 794},
-    {"Avx512BW_Min_V512Int16_V512Int16", 795},
-    {"Avx512BW_Min_V512SByte_V512SByte", 793},
-    {"Avx512BW_Min_V512UInt16_V512UInt16", 796},
-    {"Avx512BW_MoveMask_V256Byte", 797},
-    {"Avx512BW_MoveMask_V256SByte", 797},
-    {"Avx512BW_MoveMask_V512Byte", 798},
-    {"Avx512BW_MoveMask_V512Int16", 799},
-    {"Avx512BW_MoveMask_V512SByte", 798},
-    {"Avx512BW_MoveMask_V512UInt16", 799},
-    {"Avx512BW_MultiplyAddAdjacent_V512Byte_V512SByte", 801},
-    {"Avx512BW_MultiplyAddAdjacent_V512Int16_V512Int16", 800},
-    {"Avx512BW_MultiplyHighRoundScale_V512Int16_V512Int16", 804},
-    {"Avx512BW_MultiplyHigh_V512Int16_V512Int16", 802},
-    {"Avx512BW_MultiplyHigh_V512UInt16_V512UInt16", 803},
-    {"Avx512BW_MultiplyLow_V512Int16_V512Int16", 805},
-    {"Avx512BW_MultiplyLow_V512UInt16_V512UInt16", 805},
-    {"Avx512BW_PackSignedSaturate_V512Int16_V512Int16", 806},
-    {"Avx512BW_PackSignedSaturate_V512Int32_V512Int32", 807},
-    {"Avx512BW_PackUnsignedSaturate_V512Int16_V512Int16", 808},
-    {"Avx512BW_PackUnsignedSaturate_V512Int32_V512Int32", 809},
-    {"Avx512BW_PermuteVar32x16_V512Int16_V512Int16", 810},
-    {"Avx512BW_PermuteVar32x16_V512UInt16_V512UInt16", 810},
-    {"Avx512BW_PermuteVar32x16x2_V512Int16_V512Int16_V512Int16", 811},
-    {"Avx512BW_PermuteVar32x16x2_V512UInt16_V512UInt16_V512UInt16", 811},
-    {"Avx512BW_ShiftLeftLogical128BitLane_V512Byte_Byte", 814},
-    {"Avx512BW_ShiftLeftLogical128BitLane_V512SByte_Byte", 814},
-    {"Avx512BW_ShiftLeftLogicalVariable_V512Int16_V512UInt16", 815},
-    {"Avx512BW_ShiftLeftLogicalVariable_V512UInt16_V512UInt16", 815},
-    {"Avx512BW_ShiftLeftLogical_V512Int16_Byte", 813},
-    {"Avx512BW_ShiftLeftLogical_V512Int16_V128Int16", 812},
-    {"Avx512BW_ShiftLeftLogical_V512UInt16_Byte", 813},
-    {"Avx512BW_ShiftLeftLogical_V512UInt16_V128UInt16", 812},
-    {"Avx512BW_ShiftRightArithmeticVariable_V512Int16_V512UInt16", 818},
-    {"Avx512BW_ShiftRightArithmetic_V512Int16_Byte", 817},
-    {"Avx512BW_ShiftRightArithmetic_V512Int16_V128Int16", 816},
-    {"Avx512BW_ShiftRightLogical128BitLane_V512Byte_Byte", 821},
-    {"Avx512BW_ShiftRightLogical128BitLane_V512SByte_Byte", 821},
-    {"Avx512BW_ShiftRightLogicalVariable_V512Int16_V512UInt16", 822},
-    {"Avx512BW_ShiftRightLogicalVariable_V512UInt16_V512UInt16", 822},
-    {"Avx512BW_ShiftRightLogical_V512Int16_Byte", 820},
-    {"Avx512BW_ShiftRightLogical_V512Int16_V128Int16", 819},
-    {"Avx512BW_ShiftRightLogical_V512UInt16_Byte", 820},
-    {"Avx512BW_ShiftRightLogical_V512UInt16_V128UInt16", 819},
-    {"Avx512BW_ShuffleHigh_V512Int16_Byte", 824},
-    {"Avx512BW_ShuffleHigh_V512UInt16_Byte", 824},
-    {"Avx512BW_ShuffleLow_V512Int16_Byte", 825},
-    {"Avx512BW_ShuffleLow_V512UInt16_Byte", 825},
-    {"Avx512BW_Shuffle_V512Byte_V512Byte", 823},
-    {"Avx512BW_Shuffle_V512SByte_V512SByte", 823},
-    {"Avx512BW_Store_PByte_V512Byte", 646},
-    {"Avx512BW_Store_PInt16_V512Int16", 646},
-    {"Avx512BW_Store_PSByte_V512SByte", 646},
-    {"Avx512BW_Store_PUInt16_V512UInt16", 646},
-    {"Avx512BW_SubtractSaturate_V512Byte_V512Byte", 830},
-    {"Avx512BW_SubtractSaturate_V512Int16_V512Int16", 829},
-    {"Avx512BW_SubtractSaturate_V512SByte_V512SByte", 828},
-    {"Avx512BW_SubtractSaturate_V512UInt16_V512UInt16", 831},
-    {"Avx512BW_Subtract_V512Byte_V512Byte", 826},
-    {"Avx512BW_Subtract_V512Int16_V512Int16", 827},
-    {"Avx512BW_Subtract_V512SByte_V512SByte", 826},
-    {"Avx512BW_Subtract_V512UInt16_V512UInt16", 827},
-    {"Avx512BW_SumAbsoluteDifferencesInBlock32_V512Byte_V512Byte_Byte", 833},
-    {"Avx512BW_SumAbsoluteDifferences_V512Byte_V512Byte", 832},
-    {"Avx512BW_UnpackHigh_V512Byte_V512Byte", 834},
-    {"Avx512BW_UnpackHigh_V512Int16_V512Int16", 835},
-    {"Avx512BW_UnpackHigh_V512SByte_V512SByte", 834},
-    {"Avx512BW_UnpackHigh_V512UInt16_V512UInt16", 835},
-    {"Avx512BW_UnpackLow_V512Byte_V512Byte", 836},
-    {"Avx512BW_UnpackLow_V512Int16_V512Int16", 837},
-    {"Avx512BW_UnpackLow_V512SByte_V512SByte", 836},
-    {"Avx512BW_UnpackLow_V512UInt16_V512UInt16", 837},
-    {"Avx512BW_VL_BlendVariable_V128Byte_V128Byte_V128Byte", 675},
-    {"Avx512BW_VL_BlendVariable_V128Int16_V128Int16_V128Int16", 676},
-    {"Avx512BW_VL_BlendVariable_V128SByte_V128SByte_V128SByte", 675},
-    {"Avx512BW_VL_BlendVariable_V128UInt16_V128UInt16_V128UInt16", 676},
-    {"Avx512BW_VL_BlendVariable_V256Byte_V256Byte_V256Byte", 677},
-    {"Avx512BW_VL_BlendVariable_V256Int16_V256Int16_V256Int16", 678},
-    {"Avx512BW_VL_BlendVariable_V256SByte_V256SByte_V256SByte", 677},
-    {"Avx512BW_VL_BlendVariable_V256UInt16_V256UInt16_V256UInt16", 678},
-    {"Avx512BW_VL_CompareEqual_V128Byte_V128Byte", 679},
-    {"Avx512BW_VL_CompareEqual_V128Int16_V128Int16", 691},
-    {"Avx512BW_VL_CompareEqual_V128SByte_V128SByte", 679},
-    {"Avx512BW_VL_CompareEqual_V128UInt16_V128UInt16", 691},
-    {"Avx512BW_VL_CompareEqual_V256Byte_V256Byte", 685},
-    {"Avx512BW_VL_CompareEqual_V256Int16_V256Int16", 697},
-    {"Avx512BW_VL_CompareEqual_V256SByte_V256SByte", 685},
-    {"Avx512BW_VL_CompareEqual_V256UInt16_V256UInt16", 697},
-    {"Avx512BW_VL_CompareGreaterThanOrEqual_V128Byte_V128Byte", 681},
-    {"Avx512BW_VL_CompareGreaterThanOrEqual_V128Int16_V128Int16", 693},
-    {"Avx512BW_VL_CompareGreaterThanOrEqual_V128SByte_V128SByte", 704},
-    {"Avx512BW_VL_CompareGreaterThanOrEqual_V128UInt16_V128UInt16", 712},
-    {"Avx512BW_VL_CompareGreaterThanOrEqual_V256Byte_V256Byte", 687},
-    {"Avx512BW_VL_CompareGreaterThanOrEqual_V256Int16_V256Int16", 699},
-    {"Avx512BW_VL_CompareGreaterThanOrEqual_V256SByte_V256SByte", 708},
-    {"Avx512BW_VL_CompareGreaterThanOrEqual_V256UInt16_V256UInt16", 716},
-    {"Avx512BW_VL_CompareGreaterThan_V128Byte_V128Byte", 680},
-    {"Avx512BW_VL_CompareGreaterThan_V128Int16_V128Int16", 692},
-    {"Avx512BW_VL_CompareGreaterThan_V128SByte_V128SByte", 703},
-    {"Avx512BW_VL_CompareGreaterThan_V128UInt16_V128UInt16", 711},
-    {"Avx512BW_VL_CompareGreaterThan_V256Byte_V256Byte", 686},
-    {"Avx512BW_VL_CompareGreaterThan_V256Int16_V256Int16", 698},
-    {"Avx512BW_VL_CompareGreaterThan_V256SByte_V256SByte", 707},
-    {"Avx512BW_VL_CompareGreaterThan_V256UInt16_V256UInt16", 715},
-    {"Avx512BW_VL_CompareLessThanOrEqual_V128Byte_V128Byte", 683},
-    {"Avx512BW_VL_CompareLessThanOrEqual_V128Int16_V128Int16", 695},
-    {"Avx512BW_VL_CompareLessThanOrEqual_V128SByte_V128SByte", 706},
-    {"Avx512BW_VL_CompareLessThanOrEqual_V128UInt16_V128UInt16", 714},
-    {"Avx512BW_VL_CompareLessThanOrEqual_V256Byte_V256Byte", 689},
-    {"Avx512BW_VL_CompareLessThanOrEqual_V256Int16_V256Int16", 701},
-    {"Avx512BW_VL_CompareLessThanOrEqual_V256SByte_V256SByte", 710},
-    {"Avx512BW_VL_CompareLessThanOrEqual_V256UInt16_V256UInt16", 718},
-    {"Avx512BW_VL_CompareLessThan_V128Byte_V128Byte", 682},
-    {"Avx512BW_VL_CompareLessThan_V128Int16_V128Int16", 694},
-    {"Avx512BW_VL_CompareLessThan_V128SByte_V128SByte", 705},
-    {"Avx512BW_VL_CompareLessThan_V128UInt16_V128UInt16", 713},
-    {"Avx512BW_VL_CompareLessThan_V256Byte_V256Byte", 688},
-    {"Avx512BW_VL_CompareLessThan_V256Int16_V256Int16", 700},
-    {"Avx512BW_VL_CompareLessThan_V256SByte_V256SByte", 709},
-    {"Avx512BW_VL_CompareLessThan_V256UInt16_V256UInt16", 717},
-    {"Avx512BW_VL_CompareNotEqual_V128Byte_V128Byte", 684},
-    {"Avx512BW_VL_CompareNotEqual_V128Int16_V128Int16", 696},
-    {"Avx512BW_VL_CompareNotEqual_V128SByte_V128SByte", 684},
-    {"Avx512BW_VL_CompareNotEqual_V128UInt16_V128UInt16", 696},
-    {"Avx512BW_VL_CompareNotEqual_V256Byte_V256Byte", 690},
-    {"Avx512BW_VL_CompareNotEqual_V256Int16_V256Int16", 702},
-    {"Avx512BW_VL_CompareNotEqual_V256SByte_V256SByte", 690},
-    {"Avx512BW_VL_CompareNotEqual_V256UInt16_V256UInt16", 702},
-    {"Avx512BW_VL_ConvertToVector128ByteWithSaturation_V128UInt16", 721},
-    {"Avx512BW_VL_ConvertToVector128ByteWithSaturation_V256UInt16", 722},
-    {"Avx512BW_VL_ConvertToVector128Byte_V128Int16", 719},
-    {"Avx512BW_VL_ConvertToVector128Byte_V128UInt16", 719},
-    {"Avx512BW_VL_ConvertToVector128Byte_V256Int16", 720},
-    {"Avx512BW_VL_ConvertToVector128Byte_V256UInt16", 720},
-    {"Avx512BW_VL_ConvertToVector128SByteWithSaturation_V128Int16", 723},
-    {"Avx512BW_VL_ConvertToVector128SByteWithSaturation_V256Int16", 724},
-    {"Avx512BW_VL_ConvertToVector128SByte_V128Int16", 719},
-    {"Avx512BW_VL_ConvertToVector128SByte_V128UInt16", 719},
-    {"Avx512BW_VL_ConvertToVector128SByte_V256Int16", 720},
-    {"Avx512BW_VL_ConvertToVector128SByte_V256UInt16", 720},
-    {"Avx512BW_VL_MaskLoad_PByte_V128Byte_V128Byte", 725},
-    {"Avx512BW_VL_MaskLoad_PByte_V256Byte_V256Byte", 727},
-    {"Avx512BW_VL_MaskLoad_PInt16_V128Int16_V128Int16", 726},
-    {"Avx512BW_VL_MaskLoad_PInt16_V256Int16_V256Int16", 728},
-    {"Avx512BW_VL_MaskLoad_PSByte_V128SByte_V128SByte", 725},
-    {"Avx512BW_VL_MaskLoad_PSByte_V256SByte_V256SByte", 727},
-    {"Avx512BW_VL_MaskLoad_PUInt16_V128UInt16_V128UInt16", 726},
-    {"Avx512BW_VL_MaskLoad_PUInt16_V256UInt16_V256UInt16", 728},
-    {"Avx512BW_VL_MaskStore_PByte_V128Byte_V128Byte", 729},
-    {"Avx512BW_VL_MaskStore_PByte_V256Byte_V256Byte", 731},
-    {"Avx512BW_VL_MaskStore_PInt16_V128Int16_V128Int16", 730},
-    {"Avx512BW_VL_MaskStore_PInt16_V256Int16_V256Int16", 732},
-    {"Avx512BW_VL_MaskStore_PSByte_V128SByte_V128SByte", 729},
-    {"Avx512BW_VL_MaskStore_PSByte_V256SByte_V256SByte", 731},
-    {"Avx512BW_VL_MaskStore_PUInt16_V128UInt16_V128UInt16", 730},
-    {"Avx512BW_VL_MaskStore_PUInt16_V256UInt16_V256UInt16", 732},
-    {"Avx512BW_VL_PermuteVar16x16_V256Int16_V256Int16", 735},
-    {"Avx512BW_VL_PermuteVar16x16_V256UInt16_V256UInt16", 735},
-    {"Avx512BW_VL_PermuteVar16x16x2_V256Int16_V256Int16_V256Int16", 736},
-    {"Avx512BW_VL_PermuteVar16x16x2_V256UInt16_V256UInt16_V256UInt16", 736},
-    {"Avx512BW_VL_PermuteVar8x16_V128Int16_V128Int16", 733},
-    {"Avx512BW_VL_PermuteVar8x16_V128UInt16_V128UInt16", 733},
-    {"Avx512BW_VL_PermuteVar8x16x2_V128Int16_V128Int16_V128Int16", 734},
-    {"Avx512BW_VL_PermuteVar8x16x2_V128UInt16_V128UInt16_V128UInt16", 734},
-    {"Avx512BW_VL_ShiftLeftLogicalVariable_V128Int16_V128UInt16", 737},
-    {"Avx512BW_VL_ShiftLeftLogicalVariable_V128UInt16_V128UInt16", 737},
-    {"Avx512BW_VL_ShiftLeftLogicalVariable_V256Int16_V256UInt16", 738},
-    {"Avx512BW_VL_ShiftLeftLogicalVariable_V256UInt16_V256UInt16", 738},
-    {"Avx512BW_VL_ShiftRightArithmeticVariable_V128Int16_V128UInt16", 739},
-    {"Avx512BW_VL_ShiftRightArithmeticVariable_V256Int16_V256UInt16", 740},
-    {"Avx512BW_VL_ShiftRightLogicalVariable_V128Int16_V128UInt16", 741},
-    {"Avx512BW_VL_ShiftRightLogicalVariable_V128UInt16_V128UInt16", 741},
-    {"Avx512BW_VL_ShiftRightLogicalVariable_V256Int16_V256UInt16", 742},
-    {"Avx512BW_VL_ShiftRightLogicalVariable_V256UInt16_V256UInt16", 742},
-    {"Avx512BW_VL_SumAbsoluteDifferencesInBlock32_V128Byte_V128Byte_Byte", 743},
-    {"Avx512BW_VL_SumAbsoluteDifferencesInBlock32_V256Byte_V256Byte_Byte", 744},
-    {"Avx512CD_DetectConflicts_V512Int32", 846},
-    {"Avx512CD_DetectConflicts_V512Int64", 847},
-    {"Avx512CD_DetectConflicts_V512UInt32", 846},
-    {"Avx512CD_DetectConflicts_V512UInt64", 847},
-    {"Avx512CD_LeadingZeroCount_V512Int32", 848},
-    {"Avx512CD_LeadingZeroCount_V512Int64", 849},
-    {"Avx512CD_LeadingZeroCount_V512UInt32", 848},
-    {"Avx512CD_LeadingZeroCount_V512UInt64", 849},
-    {"Avx512CD_VL_DetectConflicts_V128Int32", 838},
-    {"Avx512CD_VL_DetectConflicts_V128Int64", 839},
-    {"Avx512CD_VL_DetectConflicts_V128UInt32", 838},
-    {"Avx512CD_VL_DetectConflicts_V128UInt64", 839},
-    {"Avx512CD_VL_DetectConflicts_V256Int32", 840},
-    {"Avx512CD_VL_DetectConflicts_V256Int64", 841},
-    {"Avx512CD_VL_DetectConflicts_V256UInt32", 840},
-    {"Avx512CD_VL_DetectConflicts_V256UInt64", 841},
-    {"Avx512CD_VL_LeadingZeroCount_V128Int32", 842},
-    {"Avx512CD_VL_LeadingZeroCount_V128Int64", 843},
-    {"Avx512CD_VL_LeadingZeroCount_V128UInt32", 842},
-    {"Avx512CD_VL_LeadingZeroCount_V128UInt64", 843},
-    {"Avx512CD_VL_LeadingZeroCount_V256Int32", 844},
-    {"Avx512CD_VL_LeadingZeroCount_V256Int64", 845},
-    {"Avx512CD_VL_LeadingZeroCount_V256UInt32", 844},
-    {"Avx512CD_VL_LeadingZeroCount_V256UInt64", 845},
+    {"Avx512BW_Abs_V512Int16", 749},
+    {"Avx512BW_Abs_V512SByte", 748},
+    {"Avx512BW_AddSaturate_V512Byte_V512Byte", 753},
+    {"Avx512BW_AddSaturate_V512Int16_V512Int16", 754},
+    {"Avx512BW_AddSaturate_V512SByte_V512SByte", 752},
+    {"Avx512BW_AddSaturate_V512UInt16_V512UInt16", 755},
+    {"Avx512BW_Add_V512Byte_V512Byte", 750},
+    {"Avx512BW_Add_V512Int16_V512Int16", 751},
+    {"Avx512BW_Add_V512SByte_V512SByte", 750},
+    {"Avx512BW_Add_V512UInt16_V512UInt16", 751},
+    {"Avx512BW_AlignRight_V512Byte_V512Byte_Byte", 756},
+    {"Avx512BW_AlignRight_V512SByte_V512SByte_Byte", 756},
+    {"Avx512BW_Average_V512Byte_V512Byte", 757},
+    {"Avx512BW_Average_V512UInt16_V512UInt16", 758},
+    {"Avx512BW_BlendVariable_V512Byte_V512Byte_V512Byte", 759},
+    {"Avx512BW_BlendVariable_V512Int16_V512Int16_V512Int16", 760},
+    {"Avx512BW_BlendVariable_V512SByte_V512SByte_V512SByte", 759},
+    {"Avx512BW_BlendVariable_V512UInt16_V512UInt16_V512UInt16", 760},
+    {"Avx512BW_BroadcastScalarToVector512_V128Byte", 761},
+    {"Avx512BW_BroadcastScalarToVector512_V128Int16", 762},
+    {"Avx512BW_BroadcastScalarToVector512_V128SByte", 761},
+    {"Avx512BW_BroadcastScalarToVector512_V128UInt16", 762},
+    {"Avx512BW_CompareEqual_V512Byte_V512Byte", 763},
+    {"Avx512BW_CompareEqual_V512Int16_V512Int16", 769},
+    {"Avx512BW_CompareEqual_V512SByte_V512SByte", 763},
+    {"Avx512BW_CompareEqual_V512UInt16_V512UInt16", 769},
+    {"Avx512BW_CompareGreaterThanOrEqual_V512Byte_V512Byte", 765},
+    {"Avx512BW_CompareGreaterThanOrEqual_V512Int16_V512Int16", 771},
+    {"Avx512BW_CompareGreaterThanOrEqual_V512SByte_V512SByte", 776},
+    {"Avx512BW_CompareGreaterThanOrEqual_V512UInt16_V512UInt16", 780},
+    {"Avx512BW_CompareGreaterThan_V512Byte_V512Byte", 764},
+    {"Avx512BW_CompareGreaterThan_V512Int16_V512Int16", 770},
+    {"Avx512BW_CompareGreaterThan_V512SByte_V512SByte", 775},
+    {"Avx512BW_CompareGreaterThan_V512UInt16_V512UInt16", 779},
+    {"Avx512BW_CompareLessThanOrEqual_V512Byte_V512Byte", 767},
+    {"Avx512BW_CompareLessThanOrEqual_V512Int16_V512Int16", 773},
+    {"Avx512BW_CompareLessThanOrEqual_V512SByte_V512SByte", 778},
+    {"Avx512BW_CompareLessThanOrEqual_V512UInt16_V512UInt16", 782},
+    {"Avx512BW_CompareLessThan_V512Byte_V512Byte", 766},
+    {"Avx512BW_CompareLessThan_V512Int16_V512Int16", 772},
+    {"Avx512BW_CompareLessThan_V512SByte_V512SByte", 777},
+    {"Avx512BW_CompareLessThan_V512UInt16_V512UInt16", 781},
+    {"Avx512BW_CompareNotEqual_V512Byte_V512Byte", 768},
+    {"Avx512BW_CompareNotEqual_V512Int16_V512Int16", 774},
+    {"Avx512BW_CompareNotEqual_V512SByte_V512SByte", 768},
+    {"Avx512BW_CompareNotEqual_V512UInt16_V512UInt16", 774},
+    {"Avx512BW_ConvertToVector256ByteWithSaturation_V512UInt16", 784},
+    {"Avx512BW_ConvertToVector256Byte_V512Int16", 783},
+    {"Avx512BW_ConvertToVector256Byte_V512UInt16", 783},
+    {"Avx512BW_ConvertToVector256SByteWithSaturation_V512Int16", 785},
+    {"Avx512BW_ConvertToVector256SByte_V512Int16", 783},
+    {"Avx512BW_ConvertToVector256SByte_V512UInt16", 783},
+    {"Avx512BW_ConvertToVector512Int16_V256Byte", 787},
+    {"Avx512BW_ConvertToVector512Int16_V256SByte", 786},
+    {"Avx512BW_ConvertToVector512UInt16_V256Byte", 787},
+    {"Avx512BW_ConvertToVector512UInt16_V256SByte", 786},
+    {"Avx512BW_LoadVector512_PByte", 527},
+    {"Avx512BW_LoadVector512_PInt16", 527},
+    {"Avx512BW_LoadVector512_PSByte", 527},
+    {"Avx512BW_LoadVector512_PUInt16", 527},
+    {"Avx512BW_MaskLoad_PByte_V512Byte_V512Byte", 788},
+    {"Avx512BW_MaskLoad_PInt16_V512Int16_V512Int16", 789},
+    {"Avx512BW_MaskLoad_PSByte_V512SByte_V512SByte", 788},
+    {"Avx512BW_MaskLoad_PUInt16_V512UInt16_V512UInt16", 789},
+    {"Avx512BW_MaskStore_PByte_V512Byte_V512Byte", 790},
+    {"Avx512BW_MaskStore_PInt16_V512Int16_V512Int16", 791},
+    {"Avx512BW_MaskStore_PSByte_V512SByte_V512SByte", 790},
+    {"Avx512BW_MaskStore_PUInt16_V512UInt16_V512UInt16", 791},
+    {"Avx512BW_Max_V512Byte_V512Byte", 793},
+    {"Avx512BW_Max_V512Int16_V512Int16", 794},
+    {"Avx512BW_Max_V512SByte_V512SByte", 792},
+    {"Avx512BW_Max_V512UInt16_V512UInt16", 795},
+    {"Avx512BW_Min_V512Byte_V512Byte", 797},
+    {"Avx512BW_Min_V512Int16_V512Int16", 798},
+    {"Avx512BW_Min_V512SByte_V512SByte", 796},
+    {"Avx512BW_Min_V512UInt16_V512UInt16", 799},
+    {"Avx512BW_MoveMask_V256Byte", 800},
+    {"Avx512BW_MoveMask_V256SByte", 800},
+    {"Avx512BW_MoveMask_V512Byte", 801},
+    {"Avx512BW_MoveMask_V512Int16", 802},
+    {"Avx512BW_MoveMask_V512SByte", 801},
+    {"Avx512BW_MoveMask_V512UInt16", 802},
+    {"Avx512BW_MultiplyAddAdjacent_V512Byte_V512SByte", 804},
+    {"Avx512BW_MultiplyAddAdjacent_V512Int16_V512Int16", 803},
+    {"Avx512BW_MultiplyHighRoundScale_V512Int16_V512Int16", 807},
+    {"Avx512BW_MultiplyHigh_V512Int16_V512Int16", 805},
+    {"Avx512BW_MultiplyHigh_V512UInt16_V512UInt16", 806},
+    {"Avx512BW_MultiplyLow_V512Int16_V512Int16", 808},
+    {"Avx512BW_MultiplyLow_V512UInt16_V512UInt16", 808},
+    {"Avx512BW_PackSignedSaturate_V512Int16_V512Int16", 809},
+    {"Avx512BW_PackSignedSaturate_V512Int32_V512Int32", 810},
+    {"Avx512BW_PackUnsignedSaturate_V512Int16_V512Int16", 811},
+    {"Avx512BW_PackUnsignedSaturate_V512Int32_V512Int32", 812},
+    {"Avx512BW_PermuteVar32x16_V512Int16_V512Int16", 813},
+    {"Avx512BW_PermuteVar32x16_V512UInt16_V512UInt16", 813},
+    {"Avx512BW_PermuteVar32x16x2_V512Int16_V512Int16_V512Int16", 814},
+    {"Avx512BW_PermuteVar32x16x2_V512UInt16_V512UInt16_V512UInt16", 814},
+    {"Avx512BW_ShiftLeftLogical128BitLane_V512Byte_Byte", 817},
+    {"Avx512BW_ShiftLeftLogical128BitLane_V512SByte_Byte", 817},
+    {"Avx512BW_ShiftLeftLogicalVariable_V512Int16_V512UInt16", 818},
+    {"Avx512BW_ShiftLeftLogicalVariable_V512UInt16_V512UInt16", 818},
+    {"Avx512BW_ShiftLeftLogical_V512Int16_Byte", 816},
+    {"Avx512BW_ShiftLeftLogical_V512Int16_V128Int16", 815},
+    {"Avx512BW_ShiftLeftLogical_V512UInt16_Byte", 816},
+    {"Avx512BW_ShiftLeftLogical_V512UInt16_V128UInt16", 815},
+    {"Avx512BW_ShiftRightArithmeticVariable_V512Int16_V512UInt16", 821},
+    {"Avx512BW_ShiftRightArithmetic_V512Int16_Byte", 820},
+    {"Avx512BW_ShiftRightArithmetic_V512Int16_V128Int16", 819},
+    {"Avx512BW_ShiftRightLogical128BitLane_V512Byte_Byte", 824},
+    {"Avx512BW_ShiftRightLogical128BitLane_V512SByte_Byte", 824},
+    {"Avx512BW_ShiftRightLogicalVariable_V512Int16_V512UInt16", 825},
+    {"Avx512BW_ShiftRightLogicalVariable_V512UInt16_V512UInt16", 825},
+    {"Avx512BW_ShiftRightLogical_V512Int16_Byte", 823},
+    {"Avx512BW_ShiftRightLogical_V512Int16_V128Int16", 822},
+    {"Avx512BW_ShiftRightLogical_V512UInt16_Byte", 823},
+    {"Avx512BW_ShiftRightLogical_V512UInt16_V128UInt16", 822},
+    {"Avx512BW_ShuffleHigh_V512Int16_Byte", 827},
+    {"Avx512BW_ShuffleHigh_V512UInt16_Byte", 827},
+    {"Avx512BW_ShuffleLow_V512Int16_Byte", 828},
+    {"Avx512BW_ShuffleLow_V512UInt16_Byte", 828},
+    {"Avx512BW_Shuffle_V512Byte_V512Byte", 826},
+    {"Avx512BW_Shuffle_V512SByte_V512SByte", 826},
+    {"Avx512BW_Store_PByte_V512Byte", 649},
+    {"Avx512BW_Store_PInt16_V512Int16", 649},
+    {"Avx512BW_Store_PSByte_V512SByte", 649},
+    {"Avx512BW_Store_PUInt16_V512UInt16", 649},
+    {"Avx512BW_SubtractSaturate_V512Byte_V512Byte", 833},
+    {"Avx512BW_SubtractSaturate_V512Int16_V512Int16", 832},
+    {"Avx512BW_SubtractSaturate_V512SByte_V512SByte", 831},
+    {"Avx512BW_SubtractSaturate_V512UInt16_V512UInt16", 834},
+    {"Avx512BW_Subtract_V512Byte_V512Byte", 829},
+    {"Avx512BW_Subtract_V512Int16_V512Int16", 830},
+    {"Avx512BW_Subtract_V512SByte_V512SByte", 829},
+    {"Avx512BW_Subtract_V512UInt16_V512UInt16", 830},
+    {"Avx512BW_SumAbsoluteDifferencesInBlock32_V512Byte_V512Byte_Byte", 836},
+    {"Avx512BW_SumAbsoluteDifferences_V512Byte_V512Byte", 835},
+    {"Avx512BW_UnpackHigh_V512Byte_V512Byte", 837},
+    {"Avx512BW_UnpackHigh_V512Int16_V512Int16", 838},
+    {"Avx512BW_UnpackHigh_V512SByte_V512SByte", 837},
+    {"Avx512BW_UnpackHigh_V512UInt16_V512UInt16", 838},
+    {"Avx512BW_UnpackLow_V512Byte_V512Byte", 839},
+    {"Avx512BW_UnpackLow_V512Int16_V512Int16", 840},
+    {"Avx512BW_UnpackLow_V512SByte_V512SByte", 839},
+    {"Avx512BW_UnpackLow_V512UInt16_V512UInt16", 840},
+    {"Avx512BW_VL_BlendVariable_V128Byte_V128Byte_V128Byte", 678},
+    {"Avx512BW_VL_BlendVariable_V128Int16_V128Int16_V128Int16", 679},
+    {"Avx512BW_VL_BlendVariable_V128SByte_V128SByte_V128SByte", 678},
+    {"Avx512BW_VL_BlendVariable_V128UInt16_V128UInt16_V128UInt16", 679},
+    {"Avx512BW_VL_BlendVariable_V256Byte_V256Byte_V256Byte", 680},
+    {"Avx512BW_VL_BlendVariable_V256Int16_V256Int16_V256Int16", 681},
+    {"Avx512BW_VL_BlendVariable_V256SByte_V256SByte_V256SByte", 680},
+    {"Avx512BW_VL_BlendVariable_V256UInt16_V256UInt16_V256UInt16", 681},
+    {"Avx512BW_VL_CompareEqual_V128Byte_V128Byte", 682},
+    {"Avx512BW_VL_CompareEqual_V128Int16_V128Int16", 694},
+    {"Avx512BW_VL_CompareEqual_V128SByte_V128SByte", 682},
+    {"Avx512BW_VL_CompareEqual_V128UInt16_V128UInt16", 694},
+    {"Avx512BW_VL_CompareEqual_V256Byte_V256Byte", 688},
+    {"Avx512BW_VL_CompareEqual_V256Int16_V256Int16", 700},
+    {"Avx512BW_VL_CompareEqual_V256SByte_V256SByte", 688},
+    {"Avx512BW_VL_CompareEqual_V256UInt16_V256UInt16", 700},
+    {"Avx512BW_VL_CompareGreaterThanOrEqual_V128Byte_V128Byte", 684},
+    {"Avx512BW_VL_CompareGreaterThanOrEqual_V128Int16_V128Int16", 696},
+    {"Avx512BW_VL_CompareGreaterThanOrEqual_V128SByte_V128SByte", 707},
+    {"Avx512BW_VL_CompareGreaterThanOrEqual_V128UInt16_V128UInt16", 715},
+    {"Avx512BW_VL_CompareGreaterThanOrEqual_V256Byte_V256Byte", 690},
+    {"Avx512BW_VL_CompareGreaterThanOrEqual_V256Int16_V256Int16", 702},
+    {"Avx512BW_VL_CompareGreaterThanOrEqual_V256SByte_V256SByte", 711},
+    {"Avx512BW_VL_CompareGreaterThanOrEqual_V256UInt16_V256UInt16", 719},
+    {"Avx512BW_VL_CompareGreaterThan_V128Byte_V128Byte", 683},
+    {"Avx512BW_VL_CompareGreaterThan_V128Int16_V128Int16", 695},
+    {"Avx512BW_VL_CompareGreaterThan_V128SByte_V128SByte", 706},
+    {"Avx512BW_VL_CompareGreaterThan_V128UInt16_V128UInt16", 714},
+    {"Avx512BW_VL_CompareGreaterThan_V256Byte_V256Byte", 689},
+    {"Avx512BW_VL_CompareGreaterThan_V256Int16_V256Int16", 701},
+    {"Avx512BW_VL_CompareGreaterThan_V256SByte_V256SByte", 710},
+    {"Avx512BW_VL_CompareGreaterThan_V256UInt16_V256UInt16", 718},
+    {"Avx512BW_VL_CompareLessThanOrEqual_V128Byte_V128Byte", 686},
+    {"Avx512BW_VL_CompareLessThanOrEqual_V128Int16_V128Int16", 698},
+    {"Avx512BW_VL_CompareLessThanOrEqual_V128SByte_V128SByte", 709},
+    {"Avx512BW_VL_CompareLessThanOrEqual_V128UInt16_V128UInt16", 717},
+    {"Avx512BW_VL_CompareLessThanOrEqual_V256Byte_V256Byte", 692},
+    {"Avx512BW_VL_CompareLessThanOrEqual_V256Int16_V256Int16", 704},
+    {"Avx512BW_VL_CompareLessThanOrEqual_V256SByte_V256SByte", 713},
+    {"Avx512BW_VL_CompareLessThanOrEqual_V256UInt16_V256UInt16", 721},
+    {"Avx512BW_VL_CompareLessThan_V128Byte_V128Byte", 685},
+    {"Avx512BW_VL_CompareLessThan_V128Int16_V128Int16", 697},
+    {"Avx512BW_VL_CompareLessThan_V128SByte_V128SByte", 708},
+    {"Avx512BW_VL_CompareLessThan_V128UInt16_V128UInt16", 716},
+    {"Avx512BW_VL_CompareLessThan_V256Byte_V256Byte", 691},
+    {"Avx512BW_VL_CompareLessThan_V256Int16_V256Int16", 703},
+    {"Avx512BW_VL_CompareLessThan_V256SByte_V256SByte", 712},
+    {"Avx512BW_VL_CompareLessThan_V256UInt16_V256UInt16", 720},
+    {"Avx512BW_VL_CompareNotEqual_V128Byte_V128Byte", 687},
+    {"Avx512BW_VL_CompareNotEqual_V128Int16_V128Int16", 699},
+    {"Avx512BW_VL_CompareNotEqual_V128SByte_V128SByte", 687},
+    {"Avx512BW_VL_CompareNotEqual_V128UInt16_V128UInt16", 699},
+    {"Avx512BW_VL_CompareNotEqual_V256Byte_V256Byte", 693},
+    {"Avx512BW_VL_CompareNotEqual_V256Int16_V256Int16", 705},
+    {"Avx512BW_VL_CompareNotEqual_V256SByte_V256SByte", 693},
+    {"Avx512BW_VL_CompareNotEqual_V256UInt16_V256UInt16", 705},
+    {"Avx512BW_VL_ConvertToVector128ByteWithSaturation_V128UInt16", 724},
+    {"Avx512BW_VL_ConvertToVector128ByteWithSaturation_V256UInt16", 725},
+    {"Avx512BW_VL_ConvertToVector128Byte_V128Int16", 722},
+    {"Avx512BW_VL_ConvertToVector128Byte_V128UInt16", 722},
+    {"Avx512BW_VL_ConvertToVector128Byte_V256Int16", 723},
+    {"Avx512BW_VL_ConvertToVector128Byte_V256UInt16", 723},
+    {"Avx512BW_VL_ConvertToVector128SByteWithSaturation_V128Int16", 726},
+    {"Avx512BW_VL_ConvertToVector128SByteWithSaturation_V256Int16", 727},
+    {"Avx512BW_VL_ConvertToVector128SByte_V128Int16", 722},
+    {"Avx512BW_VL_ConvertToVector128SByte_V128UInt16", 722},
+    {"Avx512BW_VL_ConvertToVector128SByte_V256Int16", 723},
+    {"Avx512BW_VL_ConvertToVector128SByte_V256UInt16", 723},
+    {"Avx512BW_VL_MaskLoad_PByte_V128Byte_V128Byte", 728},
+    {"Avx512BW_VL_MaskLoad_PByte_V256Byte_V256Byte", 730},
+    {"Avx512BW_VL_MaskLoad_PInt16_V128Int16_V128Int16", 729},
+    {"Avx512BW_VL_MaskLoad_PInt16_V256Int16_V256Int16", 731},
+    {"Avx512BW_VL_MaskLoad_PSByte_V128SByte_V128SByte", 728},
+    {"Avx512BW_VL_MaskLoad_PSByte_V256SByte_V256SByte", 730},
+    {"Avx512BW_VL_MaskLoad_PUInt16_V128UInt16_V128UInt16", 729},
+    {"Avx512BW_VL_MaskLoad_PUInt16_V256UInt16_V256UInt16", 731},
+    {"Avx512BW_VL_MaskStore_PByte_V128Byte_V128Byte", 732},
+    {"Avx512BW_VL_MaskStore_PByte_V256Byte_V256Byte", 734},
+    {"Avx512BW_VL_MaskStore_PInt16_V128Int16_V128Int16", 733},
+    {"Avx512BW_VL_MaskStore_PInt16_V256Int16_V256Int16", 735},
+    {"Avx512BW_VL_MaskStore_PSByte_V128SByte_V128SByte", 732},
+    {"Avx512BW_VL_MaskStore_PSByte_V256SByte_V256SByte", 734},
+    {"Avx512BW_VL_MaskStore_PUInt16_V128UInt16_V128UInt16", 733},
+    {"Avx512BW_VL_MaskStore_PUInt16_V256UInt16_V256UInt16", 735},
+    {"Avx512BW_VL_PermuteVar16x16_V256Int16_V256Int16", 738},
+    {"Avx512BW_VL_PermuteVar16x16_V256UInt16_V256UInt16", 738},
+    {"Avx512BW_VL_PermuteVar16x16x2_V256Int16_V256Int16_V256Int16", 739},
+    {"Avx512BW_VL_PermuteVar16x16x2_V256UInt16_V256UInt16_V256UInt16", 739},
+    {"Avx512BW_VL_PermuteVar8x16_V128Int16_V128Int16", 736},
+    {"Avx512BW_VL_PermuteVar8x16_V128UInt16_V128UInt16", 736},
+    {"Avx512BW_VL_PermuteVar8x16x2_V128Int16_V128Int16_V128Int16", 737},
+    {"Avx512BW_VL_PermuteVar8x16x2_V128UInt16_V128UInt16_V128UInt16", 737},
+    {"Avx512BW_VL_ShiftLeftLogicalVariable_V128Int16_V128UInt16", 740},
+    {"Avx512BW_VL_ShiftLeftLogicalVariable_V128UInt16_V128UInt16", 740},
+    {"Avx512BW_VL_ShiftLeftLogicalVariable_V256Int16_V256UInt16", 741},
+    {"Avx512BW_VL_ShiftLeftLogicalVariable_V256UInt16_V256UInt16", 741},
+    {"Avx512BW_VL_ShiftRightArithmeticVariable_V128Int16_V128UInt16", 742},
+    {"Avx512BW_VL_ShiftRightArithmeticVariable_V256Int16_V256UInt16", 743},
+    {"Avx512BW_VL_ShiftRightLogicalVariable_V128Int16_V128UInt16", 744},
+    {"Avx512BW_VL_ShiftRightLogicalVariable_V128UInt16_V128UInt16", 744},
+    {"Avx512BW_VL_ShiftRightLogicalVariable_V256Int16_V256UInt16", 745},
+    {"Avx512BW_VL_ShiftRightLogicalVariable_V256UInt16_V256UInt16", 745},
+    {"Avx512BW_VL_SumAbsoluteDifferencesInBlock32_V128Byte_V128Byte_Byte", 746},
+    {"Avx512BW_VL_SumAbsoluteDifferencesInBlock32_V256Byte_V256Byte_Byte", 747},
+    {"Avx512CD_DetectConflicts_V512Int32", 849},
+    {"Avx512CD_DetectConflicts_V512Int64", 850},
+    {"Avx512CD_DetectConflicts_V512UInt32", 849},
+    {"Avx512CD_DetectConflicts_V512UInt64", 850},
+    {"Avx512CD_LeadingZeroCount_V512Int32", 851},
+    {"Avx512CD_LeadingZeroCount_V512Int64", 852},
+    {"Avx512CD_LeadingZeroCount_V512UInt32", 851},
+    {"Avx512CD_LeadingZeroCount_V512UInt64", 852},
+    {"Avx512CD_VL_DetectConflicts_V128Int32", 841},
+    {"Avx512CD_VL_DetectConflicts_V128Int64", 842},
+    {"Avx512CD_VL_DetectConflicts_V128UInt32", 841},
+    {"Avx512CD_VL_DetectConflicts_V128UInt64", 842},
+    {"Avx512CD_VL_DetectConflicts_V256Int32", 843},
+    {"Avx512CD_VL_DetectConflicts_V256Int64", 844},
+    {"Avx512CD_VL_DetectConflicts_V256UInt32", 843},
+    {"Avx512CD_VL_DetectConflicts_V256UInt64", 844},
+    {"Avx512CD_VL_LeadingZeroCount_V128Int32", 845},
+    {"Avx512CD_VL_LeadingZeroCount_V128Int64", 846},
+    {"Avx512CD_VL_LeadingZeroCount_V128UInt32", 845},
+    {"Avx512CD_VL_LeadingZeroCount_V128UInt64", 846},
+    {"Avx512CD_VL_LeadingZeroCount_V256Int32", 847},
+    {"Avx512CD_VL_LeadingZeroCount_V256Int64", 848},
+    {"Avx512CD_VL_LeadingZeroCount_V256UInt32", 847},
+    {"Avx512CD_VL_LeadingZeroCount_V256UInt64", 848},
     {"Avx512DQ_AndNot_V512Double_V512Double", 316},
-    {"Avx512DQ_AndNot_V512Single_V512Single", 892},
+    {"Avx512DQ_AndNot_V512Single_V512Single", 895},
     {"Avx512DQ_And_V512Double_V512Double", 315},
-    {"Avx512DQ_And_V512Single_V512Single", 891},
-    {"Avx512DQ_BroadcastPairScalarToVector512_V128Int32", 893},
-    {"Avx512DQ_BroadcastPairScalarToVector512_V128Single", 894},
-    {"Avx512DQ_BroadcastPairScalarToVector512_V128UInt32", 893},
-    {"Avx512DQ_BroadcastVector128ToVector512_PDouble", 896},
-    {"Avx512DQ_BroadcastVector128ToVector512_PInt64", 895},
-    {"Avx512DQ_BroadcastVector128ToVector512_PUInt64", 895},
-    {"Avx512DQ_BroadcastVector256ToVector512_PInt32", 897},
-    {"Avx512DQ_BroadcastVector256ToVector512_PSingle", 898},
-    {"Avx512DQ_BroadcastVector256ToVector512_PUInt32", 897},
-    {"Avx512DQ_ClassifyScalar_V128Double_Byte", 901},
-    {"Avx512DQ_ClassifyScalar_V128Single_Byte", 902},
-    {"Avx512DQ_Classify_V512Double_Byte", 899},
-    {"Avx512DQ_Classify_V512Single_Byte", 900},
-    {"Avx512DQ_ConvertToVector256Single_V512Int64", 903},
-    {"Avx512DQ_ConvertToVector256Single_V512Int64_FloatRoundingMode", 905},
-    {"Avx512DQ_ConvertToVector256Single_V512UInt64", 904},
-    {"Avx512DQ_ConvertToVector256Single_V512UInt64_FloatRoundingMode", 906},
-    {"Avx512DQ_ConvertToVector512Double_V512Int64", 907},
-    {"Avx512DQ_ConvertToVector512Double_V512Int64_FloatRoundingMode", 909},
-    {"Avx512DQ_ConvertToVector512Double_V512UInt64", 908},
-    {"Avx512DQ_ConvertToVector512Double_V512UInt64_FloatRoundingMode", 910},
-    {"Avx512DQ_ConvertToVector512Int64WithTruncation_V256Single", 915},
-    {"Avx512DQ_ConvertToVector512Int64WithTruncation_V512Double", 916},
-    {"Avx512DQ_ConvertToVector512Int64_V256Single", 911},
-    {"Avx512DQ_ConvertToVector512Int64_V256Single_FloatRoundingMode", 913},
-    {"Avx512DQ_ConvertToVector512Int64_V512Double", 912},
-    {"Avx512DQ_ConvertToVector512Int64_V512Double_FloatRoundingMode", 914},
-    {"Avx512DQ_ConvertToVector512UInt64WithTruncation_V256Single", 921},
-    {"Avx512DQ_ConvertToVector512UInt64WithTruncation_V512Double", 922},
-    {"Avx512DQ_ConvertToVector512UInt64_V256Single", 917},
-    {"Avx512DQ_ConvertToVector512UInt64_V256Single_FloatRoundingMode", 919},
-    {"Avx512DQ_ConvertToVector512UInt64_V512Double", 918},
-    {"Avx512DQ_ConvertToVector512UInt64_V512Double_FloatRoundingMode", 920},
-    {"Avx512DQ_ExtractVector128_V512Double_Byte", 460},
-    {"Avx512DQ_ExtractVector128_V512Int64_Byte", 458},
-    {"Avx512DQ_ExtractVector128_V512UInt64_Byte", 458},
-    {"Avx512DQ_ExtractVector256_V512Int32_Byte", 461},
-    {"Avx512DQ_ExtractVector256_V512Single_Byte", 463},
-    {"Avx512DQ_ExtractVector256_V512UInt32_Byte", 461},
-    {"Avx512DQ_InsertVector128_V512Double_V128Double_Byte", 515},
-    {"Avx512DQ_InsertVector128_V512Int64_V128Int64_Byte", 513},
-    {"Avx512DQ_InsertVector128_V512UInt64_V128UInt64_Byte", 513},
-    {"Avx512DQ_InsertVector256_V512Int32_V256Int32_Byte", 516},
-    {"Avx512DQ_InsertVector256_V512Single_V256Single_Byte", 518},
-    {"Avx512DQ_InsertVector256_V512UInt32_V256UInt32_Byte", 516},
-    {"Avx512DQ_MoveMask_V128Double", 923},
-    {"Avx512DQ_MoveMask_V128Int16", 924},
-    {"Avx512DQ_MoveMask_V128Int32", 925},
-    {"Avx512DQ_MoveMask_V128Int64", 923},
-    {"Avx512DQ_MoveMask_V128Single", 925},
-    {"Avx512DQ_MoveMask_V128UInt16", 924},
-    {"Avx512DQ_MoveMask_V128UInt32", 925},
-    {"Avx512DQ_MoveMask_V128UInt64", 923},
-    {"Avx512DQ_MoveMask_V256Double", 926},
-    {"Avx512DQ_MoveMask_V256Int32", 927},
-    {"Avx512DQ_MoveMask_V256Int64", 926},
-    {"Avx512DQ_MoveMask_V256Single", 927},
-    {"Avx512DQ_MoveMask_V256UInt32", 927},
-    {"Avx512DQ_MoveMask_V256UInt64", 926},
-    {"Avx512DQ_MoveMask_V512Double", 928},
-    {"Avx512DQ_MoveMask_V512Int64", 928},
-    {"Avx512DQ_MoveMask_V512UInt64", 928},
-    {"Avx512DQ_MultiplyLow_V512Int64_V512Int64", 929},
-    {"Avx512DQ_MultiplyLow_V512UInt64_V512UInt64", 929},
-    {"Avx512DQ_Or_V512Double_V512Double", 567},
-    {"Avx512DQ_Or_V512Single_V512Single", 930},
-    {"Avx512DQ_RangeScalar_V128Double_V128Double_Byte", 934},
-    {"Avx512DQ_RangeScalar_V128Single_V128Single_Byte", 933},
-    {"Avx512DQ_Range_V512Double_V512Double_Byte", 932},
-    {"Avx512DQ_Range_V512Single_V512Single_Byte", 931},
-    {"Avx512DQ_ReduceScalar_V128Double_Byte", 938},
-    {"Avx512DQ_ReduceScalar_V128Double_V128Double_Byte", 940},
-    {"Avx512DQ_ReduceScalar_V128Single_Byte", 937},
-    {"Avx512DQ_ReduceScalar_V128Single_V128Single_Byte", 939},
-    {"Avx512DQ_Reduce_V512Double_Byte", 936},
-    {"Avx512DQ_Reduce_V512Single_Byte", 935},
-    {"Avx512DQ_VL_BroadcastPairScalarToVector128_V128Int32", 850},
-    {"Avx512DQ_VL_BroadcastPairScalarToVector128_V128UInt32", 850},
-    {"Avx512DQ_VL_BroadcastPairScalarToVector256_V128Int32", 851},
-    {"Avx512DQ_VL_BroadcastPairScalarToVector256_V128Single", 852},
-    {"Avx512DQ_VL_BroadcastPairScalarToVector256_V128UInt32", 851},
-    {"Avx512DQ_VL_Classify_V128Double_Byte", 853},
-    {"Avx512DQ_VL_Classify_V128Single_Byte", 854},
-    {"Avx512DQ_VL_Classify_V256Double_Byte", 855},
-    {"Avx512DQ_VL_Classify_V256Single_Byte", 856},
-    {"Avx512DQ_VL_ConvertToVector128Double_V128Int64", 857},
-    {"Avx512DQ_VL_ConvertToVector128Double_V128UInt64", 858},
-    {"Avx512DQ_VL_ConvertToVector128Int64WithTruncation_V128Double", 862},
-    {"Avx512DQ_VL_ConvertToVector128Int64WithTruncation_V128Single", 861},
-    {"Avx512DQ_VL_ConvertToVector128Int64_V128Double", 860},
-    {"Avx512DQ_VL_ConvertToVector128Int64_V128Single", 859},
-    {"Avx512DQ_VL_ConvertToVector128Single_V128Int64", 863},
-    {"Avx512DQ_VL_ConvertToVector128Single_V128UInt64", 865},
-    {"Avx512DQ_VL_ConvertToVector128Single_V256Int64", 864},
-    {"Avx512DQ_VL_ConvertToVector128Single_V256UInt64", 866},
-    {"Avx512DQ_VL_ConvertToVector128UInt64WithTruncation_V128Double", 870},
-    {"Avx512DQ_VL_ConvertToVector128UInt64WithTruncation_V128Single", 869},
-    {"Avx512DQ_VL_ConvertToVector128UInt64_V128Double", 868},
-    {"Avx512DQ_VL_ConvertToVector128UInt64_V128Single", 867},
-    {"Avx512DQ_VL_ConvertToVector256Double_V256Int64", 871},
-    {"Avx512DQ_VL_ConvertToVector256Double_V256UInt64", 872},
-    {"Avx512DQ_VL_ConvertToVector256Int64WithTruncation_V128Single", 875},
-    {"Avx512DQ_VL_ConvertToVector256Int64WithTruncation_V256Double", 876},
-    {"Avx512DQ_VL_ConvertToVector256Int64_V128Single", 873},
-    {"Avx512DQ_VL_ConvertToVector256Int64_V256Double", 874},
-    {"Avx512DQ_VL_ConvertToVector256UInt64WithTruncation_V128Single", 879},
-    {"Avx512DQ_VL_ConvertToVector256UInt64WithTruncation_V256Double", 880},
-    {"Avx512DQ_VL_ConvertToVector256UInt64_V128Single", 877},
-    {"Avx512DQ_VL_ConvertToVector256UInt64_V256Double", 878},
-    {"Avx512DQ_VL_MultiplyLow_V128Int64_V128Int64", 881},
-    {"Avx512DQ_VL_MultiplyLow_V128UInt64_V128UInt64", 881},
-    {"Avx512DQ_VL_MultiplyLow_V256Int64_V256Int64", 882},
-    {"Avx512DQ_VL_MultiplyLow_V256UInt64_V256UInt64", 882},
-    {"Avx512DQ_VL_Range_V128Double_V128Double_Byte", 884},
-    {"Avx512DQ_VL_Range_V128Single_V128Single_Byte", 883},
-    {"Avx512DQ_VL_Range_V256Double_V256Double_Byte", 886},
-    {"Avx512DQ_VL_Range_V256Single_V256Single_Byte", 885},
-    {"Avx512DQ_VL_Reduce_V128Double_Byte", 888},
-    {"Avx512DQ_VL_Reduce_V128Single_Byte", 887},
-    {"Avx512DQ_VL_Reduce_V256Double_Byte", 890},
-    {"Avx512DQ_VL_Reduce_V256Single_Byte", 889},
-    {"Avx512DQ_Xor_V512Double_V512Double", 674},
-    {"Avx512DQ_Xor_V512Single_V512Single", 941},
+    {"Avx512DQ_And_V512Single_V512Single", 894},
+    {"Avx512DQ_BroadcastPairScalarToVector512_V128Int32", 896},
+    {"Avx512DQ_BroadcastPairScalarToVector512_V128Single", 897},
+    {"Avx512DQ_BroadcastPairScalarToVector512_V128UInt32", 896},
+    {"Avx512DQ_BroadcastVector128ToVector512_PDouble", 899},
+    {"Avx512DQ_BroadcastVector128ToVector512_PInt64", 898},
+    {"Avx512DQ_BroadcastVector128ToVector512_PUInt64", 898},
+    {"Avx512DQ_BroadcastVector256ToVector512_PInt32", 900},
+    {"Avx512DQ_BroadcastVector256ToVector512_PSingle", 901},
+    {"Avx512DQ_BroadcastVector256ToVector512_PUInt32", 900},
+    {"Avx512DQ_ClassifyScalar_V128Double_Byte", 904},
+    {"Avx512DQ_ClassifyScalar_V128Single_Byte", 905},
+    {"Avx512DQ_Classify_V512Double_Byte", 902},
+    {"Avx512DQ_Classify_V512Single_Byte", 903},
+    {"Avx512DQ_ConvertToVector256Single_V512Int64", 906},
+    {"Avx512DQ_ConvertToVector256Single_V512Int64_FloatRoundingMode", 908},
+    {"Avx512DQ_ConvertToVector256Single_V512UInt64", 907},
+    {"Avx512DQ_ConvertToVector256Single_V512UInt64_FloatRoundingMode", 909},
+    {"Avx512DQ_ConvertToVector512Double_V512Int64", 910},
+    {"Avx512DQ_ConvertToVector512Double_V512Int64_FloatRoundingMode", 912},
+    {"Avx512DQ_ConvertToVector512Double_V512UInt64", 911},
+    {"Avx512DQ_ConvertToVector512Double_V512UInt64_FloatRoundingMode", 913},
+    {"Avx512DQ_ConvertToVector512Int64WithTruncation_V256Single", 918},
+    {"Avx512DQ_ConvertToVector512Int64WithTruncation_V512Double", 919},
+    {"Avx512DQ_ConvertToVector512Int64_V256Single", 914},
+    {"Avx512DQ_ConvertToVector512Int64_V256Single_FloatRoundingMode", 916},
+    {"Avx512DQ_ConvertToVector512Int64_V512Double", 915},
+    {"Avx512DQ_ConvertToVector512Int64_V512Double_FloatRoundingMode", 917},
+    {"Avx512DQ_ConvertToVector512UInt64WithTruncation_V256Single", 924},
+    {"Avx512DQ_ConvertToVector512UInt64WithTruncation_V512Double", 925},
+    {"Avx512DQ_ConvertToVector512UInt64_V256Single", 920},
+    {"Avx512DQ_ConvertToVector512UInt64_V256Single_FloatRoundingMode", 922},
+    {"Avx512DQ_ConvertToVector512UInt64_V512Double", 921},
+    {"Avx512DQ_ConvertToVector512UInt64_V512Double_FloatRoundingMode", 923},
+    {"Avx512DQ_ExtractVector128_V512Double_Byte", 462},
+    {"Avx512DQ_ExtractVector128_V512Int64_Byte", 460},
+    {"Avx512DQ_ExtractVector128_V512UInt64_Byte", 460},
+    {"Avx512DQ_ExtractVector256_V512Int32_Byte", 463},
+    {"Avx512DQ_ExtractVector256_V512Single_Byte", 465},
+    {"Avx512DQ_ExtractVector256_V512UInt32_Byte", 463},
+    {"Avx512DQ_InsertVector128_V512Double_V128Double_Byte", 518},
+    {"Avx512DQ_InsertVector128_V512Int64_V128Int64_Byte", 516},
+    {"Avx512DQ_InsertVector128_V512UInt64_V128UInt64_Byte", 516},
+    {"Avx512DQ_InsertVector256_V512Int32_V256Int32_Byte", 519},
+    {"Avx512DQ_InsertVector256_V512Single_V256Single_Byte", 521},
+    {"Avx512DQ_InsertVector256_V512UInt32_V256UInt32_Byte", 519},
+    {"Avx512DQ_MoveMask_V128Double", 926},
+    {"Avx512DQ_MoveMask_V128Int16", 927},
+    {"Avx512DQ_MoveMask_V128Int32", 928},
+    {"Avx512DQ_MoveMask_V128Int64", 926},
+    {"Avx512DQ_MoveMask_V128Single", 928},
+    {"Avx512DQ_MoveMask_V128UInt16", 927},
+    {"Avx512DQ_MoveMask_V128UInt32", 928},
+    {"Avx512DQ_MoveMask_V128UInt64", 926},
+    {"Avx512DQ_MoveMask_V256Double", 929},
+    {"Avx512DQ_MoveMask_V256Int32", 930},
+    {"Avx512DQ_MoveMask_V256Int64", 929},
+    {"Avx512DQ_MoveMask_V256Single", 930},
+    {"Avx512DQ_MoveMask_V256UInt32", 930},
+    {"Avx512DQ_MoveMask_V256UInt64", 929},
+    {"Avx512DQ_MoveMask_V512Double", 931},
+    {"Avx512DQ_MoveMask_V512Int64", 931},
+    {"Avx512DQ_MoveMask_V512UInt64", 931},
+    {"Avx512DQ_MultiplyLow_V512Int64_V512Int64", 932},
+    {"Avx512DQ_MultiplyLow_V512UInt64_V512UInt64", 932},
+    {"Avx512DQ_Or_V512Double_V512Double", 570},
+    {"Avx512DQ_Or_V512Single_V512Single", 933},
+    {"Avx512DQ_RangeScalar_V128Double_V128Double_Byte", 937},
+    {"Avx512DQ_RangeScalar_V128Single_V128Single_Byte", 936},
+    {"Avx512DQ_Range_V512Double_V512Double_Byte", 935},
+    {"Avx512DQ_Range_V512Single_V512Single_Byte", 934},
+    {"Avx512DQ_ReduceScalar_V128Double_Byte", 941},
+    {"Avx512DQ_ReduceScalar_V128Double_V128Double_Byte", 943},
+    {"Avx512DQ_ReduceScalar_V128Single_Byte", 940},
+    {"Avx512DQ_ReduceScalar_V128Single_V128Single_Byte", 942},
+    {"Avx512DQ_Reduce_V512Double_Byte", 939},
+    {"Avx512DQ_Reduce_V512Single_Byte", 938},
+    {"Avx512DQ_VL_BroadcastPairScalarToVector128_V128Int32", 853},
+    {"Avx512DQ_VL_BroadcastPairScalarToVector128_V128UInt32", 853},
+    {"Avx512DQ_VL_BroadcastPairScalarToVector256_V128Int32", 854},
+    {"Avx512DQ_VL_BroadcastPairScalarToVector256_V128Single", 855},
+    {"Avx512DQ_VL_BroadcastPairScalarToVector256_V128UInt32", 854},
+    {"Avx512DQ_VL_Classify_V128Double_Byte", 856},
+    {"Avx512DQ_VL_Classify_V128Single_Byte", 857},
+    {"Avx512DQ_VL_Classify_V256Double_Byte", 858},
+    {"Avx512DQ_VL_Classify_V256Single_Byte", 859},
+    {"Avx512DQ_VL_ConvertToVector128Double_V128Int64", 860},
+    {"Avx512DQ_VL_ConvertToVector128Double_V128UInt64", 861},
+    {"Avx512DQ_VL_ConvertToVector128Int64WithTruncation_V128Double", 865},
+    {"Avx512DQ_VL_ConvertToVector128Int64WithTruncation_V128Single", 864},
+    {"Avx512DQ_VL_ConvertToVector128Int64_V128Double", 863},
+    {"Avx512DQ_VL_ConvertToVector128Int64_V128Single", 862},
+    {"Avx512DQ_VL_ConvertToVector128Single_V128Int64", 866},
+    {"Avx512DQ_VL_ConvertToVector128Single_V128UInt64", 868},
+    {"Avx512DQ_VL_ConvertToVector128Single_V256Int64", 867},
+    {"Avx512DQ_VL_ConvertToVector128Single_V256UInt64", 869},
+    {"Avx512DQ_VL_ConvertToVector128UInt64WithTruncation_V128Double", 873},
+    {"Avx512DQ_VL_ConvertToVector128UInt64WithTruncation_V128Single", 872},
+    {"Avx512DQ_VL_ConvertToVector128UInt64_V128Double", 871},
+    {"Avx512DQ_VL_ConvertToVector128UInt64_V128Single", 870},
+    {"Avx512DQ_VL_ConvertToVector256Double_V256Int64", 874},
+    {"Avx512DQ_VL_ConvertToVector256Double_V256UInt64", 875},
+    {"Avx512DQ_VL_ConvertToVector256Int64WithTruncation_V128Single", 878},
+    {"Avx512DQ_VL_ConvertToVector256Int64WithTruncation_V256Double", 879},
+    {"Avx512DQ_VL_ConvertToVector256Int64_V128Single", 876},
+    {"Avx512DQ_VL_ConvertToVector256Int64_V256Double", 877},
+    {"Avx512DQ_VL_ConvertToVector256UInt64WithTruncation_V128Single", 882},
+    {"Avx512DQ_VL_ConvertToVector256UInt64WithTruncation_V256Double", 883},
+    {"Avx512DQ_VL_ConvertToVector256UInt64_V128Single", 880},
+    {"Avx512DQ_VL_ConvertToVector256UInt64_V256Double", 881},
+    {"Avx512DQ_VL_MultiplyLow_V128Int64_V128Int64", 884},
+    {"Avx512DQ_VL_MultiplyLow_V128UInt64_V128UInt64", 884},
+    {"Avx512DQ_VL_MultiplyLow_V256Int64_V256Int64", 885},
+    {"Avx512DQ_VL_MultiplyLow_V256UInt64_V256UInt64", 885},
+    {"Avx512DQ_VL_Range_V128Double_V128Double_Byte", 887},
+    {"Avx512DQ_VL_Range_V128Single_V128Single_Byte", 886},
+    {"Avx512DQ_VL_Range_V256Double_V256Double_Byte", 889},
+    {"Avx512DQ_VL_Range_V256Single_V256Single_Byte", 888},
+    {"Avx512DQ_VL_Reduce_V128Double_Byte", 891},
+    {"Avx512DQ_VL_Reduce_V128Single_Byte", 890},
+    {"Avx512DQ_VL_Reduce_V256Double_Byte", 893},
+    {"Avx512DQ_VL_Reduce_V256Single_Byte", 892},
+    {"Avx512DQ_Xor_V512Double_V512Double", 677},
+    {"Avx512DQ_Xor_V512Single_V512Single", 944},
     {"Avx512F_Abs_V512Int32", 303},
     {"Avx512F_Abs_V512Int64", 304},
     {"Avx512F_AddScalar_V128Double_V128Double_FloatRoundingMode", 312},
@@ -117014,457 +117071,457 @@ static const IntrinsicRecipeEntry Avx512Entries[] = {
     {"Avx512F_Compress_V512Single_V512Single_V512Single", 378},
     {"Avx512F_Compress_V512UInt32_V512UInt32_V512UInt32", 376},
     {"Avx512F_Compress_V512UInt64_V512UInt64_V512UInt64", 377},
-    {"Avx512F_ConvertScalarToVector128Double_V128Double_UInt32", 386},
-    {"Avx512F_ConvertScalarToVector128Single_V128Single_Int32_FloatRoundingMode", 384},
+    {"Avx512F_ConvertScalarToVector128Double_V128Double_UInt32", 387},
+    {"Avx512F_ConvertScalarToVector128Single_V128Single_Int32_FloatRoundingMode", 385},
     {"Avx512F_ConvertScalarToVector128Single_V128Single_UInt32", 383},
     {"Avx512F_ConvertScalarToVector128Single_V128Single_UInt32_FloatRoundingMode", 384},
-    {"Avx512F_ConvertScalarToVector128Single_V128Single_V128Double_FloatRoundingMode", 385},
-    {"Avx512F_ConvertToInt32_V128Double_FloatRoundingMode", 388},
-    {"Avx512F_ConvertToInt32_V128Single_FloatRoundingMode", 387},
-    {"Avx512F_ConvertToUInt32WithTruncation_V128Double", 394},
-    {"Avx512F_ConvertToUInt32WithTruncation_V128Single", 393},
-    {"Avx512F_ConvertToUInt32_V128Double", 391},
-    {"Avx512F_ConvertToUInt32_V128Double_FloatRoundingMode", 392},
-    {"Avx512F_ConvertToUInt32_V128Single", 389},
-    {"Avx512F_ConvertToUInt32_V128Single_FloatRoundingMode", 390},
-    {"Avx512F_ConvertToVector128ByteWithSaturation_V512UInt32", 397},
-    {"Avx512F_ConvertToVector128ByteWithSaturation_V512UInt64", 398},
-    {"Avx512F_ConvertToVector128Byte_V512Int32", 395},
-    {"Avx512F_ConvertToVector128Byte_V512Int64", 396},
-    {"Avx512F_ConvertToVector128Byte_V512UInt32", 395},
-    {"Avx512F_ConvertToVector128Byte_V512UInt64", 396},
-    {"Avx512F_ConvertToVector128Int16WithSaturation_V512Int64", 400},
-    {"Avx512F_ConvertToVector128Int16_V512Int64", 399},
-    {"Avx512F_ConvertToVector128Int16_V512UInt64", 399},
-    {"Avx512F_ConvertToVector128SByteWithSaturation_V512Int32", 401},
-    {"Avx512F_ConvertToVector128SByteWithSaturation_V512Int64", 402},
-    {"Avx512F_ConvertToVector128SByte_V512Int32", 395},
-    {"Avx512F_ConvertToVector128SByte_V512Int64", 396},
-    {"Avx512F_ConvertToVector128SByte_V512UInt32", 395},
-    {"Avx512F_ConvertToVector128SByte_V512UInt64", 396},
-    {"Avx512F_ConvertToVector128UInt16WithSaturation_V512UInt64", 403},
-    {"Avx512F_ConvertToVector128UInt16_V512Int64", 399},
-    {"Avx512F_ConvertToVector128UInt16_V512UInt64", 399},
-    {"Avx512F_ConvertToVector256Int16WithSaturation_V512Int32", 405},
-    {"Avx512F_ConvertToVector256Int16_V512Int32", 404},
-    {"Avx512F_ConvertToVector256Int16_V512UInt32", 404},
-    {"Avx512F_ConvertToVector256Int32WithSaturation_V512Int64", 409},
-    {"Avx512F_ConvertToVector256Int32WithTruncation_V512Double", 410},
-    {"Avx512F_ConvertToVector256Int32_V512Double", 406},
-    {"Avx512F_ConvertToVector256Int32_V512Double_FloatRoundingMode", 407},
-    {"Avx512F_ConvertToVector256Int32_V512Int64", 408},
-    {"Avx512F_ConvertToVector256Int32_V512UInt64", 408},
-    {"Avx512F_ConvertToVector256Single_V512Double", 411},
-    {"Avx512F_ConvertToVector256Single_V512Double_FloatRoundingMode", 412},
-    {"Avx512F_ConvertToVector256UInt16WithSaturation_V512UInt32", 413},
-    {"Avx512F_ConvertToVector256UInt16_V512Int32", 404},
-    {"Avx512F_ConvertToVector256UInt16_V512UInt32", 404},
-    {"Avx512F_ConvertToVector256UInt32WithSaturation_V512UInt64", 416},
-    {"Avx512F_ConvertToVector256UInt32WithTruncation_V512Double", 417},
-    {"Avx512F_ConvertToVector256UInt32_V512Double", 414},
-    {"Avx512F_ConvertToVector256UInt32_V512Double_FloatRoundingMode", 415},
-    {"Avx512F_ConvertToVector256UInt32_V512Int64", 408},
-    {"Avx512F_ConvertToVector256UInt32_V512UInt64", 408},
-    {"Avx512F_ConvertToVector512Double_V256Int32", 418},
-    {"Avx512F_ConvertToVector512Double_V256Single", 419},
-    {"Avx512F_ConvertToVector512Double_V256UInt32", 420},
-    {"Avx512F_ConvertToVector512Int32WithTruncation_V512Single", 427},
-    {"Avx512F_ConvertToVector512Int32_V128Byte", 422},
-    {"Avx512F_ConvertToVector512Int32_V128SByte", 421},
-    {"Avx512F_ConvertToVector512Int32_V256Int16", 423},
-    {"Avx512F_ConvertToVector512Int32_V256UInt16", 424},
-    {"Avx512F_ConvertToVector512Int32_V512Single", 425},
-    {"Avx512F_ConvertToVector512Int32_V512Single_FloatRoundingMode", 426},
-    {"Avx512F_ConvertToVector512Int64_V128Byte", 429},
-    {"Avx512F_ConvertToVector512Int64_V128Int16", 430},
-    {"Avx512F_ConvertToVector512Int64_V128SByte", 428},
-    {"Avx512F_ConvertToVector512Int64_V128UInt16", 431},
-    {"Avx512F_ConvertToVector512Int64_V256Int32", 432},
-    {"Avx512F_ConvertToVector512Int64_V256UInt32", 433},
-    {"Avx512F_ConvertToVector512Single_V512Int32", 434},
-    {"Avx512F_ConvertToVector512Single_V512Int32_FloatRoundingMode", 435},
-    {"Avx512F_ConvertToVector512Single_V512UInt32", 436},
-    {"Avx512F_ConvertToVector512Single_V512UInt32_FloatRoundingMode", 435},
-    {"Avx512F_ConvertToVector512UInt32WithTruncation_V512Single", 439},
-    {"Avx512F_ConvertToVector512UInt32_V128Byte", 422},
-    {"Avx512F_ConvertToVector512UInt32_V128SByte", 421},
-    {"Avx512F_ConvertToVector512UInt32_V256Int16", 423},
-    {"Avx512F_ConvertToVector512UInt32_V256UInt16", 424},
-    {"Avx512F_ConvertToVector512UInt32_V512Single", 437},
-    {"Avx512F_ConvertToVector512UInt32_V512Single_FloatRoundingMode", 438},
-    {"Avx512F_ConvertToVector512UInt64_V128Byte", 429},
-    {"Avx512F_ConvertToVector512UInt64_V128Int16", 430},
-    {"Avx512F_ConvertToVector512UInt64_V128SByte", 428},
-    {"Avx512F_ConvertToVector512UInt64_V128UInt16", 431},
-    {"Avx512F_ConvertToVector512UInt64_V256Int32", 432},
-    {"Avx512F_ConvertToVector512UInt64_V256UInt32", 433},
-    {"Avx512F_DivideScalar_V128Double_V128Double_FloatRoundingMode", 445},
-    {"Avx512F_DivideScalar_V128Single_V128Single_FloatRoundingMode", 444},
-    {"Avx512F_Divide_V512Double_V512Double", 441},
-    {"Avx512F_Divide_V512Double_V512Double_FloatRoundingMode", 443},
-    {"Avx512F_Divide_V512Single_V512Single", 440},
-    {"Avx512F_Divide_V512Single_V512Single_FloatRoundingMode", 442},
-    {"Avx512F_DuplicateEvenIndexed_V512Double", 447},
-    {"Avx512F_DuplicateEvenIndexed_V512Single", 446},
-    {"Avx512F_DuplicateOddIndexed_V512Single", 448},
-    {"Avx512F_ExpandLoad_PDouble_V512Double_V512Double", 453},
-    {"Avx512F_ExpandLoad_PInt32_V512Int32_V512Int32", 454},
-    {"Avx512F_ExpandLoad_PInt64_V512Int64_V512Int64", 455},
-    {"Avx512F_ExpandLoad_PSingle_V512Single_V512Single", 456},
-    {"Avx512F_ExpandLoad_PUInt32_V512UInt32_V512UInt32", 454},
-    {"Avx512F_ExpandLoad_PUInt64_V512UInt64_V512UInt64", 455},
-    {"Avx512F_Expand_V512Double_V512Double_V512Double", 449},
-    {"Avx512F_Expand_V512Int32_V512Int32_V512Int32", 450},
-    {"Avx512F_Expand_V512Int64_V512Int64_V512Int64", 451},
-    {"Avx512F_Expand_V512Single_V512Single_V512Single", 452},
-    {"Avx512F_Expand_V512UInt32_V512UInt32_V512UInt32", 450},
-    {"Avx512F_Expand_V512UInt64_V512UInt64_V512UInt64", 451},
-    {"Avx512F_ExtractVector128_V512Byte_Byte", 457},
-    {"Avx512F_ExtractVector128_V512Double_Byte", 460},
-    {"Avx512F_ExtractVector128_V512Int16_Byte", 457},
-    {"Avx512F_ExtractVector128_V512Int32_Byte", 457},
-    {"Avx512F_ExtractVector128_V512Int64_Byte", 458},
-    {"Avx512F_ExtractVector128_V512SByte_Byte", 457},
-    {"Avx512F_ExtractVector128_V512Single_Byte", 459},
-    {"Avx512F_ExtractVector128_V512UInt16_Byte", 457},
-    {"Avx512F_ExtractVector128_V512UInt32_Byte", 457},
-    {"Avx512F_ExtractVector128_V512UInt64_Byte", 458},
-    {"Avx512F_ExtractVector256_V512Byte_Byte", 461},
-    {"Avx512F_ExtractVector256_V512Double_Byte", 464},
-    {"Avx512F_ExtractVector256_V512Int16_Byte", 461},
-    {"Avx512F_ExtractVector256_V512Int32_Byte", 461},
-    {"Avx512F_ExtractVector256_V512Int64_Byte", 462},
-    {"Avx512F_ExtractVector256_V512SByte_Byte", 461},
-    {"Avx512F_ExtractVector256_V512Single_Byte", 463},
-    {"Avx512F_ExtractVector256_V512UInt16_Byte", 461},
-    {"Avx512F_ExtractVector256_V512UInt32_Byte", 461},
-    {"Avx512F_ExtractVector256_V512UInt64_Byte", 462},
-    {"Avx512F_FixupScalar_V128Double_V128Double_V128Int64_Byte", 468},
-    {"Avx512F_FixupScalar_V128Single_V128Single_V128Int32_Byte", 467},
-    {"Avx512F_Fixup_V512Double_V512Double_V512Int64_Byte", 466},
-    {"Avx512F_Fixup_V512Single_V512Single_V512Int32_Byte", 465},
-    {"Avx512F_FusedMultiplyAddNegatedScalar_V128Double_V128Double_V128Double_FloatRoundingMode", 493},
-    {"Avx512F_FusedMultiplyAddNegatedScalar_V128Single_V128Single_V128Single_FloatRoundingMode", 492},
-    {"Avx512F_FusedMultiplyAddNegated_V512Double_V512Double_V512Double", 490},
-    {"Avx512F_FusedMultiplyAddNegated_V512Double_V512Double_V512Double_FloatRoundingMode", 491},
-    {"Avx512F_FusedMultiplyAddNegated_V512Single_V512Single_V512Single", 488},
-    {"Avx512F_FusedMultiplyAddNegated_V512Single_V512Single_V512Single_FloatRoundingMode", 489},
-    {"Avx512F_FusedMultiplyAddScalar_V128Double_V128Double_V128Double_FloatRoundingMode", 474},
-    {"Avx512F_FusedMultiplyAddScalar_V128Single_V128Single_V128Single_FloatRoundingMode", 473},
-    {"Avx512F_FusedMultiplyAddSubtract_V512Double_V512Double_V512Double", 477},
-    {"Avx512F_FusedMultiplyAddSubtract_V512Double_V512Double_V512Double_FloatRoundingMode", 478},
-    {"Avx512F_FusedMultiplyAddSubtract_V512Single_V512Single_V512Single", 475},
-    {"Avx512F_FusedMultiplyAddSubtract_V512Single_V512Single_V512Single_FloatRoundingMode", 476},
-    {"Avx512F_FusedMultiplyAdd_V512Double_V512Double_V512Double", 471},
-    {"Avx512F_FusedMultiplyAdd_V512Double_V512Double_V512Double_FloatRoundingMode", 472},
-    {"Avx512F_FusedMultiplyAdd_V512Single_V512Single_V512Single", 469},
-    {"Avx512F_FusedMultiplyAdd_V512Single_V512Single_V512Single_FloatRoundingMode", 470},
-    {"Avx512F_FusedMultiplySubtractAdd_V512Double_V512Double_V512Double", 487},
-    {"Avx512F_FusedMultiplySubtractAdd_V512Double_V512Double_V512Double_FloatRoundingMode", 486},
-    {"Avx512F_FusedMultiplySubtractAdd_V512Single_V512Single_V512Single", 485},
-    {"Avx512F_FusedMultiplySubtractAdd_V512Single_V512Single_V512Single_FloatRoundingMode", 486},
-    {"Avx512F_FusedMultiplySubtractNegatedScalar_V128Double_V128Double_V128Double_FloatRoundingMode", 499},
-    {"Avx512F_FusedMultiplySubtractNegatedScalar_V128Single_V128Single_V128Single_FloatRoundingMode", 498},
-    {"Avx512F_FusedMultiplySubtractNegated_V512Double_V512Double_V512Double", 496},
-    {"Avx512F_FusedMultiplySubtractNegated_V512Double_V512Double_V512Double_FloatRoundingMode", 497},
-    {"Avx512F_FusedMultiplySubtractNegated_V512Single_V512Single_V512Single", 494},
-    {"Avx512F_FusedMultiplySubtractNegated_V512Single_V512Single_V512Single_FloatRoundingMode", 495},
-    {"Avx512F_FusedMultiplySubtractScalar_V128Double_V128Double_V128Double_FloatRoundingMode", 484},
-    {"Avx512F_FusedMultiplySubtractScalar_V128Single_V128Single_V128Single_FloatRoundingMode", 483},
-    {"Avx512F_FusedMultiplySubtract_V512Double_V512Double_V512Double", 481},
-    {"Avx512F_FusedMultiplySubtract_V512Double_V512Double_V512Double_FloatRoundingMode", 482},
-    {"Avx512F_FusedMultiplySubtract_V512Single_V512Single_V512Single", 479},
-    {"Avx512F_FusedMultiplySubtract_V512Single_V512Single_V512Single_FloatRoundingMode", 480},
-    {"Avx512F_GetExponentScalar_V128Double", 503},
-    {"Avx512F_GetExponentScalar_V128Double_V128Double", 505},
-    {"Avx512F_GetExponentScalar_V128Single", 502},
-    {"Avx512F_GetExponentScalar_V128Single_V128Single", 504},
-    {"Avx512F_GetExponent_V512Double", 501},
-    {"Avx512F_GetExponent_V512Single", 500},
-    {"Avx512F_GetMantissaScalar_V128Double_Byte", 509},
-    {"Avx512F_GetMantissaScalar_V128Double_V128Double_Byte", 511},
-    {"Avx512F_GetMantissaScalar_V128Single_Byte", 508},
-    {"Avx512F_GetMantissaScalar_V128Single_V128Single_Byte", 510},
-    {"Avx512F_GetMantissa_V512Double_Byte", 507},
-    {"Avx512F_GetMantissa_V512Single_Byte", 506},
-    {"Avx512F_InsertVector128_V512Byte_V128Byte_Byte", 512},
-    {"Avx512F_InsertVector128_V512Double_V128Double_Byte", 515},
-    {"Avx512F_InsertVector128_V512Int16_V128Int16_Byte", 512},
-    {"Avx512F_InsertVector128_V512Int32_V128Int32_Byte", 512},
-    {"Avx512F_InsertVector128_V512Int64_V128Int64_Byte", 513},
-    {"Avx512F_InsertVector128_V512SByte_V128SByte_Byte", 512},
-    {"Avx512F_InsertVector128_V512Single_V128Single_Byte", 514},
-    {"Avx512F_InsertVector128_V512UInt16_V128UInt16_Byte", 512},
-    {"Avx512F_InsertVector128_V512UInt32_V128UInt32_Byte", 512},
-    {"Avx512F_InsertVector128_V512UInt64_V128UInt64_Byte", 513},
-    {"Avx512F_InsertVector256_V512Byte_V256Byte_Byte", 516},
-    {"Avx512F_InsertVector256_V512Double_V256Double_Byte", 519},
-    {"Avx512F_InsertVector256_V512Int16_V256Int16_Byte", 516},
-    {"Avx512F_InsertVector256_V512Int32_V256Int32_Byte", 516},
-    {"Avx512F_InsertVector256_V512Int64_V256Int64_Byte", 517},
-    {"Avx512F_InsertVector256_V512SByte_V256SByte_Byte", 516},
-    {"Avx512F_InsertVector256_V512Single_V256Single_Byte", 518},
-    {"Avx512F_InsertVector256_V512UInt16_V256UInt16_Byte", 516},
-    {"Avx512F_InsertVector256_V512UInt32_V256UInt32_Byte", 516},
-    {"Avx512F_InsertVector256_V512UInt64_V256UInt64_Byte", 517},
-    {"Avx512F_LoadAlignedVector512NonTemporal_PByte", 523},
-    {"Avx512F_LoadAlignedVector512NonTemporal_PInt16", 523},
-    {"Avx512F_LoadAlignedVector512NonTemporal_PInt32", 523},
-    {"Avx512F_LoadAlignedVector512NonTemporal_PInt64", 523},
-    {"Avx512F_LoadAlignedVector512NonTemporal_PSByte", 523},
-    {"Avx512F_LoadAlignedVector512NonTemporal_PUInt16", 523},
-    {"Avx512F_LoadAlignedVector512NonTemporal_PUInt32", 523},
-    {"Avx512F_LoadAlignedVector512NonTemporal_PUInt64", 523},
-    {"Avx512F_LoadAlignedVector512_PByte", 520},
-    {"Avx512F_LoadAlignedVector512_PDouble", 522},
-    {"Avx512F_LoadAlignedVector512_PInt16", 520},
-    {"Avx512F_LoadAlignedVector512_PInt32", 520},
-    {"Avx512F_LoadAlignedVector512_PInt64", 520},
-    {"Avx512F_LoadAlignedVector512_PSByte", 520},
-    {"Avx512F_LoadAlignedVector512_PSingle", 521},
-    {"Avx512F_LoadAlignedVector512_PUInt16", 520},
-    {"Avx512F_LoadAlignedVector512_PUInt32", 520},
-    {"Avx512F_LoadAlignedVector512_PUInt64", 520},
-    {"Avx512F_LoadVector512_PByte", 524},
-    {"Avx512F_LoadVector512_PDouble", 526},
-    {"Avx512F_LoadVector512_PInt16", 524},
-    {"Avx512F_LoadVector512_PInt32", 524},
-    {"Avx512F_LoadVector512_PInt64", 524},
-    {"Avx512F_LoadVector512_PSByte", 524},
-    {"Avx512F_LoadVector512_PSingle", 525},
-    {"Avx512F_LoadVector512_PUInt16", 524},
-    {"Avx512F_LoadVector512_PUInt32", 524},
-    {"Avx512F_LoadVector512_PUInt64", 524},
-    {"Avx512F_MaskLoadAligned_PDouble_V512Double_V512Double", 531},
-    {"Avx512F_MaskLoadAligned_PInt32_V512Int32_V512Int32", 532},
-    {"Avx512F_MaskLoadAligned_PInt64_V512Int64_V512Int64", 533},
-    {"Avx512F_MaskLoadAligned_PSingle_V512Single_V512Single", 534},
-    {"Avx512F_MaskLoadAligned_PUInt32_V512UInt32_V512UInt32", 532},
-    {"Avx512F_MaskLoadAligned_PUInt64_V512UInt64_V512UInt64", 533},
-    {"Avx512F_MaskLoad_PDouble_V512Double_V512Double", 527},
-    {"Avx512F_MaskLoad_PInt32_V512Int32_V512Int32", 528},
-    {"Avx512F_MaskLoad_PInt64_V512Int64_V512Int64", 529},
-    {"Avx512F_MaskLoad_PSingle_V512Single_V512Single", 530},
-    {"Avx512F_MaskLoad_PUInt32_V512UInt32_V512UInt32", 528},
-    {"Avx512F_MaskLoad_PUInt64_V512UInt64_V512UInt64", 529},
-    {"Avx512F_MaskStoreAligned_PDouble_V512Double_V512Double", 539},
-    {"Avx512F_MaskStoreAligned_PInt32_V512Int32_V512Int32", 540},
-    {"Avx512F_MaskStoreAligned_PInt64_V512Int64_V512Int64", 541},
-    {"Avx512F_MaskStoreAligned_PSingle_V512Single_V512Single", 542},
-    {"Avx512F_MaskStoreAligned_PUInt32_V512UInt32_V512UInt32", 540},
-    {"Avx512F_MaskStoreAligned_PUInt64_V512UInt64_V512UInt64", 541},
-    {"Avx512F_MaskStore_PDouble_V512Double_V512Double", 535},
-    {"Avx512F_MaskStore_PInt32_V512Int32_V512Int32", 536},
-    {"Avx512F_MaskStore_PInt64_V512Int64_V512Int64", 537},
-    {"Avx512F_MaskStore_PSingle_V512Single_V512Single", 538},
-    {"Avx512F_MaskStore_PUInt32_V512UInt32_V512UInt32", 536},
-    {"Avx512F_MaskStore_PUInt64_V512UInt64_V512UInt64", 537},
-    {"Avx512F_Max_V512Double_V512Double", 548},
-    {"Avx512F_Max_V512Int32_V512Int32", 543},
-    {"Avx512F_Max_V512Int64_V512Int64", 545},
-    {"Avx512F_Max_V512Single_V512Single", 547},
-    {"Avx512F_Max_V512UInt32_V512UInt32", 544},
-    {"Avx512F_Max_V512UInt64_V512UInt64", 546},
-    {"Avx512F_Min_V512Double_V512Double", 554},
-    {"Avx512F_Min_V512Int32_V512Int32", 549},
-    {"Avx512F_Min_V512Int64_V512Int64", 551},
-    {"Avx512F_Min_V512Single_V512Single", 553},
-    {"Avx512F_Min_V512UInt32_V512UInt32", 550},
-    {"Avx512F_Min_V512UInt64_V512UInt64", 552},
-    {"Avx512F_MoveMask_V128Byte", 555},
-    {"Avx512F_MoveMask_V128SByte", 555},
-    {"Avx512F_MoveMask_V256Int16", 556},
-    {"Avx512F_MoveMask_V256UInt16", 556},
-    {"Avx512F_MoveMask_V512Int32", 557},
-    {"Avx512F_MoveMask_V512Single", 557},
-    {"Avx512F_MoveMask_V512UInt32", 557},
-    {"Avx512F_MultiplyLow_V512Int32_V512Int32", 566},
-    {"Avx512F_MultiplyLow_V512UInt32_V512UInt32", 566},
-    {"Avx512F_MultiplyScalar_V128Double_V128Double_FloatRoundingMode", 565},
-    {"Avx512F_MultiplyScalar_V128Single_V128Single_FloatRoundingMode", 564},
-    {"Avx512F_Multiply_V512Double_V512Double", 561},
-    {"Avx512F_Multiply_V512Double_V512Double_FloatRoundingMode", 563},
-    {"Avx512F_Multiply_V512Int32_V512Int32", 558},
-    {"Avx512F_Multiply_V512Single_V512Single", 560},
-    {"Avx512F_Multiply_V512Single_V512Single_FloatRoundingMode", 562},
-    {"Avx512F_Multiply_V512UInt32_V512UInt32", 559},
-    {"Avx512F_Or_V512Byte_V512Byte", 567},
-    {"Avx512F_Or_V512Int16_V512Int16", 567},
-    {"Avx512F_Or_V512Int32_V512Int32", 567},
-    {"Avx512F_Or_V512Int64_V512Int64", 567},
-    {"Avx512F_Or_V512SByte_V512SByte", 567},
-    {"Avx512F_Or_V512UInt16_V512UInt16", 567},
-    {"Avx512F_Or_V512UInt32_V512UInt32", 567},
-    {"Avx512F_Or_V512UInt64_V512UInt64", 567},
-    {"Avx512F_Permute2x64_V512Double_Byte", 568},
-    {"Avx512F_Permute4x32_V512Single_Byte", 569},
-    {"Avx512F_Permute4x64_V512Double_Byte", 571},
-    {"Avx512F_Permute4x64_V512Int64_Byte", 570},
-    {"Avx512F_Permute4x64_V512UInt64_Byte", 570},
-    {"Avx512F_PermuteVar16x32_V512Int32_V512Int32", 578},
-    {"Avx512F_PermuteVar16x32_V512Single_V512Int32", 579},
-    {"Avx512F_PermuteVar16x32_V512UInt32_V512UInt32", 578},
-    {"Avx512F_PermuteVar16x32x2_V512Int32_V512Int32_V512Int32", 580},
-    {"Avx512F_PermuteVar16x32x2_V512Single_V512Int32_V512Single", 581},
-    {"Avx512F_PermuteVar16x32x2_V512UInt32_V512UInt32_V512UInt32", 580},
-    {"Avx512F_PermuteVar2x64_V512Double_V512Int64", 572},
-    {"Avx512F_PermuteVar4x32_V512Single_V512Int32", 573},
-    {"Avx512F_PermuteVar8x64_V512Double_V512Int64", 575},
-    {"Avx512F_PermuteVar8x64_V512Int64_V512Int64", 574},
-    {"Avx512F_PermuteVar8x64_V512UInt64_V512UInt64", 574},
-    {"Avx512F_PermuteVar8x64x2_V512Double_V512Int64_V512Double", 577},
-    {"Avx512F_PermuteVar8x64x2_V512Int64_V512Int64_V512Int64", 576},
-    {"Avx512F_PermuteVar8x64x2_V512UInt64_V512UInt64_V512UInt64", 576},
-    {"Avx512F_Reciprocal14Scalar_V128Double", 585},
-    {"Avx512F_Reciprocal14Scalar_V128Double_V128Double", 587},
-    {"Avx512F_Reciprocal14Scalar_V128Single", 584},
-    {"Avx512F_Reciprocal14Scalar_V128Single_V128Single", 586},
-    {"Avx512F_Reciprocal14_V512Double", 583},
-    {"Avx512F_Reciprocal14_V512Single", 582},
-    {"Avx512F_ReciprocalSqrt14Scalar_V128Double", 591},
-    {"Avx512F_ReciprocalSqrt14Scalar_V128Double_V128Double", 593},
-    {"Avx512F_ReciprocalSqrt14Scalar_V128Single", 590},
-    {"Avx512F_ReciprocalSqrt14Scalar_V128Single_V128Single", 592},
-    {"Avx512F_ReciprocalSqrt14_V512Double", 589},
-    {"Avx512F_ReciprocalSqrt14_V512Single", 588},
-    {"Avx512F_RotateLeftVariable_V512Int32_V512UInt32", 596},
-    {"Avx512F_RotateLeftVariable_V512Int64_V512UInt64", 597},
-    {"Avx512F_RotateLeftVariable_V512UInt32_V512UInt32", 596},
-    {"Avx512F_RotateLeftVariable_V512UInt64_V512UInt64", 597},
-    {"Avx512F_RotateLeft_V512Int32_Byte", 594},
-    {"Avx512F_RotateLeft_V512Int64_Byte", 595},
-    {"Avx512F_RotateLeft_V512UInt32_Byte", 594},
-    {"Avx512F_RotateLeft_V512UInt64_Byte", 595},
-    {"Avx512F_RotateRightVariable_V512Int32_V512UInt32", 600},
-    {"Avx512F_RotateRightVariable_V512Int64_V512UInt64", 601},
-    {"Avx512F_RotateRightVariable_V512UInt32_V512UInt32", 600},
-    {"Avx512F_RotateRightVariable_V512UInt64_V512UInt64", 601},
-    {"Avx512F_RotateRight_V512Int32_Byte", 598},
-    {"Avx512F_RotateRight_V512Int64_Byte", 599},
-    {"Avx512F_RotateRight_V512UInt32_Byte", 598},
-    {"Avx512F_RotateRight_V512UInt64_Byte", 599},
-    {"Avx512F_RoundScaleScalar_V128Double_Byte", 605},
-    {"Avx512F_RoundScaleScalar_V128Double_V128Double_Byte", 607},
-    {"Avx512F_RoundScaleScalar_V128Single_Byte", 604},
-    {"Avx512F_RoundScaleScalar_V128Single_V128Single_Byte", 606},
-    {"Avx512F_RoundScale_V512Double_Byte", 603},
-    {"Avx512F_RoundScale_V512Single_Byte", 602},
-    {"Avx512F_ScaleScalar_V128Double_V128Double", 613},
-    {"Avx512F_ScaleScalar_V128Double_V128Double_FloatRoundingMode", 615},
-    {"Avx512F_ScaleScalar_V128Single_V128Single", 612},
-    {"Avx512F_ScaleScalar_V128Single_V128Single_FloatRoundingMode", 614},
-    {"Avx512F_Scale_V512Double_V512Double", 609},
-    {"Avx512F_Scale_V512Double_V512Double_FloatRoundingMode", 611},
-    {"Avx512F_Scale_V512Single_V512Single", 608},
-    {"Avx512F_Scale_V512Single_V512Single_FloatRoundingMode", 610},
-    {"Avx512F_ShiftLeftLogicalVariable_V512Int32_V512UInt32", 620},
-    {"Avx512F_ShiftLeftLogicalVariable_V512Int64_V512UInt64", 621},
-    {"Avx512F_ShiftLeftLogicalVariable_V512UInt32_V512UInt32", 620},
-    {"Avx512F_ShiftLeftLogicalVariable_V512UInt64_V512UInt64", 621},
-    {"Avx512F_ShiftLeftLogical_V512Int32_Byte", 618},
-    {"Avx512F_ShiftLeftLogical_V512Int32_V128Int32", 616},
-    {"Avx512F_ShiftLeftLogical_V512Int64_Byte", 619},
-    {"Avx512F_ShiftLeftLogical_V512Int64_V128Int64", 617},
-    {"Avx512F_ShiftLeftLogical_V512UInt32_Byte", 618},
-    {"Avx512F_ShiftLeftLogical_V512UInt32_V128UInt32", 616},
-    {"Avx512F_ShiftLeftLogical_V512UInt64_Byte", 619},
-    {"Avx512F_ShiftLeftLogical_V512UInt64_V128UInt64", 617},
-    {"Avx512F_ShiftRightArithmeticVariable_V512Int32_V512UInt32", 626},
-    {"Avx512F_ShiftRightArithmeticVariable_V512Int64_V512UInt64", 627},
-    {"Avx512F_ShiftRightArithmetic_V512Int32_Byte", 624},
-    {"Avx512F_ShiftRightArithmetic_V512Int32_V128Int32", 622},
-    {"Avx512F_ShiftRightArithmetic_V512Int64_Byte", 625},
-    {"Avx512F_ShiftRightArithmetic_V512Int64_V128Int64", 623},
-    {"Avx512F_ShiftRightLogicalVariable_V512Int32_V512UInt32", 632},
-    {"Avx512F_ShiftRightLogicalVariable_V512Int64_V512UInt64", 633},
-    {"Avx512F_ShiftRightLogicalVariable_V512UInt32_V512UInt32", 632},
-    {"Avx512F_ShiftRightLogicalVariable_V512UInt64_V512UInt64", 633},
-    {"Avx512F_ShiftRightLogical_V512Int32_Byte", 630},
-    {"Avx512F_ShiftRightLogical_V512Int32_V128Int32", 628},
-    {"Avx512F_ShiftRightLogical_V512Int64_Byte", 631},
-    {"Avx512F_ShiftRightLogical_V512Int64_V128Int64", 629},
-    {"Avx512F_ShiftRightLogical_V512UInt32_Byte", 630},
-    {"Avx512F_ShiftRightLogical_V512UInt32_V128UInt32", 628},
-    {"Avx512F_ShiftRightLogical_V512UInt64_Byte", 631},
-    {"Avx512F_ShiftRightLogical_V512UInt64_V128UInt64", 629},
-    {"Avx512F_Shuffle4x128_V512Double_V512Double_Byte", 637},
-    {"Avx512F_Shuffle4x128_V512Int32_V512Int32_Byte", 638},
-    {"Avx512F_Shuffle4x128_V512Int64_V512Int64_Byte", 638},
-    {"Avx512F_Shuffle4x128_V512Single_V512Single_Byte", 639},
-    {"Avx512F_Shuffle4x128_V512UInt32_V512UInt32_Byte", 638},
-    {"Avx512F_Shuffle4x128_V512UInt64_V512UInt64_Byte", 638},
-    {"Avx512F_Shuffle_V512Double_V512Double_Byte", 636},
-    {"Avx512F_Shuffle_V512Int32_Byte", 634},
-    {"Avx512F_Shuffle_V512Single_V512Single_Byte", 635},
-    {"Avx512F_Shuffle_V512UInt32_Byte", 634},
-    {"Avx512F_SqrtScalar_V128Double_V128Double_FloatRoundingMode", 645},
-    {"Avx512F_SqrtScalar_V128Single_V128Single_FloatRoundingMode", 644},
-    {"Avx512F_Sqrt_V512Double", 641},
-    {"Avx512F_Sqrt_V512Double_FloatRoundingMode", 643},
-    {"Avx512F_Sqrt_V512Single", 640},
-    {"Avx512F_Sqrt_V512Single_FloatRoundingMode", 642},
-    {"Avx512F_StoreAlignedNonTemporal_PByte_V512Byte", 652},
-    {"Avx512F_StoreAlignedNonTemporal_PDouble_V512Double", 654},
-    {"Avx512F_StoreAlignedNonTemporal_PInt16_V512Int16", 652},
-    {"Avx512F_StoreAlignedNonTemporal_PInt32_V512Int32", 652},
-    {"Avx512F_StoreAlignedNonTemporal_PInt64_V512Int64", 652},
-    {"Avx512F_StoreAlignedNonTemporal_PSByte_V512SByte", 652},
-    {"Avx512F_StoreAlignedNonTemporal_PSingle_V512Single", 653},
-    {"Avx512F_StoreAlignedNonTemporal_PUInt16_V512UInt16", 652},
-    {"Avx512F_StoreAlignedNonTemporal_PUInt32_V512UInt32", 652},
-    {"Avx512F_StoreAlignedNonTemporal_PUInt64_V512UInt64", 652},
-    {"Avx512F_StoreAligned_PByte_V512Byte", 649},
-    {"Avx512F_StoreAligned_PDouble_V512Double", 651},
-    {"Avx512F_StoreAligned_PInt16_V512Int16", 649},
-    {"Avx512F_StoreAligned_PInt32_V512Int32", 649},
-    {"Avx512F_StoreAligned_PInt64_V512Int64", 649},
-    {"Avx512F_StoreAligned_PSByte_V512SByte", 649},
-    {"Avx512F_StoreAligned_PSingle_V512Single", 650},
-    {"Avx512F_StoreAligned_PUInt16_V512UInt16", 649},
-    {"Avx512F_StoreAligned_PUInt32_V512UInt32", 649},
-    {"Avx512F_StoreAligned_PUInt64_V512UInt64", 649},
-    {"Avx512F_Store_PByte_V512Byte", 646},
-    {"Avx512F_Store_PDouble_V512Double", 648},
-    {"Avx512F_Store_PInt16_V512Int16", 646},
-    {"Avx512F_Store_PInt32_V512Int32", 646},
-    {"Avx512F_Store_PInt64_V512Int64", 646},
-    {"Avx512F_Store_PSByte_V512SByte", 646},
-    {"Avx512F_Store_PSingle_V512Single", 647},
-    {"Avx512F_Store_PUInt16_V512UInt16", 646},
-    {"Avx512F_Store_PUInt32_V512UInt32", 646},
-    {"Avx512F_Store_PUInt64_V512UInt64", 646},
-    {"Avx512F_SubtractScalar_V128Double_V128Double_FloatRoundingMode", 662},
-    {"Avx512F_SubtractScalar_V128Single_V128Single_FloatRoundingMode", 661},
-    {"Avx512F_Subtract_V512Double_V512Double", 658},
-    {"Avx512F_Subtract_V512Double_V512Double_FloatRoundingMode", 660},
-    {"Avx512F_Subtract_V512Int32_V512Int32", 655},
-    {"Avx512F_Subtract_V512Int64_V512Int64", 656},
-    {"Avx512F_Subtract_V512Single_V512Single", 657},
-    {"Avx512F_Subtract_V512Single_V512Single_FloatRoundingMode", 659},
-    {"Avx512F_Subtract_V512UInt32_V512UInt32", 655},
-    {"Avx512F_Subtract_V512UInt64_V512UInt64", 656},
-    {"Avx512F_TernaryLogic_V512Byte_V512Byte_V512Byte_Byte", 663},
-    {"Avx512F_TernaryLogic_V512Double_V512Double_V512Double_Byte", 665},
-    {"Avx512F_TernaryLogic_V512Int16_V512Int16_V512Int16_Byte", 663},
-    {"Avx512F_TernaryLogic_V512Int32_V512Int32_V512Int32_Byte", 663},
-    {"Avx512F_TernaryLogic_V512Int64_V512Int64_V512Int64_Byte", 663},
-    {"Avx512F_TernaryLogic_V512SByte_V512SByte_V512SByte_Byte", 663},
-    {"Avx512F_TernaryLogic_V512Single_V512Single_V512Single_Byte", 664},
-    {"Avx512F_TernaryLogic_V512UInt16_V512UInt16_V512UInt16_Byte", 663},
-    {"Avx512F_TernaryLogic_V512UInt32_V512UInt32_V512UInt32_Byte", 663},
-    {"Avx512F_TernaryLogic_V512UInt64_V512UInt64_V512UInt64_Byte", 663},
-    {"Avx512F_UnpackHigh_V512Double_V512Double", 669},
-    {"Avx512F_UnpackHigh_V512Int32_V512Int32", 666},
-    {"Avx512F_UnpackHigh_V512Int64_V512Int64", 667},
-    {"Avx512F_UnpackHigh_V512Single_V512Single", 668},
-    {"Avx512F_UnpackHigh_V512UInt32_V512UInt32", 666},
-    {"Avx512F_UnpackHigh_V512UInt64_V512UInt64", 667},
-    {"Avx512F_UnpackLow_V512Double_V512Double", 673},
-    {"Avx512F_UnpackLow_V512Int32_V512Int32", 670},
-    {"Avx512F_UnpackLow_V512Int64_V512Int64", 671},
-    {"Avx512F_UnpackLow_V512Single_V512Single", 672},
-    {"Avx512F_UnpackLow_V512UInt32_V512UInt32", 670},
-    {"Avx512F_UnpackLow_V512UInt64_V512UInt64", 671},
+    {"Avx512F_ConvertScalarToVector128Single_V128Single_V128Double_FloatRoundingMode", 386},
+    {"Avx512F_ConvertToInt32_V128Double_FloatRoundingMode", 389},
+    {"Avx512F_ConvertToInt32_V128Single_FloatRoundingMode", 388},
+    {"Avx512F_ConvertToUInt32WithTruncation_V128Double", 395},
+    {"Avx512F_ConvertToUInt32WithTruncation_V128Single", 394},
+    {"Avx512F_ConvertToUInt32_V128Double", 392},
+    {"Avx512F_ConvertToUInt32_V128Double_FloatRoundingMode", 393},
+    {"Avx512F_ConvertToUInt32_V128Single", 390},
+    {"Avx512F_ConvertToUInt32_V128Single_FloatRoundingMode", 391},
+    {"Avx512F_ConvertToVector128ByteWithSaturation_V512UInt32", 398},
+    {"Avx512F_ConvertToVector128ByteWithSaturation_V512UInt64", 399},
+    {"Avx512F_ConvertToVector128Byte_V512Int32", 396},
+    {"Avx512F_ConvertToVector128Byte_V512Int64", 397},
+    {"Avx512F_ConvertToVector128Byte_V512UInt32", 396},
+    {"Avx512F_ConvertToVector128Byte_V512UInt64", 397},
+    {"Avx512F_ConvertToVector128Int16WithSaturation_V512Int64", 401},
+    {"Avx512F_ConvertToVector128Int16_V512Int64", 400},
+    {"Avx512F_ConvertToVector128Int16_V512UInt64", 400},
+    {"Avx512F_ConvertToVector128SByteWithSaturation_V512Int32", 402},
+    {"Avx512F_ConvertToVector128SByteWithSaturation_V512Int64", 403},
+    {"Avx512F_ConvertToVector128SByte_V512Int32", 396},
+    {"Avx512F_ConvertToVector128SByte_V512Int64", 397},
+    {"Avx512F_ConvertToVector128SByte_V512UInt32", 396},
+    {"Avx512F_ConvertToVector128SByte_V512UInt64", 397},
+    {"Avx512F_ConvertToVector128UInt16WithSaturation_V512UInt64", 404},
+    {"Avx512F_ConvertToVector128UInt16_V512Int64", 400},
+    {"Avx512F_ConvertToVector128UInt16_V512UInt64", 400},
+    {"Avx512F_ConvertToVector256Int16WithSaturation_V512Int32", 406},
+    {"Avx512F_ConvertToVector256Int16_V512Int32", 405},
+    {"Avx512F_ConvertToVector256Int16_V512UInt32", 405},
+    {"Avx512F_ConvertToVector256Int32WithSaturation_V512Int64", 410},
+    {"Avx512F_ConvertToVector256Int32WithTruncation_V512Double", 411},
+    {"Avx512F_ConvertToVector256Int32_V512Double", 407},
+    {"Avx512F_ConvertToVector256Int32_V512Double_FloatRoundingMode", 408},
+    {"Avx512F_ConvertToVector256Int32_V512Int64", 409},
+    {"Avx512F_ConvertToVector256Int32_V512UInt64", 409},
+    {"Avx512F_ConvertToVector256Single_V512Double", 412},
+    {"Avx512F_ConvertToVector256Single_V512Double_FloatRoundingMode", 413},
+    {"Avx512F_ConvertToVector256UInt16WithSaturation_V512UInt32", 414},
+    {"Avx512F_ConvertToVector256UInt16_V512Int32", 405},
+    {"Avx512F_ConvertToVector256UInt16_V512UInt32", 405},
+    {"Avx512F_ConvertToVector256UInt32WithSaturation_V512UInt64", 417},
+    {"Avx512F_ConvertToVector256UInt32WithTruncation_V512Double", 418},
+    {"Avx512F_ConvertToVector256UInt32_V512Double", 415},
+    {"Avx512F_ConvertToVector256UInt32_V512Double_FloatRoundingMode", 416},
+    {"Avx512F_ConvertToVector256UInt32_V512Int64", 409},
+    {"Avx512F_ConvertToVector256UInt32_V512UInt64", 409},
+    {"Avx512F_ConvertToVector512Double_V256Int32", 419},
+    {"Avx512F_ConvertToVector512Double_V256Single", 420},
+    {"Avx512F_ConvertToVector512Double_V256UInt32", 421},
+    {"Avx512F_ConvertToVector512Int32WithTruncation_V512Single", 428},
+    {"Avx512F_ConvertToVector512Int32_V128Byte", 423},
+    {"Avx512F_ConvertToVector512Int32_V128SByte", 422},
+    {"Avx512F_ConvertToVector512Int32_V256Int16", 424},
+    {"Avx512F_ConvertToVector512Int32_V256UInt16", 425},
+    {"Avx512F_ConvertToVector512Int32_V512Single", 426},
+    {"Avx512F_ConvertToVector512Int32_V512Single_FloatRoundingMode", 427},
+    {"Avx512F_ConvertToVector512Int64_V128Byte", 430},
+    {"Avx512F_ConvertToVector512Int64_V128Int16", 431},
+    {"Avx512F_ConvertToVector512Int64_V128SByte", 429},
+    {"Avx512F_ConvertToVector512Int64_V128UInt16", 432},
+    {"Avx512F_ConvertToVector512Int64_V256Int32", 433},
+    {"Avx512F_ConvertToVector512Int64_V256UInt32", 434},
+    {"Avx512F_ConvertToVector512Single_V512Int32", 435},
+    {"Avx512F_ConvertToVector512Single_V512Int32_FloatRoundingMode", 436},
+    {"Avx512F_ConvertToVector512Single_V512UInt32", 437},
+    {"Avx512F_ConvertToVector512Single_V512UInt32_FloatRoundingMode", 438},
+    {"Avx512F_ConvertToVector512UInt32WithTruncation_V512Single", 441},
+    {"Avx512F_ConvertToVector512UInt32_V128Byte", 423},
+    {"Avx512F_ConvertToVector512UInt32_V128SByte", 422},
+    {"Avx512F_ConvertToVector512UInt32_V256Int16", 424},
+    {"Avx512F_ConvertToVector512UInt32_V256UInt16", 425},
+    {"Avx512F_ConvertToVector512UInt32_V512Single", 439},
+    {"Avx512F_ConvertToVector512UInt32_V512Single_FloatRoundingMode", 440},
+    {"Avx512F_ConvertToVector512UInt64_V128Byte", 430},
+    {"Avx512F_ConvertToVector512UInt64_V128Int16", 431},
+    {"Avx512F_ConvertToVector512UInt64_V128SByte", 429},
+    {"Avx512F_ConvertToVector512UInt64_V128UInt16", 432},
+    {"Avx512F_ConvertToVector512UInt64_V256Int32", 433},
+    {"Avx512F_ConvertToVector512UInt64_V256UInt32", 434},
+    {"Avx512F_DivideScalar_V128Double_V128Double_FloatRoundingMode", 447},
+    {"Avx512F_DivideScalar_V128Single_V128Single_FloatRoundingMode", 446},
+    {"Avx512F_Divide_V512Double_V512Double", 443},
+    {"Avx512F_Divide_V512Double_V512Double_FloatRoundingMode", 445},
+    {"Avx512F_Divide_V512Single_V512Single", 442},
+    {"Avx512F_Divide_V512Single_V512Single_FloatRoundingMode", 444},
+    {"Avx512F_DuplicateEvenIndexed_V512Double", 449},
+    {"Avx512F_DuplicateEvenIndexed_V512Single", 448},
+    {"Avx512F_DuplicateOddIndexed_V512Single", 450},
+    {"Avx512F_ExpandLoad_PDouble_V512Double_V512Double", 455},
+    {"Avx512F_ExpandLoad_PInt32_V512Int32_V512Int32", 456},
+    {"Avx512F_ExpandLoad_PInt64_V512Int64_V512Int64", 457},
+    {"Avx512F_ExpandLoad_PSingle_V512Single_V512Single", 458},
+    {"Avx512F_ExpandLoad_PUInt32_V512UInt32_V512UInt32", 456},
+    {"Avx512F_ExpandLoad_PUInt64_V512UInt64_V512UInt64", 457},
+    {"Avx512F_Expand_V512Double_V512Double_V512Double", 451},
+    {"Avx512F_Expand_V512Int32_V512Int32_V512Int32", 452},
+    {"Avx512F_Expand_V512Int64_V512Int64_V512Int64", 453},
+    {"Avx512F_Expand_V512Single_V512Single_V512Single", 454},
+    {"Avx512F_Expand_V512UInt32_V512UInt32_V512UInt32", 452},
+    {"Avx512F_Expand_V512UInt64_V512UInt64_V512UInt64", 453},
+    {"Avx512F_ExtractVector128_V512Byte_Byte", 459},
+    {"Avx512F_ExtractVector128_V512Double_Byte", 462},
+    {"Avx512F_ExtractVector128_V512Int16_Byte", 459},
+    {"Avx512F_ExtractVector128_V512Int32_Byte", 459},
+    {"Avx512F_ExtractVector128_V512Int64_Byte", 460},
+    {"Avx512F_ExtractVector128_V512SByte_Byte", 459},
+    {"Avx512F_ExtractVector128_V512Single_Byte", 461},
+    {"Avx512F_ExtractVector128_V512UInt16_Byte", 459},
+    {"Avx512F_ExtractVector128_V512UInt32_Byte", 459},
+    {"Avx512F_ExtractVector128_V512UInt64_Byte", 460},
+    {"Avx512F_ExtractVector256_V512Byte_Byte", 463},
+    {"Avx512F_ExtractVector256_V512Double_Byte", 466},
+    {"Avx512F_ExtractVector256_V512Int16_Byte", 463},
+    {"Avx512F_ExtractVector256_V512Int32_Byte", 463},
+    {"Avx512F_ExtractVector256_V512Int64_Byte", 464},
+    {"Avx512F_ExtractVector256_V512SByte_Byte", 463},
+    {"Avx512F_ExtractVector256_V512Single_Byte", 465},
+    {"Avx512F_ExtractVector256_V512UInt16_Byte", 463},
+    {"Avx512F_ExtractVector256_V512UInt32_Byte", 463},
+    {"Avx512F_ExtractVector256_V512UInt64_Byte", 464},
+    {"Avx512F_FixupScalar_V128Double_V128Double_V128Int64_Byte", 470},
+    {"Avx512F_FixupScalar_V128Single_V128Single_V128Int32_Byte", 469},
+    {"Avx512F_Fixup_V512Double_V512Double_V512Int64_Byte", 468},
+    {"Avx512F_Fixup_V512Single_V512Single_V512Int32_Byte", 467},
+    {"Avx512F_FusedMultiplyAddNegatedScalar_V128Double_V128Double_V128Double_FloatRoundingMode", 496},
+    {"Avx512F_FusedMultiplyAddNegatedScalar_V128Single_V128Single_V128Single_FloatRoundingMode", 495},
+    {"Avx512F_FusedMultiplyAddNegated_V512Double_V512Double_V512Double", 493},
+    {"Avx512F_FusedMultiplyAddNegated_V512Double_V512Double_V512Double_FloatRoundingMode", 494},
+    {"Avx512F_FusedMultiplyAddNegated_V512Single_V512Single_V512Single", 491},
+    {"Avx512F_FusedMultiplyAddNegated_V512Single_V512Single_V512Single_FloatRoundingMode", 492},
+    {"Avx512F_FusedMultiplyAddScalar_V128Double_V128Double_V128Double_FloatRoundingMode", 476},
+    {"Avx512F_FusedMultiplyAddScalar_V128Single_V128Single_V128Single_FloatRoundingMode", 475},
+    {"Avx512F_FusedMultiplyAddSubtract_V512Double_V512Double_V512Double", 479},
+    {"Avx512F_FusedMultiplyAddSubtract_V512Double_V512Double_V512Double_FloatRoundingMode", 480},
+    {"Avx512F_FusedMultiplyAddSubtract_V512Single_V512Single_V512Single", 477},
+    {"Avx512F_FusedMultiplyAddSubtract_V512Single_V512Single_V512Single_FloatRoundingMode", 478},
+    {"Avx512F_FusedMultiplyAdd_V512Double_V512Double_V512Double", 473},
+    {"Avx512F_FusedMultiplyAdd_V512Double_V512Double_V512Double_FloatRoundingMode", 474},
+    {"Avx512F_FusedMultiplyAdd_V512Single_V512Single_V512Single", 471},
+    {"Avx512F_FusedMultiplyAdd_V512Single_V512Single_V512Single_FloatRoundingMode", 472},
+    {"Avx512F_FusedMultiplySubtractAdd_V512Double_V512Double_V512Double", 489},
+    {"Avx512F_FusedMultiplySubtractAdd_V512Double_V512Double_V512Double_FloatRoundingMode", 490},
+    {"Avx512F_FusedMultiplySubtractAdd_V512Single_V512Single_V512Single", 487},
+    {"Avx512F_FusedMultiplySubtractAdd_V512Single_V512Single_V512Single_FloatRoundingMode", 488},
+    {"Avx512F_FusedMultiplySubtractNegatedScalar_V128Double_V128Double_V128Double_FloatRoundingMode", 502},
+    {"Avx512F_FusedMultiplySubtractNegatedScalar_V128Single_V128Single_V128Single_FloatRoundingMode", 501},
+    {"Avx512F_FusedMultiplySubtractNegated_V512Double_V512Double_V512Double", 499},
+    {"Avx512F_FusedMultiplySubtractNegated_V512Double_V512Double_V512Double_FloatRoundingMode", 500},
+    {"Avx512F_FusedMultiplySubtractNegated_V512Single_V512Single_V512Single", 497},
+    {"Avx512F_FusedMultiplySubtractNegated_V512Single_V512Single_V512Single_FloatRoundingMode", 498},
+    {"Avx512F_FusedMultiplySubtractScalar_V128Double_V128Double_V128Double_FloatRoundingMode", 486},
+    {"Avx512F_FusedMultiplySubtractScalar_V128Single_V128Single_V128Single_FloatRoundingMode", 485},
+    {"Avx512F_FusedMultiplySubtract_V512Double_V512Double_V512Double", 483},
+    {"Avx512F_FusedMultiplySubtract_V512Double_V512Double_V512Double_FloatRoundingMode", 484},
+    {"Avx512F_FusedMultiplySubtract_V512Single_V512Single_V512Single", 481},
+    {"Avx512F_FusedMultiplySubtract_V512Single_V512Single_V512Single_FloatRoundingMode", 482},
+    {"Avx512F_GetExponentScalar_V128Double", 506},
+    {"Avx512F_GetExponentScalar_V128Double_V128Double", 508},
+    {"Avx512F_GetExponentScalar_V128Single", 505},
+    {"Avx512F_GetExponentScalar_V128Single_V128Single", 507},
+    {"Avx512F_GetExponent_V512Double", 504},
+    {"Avx512F_GetExponent_V512Single", 503},
+    {"Avx512F_GetMantissaScalar_V128Double_Byte", 512},
+    {"Avx512F_GetMantissaScalar_V128Double_V128Double_Byte", 514},
+    {"Avx512F_GetMantissaScalar_V128Single_Byte", 511},
+    {"Avx512F_GetMantissaScalar_V128Single_V128Single_Byte", 513},
+    {"Avx512F_GetMantissa_V512Double_Byte", 510},
+    {"Avx512F_GetMantissa_V512Single_Byte", 509},
+    {"Avx512F_InsertVector128_V512Byte_V128Byte_Byte", 515},
+    {"Avx512F_InsertVector128_V512Double_V128Double_Byte", 518},
+    {"Avx512F_InsertVector128_V512Int16_V128Int16_Byte", 515},
+    {"Avx512F_InsertVector128_V512Int32_V128Int32_Byte", 515},
+    {"Avx512F_InsertVector128_V512Int64_V128Int64_Byte", 516},
+    {"Avx512F_InsertVector128_V512SByte_V128SByte_Byte", 515},
+    {"Avx512F_InsertVector128_V512Single_V128Single_Byte", 517},
+    {"Avx512F_InsertVector128_V512UInt16_V128UInt16_Byte", 515},
+    {"Avx512F_InsertVector128_V512UInt32_V128UInt32_Byte", 515},
+    {"Avx512F_InsertVector128_V512UInt64_V128UInt64_Byte", 516},
+    {"Avx512F_InsertVector256_V512Byte_V256Byte_Byte", 519},
+    {"Avx512F_InsertVector256_V512Double_V256Double_Byte", 522},
+    {"Avx512F_InsertVector256_V512Int16_V256Int16_Byte", 519},
+    {"Avx512F_InsertVector256_V512Int32_V256Int32_Byte", 519},
+    {"Avx512F_InsertVector256_V512Int64_V256Int64_Byte", 520},
+    {"Avx512F_InsertVector256_V512SByte_V256SByte_Byte", 519},
+    {"Avx512F_InsertVector256_V512Single_V256Single_Byte", 521},
+    {"Avx512F_InsertVector256_V512UInt16_V256UInt16_Byte", 519},
+    {"Avx512F_InsertVector256_V512UInt32_V256UInt32_Byte", 519},
+    {"Avx512F_InsertVector256_V512UInt64_V256UInt64_Byte", 520},
+    {"Avx512F_LoadAlignedVector512NonTemporal_PByte", 526},
+    {"Avx512F_LoadAlignedVector512NonTemporal_PInt16", 526},
+    {"Avx512F_LoadAlignedVector512NonTemporal_PInt32", 526},
+    {"Avx512F_LoadAlignedVector512NonTemporal_PInt64", 526},
+    {"Avx512F_LoadAlignedVector512NonTemporal_PSByte", 526},
+    {"Avx512F_LoadAlignedVector512NonTemporal_PUInt16", 526},
+    {"Avx512F_LoadAlignedVector512NonTemporal_PUInt32", 526},
+    {"Avx512F_LoadAlignedVector512NonTemporal_PUInt64", 526},
+    {"Avx512F_LoadAlignedVector512_PByte", 523},
+    {"Avx512F_LoadAlignedVector512_PDouble", 525},
+    {"Avx512F_LoadAlignedVector512_PInt16", 523},
+    {"Avx512F_LoadAlignedVector512_PInt32", 523},
+    {"Avx512F_LoadAlignedVector512_PInt64", 523},
+    {"Avx512F_LoadAlignedVector512_PSByte", 523},
+    {"Avx512F_LoadAlignedVector512_PSingle", 524},
+    {"Avx512F_LoadAlignedVector512_PUInt16", 523},
+    {"Avx512F_LoadAlignedVector512_PUInt32", 523},
+    {"Avx512F_LoadAlignedVector512_PUInt64", 523},
+    {"Avx512F_LoadVector512_PByte", 527},
+    {"Avx512F_LoadVector512_PDouble", 529},
+    {"Avx512F_LoadVector512_PInt16", 527},
+    {"Avx512F_LoadVector512_PInt32", 527},
+    {"Avx512F_LoadVector512_PInt64", 527},
+    {"Avx512F_LoadVector512_PSByte", 527},
+    {"Avx512F_LoadVector512_PSingle", 528},
+    {"Avx512F_LoadVector512_PUInt16", 527},
+    {"Avx512F_LoadVector512_PUInt32", 527},
+    {"Avx512F_LoadVector512_PUInt64", 527},
+    {"Avx512F_MaskLoadAligned_PDouble_V512Double_V512Double", 534},
+    {"Avx512F_MaskLoadAligned_PInt32_V512Int32_V512Int32", 535},
+    {"Avx512F_MaskLoadAligned_PInt64_V512Int64_V512Int64", 536},
+    {"Avx512F_MaskLoadAligned_PSingle_V512Single_V512Single", 537},
+    {"Avx512F_MaskLoadAligned_PUInt32_V512UInt32_V512UInt32", 535},
+    {"Avx512F_MaskLoadAligned_PUInt64_V512UInt64_V512UInt64", 536},
+    {"Avx512F_MaskLoad_PDouble_V512Double_V512Double", 530},
+    {"Avx512F_MaskLoad_PInt32_V512Int32_V512Int32", 531},
+    {"Avx512F_MaskLoad_PInt64_V512Int64_V512Int64", 532},
+    {"Avx512F_MaskLoad_PSingle_V512Single_V512Single", 533},
+    {"Avx512F_MaskLoad_PUInt32_V512UInt32_V512UInt32", 531},
+    {"Avx512F_MaskLoad_PUInt64_V512UInt64_V512UInt64", 532},
+    {"Avx512F_MaskStoreAligned_PDouble_V512Double_V512Double", 542},
+    {"Avx512F_MaskStoreAligned_PInt32_V512Int32_V512Int32", 543},
+    {"Avx512F_MaskStoreAligned_PInt64_V512Int64_V512Int64", 544},
+    {"Avx512F_MaskStoreAligned_PSingle_V512Single_V512Single", 545},
+    {"Avx512F_MaskStoreAligned_PUInt32_V512UInt32_V512UInt32", 543},
+    {"Avx512F_MaskStoreAligned_PUInt64_V512UInt64_V512UInt64", 544},
+    {"Avx512F_MaskStore_PDouble_V512Double_V512Double", 538},
+    {"Avx512F_MaskStore_PInt32_V512Int32_V512Int32", 539},
+    {"Avx512F_MaskStore_PInt64_V512Int64_V512Int64", 540},
+    {"Avx512F_MaskStore_PSingle_V512Single_V512Single", 541},
+    {"Avx512F_MaskStore_PUInt32_V512UInt32_V512UInt32", 539},
+    {"Avx512F_MaskStore_PUInt64_V512UInt64_V512UInt64", 540},
+    {"Avx512F_Max_V512Double_V512Double", 551},
+    {"Avx512F_Max_V512Int32_V512Int32", 546},
+    {"Avx512F_Max_V512Int64_V512Int64", 548},
+    {"Avx512F_Max_V512Single_V512Single", 550},
+    {"Avx512F_Max_V512UInt32_V512UInt32", 547},
+    {"Avx512F_Max_V512UInt64_V512UInt64", 549},
+    {"Avx512F_Min_V512Double_V512Double", 557},
+    {"Avx512F_Min_V512Int32_V512Int32", 552},
+    {"Avx512F_Min_V512Int64_V512Int64", 554},
+    {"Avx512F_Min_V512Single_V512Single", 556},
+    {"Avx512F_Min_V512UInt32_V512UInt32", 553},
+    {"Avx512F_Min_V512UInt64_V512UInt64", 555},
+    {"Avx512F_MoveMask_V128Byte", 558},
+    {"Avx512F_MoveMask_V128SByte", 558},
+    {"Avx512F_MoveMask_V256Int16", 559},
+    {"Avx512F_MoveMask_V256UInt16", 559},
+    {"Avx512F_MoveMask_V512Int32", 560},
+    {"Avx512F_MoveMask_V512Single", 560},
+    {"Avx512F_MoveMask_V512UInt32", 560},
+    {"Avx512F_MultiplyLow_V512Int32_V512Int32", 569},
+    {"Avx512F_MultiplyLow_V512UInt32_V512UInt32", 569},
+    {"Avx512F_MultiplyScalar_V128Double_V128Double_FloatRoundingMode", 568},
+    {"Avx512F_MultiplyScalar_V128Single_V128Single_FloatRoundingMode", 567},
+    {"Avx512F_Multiply_V512Double_V512Double", 564},
+    {"Avx512F_Multiply_V512Double_V512Double_FloatRoundingMode", 566},
+    {"Avx512F_Multiply_V512Int32_V512Int32", 561},
+    {"Avx512F_Multiply_V512Single_V512Single", 563},
+    {"Avx512F_Multiply_V512Single_V512Single_FloatRoundingMode", 565},
+    {"Avx512F_Multiply_V512UInt32_V512UInt32", 562},
+    {"Avx512F_Or_V512Byte_V512Byte", 570},
+    {"Avx512F_Or_V512Int16_V512Int16", 570},
+    {"Avx512F_Or_V512Int32_V512Int32", 570},
+    {"Avx512F_Or_V512Int64_V512Int64", 570},
+    {"Avx512F_Or_V512SByte_V512SByte", 570},
+    {"Avx512F_Or_V512UInt16_V512UInt16", 570},
+    {"Avx512F_Or_V512UInt32_V512UInt32", 570},
+    {"Avx512F_Or_V512UInt64_V512UInt64", 570},
+    {"Avx512F_Permute2x64_V512Double_Byte", 571},
+    {"Avx512F_Permute4x32_V512Single_Byte", 572},
+    {"Avx512F_Permute4x64_V512Double_Byte", 574},
+    {"Avx512F_Permute4x64_V512Int64_Byte", 573},
+    {"Avx512F_Permute4x64_V512UInt64_Byte", 573},
+    {"Avx512F_PermuteVar16x32_V512Int32_V512Int32", 581},
+    {"Avx512F_PermuteVar16x32_V512Single_V512Int32", 582},
+    {"Avx512F_PermuteVar16x32_V512UInt32_V512UInt32", 581},
+    {"Avx512F_PermuteVar16x32x2_V512Int32_V512Int32_V512Int32", 583},
+    {"Avx512F_PermuteVar16x32x2_V512Single_V512Int32_V512Single", 584},
+    {"Avx512F_PermuteVar16x32x2_V512UInt32_V512UInt32_V512UInt32", 583},
+    {"Avx512F_PermuteVar2x64_V512Double_V512Int64", 575},
+    {"Avx512F_PermuteVar4x32_V512Single_V512Int32", 576},
+    {"Avx512F_PermuteVar8x64_V512Double_V512Int64", 578},
+    {"Avx512F_PermuteVar8x64_V512Int64_V512Int64", 577},
+    {"Avx512F_PermuteVar8x64_V512UInt64_V512UInt64", 577},
+    {"Avx512F_PermuteVar8x64x2_V512Double_V512Int64_V512Double", 580},
+    {"Avx512F_PermuteVar8x64x2_V512Int64_V512Int64_V512Int64", 579},
+    {"Avx512F_PermuteVar8x64x2_V512UInt64_V512UInt64_V512UInt64", 579},
+    {"Avx512F_Reciprocal14Scalar_V128Double", 588},
+    {"Avx512F_Reciprocal14Scalar_V128Double_V128Double", 590},
+    {"Avx512F_Reciprocal14Scalar_V128Single", 587},
+    {"Avx512F_Reciprocal14Scalar_V128Single_V128Single", 589},
+    {"Avx512F_Reciprocal14_V512Double", 586},
+    {"Avx512F_Reciprocal14_V512Single", 585},
+    {"Avx512F_ReciprocalSqrt14Scalar_V128Double", 594},
+    {"Avx512F_ReciprocalSqrt14Scalar_V128Double_V128Double", 596},
+    {"Avx512F_ReciprocalSqrt14Scalar_V128Single", 593},
+    {"Avx512F_ReciprocalSqrt14Scalar_V128Single_V128Single", 595},
+    {"Avx512F_ReciprocalSqrt14_V512Double", 592},
+    {"Avx512F_ReciprocalSqrt14_V512Single", 591},
+    {"Avx512F_RotateLeftVariable_V512Int32_V512UInt32", 599},
+    {"Avx512F_RotateLeftVariable_V512Int64_V512UInt64", 600},
+    {"Avx512F_RotateLeftVariable_V512UInt32_V512UInt32", 599},
+    {"Avx512F_RotateLeftVariable_V512UInt64_V512UInt64", 600},
+    {"Avx512F_RotateLeft_V512Int32_Byte", 597},
+    {"Avx512F_RotateLeft_V512Int64_Byte", 598},
+    {"Avx512F_RotateLeft_V512UInt32_Byte", 597},
+    {"Avx512F_RotateLeft_V512UInt64_Byte", 598},
+    {"Avx512F_RotateRightVariable_V512Int32_V512UInt32", 603},
+    {"Avx512F_RotateRightVariable_V512Int64_V512UInt64", 604},
+    {"Avx512F_RotateRightVariable_V512UInt32_V512UInt32", 603},
+    {"Avx512F_RotateRightVariable_V512UInt64_V512UInt64", 604},
+    {"Avx512F_RotateRight_V512Int32_Byte", 601},
+    {"Avx512F_RotateRight_V512Int64_Byte", 602},
+    {"Avx512F_RotateRight_V512UInt32_Byte", 601},
+    {"Avx512F_RotateRight_V512UInt64_Byte", 602},
+    {"Avx512F_RoundScaleScalar_V128Double_Byte", 608},
+    {"Avx512F_RoundScaleScalar_V128Double_V128Double_Byte", 610},
+    {"Avx512F_RoundScaleScalar_V128Single_Byte", 607},
+    {"Avx512F_RoundScaleScalar_V128Single_V128Single_Byte", 609},
+    {"Avx512F_RoundScale_V512Double_Byte", 606},
+    {"Avx512F_RoundScale_V512Single_Byte", 605},
+    {"Avx512F_ScaleScalar_V128Double_V128Double", 616},
+    {"Avx512F_ScaleScalar_V128Double_V128Double_FloatRoundingMode", 618},
+    {"Avx512F_ScaleScalar_V128Single_V128Single", 615},
+    {"Avx512F_ScaleScalar_V128Single_V128Single_FloatRoundingMode", 617},
+    {"Avx512F_Scale_V512Double_V512Double", 612},
+    {"Avx512F_Scale_V512Double_V512Double_FloatRoundingMode", 614},
+    {"Avx512F_Scale_V512Single_V512Single", 611},
+    {"Avx512F_Scale_V512Single_V512Single_FloatRoundingMode", 613},
+    {"Avx512F_ShiftLeftLogicalVariable_V512Int32_V512UInt32", 623},
+    {"Avx512F_ShiftLeftLogicalVariable_V512Int64_V512UInt64", 624},
+    {"Avx512F_ShiftLeftLogicalVariable_V512UInt32_V512UInt32", 623},
+    {"Avx512F_ShiftLeftLogicalVariable_V512UInt64_V512UInt64", 624},
+    {"Avx512F_ShiftLeftLogical_V512Int32_Byte", 621},
+    {"Avx512F_ShiftLeftLogical_V512Int32_V128Int32", 619},
+    {"Avx512F_ShiftLeftLogical_V512Int64_Byte", 622},
+    {"Avx512F_ShiftLeftLogical_V512Int64_V128Int64", 620},
+    {"Avx512F_ShiftLeftLogical_V512UInt32_Byte", 621},
+    {"Avx512F_ShiftLeftLogical_V512UInt32_V128UInt32", 619},
+    {"Avx512F_ShiftLeftLogical_V512UInt64_Byte", 622},
+    {"Avx512F_ShiftLeftLogical_V512UInt64_V128UInt64", 620},
+    {"Avx512F_ShiftRightArithmeticVariable_V512Int32_V512UInt32", 629},
+    {"Avx512F_ShiftRightArithmeticVariable_V512Int64_V512UInt64", 630},
+    {"Avx512F_ShiftRightArithmetic_V512Int32_Byte", 627},
+    {"Avx512F_ShiftRightArithmetic_V512Int32_V128Int32", 625},
+    {"Avx512F_ShiftRightArithmetic_V512Int64_Byte", 628},
+    {"Avx512F_ShiftRightArithmetic_V512Int64_V128Int64", 626},
+    {"Avx512F_ShiftRightLogicalVariable_V512Int32_V512UInt32", 635},
+    {"Avx512F_ShiftRightLogicalVariable_V512Int64_V512UInt64", 636},
+    {"Avx512F_ShiftRightLogicalVariable_V512UInt32_V512UInt32", 635},
+    {"Avx512F_ShiftRightLogicalVariable_V512UInt64_V512UInt64", 636},
+    {"Avx512F_ShiftRightLogical_V512Int32_Byte", 633},
+    {"Avx512F_ShiftRightLogical_V512Int32_V128Int32", 631},
+    {"Avx512F_ShiftRightLogical_V512Int64_Byte", 634},
+    {"Avx512F_ShiftRightLogical_V512Int64_V128Int64", 632},
+    {"Avx512F_ShiftRightLogical_V512UInt32_Byte", 633},
+    {"Avx512F_ShiftRightLogical_V512UInt32_V128UInt32", 631},
+    {"Avx512F_ShiftRightLogical_V512UInt64_Byte", 634},
+    {"Avx512F_ShiftRightLogical_V512UInt64_V128UInt64", 632},
+    {"Avx512F_Shuffle4x128_V512Double_V512Double_Byte", 640},
+    {"Avx512F_Shuffle4x128_V512Int32_V512Int32_Byte", 641},
+    {"Avx512F_Shuffle4x128_V512Int64_V512Int64_Byte", 641},
+    {"Avx512F_Shuffle4x128_V512Single_V512Single_Byte", 642},
+    {"Avx512F_Shuffle4x128_V512UInt32_V512UInt32_Byte", 641},
+    {"Avx512F_Shuffle4x128_V512UInt64_V512UInt64_Byte", 641},
+    {"Avx512F_Shuffle_V512Double_V512Double_Byte", 639},
+    {"Avx512F_Shuffle_V512Int32_Byte", 637},
+    {"Avx512F_Shuffle_V512Single_V512Single_Byte", 638},
+    {"Avx512F_Shuffle_V512UInt32_Byte", 637},
+    {"Avx512F_SqrtScalar_V128Double_V128Double_FloatRoundingMode", 648},
+    {"Avx512F_SqrtScalar_V128Single_V128Single_FloatRoundingMode", 647},
+    {"Avx512F_Sqrt_V512Double", 644},
+    {"Avx512F_Sqrt_V512Double_FloatRoundingMode", 646},
+    {"Avx512F_Sqrt_V512Single", 643},
+    {"Avx512F_Sqrt_V512Single_FloatRoundingMode", 645},
+    {"Avx512F_StoreAlignedNonTemporal_PByte_V512Byte", 655},
+    {"Avx512F_StoreAlignedNonTemporal_PDouble_V512Double", 657},
+    {"Avx512F_StoreAlignedNonTemporal_PInt16_V512Int16", 655},
+    {"Avx512F_StoreAlignedNonTemporal_PInt32_V512Int32", 655},
+    {"Avx512F_StoreAlignedNonTemporal_PInt64_V512Int64", 655},
+    {"Avx512F_StoreAlignedNonTemporal_PSByte_V512SByte", 655},
+    {"Avx512F_StoreAlignedNonTemporal_PSingle_V512Single", 656},
+    {"Avx512F_StoreAlignedNonTemporal_PUInt16_V512UInt16", 655},
+    {"Avx512F_StoreAlignedNonTemporal_PUInt32_V512UInt32", 655},
+    {"Avx512F_StoreAlignedNonTemporal_PUInt64_V512UInt64", 655},
+    {"Avx512F_StoreAligned_PByte_V512Byte", 652},
+    {"Avx512F_StoreAligned_PDouble_V512Double", 654},
+    {"Avx512F_StoreAligned_PInt16_V512Int16", 652},
+    {"Avx512F_StoreAligned_PInt32_V512Int32", 652},
+    {"Avx512F_StoreAligned_PInt64_V512Int64", 652},
+    {"Avx512F_StoreAligned_PSByte_V512SByte", 652},
+    {"Avx512F_StoreAligned_PSingle_V512Single", 653},
+    {"Avx512F_StoreAligned_PUInt16_V512UInt16", 652},
+    {"Avx512F_StoreAligned_PUInt32_V512UInt32", 652},
+    {"Avx512F_StoreAligned_PUInt64_V512UInt64", 652},
+    {"Avx512F_Store_PByte_V512Byte", 649},
+    {"Avx512F_Store_PDouble_V512Double", 651},
+    {"Avx512F_Store_PInt16_V512Int16", 649},
+    {"Avx512F_Store_PInt32_V512Int32", 649},
+    {"Avx512F_Store_PInt64_V512Int64", 649},
+    {"Avx512F_Store_PSByte_V512SByte", 649},
+    {"Avx512F_Store_PSingle_V512Single", 650},
+    {"Avx512F_Store_PUInt16_V512UInt16", 649},
+    {"Avx512F_Store_PUInt32_V512UInt32", 649},
+    {"Avx512F_Store_PUInt64_V512UInt64", 649},
+    {"Avx512F_SubtractScalar_V128Double_V128Double_FloatRoundingMode", 665},
+    {"Avx512F_SubtractScalar_V128Single_V128Single_FloatRoundingMode", 664},
+    {"Avx512F_Subtract_V512Double_V512Double", 661},
+    {"Avx512F_Subtract_V512Double_V512Double_FloatRoundingMode", 663},
+    {"Avx512F_Subtract_V512Int32_V512Int32", 658},
+    {"Avx512F_Subtract_V512Int64_V512Int64", 659},
+    {"Avx512F_Subtract_V512Single_V512Single", 660},
+    {"Avx512F_Subtract_V512Single_V512Single_FloatRoundingMode", 662},
+    {"Avx512F_Subtract_V512UInt32_V512UInt32", 658},
+    {"Avx512F_Subtract_V512UInt64_V512UInt64", 659},
+    {"Avx512F_TernaryLogic_V512Byte_V512Byte_V512Byte_Byte", 666},
+    {"Avx512F_TernaryLogic_V512Double_V512Double_V512Double_Byte", 668},
+    {"Avx512F_TernaryLogic_V512Int16_V512Int16_V512Int16_Byte", 666},
+    {"Avx512F_TernaryLogic_V512Int32_V512Int32_V512Int32_Byte", 666},
+    {"Avx512F_TernaryLogic_V512Int64_V512Int64_V512Int64_Byte", 666},
+    {"Avx512F_TernaryLogic_V512SByte_V512SByte_V512SByte_Byte", 666},
+    {"Avx512F_TernaryLogic_V512Single_V512Single_V512Single_Byte", 667},
+    {"Avx512F_TernaryLogic_V512UInt16_V512UInt16_V512UInt16_Byte", 666},
+    {"Avx512F_TernaryLogic_V512UInt32_V512UInt32_V512UInt32_Byte", 666},
+    {"Avx512F_TernaryLogic_V512UInt64_V512UInt64_V512UInt64_Byte", 666},
+    {"Avx512F_UnpackHigh_V512Double_V512Double", 672},
+    {"Avx512F_UnpackHigh_V512Int32_V512Int32", 669},
+    {"Avx512F_UnpackHigh_V512Int64_V512Int64", 670},
+    {"Avx512F_UnpackHigh_V512Single_V512Single", 671},
+    {"Avx512F_UnpackHigh_V512UInt32_V512UInt32", 669},
+    {"Avx512F_UnpackHigh_V512UInt64_V512UInt64", 670},
+    {"Avx512F_UnpackLow_V512Double_V512Double", 676},
+    {"Avx512F_UnpackLow_V512Int32_V512Int32", 673},
+    {"Avx512F_UnpackLow_V512Int64_V512Int64", 674},
+    {"Avx512F_UnpackLow_V512Single_V512Single", 675},
+    {"Avx512F_UnpackLow_V512UInt32_V512UInt32", 673},
+    {"Avx512F_UnpackLow_V512UInt64_V512UInt64", 674},
     {"Avx512F_VL_Abs_V128Int64", 0},
     {"Avx512F_VL_Abs_V256Int64", 1},
     {"Avx512F_VL_AlignRight32_V128Int32_V128Int32_Byte", 2},
@@ -117884,78 +117941,78 @@ static const IntrinsicRecipeEntry Avx512Entries[] = {
     {"Avx512F_X64_ConvertToUInt64_V128Double_FloatRoundingMode", 300},
     {"Avx512F_X64_ConvertToUInt64_V128Single", 297},
     {"Avx512F_X64_ConvertToUInt64_V128Single_FloatRoundingMode", 298},
-    {"Avx512F_Xor_V512Byte_V512Byte", 674},
-    {"Avx512F_Xor_V512Int16_V512Int16", 674},
-    {"Avx512F_Xor_V512Int32_V512Int32", 674},
-    {"Avx512F_Xor_V512Int64_V512Int64", 674},
-    {"Avx512F_Xor_V512SByte_V512SByte", 674},
-    {"Avx512F_Xor_V512UInt16_V512UInt16", 674},
-    {"Avx512F_Xor_V512UInt32_V512UInt32", 674},
-    {"Avx512F_Xor_V512UInt64_V512UInt64", 674},
-    {"Avx512Vbmi2_CompressStore_PByte_V512Byte_V512Byte", 969},
-    {"Avx512Vbmi2_CompressStore_PInt16_V512Int16_V512Int16", 970},
-    {"Avx512Vbmi2_CompressStore_PSByte_V512SByte_V512SByte", 969},
-    {"Avx512Vbmi2_CompressStore_PUInt16_V512UInt16_V512UInt16", 970},
-    {"Avx512Vbmi2_Compress_V512Byte_V512Byte_V512Byte", 967},
-    {"Avx512Vbmi2_Compress_V512Int16_V512Int16_V512Int16", 968},
-    {"Avx512Vbmi2_Compress_V512SByte_V512SByte_V512SByte", 967},
-    {"Avx512Vbmi2_Compress_V512UInt16_V512UInt16_V512UInt16", 968},
-    {"Avx512Vbmi2_ExpandLoad_PByte_V512Byte_V512Byte", 973},
-    {"Avx512Vbmi2_ExpandLoad_PInt16_V512Int16_V512Int16", 974},
-    {"Avx512Vbmi2_ExpandLoad_PSByte_V512SByte_V512SByte", 973},
-    {"Avx512Vbmi2_ExpandLoad_PUInt16_V512UInt16_V512UInt16", 974},
-    {"Avx512Vbmi2_Expand_V512Byte_V512Byte_V512Byte", 971},
-    {"Avx512Vbmi2_Expand_V512Int16_V512Int16_V512Int16", 972},
-    {"Avx512Vbmi2_Expand_V512SByte_V512SByte_V512SByte", 971},
-    {"Avx512Vbmi2_Expand_V512UInt16_V512UInt16_V512UInt16", 972},
-    {"Avx512Vbmi2_VL_CompressStore_PByte_V128Byte_V128Byte", 955},
-    {"Avx512Vbmi2_VL_CompressStore_PByte_V256Byte_V256Byte", 957},
-    {"Avx512Vbmi2_VL_CompressStore_PInt16_V128Int16_V128Int16", 956},
-    {"Avx512Vbmi2_VL_CompressStore_PInt16_V256Int16_V256Int16", 958},
-    {"Avx512Vbmi2_VL_CompressStore_PSByte_V128SByte_V128SByte", 955},
-    {"Avx512Vbmi2_VL_CompressStore_PSByte_V256SByte_V256SByte", 957},
-    {"Avx512Vbmi2_VL_CompressStore_PUInt16_V128UInt16_V128UInt16", 956},
-    {"Avx512Vbmi2_VL_CompressStore_PUInt16_V256UInt16_V256UInt16", 958},
-    {"Avx512Vbmi2_VL_Compress_V128Byte_V128Byte_V128Byte", 951},
-    {"Avx512Vbmi2_VL_Compress_V128Int16_V128Int16_V128Int16", 952},
-    {"Avx512Vbmi2_VL_Compress_V128SByte_V128SByte_V128SByte", 951},
-    {"Avx512Vbmi2_VL_Compress_V128UInt16_V128UInt16_V128UInt16", 952},
-    {"Avx512Vbmi2_VL_Compress_V256Byte_V256Byte_V256Byte", 953},
-    {"Avx512Vbmi2_VL_Compress_V256Int16_V256Int16_V256Int16", 954},
-    {"Avx512Vbmi2_VL_Compress_V256SByte_V256SByte_V256SByte", 953},
-    {"Avx512Vbmi2_VL_Compress_V256UInt16_V256UInt16_V256UInt16", 954},
-    {"Avx512Vbmi2_VL_ExpandLoad_PByte_V128Byte_V128Byte", 963},
-    {"Avx512Vbmi2_VL_ExpandLoad_PByte_V256Byte_V256Byte", 965},
-    {"Avx512Vbmi2_VL_ExpandLoad_PInt16_V128Int16_V128Int16", 964},
-    {"Avx512Vbmi2_VL_ExpandLoad_PInt16_V256Int16_V256Int16", 966},
-    {"Avx512Vbmi2_VL_ExpandLoad_PSByte_V128SByte_V128SByte", 963},
-    {"Avx512Vbmi2_VL_ExpandLoad_PSByte_V256SByte_V256SByte", 965},
-    {"Avx512Vbmi2_VL_ExpandLoad_PUInt16_V128UInt16_V128UInt16", 964},
-    {"Avx512Vbmi2_VL_ExpandLoad_PUInt16_V256UInt16_V256UInt16", 966},
-    {"Avx512Vbmi2_VL_Expand_V128Byte_V128Byte_V128Byte", 959},
-    {"Avx512Vbmi2_VL_Expand_V128Int16_V128Int16_V128Int16", 960},
-    {"Avx512Vbmi2_VL_Expand_V128SByte_V128SByte_V128SByte", 959},
-    {"Avx512Vbmi2_VL_Expand_V128UInt16_V128UInt16_V128UInt16", 960},
-    {"Avx512Vbmi2_VL_Expand_V256Byte_V256Byte_V256Byte", 961},
-    {"Avx512Vbmi2_VL_Expand_V256Int16_V256Int16_V256Int16", 962},
-    {"Avx512Vbmi2_VL_Expand_V256SByte_V256SByte_V256SByte", 961},
-    {"Avx512Vbmi2_VL_Expand_V256UInt16_V256UInt16_V256UInt16", 962},
-    {"Avx512Vbmi_MultiShift_V512Byte_V512UInt64", 948},
-    {"Avx512Vbmi_MultiShift_V512SByte_V512Int64", 948},
-    {"Avx512Vbmi_PermuteVar64x8_V512Byte_V512Byte", 949},
-    {"Avx512Vbmi_PermuteVar64x8_V512SByte_V512SByte", 949},
-    {"Avx512Vbmi_PermuteVar64x8x2_V512Byte_V512Byte_V512Byte", 950},
-    {"Avx512Vbmi_PermuteVar64x8x2_V512SByte_V512SByte_V512SByte", 950},
-    {"Avx512Vbmi_VL_MultiShift_V128Byte_V128UInt64", 942},
-    {"Avx512Vbmi_VL_MultiShift_V128SByte_V128Int64", 942},
-    {"Avx512Vbmi_VL_MultiShift_V256Byte_V256UInt64", 943},
-    {"Avx512Vbmi_VL_MultiShift_V256SByte_V256Int64", 943},
-    {"Avx512Vbmi_VL_PermuteVar16x8_V128Byte_V128Byte", 944},
-    {"Avx512Vbmi_VL_PermuteVar16x8_V128SByte_V128SByte", 944},
-    {"Avx512Vbmi_VL_PermuteVar16x8x2_V128Byte_V128Byte_V128Byte", 945},
-    {"Avx512Vbmi_VL_PermuteVar16x8x2_V128SByte_V128SByte_V128SByte", 945},
-    {"Avx512Vbmi_VL_PermuteVar32x8_V256Byte_V256Byte", 946},
-    {"Avx512Vbmi_VL_PermuteVar32x8_V256SByte_V256SByte", 946},
-    {"Avx512Vbmi_VL_PermuteVar32x8x2_V256Byte_V256Byte_V256Byte", 947},
-    {"Avx512Vbmi_VL_PermuteVar32x8x2_V256SByte_V256SByte_V256SByte", 947},
+    {"Avx512F_Xor_V512Byte_V512Byte", 677},
+    {"Avx512F_Xor_V512Int16_V512Int16", 677},
+    {"Avx512F_Xor_V512Int32_V512Int32", 677},
+    {"Avx512F_Xor_V512Int64_V512Int64", 677},
+    {"Avx512F_Xor_V512SByte_V512SByte", 677},
+    {"Avx512F_Xor_V512UInt16_V512UInt16", 677},
+    {"Avx512F_Xor_V512UInt32_V512UInt32", 677},
+    {"Avx512F_Xor_V512UInt64_V512UInt64", 677},
+    {"Avx512Vbmi2_CompressStore_PByte_V512Byte_V512Byte", 972},
+    {"Avx512Vbmi2_CompressStore_PInt16_V512Int16_V512Int16", 973},
+    {"Avx512Vbmi2_CompressStore_PSByte_V512SByte_V512SByte", 972},
+    {"Avx512Vbmi2_CompressStore_PUInt16_V512UInt16_V512UInt16", 973},
+    {"Avx512Vbmi2_Compress_V512Byte_V512Byte_V512Byte", 970},
+    {"Avx512Vbmi2_Compress_V512Int16_V512Int16_V512Int16", 971},
+    {"Avx512Vbmi2_Compress_V512SByte_V512SByte_V512SByte", 970},
+    {"Avx512Vbmi2_Compress_V512UInt16_V512UInt16_V512UInt16", 971},
+    {"Avx512Vbmi2_ExpandLoad_PByte_V512Byte_V512Byte", 976},
+    {"Avx512Vbmi2_ExpandLoad_PInt16_V512Int16_V512Int16", 977},
+    {"Avx512Vbmi2_ExpandLoad_PSByte_V512SByte_V512SByte", 976},
+    {"Avx512Vbmi2_ExpandLoad_PUInt16_V512UInt16_V512UInt16", 977},
+    {"Avx512Vbmi2_Expand_V512Byte_V512Byte_V512Byte", 974},
+    {"Avx512Vbmi2_Expand_V512Int16_V512Int16_V512Int16", 975},
+    {"Avx512Vbmi2_Expand_V512SByte_V512SByte_V512SByte", 974},
+    {"Avx512Vbmi2_Expand_V512UInt16_V512UInt16_V512UInt16", 975},
+    {"Avx512Vbmi2_VL_CompressStore_PByte_V128Byte_V128Byte", 958},
+    {"Avx512Vbmi2_VL_CompressStore_PByte_V256Byte_V256Byte", 960},
+    {"Avx512Vbmi2_VL_CompressStore_PInt16_V128Int16_V128Int16", 959},
+    {"Avx512Vbmi2_VL_CompressStore_PInt16_V256Int16_V256Int16", 961},
+    {"Avx512Vbmi2_VL_CompressStore_PSByte_V128SByte_V128SByte", 958},
+    {"Avx512Vbmi2_VL_CompressStore_PSByte_V256SByte_V256SByte", 960},
+    {"Avx512Vbmi2_VL_CompressStore_PUInt16_V128UInt16_V128UInt16", 959},
+    {"Avx512Vbmi2_VL_CompressStore_PUInt16_V256UInt16_V256UInt16", 961},
+    {"Avx512Vbmi2_VL_Compress_V128Byte_V128Byte_V128Byte", 954},
+    {"Avx512Vbmi2_VL_Compress_V128Int16_V128Int16_V128Int16", 955},
+    {"Avx512Vbmi2_VL_Compress_V128SByte_V128SByte_V128SByte", 954},
+    {"Avx512Vbmi2_VL_Compress_V128UInt16_V128UInt16_V128UInt16", 955},
+    {"Avx512Vbmi2_VL_Compress_V256Byte_V256Byte_V256Byte", 956},
+    {"Avx512Vbmi2_VL_Compress_V256Int16_V256Int16_V256Int16", 957},
+    {"Avx512Vbmi2_VL_Compress_V256SByte_V256SByte_V256SByte", 956},
+    {"Avx512Vbmi2_VL_Compress_V256UInt16_V256UInt16_V256UInt16", 957},
+    {"Avx512Vbmi2_VL_ExpandLoad_PByte_V128Byte_V128Byte", 966},
+    {"Avx512Vbmi2_VL_ExpandLoad_PByte_V256Byte_V256Byte", 968},
+    {"Avx512Vbmi2_VL_ExpandLoad_PInt16_V128Int16_V128Int16", 967},
+    {"Avx512Vbmi2_VL_ExpandLoad_PInt16_V256Int16_V256Int16", 969},
+    {"Avx512Vbmi2_VL_ExpandLoad_PSByte_V128SByte_V128SByte", 966},
+    {"Avx512Vbmi2_VL_ExpandLoad_PSByte_V256SByte_V256SByte", 968},
+    {"Avx512Vbmi2_VL_ExpandLoad_PUInt16_V128UInt16_V128UInt16", 967},
+    {"Avx512Vbmi2_VL_ExpandLoad_PUInt16_V256UInt16_V256UInt16", 969},
+    {"Avx512Vbmi2_VL_Expand_V128Byte_V128Byte_V128Byte", 962},
+    {"Avx512Vbmi2_VL_Expand_V128Int16_V128Int16_V128Int16", 963},
+    {"Avx512Vbmi2_VL_Expand_V128SByte_V128SByte_V128SByte", 962},
+    {"Avx512Vbmi2_VL_Expand_V128UInt16_V128UInt16_V128UInt16", 963},
+    {"Avx512Vbmi2_VL_Expand_V256Byte_V256Byte_V256Byte", 964},
+    {"Avx512Vbmi2_VL_Expand_V256Int16_V256Int16_V256Int16", 965},
+    {"Avx512Vbmi2_VL_Expand_V256SByte_V256SByte_V256SByte", 964},
+    {"Avx512Vbmi2_VL_Expand_V256UInt16_V256UInt16_V256UInt16", 965},
+    {"Avx512Vbmi_MultiShift_V512Byte_V512UInt64", 951},
+    {"Avx512Vbmi_MultiShift_V512SByte_V512Int64", 951},
+    {"Avx512Vbmi_PermuteVar64x8_V512Byte_V512Byte", 952},
+    {"Avx512Vbmi_PermuteVar64x8_V512SByte_V512SByte", 952},
+    {"Avx512Vbmi_PermuteVar64x8x2_V512Byte_V512Byte_V512Byte", 953},
+    {"Avx512Vbmi_PermuteVar64x8x2_V512SByte_V512SByte_V512SByte", 953},
+    {"Avx512Vbmi_VL_MultiShift_V128Byte_V128UInt64", 945},
+    {"Avx512Vbmi_VL_MultiShift_V128SByte_V128Int64", 945},
+    {"Avx512Vbmi_VL_MultiShift_V256Byte_V256UInt64", 946},
+    {"Avx512Vbmi_VL_MultiShift_V256SByte_V256Int64", 946},
+    {"Avx512Vbmi_VL_PermuteVar16x8_V128Byte_V128Byte", 947},
+    {"Avx512Vbmi_VL_PermuteVar16x8_V128SByte_V128SByte", 947},
+    {"Avx512Vbmi_VL_PermuteVar16x8x2_V128Byte_V128Byte_V128Byte", 948},
+    {"Avx512Vbmi_VL_PermuteVar16x8x2_V128SByte_V128SByte_V128SByte", 948},
+    {"Avx512Vbmi_VL_PermuteVar32x8_V256Byte_V256Byte", 949},
+    {"Avx512Vbmi_VL_PermuteVar32x8_V256SByte_V256SByte", 949},
+    {"Avx512Vbmi_VL_PermuteVar32x8x2_V256Byte_V256Byte_V256Byte", 950},
+    {"Avx512Vbmi_VL_PermuteVar32x8x2_V256SByte_V256SByte_V256SByte", 950},
 };

@@ -165,6 +165,13 @@ def call(m, immediate):
     if name == "TernaryLogic":
         op = result.prefix + "_ternarylogic_epi32"
         args[:3] = [f"(__m{result.width}i){a}" for a in args[:3]]
+    # Several overloads share documentation with their signed counterparts.
+    if name.startswith("ConvertScalarToVector128") and m.args[1].name in ("UInt32", "UInt64"):
+        op = op.replace("cvtsi", "cvtu").replace("roundi", "roundu")
+    if name == "ConvertToVector512Single" and m.args[0].name == "V512UInt32":
+        op = op.replace("roundepi32", "roundepu32")
+    if name == "FusedMultiplySubtractAdd" and result.bits == 64:
+        op = op.replace("_ps", "_pd")
     if name == "FusedMultiplyAddSubtract" and len(args) == 4:
         op = op.replace("fmaddsub_", "fmaddsub_round_")
     if name in ("GetExponentScalar", "Reciprocal14Scalar", "ReciprocalSqrt14Scalar") and len(args) == 1:
@@ -175,6 +182,15 @@ def call(m, immediate):
         args[-1:] = [str(immediate & 3), str(immediate >> 2)]
     if name in ("GetMantissaScalar", "RoundScaleScalar", "ReduceScalar", "SqrtScalar") and len(m.args) == 2:
         args.insert(0, "a0")
+    # Clang expresses the subtract/negated variants as FMA with fneg.
+    # Sharing that negation across rounding cases flips the sign of a NaN.
+    # Encode the sign in the fused instruction, preserving the original operands.
+    if name.startswith("FusedMultiply") and len(args) == 4 and (name.startswith("FusedMultiplySubtract") or "Negated" in name):
+        opcode, suffix = op.split("_round_")
+        mnemonic = "v" + opcode.split("_")[-1] + "213" + suffix
+        rounding = ("rn", "rd", "ru", "rz")[immediate - 8]
+        return (f'({{ {result.ctype} v = a0; __asm__("{mnemonic} %{{{rounding}-sae%}}, %2, %1, %0" '
+                ': "+v"(v) : "v"(a1), "v"(a2)); v; })')
     expr = f"{op}({', '.join(args)})"
     if name == "TernaryLogic":
         expr = f"({result.ctype}){expr}"
@@ -247,6 +263,7 @@ def recipe_source(entries, ir, prefix="Avx512", aliases=None):
     for index, method in enumerate(entries):
         body = re.sub(r" +;.*$", "", functions[str(index)], flags=re.M)
         body = re.sub(r", !tbaa !\d+", "", body).replace("tail call ", "call ")
+        body = re.sub(r" #\d+, !srcloc !\d+", "", body)
         metadata = ""
         if "!nontemporal" in body:
             body = re.sub(r"!nontemporal !\d+", "!nontemporal !0", body)
