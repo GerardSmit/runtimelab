@@ -82,10 +82,18 @@ void Llvm::buildCnsVec(GenTreeVecCon* node)
 #endif // FEATURE_SIMD
 
 #ifdef FEATURE_HW_INTRINSICS
+bool Llvm::PrefersScalarVectorFallback() const
+{
+    // Do not select general-purpose SIMD algorithms on hardware with only
+    // packed halfwords or paired floats. Explicit intrinsics still import.
+    ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
+    return cpu != ConsoleCpu::None && cpu != ConsoleCpu::CortexA9;
+}
+
 bool Llvm::SupportsNativeVector128() const
 {
     const llvm::Triple& triple = m_context->Module.getTargetTriple();
-    return (JitConfig.EnableHWIntrinsic() != 0) && GetConsoleCpu(triple) != ConsoleCpu::Arm9 &&
+    return (JitConfig.EnableHWIntrinsic() != 0) &&
            (triple.isX86() || triple.getArch() == llvm::Triple::aarch64 || GetConsoleCpu(triple) != ConsoleCpu::None);
 }
 
@@ -141,6 +149,11 @@ static llvm::Value* lowerVectorOperator(llvm::IRBuilder<>& builder, llvm::String
         result = builder.CreateXor(left, right);
     else
         return nullptr;
+    if (width == 64 && floating && GetConsoleCpu(builder.GetInsertBlock()->getModule()->getTargetTriple()) == ConsoleCpu::PowerPC750)
+    {
+        if (auto* binary = dyn_cast<BinaryOperator>(result))
+            binary->setMetadata("naot.paired", MDNode::get(binary->getContext(), {}));
+    }
     return builder.CreateAlignedStore(result, args[0], Align(1));
 }
 
@@ -359,31 +372,59 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
 //
 bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const
 {
-    // Console CPUs support a subset of the portable API. Keep other calls
-    // intact, especially shuffles which otherwise use Wasm-only intrinsics.
+    // Restrict partial SIMD targets to operations with efficient native lowering.
     ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
-    // ARM946E-S has no vector unit. Leave portable operations in CoreLib.
-    if (cpu == ConsoleCpu::Arm9)
-        return false;
     if (cpu != ConsoleCpu::None)
     {
+        bool wordLane = simdBaseType == TYP_FLOAT || simdBaseType == TYP_INT || simdBaseType == TYP_UINT;
         switch (intrinsic)
         {
             case NI_Vector_op_Addition:
             case NI_Vector_op_Subtraction:
             case NI_Vector_op_Multiply:
-                if (cpu == ConsoleCpu::Arm11)
-                    return intrinsic != NI_Vector_op_Multiply && varTypeIsSmall(simdBaseType);
-                if (cpu == ConsoleCpu::CortexA9)
-                    return simdBaseType == TYP_FLOAT || (varTypeIsIntegral(simdBaseType) && genTypeSize(simdBaseType) <= 4);
-                return simdBaseType == TYP_FLOAT;
-
+                if (cpu == ConsoleCpu::CortexA9 && varTypeIsIntegral(simdBaseType) && genTypeSize(simdBaseType) <= 4)
+                    return true;
+                if (cpu == ConsoleCpu::Arm11 && varTypeIsSmall(simdBaseType))
+                    return intrinsic != NI_Vector_op_Multiply;
+                return wordLane;
+            case NI_Vector_op_Equality:
+            case NI_Vector_op_Inequality:
+            case NI_Vector_Equals:
+            case NI_Vector_EqualsAny:
+            case NI_Vector_ExtractMostSignificantBits:
+                return cpu == ConsoleCpu::CortexA9 && varTypeIsSmall(simdBaseType);
+            case NI_Vector_GreaterThan:
+                return cpu != ConsoleCpu::PowerPC750 && wordLane;
+            case NI_Vector_op_Division:
+                return cpu == ConsoleCpu::PowerPC750 && simdBaseType == TYP_FLOAT;
+            case NI_Vector_ConditionalSelect:
+                return cpu != ConsoleCpu::Allegrex && cpu != ConsoleCpu::PowerPC750 && wordLane;
+            case NI_Vector_Create:
+            case NI_Vector_op_BitwiseAnd:
+            case NI_Vector_op_BitwiseOr:
+            case NI_Vector_op_ExclusiveOr:
+            case NI_Vector_op_OnesComplement:
+            case NI_Vector_AndNot:
+            case NI_Vector_Shuffle:
+            case NI_Vector_AsVector2:
+            case NI_Vector_AsVector3:
+            case NI_Vector_AsVector4:
+            case NI_Vector_AsVector128Unsafe:
+            case NI_Vector_As:
+            case NI_Vector_AsInt32:
+            case NI_Vector_AsSingle:
+            case NI_Vector_GetElement:
+            case NI_Vector_WithElement:
+            case NI_Vector_op_UnaryNegation:
+            case NI_Vector_Abs:
+                // Folded vector constants use host byte order. Keep lane
+                // construction and shuffles in CoreLib on big-endian targets.
+                return cpu != ConsoleCpu::PowerPC750 && wordLane;
             case NI_Vector_LoadUnsafe:
             case NI_Vector_StoreUnsafe:
             case NI_Vector_AsVector:
             case NI_Vector_AsVector128:
                 return true;
-
             default:
                 return false;
         }
@@ -815,7 +856,28 @@ Value* Llvm::buildSimdByteShuffle(GenTree* indicesNode, Value* lowerValue, Value
         return result;
     }
 
-    assert(triple.isWasm());
+    if (!triple.isWasm())
+    {
+        // A reduction's shuffle mask may only become constant after inlining.
+        // Keep it in portable IR. Mask before extracting to avoid poison for
+        // out-of-range indices, then implement the zeroing semantics.
+        Value* result = llvm::PoisonValue::get(lowerValue->getType());
+        for (unsigned i = 0; i < byteCount; i++)
+        {
+            Value* index = _builder.CreateExtractElement(indicesValue, i);
+            Value* lane = _builder.CreateAnd(index, _builder.getInt8(byteCount - 1));
+            Value* value = _builder.CreateExtractElement(lowerValue, lane);
+            if (upperValue != nullptr)
+            {
+                value = _builder.CreateSelect(_builder.CreateICmpULT(index, _builder.getInt8(byteCount)), value,
+                                              _builder.CreateExtractElement(upperValue, lane));
+            }
+            Value* valid = _builder.CreateICmpULT(index, _builder.getInt8(limit));
+            result = _builder.CreateInsertElement(result, _builder.CreateSelect(valid, value, _builder.getInt8(0)), i);
+        }
+        return result;
+    }
+
     Value* result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_swizzle, {}, {lowerValue, indicesValue});
     if (upperValue != nullptr)
     {
@@ -996,6 +1058,11 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
         case NI_PackedSimd_Divide:
             assert(isFloating);
             result = _builder.CreateFDiv(simdOp(1), simdOp(2));
+            if (GetConsoleCpu(m_context->Module.getTargetTriple()) == ConsoleCpu::PowerPC750)
+            {
+                if (auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(result))
+                    binary->setMetadata("naot.paired", llvm::MDNode::get(binary->getContext(), {}));
+            }
             break;
         case NI_PackedSimd_Negate:
             result = isFloating ? _builder.CreateFNeg(simdOp(1)) : _builder.CreateNeg(simdOp(1));
