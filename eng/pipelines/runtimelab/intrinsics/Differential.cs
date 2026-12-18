@@ -21,7 +21,7 @@ internal static unsafe class Differential
     private static readonly Type[] s_families =
     {
         typeof(Bmi1), typeof(Bmi2), typeof(Sse), typeof(Sse2), typeof(Sse3),
-        typeof(Ssse3), typeof(Sse41), typeof(Avx), typeof(Avx2),
+        typeof(Ssse3), typeof(Sse41), typeof(Avx), typeof(Avx2), typeof(Fma),
     };
 
     private static readonly MethodInfo s_read = GetHelper(nameof(Read));
@@ -84,9 +84,9 @@ internal static unsafe class Differential
             return 0;
         }
 
-        if (!Avx2.IsSupported || !Bmi1.X64.IsSupported || !Bmi2.X64.IsSupported)
+        if (!Fma.IsSupported || !Avx2.IsSupported || !Bmi1.X64.IsSupported || !Bmi2.X64.IsSupported)
         {
-            Console.Error.WriteLine("The reference test requires .NET 11 x64 with AVX2, BMI1 and BMI2 enabled.");
+            Console.Error.WriteLine("The reference test requires .NET 11 x64 with AVX2, FMA, BMI1 and BMI2 enabled.");
             return 1;
         }
 
@@ -183,7 +183,8 @@ internal static unsafe class Differential
             InvokeNative(native, parameters.Length, writer == null ? null : data + 5 * SlotBytes, data);
             Sse2.MemoryFence();
             checks++;
-            bool outputMatches = output.SequenceEqual(expected);
+            bool outputMatches = output.SequenceEqual(expected) ||
+                (method.DeclaringType == typeof(Fma) && EquivalentFmaNaNs(method, all, output, expected));
             bool memoryMatches = memory.SequenceEqual(referenceMemory);
             if ((!outputMatches || !memoryMatches) && failures++ == 0)
             {
@@ -194,6 +195,36 @@ internal static unsafe class Differential
         }
 
         return failures;
+    }
+
+    // LLVM can commute the multiplicands. If both are NaNs, either payload can
+    // survive. Compare all other bits, including signed zeros and untouched lanes.
+    private static bool EquivalentFmaNaNs(MethodInfo method, Span<byte> all, Span<byte> output, Span<byte> expected)
+    {
+        bool single = method.ReturnType.GetGenericArguments()[0] == typeof(float);
+        int size = single ? 4 : 8;
+        ulong quiet = single ? 0x00400000u : 0x0008000000000000ul;
+        ulong infinity = single ? 0x7f800000u : 0x7ff0000000000000ul;
+        ulong magnitude = single ? 0x7fffffffu : 0x7ffffffffffffffful;
+        int length = method.Name.EndsWith("Scalar", StringComparison.Ordinal) ? size : (method.ReturnType.GetGenericTypeDefinition() == typeof(Vector128<>) ? 16 : 32);
+        if (!output[length..].SequenceEqual(expected[length..]))
+            return false;
+        for (int i = 0; i < length; i += size)
+        {
+            ulong actual = ReadBits(output[i..]);
+            ulong reference = ReadBits(expected[i..]);
+            if (actual == reference)
+                continue;
+            ulong a = ReadBits(all[i..]);
+            ulong b = ReadBits(all[(SlotBytes + i)..]);
+            if ((a & magnitude) <= infinity || (b & magnitude) <= infinity ||
+                !((actual == (a | quiet) && reference == (b | quiet)) ||
+                  (actual == (b | quiet) && reference == (a | quiet))))
+                return false;
+        }
+        return true;
+
+        ulong ReadBits(Span<byte> bytes) => single ? BitConverter.ToUInt32(bytes) : BitConverter.ToUInt64(bytes);
     }
 
     private static void PrepareArgument(ParameterInfo parameter, byte* slot, bool gather, int iteration, Random random)

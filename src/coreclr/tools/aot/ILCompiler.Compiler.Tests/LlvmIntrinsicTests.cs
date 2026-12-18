@@ -55,7 +55,7 @@ namespace ILCompiler.Compiler.Tests
             {
                 "X86Base" or "Sse" or "Sse2" or "Sse3" or "Ssse3" or "Sse41" or "Sse42" or "Popcnt" or "ArmBase" or "AdvSimd" or "Avx" => Support.Baseline,
                 "Aes" when arch != TargetArchitecture.ARM64 => Support.Optional,
-                "Avx2" or "Bmi1" or "Bmi2" or "Crc32" or "Sha256" or "Lzcnt" or "Pclmulqdq" or "X86Serialize" => Support.Optional,
+                "Fma" or "Avx2" or "Bmi1" or "Bmi2" or "Crc32" or "Sha256" or "Lzcnt" or "Pclmulqdq" or "X86Serialize" => Support.Optional,
                 _ => Support.None
             };
         }
@@ -82,7 +82,7 @@ namespace ILCompiler.Compiler.Tests
         {
             EcmaModule coreLib = LoadCoreLib(TargetArchitecture.X64);
             var provider = CreateX86Provider(coreLib, preset, exclude);
-            foreach (string family in new[] { "Avx", "Avx2", "Bmi1", "Bmi2", "Lzcnt" })
+            foreach (string family in new[] { "Avx", "Avx2", "Fma", "Bmi1", "Bmi2", "Lzcnt" })
             {
                 var type = coreLib.GetType("System.Runtime.Intrinsics.X86"u8, System.Text.Encoding.UTF8.GetBytes(family));
                 bool supported = family == "Avx" ? avx : avx2;
@@ -109,6 +109,8 @@ namespace ILCompiler.Compiler.Tests
         [InlineData(TargetArchitecture.X64, "Avx", 243)]
         [InlineData(TargetArchitecture.X86, "Avx2", 393)]
         [InlineData(TargetArchitecture.X64, "Avx2", 393)]
+        [InlineData(TargetArchitecture.X86, "Fma", 32)]
+        [InlineData(TargetArchitecture.X64, "Fma", 32)]
         public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected)
         {
             EcmaModule coreLib = LoadCoreLib(arch);

@@ -29,6 +29,7 @@ internal static class LlvmCodegenTests
         TestAdvSimd(3, 2);
         TestAvx(3);
         TestAvx2(3);
+        TestFma(1.0f / 8192);
         TestBmi1(0xB0);
         TestBmi2(0xB0);
         TestCrc32(0x3837363534333231);
@@ -178,6 +179,20 @@ internal static class LlvmCodegenTests
             if (!Sse42.IsSupported || Avx.Add(input, input).GetElement(7) != 6 ||
                 Avx.MoveMask(Avx.Compare(input, input, FloatComparisonMode.OrderedEqualNonSignaling)) != 255)
                 throw new Exception("Incorrect AVX result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TestFma(float epsilon)
+    {
+        if (Fma.IsSupported)
+        {
+            // The product alone rounds to 1. Only a fused operation preserves the difference.
+            Vector128<float> a = Vector128.Create(1 + epsilon, 2, 3, 4);
+            Vector128<float> b = Vector128.Create(1 - epsilon);
+            Vector128<float> result = Fma.MultiplyAddScalar(a, b, Vector128.Create(-1f));
+            if (result.ToScalar() != -epsilon * epsilon || result.GetElement(3) != 4)
+                throw new Exception("Incorrect FMA result");
         }
     }
 

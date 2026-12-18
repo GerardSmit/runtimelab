@@ -14,14 +14,14 @@ import tempfile
 
 # Each entry lists the required and runtime-checked families. All others must be trimmed.
 BASE = {"Sse2"}
-BMI = {"Bmi1", "Bmi2", "Lzcnt"}
+AVX2_GROUP = {"Bmi1", "Bmi2", "Lzcnt", "Fma", "Avx2"}
 AES = {"Aes", "Pclmulqdq"}
 OPTIONAL = AES | {"X86Serialize"}
-V3 = BASE | BMI | {"Avx", "Avx2"}
+V3 = BASE | AVX2_GROUP | {"Avx"}
 CASES = {
     "base": (BASE, OPTIONAL),
     "-optimistic": (BASE, set()),
-    "avx,+optimistic": (BASE | {"Avx"}, OPTIONAL | BMI | {"Avx2"}),
+    "avx,+optimistic": (BASE | {"Avx"}, OPTIONAL | AVX2_GROUP),
     "avx,-optimistic": (BASE | {"Avx"}, set()),
     "-avx2": (BASE, OPTIONAL),
     "x86-64-v3": (V3, OPTIONAL),

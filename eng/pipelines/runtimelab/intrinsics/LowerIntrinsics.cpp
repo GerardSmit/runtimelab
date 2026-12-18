@@ -6,6 +6,7 @@
 #include "llvm/IR/Verifier.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvmavx2.h"
+#include "llvmfma.h"
 #include "llvmbmi.h"
 #include "llvmsse.h"
 
@@ -47,6 +48,11 @@ int main()
         if (operation.consume_front("Bmi1_") || operation.consume_front("Bmi2_"))
         {
             result = lowerBmi(builder, operation, storage);
+        }
+        else if (operation.starts_with("Fma_"))
+        {
+            function->addFnAttr("target-features", "+avx,+avx2,+fma");
+            result = lowerFma(builder, operation, storage);
         }
         else if (operation.starts_with("Avx2_"))
         {

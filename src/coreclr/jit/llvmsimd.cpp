@@ -36,6 +36,7 @@
 #include "llvmbmi.h"
 #include "llvmsse.h"
 #include "llvmavx2.h"
+#include "llvmfma.h"
 #include "llvmadvsimd.h"
 
 void Llvm::setSimdAccessAlignment(Value* loadOrStore)
@@ -84,8 +85,8 @@ static void requireVectorFeatures(llvm::Function* function, unsigned width)
     if (current.contains("+avx512f") || (width <= 256 && current.contains("+avx2")))
         return;
 
-    const char* features = width == 512 ? "+sse4.2,+popcnt,+avx,+avx2,+avx512f,+avx512bw,+avx512cd,+avx512dq,+avx512vl"
-                         : width == 256 ? "+sse4.2,+popcnt,+avx,+avx2"
+    const char* features = width == 512 ? "+sse4.2,+popcnt,+avx,+avx2,+fma,+avx512f,+avx512bw,+avx512cd,+avx512dq,+avx512vl"
+                         : width == 256 ? "+sse4.2,+popcnt,+avx,+avx2,+fma"
                                         : "+sse4.2,+popcnt,+avx";
     function->addFnAttr("target-features", features);
 }
@@ -177,6 +178,11 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             result = lowerAdvSimd(_builder, name, storage);
         else if (triple.isX86() && (name.consume_front("Bmi1_") || name.consume_front("Bmi2_")))
             result = lowerBmi(_builder, name, storage);
+        else if (triple.isX86() && name.starts_with("Fma_"))
+        {
+            requireVectorFeatures(_builder.GetInsertBlock()->getParent(), 256);
+            result = lowerFma(_builder, name, storage);
+        }
         else if (triple.isX86() && name == "X86Serialize_Serialize")
         {
             _builder.GetInsertBlock()->getParent()->addFnAttr("target-features", "+serialize");

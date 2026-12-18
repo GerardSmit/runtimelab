@@ -27,7 +27,7 @@ namespace ILCompiler
                 _method = method;
                 var type = (MetadataType)method.OwningType;
                 var name = new StringBuilder("__naot_llvm_");
-                if (type.Name == "X86Serialize"u8 || (optional && type.Name == "Avx2"u8))
+                if (type.Name == "X86Serialize"u8 || (optional && (type.Name == "Avx2"u8 || type.Name == "Fma"u8)))
                     name.Append("Optional_");
                 if (type.ContainingType is MetadataType parent)
                     name.Append(parent.GetName()).Append('_');
