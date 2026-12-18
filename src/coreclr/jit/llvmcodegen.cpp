@@ -51,9 +51,88 @@ struct FunctionInfo
         AllocaMap* AllocaMap; // Sparse "lclNum -> Alloca*" mapping used for funclets.
     };
     Instruction* LastEarlyPrologInst;
+    llvm::LoadInst* ShadowLimitLoad;
+    bool HasLoweredIntrinsic;
     llvm::BasicBlock* ResumeLlvmBlock;
     llvm::BasicBlock* ExceptionThrownReturnLlvmBlock;
 };
+
+// Lowering an intrinsic marker can turn a managed call into a leaf after
+// frame layout. Leave the unwind record and overflow check on paths that
+// still use them, including the throw path of an argument null check.
+static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow)
+{
+    auto* entry = &info.LlvmFunction->getEntryBlock();
+    auto* limit = info.ShadowLimitLoad;
+    if ((limit == nullptr) || (limit->getParent() != entry))
+        return;
+
+    for (auto it = entry->begin(); it != limit->getIterator(); ++it)
+    {
+        if (!llvm::isa<llvm::AllocaInst>(*it))
+            return;
+    }
+
+    auto* overflow = llvm::cast<llvm::BranchInst>(entry->getTerminator());
+    auto* prolog = overflow->getSuccessor(1);
+    auto* store = llvm::dyn_cast<llvm::StoreInst>(&prolog->front());
+    if ((store == nullptr) || !store->isSimple() || (store->getPointerOperand() != shadow) ||
+        !llvm::isa<llvm::Constant>(store->getValueOperand()))
+        return;
+
+    auto isLeaf = [&](llvm::BasicBlock* block) {
+        if (!llvm::isa<llvm::ReturnInst>(block->getTerminator()) || !block->phis().empty())
+            return false;
+
+        for (Instruction& inst : *block)
+        {
+            if (&inst == store)
+                continue;
+            if (llvm::isa<llvm::CallBase>(inst) && !llvm::isa<llvm::IntrinsicInst>(inst))
+                return false;
+
+            for (Value* operand : inst.operands())
+            {
+                // A marker can leave an unused callee frame address.
+                if ((operand == shadow) && !(llvm::isa<llvm::GetElementPtrInst>(inst) && inst.use_empty()))
+                    return false;
+
+                auto* def = llvm::dyn_cast<Instruction>(operand);
+                if ((def != nullptr) && (def->getParent() != block) &&
+                    !((def->getParent() == entry) && def->comesBefore(limit)))
+                    return false;
+            }
+        }
+        return true;
+    };
+
+    if (isLeaf(prolog))
+    {
+        overflow->setCondition(llvm::ConstantInt::getFalse(entry->getContext()));
+        store->eraseFromParent();
+        return;
+    }
+
+    auto* branch = llvm::dyn_cast<llvm::BranchInst>(prolog->getTerminator());
+    if ((branch == nullptr) || !branch->isConditional() || (prolog->size() != 3))
+        return;
+
+    auto* test = llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
+    if ((test == nullptr) || (test != store->getNextNode()) || (test->getPredicate() != llvm::ICmpInst::ICMP_EQ) ||
+        !llvm::isa<llvm::Argument>(test->getOperand(0)) || !llvm::isa<llvm::ConstantPointerNull>(test->getOperand(1)))
+        return;
+
+    auto* leaf = branch->getSuccessor(1);
+    if ((leaf->getSinglePredecessor() != prolog) || !isLeaf(leaf))
+        return;
+
+    auto* check = entry->splitBasicBlock(limit);
+    entry->getTerminator()->eraseFromParent();
+    llvm::BranchInst::Create(branch->getSuccessor(0), branch->getIterator());
+    branch->setSuccessor(0, check);
+    test->moveBefore(*entry, entry->end());
+    branch->moveBefore(*entry, entry->end());
+}
 
 //------------------------------------------------------------------------
 // Compile: Compile IR to LLVM, adding to the LLVM Module
@@ -70,6 +149,13 @@ void Llvm::Compile()
     generateBlocks();
     generatePhis();
     finalizeTailCalls();
+    FunctionInfo& root = getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX);
+    if (root.HasLoweredIntrinsic && _compiler->opts.OptimizationEnabled() && (_compiler->compHndBBtabCount == 0) &&
+        (m_virtualUnwindModel == CILVUM_Precise) && (getShadowFrameSize(ROOT_FUNC_IDX) == TARGET_POINTER_SIZE) &&
+        (root.ShadowLimitLoad != nullptr))
+    {
+        optimizeIntrinsicFrame(root, root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX));
+    }
     emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
     generateAuxiliaryArtifacts();
@@ -2047,7 +2133,10 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, 
     Type* intPtrLlvmType = getIntPtrLlvmType();
     // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
     Value* limitAddrValue = getOrCreateDataSymbol("RhpShadowStackLimit", /* isThreadLocal */ true);
-    Value* limitValue = _builder.CreatePtrToInt(_builder.CreateLoad(getPtrLlvmType(), limitAddrValue), intPtrLlvmType);
+    auto* limit = _builder.CreateLoad(getPtrLlvmType(), limitAddrValue);
+    if (!mayStartAboveLimit)
+        getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).ShadowLimitLoad = limit;
+    Value* limitValue = _builder.CreatePtrToInt(limit, intPtrLlvmType);
     Value* shadowStackValue = _builder.CreatePtrToInt(shadowStack, intPtrLlvmType);
 
     // Compare the room left with the size, as "shadowStack + size" could wrap.
@@ -2551,6 +2640,7 @@ void Llvm::buildCall(GenTreeCall* call)
         {
             if (Value* result = tryBuildPlatformIntrinsic(name, AsRef(argVec).drop_front()))
             {
+                getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).HasLoweredIntrinsic = true;
                 // Intrinsics with dynamic immediates can expand into multiple adjacent blocks.
                 LlvmBlockRange* blocks = getCurrentLlvmBlocks();
                 while (blocks->LastBlock != _builder.GetInsertBlock())
