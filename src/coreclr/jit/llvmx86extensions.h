@@ -117,6 +117,95 @@ static Value* lowerGfni(IRBuilder<>& builder, StringRef method, unsigned width, 
     return builder.CreateXor(result, builder.CreateVectorSplat(width / 8, operands[2]));
 }
 
+static WidthIntrinsics vnniIntrinsics(bool words, bool saturating)
+{
+    if (words)
+    {
+        return saturating ? WidthIntrinsics{Intrinsic::x86_avx512_vpdpwssds_128, Intrinsic::x86_avx512_vpdpwssds_256,
+                                            Intrinsic::x86_avx512_vpdpwssds_512}
+                          : WidthIntrinsics{Intrinsic::x86_avx512_vpdpwssd_128, Intrinsic::x86_avx512_vpdpwssd_256,
+                                            Intrinsic::x86_avx512_vpdpwssd_512};
+    }
+    return saturating ? WidthIntrinsics{Intrinsic::x86_avx512_vpdpbusds_128, Intrinsic::x86_avx512_vpdpbusds_256,
+                                        Intrinsic::x86_avx512_vpdpbusds_512}
+                      : WidthIntrinsics{Intrinsic::x86_avx512_vpdpbusd_128, Intrinsic::x86_avx512_vpdpbusd_256,
+                                        Intrinsic::x86_avx512_vpdpbusd_512};
+}
+
+static WidthIntrinsics vnniInt8Intrinsics(bool signedLeft, bool signedRight, bool saturating)
+{
+    if (signedRight)
+    {
+        assert(signedLeft);
+        return saturating ? WidthIntrinsics{Intrinsic::x86_avx2_vpdpbssds_128, Intrinsic::x86_avx2_vpdpbssds_256,
+                                            Intrinsic::x86_avx10_vpdpbssds_512}
+                          : WidthIntrinsics{Intrinsic::x86_avx2_vpdpbssd_128, Intrinsic::x86_avx2_vpdpbssd_256,
+                                            Intrinsic::x86_avx10_vpdpbssd_512};
+    }
+    if (signedLeft)
+    {
+        return saturating ? WidthIntrinsics{Intrinsic::x86_avx2_vpdpbsuds_128, Intrinsic::x86_avx2_vpdpbsuds_256,
+                                            Intrinsic::x86_avx10_vpdpbsuds_512}
+                          : WidthIntrinsics{Intrinsic::x86_avx2_vpdpbsud_128, Intrinsic::x86_avx2_vpdpbsud_256,
+                                            Intrinsic::x86_avx10_vpdpbsud_512};
+    }
+    return saturating ? WidthIntrinsics{Intrinsic::x86_avx2_vpdpbuuds_128, Intrinsic::x86_avx2_vpdpbuuds_256,
+                                        Intrinsic::x86_avx10_vpdpbuuds_512}
+                      : WidthIntrinsics{Intrinsic::x86_avx2_vpdpbuud_128, Intrinsic::x86_avx2_vpdpbuud_256,
+                                        Intrinsic::x86_avx10_vpdpbuud_512};
+}
+
+static WidthIntrinsics vnniInt16Intrinsics(bool signedLeft, bool signedRight, bool saturating)
+{
+    if (signedLeft)
+    {
+        assert(!signedRight);
+        return saturating ? WidthIntrinsics{Intrinsic::x86_avx2_vpdpwsuds_128, Intrinsic::x86_avx2_vpdpwsuds_256,
+                                            Intrinsic::x86_avx10_vpdpwsuds_512}
+                          : WidthIntrinsics{Intrinsic::x86_avx2_vpdpwsud_128, Intrinsic::x86_avx2_vpdpwsud_256,
+                                            Intrinsic::x86_avx10_vpdpwsud_512};
+    }
+    if (signedRight)
+    {
+        return saturating ? WidthIntrinsics{Intrinsic::x86_avx2_vpdpwusds_128, Intrinsic::x86_avx2_vpdpwusds_256,
+                                            Intrinsic::x86_avx10_vpdpwusds_512}
+                          : WidthIntrinsics{Intrinsic::x86_avx2_vpdpwusd_128, Intrinsic::x86_avx2_vpdpwusd_256,
+                                            Intrinsic::x86_avx10_vpdpwusd_512};
+    }
+    return saturating ? WidthIntrinsics{Intrinsic::x86_avx2_vpdpwuuds_128, Intrinsic::x86_avx2_vpdpwuuds_256,
+                                        Intrinsic::x86_avx10_vpdpwuuds_512}
+                      : WidthIntrinsics{Intrinsic::x86_avx2_vpdpwuud_128, Intrinsic::x86_avx2_vpdpwuud_256,
+                                        Intrinsic::x86_avx10_vpdpwuud_512};
+}
+
+static Value* lowerVnni(
+    IRBuilder<>& builder, StringRef family, StringRef method, StringRef types, unsigned width, ArrayRef<Value*> storage)
+{
+    bool saturating = method == "MultiplyWideningAndAddSaturate";
+    if (!saturating && method != "MultiplyWideningAndAdd")
+    {
+        return nullptr;
+    }
+
+    auto [leftType, rightType] = types.split('_').second.split('_');
+    leftType                   = leftType.drop_front(4);
+    rightType                  = rightType.drop_front(4);
+    WidthIntrinsics ids;
+    if (family == "AvxVnni")
+    {
+        ids = vnniIntrinsics(leftType == "Int16", saturating);
+    }
+    else if (family == "AvxVnniInt8")
+    {
+        ids = vnniInt8Intrinsics(leftType == "SByte", rightType == "SByte", saturating);
+    }
+    else
+    {
+        ids = vnniInt16Intrinsics(leftType == "Int16", rightType == "Int16", saturating);
+    }
+    Intrinsic::ID id = ids.get(width);
+    return builder.CreateIntrinsic(id, ArrayRef<Type*>(), loadOperands(builder, id, storage));
+}
 } // namespace llvmx86extensions
 
 static llvm::Value* lowerX86Extension(llvm::IRBuilder<>&           builder,
@@ -148,6 +237,12 @@ static llvm::Value* lowerX86Extension(llvm::IRBuilder<>&           builder,
     {
         addTargetFeatures(function, width == 128 ? "+gfni" : width == 256 ? "+gfni,+avx" : "+gfni,+avx512f,+avx512bw");
         result = lowerGfni(builder, method, width, storage);
+    }
+    else if (family == "AvxVnni" || family == "AvxVnniInt8" || family == "AvxVnniInt16")
+    {
+        addTargetFeatures(function, family == "AvxVnni" ? (width == 512 ? "+avx512vnni" : "+avxvnni") :
+                          width == 512 ? "+avx10.2-512" : family == "AvxVnniInt8" ? "+avxvnniint8" : "+avxvnniint16");
+        result = lowerVnni(builder, family, method, types, width, storage);
     }
     return result != nullptr ? builder.CreateAlignedStore(result, storage[0], Align(1)) : nullptr;
 }
