@@ -144,6 +144,8 @@ namespace ILCompiler.Compiler.Tests
         [InlineData(TargetArchitecture.ARM64, "Sve2", 913, "sve2")]
         [InlineData(TargetArchitecture.ARM64, "SveSha3", 2, "sve_sha3")]
         [InlineData(TargetArchitecture.ARM64, "SveSm4", 2, "sve_sm4")]
+        [InlineData(TargetArchitecture.X64, "Sse42", 5)]
+        [InlineData(TargetArchitecture.X86, "Sse42", 4)]
         public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected, string preset = null)
         {
             EcmaModule coreLib = LoadCoreLib(arch);

@@ -276,6 +276,29 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             _builder.GetInsertBlock()->getParent()->addFnAttr("target-features", "+serialize");
             result = _builder.CreateIntrinsic(llvm::Intrinsic::x86_serialize, ArrayRef<Type*>(), {});
         }
+        else if (triple.isX86() && name.consume_front("Sse42_"))
+        {
+            if (name.starts_with("CompareGreaterThan_"))
+            {
+                auto* type = llvm::FixedVectorType::get(_builder.getInt64Ty(), 2);
+                Value* left = _builder.CreateAlignedLoad(type, storage[1], llvm::Align(1));
+                Value* right = _builder.CreateAlignedLoad(type, storage[2], llvm::Align(1));
+                result = _builder.CreateSExt(_builder.CreateICmpSGT(left, right), type);
+            }
+            else
+            {
+                addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+crc32");
+                auto id = name.ends_with("_Byte") ? llvm::Intrinsic::x86_sse42_crc32_32_8 :
+                          name.ends_with("_UInt16") ? llvm::Intrinsic::x86_sse42_crc32_32_16 :
+                          name.ends_with("_UInt32") ? llvm::Intrinsic::x86_sse42_crc32_32_32 :
+                                                       llvm::Intrinsic::x86_sse42_crc32_64_64;
+                auto* type = llvm::Intrinsic::getType(_builder.getContext(), id);
+                Value* crc = _builder.CreateAlignedLoad(type->getParamType(0), storage[1], llvm::Align(1));
+                Value* data = _builder.CreateAlignedLoad(type->getParamType(1), storage[2], llvm::Align(1));
+                result = _builder.CreateIntrinsic(id, {crc, data});
+            }
+            return _builder.CreateAlignedStore(result, storage[0], llvm::Align(1));
+        }
         else if (triple.isX86() && name.starts_with("S"))
             result = lowerSse(_builder, name, storage);
         else if (triple.isX86() && (name.starts_with("Avx_") || name.starts_with("Avx2_")))
@@ -296,29 +319,6 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
     if ((name == "RhpX86Pause") && args.empty() && triple.isX86())
     {
         return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse2_pause, ArrayRef<Type*>(), {});
-    }
-    if ((name == "RhpSse42Crc32") && (args.size() == 3) && triple.isX86())
-    {
-        // Each managed overload passes its data width in bytes. The native helper
-        // handles indirect calls, where the width might not be a constant.
-        if (auto* size = llvm::dyn_cast<llvm::ConstantInt>(args[2]))
-        {
-            switch (size->getZExtValue())
-            {
-                case 1:
-                    return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse42_crc32_32_8, {},
-                                                    {args[0], _builder.CreateTrunc(args[1], _builder.getInt8Ty())});
-                case 2:
-                    return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse42_crc32_32_16, {},
-                                                    {args[0], _builder.CreateTrunc(args[1], _builder.getInt16Ty())});
-                case 4:
-                    return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse42_crc32_32_32, {}, args.take_front(2));
-            }
-        }
-    }
-    if ((name == "RhpSse42Crc32X64") && (args.size() == 2) && (triple.getArch() == llvm::Triple::x86_64))
-    {
-        return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse42_crc32_64_64, {}, args);
     }
     if ((name == "RhpArmYield") && args.empty() && triple.isAArch64())
     {

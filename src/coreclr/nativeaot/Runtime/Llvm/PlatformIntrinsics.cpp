@@ -5,14 +5,6 @@
 #include "CommonTypes.h"
 #include "CommonMacros.h"
 
-// Keep optional instructions confined to these helpers. The managed entry
-// points use the startup feature mask when support is optional.
-#if defined(__clang__) || defined(__GNUC__)
-#define CPU_FEATURE(name) __attribute__((target(name)))
-#else
-#define CPU_FEATURE(name)
-#endif
-
 #if defined(HOST_AMD64) || defined(HOST_X86)
 #include <minipal/cpuid.h>
 #include <immintrin.h>
@@ -29,24 +21,7 @@ FCIMPL0(void, RhpX86Pause)
 }
 FCIMPLEND
 
-FCIMPL3(CPU_FEATURE("sse4.2") uint32_t, RhpSse42Crc32, uint32_t crc, uint32_t data, int size)
-{
-    switch (size)
-    {
-        case 1: return _mm_crc32_u8(crc, static_cast<uint8_t>(data));
-        case 2: return _mm_crc32_u16(crc, static_cast<uint16_t>(data));
-        default: return _mm_crc32_u32(crc, data);
-    }
-}
-FCIMPLEND
-
 #ifdef HOST_AMD64
-FCIMPL2(CPU_FEATURE("sse4.2") uint64_t, RhpSse42Crc32X64, uint64_t crc, uint64_t data)
-{
-    return _mm_crc32_u64(crc, data);
-}
-FCIMPLEND
-
 FCIMPL4(uint64_t, RhpX86Divide, uint64_t lower, uint64_t upper, uint64_t divisor, uint64_t* remainder)
 {
 #if defined(_MSC_VER) && !defined(__clang__)
