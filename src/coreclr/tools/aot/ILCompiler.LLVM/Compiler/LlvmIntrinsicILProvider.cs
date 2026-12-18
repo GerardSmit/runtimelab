@@ -132,7 +132,7 @@ namespace ILCompiler
             bool direct = family.Name == "Avx10v1"u8 || family.Name == "Avx10v2"u8 ||
                 family.Name == "AvxVnni"u8 || family.Name == "AvxVnniInt8"u8 || family.Name == "AvxVnniInt16"u8 ||
                 family.Name == "Gfni"u8 ||
-                family.Name == "Pclmulqdq"u8 || (family.Name == "Aes"u8 && method.Context.Target.Architecture != TargetArchitecture.ARM64) ||
+                family.Name == "Pclmulqdq"u8 || family.Name == "Aes"u8 ||
                 avx512 || family.Name == "Avx512Bmm"u8 || family.Name == "Fma"u8 || family.Name == "Avx"u8 || family.Name == "Avx2"u8 || family.Name == "AdvSimd"u8 ||
                 family.Name == "Sse"u8 || family.Name == "Sse2"u8 || family.Name == "Sse3"u8 || family.Name == "Ssse3"u8 ||
                 family.Name == "Sse41"u8 || family.Name == "X86Serialize"u8 || family.Name == "Bmi1"u8 || family.Name == "Bmi2"u8;

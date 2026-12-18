@@ -43,6 +43,7 @@
 #include "llvmx86extensions.h"
 #include "llvmtargetfeatures.h"
 #include "llvmadvsimd.h"
+#include "llvmarmcrypto.h"
 
 void Llvm::setSimdAccessAlignment(Value* loadOrStore)
 {
@@ -199,6 +200,11 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
                 function->addFnAttr("target-features", features);
             }
             result = lowerAvx512(_builder, name, storage);
+        }
+        else if (triple.isAArch64() && name.starts_with("Aes_"))
+        {
+            addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+aes");
+            result = lowerArmCrypto(_builder, name, storage);
         }
         else if (triple.isX86() && name.starts_with("Avx10"))
         {
