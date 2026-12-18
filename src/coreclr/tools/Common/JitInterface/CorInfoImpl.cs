@@ -1093,6 +1093,11 @@ namespace Internal.JitInterface
             if (!method.IsIntrinsic)
                 return false;
 
+            // NAOT-LLVM: Explicit [Intrinsic] annotations on ISA members must not bypass the ILC body.
+            if (method.Context.Target.IsLlvmCodegen && !method.Context.Target.IsWasm &&
+                HardwareIntrinsicHelpers.IsHardwareIntrinsic(method, includeLlvm: true))
+                return false;
+
             // NAOT-LLVM: The universal JIT can only expand 128-bit numerics intrinsics.
             if (method.Context.Target.IsLlvmCodegen && method.Context.Target.MaximumSimdVectorLength > SimdVectorLength.Vector128Bit &&
                 method.OwningType is MetadataType owner && owner.Namespace == "System.Numerics"u8 &&
