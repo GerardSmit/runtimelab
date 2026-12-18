@@ -88,7 +88,7 @@ clang uses 32-bit enums and devkitARM uses short enums. No structure that crosse
 
 3DSX can only relocate aligned words. With stack traces disabled, ILC pads the start of each outlined exception record as needed and uses the wide encoding for multiple clauses. All profiles use the same direct `3dsxtool` command.
 
-Minimal uses Thumb-1 for eligible methods. Thumb callers load the target from an aligned literal pool and use a register branch. ARM callers retain direct calls that the linker can convert to BLX. This costs some code space but avoids rewriting the linked ELF or stripping veneer symbols.
+Minimal uses Thumb-1 for eligible methods. LLVM aligns direct Thumb calls before placing literal pools and resolving branch distances. ARM callers retain direct calls that the linker can convert to BLX. The linked ELF needs no relocation filtering or veneer stripping.
 
 With stack trace data enabled, ILC pads inline records after the GC map and after the extended header where needed. Bit 31 of the extended frame slot count identifies this encoding. The managed exception reader and the native stack walker both understand it. Rebuild the 3DS SDK and CoreLib together with ILC before using this format. Older SDKs cannot read the new records.
 
