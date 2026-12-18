@@ -129,7 +129,8 @@ namespace ILCompiler
             if (!required && !instructionSets.IsInstructionSetOptimisticallySupported(isa))
                 return null;
 
-            bool direct = family.Name == "Dp"u8 ||
+            bool direct = family.Name == "Rdm"u8 ||
+                family.Name == "Dp"u8 ||
                 family.Name == "Crc32"u8 ||
                 family.Name == "Avx10v1"u8 || family.Name == "Avx10v2"u8 ||
                 family.Name == "AvxVnni"u8 || family.Name == "AvxVnniInt8"u8 || family.Name == "AvxVnniInt16"u8 ||

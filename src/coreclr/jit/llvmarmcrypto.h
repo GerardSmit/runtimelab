@@ -139,6 +139,46 @@ class ArmCryptoLowering
         return m_builder.CreateIntrinsic(id, {accumulatorType, bytes}, {load(accumulatorType, 0), load(bytes, 1), right});
     }
 
+    Value* roundedDoublingMultiply(StringRef name)
+    {
+        Intrinsic::ID id = StringSwitch<Intrinsic::ID>(name)
+            .Cases({"MultiplyRoundedDoublingAndAddSaturateHigh", "MultiplyRoundedDoublingAndAddSaturateHighScalar",
+                    "MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh",
+                    "MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh"}, Intrinsic::aarch64_neon_sqrdmlah)
+            .Cases({"MultiplyRoundedDoublingAndSubtractSaturateHigh", "MultiplyRoundedDoublingAndSubtractSaturateHighScalar",
+                    "MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh",
+                    "MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh"}, Intrinsic::aarch64_neon_sqrdmlsh)
+            .Default(Intrinsic::not_intrinsic);
+        if (id == Intrinsic::not_intrinsic)
+        {
+            return nullptr;
+        }
+
+        Type* element = m_types[0].ends_with("Int16") ? m_builder.getInt16Ty() : m_builder.getInt32Ty();
+        auto* type = vector(element, m_types[0]);
+        bool scalar = name.ends_with("HighScalar") || name.contains("ScalarBySelected");
+        Value* right;
+        if (m_types.size() == 4)
+        {
+            Value* source = load(vector(element, m_types[2]), 2);
+            Value* lane = m_builder.CreateExtractElement(source, load(m_builder.getInt8Ty(), 3));
+            right = scalar ? lowLane(type, lane) : m_builder.CreateVectorSplat(type->getNumElements(), lane);
+        }
+        else
+        {
+            right = scalar ? lowLane(type, load(element, 2)) : load(type, 2);
+        }
+
+        Value* addend = scalar ? lowLane(type, load(element, 0)) : load(type, 0);
+        Value* left = scalar ? lowLane(type, load(element, 1)) : load(type, 1);
+        return m_builder.CreateIntrinsic(id, {type}, {addend, left, right});
+    }
+
+    Value* lowLane(Type* vector, Value* scalar)
+    {
+        return m_builder.CreateInsertElement(Constant::getNullValue(vector), scalar, uint64_t(0));
+    }
+
 public:
     ArmCryptoLowering(IRBuilder<>& builder, ArrayRef<Value*> storage) : m_builder(builder), m_storage(storage)
     {
@@ -160,6 +200,7 @@ public:
             .Case("Aes", &ArmCryptoLowering::aes)
             .Case("Crc32", &ArmCryptoLowering::crc32)
             .Case("Dp", &ArmCryptoLowering::dotProduct)
+            .Case("Rdm", &ArmCryptoLowering::roundedDoublingMultiply)
             .Default(nullptr);
         Value* value = lowerFamily == nullptr ? nullptr : (this->*lowerFamily)(name);
         return value == nullptr ? nullptr : m_builder.CreateAlignedStore(value, m_storage[0], Align(1));

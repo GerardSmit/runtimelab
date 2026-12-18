@@ -106,6 +106,11 @@ namespace ILCompiler
                     (int min, int max) = AdvSimdBounds(operation, i);
                     if (i == 3 && method.Name == "DotProductBySelectedQuadruplet"u8)
                         max = ((MetadataType)sig[2]).Name == "Vector64`1"u8 ? 1 : 3;
+                    if (i == 3 && operation.Contains("Rdm_", StringComparison.Ordinal))
+                    {
+                        int size = ((MetadataType)sig[2]).Name == "Vector64`1"u8 ? 8 : 16;
+                        max = size / (sig[2].Instantiation[0].Category == TypeFlags.Int16 ? 2 : 4) - 1;
+                    }
                     if (min == 0 && max == 255)
                         continue;
                     ILCodeLabel valid = emitter.NewCodeLabel();
