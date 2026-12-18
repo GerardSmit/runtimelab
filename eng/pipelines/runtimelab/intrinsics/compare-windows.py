@@ -19,7 +19,7 @@ OUTPUT = Path(__file__).resolve().parents[4] / "artifacts/tests/llvm-intrinsics/
 
 # 0x12 and 0x30 mix two inputs but keep each half in its original lane.
 LOCAL_LOOPS = {"MixLocal": "vpaddd", "Lanes18": "vpsubq", "Lanes48": "vpsubq"}
-STREAMS = {"ByteMax", "ByteSad", "FloatScale", "Saturate", "SseSum", "FmaDot"}
+STREAMS = {"ByteMax", "ByteSad", "FloatScale", "Saturate", "SseSum", "FmaDot", "RotateHash"}
 LOOPS = {"Mix", "MixWide", "MixNegative", *LOCAL_LOOPS, *STREAMS}
 
 
@@ -63,6 +63,8 @@ def check_loop(symbol, link_map, lines):
         raise RuntimeError("Cross-lane recurrence still permutes 256-bit values inside Mix")
     if symbol in LOCAL_LOOPS and not any(line.startswith(LOCAL_LOOPS[symbol]) and "%ymm" in line for line in lines):
         raise RuntimeError(f"Lane-local arithmetic should remain 256 bits wide in {symbol}")
+    if symbol == "RotateHash" and not any(re.match(r"vpslld\s+\$(0xe|14),", line) for line in lines):
+        raise RuntimeError("Expected the independent double rotation in RotateHash")
     if symbol == "MixNegative":
         if not any("$0x8000" in line or "$0x7fff" in line for line in lines):
             raise RuntimeError("Lost the null region check for a negative displacement")

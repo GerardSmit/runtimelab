@@ -134,6 +134,30 @@ internal static unsafe class SimdWorkloads
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void RotateWords(byte* p)
+    {
+        var x = Unsafe.ReadUnaligned<Vector256<ushort>>(p);
+        for (int i = 0; i < p[128]; i++)
+        {
+            x = Avx2.Xor(x, Unsafe.ReadUnaligned<Vector256<ushort>>(p + First + i * 32));
+            x = Avx2.Or(Avx2.ShiftRightLogical(x, 3), Avx2.ShiftLeftLogical(x, 13));
+        }
+        Unsafe.WriteUnaligned(p + 320, x);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void RotateLongs(byte* p)
+    {
+        var x = Unsafe.ReadUnaligned<Vector256<ulong>>(p);
+        for (int i = 0; i < p[128]; i++)
+        {
+            x = Avx2.Xor(x, Unsafe.ReadUnaligned<Vector256<ulong>>(p + First + i * 32));
+            x = Avx2.Or(Avx2.ShiftRightLogical(x, 45), Avx2.ShiftLeftLogical(x, 19));
+        }
+        Unsafe.WriteUnaligned(p + 320, x);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void LaneSwap(byte* p)
     {
         var x = Unsafe.ReadUnaligned<Vector256<int>>(p);

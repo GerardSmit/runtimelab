@@ -25,6 +25,7 @@
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
+#include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/MDBuilder.h"
 #pragma warning(pop)
 
@@ -322,8 +323,7 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
         auto* trap = boundedLoopPoll(loopPoll, test->getOperand(0), guards);
         if (!trap)
             return;
-        if (guards.empty())
-            info.BoundedLoopBody = trap->getParent();
+        info.BoundedLoopBody = trap->getParent();
         trap->replaceAllUsesWith(llvm::ConstantInt::get(trap->getType(), 0));
         trap->eraseFromParent();
         loopPoll->eraseFromParent();
