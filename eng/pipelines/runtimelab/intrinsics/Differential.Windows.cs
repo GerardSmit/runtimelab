@@ -92,6 +92,14 @@ internal static unsafe partial class Differential
                 // A wider limit must keep the back-edge poll even after
                 // all of the calls in the loop become instructions.
                 [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MixAlias(byte* p)
+                {
+                    var x = Unsafe.ReadUnaligned<Vector256<byte>>(p);
+                    for (int i = 0; i < p[128]; i++)
+                        Unsafe.WriteUnaligned(p + 128 + i * 32, Avx2.Add(x, x));
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
                 static void MixNegative(byte* p)
                 {
                     var x = Unsafe.ReadUnaligned<Vector256<int>>(p);
@@ -138,6 +146,7 @@ internal static unsafe partial class Differential
         foreach (int control in LaneControls())
             w.WriteLine($"case {-4 - control}: Lanes{control}(p);return 0;");
         w.WriteLine("""
+            case -151: MixAlias(p); return 0;
             case -150: MixNegative(p); return 0;
             case -1: Mix(p); return 0;
             case -3: MixLocal(p); return 0;
@@ -342,6 +351,14 @@ internal static unsafe partial class Differential
         checks += RunWorkloads(stock, llvm, seed, false);
         var mixInputs = new Random(seed);
         mixInputs.NextBytes(data);
+        // The first store changes the loop bound from eight to two.
+        data[0] = 1;
+        data[128] = 8;
+        data.CopyTo(other);
+        if (stock(-151, a) != 0 || llvm(-151, b) != 0 || !data.SequenceEqual(other))
+            throw new Exception($"Overlapping SIMD store failed at seed {seed}");
+        checks++;
+
         data[32 + 128] = 8;
         data.CopyTo(other);
         if (stock(-150, a + 32) != 0 || llvm(-150, b + 32) != 0 || !data.SequenceEqual(other))

@@ -102,6 +102,34 @@ static bool boundedAddressCheck(llvm::BranchInst* branch, Value* base, Value* co
            shift <= 7 && offset <= 32767 - (255ULL << shift);
 }
 
+// Recover pointer provenance lost to native integer addition.
+static void refineBoundedAddress(llvm::BranchInst* guard)
+{
+    // These offsets were just proved not to wrap, so LLVM can
+    // distinguish stream stores from earlier fields of the base.
+    auto* cmp = llvm::cast<llvm::ICmpInst>(guard->getCondition());
+    auto flags = llvm::GEPNoWrapFlags::noUnsignedWrap();
+    Value* address = cmp->getOperand(0);
+    if (auto* ptr = llvm::dyn_cast<llvm::IntToPtrInst>(address))
+    {
+        auto* add = llvm::cast<llvm::BinaryOperator>(ptr->getOperand(0));
+        address = llvm::cast<llvm::PtrToIntInst>(add->getOperand(0))->getOperand(0);
+        llvm::IRBuilder<> builder(ptr);
+        ptr->replaceAllUsesWith(builder.CreateGEP(builder.getInt8Ty(), address, add->getOperand(1), "", flags));
+    }
+    auto* indexed = llvm::cast<llvm::GetElementPtrInst>(address);
+    indexed->setNoWrapFlags(indexed->getNoWrapFlags() | flags);
+    if (llvm::isa<llvm::ConstantInt>(indexed->getOperand(1)))
+    {
+        indexed = llvm::cast<llvm::GetElementPtrInst>(indexed->getPointerOperand());
+        indexed->setNoWrapFlags(indexed->getNoWrapFlags() | flags);
+    }
+    auto* ext = llvm::cast<llvm::SExtInst>(indexed->getOperand(1));
+    auto* shift = llvm::cast<llvm::BinaryOperator>(ext->getOperand(0));
+    shift->setHasNoUnsignedWrap();
+    shift->setHasNoSignedWrap();
+}
+
 // A straight-line loop with a zero-based induction variable and a byte
 // bound runs at most 255 times, even when the bound changes. Recognize
 // the poll diamond inserted between the increment and the latch test.
@@ -313,6 +341,7 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
     {
         for (auto* guard : guards)
         {
+            refineBoundedAddress(guard);
             llvm::BranchInst::Create(guard->getSuccessor(1), guard->getIterator());
             guard->eraseFromParent();
         }
