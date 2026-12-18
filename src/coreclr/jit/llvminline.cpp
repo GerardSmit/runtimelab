@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 #include "llvm.h"
+#include "llvm/IR/MDBuilder.h"
 
 // Use the offsets checked by the target runtime's AsmOffsetsVerify.cpp. The compiler
 // process and the target may have different pointer widths.
@@ -158,6 +159,68 @@ class RuntimeHelpers
             site->eraseFromParent();
         }
     }
+
+#ifdef TARGET_64BIT
+    // See Runtime/Llvm/PInvoke.cpp. Keep attachment, unusual alignments and
+    // suspension in the runtime. Windows orders publication of cooperative
+    // mode against the trap check with the suspender's process-wide barrier.
+    void reverseTransition()
+    {
+        Function* helper = module.getFunction("RhpReversePInvoke");
+        if (!helper || !helper->isDeclaration() ||
+            helper->getFunctionType() != FunctionType::get(ptr, {sizeType}, false))
+            return;
+
+        Function* fn = redirect(helper);
+        auto* enter = block(fn, "enter");
+        auto* restore = block(fn, "restore");
+        auto* slow = block(fn, "slow");
+        auto* done = block(fn, "done");
+        auto* likely = llvm::MDBuilder(module.getContext()).createBranchWeights(1024, 1);
+        Value* current = ir.CreateThreadLocalAddress(thread());
+        Value* slot = offset(current, Thread_m_pTransitionFrame);
+        Value* previous = ir.CreateLoad(ptr, slot, true);
+        Value* noAlignment = ir.CreateIsNull(fn->getArg(0));
+        ir.CreateCondBr(ir.CreateAnd(noAlignment, ir.CreateIsNotNull(previous)), enter, slow, likely);
+
+        ir.SetInsertPoint(enter);
+        // TOP_OF_STACK_MARKER denotes a thread with no managed caller.
+        auto* marker = llvm::ConstantExpr::getIntToPtr(llvm::ConstantInt::getAllOnesValue(sizeType), ptr);
+        Value* bottom = ir.CreateLoad(ptr, offset(current, Thread_m_pShadowStackBottom));
+        Value* frame = ir.CreateSelect(ir.CreateICmpEQ(previous, marker), bottom, previous);
+        ir.CreateStore(previous, offset(frame, ReversePInvokeFrame_m_savedPInvokeTransitionFrame));
+        ir.CreateStore(llvm::Constant::getNullValue(ptr), slot, true)->setAtomic(llvm::AtomicOrdering::Release);
+        auto* trap = module.getOrInsertGlobal("RhpTrapThreads", ir.getInt32Ty());
+        // Keep managed accesses between the trap check and the switch
+        // back to preemptive mode even after inlining and scheduling.
+        auto* flags = ir.CreateLoad(ir.getInt32Ty(), trap, true);
+        flags->setAtomic(llvm::AtomicOrdering::Acquire);
+        ir.CreateCondBr(ir.CreateIsNull(ir.CreateAnd(flags, 1)), done, restore, likely);
+
+        ir.SetInsertPoint(restore);
+        ir.CreateStore(previous, slot, true);
+        ir.CreateBr(slow);
+        ir.SetInsertPoint(slow);
+        ir.CreateRet(ir.CreateCall(helper, {fn->getArg(0)}));
+        ir.SetInsertPoint(done);
+        ir.CreateRet(frame);
+    }
+
+    void reverseTransitionReturn()
+    {
+        Function* helper = module.getFunction("RhpReversePInvokeReturn");
+        if (!helper || !helper->isDeclaration() ||
+            helper->getFunctionType() != FunctionType::get(ir.getVoidTy(), {ptr}, false))
+            return;
+
+        Function* fn = redirect(helper);
+        Value* saved = offset(fn->getArg(0), ReversePInvokeFrame_m_savedPInvokeTransitionFrame);
+        Value* current = ir.CreateThreadLocalAddress(thread());
+        auto* leave = ir.CreateStore(ir.CreateLoad(ptr, saved), offset(current, Thread_m_pTransitionFrame), true);
+        leave->setAtomic(llvm::AtomicOrdering::Release);
+        ir.CreateRetVoid();
+    }
+#endif
 
     // See Thread::InlinePInvoke and InlinePInvokeReturn. The suspender issues the
     // process-wide barrier. Publish cooperative mode before reading the trap flag.
@@ -341,6 +404,13 @@ public:
     void emit()
     {
         dispatch();
+#ifdef TARGET_64BIT
+        if (module.getTargetTriple().isOSWindows() && module.getTargetTriple().isX86())
+        {
+            reverseTransition();
+            reverseTransitionReturn();
+        }
+#endif
         barrier("RhpAssignRef", false);
         barrier("RhpCheckedAssignRef", true);
         // The Windows x86 runtime uses fastcall for the GC wait helper.

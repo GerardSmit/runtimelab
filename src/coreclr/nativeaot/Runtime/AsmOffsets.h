@@ -52,6 +52,11 @@ ASM_OFFSET(    0,     0, Thread, m_eeAllocContext)
 ASM_OFFSET(   2c,    40, Thread, m_ThreadStateFlags)
 ASM_OFFSET(   30,    48, Thread, m_pTransitionFrame)
 ASM_OFFSET(   34,    50, Thread, m_pDeferredTransitionFrame)
+#if defined(TARGET_LLVM) && defined(HOST_64BIT)
+// NAOT-LLVM: native reverse P/Invoke entry uses the bottom of the shadow stack.
+ASM_OFFSET(   FF,    B8, Thread, m_pShadowStackBottom)
+ASM_OFFSET(   FF,     0, ReversePInvokeFrame, m_savedPInvokeTransitionFrame)
+#endif
 #ifdef FEATURE_HIJACK
 ASM_OFFSET(   40,    68, Thread, m_ppvHijackedReturnAddressLocation)
 ASM_OFFSET(   44,    70, Thread, m_pvHijackedReturnAddress)
