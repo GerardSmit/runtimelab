@@ -236,9 +236,9 @@ internal static unsafe partial class Differential
         double[] a = new double[21], b = new double[21];
         // Cover short loops densely and sample both sides of larger
         // unroll boundaries to include the cost of the remainder.
-        IEnumerable<int> limits = id != -1
-            ? Enumerable.Range(0, 33).Concat(new[] { 63, 64, 65, 127, 128, 129, 191, 192, 193, 254, 255 })
-            : allLengths ? Enumerable.Range(0, 256) : new[] { 0, 1, 2, 4, 8, 16, 128, 255 };
+        IEnumerable<int> limits = allLengths ? Enumerable.Range(0, 256)
+            : id != -1 ? Enumerable.Range(0, 33).Concat(new[] { 63, 64, 65, 127, 128, 129, 191, 192, 193, 254, 255 })
+            : new[] { 0, 1, 2, 4, 8, 16, 128, 255 };
         foreach (int limit in limits)
         {
             p[128] = (byte)limit;
@@ -264,7 +264,8 @@ internal static unsafe partial class Differential
     }
 
     private static int RunWorkloads(delegate* unmanaged<int, byte*, int> stock,
-                                    delegate* unmanaged<int, byte*, int> llvm, int seed, bool benchmark)
+                                    delegate* unmanaged<int, byte*, int> llvm, int seed, bool benchmark,
+                                    string[]? sweep = null)
     {
         const int Stride = SimdWorkloads.Bytes + 64;
         byte* data = (byte*)NativeMemory.AlignedAlloc(2 * Stride, 64);
@@ -293,7 +294,9 @@ internal static unsafe partial class Differential
                     p[128] = (byte)n;
                     if (benchmark)
                     {
-                        Benchmark(stock, llvm, p, false, id, name);
+                        // Generate identical input data whether we time one workload or all of them.
+                        if (sweep == null || sweep.Length == 0 || sweep.Contains(name))
+                            Benchmark(stock, llvm, p, sweep != null, id, name);
                         break;
                     }
                     expected.CopyTo(actual);
@@ -327,9 +330,12 @@ internal static unsafe partial class Differential
         var stock = (delegate* unmanaged<int, byte*, int>)NativeLibrary.GetExport(NativeLibrary.Load(Path.GetFullPath("stock.dll")), "RunCase");
         nint llvmLibrary = NativeLibrary.Load(Path.GetFullPath("llvm.dll"));
         var llvm = (delegate* unmanaged<int, byte*, int>)NativeLibrary.GetExport(llvmLibrary, "RunCase");
-        if (args[0] == "--benchmark-workloads")
+        if (args[0] is "--benchmark-workloads" or "--benchmark-workloads-all")
         {
-            RunWorkloads(stock, llvm, 13, true);
+            string[]? sweep = args[0] == "--benchmark-workloads-all" ? args[1..] : null;
+            if (sweep != null && sweep.Except(s_workloads).Any())
+                throw new ArgumentException($"Available workloads include {string.Join(", ", s_workloads)}");
+            RunWorkloads(stock, llvm, 13, true, sweep);
             return 0;
         }
         if (args[0] == "--stress-transitions")

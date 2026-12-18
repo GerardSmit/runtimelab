@@ -10,6 +10,8 @@ param(
     [switch] $Benchmark,
     [switch] $BenchmarkAll,
     [switch] $BenchmarkWorkloads,
+    [switch] $BenchmarkWorkloadsAll,
+    [string[]] $Workloads = @(),
     [int[]] $Seeds = @(13, 72345, 20261218, 123456789),
     [ValidateRange(1, 1000000)][int] $Iterations = 2048
 )
@@ -105,7 +107,9 @@ try {
         Invoke-Checked dotnet $hostDll --benchmark
     }
 
-    if ($BenchmarkWorkloads) {
+    if ($BenchmarkWorkloadsAll -or $Workloads.Count) {
+        Invoke-Checked dotnet $hostDll --benchmark-workloads-all @Workloads
+    } elseif ($BenchmarkWorkloads) {
         Invoke-Checked dotnet $hostDll --benchmark-workloads
     }
     Invoke-Checked dotnet $hostDll --stress-transitions
