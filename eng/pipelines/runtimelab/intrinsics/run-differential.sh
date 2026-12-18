@@ -68,7 +68,7 @@ printf '{"runtimeOptions":{"tfm":"net11.0","framework":{"name":"Microsoft.NETCor
 "${runtime_host[@]}" "$build_dir/Differential.dll" > "$build_dir/signatures.txt"
 
 read -r -a llvm_cxxflags <<< "$("$llvm_config" --cxxflags)"
-read -r -a llvm_libraries <<< "$("$llvm_config" --libs core)"
+read -r -a llvm_libraries <<< "$("$llvm_config" --libs core asmparser)"
 read -r -a llvm_system_libraries <<< "$("$llvm_config" --system-libs)"
 llvm_libdir=$("$llvm_config" --libdir)
 "${CXX:-clang++}" "${llvm_cxxflags[@]}" -I "$repo_dir/src/coreclr/jit" "$script_dir/LowerIntrinsics.cpp" \

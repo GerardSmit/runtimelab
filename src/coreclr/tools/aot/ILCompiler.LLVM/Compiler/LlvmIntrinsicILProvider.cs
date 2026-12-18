@@ -110,9 +110,10 @@ namespace ILCompiler
 
         private MethodIL TryEmitHardwareIntrinsic(MethodDesc method, MetadataType type, MetadataType family)
         {
-            // Only the immediate 64-bit variants share the parent implementation.
-            if (type != family && (type.ContainingType != family || method.Context.Target.PointerSize != 8 ||
-                (type.Name != "X64"u8 && type.Name != "Arm64"u8)))
+            bool avx512 = family.Name == "Avx512F"u8 || family.Name == "Avx512BW"u8 || family.Name == "Avx512CD"u8 ||
+                family.Name == "Avx512DQ"u8 || family.Name == "Avx512Vbmi"u8 || family.Name == "Avx512Vbmi2"u8;
+            bool wide = method.Context.Target.PointerSize == 8 && (type.Name == "X64"u8 || type.Name == "Arm64"u8);
+            if (type != family && (type.ContainingType != family || !(wide || (avx512 && type.Name == "VL"u8))))
                 return null;
 
             string id = InstructionSetSupport.GetHardwareIntrinsicId(method.Context.Target.Architecture, type);
@@ -123,7 +124,7 @@ namespace ILCompiler
             if (!required && !instructionSets.IsInstructionSetOptimisticallySupported(isa))
                 return null;
 
-            bool direct = family.Name == "Fma"u8 || family.Name == "Avx"u8 || family.Name == "Avx2"u8 || family.Name == "AdvSimd"u8 ||
+            bool direct = avx512 || family.Name == "Fma"u8 || family.Name == "Avx"u8 || family.Name == "Avx2"u8 || family.Name == "AdvSimd"u8 ||
                 family.Name == "Sse"u8 || family.Name == "Sse2"u8 || family.Name == "Sse3"u8 || family.Name == "Ssse3"u8 ||
                 family.Name == "Sse41"u8 || family.Name == "X86Serialize"u8 || family.Name == "Bmi1"u8 || family.Name == "Bmi2"u8;
             bool popcnt = family.Name == "Popcnt"u8;

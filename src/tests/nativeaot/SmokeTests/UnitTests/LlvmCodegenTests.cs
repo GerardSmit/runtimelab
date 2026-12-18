@@ -29,6 +29,7 @@ internal static class LlvmCodegenTests
         TestAdvSimd(3, 2);
         TestAvx(3);
         TestAvx2(3);
+        TestAvx512(3);
         TestFma(1.0f / 8192);
         TestBmi1(0xB0);
         TestBmi2(0xB0);
@@ -179,6 +180,21 @@ internal static class LlvmCodegenTests
             if (!Sse42.IsSupported || Avx.Add(input, input).GetElement(7) != 6 ||
                 Avx.MoveMask(Avx.Compare(input, input, FloatComparisonMode.OrderedEqualNonSignaling)) != 255)
                 throw new Exception("Incorrect AVX result");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TestAvx512(int value)
+    {
+        if (Avx512F.IsSupported)
+        {
+            Vector512<int> x = Vector512.Create(value);
+            if (!Avx512F.VL.IsSupported || !Avx512BW.IsSupported || !Avx512DQ.IsSupported || !Avx512CD.IsSupported ||
+                Avx512F.Add(x, x).GetElement(15) != 6 ||
+                Avx512DQ.MultiplyLow(Vector512.Create((long)value), Vector512.Create(4L)).GetElement(7) != 12 ||
+                Avx512CD.LeadingZeroCount(x).GetElement(2) != 30 ||
+                Avx512BW.AddSaturate(Vector512.Create((byte)value), Vector512.Create((byte)254)).GetElement(63) != 255)
+                throw new Exception("Incorrect AVX-512 result");
         }
     }
 

@@ -18,6 +18,8 @@ AVX2_GROUP = {"Bmi1", "Bmi2", "Lzcnt", "Fma", "Avx2"}
 AES = {"Aes", "Pclmulqdq"}
 OPTIONAL = AES | {"X86Serialize"}
 V3 = BASE | AVX2_GROUP | {"Avx"}
+AVX512 = {"Avx512F", "Avx512BW", "Avx512CD", "Avx512DQ"}
+EXTENSIONS = {"Avx512Vbmi", "Avx512Vbmi2"}
 CASES = {
     "base": (BASE, OPTIONAL),
     "-optimistic": (BASE, set()),
@@ -26,7 +28,9 @@ CASES = {
     "-avx2": (BASE, OPTIONAL),
     "x86-64-v3": (V3, OPTIONAL),
     "avx2,aes": (V3 | AES, {"X86Serialize"}),
-    "x86-64-v4": (V3, OPTIONAL),
+    "x86-64-v4": (V3 | AVX512, OPTIONAL | EXTENSIONS),
+    "avx512,-optimistic": (V3 | AVX512, set()),
+    "avx512v3": (V3 | AVX512 | EXTENSIONS, OPTIONAL),
 }
 
 

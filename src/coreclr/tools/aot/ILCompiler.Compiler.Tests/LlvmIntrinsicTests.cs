@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Internal.IL;
 using Internal.JitInterface;
 using Internal.TypeSystem;
@@ -111,13 +112,26 @@ namespace ILCompiler.Compiler.Tests
         [InlineData(TargetArchitecture.X64, "Avx2", 393)]
         [InlineData(TargetArchitecture.X86, "Fma", 32)]
         [InlineData(TargetArchitecture.X64, "Fma", 32)]
+        [InlineData(TargetArchitecture.X64, "Avx512F", 990)]
+        [InlineData(TargetArchitecture.X86, "Avx512F", 976)]
+        [InlineData(TargetArchitecture.X64, "Avx512BW", 248)]
+        [InlineData(TargetArchitecture.X64, "Avx512CD", 24)]
+        [InlineData(TargetArchitecture.X64, "Avx512DQ", 127)]
+        [InlineData(TargetArchitecture.X64, "Avx512Vbmi", 18)]
+        [InlineData(TargetArchitecture.X64, "Avx512Vbmi2", 48)]
         public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected)
         {
             EcmaModule coreLib = LoadCoreLib(arch);
-            var provider = CreateX86Provider(coreLib, "avx2");
+            var provider = CreateX86Provider(coreLib, "avx512v3");
             var type = coreLib.GetType("System.Runtime.Intrinsics.X86"u8, System.Text.Encoding.UTF8.GetBytes(family));
+            IEnumerable<MethodDesc> methods = type.GetMethods();
+            if (type.GetNestedType("VL"u8) is MetadataType vl)
+                methods = methods.Concat(vl.GetMethods());
+            if (arch == TargetArchitecture.X64 && type.GetNestedType("X64"u8) is MetadataType x64)
+                methods = methods.Concat(x64.GetMethods());
+
             int count = 0;
-            foreach (MethodDesc method in type.GetMethods())
+            foreach (MethodDesc method in methods)
             {
                 if (!method.Signature.IsStatic)
                     continue;

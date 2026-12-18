@@ -36,6 +36,7 @@
 #include "llvmbmi.h"
 #include "llvmsse.h"
 #include "llvmavx2.h"
+#include "llvmavx512.h"
 #include "llvmfma.h"
 #include "llvmadvsimd.h"
 
@@ -178,6 +179,21 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             result = lowerAdvSimd(_builder, name, storage);
         else if (triple.isX86() && (name.consume_front("Bmi1_") || name.consume_front("Bmi2_")))
             result = lowerBmi(_builder, name, storage);
+        else if (triple.isX86() && name.starts_with("Avx512"))
+        {
+            Function* function = _builder.GetInsertBlock()->getParent();
+            requireVectorFeatures(function, 512);
+            if (name.starts_with("Avx512Vbmi"))
+            {
+                std::string features = function->getFnAttribute("target-features").getValueAsString().str();
+                if (features.find("+avx512vbmi") == std::string::npos)
+                    features += ",+avx512vbmi";
+                if (name.starts_with("Avx512Vbmi2_") && features.find("+avx512vbmi2") == std::string::npos)
+                    features += ",+avx512vbmi2";
+                function->addFnAttr("target-features", features);
+            }
+            result = lowerAvx512(_builder, name, storage);
+        }
         else if (triple.isX86() && name.starts_with("Fma_"))
         {
             requireVectorFeatures(_builder.GetInsertBlock()->getParent(), 256);

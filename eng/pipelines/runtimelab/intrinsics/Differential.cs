@@ -12,9 +12,9 @@ using System.Runtime.Intrinsics.X86;
 
 internal static unsafe class Differential
 {
-    private const int SlotBytes = 32;
+    private const int SlotBytes = 64;
     private const int MemoryBytes = 512;
-    private const int MemoryOffset = 256;
+    private const int MemoryOffset = 8 * SlotBytes;
     private const int BufferBytes = MemoryOffset + 2 * MemoryBytes;
     private const int Iterations = 256;
 
@@ -22,6 +22,7 @@ internal static unsafe class Differential
     {
         typeof(Bmi1), typeof(Bmi2), typeof(Sse), typeof(Sse2), typeof(Sse3),
         typeof(Ssse3), typeof(Sse41), typeof(Avx), typeof(Avx2), typeof(Fma),
+        typeof(Avx512F), typeof(Avx512BW), typeof(Avx512CD), typeof(Avx512DQ), typeof(Avx512Vbmi), typeof(Avx512Vbmi2),
     };
 
     private static readonly MethodInfo s_read = GetHelper(nameof(Read));
@@ -41,7 +42,8 @@ internal static unsafe class Differential
         foreach (Type family in s_families)
         {
             Type x64 = family.GetNestedType("X64")!;
-            foreach (MethodInfo method in family.GetMethods(Flags).Concat(x64.GetMethods(Flags)))
+            Type? vl = family.GetNestedType("VL");
+            foreach (MethodInfo method in family.GetMethods(Flags).Concat(x64.GetMethods(Flags)).Concat(vl?.GetMethods(Flags) ?? []))
             {
                 if (!method.IsSpecialName)
                 {
@@ -57,7 +59,8 @@ internal static unsafe class Differential
             return "P" + EncodeType(type.GetElementType()!);
         if (type.IsGenericType)
         {
-            string width = type.GetGenericTypeDefinition() == typeof(Vector128<>) ? "V128" : "V256";
+            string width = type.GetGenericTypeDefinition() == typeof(Vector128<>) ? "V128" :
+                type.GetGenericTypeDefinition() == typeof(Vector256<>) ? "V256" : "V512";
             return width + type.GenericTypeArguments[0].Name;
         }
         return type.Name;
@@ -114,6 +117,9 @@ internal static unsafe class Differential
         int methods = 0;
         foreach (MethodInfo method in GetMethods())
         {
+            // Generate and verify every lowering, then execute only families available on this CPU.
+            if (!(bool)method.DeclaringType!.GetProperty("IsSupported", BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)!.GetValue(null)!)
+                continue;
             string name = EncodeName(method);
             nint native = NativeLibrary.GetExport(library, name);
             failures += CompareMethod(method, name, native, data, random, ref checks);
@@ -235,6 +241,12 @@ internal static unsafe class Differential
             // Gather accepts only hardware scale factors. Other imm8 operands
             // cover all byte values, including the ignored high bits.
             *slot = gather ? (byte)(1 << (iteration % 4)) : (byte)iteration;
+            if (parameter.Member.Name is "Range" or "RangeScalar" or "GetMantissa" or "GetMantissaScalar")
+                *slot &= 15;
+        }
+        else if (type == typeof(FloatRoundingMode))
+        {
+            *slot = (byte)(8 + iteration % 4);
         }
         else if (type == typeof(FloatComparisonMode))
         {

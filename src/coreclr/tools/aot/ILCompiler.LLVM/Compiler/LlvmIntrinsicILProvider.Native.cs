@@ -27,7 +27,9 @@ namespace ILCompiler
                 _method = method;
                 var type = (MetadataType)method.OwningType;
                 var name = new StringBuilder("__naot_llvm_");
-                if (type.Name == "X86Serialize"u8 || (optional && (type.Name == "Avx2"u8 || type.Name == "Fma"u8)))
+                MetadataType family = type.ContainingType as MetadataType ?? type;
+                if (family.Name == "X86Serialize"u8 || (optional && (family.Name == "Avx2"u8 || family.Name == "Fma"u8 ||
+                    family.Name == "Avx512Vbmi"u8 || family.Name == "Avx512Vbmi2"u8)))
                     name.Append("Optional_");
                 if (type.ContainingType is MetadataType parent)
                     name.Append(parent.GetName()).Append('_');
@@ -107,11 +109,23 @@ namespace ILCompiler
                 }
             }
 
-            if (((MetadataType)method.OwningType).Name == "Avx"u8 && (method.Name == "Compare"u8 || method.Name == "CompareScalar"u8))
+            // The comparison and rounding enums have restricted immediate ranges.
+            // Rounding values include the suppress-exceptions bit (8 through 11).
+            if ((sig.Length != 0 && sig[sig.Length - 1].IsEnum && method.Context.Target.Architecture != TargetArchitecture.ARM64) ||
+                method.Name == "GetMantissa"u8 || method.Name == "GetMantissaScalar"u8 ||
+                method.Name == "Range"u8 || method.Name == "RangeScalar"u8)
             {
                 ILCodeLabel valid = emitter.NewCodeLabel();
-                code.EmitLdArg(2);
-                code.EmitLdc(31);
+                var control = (MetadataType)sig[sig.Length - 1];
+                code.EmitLdArg(sig.Length - 1);
+                if (control.Name == "FloatRoundingMode"u8)
+                {
+                    code.EmitLdc(8);
+                    code.Emit(ILOpcode.sub);
+                    code.EmitLdc(3);
+                }
+                else
+                    code.EmitLdc(control.Name == "FloatComparisonMode"u8 ? 31 : 15);
                 code.Emit(ILOpcode.ble_un, valid);
                 code.EmitCallThrowHelper(emitter, method.Context.GetHelperEntryPoint("ThrowHelpers"u8, "ThrowArgumentOutOfRangeException"u8));
                 code.EmitLabel(valid);
