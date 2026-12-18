@@ -186,6 +186,8 @@ EXTERN_C void QCALLTYPE RhCollect(uint32_t uGeneration, uint32_t uMode, UInt32_B
 #if defined(TARGET_LLVM) && !defined(FEATURE_LLVM_MANAGED_THREADS)
     FinalizeFinalizableObjects();
 #elif defined(TARGET_HORIZON)
+    // TODO-LLVM: yields to the finalizer after an explicit collection because the scheduler does not time-slice;
+    //   remove once the finalizer wait escalates like YieldThread should. See issue #434.
     // NAOT-LLVM: Horizon does not time-slice. A loop of explicit collections
     // can starve the finalizer thread. Yield only after leaving cooperative mode.
     if (GCHeapUtilities::GetGCHeap()->GetNumberOfFinalizable() != 0)

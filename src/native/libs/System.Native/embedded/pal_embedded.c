@@ -489,6 +489,8 @@ int32_t SystemNative_CreateThread(uintptr_t stackSize, void* (*startAddress)(voi
     start->StackSize = stackSize;
 
 #ifdef TARGET_HORIZON
+    // TODO-LLVM: creates threads through libctru instead of pthread_create; remove once the thread-exit
+    // workaround no longer needs detached threads. See issue #429.
     // libctru's pthread shim ignores PTHREAD_CREATE_DETACHED. Ask libctru
     // directly so each exiting thread releases its handle and native stack.
     // Use the creator's priority so a busy producer does not starve its workers.

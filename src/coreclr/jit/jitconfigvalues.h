@@ -909,6 +909,7 @@ CONFIG_INTEGER(JitDispIns, "JitDispIns", 0)
 #endif // defined(TARGET_LOONGARCH64)
 
 #if defined(TARGET_LLVM)
+// NAOT-LLVM: console code generation knobs, see llvmconsole.cpp.
 RELEASE_CONFIG_INTEGER(LlvmConsoleOz, "LlvmConsoleOz", 0)
 RELEASE_CONFIG_INTEGER(LlvmPpcDisableCrBits, "LlvmPpcDisableCrBits", 0)
 RELEASE_CONFIG_INTEGER(LlvmNdsThumb, "LlvmNdsThumb", 0)

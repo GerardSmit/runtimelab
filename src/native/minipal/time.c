@@ -59,6 +59,7 @@ uint64_t minipal_get_system_time()
 #include <sys/time.h>
 #include <errno.h>
 #include <sched.h>
+// NAOT-LLVM: The DS reads the hardware tick counter, see minipal_hires_ticks.
 #ifdef TARGET_NDS
 #include <calico/system/tick.h>
 #endif

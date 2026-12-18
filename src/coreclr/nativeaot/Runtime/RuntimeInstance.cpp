@@ -282,14 +282,15 @@ bool RuntimeInstance::RegisterTypeManager(TypeManager * pTypeManager)
     return true;
 }
 
-// NAOT-LLVM: o32 returns even a one-pointer struct through a hidden buffer.
-// The managed FCall returns this handle directly, with the shadow stack in a0.
+// TODO-LLVM: the embedded platforms whose CPU is not ARM build the runtime with the ARM model; remove once ILC and the
+//   LLVM JIT target MIPS32 and PowerPC32. See issue #428.
+// NAOT-LLVM: the PSP returns the pointer that the managed TypeManagerHandle wraps. o32 MIPS returns even a
+// one-pointer struct through a hidden buffer, while the managed FCall expects the handle directly.
 #if defined(TARGET_LLVM) && defined(TARGET_PSP)
-using TypeManagerResult = TypeManager*;
+FCIMPL4(TypeManager*, RhpCreateTypeManager, HANDLE osModule, void* pModuleHeader, PTR_PTR_VOID pClasslibFunctions, uint32_t nClasslibFunctions)
 #else
-using TypeManagerResult = TypeManagerHandle;
+FCIMPL4(TypeManagerHandle, RhpCreateTypeManager, HANDLE osModule, void* pModuleHeader, PTR_PTR_VOID pClasslibFunctions, uint32_t nClasslibFunctions)
 #endif
-FCIMPL4(TypeManagerResult, RhpCreateTypeManager, HANDLE osModule, void* pModuleHeader, PTR_PTR_VOID pClasslibFunctions, uint32_t nClasslibFunctions)
 {
     TypeManager * typeManager = TypeManager::Create(osModule, pModuleHeader, pClasslibFunctions, nClasslibFunctions);
     GetRuntimeInstance()->RegisterTypeManager(typeManager);

@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+// TODO-LLVM: replaces newlib's fma, which rounds the product like ARM11 VFP2 VMLA; remove once the
+// devkitARM newlib fma is exact. See issue #460.
 // ARM11 VFP2 VMLA and newlib's fma round the product before the add.
 // Keep the exact 106-bit product and the addend aligned in one 128-bit
 // significand. The extra low bits retain cancellation and the sticky bit.

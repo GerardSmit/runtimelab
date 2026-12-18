@@ -41,6 +41,8 @@ void EmbeddedPlatformSleep(uint32_t milliseconds)
         threadYield();
 }
 
+// TODO-LLVM: Sleep on each yield so lower-priority threads run. Remove once YieldThread
+// honours the switch count and escalates after repeated yields. See issue #434.
 void EmbeddedPlatformYield() { threadSleep(1000); }
 uint32_t EmbeddedPlatformProcessorCount() { return 1; }
 uint32_t EmbeddedPlatformCurrentProcessor() { return 0; }

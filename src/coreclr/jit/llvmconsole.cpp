@@ -68,7 +68,8 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
     {
         case ConsoleCpu::PowerPC750:
             cpu = "750";
-            // Cemu stalls on the condition-register sequence in HasWaitersToWake.
+            // TODO-LLVM: LlvmPpcDisableCrBits avoids CR bits because Cemu stalls on the condition-register
+            // sequence in HasWaitersToWake; remove once Cemu runs it. See issue #460.
             features = disableCrBits ? "+hard-float,-crbits" : "+hard-float";
             break;
         case ConsoleCpu::Allegrex:
