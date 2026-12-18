@@ -18,6 +18,10 @@ unsigned int _nativeaot_memory_size = 960 * 1024;
 unsigned int __stacksize__ = GAME_STACK_KB * 1024;
 u32 __ctru_heap_size = GAME_HEAP_KB * 1024;
 u32 __ctru_linear_heap_size = GAME_LINEAR_KB * 1024;
+#elif defined(FOOTPRINT)
+unsigned int __stacksize__ = 64 * 1024;
+u32 __ctru_heap_size = 512 * 1024;
+u32 __ctru_linear_heap_size = 32 * 1024;
 #elif defined(SMOKE_THREAD_STRESS)
 // UnitTests starts 2048 short-lived threads before joining them.
 unsigned int __stacksize__ = 512 * 1024;
@@ -72,7 +76,9 @@ void SystemNative_Exit(int code)
 #endif
     exit(code);
 }
+#endif
 
+#if defined(SMOKE_EXE) || defined(FOOTPRINT)
 void smoke_write(const unsigned short *text, int length)
 {
     for (int i = 0; i < length; i++)
@@ -90,7 +96,13 @@ void smoke_write(const unsigned short *text, int length)
 #endif
     }
 }
+#endif
 
+#if defined(CTR) && defined(FOOTPRINT)
+#include "tests/Footprint/metrics.h"
+#endif
+
+#if defined(SMOKE_EXE)
 extern int smoke_main(int argc, char **argv);
 static int package_smoke_run(void)
 {
@@ -108,6 +120,10 @@ volatile int smoke_stage;
 void smoke_report(int value, int detail)
 {
     smoke_stage = value;
+#ifdef FOOTPRINT_METRICS
+    footprint_report(value, detail);
+    if (value >= 10 && value <= 17) return;
+#endif
 #if defined(WUT)
     OSReport("PackageSmoke %d %x\n", value, detail);
 #elif defined(SONY_VITA)

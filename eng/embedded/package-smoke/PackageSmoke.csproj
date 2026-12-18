@@ -8,4 +8,5 @@
     <Compile Remove="tests/**/*.cs" />
     <Compile Include="../../pipelines/runtimelab/smoke-test/Program.cs" Link="Program.cs" />
   </ItemGroup>
+  <Import Project="EmbeddedProfile.targets" />
 </Project>

@@ -13,6 +13,14 @@ while IFS= read -r obj; do objects+=("$out/${obj##*/}"); done < "$out/app.result
 cd "$out"
 boot="$sdk/libbootstrapperdll.Llvm.o"
 defines=("-DSMOKE_EXPECTED=${SMOKE_EXPECTED:-100}")
+if [[ ${FOOTPRINT:-OFF} == ON ]]; then
+    if [[ $os != horizon || ${GAME_LOOP:-OFF} == ON || ${SMOKE_EXE:-OFF} == ON ]]; then
+        echo "Footprint requires a standalone horizon library" >&2
+        exit 1
+    fi
+    defines+=(-DFOOTPRINT)
+    if [[ ${MEASURE:-OFF} == ON ]]; then defines+=(-DFOOTPRINT_METRICS); fi
+fi
 if [[ ${GAME_LOOP:-OFF} == ON ]]; then
     case $os in
         nds|horizon) ;;
@@ -55,8 +63,14 @@ case $os in
             arm-none-eabi-g++ "${flags[@]}" -T ds9-smoke.ld -Wl,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -L"$DEVKITPRO/libnds/lib" -L"$DEVKITPRO/calico/lib" -lnds9 -lcalico_ds9 -lm -Wl,--end-group
             ndstool -c app.nds -9 app.elf -7 "$DEVKITPRO/calico/bin/ds7_maine.elf"
         else
+            if [[ ${FOOTPRINT:-OFF} == ON && ${MEASURE:-OFF} == ON ]]; then
+                libs+=(-Wl,--wrap=RhpGcPoll)
+            fi
+            profile=Full
+            if [[ -f app.profile ]]; then profile=$(tr -d '\r\n' < app.profile); fi
             flags=(-specs=3dsx.specs -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft)
             arm-none-eabi-gcc "${flags[@]}" -DCTR -D__3DS__ -I"$DEVKITPRO/libctru/include" "${defines[@]}" -c "$host" -o host.o
+            if [[ $profile == Minimal ]]; then flags+=(-Wl,--pic-veneer); fi
             if [[ ${SMOKE_EXE:-OFF} == ON ]]; then
                 # pal_config normally comes from the Unix build. Use the newlib defaults.
                 mkdir -p include
@@ -69,7 +83,15 @@ case $os in
             fi
             arm-none-eabi-g++ "${flags[@]}" -Wl,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -L"$DEVKITPRO/libctru/lib" -lctru -lm -Wl,--end-group
             python3 "$sdk/strip-unaligned-relocs.py" app.elf
-            3dsxtool app.elf app.3dsx
+            if [[ $profile == Minimal ]]; then
+                # 3dsxtool infers an absolute relocation from each *_from_arm
+                # symbol. PIC veneers have no absolute address to relocate.
+                # Preserve the original ELF for debugging.
+                arm-none-eabi-objcopy -w -N '*_from_arm' app.elf packed.elf
+                3dsxtool packed.elf app.3dsx
+            else
+                3dsxtool app.elf app.3dsx
+            fi
         fi ;;
     wii|gamecube|wiiu)
         export PATH="$DEVKITPRO/devkitPPC/bin:$DEVKITPRO/tools/bin:$PATH"
