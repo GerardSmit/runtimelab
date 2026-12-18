@@ -113,7 +113,7 @@ static Value* gather(IRBuilder<>& builder, const Arguments& args)
     // The managed entry points check the scale before reaching this operation.
     constexpr unsigned scales[] = {1, 2, 4, 8};
     return immediateSwitch(builder, type, scale, scales, [&](unsigned immediate) {
-        return builder.CreateIntrinsic(id, {}, {source, args[addressIndex], index, mask, builder.getInt8(immediate)});
+        return builder.CreateIntrinsic(id, {}, {source, args[addressIndex], index, mask, builder.getInt8(static_cast<uint8_t>(immediate))});
     });
 }
 
@@ -134,9 +134,9 @@ static Value* multipleSumAbsoluteDifferences(IRBuilder<>& builder, const Argumen
         Value* rightStart = builder.CreateShl(controlField(builder, args[2], 3 * half, 3), 2);
         for (unsigned lane = 0; lane < 16; lane++)
         {
-            leftMask = builder.CreateInsertElement(leftMask, builder.CreateAdd(leftStart, builder.getInt8(lane)),
+            leftMask = builder.CreateInsertElement(leftMask, builder.CreateAdd(leftStart, builder.getInt8(static_cast<uint8_t>(lane))),
                                                    half * 16 + lane);
-            rightMask = builder.CreateInsertElement(rightMask, builder.CreateAdd(rightStart, builder.getInt8(lane)),
+            rightMask = builder.CreateInsertElement(rightMask, builder.CreateAdd(rightStart, builder.getInt8(static_cast<uint8_t>(lane))),
                                                     half * 16 + lane);
         }
     }
@@ -276,11 +276,11 @@ static Value* lowerAvx2Operation(IRBuilder<>& builder, const Arguments& args)
         return shuffle(builder, left, left, lanes, [&](unsigned lane) -> Value* {
             unsigned laneInHalf = lane % lanesPerHalf;
             if ((name == "ShuffleHigh" && laneInHalf < 4) || (name == "ShuffleLow" && laneInHalf >= 4))
-                return builder.getInt8(lane);
+                return builder.getInt8(static_cast<uint8_t>(lane));
             unsigned base = lane - laneInHalf;
             if (name == "ShuffleHigh")
                 base += 4;
-            return builder.CreateAdd(controlField(builder, args[1], 2 * (laneInHalf % 4), 3), builder.getInt8(base));
+            return builder.CreateAdd(controlField(builder, args[1], 2 * (laneInHalf % 4), 3), builder.getInt8(static_cast<uint8_t>(base)));
         });
     }
 

@@ -248,7 +248,7 @@ class ArmCryptoLowering
         for (unsigned index = 0; index < Count; index++)
         {
             llvm::BasicBlock* block = llvm::BasicBlock::Create(context, "xar.immediate", function, done);
-            dispatch->addCase(m_builder.getInt8(index), block);
+            dispatch->addCase(m_builder.getInt8(static_cast<uint8_t>(index)), block);
             m_builder.SetInsertPoint(block);
             Value* value = m_builder.CreateIntrinsic(Intrinsic::aarch64_crypto_xar,
                                                      {left, right, m_builder.getInt64(index)});

@@ -178,11 +178,11 @@ static Value* immediateSwitch(IRBuilder<>& builder, Type* type, Value* control, 
     }
 
     llvm::BasicBlock* invalid = llvm::BasicBlock::Create(builder.getContext(), "avx.invalid", function, continuation);
-    auto* dispatch = builder.CreateSwitch(control, invalid, cases.size());
+    auto* dispatch = builder.CreateSwitch(control, invalid, static_cast<unsigned>(cases.size()));
     builder.SetInsertPoint(invalid);
     builder.CreateUnreachable();
 
-    auto* result = PHINode::Create(type, cases.size(), "avx.result");
+    auto* result = PHINode::Create(type, static_cast<unsigned>(cases.size()), "avx.result");
     for (unsigned index : cases)
     {
         llvm::BasicBlock* block = llvm::BasicBlock::Create(builder.getContext(), "avx.case", function, continuation);
@@ -395,7 +395,7 @@ static Value* lower(IRBuilder<>& builder, const Arguments& args)
             ? (isDouble ? x86_sse2_cmp_sd : x86_sse_cmp_ss)
             : fpWidthIntrinsic(left, x86_sse_cmp_ps, x86_sse2_cmp_pd, x86_avx_cmp_ps_256, x86_avx_cmp_pd_256);
         auto emit = [&](unsigned mode) {
-            return builder.CreateIntrinsic(compare, {}, {left, args[1], builder.getInt8(mode)});
+            return builder.CreateIntrinsic(compare, {}, {left, args[1], builder.getInt8(static_cast<uint8_t>(mode))});
         };
         if (name == "Compare" || name == "CompareScalar")
         {
@@ -483,7 +483,7 @@ static Value* lower(IRBuilder<>& builder, const Arguments& args)
             unsigned base = lane - laneWithinHalf;
             if (twoSources && laneWithinHalf >= halfLanes / 2)
                 base += lanes;
-            return builder.CreateAdd(controlField(builder, control, offset, halfLanes - 1), builder.getInt8(base));
+            return builder.CreateAdd(controlField(builder, control, offset, halfLanes - 1), builder.getInt8(static_cast<uint8_t>(base)));
         });
     }
 

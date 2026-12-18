@@ -161,7 +161,7 @@ static void splitVectorRecurrence(llvm::BasicBlock* body)
         auto* type = dyn_cast<FixedVectorType>(inst.getType());
         if (!type)
             continue;
-        unsigned bits = type->getPrimitiveSizeInBits().getFixedValue();
+        uint64_t bits = type->getPrimitiveSizeInBits().getFixedValue();
         if ((bits != 128 && bits != 256) || !type->getElementType()->isIntegerTy() ||
             type->getScalarSizeInBits() < 8 || !isPowerOf2_32(type->getNumElements()))
             return;
@@ -278,7 +278,7 @@ static void splitVectorRecurrence(llvm::BasicBlock* body)
         IRBuilder<> ir(op);
         auto* halfType = FixedVectorType::get(op->getType()->getScalarType(), 128 / op->getType()->getScalarSizeInBits());
         auto& pair = parts[op];
-        unsigned count = op->getType()->getPrimitiveSizeInBits().getFixedValue() / 128;
+        uint64_t count = op->getType()->getPrimitiveSizeInBits().getFixedValue() / 128;
         for (unsigned h = 0; h < count; h++)
         {
             if (isa<PHINode>(op))

@@ -4,6 +4,9 @@
 #ifndef LLVM_INTRINSIC_RECIPES_H
 #define LLVM_INTRINSIC_RECIPES_H
 
+// LLVM's parser headers narrow container sizes to unsigned on 64-bit hosts.
+#pragma warning(push)
+#pragma warning(disable : 4267)
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/AsmParser/Parser.h"
 #include "llvm/IR/IRBuilder.h"
@@ -11,6 +14,7 @@
 #include "llvm/IR/Module.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/raw_ostream.h"
+#pragma warning(pop)
 
 #include <algorithm>
 #include <iterator>

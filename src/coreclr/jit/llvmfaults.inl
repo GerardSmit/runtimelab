@@ -54,7 +54,7 @@ static bool foldVectorNullCheck(llvm::BasicBlock* entry, llvm::BasicBlock* succe
     auto attr = entry->getParent()->getFnAttribute("target-features");
     StringRef features = attr.isValid() ? attr.getValueAsString() : StringRef();
     bool avx = features.contains("+avx,") || features.ends_with("+avx") || features.contains("+avx2");
-    unsigned bits = vector->getPrimitiveSizeInBits().getFixedValue();
+    uint64_t bits = vector->getPrimitiveSizeInBits().getFixedValue();
     if (bits != 128 && !(avx && bits == 256))
         return false;
 

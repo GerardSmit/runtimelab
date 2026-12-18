@@ -243,7 +243,7 @@ class SseLowering
         assert(control < 8);
         Intrinsic::ID id     = isSingle ? (scalar ? Intrinsic::x86_sse_cmp_ss : Intrinsic::x86_sse_cmp_ps)
                                         : (scalar ? Intrinsic::x86_sse2_cmp_sd : Intrinsic::x86_sse2_cmp_pd);
-        Value*        result = intrinsic(id, {swap ? b : a, swap ? a : b, builder.getInt8(control)});
+        Value*        result = intrinsic(id, {swap ? b : a, swap ? a : b, builder.getInt8(static_cast<uint8_t>(control))});
         return scalar && swap ? replaceLow(a, low(result)) : result;
     }
 
@@ -328,7 +328,7 @@ class SseLowering
         Value*   result  = half ? a : PoisonValue::get(vectorType);
         for (unsigned i = 0; i < count; i++)
         {
-            Value* index  = builder.CreateAdd(selectLane(control, i * Log2_32(count), count), builder.getInt8(first));
+            Value* index  = builder.CreateAdd(selectLane(control, i * Log2_32(count), count), builder.getInt8(static_cast<uint8_t>(first)));
             Value* source = c != nullptr && i >= count / 2 ? b : a;
             result        = builder.CreateInsertElement(result, builder.CreateExtractElement(source, index), i + first);
         }
@@ -387,11 +387,11 @@ class SseLowering
         SmallVector<Constant*, 16> indices;
         for (unsigned i = 0; i < 16; i++)
         {
-            indices.push_back(builder.getInt8(i));
+            indices.push_back(builder.getInt8(static_cast<uint8_t>(i)));
         }
         Value* index = builder.CreateAdd(builder.CreateVectorSplat(16, clamped), ConstantVector::get(indices));
         auto   splat = [&](unsigned value) {
-            return builder.CreateVectorSplat(16, builder.getInt8(value));
+            return builder.CreateVectorSplat(16, builder.getInt8(static_cast<uint8_t>(value)));
         };
         Value* useRight  = builder.CreateICmpULT(index, splat(16));
         Value* useLeft   = builder.CreateAnd(builder.CreateNot(useRight), builder.CreateICmpULT(index, splat(32)));
@@ -440,8 +440,8 @@ class SseLowering
             Value* result  = intrinsic(Intrinsic::x86_sse41_mpsadbw, {a, b, builder.getInt8(0)});
             for (unsigned i = 1; i < 8; i++)
             {
-                Value* candidate = intrinsic(Intrinsic::x86_sse41_mpsadbw, {a, b, builder.getInt8(i)});
-                result = builder.CreateSelect(builder.CreateICmpEQ(control, builder.getInt8(i)), candidate, result);
+                Value* candidate = intrinsic(Intrinsic::x86_sse41_mpsadbw, {a, b, builder.getInt8(static_cast<uint8_t>(i))});
+                result = builder.CreateSelect(builder.CreateICmpEQ(control, builder.getInt8(static_cast<uint8_t>(i))), candidate, result);
             }
             return result;
         }
