@@ -92,6 +92,11 @@ void Llvm::buildCnsVec(GenTreeVecCon* node)
 #endif // FEATURE_SIMD
 
 #ifdef FEATURE_HW_INTRINSICS
+bool Llvm::SupportsVectorFmaEstimate() const
+{
+    return GetConsoleCpu(m_context->Module.getTargetTriple()) == ConsoleCpu::PowerPC750;
+}
+
 bool Llvm::UsesConsoleWordShuffle() const
 {
     ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
@@ -409,6 +414,7 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
             case NI_Vector_EqualsAny:
             case NI_Vector_ExtractMostSignificantBits:
                 return cpu == ConsoleCpu::CortexA9 && varTypeIsSmall(simdBaseType);
+            case NI_Vector_MultiplyAddEstimate:
             case NI_Vector_op_Division:
                 return cpu == ConsoleCpu::PowerPC750 && simdBaseType == TYP_FLOAT;
             case NI_Vector_GreaterThan:
@@ -1086,6 +1092,12 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
             }
             break;
         }
+        case NI_Vector_MultiplyAddEstimate:
+            assert(SupportsVectorFmaEstimate() && simdBaseType == TYP_FLOAT);
+            result = _builder.CreateIntrinsic(llvm::Intrinsic::fma, {vectorType}, {simdOp(1), simdOp(2), simdOp(3)});
+            if (auto* fma = llvm::dyn_cast<llvm::CallInst>(result))
+                fma->setMetadata("naot.paired", llvm::MDNode::get(fma->getContext(), {}));
+            break;
         case NI_PackedSimd_Divide:
             assert(isFloating);
             result = _builder.CreateFDiv(simdOp(1), simdOp(2));

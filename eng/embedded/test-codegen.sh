@@ -76,6 +76,18 @@ for mode in native bitcode; do
     (( methods && data ))
 done
 
+if [[ $arch == powerpc ]]; then
+    # Only the estimate API permits fusing the multiply and add. Expect
+    # ps_madd on both pairs, with scalar fmadds on the unaligned path.
+    "${compiler[@]}" "${flags[@]}" -O --singlemethodtypename:"EmbeddedSmoke.Simd, $assembly" \
+        --singlemethodname:MultiplyAdd --codegenopt:ObjectWriter=native -o:"$work/estimate.o"
+    while IFS= read -r file; do
+        [[ "$file" == *.data.* ]] || llvm-objdump -dr "$file"
+    done < "$work/estimate.results.txt" > "$work/estimate.asm"
+    [[ $(grep -Ec '^[[:space:]]*[0-9a-f]+: 1[0-3] .. .. [37bf]a ' "$work/estimate.asm") -eq 2 ]]
+    grep -qw fmadds "$work/estimate.asm"
+fi
+
 # Check an integer loop in the size-oriented configuration used by games.
 # Its only volatile access is the runtime's GC trap probe.
 if [[ $os == nds ]]; then

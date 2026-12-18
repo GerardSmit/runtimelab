@@ -4,6 +4,7 @@
 #pragma once
 
 #include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/IRBuilder.h"
 
 // The 750 backend has no paired-single register class. Keep both halves
@@ -54,7 +55,8 @@ static void TryPairedSingle(llvm::StoreInst* store)
 
     while (first && values.size() < 5 && first->getType() == type && first->hasMetadata("naot.paired") &&
            (first->getOpcode() == Instruction::FAdd || first->getOpcode() == Instruction::FSub ||
-            first->getOpcode() == Instruction::FMul || first->getOpcode() == Instruction::FDiv))
+            first->getOpcode() == Instruction::FMul || first->getOpcode() == Instruction::FDiv ||
+            (isa<IntrinsicInst>(first) && cast<IntrinsicInst>(first)->getIntrinsicID() == Intrinsic::fma)))
     {
         values.push_back(first);
         first = first->getPrevNode();
@@ -103,7 +105,15 @@ static void TryPairedSingle(llvm::StoreInst* store)
                 return;
             unsigned word = dst | ((a * pairs + half) << 16);
             unsigned rhs = b * pairs + half;
-            if (op->getOpcode() == Instruction::FMul)
+            if (isa<IntrinsicInst>(op))
+            {
+                // Only an explicit llvm.fma may contract into a paired multiply-add.
+                unsigned c = static_cast<unsigned>(llvm::find(values, op->getOperand(2)) - values.begin());
+                if (c >= i)
+                    return;
+                word |= 0x1000003a | (rhs << 6) | ((c * pairs + half) << 11); // ps_madd
+            }
+            else if (op->getOpcode() == Instruction::FMul)
                 word |= 0x10000032 | (rhs << 6); // ps_mul
             else if (op->getOpcode() == Instruction::FDiv)
                 word |= 0x10000024 | (rhs << 11); // ps_div
@@ -156,7 +166,7 @@ static void LowerPairedSingles(llvm::Module& module)
             for (auto& inst : block)
             {
                 auto* store = llvm::dyn_cast<llvm::StoreInst>(&inst);
-                auto* op = store ? llvm::dyn_cast<llvm::BinaryOperator>(store->getValueOperand()) : nullptr;
+                auto* op = store ? llvm::dyn_cast<llvm::Instruction>(store->getValueOperand()) : nullptr;
                 if (op && op->hasMetadata("naot.paired"))
                     stores.push_back(store);
             }

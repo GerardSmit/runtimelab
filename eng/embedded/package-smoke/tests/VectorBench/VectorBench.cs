@@ -71,6 +71,40 @@ internal static class VectorBench
         return true;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool CheckMove(byte[] buffer, int source, int destination, int count)
+    {
+        for (int i = 0; i < buffer.Length; i++)
+            buffer[i] = unchecked((byte)(i * 37 + (i >> 8)));
+
+        buffer.AsSpan(source, count).CopyTo(buffer.AsSpan(destination, count));
+        for (int i = 0; i < buffer.Length; i++)
+        {
+            int original = (uint)(i - destination) < (uint)count ? source + i - destination : i;
+            if (buffer[i] != unchecked((byte)(original * 37 + (original >> 8))))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool CheckMoves()
+    {
+        byte[] buffer = new byte[2064];
+        foreach (int count in new[] { 0, 1, 63, 64, 65, 511, 512, 513, 1024, 2049 })
+        {
+            for (int offset = 0; offset < 4; offset++)
+            {
+                if (!CheckMove(buffer, offset, offset, count) ||
+                    !CheckMove(buffer, offset, offset + 1, count) ||
+                    !CheckMove(buffer, offset + 1, offset, count) ||
+                    !CheckMove(buffer, offset, offset + 4, count) ||
+                    !CheckMove(buffer, offset + 4, offset, count))
+                    return false;
+            }
+        }
+        return CheckMove(buffer, 1, 1031, 1025);
+    }
+
     [UnmanagedCallersOnly(EntryPoint = "package_smoke_run")]
     public static int Run()
     {
@@ -143,6 +177,8 @@ internal static class VectorBench
             return 503;
         if (!CheckEquality())
             return 504;
+        if (!CheckMoves())
+            return 505;
 
         return 100;
     }

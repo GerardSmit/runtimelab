@@ -786,6 +786,7 @@ public:
                (strcmp(name, (size == 32) ? "Vector256`1" : "Vector512`1") == 0);
     }
     bool SupportsNativeVector128() const;
+    bool SupportsVectorFmaEstimate() const;
     bool UsesConsoleWordShuffle() const;
     bool PrefersScalarVectorFallback() const;
     bool IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const;
