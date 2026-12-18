@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using ILCompiler.DependencyAnalysis.Llvm;
 using Internal.IL;
 using Internal.JitInterface;
 using Internal.TypeSystem;
@@ -38,6 +39,41 @@ namespace ILCompiler.Compiler.Tests
             context.ReferenceFilePaths = new Dictionary<string, string>();
             context.SetSystemModule(context.GetModuleForSimpleName("System.Private.CoreLib"));
             return (EcmaModule)context.SystemModule;
+        }
+
+        [Theory]
+        [InlineData(TargetArchitecture.X86)]
+        [InlineData(TargetArchitecture.X64)]
+        [InlineData(TargetArchitecture.ARM64)]
+        public void RuntimeImportsUseNativeAbiOnlyForLeaves(TargetArchitecture arch)
+        {
+            EcmaModule coreLib = LoadCoreLib(arch);
+            MetadataType imports = coreLib.GetType("System.Runtime"u8, "RuntimeImports"u8);
+            int mathCount = 0;
+            int thunkCount = 0;
+            foreach (MethodDesc method in imports.GetMethods())
+            {
+                UnmanagedCallingConventions? convention = LlvmAbi.GetLeafImportConvention(method);
+                if (method.IsInternalCall && method.Signature.ReturnType.Category is TypeFlags.Single or TypeFlags.Double)
+                {
+                    Assert.Equal(UnmanagedCallingConventions.Cdecl, convention);
+                    mathCount++;
+                }
+                else if (method.GetName().StartsWith("RhpGet", StringComparison.Ordinal) &&
+                         method.GetName().Contains("Thunk", StringComparison.Ordinal))
+                {
+                    Assert.Equal(arch == TargetArchitecture.X86 ? UnmanagedCallingConventions.Fastcall :
+                        UnmanagedCallingConventions.Cdecl, convention);
+                    thunkCount++;
+                }
+                else
+                {
+                    Assert.Null(convention);
+                }
+            }
+
+            Assert.Equal(50, mathCount);
+            Assert.Equal(6, thunkCount);
         }
 
         private static void AssertRequiredSupport(MethodDesc method, MethodIL body)
