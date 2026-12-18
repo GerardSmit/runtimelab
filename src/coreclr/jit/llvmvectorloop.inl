@@ -43,7 +43,9 @@ static void splitVectorRecurrence(llvm::BasicBlock* body)
     DenseMap<Value*, std::array<LaneShuffle, 2>> shuffles;
     SmallVector<Instruction*, 16> ops;
     SmallVector<PHINode*, 4> phis;
-    bool crosses = false;
+    // Track which original PHI lanes can reach each result. A high-lane
+    // extract followed by a high-lane insert does not cross the back edge.
+    DenseMap<Value*, std::array<unsigned, 2>> origins;
     unsigned cost = 0;
     for (auto& inst : *body)
     {
@@ -60,6 +62,7 @@ static void splitVectorRecurrence(llvm::BasicBlock* body)
             if (bits != 256 || phi->getNumIncomingValues() != 2)
                 return;
             phis.push_back(phi);
+            origins[phi] = {1, 2};
         }
         else if (auto* shuffle = dyn_cast<ShuffleVectorInst>(&inst))
         {
@@ -86,7 +89,7 @@ static void splitVectorRecurrence(llvm::BasicBlock* body)
                     used[input] = true;
                     halves[h].lane[input] = lane;
                     halves[h].mask.push_back(input * count + index % count);
-                    crosses |= width == 2 * count && lane != h;
+                    origins[shuffle][h] |= origins.lookup(shuffle->getOperand(input))[lane];
                 }
             }
             cost++;
@@ -117,6 +120,12 @@ static void splitVectorRecurrence(llvm::BasicBlock* body)
             {
                 if (!is_contained(ops, input) && !isa<PoisonValue>(input))
                     return;
+                if (!isa<ShuffleVectorInst>(inst))
+                {
+                    auto source = origins.lookup(input);
+                    origins[&inst][0] |= source[0];
+                    origins[&inst][1] |= source[1];
+                }
             }
         }
         ops.push_back(&inst);
@@ -124,7 +133,19 @@ static void splitVectorRecurrence(llvm::BasicBlock* body)
 
     // Limit register pressure and duplicated arithmetic. In particular,
     // a streaming loop with no loop-carried vector should always stay wide.
-    if (!crosses || phis.empty() || phis.size() > 2 || cost > 8)
+    if (phis.empty() || phis.size() > 2 || cost > 8)
+        return;
+
+    bool crosses = false;
+    for (auto* phi : phis)
+    {
+        for (Value* input : phi->incoming_values())
+        {
+            auto source = origins.lookup(input);
+            crosses |= (source[0] & 2) || (source[1] & 1);
+        }
+    }
+    if (!crosses)
         return;
     for (auto* op : ops)
     {
