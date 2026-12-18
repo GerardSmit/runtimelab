@@ -92,15 +92,15 @@ function Get-NodeExecutable
 # Publishes the application in the directory "$SourceName" next to this script and runs it.
 # "$EntryFile" is the JS file to run for an application which is started from JS.
 # "$Dehydrated" tells whether the compiler should dehydrate the data of the application (IlcDehydrate).
-function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @())
+function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @(), [string]$Variant = "")
 {
     # The project lives in a subdirectory so that the package cache (see NuGet.config above) is not
     # picked up by the default item globs of the project.
-    $AppDir = Join-Path $WorkDir $SourceName
+    $AppDir = Join-Path $WorkDir "$SourceName$Variant"
     New-Item -ItemType Directory -Force $AppDir | Out-Null
     Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $SourceName "*") $AppDir
 
-    $PublishDir = Join-Path $WorkDir "publish" $SourceName
+    $PublishDir = Join-Path $WorkDir "publish" "$SourceName$Variant"
 
     Push-Location $AppDir
     try
@@ -213,6 +213,14 @@ else
     }
     # Native LLVM targets dehydrate data like regular NativeAOT: on Windows only when the project asks for it, which this one does.
     Test-Application "smoke-test" "SmokeTest" -Dehydrated $IsNative
+    if ($TargetOS -eq "wasi" -and $AppConfig -eq "Release")
+    {
+        # Publish each mode from scratch so the test exercises the linked runtime callback table.
+        foreach ($Mode in "full", "thin")
+        {
+            Test-Application "smoke-test" "SmokeTest" -Variant "-$Mode" -PublishArgs "-p:IlcLlvmLto=$Mode"
+        }
+    }
     # The reflection-based JSON resolver with TrimUnusedJsonConverters.
     Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $DehydratesByDefault
     # Server-side rendering of Razor components to HTML (HtmlRenderer), without a web server.
