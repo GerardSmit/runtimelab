@@ -935,6 +935,7 @@ public:
     bool KeepIntrinsicCall(GenTreeCall* call);
     void* GetArrayInitializationData(CORINFO_FIELD_HANDLE field, unsigned size, unsigned elementSize);
     bool IsUnsupportedPInvokeCallConv(CorInfoCallConvExtension callConv) const;
+    bool IsHorizon() const;
     bool IsMustTailCandidate(GenTreeCall* call);
     bool IsLlvmIntrinsic(NamedIntrinsic intrinsicName) const;
 
