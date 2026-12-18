@@ -4,6 +4,9 @@
 #include <assert.h>
 #include <setjmp.h>
 #define NDS_OVERLAY_TEST
+#define NDS_LITERAL_BYTES 32
+const unsigned char __MethodTable_String = 0;
+static unsigned char literal_rom[NDS_LITERAL_BYTES];
 #define NDS_TRACE_ENTRIES 8
 #define LAYOUT_ID 123
 #define armDCacheFlush(dest, size) ((void)0)
@@ -21,6 +24,12 @@ static _Noreturn void fail(unsigned reason)
 
 static bool read_bank(Bank b, unsigned char* dest)
 {
+    if (b.offset >= 4)
+    {
+        assert(b.offset + b.size <= NDS_LITERAL_BYTES);
+        memcpy(dest, literal_rom + b.offset, b.size);
+        return !missing;
+    }
     dest[0] = b.offset + corrupt;
     return !missing;
 }
@@ -31,8 +40,28 @@ static bool read_bank(Bank b, unsigned char* dest)
     assert(reason == (code)); \
 } while (0)
 
+static void* test_literal(void)
+{
+    literal_rom[12] = 'D';
+    literal_rom[14] = 'S';
+    uint32_t header[2] = {2, 2166136261u};
+    for (unsigned i = 12; i < 18; i++)
+        header[1] = (header[1] ^ literal_rom[i]) * 16777619u;
+    memcpy(literal_rom + 4, header, 8);
+    void* literal = nds_literal(4);
+    assert(*(const void**)literal == &__MethodTable_String);
+    assert(nds_literal_count == 1 && literals[1]->length == 2 && literals[1]->chars[1] == 'S');
+    assert(nds_literal(0x02004000) == (void*)0x02004000);
+    EXPECT_FAULT(13, nds_literal(5));
+    EXPECT_FAULT(13, nds_literal(0xfffffffc));
+    EXPECT_FAULT(3, nds_literal(20));
+    loading = false;
+    return literal;
+}
+
 int main(void)
 {
+    void* literal = test_literal();
     for (unsigned i = 0; i < BANK_COUNT; i++)
     {
         uint32_t hash = (2166136261u ^ i) * 16777619u;
@@ -71,6 +100,7 @@ int main(void)
     assert(nds_events[0] == 0x80000000 && nds_events[1] == 0x80000001 && nds_events[2] == 1);
     assert(nds_events[3] == 0x40000000);
     assert(nds_leave() == 123 && !depth);
+    assert(nds_literal(4) == literal && nds_literal_count == 1);
     EXPECT_FAULT(9, nds_leave());
     for (unsigned i = 0; i < MAX_DEPTH; i++)
         nds_enter(0, i);

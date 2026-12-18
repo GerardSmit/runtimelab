@@ -728,7 +728,7 @@ namespace ILCompiler.DependencyAnalysis
             objData.EmitShort(interfaceCountReservation, checked((short)numberOfInterfaceSlots));
 
             OutputTypeManagerIndirection(factory, ref objData);
-            OutputWritableData(factory, ref objData);
+            OutputWritableData(factory, ref objData, relocsOnly); // NAOT-LLVM: inline cache initialization.
             OutputDispatchMap(factory, ref objData);
             OutputFinalizerMethod(factory, ref objData);
             OutputSealedVTable(factory, relocsOnly, ref objData);
@@ -1095,9 +1095,17 @@ namespace ILCompiler.DependencyAnalysis
                 objData.EmitPointerReloc(factory.TypeManagerIndirection);
         }
 
-        protected void OutputWritableData(NodeFactory factory, ref ObjectDataBuilder objData)
+        protected void OutputWritableData(NodeFactory factory, ref ObjectDataBuilder objData, bool relocsOnly) // NAOT-LLVM: inline cache initialization.
         {
-            if (_writableDataNode != null)
+            // NAOT-LLVM: static DS tables are writable. Store the RuntimeType cache in the slot itself.
+            if (factory.TypeSystemContext.NdsInlineTypeCache)
+            {
+                if (!relocsOnly && _writableDataNode != null && GetFrozenRuntimeTypeNode(factory) is { Marked: true } cached)
+                    objData.EmitPointerReloc(cached);
+                else
+                    objData.EmitZeroPointer();
+            }
+            else if (_writableDataNode != null)
             {
                 if (factory.Target.SupportsRelativePointers)
                     objData.EmitReloc(_writableDataNode, RelocType.IMAGE_REL_BASED_RELPTR32);

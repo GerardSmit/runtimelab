@@ -90,6 +90,71 @@ static _Noreturn void fail(unsigned reason)
 }
 #endif
 
+#if NDS_LITERAL_BYTES
+#include <stdlib.h>
+
+// The DS host uses the non-moving, GC-disabled runtime. Strings contain no
+// managed references. Keep the sync word immediately before the object and
+// retain each instance for the lifetime of the program, including bank evictions.
+typedef struct Literal
+{
+    struct Literal* next;
+    uint32_t token, sync;
+    const void* type;
+    uint32_t length;
+    uint16_t chars[];
+} Literal;
+extern const unsigned char __MethodTable_String;
+static Literal* literals[128];
+volatile unsigned nds_literal_count, nds_literal_bytes;
+
+void* nds_literal(uintptr_t token)
+{
+    if (token >= 0x02000000 && token < 0x02380000)
+        return (void*)token; // Also referenced from resident data.
+#ifndef NDS_OVERLAY_TEST
+    unsigned mode;
+    __asm__ volatile ("mrs %0, cpsr" : "=r"(mode));
+    if (((mode & 31) != 31 && (mode & 31) != 16) || (owner && owner != threadGetSelf()))
+        fail(4);
+    owner = threadGetSelf();
+#endif
+    if (loading || token < 4 || (token & 3) || token > NDS_LITERAL_BYTES - 8)
+        fail(13);
+    Literal** bucket = &literals[(token >> 2) % 128];
+    for (Literal* p = *bucket; p; p = p->next)
+        if (p->token == token)
+            return &p->type;
+    loading = true;
+    uint32_t header[2];
+    if (!read_bank((Bank){token, 8, 0}, (unsigned char*)header) ||
+        header[0] >= (NDS_LITERAL_BYTES - token - 8) / 2)
+        fail(13);
+    unsigned bytes = (header[0] + 1) * 2;
+    Literal* p = malloc(sizeof(Literal) + bytes);
+    if (!p)
+        fail(14);
+    unsigned char* text = (unsigned char*)p->chars;
+    if (!read_bank((Bank){token + 8, bytes, 0}, text))
+        fail(2);
+    uint32_t hash = 2166136261u;
+    for (unsigned i = 0; i < bytes; i++)
+        hash = (hash ^ text[i]) * 16777619u;
+    if (hash != header[1] || p->chars[header[0]])
+        fail(3);
+    p->token = token;
+    p->sync = 0;
+    p->type = &__MethodTable_String;
+    p->length = header[0];
+    p->next = *bucket;
+    *bucket = p;
+    nds_literal_count++;
+    nds_literal_bytes += sizeof(Literal) + bytes;
+    loading = false;
+    return &p->type;
+}
+#endif
+
 static unsigned victim(void)
 {
     for (unsigned i = 0; i < SLOT_COUNT; i++)

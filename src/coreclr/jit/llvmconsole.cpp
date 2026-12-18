@@ -422,7 +422,7 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
 
             // A switch table can hold addresses inside its function. The DS
             // overlay packer must be able to move a body between cache slots.
-            if (profile == ConsoleCpu::Arm9 && ndsThumb == 2)
+            if (profile == ConsoleCpu::Arm9 && ndsThumb >= 2)
                 function.addFnAttr("no-jump-tables", "true");
 
             if (function.hasFnAttribute(llvm::Attribute::Hot))

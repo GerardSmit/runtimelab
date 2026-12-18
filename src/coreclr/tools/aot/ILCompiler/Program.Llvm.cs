@@ -80,6 +80,7 @@ namespace ILCompiler
                     throw new CommandLineException($"NdsStaticTypes cannot include {assembly}.");
             }
 
+            context.NdsInlineTypeCache = switches.GetValueOrDefault("Internal.Runtime.NdsInlineTypeCache");
             return MetadataManagerOptions.OmitTypeLoaderLookups;
         }
 

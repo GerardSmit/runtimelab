@@ -407,6 +407,7 @@ def plan(args):
     entries = []
     matches = set()
     objects = []
+    has_tokens = False
     args.out.mkdir(exist_ok=True, parents=True)
     for path in args.objects:
         require(path.name not in objects, f'Duplicate object {path}')
@@ -414,6 +415,7 @@ def plan(args):
                 'Do not overwrite original compiler output')
         objects.append(path.name)
         elf = Elf(path, 1)
+        has_tokens |= any(n.startswith('__Rom_') for n, *_ in elf.symbols)
         flow.scan(elf)
         changes = {}
         for i, section in enumerate(elf.names):
@@ -499,6 +501,15 @@ def plan(args):
         raise
     verify(capacity, colors, slots)
     report['colors'] = colors
+    assignments = ''
+    require(not (has_tokens and config.get('noIo')), 'NDS160 noIo cannot guarantee lazy literal availability')
+    if args.emit and has_tokens:
+        from literals import split_literals
+        info, assignments = split_literals([args.out/name for name in objects], args.out, Elf, require)
+        if info:
+            info['sha256'] = hashlib.sha256((args.out/'literals.bin').read_bytes()).hexdigest()
+            report['literals'] = info
+            print(f"{info['count']} ROM literals, {info['saved']} B removed from frozen data")
     report['layout_id'] = int(hashlib.sha256(json.dumps(report, sort_keys=True).encode()).hexdigest()[:8], 16)
     output.write_text(json.dumps(report, indent=2))
     if not args.emit:
@@ -516,7 +527,7 @@ def plan(args):
     .ovpayload 0x08000000 : {{ {payloads} }} :NONE
 }}
 '''
-    (args.out/'bank.ld').write_text(script)
+    (args.out/'bank.ld').write_text(script + '\n' + assignments + '\n')
     gates = ['.syntax unified', '.thumb', '.section .text.nds_gates,"ax"', '.balign 4',
              '.global nds_entries', 'nds_entries:']
     for i, e in enumerate(entries):
@@ -536,7 +547,8 @@ def plan(args):
         header.append(f'    {end_index},')
     header.extend(['};', 'static const bool locked[BANK_COUNT] = {'])
     header.extend('    true,' if b in preload else '    false,' for b in banks)
-    (args.out/'layout.h').write_text('\n'.join(header)+'\n};\n')
+    (args.out/'layout.h').write_text('\n'.join(header)+'\n};\n' +
+                                    f"#define NDS_LITERAL_BYTES {report.get('literals', {}).get('bytes', 0)}\n")
 
 
 def pack(args):
@@ -579,6 +591,10 @@ def pack(args):
         pos += e['size']
     require(pos == len(data), 'NDS140 payload padding or link-time veneers')
     packed = bytearray()
+    if 'literals' in report:
+        packed.extend((args.out/'literals.bin').read_bytes())
+        require(hashlib.sha256(packed).hexdigest() == report['literals']['sha256'],
+                'NDS140 changed ROM literals')
     directory = bytearray()
     for b, body in banks.items():
         body.extend(offsets[b])

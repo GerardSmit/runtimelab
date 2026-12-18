@@ -28,6 +28,8 @@ namespace ILCompiler
         public bool LlvmInt128ByValue { get; set; }
         public bool LlvmPairedSingles { get; set; }
         public bool LlvmAlignUnwindPointers { get; set; }
+        public bool NdsInlineTypeCache { get; set; }
+        public int WritableDataField => (int)Internal.Runtime.EETypeField.ETF_WritableData;
 
         /// <summary>
         /// The struct classifier of the target. It is set by the host (ILCompiler.RyuJit's "LlvmStructClassifiers"),

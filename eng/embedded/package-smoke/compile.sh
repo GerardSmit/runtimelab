@@ -88,6 +88,11 @@ case $os in
         arch=arm
         thumb=1
         if [[ ${NDS_MOVABLE_CODE:-OFF} == ON ]]; then thumb=2; fi
+        if [[ ${NDS_ROM_STRINGS:-OFF} == ON ]]; then thumb=3; fi
+        if [[ ${NDS_INLINE_TYPE_CACHE:-OFF} == ON ]]; then
+            [[ $static_types == ON ]] || { echo "NDS_INLINE_TYPE_CACHE requires NDS_STATIC_TYPES=ON" >&2; exit 1; }
+            opts+=(--feature:Internal.Runtime.NdsInlineTypeCache=true)
+        fi
         opts+=("--codegenopt:LlvmNdsThumb=$thumb" --codegenopt:LlvmConsoleOz=1)
         ;;
     horizon|vita) arch=arm ;;

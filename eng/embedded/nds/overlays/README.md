@@ -70,7 +70,7 @@ and dispatch to the final ten. This exercises the second group of resident Thumb
 
 ## Reduce DS memory at compile time
 
-Rebuild ILC and its LLVM32 JIT together. Both switches below are optional. Set them
+Rebuild ILC and its LLVM32 JIT together. The switches below are optional. Set them
 when running compile.sh, then link the resulting objects with the same SDK.
 
 ```bash
@@ -90,6 +90,33 @@ NDS_STATIC_TYPES=ON NDS_MOVABLE_CODE=ON bash "$smoke/compile.sh" nds \
   jump tables and shares allocation helpers under size optimization. More bodies
   can move without embedding code addresses. Check the linked result, since a
   chain of comparisons can increase code size and execution time.
+
+* NDS_INLINE_TYPE_CACHE requires NDS_STATIC_TYPES. It stores the cached RuntimeType
+  reference directly in each writable method table. The compiler changes the CoreLib
+  accessor and table initializer together. Recompile all managed code as one image.
+* NDS_ROM_STRINGS selects `--codegenopt:LlvmNdsThumb=3`, including the movable code
+  settings. Use Overlay with the single-threaded, GC-disabled package host. The
+  packer keeps statically referenced strings resident and moves other literals to
+  checksummed UTF-16 records in banks.bin. The first use reads the record and
+  allocates a permanent native object. The loader preserves identity across evictions.
+  Leave noIo unset because a first use can read from storage.
+
+To test both features, rebuild the Entities project above with
+`-p:DefineConstants=OVERLAY_LITERALS` and use a separate output directory. Run
+
+```bash
+NDS_STATIC_TYPES=ON NDS_INLINE_TYPE_CACHE=ON NDS_ROM_STRINGS=ON \
+  bash "$smoke/compile.sh" nds "$OUT/src/bin/Release/net11.0/Entities.dll"
+NDS_CODE_MODE=Overlay NDS_OVERLAY_RULES="$ov/test/entities.json" bash "$smoke/link.sh" nds
+```
+
+Expect result 100 after Unicode, embedded null, type and string identity checks.
+The plan's literals.saved field measures frozen bytes removed at startup. Budget
+separately for the literals touched during play. Watch nds_literal_count and
+nds_literal_bytes in the debugger. The byte counter excludes allocator overhead.
+The cache grows for the program lifetime. A program that touches every literal can
+consume more RAM than a resident string table. Fault 13 indicates an invalid
+literal record or reentry and fault 14 indicates allocation failure.
 
 ## Select code
 
