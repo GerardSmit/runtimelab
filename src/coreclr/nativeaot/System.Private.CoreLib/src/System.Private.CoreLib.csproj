@@ -604,9 +604,6 @@
 
   <Import Project="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System.Private.CoreLib.Shared.projitems" Label="Shared" />
 
-  <!-- NAOT-LLVM: Include the runtime helpers used by LLVM intrinsic lowering. -->
-  <Import Project="LlvmIntrinsics.props" Condition="'$(NativeAotLlvm)' == 'true'" />
-
   <!-- NAOT-LLVM: stamp the output with its byte order and offsets, see LlvmFlavor.targets. -->
   <Import Project="LlvmFlavor.targets" Condition="'$(NativeAotLlvm)' == 'true'" />
 

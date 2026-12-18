@@ -1,5 +1,0 @@
-<Project>
-  <ItemGroup Condition="'$(Platform)' == 'x64' or '$(Platform)' == 'x86'">
-    <Compile Include="System\Runtime\Intrinsics\X86\X86Base.Llvm.cs" />
-  </ItemGroup>
-</Project>

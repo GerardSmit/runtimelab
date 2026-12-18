@@ -40,7 +40,7 @@ namespace ILCompiler
                     name.Append(container.GetName()).Append('_');
                 }
                 name.Append(type.HasInstantiation ? "Vector" : type.GetName()).Append('_').Append(method.GetName());
-                TypeDesc[] parameters = new TypeDesc[method.Signature.Length + 1];
+                TypeDesc[] parameters = new TypeDesc[method.Signature.Length + (method.Name == "DivRem"u8 ? 2 : 1)];
                 Array.Fill(parameters, Context.GetWellKnownType(WellKnownType.IntPtr));
                 for (int i = 0; i < method.Signature.Length; i++)
                 {
@@ -183,6 +183,18 @@ namespace ILCompiler
                 code.EmitLabel(valid);
             }
 
+            bool divide = method.Name == "DivRem"u8;
+            Internal.IL.Stubs.ILLocalVariable overflow = default;
+            if (divide)
+            {
+                ILCodeLabel nonzero = emitter.NewCodeLabel();
+                code.EmitLdArg(2);
+                code.Emit(ILOpcode.brtrue, nonzero);
+                code.EmitCallThrowHelper(emitter, method.Context.GetHelperEntryPoint("ThrowHelpers"u8, "ThrowDivideByZeroException"u8));
+                code.EmitLabel(nonzero);
+                overflow = emitter.NewLocal(method.Context.GetWellKnownType(WellKnownType.Int32));
+            }
+
             Internal.IL.Stubs.ILLocalVariable result = default;
             if (sig.ReturnType.IsVoid)
                 code.EmitLdc(0);
@@ -197,7 +209,20 @@ namespace ILCompiler
                 code.EmitLdArga(i);
                 code.Emit(ILOpcode.conv_u);
             }
+            if (divide)
+            {
+                code.EmitLdLoca(overflow);
+                code.Emit(ILOpcode.conv_u);
+            }
             code.Emit(ILOpcode.call, emitter.NewToken(marker));
+            if (divide)
+            {
+                ILCodeLabel valid = emitter.NewCodeLabel();
+                code.EmitLdLoc(overflow);
+                code.Emit(ILOpcode.brfalse, valid);
+                code.EmitCallThrowHelper(emitter, method.Context.GetHelperEntryPoint("ThrowHelpers"u8, "ThrowOverflowException"u8));
+                code.EmitLabel(valid);
+            }
             if (!sig.ReturnType.IsVoid)
                 code.EmitLdLoc(result);
             code.Emit(ILOpcode.ret);

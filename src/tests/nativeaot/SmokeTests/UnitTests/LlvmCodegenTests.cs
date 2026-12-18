@@ -308,8 +308,28 @@ internal static class LlvmCodegenTests
             if (X86Base.DivRem((uint)value, 1u, 3u) != (1431655781u, 1u) ||
                 X86Base.DivRem((uint)value, -1, 3) != (-1431655749, -1))
                 throw new Exception("Incorrect x86 division");
+            try
+            {
+                _ = X86Base.DivRem((uint)value, 0u, 0u);
+                throw new Exception("Missing x86 divide-by-zero exception");
+            }
+            catch (DivideByZeroException) { }
+            try
+            {
+                _ = X86Base.DivRem((uint)value, 3u, 3u);
+                throw new Exception("Missing x86 quotient overflow");
+            }
+            catch (OverflowException) { }
             if (X86Base.X64.IsSupported)
             {
+                if (X86Base.X64.DivRem(1ul << 63, -1L, 1L) != (long.MinValue, 0L))
+                    throw new Exception("Incorrect minimum signed quotient");
+                try
+                {
+                    _ = X86Base.X64.DivRem(1ul << 63, -1L, -1L);
+                    throw new Exception("Missing signed quotient overflow");
+                }
+                catch (OverflowException) { }
                 if (X86Base.X64.DivRem(2ul, 1ul, 3ul) != (6148914691236517206ul, 0ul) ||
                     X86Base.X64.DivRem(1ul, -1L, 2L) != (-long.MaxValue, -1L) ||
                     Math.BigMul(value, ulong.MaxValue, out ulong low) != value - 1 || low != 0 - value ||

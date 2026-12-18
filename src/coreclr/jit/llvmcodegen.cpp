@@ -2543,11 +2543,11 @@ void Llvm::buildCall(GenTreeCall* call)
 
     llvm::FunctionCallee llvmFuncCallee = consumeCallTarget(call);
 #ifdef FEATURE_HW_INTRINSICS
-    // Platform helpers use the managed ABI, including the shadow stack in argument zero.
+    // Intrinsic markers use the managed ABI, including the shadow stack in argument zero.
     if (!call->IsUnmanaged() && (argVec.Height() != 0) && llvm::isa<Function>(llvmFuncCallee.getCallee()))
     {
         StringRef name = llvmFuncCallee.getCallee()->getName();
-        if (!isWasm() && (name.starts_with("Rhp") || name.starts_with("__naot_llvm_")))
+        if (!isWasm() && name.starts_with("__naot_llvm_"))
         {
             if (Value* result = tryBuildPlatformIntrinsic(name, AsRef(argVec).drop_front()))
             {

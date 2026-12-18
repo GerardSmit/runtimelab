@@ -119,8 +119,6 @@ namespace ILCompiler
 
         private MethodIL TryEmitHardwareIntrinsic(MethodDesc method, MetadataType type, MetadataType family)
         {
-            bool avx512 = family.Name == "Avx512F"u8 || family.Name == "Avx512BW"u8 || family.Name == "Avx512CD"u8 ||
-                family.Name == "Avx512DQ"u8 || family.Name == "Avx512Vbmi"u8 || family.Name == "Avx512Vbmi2"u8;
             string id = InstructionSetSupport.GetHardwareIntrinsicId(method.Context.Target.Architecture, type);
             if (!_instructionSetMap.TryGetValue(id, out InstructionSet isa))
                 return null;
@@ -129,47 +127,17 @@ namespace ILCompiler
             if (!required && !instructionSets.IsInstructionSetOptimisticallySupported(isa))
                 return null;
 
-            bool direct = family.Name == "Sve"u8 || family.Name == "Sve2"u8 ||
-                family.Name == "SveSha3"u8 || family.Name == "SveSm4"u8 || family.Name == "Sm4"u8 ||
-                family.Name == "Sha3"u8 ||
-                family.Name == "Sha256"u8 ||
-                family.Name == "Sha1"u8 ||
-                family.Name == "Rdm"u8 ||
-                family.Name == "Dp"u8 ||
-                family.Name == "Crc32"u8 ||
-                family.Name == "Avx10v1"u8 || family.Name == "Avx10v2"u8 ||
-                family.Name == "AvxVnni"u8 || family.Name == "AvxVnniInt8"u8 || family.Name == "AvxVnniInt16"u8 ||
-                family.Name == "Gfni"u8 ||
-                family.Name == "Pclmulqdq"u8 || family.Name == "Aes"u8 ||
-                avx512 || family.Name == "Avx512Bmm"u8 || family.Name == "Fma"u8 || family.Name == "Avx"u8 || family.Name == "Avx2"u8 || family.Name == "AdvSimd"u8 ||
-                family.Name == "Sse"u8 || family.Name == "Sse2"u8 || family.Name == "Sse3"u8 || family.Name == "Ssse3"u8 ||
-                family.Name == "Sse41"u8 || family.Name == "Sse42"u8 || family.Name == "X86Serialize"u8 || family.Name == "Bmi1"u8 || family.Name == "Bmi2"u8;
-            bool popcnt = family.Name == "Popcnt"u8;
-            MetadataType helper = family.Module.GetType("System.Runtime.Intrinsics.Llvm"u8, family.Name, false);
-            if (!direct && !popcnt && family.Name != "Lzcnt"u8 && family.Name != "ArmBase"u8 && helper == null)
-                return null;
-
             if (HardwareIntrinsicHelpers.IsIsSupportedMethod(method))
                 return nestedProvider.GetMethodIL(method);
 
             MethodDesc probe = required ? null : type.GetKnownMethod("get_IsSupported"u8, null);
-            if (direct)
-                return EmitIntrinsic(method, probe);
-
-            if (popcnt && method.Name == "PopCount"u8 ||
+            if (family.Name == "Popcnt"u8 && method.Name == "PopCount"u8 ||
                 family.Name == "X86Base"u8 && (method.Name == "BitScanForward"u8 || method.Name == "BitScanReverse"u8) ||
                 family.Name == "Lzcnt"u8 && method.Name == "LeadingZeroCount"u8 ||
                 family.Name == "ArmBase"u8 && (method.Name == "LeadingZeroCount"u8 || method.Name == "LeadingSignCount"u8))
                 return EmitBitCount(method, probe);
 
-            if (family.Name == "ArmBase"u8)
-                return EmitIntrinsic(method, probe);
-
-            // Complex operations and native calling conventions live in internal runtime helpers.
-            if (type != family)
-                helper = helper?.GetNestedType(type.Name);
-            MethodDesc target = helper?.GetMethod(method.Name, method.Signature);
-            return target == null ? null : EmitCall(method, target, probe);
+            return EmitIntrinsic(method, probe);
         }
 
         private static ILCodeStream StartBody(ILEmitter emitter, MethodDesc probe)

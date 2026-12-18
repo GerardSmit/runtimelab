@@ -34,6 +34,7 @@
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/InlineAsm.h"
 #include "llvmbmi.h"
+#include "llvmx86base.h"
 #include "llvmsse.h"
 #include "llvmavx2.h"
 #include "llvmavx512.h"
@@ -140,8 +141,7 @@ static llvm::Value* lowerVectorOperator(llvm::IRBuilder<>& builder, llvm::String
     return builder.CreateAlignedStore(result, args[0], Align(1));
 }
 
-// Lower direct calls to platform runtime imports. The native helpers are
-// still needed when a caller takes a function pointer to an intrinsic.
+// Consume ILC markers before emitting the call, including in address-taken wrappers.
 Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
 {
     const llvm::Triple& triple = m_context->Module.getTargetTriple();
@@ -222,6 +222,8 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
         }
         else if (triple.isAArch64() && name.starts_with("AdvSimd_"))
             result = lowerAdvSimd(_builder, name, storage);
+        else if (triple.isX86() && name.consume_front("X86Base_"))
+            result = lowerX86Base(_builder, name, storage);
         else if (triple.isX86() && (name.consume_front("Bmi1_") || name.consume_front("Bmi2_")))
             result = lowerBmi(_builder, name, storage);
         else if (triple.isX86() && name.consume_front("Avx512Bmm_"))
@@ -336,10 +338,6 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
         if (result == nullptr)
             NYI("LLVM/native intrinsic");
         return result;
-    }
-    if ((name == "RhpX86Pause") && args.empty() && triple.isX86())
-    {
-        return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse2_pause, ArrayRef<Type*>(), {});
     }
     return nullptr;
 }
