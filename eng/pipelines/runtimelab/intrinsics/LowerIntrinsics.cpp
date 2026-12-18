@@ -7,6 +7,7 @@
 #include "llvm/TargetParser/Triple.h"
 #include "llvmavx2.h"
 #include "llvmavx512.h"
+#include "llvmavx512bmm.h"
 #include "llvmfma.h"
 #include "llvmbmi.h"
 #include "llvmsse.h"
@@ -49,6 +50,10 @@ int main()
         if (operation.consume_front("Bmi1_") || operation.consume_front("Bmi2_"))
         {
             result = lowerBmi(builder, operation, storage);
+        }
+        else if (operation.consume_front("Avx512Bmm_"))
+        {
+            result = lowerAvx512Bmm(builder, operation, storage);
         }
         else if (operation.starts_with("Avx512"))
         {

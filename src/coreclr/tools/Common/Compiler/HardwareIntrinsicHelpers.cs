@@ -84,7 +84,7 @@ namespace ILCompiler
             public const int Vaes = (1 << 15);
             public const int WaitPkg = (1 << 16);
             public const int X86Serialize = (1 << 17);
-            public const int Avx512Bmm = (1 << 18); // NativeAOT does not currently consume this here.
+            public const int Avx512Bmm = (1 << 18); // NAOT-LLVM: Used for the BMM startup check.
 
             public static void AddToBuilder(InstructionSetSupportBuilder builder, int flags)
             {
@@ -140,6 +140,9 @@ namespace ILCompiler
                     builder.AddSupportedInstructionSet("waitpkg");
                 if ((flags & X86Serialize) != 0)
                     builder.AddSupportedInstructionSet("x86serialize");
+                // NAOT-LLVM: Include BMM when targeting the build machine.
+                if ((flags & Avx512Bmm) != 0)
+                    builder.AddSupportedInstructionSet("avx512bmm");
             }
 
             public static int FromInstructionSet(InstructionSet instructionSet)
@@ -164,6 +167,7 @@ namespace ILCompiler
 
                     InstructionSet.X64_AVX512v3 => Avx512v3,
                     InstructionSet.X64_AVX512v3_X64 => Avx512v3,
+                    InstructionSet.X64_AVX512BMM => Avx512Bmm, // NAOT-LLVM: Require BMM only for images targeting it.
 
                     InstructionSet.X64_AVX10v1 => Avx10v1,
                     InstructionSet.X64_AVX10v1_X64 => Avx10v1,

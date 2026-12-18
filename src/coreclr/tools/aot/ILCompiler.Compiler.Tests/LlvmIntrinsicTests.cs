@@ -119,10 +119,12 @@ namespace ILCompiler.Compiler.Tests
         [InlineData(TargetArchitecture.X64, "Avx512DQ", 127)]
         [InlineData(TargetArchitecture.X64, "Avx512Vbmi", 18)]
         [InlineData(TargetArchitecture.X64, "Avx512Vbmi2", 48)]
+        [InlineData(TargetArchitecture.X64, "Avx512Bmm", 7)]
+        [InlineData(TargetArchitecture.X86, "Avx512Bmm", 7)]
         public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected)
         {
             EcmaModule coreLib = LoadCoreLib(arch);
-            var provider = CreateX86Provider(coreLib, "avx512v3");
+            var provider = CreateX86Provider(coreLib, family == "Avx512Bmm" ? "avx512bmm" : "avx512v3");
             var type = coreLib.GetType("System.Runtime.Intrinsics.X86"u8, System.Text.Encoding.UTF8.GetBytes(family));
             IEnumerable<MethodDesc> methods = type.GetMethods();
             if (type.GetNestedType("VL"u8) is MetadataType vl)

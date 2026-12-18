@@ -31,6 +31,7 @@ CASES = {
     "x86-64-v4": (V3 | AVX512, OPTIONAL | EXTENSIONS),
     "avx512,-optimistic": (V3 | AVX512, set()),
     "avx512v3": (V3 | AVX512 | EXTENSIONS, OPTIONAL),
+    "avx512,avx512bmm,-optimistic": (V3 | AVX512 | {"Avx512Bmm"}, set()),
 }
 
 

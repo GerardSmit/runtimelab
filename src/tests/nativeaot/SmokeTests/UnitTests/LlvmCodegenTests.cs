@@ -30,6 +30,15 @@ internal static class LlvmCodegenTests
         TestAvx(3);
         TestAvx2(3);
         TestAvx512(3);
+        if (Avx512Bmm.IsSupported)
+        {
+            Vector512<ushort> x = Vector512.Create((ushort)1);
+            Vector512<ushort> y = Vector512.Create(Vector256.Create((ushort)0x1011), Vector256.Create((ushort)0x1000));
+            Vector512<ushort> product = Avx512Bmm.BitMultiplyMatrix16x16WithXorReduction(x, x, y);
+            if (product.GetElement(0) != 0x1010 || product.GetElement(31) != 0x1001 ||
+                Avx512Bmm.ReverseBits(Vector128.Create((byte)1)).ToScalar() != 128)
+                throw new Exception("Incorrect AVX-512 BMM result");
+        }
         TestFma(1.0f / 8192);
         TestBmi1(0xB0);
         TestBmi2(0xB0);

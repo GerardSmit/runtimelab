@@ -37,6 +37,7 @@
 #include "llvmsse.h"
 #include "llvmavx2.h"
 #include "llvmavx512.h"
+#include "llvmavx512bmm.h"
 #include "llvmfma.h"
 #include "llvmadvsimd.h"
 
@@ -179,6 +180,8 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             result = lowerAdvSimd(_builder, name, storage);
         else if (triple.isX86() && (name.consume_front("Bmi1_") || name.consume_front("Bmi2_")))
             result = lowerBmi(_builder, name, storage);
+        else if (triple.isX86() && name.consume_front("Avx512Bmm_"))
+            result = lowerAvx512Bmm(_builder, name, storage);
         else if (triple.isX86() && name.starts_with("Avx512"))
         {
             Function* function = _builder.GetInsertBlock()->getParent();

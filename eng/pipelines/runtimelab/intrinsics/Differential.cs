@@ -22,7 +22,7 @@ internal static unsafe class Differential
     {
         typeof(Bmi1), typeof(Bmi2), typeof(Sse), typeof(Sse2), typeof(Sse3),
         typeof(Ssse3), typeof(Sse41), typeof(Avx), typeof(Avx2), typeof(Fma),
-        typeof(Avx512F), typeof(Avx512BW), typeof(Avx512CD), typeof(Avx512DQ), typeof(Avx512Vbmi), typeof(Avx512Vbmi2),
+        typeof(Avx512F), typeof(Avx512BW), typeof(Avx512CD), typeof(Avx512DQ), typeof(Avx512Vbmi), typeof(Avx512Vbmi2), typeof(Avx512Bmm),
     };
 
     private static readonly MethodInfo s_read = GetHelper(nameof(Read));
@@ -117,8 +117,9 @@ internal static unsafe class Differential
         int methods = 0;
         foreach (MethodInfo method in GetMethods())
         {
-            // Generate and verify every lowering, then execute only families available on this CPU.
-            if (!(bool)method.DeclaringType!.GetProperty("IsSupported", BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)!.GetValue(null)!)
+            // BMM uses portable operations, so it can also run against a scalar reference.
+            if (method.DeclaringType != typeof(Avx512Bmm) &&
+                !(bool)method.DeclaringType!.GetProperty("IsSupported", BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)!.GetValue(null)!)
                 continue;
             string name = EncodeName(method);
             nint native = NativeLibrary.GetExport(library, name);
@@ -176,8 +177,15 @@ internal static unsafe class Differential
 
             try
             {
-                object? result = method.Invoke(null, args);
-                writer?.Invoke(null, new object?[] { (nint)(data + 6 * SlotBytes), result });
+                if (method.DeclaringType == typeof(Avx512Bmm) && !Avx512Bmm.IsSupported)
+                {
+                    ReferenceBmm(method, data, expected);
+                }
+                else
+                {
+                    object? result = method.Invoke(null, args);
+                    writer?.Invoke(null, new object?[] { (nint)(data + 6 * SlotBytes), result });
+                }
             }
             catch (TargetInvocationException ex)
             {
@@ -201,6 +209,47 @@ internal static unsafe class Differential
         }
 
         return failures;
+    }
+
+    private static void ReferenceBmm(MethodInfo method, byte* data, Span<byte> expected)
+    {
+        int bytes = (int)s_sizeOf.MakeGenericMethod(method.ReturnType).Invoke(null, null)!;
+        if (method.Name == "ReverseBits")
+        {
+            for (int i = 0; i < bytes; i++)
+            {
+                int reversed = 0;
+                for (int bit = 0; bit < 8; bit++)
+                    reversed |= ((data[i] >> bit) & 1) << (7 - bit);
+                expected[i] = (byte)reversed;
+            }
+            return;
+        }
+
+        bool xor = method.Name.Contains("Xor", StringComparison.Ordinal);
+        new ReadOnlySpan<byte>(data, bytes).CopyTo(expected);
+        Span<ushort> output = MemoryMarshal.Cast<byte, ushort>(expected);
+        ushort* left = (ushort*)(data + SlotBytes);
+        ushort* right = (ushort*)(data + 2 * SlotBytes);
+        for (int block = 0; block < bytes / 2; block += 16)
+        {
+            for (int row = 0; row < 16; row++)
+            {
+                for (int column = 0; column < 16; column++)
+                {
+                    for (int k = 0; k < 16; k++)
+                    {
+                        if (((left[block + row] >> k) & (right[block + k] >> column) & 1) != 0)
+                        {
+                            if (xor)
+                                output[block + row] ^= (ushort)(1 << column);
+                            else
+                                output[block + row] |= (ushort)(1 << column);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // LLVM can commute the multiplicands. If both are NaNs, either payload can
