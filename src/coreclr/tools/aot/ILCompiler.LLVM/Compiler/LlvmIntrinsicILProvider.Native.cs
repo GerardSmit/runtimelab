@@ -111,6 +111,8 @@ namespace ILCompiler
                         int size = ((MetadataType)sig[2]).Name == "Vector64`1"u8 ? 8 : 16;
                         max = size / (sig[2].Instantiation[0].Category == TypeFlags.Int16 ? 2 : 4) - 1;
                     }
+                    if (method.Name == "XorRotateRight"u8)
+                        max = 63;
                     if (min == 0 && max == 255)
                         continue;
                     ILCodeLabel valid = emitter.NewCodeLabel();

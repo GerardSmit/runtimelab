@@ -217,6 +217,69 @@ class ArmCryptoLowering
         return call(id, FixedVectorType::get(m_builder.getInt32Ty(), 4));
     }
 
+    Value* xorRotateRight(Type* words)
+    {
+        Value* left = load(words, 0);
+        Value* right = load(words, 1);
+        Value* count = load(m_builder.getInt8Ty(), 2);
+        llvm::BasicBlock* entry = m_builder.GetInsertBlock();
+        Function* function = entry->getParent();
+        LLVMContext& context = m_builder.getContext();
+        llvm::BasicBlock* done = llvm::BasicBlock::Create(context, "xar.done", function);
+        if (m_builder.GetInsertPoint() != entry->end())
+        {
+            done->splice(done->end(), entry, m_builder.GetInsertPoint(), entry->end());
+            if (done->getTerminator() != nullptr)
+            {
+                done->replaceSuccessorsPhiUsesWith(entry, done);
+            }
+            m_builder.SetInsertPoint(entry);
+        }
+
+        // XAR requires an immediate, and the managed body checks the range.
+        // LLVM folds the switch to a single instruction for a constant count.
+        constexpr unsigned Count = 64;
+        llvm::BasicBlock* invalid = llvm::BasicBlock::Create(context, "xar.invalid", function, done);
+        SwitchInst* dispatch = m_builder.CreateSwitch(count, invalid, Count);
+        m_builder.SetInsertPoint(invalid);
+        m_builder.CreateUnreachable();
+        m_builder.SetInsertPoint(done, done->begin());
+        PHINode* result = m_builder.CreatePHI(words, Count);
+        for (unsigned index = 0; index < Count; index++)
+        {
+            llvm::BasicBlock* block = llvm::BasicBlock::Create(context, "xar.immediate", function, done);
+            dispatch->addCase(m_builder.getInt8(index), block);
+            m_builder.SetInsertPoint(block);
+            Value* value = m_builder.CreateIntrinsic(Intrinsic::aarch64_crypto_xar,
+                                                     {left, right, m_builder.getInt64(index)});
+            m_builder.CreateBr(done);
+            result->addIncoming(value, block);
+        }
+        m_builder.SetInsertPoint(done, std::next(result->getIterator()));
+        return result;
+    }
+
+    Value* sha3(StringRef name)
+    {
+        if (name == "BitwiseClearXor" || name == "Xor")
+        {
+            Type* bytes = FixedVectorType::get(m_builder.getInt8Ty(), 16);
+            Intrinsic::ID id = name == "BitwiseClearXor" ? Intrinsic::aarch64_crypto_bcaxu : Intrinsic::aarch64_crypto_eor3u;
+            return m_builder.CreateIntrinsic(id, {bytes}, {load(bytes, 0), load(bytes, 1), load(bytes, 2)});
+        }
+
+        Type* words = FixedVectorType::get(m_builder.getInt64Ty(), 2);
+        if (name == "BitwiseRotateLeftBy1AndXor")
+        {
+            return call(Intrinsic::aarch64_crypto_rax1, words);
+        }
+        if (name == "XorRotateRight")
+        {
+            return xorRotateRight(words);
+        }
+        return nullptr;
+    }
+
 public:
     ArmCryptoLowering(IRBuilder<>& builder, ArrayRef<Value*> storage) : m_builder(builder), m_storage(storage)
     {
@@ -241,6 +304,7 @@ public:
             .Case("Rdm", &ArmCryptoLowering::roundedDoublingMultiply)
             .Case("Sha1", &ArmCryptoLowering::sha1)
             .Case("Sha256", &ArmCryptoLowering::sha256)
+            .Case("Sha3", &ArmCryptoLowering::sha3)
             .Default(nullptr);
         Value* value = lowerFamily == nullptr ? nullptr : (this->*lowerFamily)(name);
         return value == nullptr ? nullptr : m_builder.CreateAlignedStore(value, m_storage[0], Align(1));
