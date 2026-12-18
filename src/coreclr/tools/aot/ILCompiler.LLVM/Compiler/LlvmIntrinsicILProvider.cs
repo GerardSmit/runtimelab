@@ -146,7 +146,7 @@ namespace ILCompiler
                 family.Name == "Sse41"u8 || family.Name == "Sse42"u8 || family.Name == "X86Serialize"u8 || family.Name == "Bmi1"u8 || family.Name == "Bmi2"u8;
             bool popcnt = family.Name == "Popcnt"u8;
             MetadataType helper = family.Module.GetType("System.Runtime.Intrinsics.Llvm"u8, family.Name, false);
-            if (!direct && !popcnt && family.Name != "Lzcnt"u8 && helper == null)
+            if (!direct && !popcnt && family.Name != "Lzcnt"u8 && family.Name != "ArmBase"u8 && helper == null)
                 return null;
 
             if (HardwareIntrinsicHelpers.IsIsSupportedMethod(method))
@@ -161,6 +161,9 @@ namespace ILCompiler
                 family.Name == "Lzcnt"u8 && method.Name == "LeadingZeroCount"u8 ||
                 family.Name == "ArmBase"u8 && (method.Name == "LeadingZeroCount"u8 || method.Name == "LeadingSignCount"u8))
                 return EmitBitCount(method, probe);
+
+            if (family.Name == "ArmBase"u8)
+                return EmitIntrinsic(method, probe);
 
             // Complex operations and native calling conventions live in internal runtime helpers.
             if (type != family)

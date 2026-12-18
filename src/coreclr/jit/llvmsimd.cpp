@@ -182,6 +182,27 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
         Value* result = nullptr;
         if (name.consume_front("Vector_op_"))
             result = lowerVectorOperator(_builder, name, storage);
+        else if (triple.isAArch64() && name.consume_front("ArmBase_"))
+        {
+            name.consume_front("Arm64_");
+            if (name == "Yield")
+                return _builder.CreateIntrinsic(llvm::Intrinsic::aarch64_hint, {}, {_builder.getInt32(1)});
+            Type* type = name.ends_with("32") ? _builder.getInt32Ty() : _builder.getInt64Ty();
+            Value* value = _builder.CreateAlignedLoad(type, storage[1], llvm::Align(1));
+            if (name.starts_with("ReverseElementBits_"))
+                result = _builder.CreateUnaryIntrinsic(llvm::Intrinsic::bitreverse, value);
+            else if (name.starts_with("MultiplyHigh_"))
+            {
+                bool isSigned = name.ends_with("_Int64");
+                Value* right = _builder.CreateAlignedLoad(type, storage[2], llvm::Align(1));
+                Type* wide = _builder.getInt128Ty();
+                Value* product = _builder.CreateMul(_builder.CreateIntCast(value, wide, isSigned),
+                                                    _builder.CreateIntCast(right, wide, isSigned));
+                result = _builder.CreateTrunc(_builder.CreateLShr(product, 64), type);
+            }
+            if (result != nullptr)
+                return _builder.CreateAlignedStore(result, storage[0], llvm::Align(1));
+        }
         else if (triple.isAArch64() && name.starts_with("Sve"))
         {
             Function* function = _builder.GetInsertBlock()->getParent();
@@ -319,25 +340,6 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
     if ((name == "RhpX86Pause") && args.empty() && triple.isX86())
     {
         return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse2_pause, ArrayRef<Type*>(), {});
-    }
-    if ((name == "RhpArmYield") && args.empty() && triple.isAArch64())
-    {
-        return _builder.CreateIntrinsic(llvm::Intrinsic::aarch64_hint, {}, {_builder.getInt32(1)});
-    }
-    if ((args.size() == 1) && (((name == "RhpArmReverseBits32") && args[0]->getType()->isIntegerTy(32)) ||
-                               ((name == "RhpArmReverseBits64") && args[0]->getType()->isIntegerTy(64))))
-    {
-        return _builder.CreateUnaryIntrinsic(llvm::Intrinsic::bitreverse, args[0]);
-    }
-    bool isSigned = name == "RhpMultiplyHighSigned";
-    if ((isSigned || (name == "RhpMultiplyHigh")) && (args.size() == 2) &&
-        args[0]->getType()->isIntegerTy(64) && args[1]->getType()->isIntegerTy(64))
-    {
-        Type* wide = _builder.getInt128Ty();
-        Value* left = _builder.CreateIntCast(args[0], wide, isSigned);
-        Value* right = _builder.CreateIntCast(args[1], wide, isSigned);
-        Value* high = _builder.CreateLShr(_builder.CreateMul(left, right), 64);
-        return _builder.CreateTrunc(high, _builder.getInt64Ty());
     }
     return nullptr;
 }

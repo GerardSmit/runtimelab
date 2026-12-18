@@ -37,48 +37,9 @@ FCIMPL4(uint64_t, RhpX86Divide, uint64_t lower, uint64_t upper, uint64_t divisor
 FCIMPLEND
 #endif
 
-#elif defined(HOST_ARM64)
-
-#ifdef _MSC_VER
-#include <intrin.h>
-#include <arm64intr.h>
 #endif
 
-FCIMPL0(void, RhpArmYield)
-{
-#ifdef _MSC_VER
-    __yield();
-#else
-    __asm__ volatile ("yield");
-#endif
-}
-FCIMPLEND
-
-FCIMPL1(uint32_t, RhpArmReverseBits32, uint32_t value)
-{
-#ifdef _MSC_VER
-    return __rbit(value);
-#else
-    __asm__("rbit %w0, %w1" : "=r"(value) : "r"(value));
-    return value;
-#endif
-}
-FCIMPLEND
-
-FCIMPL1(uint64_t, RhpArmReverseBits64, uint64_t value)
-{
-#ifdef _MSC_VER
-    return __rbitll(value);
-#else
-    __asm__("rbit %0, %1" : "=r"(value) : "r"(value));
-    return value;
-#endif
-}
-FCIMPLEND
-
-#endif
-
-#if defined(HOST_AMD64) || defined(HOST_ARM64)
+#if defined(HOST_AMD64)
 FCIMPL2(uint64_t, RhpMultiplyHigh, uint64_t left, uint64_t right)
 {
 #ifdef _MSC_VER
