@@ -189,7 +189,7 @@ internal static unsafe partial class Differential
     // Include the unmanaged transition and dispatcher on both sides.
     // Alternate order and report medians without a timing-based pass threshold.
     private static void Benchmark(delegate* unmanaged<int, byte*, int> stock,
-                                  delegate* unmanaged<int, byte*, int> llvm, byte* p)
+                                  delegate* unmanaged<int, byte*, int> llvm, byte* p, bool allLengths)
     {
         static double Measure(delegate* unmanaged<int, byte*, int> run, byte* data)
         {
@@ -202,9 +202,10 @@ internal static unsafe partial class Differential
         }
 
         double[] a = new double[21], b = new double[21];
-        foreach (byte limit in new byte[] { 0, 1, 2, 4, 8, 16, 128, 255 })
+        int[] limits = allLengths ? Enumerable.Range(0, 256).ToArray() : new[] { 0, 1, 2, 4, 8, 16, 128, 255 };
+        foreach (int limit in limits)
         {
-            p[128] = limit;
+            p[128] = (byte)limit;
             Measure(stock, p);
             Measure(llvm, p);
             for (int i = 0; i < a.Length; i++)
@@ -259,10 +260,10 @@ internal static unsafe partial class Differential
         byte* a = (byte*)NativeMemory.AlignedAlloc(BufferBytes * 2, 64);
         byte* b = a + BufferBytes;
         Span<byte> data = new(a, BufferBytes), other = new(b, BufferBytes);
-        if (args[0] == "--benchmark")
+        if (args[0] is "--benchmark" or "--benchmark-all")
         {
             new Random(13).NextBytes(data);
-            Benchmark(stock, llvm, a);
+            Benchmark(stock, llvm, a, args[0] == "--benchmark-all");
             NativeMemory.AlignedFree(a);
             return 0;
         }

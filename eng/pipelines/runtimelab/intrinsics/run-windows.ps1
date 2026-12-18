@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory)][string] $CoreLib,
     [Parameter(Mandatory)][string] $AotSdk,
     [switch] $Benchmark,
+    [switch] $BenchmarkAll,
     [int[]] $Seeds = @(13, 72345, 20261218, 123456789),
     [ValidateRange(1, 1000000)][int] $Iterations = 2048
 )
@@ -97,7 +98,9 @@ try {
         iphlpapi.lib kernel32.lib mswsock.lib ncrypt.lib normaliz.lib ntdll.lib ole32.lib oleaut32.lib secur32.lib `
         Synchronization.lib user32.lib version.lib ws2_32.lib
 
-    if ($Benchmark) {
+    if ($BenchmarkAll) {
+        Invoke-Checked dotnet $hostDll --benchmark-all
+    } elseif ($Benchmark) {
         Invoke-Checked dotnet $hostDll --benchmark
     }
 
