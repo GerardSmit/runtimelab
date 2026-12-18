@@ -196,6 +196,29 @@ WasmSimd can pass via scalar fallback. Inspect the emitted instructions to
 check hardware SIMD use. The 3DS thunk pool contains four static blocks of
 63 entry points each. Exhaustion returns an allocation failure.
 
+## 3DS size builds
+
+Set `LLVM_OPTIMIZATION=Oz` when running `compile.sh horizon`. The Horizon
+backend preserves word alignment on naturally aligned managed struct
+arguments passed by value. For size builds it also shares the runtime
+allocation helper when a size-optimized method calls the same helper
+more than once. A single allocation site keeps its inline fast path.
+Methods marked `AggressiveOptimization` keep their fast paths too.
+
+For external Clang builds using `--codegenopt:Target=armv6k-unknown-linux-gnueabihf`,
+pass `--codegenopt:LlvmConsoleOz=1` to ILC as well as `-Oz` to Clang.
+The ILC switch opts this triple into the Horizon alignment and allocation
+rules. Use the same calling convention for every managed module.
+
+When linking externally with devkitARM, write a linker map alongside the
+ELF with the same base name (for example, `-Wl,-Map,app.map`). Run these
+steps before packaging, as in [link.sh](link.sh).
+
+```bash
+python3 eng/embedded/package-smoke/specialize-arm-unwind.py horizon app.elf
+python3 eng/embedded/validate-instructions.py horizon app.elf --strict
+```
+
 ## Console code generation
 
 These measurements use the same PackageSmoke input and SDK per target. The
@@ -248,7 +271,8 @@ bash "$smoke/link.sh" "$target"
 
 The check inspects managed object files for local-exec TLS relocations and
 a compact copy method. The ROM checks both directions of overlap and
-self-copy. Each timed sample copies 512 unaligned blocks of 8 KiB. The
+self-copy. It also forwards a struct from a packed field at offset one.
+Each timed sample copies 512 unaligned blocks of 8 KiB. The
 display shows elapsed milliseconds followed by the sample number. The
 last line should read `PackageSmoke 100 0`.
 
