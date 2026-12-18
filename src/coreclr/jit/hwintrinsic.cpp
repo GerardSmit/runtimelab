@@ -1306,6 +1306,12 @@ NamedIntrinsic HWIntrinsicInfo::lookupId(Compiler*         comp,
         return NI_Illegal;
     }
 
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: Only advertise general vector acceleration on full-width SIMD hardware.
+    if (isHardwareAcceleratedProp && isa == InstructionSet_Vector128 && comp->m_llvm->SupportsNativeVector128() &&
+        comp->m_llvm->PrefersScalarVectorFallback())
+        return NI_IsSupported_False;
+#endif
     if (isSupportedProp || isHardwareAcceleratedProp)
     {
         // The `compSupportsHWIntrinsic` above validates `compSupportsIsa` indicating
