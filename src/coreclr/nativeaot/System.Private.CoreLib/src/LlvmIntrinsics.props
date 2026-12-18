@@ -2,7 +2,6 @@
   <ItemGroup Condition="'$(Platform)' == 'x64' or '$(Platform)' == 'x86'">
     <Compile Include="System\Runtime\Intrinsics\X86\X86Base.Llvm.cs" />
     <Compile Include="System\Runtime\Intrinsics\X86\Sse42.Llvm.cs" />
-    <Compile Include="System\Runtime\Intrinsics\X86\Crypto.Llvm.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(Platform)' == 'arm64'">
     <Compile Include="System\Runtime\Intrinsics\Arm\ArmBase.Llvm.cs" />

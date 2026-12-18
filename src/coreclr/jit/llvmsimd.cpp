@@ -39,6 +39,7 @@
 #include "llvmavx512.h"
 #include "llvmavx512bmm.h"
 #include "llvmfma.h"
+#include "llvmx86extensions.h"
 #include "llvmtargetfeatures.h"
 #include "llvmadvsimd.h"
 
@@ -217,6 +218,9 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             requireVectorFeatures(function, avx2 ? 256 : 128);
             result = avx2 ? lowerAvx2(_builder, name, storage) : lowerAvx(_builder, name, storage);
         }
+
+        else if (triple.isX86())
+            result = lowerX86Extension(_builder, name, storage);
 
         if (result == nullptr)
             NYI("LLVM/native intrinsic");

@@ -40,44 +40,6 @@ FCIMPL3(CPU_FEATURE("sse4.2") uint32_t, RhpSse42Crc32, uint32_t crc, uint32_t da
 }
 FCIMPLEND
 
-// Use unaligned accesses because managed Vector128 storage can be byte-aligned.
-FCIMPL4(CPU_FEATURE("aes,sse2") void, RhpX86Aes, __m128i* state, const __m128i* roundKey, int operation, int control)
-{
-    __m128i value = _mm_loadu_si128(state);
-    __m128i key = _mm_loadu_si128(roundKey);
-    // Matches Aes.Operation in Crypto.Llvm.cs.
-    switch (operation)
-    {
-        case 0: value = _mm_aesenc_si128(value, key); break;
-        case 1: value = _mm_aesenclast_si128(value, key); break;
-        case 2: value = _mm_aesdec_si128(value, key); break;
-        case 3: value = _mm_aesdeclast_si128(value, key); break;
-        case 4: value = _mm_aesimc_si128(value); break;
-        case 5:
-            // AESKEYGENASSIST takes an immediate. Apply a variable round constant
-            // after the instruction to the two rotated words.
-            value = _mm_xor_si128(_mm_aeskeygenassist_si128(value, 0), _mm_set_epi32(control, 0, control, 0));
-            break;
-    }
-    _mm_storeu_si128(state, value);
-}
-FCIMPLEND
-
-FCIMPL3(CPU_FEATURE("pclmul,sse2") void, RhpX86CarrylessMultiply, __m128i* left, const __m128i* right, int control)
-{
-    __m128i a = _mm_loadu_si128(left);
-    __m128i b = _mm_loadu_si128(right);
-    switch (control & 0x11)
-    {
-        case 0x00: a = _mm_clmulepi64_si128(a, b, 0x00); break;
-        case 0x01: a = _mm_clmulepi64_si128(a, b, 0x01); break;
-        case 0x10: a = _mm_clmulepi64_si128(a, b, 0x10); break;
-        case 0x11: a = _mm_clmulepi64_si128(a, b, 0x11); break;
-    }
-    _mm_storeu_si128(left, a);
-}
-FCIMPLEND
-
 #ifdef HOST_AMD64
 FCIMPL2(CPU_FEATURE("sse4.2") uint64_t, RhpSse42Crc32X64, uint64_t crc, uint64_t data)
 {
