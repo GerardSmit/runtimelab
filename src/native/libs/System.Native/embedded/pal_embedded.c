@@ -15,6 +15,10 @@
 
 #include <errno.h>
 #include <pthread.h>
+#ifdef TARGET_HORIZON
+#include <3ds/thread.h>
+#include <3ds/synchronization.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -304,7 +308,18 @@ static struct timespec Deadline(clockid_t clock, int32_t timeoutMilliseconds)
 int32_t SystemNative_LowLevelMonitor_TimedWait(LowLevelMonitor* monitor, int32_t timeoutMilliseconds)
 {
     struct timespec deadline = Deadline(MonitorClock, timeoutMilliseconds);
-    return pthread_cond_timedwait(&monitor->Condition, &monitor->Mutex, &deadline) == 0;
+    int error = pthread_cond_timedwait(&monitor->Condition, &monitor->Mutex, &deadline);
+#ifdef TARGET_NDS
+    // A timed-out gate thread must give the timer and worker threads a turn.
+    // Yield without the monitor held, then restore the caller's lock.
+    if (error == ETIMEDOUT && timeoutMilliseconds > 0)
+    {
+        pthread_mutex_unlock(&monitor->Mutex);
+        EmbeddedPlatformYield();
+        pthread_mutex_lock(&monitor->Mutex);
+    }
+#endif
+    return error == 0;
 }
 
 void SystemNative_LowLevelMonitor_Signal_Release(LowLevelMonitor* monitor)
@@ -313,10 +328,72 @@ void SystemNative_LowLevelMonitor_Signal_Release(LowLevelMonitor* monitor)
     pthread_mutex_unlock(&monitor->Mutex);
 }
 
-// The embedded platforms cannot wait for the value at an address to change (the address arbiter of Horizon cannot wait
-// for a value to be equal), so all waits share one condition. A waiter checks the value under the lock that the
-// waker takes after changing it, so no wake is lost, and a wake that reaches other waiters is one of the spurious
-// wakes that callers handle.
+#ifdef TARGET_HORIZON
+// NAOT-LLVM: A broadcast on libctru's shared condition can wake unrelated
+// workers while the requested worker stays asleep. Give each wait its own
+// sticky event. The lock protects registration and the stack record's lifetime.
+typedef struct HorizonWaiter
+{
+    struct HorizonWaiter* Next;
+    int32_t* Address;
+    LightEvent Event;
+} HorizonWaiter;
+
+static pthread_mutex_t s_futexLock = PTHREAD_MUTEX_INITIALIZER;
+static HorizonWaiter* s_waiters;
+
+int32_t SystemNative_LowLevelFutex_WaitOnAddressTimeout(int32_t* address, int32_t comparand, int32_t timeoutMilliseconds)
+{
+    HorizonWaiter waiter;
+    LightEvent_Init(&waiter.Event, RESET_STICKY);
+    pthread_mutex_lock(&s_futexLock);
+    if (__atomic_load_n(address, __ATOMIC_SEQ_CST) != comparand)
+    {
+        pthread_mutex_unlock(&s_futexLock);
+        return 1;
+    }
+    waiter.Address = address;
+    waiter.Next = s_waiters;
+    s_waiters = &waiter;
+    pthread_mutex_unlock(&s_futexLock);
+
+    if (timeoutMilliseconds < 0)
+        LightEvent_Wait(&waiter.Event);
+    else
+        LightEvent_WaitTimeout(&waiter.Event, (int64_t)timeoutMilliseconds * 1000000);
+
+    pthread_mutex_lock(&s_futexLock);
+    HorizonWaiter** link = &s_waiters;
+    while (*link != &waiter)
+        link = &(*link)->Next;
+    *link = waiter.Next;
+    int32_t signaled = waiter.Address == NULL;
+    pthread_mutex_unlock(&s_futexLock);
+    return signaled;
+}
+
+void SystemNative_LowLevelFutex_WaitOnAddress(int32_t* address, int32_t comparand)
+{
+    SystemNative_LowLevelFutex_WaitOnAddressTimeout(address, comparand, -1);
+}
+
+void SystemNative_LowLevelFutex_WakeByAddressSingle(int32_t* address)
+{
+    pthread_mutex_lock(&s_futexLock);
+    for (HorizonWaiter* waiter = s_waiters; waiter; waiter = waiter->Next)
+    {
+        if (waiter->Address == address)
+        {
+            waiter->Address = NULL;
+            LightEvent_Signal(&waiter->Event);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&s_futexLock);
+}
+#else
+// Other embedded platforms share one condition. A waiter checks the value
+// under the same lock as the waker. Callers handle spurious wakes.
 static pthread_mutex_t s_futexLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t s_futexCondition = PTHREAD_COND_INITIALIZER;
 
@@ -341,6 +418,12 @@ int32_t SystemNative_LowLevelFutex_WaitOnAddressTimeout(int32_t* address, int32_
         error = pthread_cond_timedwait(&s_futexCondition, &s_futexLock, &deadline);
     }
     pthread_mutex_unlock(&s_futexLock);
+#ifdef TARGET_NDS
+    // Calico can return an expired deadline without scheduling an equal-priority
+    // timer thread. Yield after releasing the shared futex lock.
+    if (error == ETIMEDOUT && timeoutMilliseconds > 0)
+        EmbeddedPlatformYield();
+#endif
     // Like the Linux one, only a timeout is not a wake.
     return error != ETIMEDOUT;
 }
@@ -352,6 +435,8 @@ void SystemNative_LowLevelFutex_WakeByAddressSingle(int32_t* address)
     pthread_cond_broadcast(&s_futexCondition);
     pthread_mutex_unlock(&s_futexLock);
 }
+
+#endif
 
 typedef struct ThreadStart
 {
@@ -378,6 +463,13 @@ static void* StartThread(void* argument)
     return result;
 }
 
+#ifdef TARGET_HORIZON
+static void StartHorizonThread(void* argument)
+{
+    StartThread(argument);
+}
+#endif
+
 int32_t SystemNative_CreateThread(uintptr_t stackSize, void* (*startAddress)(void*), void* parameter)
 {
     ThreadStart* start = (ThreadStart*)malloc(sizeof(ThreadStart));
@@ -385,12 +477,33 @@ int32_t SystemNative_CreateThread(uintptr_t stackSize, void* (*startAddress)(voi
     {
         return 0;
     }
+#ifdef TARGET_NDS
+    // Calico's managed workers also reserve a shadow stack of the same size.
+    if (stackSize == 0)
+        stackSize = 16 * 1024;
+#endif
     // Some of the embedded platforms' pthreads only take stacks whose size is a multiple of 8 bytes.
     stackSize = ((stackSize != 0 ? stackSize : EMBEDDED_DEFAULT_STACK_SIZE) + 15) & ~(uintptr_t)15;
     start->StartAddress = startAddress;
     start->Parameter = parameter;
     start->StackSize = stackSize;
 
+#ifdef TARGET_HORIZON
+    // libctru's pthread shim ignores PTHREAD_CREATE_DETACHED. Ask libctru
+    // directly so each exiting thread releases its handle and native stack.
+    // Use the creator's priority so a busy producer does not starve its workers.
+    int32_t priority;
+    if (R_FAILED(svcGetThreadPriority(&priority, CUR_THREAD_HANDLE)))
+        priority = 0x3f;
+    for (int attempt = 0; attempt < 32; attempt++)
+    {
+        if (threadCreate(StartHorizonThread, start, stackSize, priority, 0, true))
+            return 1;
+        EmbeddedPlatformYield();
+    }
+    free(start);
+    return 0;
+#else
     pthread_attr_t attributes;
     if (pthread_attr_init(&attributes) != 0)
     {
@@ -411,6 +524,7 @@ int32_t SystemNative_CreateThread(uintptr_t stackSize, void* (*startAddress)(voi
         free(start);
     }
     return error == 0;
+#endif
 }
 
 double SystemNative_GetCpuUtilization(ProcessCpuInformation* previousCpuInfo)

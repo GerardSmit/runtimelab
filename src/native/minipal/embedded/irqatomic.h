@@ -10,6 +10,7 @@
 // An embedded platform includes this from one C file, after defining:
 //   IRQ_ATOMIC_ALL_SIZES  1 for the 1, 2, 4 and 8 byte functions, the generic ones and __sync_synchronize, or 0
 //                         for the 8 byte functions only
+//   IRQ_ATOMIC_HAS_SYNC_BARRIER when the toolchain already provides __sync_synchronize
 //   IRQ_ATOMIC_ATTRIBUTES attributes of every function, for example __attribute__((weak)) so that a host can link
 //                         its own
 // The interrupt mask comes from the CPU below. A multicore platform can instead
@@ -205,6 +206,8 @@ bool irq_atomic_test_and_set(volatile void* p, int m) { return irq_atomic_exchan
 IRQ_ATOMIC_ATTRIBUTES bool irq_atomic_is_lock_free(size_t n, const volatile void* p) __asm__("__atomic_is_lock_free");
 bool irq_atomic_is_lock_free(size_t n, const volatile void* p) { (void)n, (void)p; return false; }
 
+#ifndef IRQ_ATOMIC_HAS_SYNC_BARRIER
 IRQ_ATOMIC_ATTRIBUTES void irq_sync_synchronize(void) __asm__("__sync_synchronize");
 void irq_sync_synchronize(void) { __asm__ volatile("sync" ::: "memory"); }
+#endif // IRQ_ATOMIC_HAS_SYNC_BARRIER
 #endif // IRQ_ATOMIC_ALL_SIZES

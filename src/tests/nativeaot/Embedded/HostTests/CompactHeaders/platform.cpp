@@ -10,10 +10,14 @@
 #include <time.h>
 bool EmbeddedPlatformInitializeWindow(uintptr_t *base, size_t *n)
 {
+#ifdef NAOT_EMBEDDED_GC_WINDOW_SIZE_KB
+    *n = NAOT_EMBEDDED_GC_WINDOW_SIZE_KB / 4;
+#else
     const char* mib = getenv("HEADER_WINDOW_MIB");
     *n = mib ? (size_t)atoi(mib) * 256 : 8192;
     if (*n < 512 || *n > 8192)
         return false;
+#endif
     *base = (uintptr_t)aligned_alloc(65536, *n * 4096);
     return *base != 0;
 }

@@ -277,7 +277,12 @@ void log_init_error_to_host (const char* format, ...)
     char error_buf[256];
     va_list args;
     va_start (args, format);
+#ifdef NAOT_NDS_INTEGER_IO
+    // NAOT-LLVM: GC startup diagnostics use only integer and string arguments.
+    vsniprintf(error_buf, sizeof(error_buf), format, args);
+#else
     _vsnprintf_s (error_buf, ARRAY_SIZE (error_buf), _TRUNCATE, format, args);
+#endif
     GCToEEInterface::LogErrorToHost (error_buf);
     va_end (args);
 }

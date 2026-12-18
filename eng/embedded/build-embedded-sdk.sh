@@ -81,7 +81,14 @@ crypto="$repo/artifacts/bin/System.Security.Cryptography/Release/net11.0-browser
 if [[ "$mode" != "--managed-only" ]]; then
   mkdir -p "$repo/artifacts/obj"
   "$repo/eng/native/version/copy_version_files.sh"
-  "$repo/eng/native/gen-buildsys.sh" "$repo/src/coreclr" "$obj" "$EMBEDDED_ARCH" "$os" default Release ninja -DCLR_CMAKE_BUILD_LLVM_RUNTIME=1 -DNAOT_EMBEDDED_COMPACT_OBJECT_HEADERS="$compact"
+  nds_options=()
+  if [[ "$os" == nds ]]; then
+    nds_options+=("-DNAOT_EMBEDDED_GC_SOH_SIZE_KB=${NAOT_EMBEDDED_GC_SOH_SIZE_KB:-512}")
+    for option in NAOT_NDS_STW_GC NAOT_NDS_SWEEP_LOH NAOT_NDS_INTEGER_IO NAOT_NDS_LTO NAOT_NDS_RUNTIME_OZ NAOT_NDS_RUNTIME_THUMB; do
+      nds_options+=("-D$option=${!option:-OFF}")
+    done
+  fi
+  "$repo/eng/native/gen-buildsys.sh" "$repo/src/coreclr" "$obj" "$EMBEDDED_ARCH" "$os" default Release ninja -DCLR_CMAKE_BUILD_LLVM_RUNTIME=1 -DNAOT_EMBEDDED_COMPACT_OBJECT_HEADERS="$compact" "${nds_options[@]}"
   ninja -C "$obj" -j "$JOBS" nativeaot
   cmake --install "$obj" --component nativeaot
   if declare -F embedded_post_install >/dev/null; then

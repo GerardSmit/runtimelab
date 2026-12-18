@@ -90,6 +90,7 @@ namespace ILCompiler
             {
                 "wii" or "gamecube" or "wiiu" => (TargetArchitecture.PowerPC, "powerpc-unknown-unknown-eabi"),
                 "psp" => (TargetArchitecture.Mipsel, "mipsel-unknown-unknown-elf"),
+                "nds" => (TargetArchitecture.ARM, "armv5te-unknown-none-eabi"),
                 "horizon" => (TargetArchitecture.ARM, "armv6k-unknown-none-eabihf"),
                 "vita" => (TargetArchitecture.ARM, "thumbv7-unknown-none-eabihf"),
                 _ => throw new ArgumentException($"Unsupported LLVM console '{name}'.")

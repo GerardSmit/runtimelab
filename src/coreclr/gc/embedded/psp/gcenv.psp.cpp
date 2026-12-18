@@ -19,10 +19,6 @@
 
 static const size_t PageSize = 0x1000;
 
-// The window has 8 MB unless the host sets _nativeaot_memory_size. The PSP has 24 MB of user memory, and 52 MB on
-// the later models when PARAM.SFO sets MEMSIZE.
-static const size_t DefaultWindowSize = 8 * 1024 * 1024;
-
 // The largest window that the host can ask for through _nativeaot_memory_size. The PSP has 52 MB of user memory at
 // most, so this is a guess that only has to be larger than that.
 static const size_t MaxWindowSize = 64 * 1024 * 1024;
@@ -32,7 +28,7 @@ static const int UserPartition = 2;
 
 bool EmbeddedPlatformInitializeWindow(uintptr_t* base, size_t* pageCount)
 {
-    size_t size = EmbeddedGetFlatWindowSize(DefaultWindowSize);
+    size_t size = EmbeddedGetFlatWindowSize((size_t)NAOT_EMBEDDED_GC_WINDOW_SIZE_KB * 1024);
     if (size > MaxWindowSize)
     {
         return false;

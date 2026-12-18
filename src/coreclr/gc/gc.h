@@ -307,7 +307,11 @@ public:
     bool IsValidSegmentSize(size_t cbSize)
     {
 #ifdef FEATURE_SMALL_GC_SEGMENTS
-        // NAOT-LLVM: the smallest embedded UOH segment is 256 KiB.
+        // NAOT-LLVM: allow the DS toolchain's 128 KiB UOH segments.
+#if defined(NAOT_EMBEDDED_GC_LOH_SIZE_KB) || defined(NAOT_EMBEDDED_GC_POH_SIZE_KB)
+        if (cbSize == 128 * 1024)
+            return true;
+#endif
         return cbSize == 256 * 1024 || cbSize == 512 * 1024 ||
                (((cbSize & (1024*1024-1)) ==0) && (cbSize >> 20));
 #else

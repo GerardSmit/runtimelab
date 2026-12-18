@@ -472,7 +472,12 @@ uint32_t* gc_heap::make_card_table (uint8_t* start, uint8_t* end)
 
     if (!mem)
     {
+#ifdef NAOT_NDS_INTEGER_IO
+        // NAOT-LLVM: Only the byte count is needed with newlib's integer formatter.
+        log_init_error_to_host ("Reserving %zd bytes for GC bookkeeping failed", alloc_size);
+#else
         log_init_error_to_host ("Reserving %zd bytes (%.3f mb) for GC bookkeeping failed", alloc_size, mb (alloc_size));
+#endif
         return 0;
     }
 

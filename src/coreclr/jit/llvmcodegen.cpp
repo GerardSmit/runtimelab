@@ -8,6 +8,7 @@
 #include "llvm.h"
 #include "llvmffr.h"
 #include "llvmabi.h"
+#include "llvmconsole.h"
 
 // TODO-LLVM-Upstream: figure out how to fix these warnings in LLVM headers.
 #pragma warning(push)
@@ -454,7 +455,15 @@ void Llvm::annotateFunctions()
 
         if (_compiler->opts.OptimizationEnabled())
         {
-            if (!m_anyReturnsViaLowering || (_compiler->opts.compCodeOpt == Compiler::SMALL_CODE))
+            // NAOT-LLVM: Let explicitly hot methods use the ARM registers and
+            // instruction selection that the size-oriented build would forgo.
+            const ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
+            if (((_compiler->info.compFlags & CORINFO_FLG_AGGRESSIVE_OPT) != 0) &&
+                ((cpu == ConsoleCpu::Arm9) || (cpu == ConsoleCpu::Arm11)))
+            {
+                llvmFunc->addFnAttr(llvm::Attribute::Hot);
+            }
+            else if (!m_anyReturnsViaLowering || (_compiler->opts.compCodeOpt == Compiler::SMALL_CODE))
             {
                 assert(!llvmFunc->hasFnAttribute(llvm::Attribute::OptimizeNone));
                 llvmFunc->addFnAttr(llvm::Attribute::OptimizeForSize);
@@ -3153,6 +3162,11 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
     ClassLayout* layout = blockOp->GetLayout();
     GenTree* addrNode = blockOp->Addr();
     GenTree* dataNode = blockOp->Data();
+    // NAOT-LLVM: Only the destination address and null check may come between
+    // a source load and its store. Capture the previous instruction before
+    // the null check splits the block.
+    llvm::BasicBlock* block = _builder.GetInsertBlock();
+    llvm::Instruction* previous = block->empty() || _builder.GetInsertPoint() != block->end() ? nullptr : &block->back();
     Value* addrValue = consumeAddressAndEmitNullCheck(blockOp);
 
     bool isVolatile = blockOp->IsVolatile();
@@ -3169,6 +3183,22 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
     }
 
     Value* dataValue = consumeValue(dataNode, getLlvmTypeForStruct(layout));
+    // NAOT-LLVM: Strict alignment can turn a packed bitmap into thousands
+    // of byte accesses. Preserve overlap semantics and leave GC barriers,
+    // small scalarizable copies and volatile access ordering alone.
+    if (!isVolatile && layout->GetSize() >= 64 && !layout->HasGCPtr() && dataValue == previous &&
+        GetConsoleCpu(m_context->Module.getTargetTriple()) != ConsoleCpu::None)
+    {
+        auto* load = llvm::dyn_cast<llvm::LoadInst>(dataValue);
+        if (load != nullptr && load->isSimple() && load->use_empty() &&
+            m_context->Module.getDataLayout().getTypeStoreSize(load->getType()) == layout->GetSize())
+        {
+            _builder.CreateMemMove(addrValue, getBlockAccessAlignment(), load->getPointerOperand(), load->getAlign(),
+                                   layout->GetSize());
+            return;
+        }
+    }
+
     if (isVolatile)
     {
         emitVolatileBlockFence(/* isLoad */ false);

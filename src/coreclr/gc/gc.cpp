@@ -1407,7 +1407,9 @@ mark_queue_t gc_heap::mark_queue;
 bool gc_heap::special_sweep_p = false;
 #endif //USE_REGIONS
 
+#ifdef FEATURE_LOH_COMPACTION // NAOT-LLVM: Optional on DS.
 int gc_heap::loh_pinned_queue_decay = LOH_PIN_DECAY;
+#endif // FEATURE_LOH_COMPACTION
 
 #endif // MULTIPLE_HEAPS
 
@@ -2168,6 +2170,14 @@ gc_heap::soh_get_segment_to_expand()
         }
     }
 
+#ifdef NAOT_EMBEDDED_GC_GROWTH_SIZE_KB
+    // NAOT-LLVM: prefer the toolchain growth size when survivors fit.
+    // Preserve the normal request for larger generations or explicit settings.
+    const size_t growth = (size_t)NAOT_EMBEDDED_GC_GROWTH_SIZE_KB * 1024;
+    if (!GCConfig::GetSegmentSize() && !heap_hard_limit &&
+        total_ephemeral_size + segment_info_size + dd_min_size(dynamic_data_of(0)) <= growth)
+        size = growth;
+#endif
     heap_segment* result = get_segment (size, gc_oh_num::soh);
 
     if(result)
