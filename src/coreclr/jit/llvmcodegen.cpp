@@ -5408,10 +5408,20 @@ llvm::Intrinsic::ID Llvm::getLlvmIntrinsic(NamedIntrinsic intrinsicName) const
     {
         case NI_System_Math_Abs:
             return llvm::Intrinsic::fabs;
+        case NI_System_Math_Acos:
+            return llvm::Intrinsic::acos;
+        case NI_System_Math_Asin:
+            return llvm::Intrinsic::asin;
+        case NI_System_Math_Atan:
+            return llvm::Intrinsic::atan;
+        case NI_System_Math_Atan2:
+            return llvm::Intrinsic::atan2;
         case NI_System_Math_Ceiling:
             return llvm::Intrinsic::ceil;
         case NI_System_Math_Cos:
             return llvm::Intrinsic::cos;
+        case NI_System_Math_Cosh:
+            return llvm::Intrinsic::cosh;
         case NI_System_Math_Exp:
             return llvm::Intrinsic::exp;
         case NI_System_Math_Floor:
@@ -5432,8 +5442,14 @@ llvm::Intrinsic::ID Llvm::getLlvmIntrinsic(NamedIntrinsic intrinsicName) const
             return llvm::Intrinsic::roundeven;
         case NI_System_Math_Sin:
             return llvm::Intrinsic::sin;
+        case NI_System_Math_Sinh:
+            return llvm::Intrinsic::sinh;
         case NI_System_Math_Sqrt:
             return llvm::Intrinsic::sqrt;
+        case NI_System_Math_Tan:
+            return llvm::Intrinsic::tan;
+        case NI_System_Math_Tanh:
+            return llvm::Intrinsic::tanh;
         case NI_System_Math_Truncate:
             return llvm::Intrinsic::trunc;
         case NI_PRIMITIVE_LeadingZeroCount:
