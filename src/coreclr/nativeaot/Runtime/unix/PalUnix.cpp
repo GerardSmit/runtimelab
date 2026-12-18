@@ -88,7 +88,7 @@
 // NAOT-LLVM: the embedded platforms' hooks, see embedded/PalEmbedded.h.
 #ifdef TARGET_EMBEDDED
 #include "PalEmbedded.h"
-#ifdef TARGET_NDS
+#if defined(TARGET_NDS) || defined(TARGET_WIIU)
 #include <minipal/time.h>
 #endif
 #endif
@@ -345,8 +345,8 @@ public:
 
     uint32_t Wait(uint32_t milliseconds)
     {
-#ifdef TARGET_NDS
-        // NAOT-LLVM: Calico immediately times out every finite pthread condition wait.
+#if defined(TARGET_NDS) || defined(TARGET_WIIU)
+        // NAOT-LLVM: Calico expires finite waits immediately and WUT can miss its timeout alarm.
         int64_t deadline = minipal_lowres_ticks() + milliseconds;
 #else
         timespec endTime;
@@ -407,7 +407,7 @@ public:
                     }
                 }
 #else // HAVE_CLOCK_GETTIME_NSEC_NP
-#ifdef TARGET_NDS
+#if defined(TARGET_NDS) || defined(TARGET_WIIU)
                 if (minipal_lowres_ticks() >= deadline)
                     st = ETIMEDOUT;
                 else

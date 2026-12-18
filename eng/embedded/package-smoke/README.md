@@ -50,6 +50,42 @@ JSON. Stages 40 and 41 follow serialization and deserialization. Stages 5-9
 precede Yield, Delay, Run, cancellation and waiting for finalizers.
 For PSP and Vita read the emulator's stdout or ClibPrintf log.
 
+## Instruction validation
+
+The link script runs [validate-instructions.py](../validate-instructions.py)
+before packaging. It requires Python 3 and the console SDK's GNU objdump on
+PATH. Each build writes `app.isa.json` with counts and a representative
+location for each finding. A nonzero exit stops packaging. To repeat a scan
+from the repository root with the same SDK environment, use the original
+output directory and ILC partition list.
+
+~~~bash
+objects=()
+while IFS= read -r file; do objects+=("$OUT/${file##*/}"); done < "$OUT/app.results.txt"
+python3 eng/embedded/validate-instructions.py --json "$OUT/app.isa.json" \
+    "$target" "${objects[@]}" "$OUT/app.elf"
+~~~
+
+The supported profiles are `nds`, `nds-service` (ARM7), `horizon`, `vita`,
+`psp`, `gamecube`, `wii` and `wiiu`. The DS coprocessor link checks the
+service and main images separately. Use `--objdump` to specify the SDK tool
+by path. The validator checks ELF architecture and byte order, uses ARM
+mapping symbols to distinguish data from code, and checks optional
+extensions that GNU disassemblers can accept on older CPUs. For PowerPC
+it rechecks unknown words against the broader instruction set. Wii U uses
+the Broadway subset supported by the toolchain.
+
+Known incompatibilities fail the build. Unclassified encodings, possible
+padding and optional libgcc VFP unwind paths produce warnings. Inspect
+those paths before relying on them. Set `ISA_STRICT=ON` when linking or
+use `--strict` to make warnings fatal. Set `CEMU_26=ON` on Wii U or pass
+`--cemu-2.6` to also reject crnand for that emulator revision.
+
+A clean scan does not prove execution safety. Disassemblers can accept
+optional instructions, opcode spaces overlap and the scan does not establish
+reachability, privilege level, coprocessor state or correct emulation. Keep
+the emulator and hardware tests.
+
 ## NativeAOT SmokeTests
 
 Run each project in its own output directory. The test build imports a

@@ -61,7 +61,44 @@ a sole worker on queued work.
 NAOT_EMBEDDED_MULTICORE=ON is experimental for Wii U and 3DS. Keep it disabled
 for production. New 3DS needs access to application core 2 and successful barrier
 probes. A failed probe leaves managed execution on core 0. Check the observed
-mask even on Vita. Wii U has lost increments under Cemu.
+mask even on Vita. Wii U assigns attached threads to cores 1, 2 and 0 in rotation.
+The benchmark samples where they run without setting affinity.
+
+## Wii U regression runs
+
+Use a recent Linux x64 build of Cemu with OSReport logging. The tested upstream
+revision was [2a7f632d](https://github.com/cemu-project/Cemu/commit/2a7f632d26fb1e3d02a07d6a8055c1bb2a391c13).
+The runner uses a fresh temporary profile and requires both the final host status
+and the expected benchmark rows. With --cores 3 it also requires the multicore
+recompiler and samples from all three CPUs. Omit xvfb-run on a graphical desktop.
+
+~~~bash
+# After compiling a Stress build for wiiu with a multicore SDK
+WIIU_HEADLESS=ON CONCURRENCY=ON bash "$sm/link.sh" wiiu
+xvfb-run -a python3 "$test/run-cemu.py" stress "$OUT/app.rpx" --cemu /path/to/Cemu --cores 3
+~~~
+
+For a single-core SDK omit --cores 3. Use async for both async builds and
+scenes for the game workload. For the shared package smoke test, link with
+WIIU_HEADLESS=ON alone and use package. The headless host skips WHB graphics
+initialization and leaves results available through OSReport.
+
+The Cemu 2.6 x64 recompiler lost increments, timed out or crashed on images
+that passed under its interpreter and the newer recompiler. The runner
+defaults to the interpreter on 2.6. Use --recompiler to reproduce failures.
+Interpreter runs do not establish parallelism.
+
+Rebuild from C# with compile.sh when changing target flags. A stale Wii U
+object used crnand in LowLevelLifoSemaphore.HasWaitersToWake while queuing
+the first Task.Yield continuation. Cemu 2.6 did not implement that instruction.
+Set CEMU_26=ON when linking to check all ILC objects and the linked image
+for crnand. The package run checks
+stages 5 through 9 and the final status to verify that async work resumed.
+
+A separate intermittent stall also affected newer builds. A captured worker
+was still in WUT's timed condition wait for a one-millisecond sleep after
+other workers exited. The Wii U PAL now uses a latched event for timed
+monitor and futex waits. The test exercises this path 392 times per run.
 
 ## Emulator observations
 
@@ -90,6 +127,6 @@ pauses from 28.7 to 46.6 ms. On 3DS reuse reduced allocations from
 
 melonDS, Citra, PPSSPP, Vita3K and Dolphin (Wii and GameCube) completed all
 four builds. Citra only exercised the fallback. Vita3K reported three processors
-and sampled just one. Cemu stalled at stage 12, crashed with runtime async,
-timed out in nested work and returned 20 during scene validation on the baseline.
-With multicore enabled Cemu sampled mask 7 and sometimes counted 99,999 increments.
+and sampled just one. The updated Wii U runtime passed both async builds,
+thread stress, the scene workload and the shared package smoke test under
+Cemu 2a7f632d with single-core and multicore SDKs. Hardware remains unverified.

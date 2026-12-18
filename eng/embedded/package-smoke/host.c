@@ -154,7 +154,7 @@ int main(void)
 #if defined(DS)
     consoleDemoInit();
     tickInit();
-#elif defined(WUT)
+#elif defined(WUT) && !defined(WIIU_HEADLESS)
     WHBProcInit();
     WHBLogConsoleInit();
 #elif defined(CTR)
@@ -184,6 +184,7 @@ int main(void)
     int status;
     // Draw only after managed work finishes. Concurrent WHB refreshes can stall Cemu.
     OSJoinThread(&worker, &status);
+#ifndef WIIU_HEADLESS
     WHBLogPrintf("PackageSmoke result %d", status);
 #ifdef CONCURRENCY
     for (int i = 0; i < 8; ++i)
@@ -194,6 +195,7 @@ int main(void)
     }
 #endif
     WHBLogConsoleDraw();
+#endif
     smoke_result = status;
 #else
     smoke_result = package_smoke_run();
@@ -207,6 +209,9 @@ int main(void)
     for (;;) VIDEO_WaitVSync();
 #elif defined(SONY_PSP)
     sceKernelSleepThread();
+#elif defined(WIIU_HEADLESS)
+    // Keep OSReport and the result in RAM available to the emulator test runner.
+    for (;;) OSSleepTicks(OSMillisecondsToTicks(100));
 #elif defined(WUT)
     while (WHBProcIsRunning()) OSSleepTicks(OSMillisecondsToTicks(100));
     WHBLogConsoleFree();

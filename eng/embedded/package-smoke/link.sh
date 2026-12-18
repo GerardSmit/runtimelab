@@ -13,6 +13,9 @@ while IFS= read -r obj; do objects+=("$out/${obj##*/}"); done < "$out/app.result
 cd "$out"
 boot="$sdk/libbootstrapperdll.Llvm.o"
 defines=("-DSMOKE_EXPECTED=${SMOKE_EXPECTED:-100}")
+if [[ $os == wiiu && ${WIIU_HEADLESS:-OFF} == ON ]]; then
+    defines+=(-DWIIU_HEADLESS)
+fi
 if [[ ${CONCURRENCY:-OFF} == ON ]]; then
     if [[ ${GAME_LOOP:-OFF} == ON || ${SMOKE_EXE:-OFF} == ON || ${FOOTPRINT:-OFF} == ON ]]; then
         echo "Concurrency requires its own library smoke host" >&2
@@ -57,6 +60,16 @@ if [[ ${SMOKE_EXE:-OFF} == ON ]]; then
     defines+=(-DSMOKE_EXE)
     if [[ ${SMOKE_THREAD_STRESS:-OFF} == ON ]]; then defines+=(-DSMOKE_THREAD_STRESS); fi
 fi
+# Use the same SDK disassembler as the linker. Check every ILC partition
+# (including discarded code), then the linked SDK, PAL and runtime code.
+validate_instructions() {
+    local options=()
+    if [[ ${ISA_STRICT:-OFF} == ON ]]; then options+=(--strict); fi
+    if [[ ${CEMU_26:-OFF} == ON ]]; then options+=(--cemu-2.6); fi
+    python3 "$repo/eng/embedded/validate-instructions.py" "${options[@]}" \
+        --json app.isa.json "$os" "${objects[@]}" app.elf
+}
+
 libs=("${objects[@]}" "$boot" -L"$sdk" -Wl,--gc-sections,-Map,app.map -Wl,--start-group
       -lRuntime.Llvm -lEmulatedExceptionHandling -lstandalonegc-disabled.Llvm -lSystem.Native -laotminipal)
 case $os in
@@ -69,6 +82,7 @@ case $os in
             flags=(-mcpu=arm946e-s -mfloat-abi=soft -marm -specs="$DEVKITPRO/calico/share/ds9.specs")
             arm-none-eabi-gcc "${flags[@]}" -DDS -D__NDS__ -DARM9 -I"$DEVKITPRO/libnds/include" -I"$DEVKITPRO/calico/include" "${defines[@]}" -c "$host" -o host.o
             arm-none-eabi-g++ "${flags[@]}" -T ds9-smoke.ld -Wl,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -L"$DEVKITPRO/libnds/lib" -L"$DEVKITPRO/calico/lib" -lnds9 -lcalico_ds9 -lm -Wl,--end-group
+            validate_instructions
             ndstool -c app.nds -9 app.elf -7 "$DEVKITPRO/calico/bin/ds7_maine.elf"
         else
             if [[ ${FOOTPRINT:-OFF} == ON && ${MEASURE:-OFF} == ON ]]; then
@@ -90,6 +104,7 @@ case $os in
                 libs=(horizon.o "${libs[@]}")
             fi
             arm-none-eabi-g++ "${flags[@]}" -Wl,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -L"$DEVKITPRO/libctru/lib" -lctru -lm -Wl,--end-group
+            validate_instructions
             python3 "$sdk/strip-unaligned-relocs.py" app.elf
             if [[ $profile == Minimal ]]; then
                 # 3dsxtool infers an absolute relocation from each *_from_arm
@@ -112,10 +127,12 @@ case $os in
         powerpc-eabi-gcc "${flags[@]}" -I"$DEVKITPRO/libogc/include" -I"$DEVKITPRO/wut/include" "${defines[@]}" -c "$host" -o host.o
         if [[ $os == wiiu ]]; then
             powerpc-eabi-gcc "${flags[@]}" -o app.elf host.o "${libs[@]}" -lstdc++compat -L"$DEVKITPRO/wut/lib" -lwut -lm -Wl,--end-group
+            validate_instructions
             powerpc-eabi-objcopy -R .note.GNU-stack app.elf clean.elf
             elf2rpl clean.elf app.rpx
         else
             powerpc-eabi-gcc "${flags[@]}" -o app.elf host.o "${libs[@]}" -lstdc++compat -L"$DEVKITPRO/libogc/lib/$dir" -logc -lm -Wl,--end-group
+            validate_instructions
             elf2dol app.elf app.dol
         fi ;;
     psp)
@@ -123,6 +140,7 @@ case $os in
         "$PSP_O32/bin/psp-o32-link" -specs="$PSP_O32/psp/lib/o32-prx.specs" -Wl,-q,-T"$PSP_O32/psp/sdk/lib/linkfile.prx" \
             -Wl,-zmax-page-size=128 -o app.elf host.o "${libs[@]}" "$PSP_O32/psp/sdk/lib/prxexports.o" -lm -Wl,--end-group
         psp-fixup-imports app.elf
+        validate_instructions
         "$PSP_O32/bin/psp-prxgen" app.elf app.prx
         mksfoex -d MEMSIZE=1 "PackageSmoke" PARAM.SFO
         pack-pbp EBOOT.PBP PARAM.SFO NULL NULL NULL NULL NULL app.prx NULL ;;
@@ -130,6 +148,7 @@ case $os in
         flags=(-mthumb -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -pthread)
         arm-vita-eabi-gcc "${flags[@]}" -DSONY_VITA "${defines[@]}" -c "$host" -o host.o
         arm-vita-eabi-g++ "${flags[@]}" -Wl,-q,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -lm -Wl,--end-group
+        validate_instructions
         vita-elf-create app.elf app.velf
         vita-make-fself -c app.velf eboot.bin
         vita-mksfoex -s TITLE_ID=NAOT00001 "PackageSmoke" param.sfo
