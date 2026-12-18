@@ -586,17 +586,13 @@
   </ItemGroup>
   <ItemGroup Condition="'$(InPlaceRuntime)' == 'true'">
     <Compile Include="$(IntermediatesDir)\nativeaot\Runtime\Full\AsmOffsets.cs" Condition="'$(TargetsLlvm)' != 'true'" />
-    <!-- NAOT-LLVM: non-WASM LLVM targets. NativeAotLlvmAsmOffsets selects the AsmOffsets.cs of another runtime build,
-         so that the embedded platform SDKs do not share the offsets file of the linux build. -->
-    <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Llvm\AsmOffsets.cs" Condition="'$(NativeAotLlvm)' == 'true' and '$(NativeAotLlvmAsmOffsets)' == ''" />
-    <Compile Include="$(NativeAotLlvmAsmOffsets)" Condition="'$(NativeAotLlvm)' == 'true' and '$(NativeAotLlvmAsmOffsets)' != ''" />
     <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Portable\AsmOffsetsPortable.cs" Condition="'$(TargetsWasm)' == 'true'" /> <!-- its never in \ide\ -->
   </ItemGroup>
 
   <Import Project="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System.Private.CoreLib.Shared.projitems" Label="Shared" />
 
-  <!-- NAOT-LLVM: stamp the output with its byte order and offsets, see LlvmFlavor.targets. -->
-  <Import Project="LlvmFlavor.targets" Condition="'$(NativeAotLlvm)' == 'true'" />
+  <!-- NAOT-LLVM: Select native LLVM offsets and record their hash for the embedded SDK. -->
+  <Import Project="LlvmFlavor.targets" Condition="'$(InPlaceRuntime)' == 'true' and '$(NativeAotLlvm)' == 'true' and '$(TargetsWasm)' != 'true'" />
 
   <ItemGroup>
     <ProjectReference Include="$(LibrariesProjectRoot)\System.Private.CoreLib\gen\System.Private.CoreLib.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
