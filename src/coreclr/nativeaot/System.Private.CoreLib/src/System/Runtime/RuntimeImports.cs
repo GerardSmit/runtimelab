@@ -486,10 +486,7 @@ namespace System.Runtime
 
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeLibrary,
-#if TARGET_WINDOWS && TARGET_X86 && TARGET_LLVM
-            // NAOT-LLVM: LLVM adds the leading underscore of C names itself.
-            "RhIUnknown_AddRef@4"
-#elif TARGET_WINDOWS && TARGET_X86
+#if TARGET_WINDOWS && TARGET_X86
             "_RhIUnknown_AddRef@4"
 #else
             "RhIUnknown_AddRef"
@@ -499,10 +496,7 @@ namespace System.Runtime
 
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeLibrary,
-#if TARGET_WINDOWS && TARGET_X86 && TARGET_LLVM
-            // NAOT-LLVM: LLVM adds the leading underscore of C names itself.
-            "RhUntracked_AddRefRelease@4"
-#elif TARGET_WINDOWS && TARGET_X86
+#if TARGET_WINDOWS && TARGET_X86
             "_RhUntracked_AddRefRelease@4"
 #else
             "RhUntracked_AddRefRelease"
