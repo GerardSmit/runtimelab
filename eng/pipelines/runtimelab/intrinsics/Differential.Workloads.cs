@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -13,6 +14,14 @@ internal static unsafe class SimdWorkloads
     private const int Second = First + 8192;
     private const int Output = Second + 8192;
     internal const int Bytes = Output + 8192;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void NumericsIndices(byte* p)
+    {
+        // Copy the entire hardware-sized Vector<T>, including lanes beyond its declared fields.
+        var value = Vector<int>.Indices + new Vector<int>(Unsafe.ReadUnaligned<int>(p));
+        Unsafe.WriteUnaligned(p + 320, value);
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SseSum(byte* p)
