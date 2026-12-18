@@ -4898,6 +4898,17 @@ GenTree* Compiler::impXplatIntrinsic(NamedIntrinsic        intrinsic,
         {
             assert((sig->numArgs == 2) || (sig->numArgs == 3));
 
+#ifdef TARGET_LLVM
+            // NAOT-LLVM: Keep word indices intact instead of expanding them to little-endian byte masks.
+            if (intrinsic == NI_Vector_Shuffle && sig->numArgs == 2 && genTypeSize(simdBaseType) == 4 &&
+                m_llvm->UsesConsoleWordShuffle())
+            {
+                op2 = impSIMDPopStack();
+                op1 = impSIMDPopStack();
+                retNode = gtNewSimdHWIntrinsicNode(retType, op1, op2, NI_PackedSimd_Swizzle, TYP_INT, simdSize);
+                break;
+            }
+#endif
             bool isShuffleNative    = (intrinsic != NI_Vector_Shuffle);
             bool isNonDeterministic = isShuffleNative;
 

@@ -25,6 +25,52 @@ internal static class VectorBench
     private static Vector128<int> Permute(Vector128<int> values, Vector128<int> indices)
         => Vector128.Shuffle(values, indices);
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool CheckWordLanes()
+    {
+        // Use scalar comparisons so a second vector constant cannot mask an endian error.
+        var words = Vector128.Create(0x10203040, -1234567, 0x11223344, int.MinValue);
+        var shuffled = Permute(words, Vector128.Create(2, 0, 3, 1));
+        if (shuffled.GetElement(0) != 0x11223344 || shuffled.GetElement(1) != 0x10203040 ||
+            shuffled.GetElement(2) != int.MinValue || shuffled.GetElement(3) != -1234567)
+            return false;
+
+        // A byte-based lookup can incorrectly wrap these selectors to valid indices.
+        var invalid = Permute(words, Vector128.Create(64, 256, int.MinValue, int.MaxValue));
+        if (invalid != Vector128<int>.Zero)
+            return false;
+
+        var bits = Vector128.Create(0x7FC12345, int.MinValue, 0x3F800000, 1);
+        var result = Vector128.Shuffle(bits.AsSingle(), Vector128.Create(1, 0, 3, 2)).AsInt32();
+        return result.GetElement(0) == int.MinValue && result.GetElement(1) == 0x7FC12345 &&
+               result.GetElement(2) == 1 && result.GetElement(3) == 0x3F800000;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool CheckEquality()
+    {
+        byte[] left = new byte[69];
+        byte[] right = new byte[69];
+        for (int i = 0; i < 4; i++)
+        {
+            for (int j = 0; j < 4; j++)
+            {
+                Span<byte> a = left.AsSpan(i, 65);
+                Span<byte> b = right.AsSpan(j, 65);
+                if (!a.SequenceEqual(b))
+                    return false;
+                for (int k = 0; k < a.Length; k++)
+                {
+                    b[k] = 1;
+                    if (a.SequenceEqual(b))
+                        return false;
+                    b[k] = 0;
+                }
+            }
+        }
+        return true;
+    }
+
     [UnmanagedCallersOnly(EntryPoint = "package_smoke_run")]
     public static int Run()
     {
@@ -43,6 +89,22 @@ internal static class VectorBench
         bytes.CopyTo(copy, 0);
         Report(200, (Vector.IsHardwareAccelerated ? 1 : 0) | (Vector128.IsHardwareAccelerated ? 2 : 0)
                     | (Vector64.IsHardwareAccelerated ? 4 : 0));
+#if VECTOR_BENCH_WARMUP
+        // Warm the entire suite before sampling so emulator compilation of
+        // one operation does not overlap timing of the next operation.
+        for (int pass = 0; pass < 4; pass++)
+        {
+            for (int mode = 0; mode < 14; mode++)
+            {
+                int checksum = Compute(mode, a, b, dst, bytes, copy);
+                int warmup = 0;
+                for (int run = 0; run < 512; run++)
+                    warmup = unchecked(warmup + Compute(mode, a, b, dst, bytes, copy));
+                if (warmup != unchecked(checksum * 512))
+                    return 600 + mode;
+            }
+        }
+#endif
         for (int mode = 0; mode < 14; mode++)
         {
             int checksum = Compute(mode, a, b, dst, bytes, copy);
@@ -76,6 +138,11 @@ internal static class VectorBench
 
         if (Permute(Vector128.Create(11, 22, 33, 44), Vector128.Create(3, -1, 4, 0)) != Vector128.Create(44, 0, 0, 11))
             return 502;
+
+        if (!CheckWordLanes())
+            return 503;
+        if (!CheckEquality())
+            return 504;
 
         return 100;
     }

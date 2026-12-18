@@ -24,4 +24,6 @@ Stages 201–214 report elapsed microseconds in hexadecimal for 64 calls, taking
 | 209–212 | Shuffle, multiply-add estimate, matrix transform, quaternion rotation |
 | 213–214 | Vector64 addition, conditional selection |
 
-Success returns 100. A lane mismatch returns 300 plus the zero-based operation index. A repeated checksum mismatch returns 400 plus the index. Overlapping pair division and out-of-range shuffle failures return 501 and 502 respectively.
+For recompiling emulators such as Cemu, add `-p:DefineConstants=VECTOR_BENCH_WARMUP` to the build command for four extra untimed passes of 512 calls per operation. Use the same setting on both builds. Repeat launches and compare medians. A warmup checksum failure returns 600 plus the operation index.
+
+Success returns 100. A lane mismatch returns 300 plus the zero-based operation index. A repeated checksum mismatch returns 400 plus the index. Overlapping pair division and out-of-range shuffle failures return 501 and 502 respectively. Code 503 checks word order, invalid selectors, signed zero and NaN payloads. Code 504 checks byte equality for all combinations of offsets modulo four and a mismatch at each position.
