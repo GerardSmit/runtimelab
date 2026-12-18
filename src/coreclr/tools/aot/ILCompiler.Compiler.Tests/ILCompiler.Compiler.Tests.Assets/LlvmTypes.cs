@@ -11,6 +11,9 @@ public struct Mixed { public double X; public long Y; }
 public struct FloatTriple { public float X, Y, Z; }
 public struct DoubleTriple { public double X, Y, Z; }
 public struct ByteTriple { public byte X, Y, Z; }
+public struct ByteFive { public ByteTriple X; public byte Y, Z; }
+public struct ByteSix { public ByteTriple X, Y; }
+public struct ByteSeven { public ByteTriple X, Y; public byte Z; }
 public struct ByteEleven { public ByteTriple X, Y, Z; public byte A, B; }
 public struct ByteFourteen { public ByteEleven X; public ByteTriple Y; }
 
