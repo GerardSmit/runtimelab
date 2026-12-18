@@ -33,6 +33,11 @@
 
 #define BBNAME(prefix, index) Twine(prefix) + ((index < 10) ? "0" : "") + Twine(index)
 
+bool Llvm::IsHorizon() const
+{
+    return IsHorizonTarget(m_context->Module.getTargetTriple(), JitConfig.LlvmConsoleOz() != 0);
+}
+
 using AllocaMap = JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, llvm::AllocaInst*>;
 using InsertPoint = llvm::IRBuilderBase::InsertPoint;
 
@@ -683,7 +688,16 @@ void Llvm::annotateFunctions()
                     {
                         LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
                         assert(varDsc->lvIsParam);
-                        addDerefAttr(llvmFunc, varDsc->lvLlvmArgNum, varDsc->GetLayout()->GetSize());
+                        ClassLayout* layout = varDsc->GetLayout();
+                        addDerefAttr(llvmFunc, varDsc->lvLlvmArgNum, layout->GetSize());
+                        // A managed by-value copy retains the local's alignment even when its LLVM
+                        // aggregate type is packed. Explicit byrefs can point into arbitrary storage.
+                        if (IsHorizon() && !_compiler->opts.IsReversePInvoke() &&
+                            (layout->GetAlignmentRequirement(_compiler) >= TARGET_POINTER_SIZE))
+                        {
+                            llvmFunc->addParamAttr(varDsc->lvLlvmArgNum, llvm::Attribute::getWithAlignment(
+                                m_context->Context, llvm::Align(TARGET_POINTER_SIZE)));
+                        }
                     }
                 }
             }

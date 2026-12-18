@@ -2657,6 +2657,16 @@ void Compiler::fgMakeOutgoingStructArgCopy(GenTreeCall* call, CallArg* arg)
                            !varDsc->lvPromoted && !varDsc->lvIsStructField && ((lcl->gtFlags & GTF_VAR_DEATH) != 0);
             }
 
+#ifdef TARGET_LLVM
+            // NAOT-LLVM: Horizon can forward a whole aligned local, but a packed field needs a fresh copy.
+            if (omitCopy && m_llvm->IsHorizon() && !call->IsUnmanaged() &&
+                ((implicitByRefLclOffs != 0) || ((implicitByRefLcl == nullptr) && !varTypeIsStruct(varDsc->TypeGet())) ||
+                 (varDsc->GetLayout()->GetAlignmentRequirement(this) < TARGET_POINTER_SIZE)))
+            {
+                omitCopy = false;
+            }
+#endif
+
             // Disallow the argument from potentially aliasing the return
             // buffer.
             if (omitCopy)
