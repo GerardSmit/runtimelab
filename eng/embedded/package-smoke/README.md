@@ -152,6 +152,11 @@ Preinitialization intentionally loops more than a billion times. Allow at
 least several minutes for it and the thread stress tests. Check the managed
 result on screen or the emulator log before declaring a timeout.
 
+Run StackTraceMetadata to check the inline unwind records. Link its ELF
+directly with `3dsxtool` through the usual `link.sh` step. A successful run
+prints the source line for `Program.Main` in `sdmc:/smoke.log` and returns
+100 after checking method names and generic frames.
+
 For Determinism use the following in place of the ordinary compilation step.
 
 ```bash

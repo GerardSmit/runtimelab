@@ -107,13 +107,8 @@ case $os in
             arm-none-eabi-g++ "${flags[@]}" -Wl,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -L"$DEVKITPRO/libctru/lib" -lctru -lm -Wl,--end-group
             python3 "${host%/*}/specialize-arm-unwind.py" "$os" app.elf
             validate_instructions
-            if [[ ${SMOKE_EXE:-OFF} == ON ]]; then
-                # Stack trace mappings contain packed, variable-length records.
-                python3 "$sdk/strip-unaligned-relocs.py" app.elf
-            elif [[ $profile == Minimal ]]; then
-                python3 "$sdk/strip-unaligned-relocs.py" --thumb-only app.elf
-            fi
             if [[ $profile == Minimal ]]; then
+                python3 "$sdk/strip-unaligned-relocs.py" --thumb-only app.elf
                 # 3dsxtool infers an absolute relocation from each *_from_arm
                 # symbol. PIC veneers have no absolute address to relocate.
                 # Preserve the original ELF for debugging.
