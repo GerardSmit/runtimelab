@@ -370,7 +370,10 @@ namespace Internal.JitInterface
             NodeFactory factory = _compilation.NodeFactory;
             Utf8StringBuilder sb = new();
             ObjectDataBuilder builder = new(factory, relocsOnly: true);
-            bool isLargeFormat = maxEclosingIndex > (byte.MaxValue >> MetadataShift);
+            // The 3DS loader can only relocate words. A five-byte stride
+            // would misalign the next clause even with an aligned first pointer.
+            bool isLargeFormat = maxEclosingIndex > (byte.MaxValue >> MetadataShift) ||
+                                 (factory.TypeSystemContext.LlvmAlignOutlinedEH && count > 1);
 
             if (factory.TypeSystemContext.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Native &&
                 factory.Target.OperatingSystem == TargetOS.Browser)

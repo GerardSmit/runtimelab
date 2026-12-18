@@ -91,6 +91,17 @@ namespace ILCompiler.DependencyAnalysis
             const uint AllExtendedFlags = IsHiddenExtendedFlag | HasCallSitesExtendedFlag;
             const uint SmallEHInfoSizeLimit = byte.MaxValue & ~AllExtendedFlags;
 
+            if (factory.TypeSystemContext.LlvmAlignOutlinedEH && _ehInfo != null)
+            {
+                // Outlined records are addressed by symbol, so pad before the
+                // symbol to preserve the runtime layout. Both headers occupy
+                // one byte modulo four, including their optional uint extensions.
+                Debug.Assert(!_hasStackTraceIp && CallSiteTable == null);
+                builder.RequireInitialPointerAlignment();
+                int firstPointer = builder.CountBytes + 2 + (gcMap?.Length ?? 0) + _ehInfo.Relocs[0].Offset;
+                builder.EmitZeros((-firstPointer) & 3);
+            }
+
             _offset = builder.CountBytes;
             if (_shadowFrameSize != 0)
             {
