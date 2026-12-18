@@ -23,6 +23,7 @@ namespace Build.Tasks
     public class OptimizeWasmModule : Task
     {
         private const uint R_WASM_FUNCTION_INDEX_I32 = 26;
+        private const byte ElementSectionId = 9;
         private const byte DataSectionId = 11;
         private const string NoInlinePrefix = "n$";
         private const string OtherPrefix = "f$";
@@ -91,6 +92,12 @@ namespace Build.Tasks
             HashSet<uint> noInline = new HashSet<uint>();
             foreach (Slot slot in slots)
                 noInline.Add(slot.FunctionIndex);
+
+            // Reflection-visible methods can be identified through their function pointers
+            // instead of a function-index relocation. Preserve their frames as well.
+            Section elements = sections.Find(s => s.Id == ElementSectionId);
+            if (elements != null)
+                AddTableFunctions(module, elements, noInline);
 
             string inputPath = Module + ".opt-in.wasm";
             string outputPath = Module + ".opt-out.wasm";
@@ -276,6 +283,35 @@ namespace Build.Tasks
                 count += new Reader(module, functions.BodyStart).ReadULeb();
 
             return count;
+        }
+
+        private static void AddTableFunctions(byte[] module, Section elements, HashSet<uint> noInline)
+        {
+            Reader reader = new Reader(module, elements.BodyStart);
+            uint count = reader.ReadULeb();
+            for (uint i = 0; i < count; i++)
+            {
+                // wasm-ld emits vectors of function indices in active or passive segments.
+                uint flags = reader.ReadULeb();
+                if (flags > 3)
+                    throw new InvalidDataException("Unsupported element segment encoding.");
+                if (flags == 2)
+                    reader.ReadULeb(); // Table index.
+                if (flags == 0 || flags == 2)
+                {
+                    if (reader.ReadByte() != 0x41)
+                        throw new InvalidDataException("Unsupported element segment offset.");
+                    reader.ReadSLeb();
+                    if (reader.ReadByte() != 0x0b)
+                        throw new InvalidDataException("Unsupported element segment offset.");
+                }
+                if (flags != 0)
+                    reader.ReadByte(); // Element kind.
+
+                uint length = reader.ReadULeb();
+                for (uint j = 0; j < length; j++)
+                    noInline.Add(reader.ReadULeb());
+            }
         }
 
         private static byte[] CreateNameSection(uint functionCount, HashSet<uint> noInline)
