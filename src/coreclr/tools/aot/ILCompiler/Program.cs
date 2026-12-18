@@ -164,11 +164,13 @@ namespace ILCompiler
             if (typeSystemContext.InputFilePaths.Count == 0)
                 throw new CommandLineException("No input files specified");
 
-            // NAOT-LLVM: The scanner and code generator must see the same target-specific bodies.
-            ilProvider = isLlvmCodegen ? new LlvmIntrinsicILProvider(ilProvider, instructionSetSupport) : new HardwareIntrinsicILProvider(
+            ilProvider = new HardwareIntrinsicILProvider(
                 instructionSetSupport,
                 new ExternSymbolMappedField(typeSystemContext.GetWellKnownType(WellKnownType.Int32), "g_cpuFeatures"),
                 ilProvider);
+            // NAOT-LLVM: Gate the shared IsSupported bodies on LLVM lowering availability.
+            if (isLlvmCodegen)
+                ilProvider = new LlvmIntrinsicILProvider(ilProvider, instructionSetSupport);
 
             SecurityMitigationOptions securityMitigationOptions = 0;
             string guard = Get(_command.Guard);

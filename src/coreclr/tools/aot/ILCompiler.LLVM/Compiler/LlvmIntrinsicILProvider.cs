@@ -10,9 +10,9 @@ using Internal.TypeSystem;
 
 namespace ILCompiler
 {
-    public sealed partial class LlvmIntrinsicILProvider(ILProvider nestedProvider, InstructionSetSupport instructionSets = null) : ILProvider
+    public sealed partial class LlvmIntrinsicILProvider(ILProvider nestedProvider, InstructionSetSupport instructionSets) : ILProvider
     {
-        private readonly Dictionary<string, InstructionSet> _instructionSetMap = instructionSets == null ? null :
+        private readonly Dictionary<string, InstructionSet> _instructionSetMap =
             InstructionSetFlags.ArchitectureToValidInstructionSets(instructionSets.Architecture)
                 .Where(info => info.ManagedName != "")
                 .ToDictionary(info => info.ManagedName, info => info.InstructionSet);
@@ -37,9 +37,9 @@ namespace ILCompiler
                     if (type.Name == "Vector64"u8 || type.Name == "Vector64`1"u8)
                         accelerated = arch == TargetArchitecture.ARM64;
                     else if (type.Name == "Vector256"u8 || type.Name == "Vector256`1"u8)
-                        accelerated = arch != TargetArchitecture.ARM64 && instructionSets?.IsInstructionSetSupported(InstructionSet.X64_AVX2) == true;
+                        accelerated = arch != TargetArchitecture.ARM64 && instructionSets.IsInstructionSetSupported(InstructionSet.X64_AVX2);
                     else if (type.Name == "Vector512"u8 || type.Name == "Vector512`1"u8)
-                        accelerated = arch != TargetArchitecture.ARM64 && instructionSets?.IsInstructionSetSupported(InstructionSet.X64_AVX512) == true;
+                        accelerated = arch != TargetArchitecture.ARM64 && instructionSets.IsInstructionSetSupported(InstructionSet.X64_AVX512);
                     else
                         return nestedProvider.GetMethodIL(method);
 
@@ -115,38 +115,27 @@ namespace ILCompiler
                 (type.Name != "X64"u8 && type.Name != "Arm64"u8)))
                 return null;
 
-            bool required = false;
-            if (_instructionSetMap != null && _instructionSetMap.TryGetValue(family.GetName(), out InstructionSet isa))
-            {
-                if (instructionSets.IsInstructionSetExplicitlyUnsupported(isa))
-                    return EmitUnsupported(method);
-                required = instructionSets.IsInstructionSetSupported(isa);
-            }
-
-            if (required && (family.Name == "Avx"u8 || family.Name == "Avx2"u8))
-                return method.Name == "get_IsSupported"u8 ? EmitBoolean(method, true) : EmitIntrinsic(method, null);
-
-            if (family.Name == "AdvSimd"u8 || family.Name == "Sse"u8 || family.Name == "Sse2"u8 || family.Name == "Sse3"u8 ||
-                family.Name == "Ssse3"u8 || family.Name == "Sse41"u8)
-                return method.Name == "get_IsSupported"u8 ? EmitBoolean(method, true) : EmitIntrinsic(method, null);
-
-            // The native x86 runtime requires POPCNT and SSE4.2 at startup.
-            bool popcnt = family.Name == "Popcnt"u8;
-            MetadataType helper = family.Module.GetType("System.Runtime.Intrinsics.Llvm"u8, family.Name, false);
-            if (helper == null && !popcnt)
+            string id = InstructionSetSupport.GetHardwareIntrinsicId(method.Context.Target.Architecture, type);
+            if (!_instructionSetMap.TryGetValue(id, out InstructionSet isa))
                 return null;
 
-            // Optional instruction sets use the same cached CPU probe for both widths.
-            bool baseline = required || popcnt || family.Name == "X86Base"u8 || family.Name == "Sse42"u8 || family.Name == "ArmBase"u8;
-            MethodDesc probe = baseline ? null : helper.GetKnownMethod("get_IsSupported"u8, null);
-            if (method.Name == "get_IsSupported"u8)
-            {
-                return baseline
-                    ? EmitBoolean(method, true)
-                    : EmitCall(method, probe);
-            }
+            bool required = instructionSets.IsInstructionSetSupported(isa);
+            if (!required && !instructionSets.IsInstructionSetOptimisticallySupported(isa))
+                return null;
 
-            if (family.Name == "Bmi1"u8 || family.Name == "Bmi2"u8)
+            bool direct = family.Name == "Avx"u8 || family.Name == "Avx2"u8 || family.Name == "AdvSimd"u8 ||
+                family.Name == "Sse"u8 || family.Name == "Sse2"u8 || family.Name == "Sse3"u8 || family.Name == "Ssse3"u8 ||
+                family.Name == "Sse41"u8 || family.Name == "Bmi1"u8 || family.Name == "Bmi2"u8;
+            bool popcnt = family.Name == "Popcnt"u8;
+            MetadataType helper = family.Module.GetType("System.Runtime.Intrinsics.Llvm"u8, family.Name, false);
+            if (!direct && !popcnt && family.Name != "Lzcnt"u8 && helper == null)
+                return null;
+
+            if (HardwareIntrinsicHelpers.IsIsSupportedMethod(method))
+                return nestedProvider.GetMethodIL(method);
+
+            MethodDesc probe = required ? null : family.GetKnownMethod("get_IsSupported"u8, null);
+            if (direct)
                 return EmitIntrinsic(method, probe);
 
             if (popcnt && method.Name == "PopCount"u8 ||

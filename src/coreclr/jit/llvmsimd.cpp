@@ -138,6 +138,32 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
     const llvm::Triple& triple = m_context->Module.getTargetTriple();
     if (name.consume_front("__naot_llvm_"))
     {
+        // Optional target features must never apply to the caller containing the CPU check.
+        // Keep the instructions in a local leaf function with its own target features.
+        if (name.consume_front("Optional_"))
+        {
+            llvm::Module* module = _builder.GetInsertBlock()->getModule();
+            std::string symbol = ("__llvm_optional_" + name).str();
+            Function* leaf = module->getFunction(symbol);
+            if (leaf == nullptr)
+            {
+                llvm::SmallVector<Type*, 6> types;
+                for (Value* arg : args)
+                    types.push_back(arg->getType());
+                auto* signature = llvm::FunctionType::get(_builder.getVoidTy(), types, false);
+                leaf = Function::Create(signature, Function::InternalLinkage, symbol, module);
+                leaf->addFnAttr(llvm::Attribute::NoInline);
+                llvm::IRBuilderBase::InsertPointGuard guard(_builder);
+                _builder.SetInsertPoint(llvm::BasicBlock::Create(module->getContext(), "entry", leaf));
+                llvm::SmallVector<Value*, 6> parameters;
+                for (llvm::Argument& arg : leaf->args())
+                    parameters.push_back(&arg);
+                tryBuildPlatformIntrinsic(("__naot_llvm_" + name).str(), parameters);
+                _builder.CreateRetVoid();
+            }
+            return _builder.CreateCall(leaf, args);
+        }
+
         // The pointer-only marker ABI avoids platform-specific vector passing rules.
         // Ordinary LLVM promotion removes these stack slots in optimized callers.
         llvm::SmallVector<Value*, 6> storage;
@@ -155,7 +181,6 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             result = lowerSse(_builder, name, storage);
         else if (triple.isX86() && (name.starts_with("Avx_") || name.starts_with("Avx2_")))
         {
-            // ILC emits AVX markers only when startup requires AVX for the entire image.
             Function* function = _builder.GetInsertBlock()->getParent();
             bool avx2 = name.starts_with("Avx2_");
             requireVectorFeatures(function, avx2 ? 256 : 128);

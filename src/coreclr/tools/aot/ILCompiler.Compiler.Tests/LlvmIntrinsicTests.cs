@@ -22,7 +22,11 @@ namespace ILCompiler.Compiler.Tests
                 throw new InvalidOperationException($"Unexpected fallback to the recursive body of {method}");
         }
 
-        private readonly LlvmIntrinsicILProvider _provider = new LlvmIntrinsicILProvider(new NoFallback());
+        private static LlvmIntrinsicILProvider CreateProvider(EcmaModule coreLib, InstructionSetSupport support)
+        {
+            var features = new ExternSymbolMappedField(coreLib.Context.GetWellKnownType(WellKnownType.Int32), "g_cpuFeatures");
+            return new LlvmIntrinsicILProvider(new HardwareIntrinsicILProvider(support, features, new NoFallback()), support);
+        }
 
         private static EcmaModule LoadCoreLib(TargetArchitecture arch)
         {
@@ -49,22 +53,23 @@ namespace ILCompiler.Compiler.Tests
 
             return type.GetName() switch
             {
-                "X86Base" or "Sse" or "Sse2" or "Sse3" or "Ssse3" or "Sse41" or "Sse42" or "Popcnt" or "ArmBase" or "AdvSimd" => Support.Baseline,
+                "X86Base" or "Sse" or "Sse2" or "Sse3" or "Ssse3" or "Sse41" or "Sse42" or "Popcnt" or "ArmBase" or "AdvSimd" or "Avx" => Support.Baseline,
                 "Aes" when arch != TargetArchitecture.ARM64 => Support.Optional,
-                "Bmi1" or "Bmi2" or "Crc32" or "Sha256" or "Lzcnt" or "Pclmulqdq" or "X86Serialize" => Support.Optional,
+                "Avx2" or "Bmi1" or "Bmi2" or "Crc32" or "Sha256" or "Lzcnt" or "Pclmulqdq" or "X86Serialize" => Support.Optional,
                 _ => Support.None
             };
         }
 
-        private static LlvmIntrinsicILProvider CreateX86Provider(TargetArchitecture arch, string preset, string exclude = "")
+        private static LlvmIntrinsicILProvider CreateX86Provider(EcmaModule coreLib, string preset, string exclude = "")
         {
+            TargetArchitecture arch = coreLib.Context.Target.Architecture;
             var builder = new InstructionSetSupportBuilder(arch);
             Assert.True(builder.AddSupportedInstructionSet(preset));
             if (exclude.Length != 0)
                 Assert.True(builder.RemoveInstructionSetSupport(exclude));
             Assert.True(builder.ComputeInstructionSetFlags(128, false, out var supported, out var unsupported,
                 (specified, implied) => Assert.Fail($"{specified} requires {implied}")));
-            return new LlvmIntrinsicILProvider(new NoFallback(), new InstructionSetSupport(supported, unsupported, arch));
+            return CreateProvider(coreLib, new InstructionSetSupport(supported, unsupported, arch));
         }
 
         [Theory]
@@ -76,7 +81,7 @@ namespace ILCompiler.Compiler.Tests
         public void CpuPresetAndExclusionsApplyToManagedFamilies(string preset, string exclude, bool avx, bool avx2)
         {
             EcmaModule coreLib = LoadCoreLib(TargetArchitecture.X64);
-            var provider = CreateX86Provider(TargetArchitecture.X64, preset, exclude);
+            var provider = CreateX86Provider(coreLib, preset, exclude);
             foreach (string family in new[] { "Avx", "Avx2", "Bmi1", "Bmi2", "Lzcnt" })
             {
                 var type = coreLib.GetType("System.Runtime.Intrinsics.X86"u8, System.Text.Encoding.UTF8.GetBytes(family));
@@ -107,7 +112,7 @@ namespace ILCompiler.Compiler.Tests
         public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected)
         {
             EcmaModule coreLib = LoadCoreLib(arch);
-            var provider = CreateX86Provider(arch, "avx2");
+            var provider = CreateX86Provider(coreLib, "avx2");
             var type = coreLib.GetType("System.Runtime.Intrinsics.X86"u8, System.Text.Encoding.UTF8.GetBytes(family));
             int count = 0;
             foreach (MethodDesc method in type.GetMethods())
@@ -159,10 +164,10 @@ namespace ILCompiler.Compiler.Tests
                     flags.AddInstructionSet(InstructionSet.X64_AVX2);
                     flags.AddInstructionSet(InstructionSet.X64_AVX512);
                 }
-                var baseline = new LlvmIntrinsicILProvider(new NoFallback());
+                var baseline = CreateProvider(coreLib, new InstructionSetSupport(default, default, arch));
                 bool small = width == 64 && arch == TargetArchitecture.ARM64;
                 Assert.Equal(small ? ILOpcode.ldc_i4_1 : ILOpcode.ldc_i4_0, new ILReader(baseline.GetMethodIL(getter).GetILBytes()).ReadILOpcode());
-                var provider = new LlvmIntrinsicILProvider(new NoFallback(), new InstructionSetSupport(flags, default, arch));
+                var provider = CreateProvider(coreLib, new InstructionSetSupport(flags, default, arch));
                 bool accelerated = small || (width != 64 && arch != TargetArchitecture.ARM64);
                 Assert.Equal(accelerated ? ILOpcode.ldc_i4_1 : ILOpcode.ldc_i4_0, new ILReader(provider.GetMethodIL(getter).GetILBytes()).ReadILOpcode());
                 if (!accelerated)
@@ -213,6 +218,14 @@ namespace ILCompiler.Compiler.Tests
             MethodDesc throwHelper = coreLib.GetType("Internal.Runtime.CompilerHelpers"u8, "ThrowHelpers"u8)
                 .GetMethod("ThrowPlatformNotSupportedException"u8, null);
             int supported = 0, unsupported = 0, getters = 0;
+            var builder = new InstructionSetSupportBuilder(arch);
+            bool arm = arch == TargetArchitecture.ARM64;
+            Assert.True(builder.AddSupportedInstructionSet(arm ? "neon" : "avx"));
+            Assert.True(builder.ComputeInstructionSetFlags(128, false, out var required, out var excluded, null));
+            foreach (string isa in arm ? new[] { "crc", "sha2" } : new[] { "avx2", "aes", "x86serialize" })
+                Assert.True(builder.AddSupportedInstructionSet(isa));
+            Assert.True(builder.ComputeInstructionSetFlags(128, false, out var optimistic, out _, null));
+            var provider = CreateProvider(coreLib, new InstructionSetSupport(required, excluded, optimistic, default, arch));
 
             foreach (EcmaType type in coreLib.GetAllTypes())
             {
@@ -228,7 +241,7 @@ namespace ILCompiler.Compiler.Tests
                     if (!method.Signature.IsStatic)
                         continue;
 
-                    MethodIL body = _provider.GetMethodIL(method);
+                    MethodIL body = provider.GetMethodIL(method);
                     byte[] il = body.GetILBytes();
                     var reader = new ILReader(il);
                     if (method.GetName() == "get_IsSupported")
@@ -236,11 +249,13 @@ namespace ILCompiler.Compiler.Tests
                         getters++;
                         if (support == Support.Optional)
                         {
-                            Assert.Equal(ILOpcode.call, reader.ReadILOpcode());
-                            var probe = (MethodDesc)body.GetObject(reader.ReadILToken());
-                            Assert.Equal("get_IsSupported", probe.GetName());
-                            Assert.Equal(family.GetName(), ((MetadataType)probe.OwningType).GetName());
-                            Assert.Equal("System.Runtime.Intrinsics.Llvm", ((MetadataType)probe.OwningType).GetNamespace());
+                            Assert.Equal(ILOpcode.ldsfld, reader.ReadILOpcode());
+                            var field = Assert.IsType<ExternSymbolMappedField>(body.GetObject(reader.ReadILToken()));
+                            Assert.Equal("g_cpuFeatures", field.SymbolName);
+                            reader.Skip(reader.ReadILOpcode());
+                            Assert.Equal(ILOpcode.and, reader.ReadILOpcode());
+                            Assert.Equal(ILOpcode.ldc_i4_0, reader.ReadILOpcode());
+                            Assert.Equal(ILOpcode.cgt_un, reader.ReadILOpcode());
                         }
                         else
                         {

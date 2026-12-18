@@ -142,7 +142,7 @@ internal static class LlvmCodegenTests
     private static void TestVectorWidths(int left, int right)
     {
         if (Vector64.IsHardwareAccelerated != AdvSimd.IsSupported ||
-            Vector256.IsHardwareAccelerated != Avx2.IsSupported ||
+            (Vector256.IsHardwareAccelerated && !Avx2.IsSupported) ||
             (Vector512.IsHardwareAccelerated && !Vector256.IsHardwareAccelerated))
             throw new Exception("Inconsistent vector width flags");
 

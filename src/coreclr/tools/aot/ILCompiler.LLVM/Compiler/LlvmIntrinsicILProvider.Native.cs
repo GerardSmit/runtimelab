@@ -22,11 +22,13 @@ namespace ILCompiler
             private readonly MethodDesc _method;
             public Utf8String Symbol { get; }
 
-            public IntrinsicMarker(MethodDesc method)
+            public IntrinsicMarker(MethodDesc method, bool optional)
             {
                 _method = method;
                 var type = (MetadataType)method.OwningType;
                 var name = new StringBuilder("__naot_llvm_");
+                if (optional && type.Name == "Avx2"u8)
+                    name.Append("Optional_");
                 if (type.ContainingType is MetadataType parent)
                     name.Append(parent.GetName()).Append('_');
                 name.Append(type.HasInstantiation ? "Vector" : type.GetName()).Append('_').Append(method.GetName());
@@ -83,7 +85,7 @@ namespace ILCompiler
             var emitter = new ILEmitter();
             ILCodeStream code = StartBody(emitter, probe);
             MethodSignature sig = method.Signature;
-            IntrinsicMarker marker = _markers.GetOrAdd(method, static m => new IntrinsicMarker(m));
+            IntrinsicMarker marker = _markers.GetOrAdd(method, static (m, optional) => new IntrinsicMarker(m, optional), probe != null);
             if (method.Context.Target.Architecture == TargetArchitecture.ARM64)
             {
                 string operation = marker.DiagnosticName.Substring("__naot_llvm_".Length);
