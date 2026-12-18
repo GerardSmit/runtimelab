@@ -14,6 +14,12 @@
 #pragma warning(disable : 4242)
 #pragma warning(disable : 4244)
 #pragma warning(disable : 4267)
+// PAL annotations collide with identifiers in the standard library.
+#pragma push_macro("__valid")
+#undef __valid
+#include "llvm/IR/LegacyPassManager.h"
+#include "llvm/Transforms/InstCombine/InstCombine.h"
+#pragma pop_macro("__valid")
 #include "llvm/IR/Verifier.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/InlineAsm.h"
@@ -55,12 +61,14 @@ struct FunctionInfo
     llvm::LoadInst* ShadowLimitLoad;
     Function* GcPoll;
     Value* FirstNullCheck;
+    llvm::BasicBlock* BoundedLoopBody;
     bool HasLoweredIntrinsic;
     llvm::BasicBlock* ResumeLlvmBlock;
     llvm::BasicBlock* ExceptionThrownReturnLlvmBlock;
 };
 
 #include "llvmfaults.inl"
+#include "llvmvectorloop.inl"
 
 // A single-block loop with a zero-based induction variable and a byte
 // bound runs at most 255 times, even when the bound changes. Recognize
@@ -225,6 +233,7 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
         auto* trap = boundedLoopPoll(loopPoll);
         if (!trap)
             return;
+        info.BoundedLoopBody = trap->getParent();
         trap->replaceAllUsesWith(llvm::ConstantInt::get(trap->getType(), 0));
         trap->eraseFromParent();
         loopPoll->eraseFromParent();
@@ -276,6 +285,9 @@ void Llvm::Compile()
     emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
     generateAuxiliaryArtifacts();
+
+    if (root.BoundedLoopBody && m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86_64)
+        splitVectorRecurrence(root.BoundedLoopBody);
 
     displayGeneratedCode();
     verifyGeneratedCode();

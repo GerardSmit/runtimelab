@@ -34,7 +34,7 @@ function(create_llvm_jits)
   find_package(LLVM REQUIRED CONFIG PATHS $ENV{LLVM_CMAKE_CONFIG} NO_DEFAULT_PATH)
   separate_arguments(LLVM_DEFINITIONS)
   # The JIT also assembles ILC's data and stubs into bitcode.
-  llvm_map_components_to_libnames(llvm_libs core bitwriter asmparser)
+  llvm_map_components_to_libnames(llvm_libs core bitwriter asmparser instcombine)
 
   foreach(width IN ITEMS 32 64)
     set(jit clrjit_universal_llvm${width}_${ARCH_HOST_NAME})
