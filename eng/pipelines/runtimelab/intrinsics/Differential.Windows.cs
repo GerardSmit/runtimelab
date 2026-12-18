@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -216,7 +217,8 @@ internal static unsafe partial class Differential
     // Include the unmanaged transition and dispatcher on both sides.
     // Alternate order and report medians without a timing-based pass threshold.
     private static void Benchmark(delegate* unmanaged<int, byte*, int> stock,
-                                  delegate* unmanaged<int, byte*, int> llvm, byte* p, bool allLengths, int id = -1, string name = "Mix")
+                                  delegate* unmanaged<int, byte*, int> llvm, byte* p, bool allLengths,
+                                  int id = -1, string name = "Mix")
     {
         double Measure(delegate* unmanaged<int, byte*, int> run, byte* data)
         {
@@ -229,7 +231,11 @@ internal static unsafe partial class Differential
         }
 
         double[] a = new double[21], b = new double[21];
-        int[] limits = id != -1 ? new[] { 1, 8, 32, 128, 255 } : allLengths ? Enumerable.Range(0, 256).ToArray() : new[] { 0, 1, 2, 4, 8, 16, 128, 255 };
+        // Cover short loops densely and sample both sides of larger
+        // unroll boundaries to include the cost of the remainder.
+        IEnumerable<int> limits = id != -1
+            ? Enumerable.Range(0, 33).Concat(new[] { 63, 64, 65, 127, 128, 129, 191, 192, 193, 254, 255 })
+            : allLengths ? Enumerable.Range(0, 256) : new[] { 0, 1, 2, 4, 8, 16, 128, 255 };
         foreach (int limit in limits)
         {
             p[128] = (byte)limit;
