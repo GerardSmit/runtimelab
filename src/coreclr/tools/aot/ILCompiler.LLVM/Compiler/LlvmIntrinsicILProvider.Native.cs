@@ -165,7 +165,8 @@ namespace ILCompiler
 
             // The comparison and rounding enums have restricted immediate ranges.
             // Rounding values include the suppress-exceptions bit (8 through 11).
-            if ((sig.Length != 0 && sig[sig.Length - 1].IsEnum && method.Context.Target.Architecture != TargetArchitecture.ARM64) ||
+            bool minMax = method.Name == "MinMax"u8 || method.Name == "MinMaxScalar"u8;
+            if (minMax || (sig.Length != 0 && sig[sig.Length - 1].IsEnum && method.Context.Target.Architecture != TargetArchitecture.ARM64) ||
                 method.Name == "GetMantissa"u8 || method.Name == "GetMantissaScalar"u8 ||
                 method.Name == "Range"u8 || method.Name == "RangeScalar"u8)
             {
@@ -179,7 +180,7 @@ namespace ILCompiler
                     code.EmitLdc(3);
                 }
                 else
-                    code.EmitLdc(control.Name == "FloatComparisonMode"u8 ? 31 : 15);
+                    code.EmitLdc(minMax || control.Name == "FloatComparisonMode"u8 ? 31 : 15);
                 code.Emit(ILOpcode.ble_un, valid);
                 code.EmitCallThrowHelper(emitter, method.Context.GetHelperEntryPoint("ThrowHelpers"u8, "ThrowArgumentOutOfRangeException"u8));
                 code.EmitLabel(valid);

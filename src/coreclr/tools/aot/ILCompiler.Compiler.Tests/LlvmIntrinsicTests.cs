@@ -194,6 +194,17 @@ namespace ILCompiler.Compiler.Tests
                     AssertRequiredSupport(method, body);
                     continue;
                 }
+                if (family == "Avx10v2" && method.GetName() is "MinMax" or "MinMaxScalar")
+                {
+                    reader.Skip(reader.ReadILOpcode()); // control argument
+                    Assert.Equal(ILOpcode.ldc_i4_s, reader.ReadILOpcode());
+                    Assert.Equal(31, reader.ReadILByte());
+                    ILOpcode branch = reader.ReadILOpcode();
+                    Assert.True(branch is ILOpcode.ble_un or ILOpcode.ble_un_s);
+                    reader.Skip(branch);
+                    Assert.Equal(ILOpcode.call, reader.ReadILOpcode());
+                    Assert.Equal("ThrowArgumentOutOfRangeException", ((MethodDesc)body.GetObject(reader.ReadILToken())).GetName());
+                }
                 bool lowered = false;
                 while (reader.HasNext)
                 {

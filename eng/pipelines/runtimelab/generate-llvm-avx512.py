@@ -203,7 +203,7 @@ def bounds(m):
     t = m.args[m.immediate]
     if t.name == "FloatRoundingMode":
         return 8, 11
-    if t.name == "FloatComparisonMode":
+    if t.name == "FloatComparisonMode" or m.name in ("MinMax", "MinMaxScalar"):
         return 0, 31
     if m.name.startswith(("GetMantissa", "Range")):
         return 0, 15
