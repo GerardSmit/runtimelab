@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string] $Ilc,
     [Parameter(Mandatory)][string] $CoreLib,
     [Parameter(Mandatory)][string] $AotSdk,
+    [switch] $Benchmark,
     [int[]] $Seeds = @(13, 72345, 20261218, 123456789),
     [ValidateRange(1, 1000000)][int] $Iterations = 2048
 )
@@ -95,6 +96,10 @@ try {
         zlibstatic.lib brotlicommon.lib brotlienc.lib brotlidec.lib zstd_static.lib advapi32.lib bcrypt.lib crypt32.lib `
         iphlpapi.lib kernel32.lib mswsock.lib ncrypt.lib normaliz.lib ntdll.lib ole32.lib oleaut32.lib secur32.lib `
         Synchronization.lib user32.lib version.lib ws2_32.lib
+
+    if ($Benchmark) {
+        Invoke-Checked dotnet $hostDll --benchmark
+    }
 
     foreach ($seed in $Seeds) {
         Write-Host "Seed $seed"

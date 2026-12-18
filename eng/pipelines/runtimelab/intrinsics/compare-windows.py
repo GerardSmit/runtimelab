@@ -20,24 +20,43 @@ OUTPUT = Path(__file__).resolve().parents[4] / "artifacts/tests/llvm-intrinsics/
 
 def disassemble(name):
     # LINK /OPT:ICF can assign the same address to multiple overloads.
-    symbols = dict(re.findall(
-        r" Fuzz_Fuzz__(Op\d+|Mix) +([a-fA-F0-9]{16}) ",
-        (OUTPUT / f"{name}.map").read_text(encoding="utf-8", errors="replace")))
+    link_map = (OUTPUT / f"{name}.map").read_text(encoding="utf-8", errors="replace")
+    symbols = dict(re.findall(r" Fuzz_Fuzz__(Op\d+|Mix|MixWide) +([a-fA-F0-9]{16}) ", link_map))
+    if not {"Mix", "MixWide"} <= symbols.keys():
+        raise RuntimeError(f"Missing loop symbols in {name}.map, rerun run-windows.ps1")
     listing = subprocess.check_output(
         ["llvm-objdump", "-d", "--no-show-raw-insn", OUTPUT / f"{name}.dll"], text=True)
-    instructions = re.findall(r"^ *([0-9a-f]+):[ \t]+(\S+)", listing, re.MULTILINE)
+    instructions = re.findall(r"^ *([0-9a-f]+):[ \t]+(\S+.*)", listing, re.MULTILINE)
     index = {int(address, 16): i for i, (address, _) in enumerate(instructions)}
     result = {}
     for symbol, address in symbols.items():
         start = index[int(address, 16)]
         block = []
         for i in range(start, len(instructions)):
-            op = instructions[i][1]
+            op = instructions[i][1].split()[0]
             block.append(op)
             if op in ("retq", "ret", "int3"):
                 break
         result[symbol] = block
+        if name == "llvm" and symbol in ("Mix", "MixWide"):
+            check_loop(symbol, link_map, [line for _, line in instructions[start:start + len(block)]])
     return result
+
+
+def check_loop(symbol, link_map, lines):
+    # Match the linked poll and trap flag by address. Other calls can be
+    # present in cold blocks, including the null fault continuation.
+    def references(target):
+        address = re.search(rf" {target} +([a-fA-F0-9]{{16}}) ", link_map).group(1)
+        return sum(hex(int(address, 16)) in line for line in lines)
+
+    polls = references("RhpGcPoll")
+    traps = references("RhpTrapThreads")
+    if symbol == "MixWide":
+        if polls != 1 or traps != 1:
+            raise RuntimeError(f"Expected one back-edge poll in {symbol}, got {polls} calls and {traps} trap loads")
+    elif polls or traps or not lines[0].startswith("vmov") or any("%rsp" in line or "%gs:" in line for line in lines):
+        raise RuntimeError(f"Expected a frameless vector load and no polling in {symbol}")
 
 
 def main():

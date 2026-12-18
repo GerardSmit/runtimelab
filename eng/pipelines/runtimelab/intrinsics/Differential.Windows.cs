@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -51,12 +52,25 @@ internal static unsafe partial class Differential
                     Unsafe.WriteUnaligned(p + 320, x);
                     Unsafe.WriteUnaligned(p + 352, y);
                 }
+
+                // A wider limit must keep the back-edge poll even after
+                // all of the calls in the loop become instructions.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MixWide(byte* p)
+                {
+                    var x = Unsafe.ReadUnaligned<Vector256<int>>(p);
+                    var y = Unsafe.ReadUnaligned<Vector256<int>>(p + 64);
+                    for (int n = 0; n < Unsafe.ReadUnaligned<int>(p + 128); n++)
+                        x = Avx2.Add(Avx2.Shuffle(x, 0x93), y);
+                    Unsafe.WriteUnaligned(p + 320, x);
+                }
             """);
         w.WriteLine("[UnmanagedCallersOnly(EntryPoint=\"RunCase\")] public static int Run(int id,byte* p){try {switch(id){");
         for (int i = 0; i < methods.Length; i++)
             w.WriteLine($"case {i}: Op{i}(p);return 0;");
         w.WriteLine("""
             case -1: Mix(p); return 0;
+            case -2: MixWide(p); return 0;
             default: return -1;
             }}
             catch (ArgumentOutOfRangeException) { return 1; }
@@ -80,6 +94,46 @@ internal static unsafe partial class Differential
         File.WriteAllLines("methods.txt", methods.Select(EncodeName));
     }
 
+    // Include the unmanaged transition and dispatcher on both sides.
+    // Alternate order and report medians without a timing-based pass threshold.
+    private static void Benchmark(delegate* unmanaged<int, byte*, int> stock,
+                                  delegate* unmanaged<int, byte*, int> llvm, byte* p)
+    {
+        static double Measure(delegate* unmanaged<int, byte*, int> run, byte* data)
+        {
+            const int Calls = 40000;
+            long start = Stopwatch.GetTimestamp();
+            for (int i = 0; i < Calls; i++)
+                if (run(-1, data) != 0)
+                    throw new Exception("Mix failed during measurement");
+            return Stopwatch.GetElapsedTime(start).TotalNanoseconds / Calls;
+        }
+
+        double[] a = new double[21], b = new double[21];
+        foreach (byte limit in new byte[] { 0, 1, 16, 128, 255 })
+        {
+            p[128] = limit;
+            Measure(stock, p);
+            Measure(llvm, p);
+            for (int i = 0; i < a.Length; i++)
+            {
+                if ((i & 1) == 0)
+                {
+                    a[i] = Measure(stock, p);
+                    b[i] = Measure(llvm, p);
+                }
+                else
+                {
+                    b[i] = Measure(llvm, p);
+                    a[i] = Measure(stock, p);
+                }
+            }
+            Array.Sort(a);
+            Array.Sort(b);
+            Console.WriteLine($"Mix {limit,3} iterations, median ns/call  NativeAOT {a[10]:F2}  LLVM {b[10]:F2}");
+        }
+    }
+
     public static int CompareWin(string[] args)
     {
         if (!Avx2.IsSupported || !Fma.IsSupported || !Bmi1.X64.IsSupported || !Bmi2.X64.IsSupported ||
@@ -101,11 +155,32 @@ internal static unsafe partial class Differential
         if (add < 0 || stock(add, null) != 5 || llvm(add, null) != 5)
             throw new Exception("Expected NullReferenceException from a null input buffer");
 
+        if (stock(-1, null) != 5 || llvm(-1, null) != 5)
+            throw new Exception("Expected NullReferenceException from Mix");
+
         byte* a = (byte*)NativeMemory.AlignedAlloc(BufferBytes * 2, 64);
         byte* b = a + BufferBytes;
         Span<byte> data = new(a, BufferBytes), other = new(b, BufferBytes);
+        if (args[0] == "--benchmark")
+        {
+            new Random(13).NextBytes(data);
+            Benchmark(stock, llvm, a);
+            NativeMemory.AlignedFree(a);
+            return 0;
+        }
+
         int seed = int.Parse(args[0]), count = int.Parse(args[1]), checks = 0, differences = 0, failed = 0, nan = 0;
         var mixInputs = new Random(seed);
+        foreach (int limit in new[] { -1, 0, 1, 255, 256, 65537 })
+        {
+            mixInputs.NextBytes(data);
+            *(int*)(a + 128) = limit;
+            data.CopyTo(other);
+            if (stock(-2, a) != 0 || llvm(-2, b) != 0 || !data.SequenceEqual(other))
+                throw new Exception($"AVX2 MixWide failed at seed {seed}, limit {limit}");
+            checks++;
+        }
+
         for (int j = 0; j < count; j++)
         {
             mixInputs.NextBytes(data);
