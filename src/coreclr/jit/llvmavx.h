@@ -247,11 +247,13 @@ static Value* broadcast(IRBuilder<>& builder, const Arguments& args)
 static Value* blend(IRBuilder<>& builder, Value* left, Value* right, Value* control, unsigned maskPeriod)
 {
     unsigned lanes = vectorType(left)->getNumElements();
-    Value* mask = PoisonValue::get(FixedVectorType::get(builder.getInt1Ty(), lanes));
+    // Test all control bits in parallel, repeating the mask in each 128-bit lane for VPBLENDW.
+    auto* element = builder.getIntNTy(vectorType(left)->getScalarSizeInBits());
+    SmallVector<Constant*, 16> bits;
     for (unsigned lane = 0; lane < lanes; lane++)
-    {
-        mask = builder.CreateInsertElement(mask, controlBit(builder, control, lane % maskPeriod), lane);
-    }
+        bits.push_back(ConstantInt::get(element, 1u << (lane % maskPeriod)));
+    Value* controls = builder.CreateVectorSplat(lanes, builder.CreateZExtOrTrunc(control, element));
+    Value* mask = builder.CreateIsNotNull(builder.CreateAnd(controls, ConstantVector::get(bits)));
     return builder.CreateSelect(mask, right, left);
 }
 
@@ -285,14 +287,12 @@ static Value* permuteHalves(IRBuilder<>& builder, Value* left, Value* right, Val
     {
         unsigned offset = half * 4;
         Value* source = builder.CreateSelect(controlBit(builder, control, offset + 1), halves[1], halves[0]);
-        Value* index = builder.CreateShl(controlField(builder, control, offset, 1), 1);
+        // Select a whole half so a variable control never needs indexed stack loads.
+        Value* value = builder.CreateSelect(controlBit(builder, control, offset),
+                                            extractHalf(builder, source, true), extractHalf(builder, source, false));
         Value* zero = controlBit(builder, control, offset + 3);
-        for (unsigned lane = 0; lane < 2; lane++)
-        {
-            Value* value = builder.CreateExtractElement(source, builder.CreateAdd(index, builder.getInt8(lane)));
-            value = builder.CreateSelect(zero, builder.getInt64(0), value);
-            result = builder.CreateInsertElement(result, value, half * 2 + lane);
-        }
+        value = builder.CreateSelect(zero, Constant::getNullValue(value->getType()), value);
+        result = builder.CreateInsertVector(type, result, value, half * 2);
     }
     return builder.CreateBitCast(result, left->getType());
 }
