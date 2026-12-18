@@ -892,7 +892,7 @@ Value* Llvm::buildSimdByteShuffle(GenTree* indicesNode, Value* lowerValue, Value
                 value = _builder.CreateSelect(_builder.CreateICmpULT(index, _builder.getInt8(byteCount)), value,
                                               _builder.CreateExtractElement(upperValue, lane));
             }
-            Value* valid = _builder.CreateICmpULT(index, _builder.getInt8(limit));
+            Value* valid = _builder.CreateICmpULT(index, _builder.getInt8(static_cast<uint8_t>(limit)));
             result = _builder.CreateInsertElement(result, _builder.CreateSelect(valid, value, _builder.getInt8(0)), i);
         }
         return result;

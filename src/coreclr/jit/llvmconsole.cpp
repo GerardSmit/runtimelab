@@ -28,6 +28,8 @@
 #pragma warning(pop)
 #include <mutex>
 
+// TODO-LLVM: sends variable-sized moves to libc memmove; remove once the ARM SDKs implement __aeabi_memmove
+// with word copies. See issue #460.
 // Some ARM SDKs implement __aeabi_memmove as a byte loop. Once LLVM has
 // optimized small constant copies, send variable-sized moves to libc.
 static void UseLibcMemmove(llvm::Module& module)
@@ -166,7 +168,8 @@ static void InitializeConsoleTargets()
     LLVMInitializePowerPCTargetMC();
     LLVMInitializePowerPCAsmPrinter();
     LLVMInitializePowerPCAsmParser();
-    // The console SDKs reject the hinted bclr encodings emitted by LLVM for the 750.
+    // TODO-LLVM: turns off PowerPC branch hints because the console SDK assemblers reject the hinted bclr
+    // encodings; remove once the pinned devkitPPC accepts them. See issue #460.
     if (auto* option = llvm::cl::getRegisteredOptions().lookup("ppc-use-branch-hint"))
         option->addOccurrence(0, "ppc-use-branch-hint", "false");
     LLVMInitializeMipsTargetInfo();
