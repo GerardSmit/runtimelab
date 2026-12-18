@@ -20,6 +20,9 @@ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 #include "emit.h"
 #include "jitstd/algorithm.h"
 #include "patchpointinfo.h"
+#ifdef TARGET_LLVM
+#include "llvm.h" // NAOT-LLVM: query the target's vector storage representation.
+#endif
 
 /*****************************************************************************/
 
@@ -1480,6 +1483,13 @@ bool Compiler::StructPromotionHelper::CanPromoteStructType(CORINFO_CLASS_HANDLE 
     COMP_HANDLE compHandle = m_compiler->info.compCompHnd;
 
     unsigned structSize = compHandle->getClassSize(typeHnd);
+#if defined(TARGET_LLVM) && defined(FEATURE_HW_INTRINSICS)
+    // NAOT-LLVM: keep wide vectors intact across loop iterations.
+    if (m_compiler->m_llvm->IsWideVector(typeHnd, structSize))
+    {
+        return false;
+    }
+#endif
     if (structSize > maxSize)
     {
         return false; // struct is too large

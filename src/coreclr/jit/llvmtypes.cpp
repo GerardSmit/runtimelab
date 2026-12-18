@@ -113,6 +113,16 @@ Type* Llvm::getLlvmTypeForStruct(CORINFO_CLASS_HANDLE structHandle)
     {
         // Storage always uses the managed representation. Coerce at native call boundaries only.
         CorInfoType primitiveType = GetStructAbiType(structHandle, CORINFO_LLVM_MANAGED);
+#ifdef FEATURE_HW_INTRINSICS
+        // Preserve the packed managed layout, but give SROA one vector field instead of scalar halves.
+        unsigned size = m_info->compCompHnd->getClassSize(structHandle);
+        if (IsWideVector(structHandle, size))
+        {
+            Type* fields[] = {llvm::FixedVectorType::get(_builder.getInt64Ty(), size / 8)};
+            llvmStructType = llvm::StructType::get(m_context->Context, fields, /* isPacked */ true);
+        }
+        else
+#endif
         if (primitiveType != CORINFO_TYPE_UNDEF)
         {
             llvmStructType = getLlvmTypeForCorInfoType(primitiveType, NO_CLASS_HANDLE);
