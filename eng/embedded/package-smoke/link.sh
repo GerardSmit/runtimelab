@@ -82,6 +82,7 @@ case $os in
             flags=(-mcpu=arm946e-s -mfloat-abi=soft -marm -specs="$DEVKITPRO/calico/share/ds9.specs")
             arm-none-eabi-gcc "${flags[@]}" -DDS -D__NDS__ -DARM9 -I"$DEVKITPRO/libnds/include" -I"$DEVKITPRO/calico/include" "${defines[@]}" -c "$host" -o host.o
             arm-none-eabi-g++ "${flags[@]}" -T ds9-smoke.ld -Wl,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -L"$DEVKITPRO/libnds/lib" -L"$DEVKITPRO/calico/lib" -lnds9 -lcalico_ds9 -lm -Wl,--end-group
+            python3 "${host%/*}/specialize-arm-unwind.py" "$os" app.elf
             validate_instructions
             ndstool -c app.nds -9 app.elf -7 "$DEVKITPRO/calico/bin/ds7_maine.elf"
         else
@@ -104,6 +105,7 @@ case $os in
                 libs=(horizon.o "${libs[@]}")
             fi
             arm-none-eabi-g++ "${flags[@]}" -Wl,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -L"$DEVKITPRO/libctru/lib" -lctru -lm -Wl,--end-group
+            python3 "${host%/*}/specialize-arm-unwind.py" "$os" app.elf
             validate_instructions
             python3 "$sdk/strip-unaligned-relocs.py" app.elf
             if [[ $profile == Minimal ]]; then

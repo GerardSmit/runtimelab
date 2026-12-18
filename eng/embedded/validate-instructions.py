@@ -28,7 +28,6 @@ PROFILES = {
     "wiiu": (PPC, "powerpc-eabi-objdump", "-M", "broadway"),
 }
 HIGH_VFP = re.compile(r"\b(?:d(?:1[6-9]|2\d|3[01])|q\d+)\b")
-UNWIND = re.compile(r"__gnu_Unwind_(?:Save|Restore)_VFP(?:_D(?:_16_to_31)?)?$")
 # GNU -m still recognizes optional ARM extensions, including NEON.
 NEON = re.compile(r"v(?:ld[1-4]|st[1-4]|ext|tbl|tbx|zip|uzp|trn|dup|rev|and|orr|eor|bic|mvn|bsl|bit|bif|p(?:add|sub|max|min)|q|rsh|sh|ceq|cge|cgt|cle|clt|cnt|tst)|v\w+\.(?:i|p|s|u)\d+$")
 
@@ -49,6 +48,8 @@ def arm_issue(target, raw, op, args):
         return "Thumb-2"
     if target == "horizon" and op.startswith(("movw", "movt", "rbit", "ubfx", "sbfx", "bfi", "bfc", "dmb", "dsb", "isb")):
         return "requires ARMv6T2 or later"
+    if target != "vita" and op.startswith(("ldc", "stc")) and re.match(r"p?1,", args):
+        return "unsupported coprocessor 1 (WMMX)"
     if op.startswith(("v", "fldm", "fstm")):
         if target.startswith("nds"):
             return "VFP/NEON"
@@ -70,8 +71,6 @@ def classify(target, raw, op, args, symbol, linked, cemu):
             return "data", None  # ARM $d mapping symbols
         issue = arm_issue(target, raw, op, args)
         if issue:
-            if linked and UNWIND.fullmatch(symbol) and op.startswith(("vldm", "vstm", "fldm", "fstm")):
-                return "warning", "optional libgcc unwind path: " + issue
             return "error", issue
     elif machine == PPC:
         if cemu and op == "crnand":
@@ -109,6 +108,33 @@ def check_powerpc_extensions(tool, findings, counts):
             counts["error"] += finding["count"]
 
 
+def linker_data(path, target):
+    """Match only complete words with a known value at a GNU ld map address."""
+    words = {}
+    if target not in ("nds", "nds-service", "gamecube", "wii") or not path.is_file():
+        return words
+    text = path.read_text(errors="replace")
+    # ld can insert a 6-byte fill between Thumb functions. GNU objdump
+    # prints the first four bytes as one invalid Thumb-2 instruction.
+    fill = "ff" if target.startswith("nds") else "00000000"
+    pattern = rf"^ \*fill\*\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+) {fill}$"
+    for address, size in re.findall(pattern, text, re.MULTILINE):
+        start = int(address, 16)
+        # Only instruction alignment gaps, never large reserved areas.
+        for offset in range(0, min(int(size, 16), 32) - 3, 4):
+            words[start + offset] = fill.ljust(8, fill[0])
+    if target in ("gamecube", "wii"):
+        # libogc prefixes each vector with its byte length. Verify both
+        # the contributing archive member and the entry point after it.
+        vector = (r"^ \.text\.(PPCExcptEntryGeneral|PPCExcptEntryFpu)\n"
+                  r" +(0x[0-9a-f]+) +(0x[0-9a-f]+) .*/libogc\.a\(exception_asm\.o\)\n"
+                  r" +(0x[0-9a-f]+) +\1$")
+        for _, base, size, entry in re.findall(vector, text, re.MULTILINE):
+            if int(base, 16) + 4 == int(entry, 16):
+                words[int(base, 16)] = f"{int(size, 16) - 4:08x}"
+    return words
+
+
 def scan(path, target, tool, cemu):
     machine, _, option, dialect = PROFILES[target]
     with path.open("rb") as stream:
@@ -123,6 +149,7 @@ def scan(path, target, tool, cemu):
     if machine == MIPS and header[39] >> 4 > 1:
         raise ValueError(f"{path}: expected the PSP port's MIPS I/II ISA flags")
     linked = int.from_bytes(header[16:18], order) != 1
+    data = linker_data(path.with_suffix(".map"), target) if linked else {}
     counts = collections.Counter()
     findings = {}
     symbol = section = ""
@@ -155,6 +182,8 @@ def scan(path, target, tool, cemu):
             op = parts[0]
             args = parts[1].strip() if len(parts) == 2 else ""
             level, reason = classify(target, raw, op, args, symbol, linked, cemu)
+            if level == "warning" and data.get(int(address, 16)) == raw.replace(" ", ""):
+                level, reason = "data", None
             counts[level] += 1
             if reason:
                 key = level, reason, raw if level == "warning" else op

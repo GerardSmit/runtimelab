@@ -75,11 +75,25 @@ extensions that GNU disassemblers can accept on older CPUs. For PowerPC
 it rechecks unknown words against the broader instruction set. Wii U uses
 the Broadway subset supported by the toolchain.
 
-Known incompatibilities fail the build. Unclassified encodings, possible
-padding and optional libgcc VFP unwind paths produce warnings. Inspect
-those paths before relying on them. Set `ISA_STRICT=ON` when linking or
-use `--strict` to make warnings fatal. Set `CEMU_26=ON` on Wii U or pass
-`--cemu-2.6` to also reject crnand for that emulator revision.
+Keep the matching GNU linker map next to each ELF. For DS, GameCube and
+Wii the validator compares the address and bytes of apparent unknown
+instructions against linker fill records. It also checks the section,
+entry point and length of libogc exception vector headers. Without the
+map these words remain unclassified.
+
+DS and 3DS links run [specialize-arm-unwind.py](specialize-arm-unwind.py)
+before validation. devkitARM puts core register restoration, VFP and WMMX
+helpers in the same libgcc input section. The script checks the archive
+member, symbols and exact instructions before replacing unsupported
+register transfers with a PC-relative branch to abort. Invalid unwind
+descriptors that request absent registers therefore fail explicitly. The
+3DS retains VFP D0–D15. No installed SDK files are changed.
+
+Known incompatibilities fail the build, including unsupported instructions
+inside unwind helpers. Unclassified encodings produce warnings. Set
+`ISA_STRICT=ON` when linking or use `--strict` to make warnings fatal.
+Set `CEMU_26=ON` on Wii U or pass `--cemu-2.6` to also reject crnand for
+that emulator revision.
 
 A clean scan does not prove execution safety. Disassemblers can accept
 optional instructions, opcode spaces overlap and the scan does not establish
