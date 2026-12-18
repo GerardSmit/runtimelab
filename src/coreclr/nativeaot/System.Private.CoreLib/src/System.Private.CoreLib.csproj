@@ -271,6 +271,7 @@
       <Link>Common\Interop\Windows\Kernel32\Interop.ExitProcess.cs</Link>
     </Compile>
     <Compile Include="System\EventReporter.cs" />
+    <Compile Include="Internal\Runtime\FrozenObjectHeapManager.Windows.cs" />
     <Compile Include="System\Runtime\InteropServices\PInvokeMarshal.Windows.cs" />
     <Compile Include="$(CommonPath)\System\Runtime\InteropServices\BuiltInVariantExtensions.cs">
       <Link>System\Runtime\InteropServices\BuiltInVariantExtensions.cs</Link>
@@ -302,6 +303,21 @@
     <Compile Include="System\Environment.NativeAot.Windows.cs" />
     <Compile Include="System\Threading\Thread.NativeAot.Windows.cs" />
     <Compile Include="System\Threading\ThreadPoolCallbackWrapper.NativeAot.cs" />
+  </ItemGroup>
+  <!-- NAOT-LLVM: Embedded SDKs use Linux CoreLib with target-specific runtime offsets.
+       Like Wasm they cannot assume a large virtual address space. -->
+  <PropertyGroup>
+    <_UsePortableFrozenHeap Condition="'$(TargetsWasm)' == 'true' or ('$(NativeAotLlvm)' == 'true' and '$(TargetOS)' == 'linux' and '$(NativeAotLlvmAsmOffsets)' != '')">true</_UsePortableFrozenHeap>
+    <DefineConstants Condition="'$(_UsePortableFrozenHeap)' == 'true'">$(DefineConstants);FEATURE_PORTABLE_FROZEN_HEAP</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_UsePortableFrozenHeap)' == 'true'">
+    <Compile Include="Internal\Runtime\FrozenObjectHeapManager.Llvm.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetsUnix)'=='true' and '$(_UsePortableFrozenHeap)' != 'true'">
+    <Compile Include="Internal\Runtime\FrozenObjectHeapManager.Unix.cs" />
+    <Compile Include="$(CommonPath)Interop\Unix\System.Native\Interop.MProtect.cs">
+      <Link>Common\Interop\Unix\System.Native\Interop.MProtect.cs</Link>
+    </Compile>
   </ItemGroup>
   <ItemGroup Condition="'$(TargetsUnix)'=='true' or '$(TargetsWasm)'=='true'">
     <Compile Include="System\Environment.NativeAot.Unix.cs" />
