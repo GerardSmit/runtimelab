@@ -196,7 +196,10 @@ def acle_expression(method, values):
     expression = f"{acle}({', '.join(args)})"
     if c_result != managed_result:
         scalar = "x" not in c_result
-        if result_lanes and scalar:
+        if result_lanes and scalar and "Compare" in method.name and managed_result == "float32x2_t":
+            # Comparisons return an integer mask. Preserve the bits in the floating result.
+            expression = f"(float32x2_t)(uint32x2_t){{{expression}}}"
+        elif result_lanes and scalar:
             expression = f"({managed_result}){{{expression}}}"
         else:
             expression = f"({managed_result}){expression}"
@@ -254,9 +257,40 @@ def shift_body(method, result):
     return [f"*(unaligned_{result}*)out = ({result})({expression});"]
 
 
+def fused_subtract(method, result):
+    # FMLS negates the first multiplicand. LLVM can commute the operands
+    # of fma(-x, y, z), changing which NaN gets its sign flipped.
+    lanes = shape(method.result)[2]
+    kind = "s" if result.startswith("float32") else "d"
+    reg = f"%{kind}" if "Scalar" in method.name.split("By")[0] else "%"
+    suffix = "" if reg != "%" else f".{lanes}{kind}"
+    if reg != "%" and "By" not in method.name:
+        opcode = {"FusedMultiplySubtractScalar": "fmsub", "FusedMultiplyAddNegatedScalar": "fnmadd",
+                  "FusedMultiplySubtractNegatedScalar": "fnmsub"}[method.name]
+        asm = f"{opcode} {reg}0, {reg}1, {reg}2, {reg}0"
+    else:
+        rhs = f"%2{suffix}" if "By" not in method.name else f"%2.{kind}[LANE]"
+        asm = f"fmls {reg}0{suffix}, {reg}1{suffix}, {rhs}"
+    statement = f'__asm__("{asm}" : "+w"(a0) : "w"(a1), "w"(a2));'
+    body = []
+    if method.immediates:
+        [(index, minimum, maximum)] = method.immediates
+        body.append(f"switch (a{index}) {{")
+        for lane in range(minimum or 0, maximum + 1):
+            body.append(f"case {lane}: {statement.replace('LANE', str(lane))} break;")
+        body.append("default: __builtin_unreachable(); }")
+    else:
+        body.append(statement.replace("LANE", "0"))
+    return body + [f"*(unaligned_{result}*)out = a0;"]
+
+
 def method_body(method):
     name = method.name
     result = shape(method.result)[1]
+    if name == "MinAcross" and result == "int32x2_t":
+        return ["*(unaligned_int32x2_t*)out = (int32x2_t){vminvq_s32(a0)};"]
+    if name.startswith("FusedMultiplySubtract") or name == "FusedMultiplyAddNegatedScalar":
+        return fused_subtract(method, result)
     if name.startswith(("LoadPair", "StorePair")):
         return pair_body(method)
     if name == "InsertSelectedScalar":
@@ -320,14 +354,9 @@ def method_body(method):
         "MaxNumberScalar": "vmaxnm_f32(a0, a1)[0]",
         "MinNumberScalar": "vminnm_f32(a0, a1)[0]",
         "FusedMultiplyAddScalar": "__builtin_fmaf(a1[0], a2[0], a0[0])",
-        "FusedMultiplySubtractScalar": "__builtin_fmaf(-a1[0], a2[0], a0[0])",
     }
     if result == "float32x2_t" and name in scalar_single:
         return [f"*(unaligned_{result}*)out = ({result}){{{scalar_single[name]}}};"]
-    if name in {"FusedMultiplyAddNegatedScalar", "FusedMultiplySubtractNegatedScalar"}:
-        sign = "-" if name == "FusedMultiplyAddNegatedScalar" else ""
-        builtin = "__builtin_fmaf" if result == "float32x2_t" else "__builtin_fma"
-        return [f"*(unaligned_{result}*)out = ({result}){{{builtin}({sign}a1[0], a2[0], -a0[0])}};"]
     if method.immediates:
         [(index, minimum, maximum)] = method.immediates
         assert maximum is not None, method
@@ -405,6 +434,7 @@ def recipe_source(entries, ir):
         body = re.sub(r" +;.*$", "", body, flags=re.M)
         body = re.sub(r", !tbaa !\d+", "", body)
         body = body.replace("tail call ", "call ")
+        body = re.sub(r" #\d+, !srcloc !\d+", "", body)
         metadata = ""
         if "!nontemporal" in body:
             body = re.sub(r"!nontemporal !\d+", "!nontemporal !0", body)
