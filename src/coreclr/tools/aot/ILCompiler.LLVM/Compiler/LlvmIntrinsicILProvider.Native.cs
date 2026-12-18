@@ -27,11 +27,10 @@ namespace ILCompiler
                 _method = method;
                 var type = (MetadataType)method.OwningType;
                 var name = new StringBuilder("__naot_llvm_");
-                // BMI uses portable IR and needs no target-specific attributes.
                 MetadataType family = type;
                 while (family.ContainingType is MetadataType parent)
                     family = parent;
-                if (optional && family.Name != "Bmi1"u8 && family.Name != "Bmi2"u8)
+                if (optional)
                     name.Append("Optional_");
                 if (type.ContainingType is MetadataType container)
                 {

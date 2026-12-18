@@ -47,7 +47,7 @@ int main()
 
         StringRef operation(name);
         Value* result;
-        if (operation.consume_front("Bmi1_") || operation.consume_front("Bmi2_"))
+        if (operation.starts_with("Bmi1_") || operation.starts_with("Bmi2_"))
         {
             result = lowerBmi(builder, operation, storage);
         }

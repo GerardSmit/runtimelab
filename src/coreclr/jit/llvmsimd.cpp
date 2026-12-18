@@ -149,7 +149,9 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
     {
         // LLVM can inline a leaf when the caller already enables its features.
         // A baseline caller must keep the feature boundary around the guarded code.
-        if (name.consume_front("Optional_"))
+        bool optional = name.consume_front("Optional_");
+        bool bmi = triple.isX86() && (name.starts_with("Bmi1_") || name.starts_with("Bmi2_"));
+        if (optional && !bmi)
         {
             llvm::Module* module = _builder.GetInsertBlock()->getModule();
             std::string symbol = ("__llvm_optional_" + name).str();
@@ -224,8 +226,8 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             result = lowerAdvSimd(_builder, name, storage);
         else if (triple.isX86() && name.consume_front("X86Base_"))
             result = lowerX86Base(_builder, name, storage);
-        else if (triple.isX86() && (name.consume_front("Bmi1_") || name.consume_front("Bmi2_")))
-            result = lowerBmi(_builder, name, storage);
+        else if (bmi)
+            result = lowerBmi(_builder, name, storage, optional);
         else if (triple.isX86() && name.consume_front("Avx512Bmm_"))
             result = lowerAvx512Bmm(_builder, name, storage);
         else if (triple.isX86() && name.starts_with("Avx512"))
