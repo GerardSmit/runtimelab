@@ -14,10 +14,15 @@
 #include <coreinit/thread.h>
 #include "PalEmbedded.h"
 
-// The shared process-wide barrier assumes that all managed threads run on one core.
 void PalEmbeddedAttachThread()
 {
+#ifdef NAOT_EMBEDDED_MULTICORE
+    // Priority zero is reserved for the process-wide barrier.
+    if (OSGetThreadPriority(OSGetCurrentThread()) <= 0 ||
+        !OSSetThreadAffinity(OSGetCurrentThread(), OS_THREAD_ATTRIB_AFFINITY_ANY))
+#else
     if (!OSSetThreadAffinity(OSGetCurrentThread(), OS_THREAD_ATTRIB_AFFINITY_CPU1))
+#endif
     {
         RhFailFast();
     }

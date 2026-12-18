@@ -15,6 +15,9 @@ extern "C"
 }
 
 #include "embeddedplatform.h"
+#ifdef NAOT_EMBEDDED_MULTICORE
+#include <minipal/embedded/horizon/horizonbarrier.h>
+#endif
 
 static const size_t PageSize = 0x1000;
 
@@ -86,15 +89,23 @@ void EmbeddedPlatformYield(void)
     svcSleepThread(1000000);
 }
 
-// The runtime only runs managed code on core 0 (see PalEmbeddedAttachThread).
 uint32_t EmbeddedPlatformProcessorCount(void)
 {
+#ifdef NAOT_EMBEDDED_MULTICORE
+    if (minipal_horizon_multicore())
+        return 2;
+#endif
     return 1;
 }
 
 uint32_t EmbeddedPlatformCurrentProcessor(void)
 {
+#ifdef NAOT_EMBEDDED_MULTICORE
+    // Expose contiguous logical indices for the two application cores.
+    return minipal_horizon_multicore() && minipal_horizon_cpu() == 2 ? 1 : 0;
+#else
     return 0;
+#endif
 }
 
 // newlib's getpid is a stub that fails.

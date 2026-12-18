@@ -2,6 +2,10 @@
 set(NAOT_EMBEDDED_SMALL_GC_SEGMENTS 1)
 include("${CMAKE_CURRENT_LIST_DIR}/nds-gc.cmake")
 
+set(NAOT_EMBEDDED_THREAD_STACK_SIZE_KB 16 CACHE STRING "Default managed worker stack in KiB")
+set(NAOT_EMBEDDED_THREADPOOL_MIN 1 CACHE STRING "Minimum pool workers")
+set(NAOT_EMBEDDED_THREADPOOL_MAX 1 CACHE STRING "Maximum pool workers")
+
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR armv5te)
 

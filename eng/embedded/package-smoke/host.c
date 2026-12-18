@@ -7,6 +7,8 @@
 unsigned int __stacksize__ = 16 * 1024;
 #ifdef GAME_LOOP
 unsigned int _nativeaot_memory_size = GAME_WINDOW_KB * 1024;
+#elif defined(CONCURRENCY)
+unsigned int _nativeaot_memory_size = 1536 * 1024;
 #elif defined(SMOKE_EXE)
 unsigned int _nativeaot_memory_size = 1024 * 1024;
 #else
@@ -60,6 +62,8 @@ unsigned int sceUserMainThreadStackSize = 256 * 1024;
 
 #ifdef GAME_LOOP
 #include "tests/GameLoop/metrics.h"
+#elif defined(CONCURRENCY)
+#include "tests/Concurrency/metrics.h"
 #endif
 
 #if defined(SMOKE_EXE)
@@ -181,6 +185,14 @@ int main(void)
     // Draw only after managed work finishes. Concurrent WHB refreshes can stall Cemu.
     OSJoinThread(&worker, &status);
     WHBLogPrintf("PackageSmoke result %d", status);
+#ifdef CONCURRENCY
+    for (int i = 0; i < 8; ++i)
+    {
+        volatile int* row = benchmarkRows[i];
+        if (row[1])
+            WHBLogPrintf("%d %d %d %d %d %d %d %d", i, row[1], row[2], row[3], row[4], row[5], row[6], row[7]);
+    }
+#endif
     WHBLogConsoleDraw();
     smoke_result = status;
 #else
