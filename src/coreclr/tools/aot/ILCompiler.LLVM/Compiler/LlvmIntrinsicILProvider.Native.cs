@@ -94,6 +94,29 @@ namespace ILCompiler
                 new ILStubMethodIL(this, [(byte)ILOpcode.ret], [], null);
         }
 
+        private MethodIL EmitSveIsSupported(MethodDesc method)
+        {
+            var emitter = new ILEmitter();
+            ILCodeStream code = emitter.NewCodeStream();
+            EmitSveLength(emitter, code, method.Context);
+            code.EmitLdc(1);
+            code.Emit(ILOpcode.ceq);
+            code.Emit(ILOpcode.ret);
+            return emitter.Link(method);
+        }
+
+        // SVE length is thread-local. The ARM64 managed Vector<T> layout uses 16-byte slots.
+        private void EmitSveLength(ILEmitter emitter, ILCodeStream code, TypeSystemContext context)
+        {
+            MetadataType type = context.SystemModule.GetKnownType("System.Runtime.Intrinsics.Arm"u8, "Sve"u8);
+            var length = emitter.NewLocal(context.GetWellKnownType(WellKnownType.Int32));
+            code.EmitLdLoca(length);
+            code.Emit(ILOpcode.conv_u);
+            code.Emit(ILOpcode.call, emitter.NewToken(_markers.GetOrAdd(type.GetKnownMethod("get_IsSupported"u8, null),
+                static m => new IntrinsicMarker(m, false))));
+            code.EmitLdLoc(length);
+        }
+
         private MethodIL EmitIntrinsic(MethodDesc method, MethodDesc probe)
         {
             var emitter = new ILEmitter();
@@ -106,14 +129,7 @@ namespace ILCompiler
                 bool sve = operation.StartsWith("Sve", StringComparison.Ordinal);
                 if (sve)
                 {
-                    // SVE length is thread-local. Never access a managed Vector<T> slot with a wider register.
-                    MetadataType type = method.Context.SystemModule.GetKnownType("System.Runtime.Intrinsics.Arm"u8, "Sve"u8);
-                    var length = emitter.NewLocal(method.Context.GetWellKnownType(WellKnownType.Int32));
-                    code.EmitLdLoca(length);
-                    code.Emit(ILOpcode.conv_u);
-                    code.Emit(ILOpcode.call, emitter.NewToken(_markers.GetOrAdd(type.GetKnownMethod("get_IsSupported"u8, null),
-                        static m => new IntrinsicMarker(m, false))));
-                    code.EmitLdLoc(length);
+                    EmitSveLength(emitter, code, method.Context);
                     code.EmitLdc(1);
                     ILCodeLabel validLength = emitter.NewCodeLabel();
                     code.Emit(ILOpcode.beq, validLength);

@@ -128,7 +128,14 @@ namespace ILCompiler
                 return null;
 
             if (HardwareIntrinsicHelpers.IsIsSupportedMethod(method))
+            {
+                // Even a required SVE ISA does not guarantee a compatible per-thread vector length.
+                if (required && method.Context.Target.Architecture == TargetArchitecture.ARM64 &&
+                    family.GetName().StartsWith("Sve", System.StringComparison.Ordinal))
+                    return EmitSveIsSupported(method);
+
                 return nestedProvider.GetMethodIL(method);
+            }
 
             MethodDesc probe = required ? null : type.GetKnownMethod("get_IsSupported"u8, null);
             if (family.Name == "Popcnt"u8 && method.Name == "PopCount"u8 ||

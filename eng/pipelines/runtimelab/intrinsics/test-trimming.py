@@ -40,7 +40,7 @@ ARM_CASES = {
     "base": ({"AdvSimd"}, ARM_OPTIONAL),
     "-optimistic": ({"AdvSimd"}, set()),
     "armv8.2-a,aes,sha1,dotprod": ({"AdvSimd", "Aes", "Crc32", "Dp", "Rdm", "Sha1"}, {"Sha256"}),
-    "sve2,sve_sha3,sve_sm4,sha3,sm4": ({"AdvSimd", "Sve", "Sve2", "SveSha3", "SveSm4", "Sha3", "Sm4"}, ARM_OPTIONAL),
+    "sve2,sve_sha3,sve_sm4,sha3,sm4": ({"AdvSimd", "Sha3", "Sm4"}, ARM_OPTIONAL | {"Sve", "Sve2", "SveSha3", "SveSm4"}),
 }
 
 

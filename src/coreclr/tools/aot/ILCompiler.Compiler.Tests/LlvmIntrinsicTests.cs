@@ -40,6 +40,28 @@ namespace ILCompiler.Compiler.Tests
             return (EcmaModule)context.SystemModule;
         }
 
+        private static void AssertRequiredSupport(MethodDesc method, MethodIL body)
+        {
+            var reader = new ILReader(body.GetILBytes());
+            MetadataType family = (MetadataType)method.OwningType;
+            while (family.ContainingType is MetadataType parent)
+                family = parent;
+            bool sve = family.GetName().StartsWith("Sve", StringComparison.Ordinal);
+            if (sve)
+            {
+                Assert.Equal(ILOpcode.ldloca_s, reader.ReadILOpcode());
+                reader.Skip(ILOpcode.ldloca_s);
+                Assert.Equal(ILOpcode.conv_u, reader.ReadILOpcode());
+                Assert.Equal(ILOpcode.call, reader.ReadILOpcode());
+                Assert.Equal("__naot_llvm_Sve_get_IsSupported", ((MethodDesc)body.GetObject(reader.ReadILToken())).GetName());
+                Assert.Equal(ILOpcode.ldloc_0, reader.ReadILOpcode());
+            }
+            Assert.Equal(ILOpcode.ldc_i4_1, reader.ReadILOpcode());
+            if (sve)
+                Assert.Equal(ILOpcode.ceq, reader.ReadILOpcode());
+            Assert.Equal(ILOpcode.ret, reader.ReadILOpcode());
+        }
+
         private enum Support { None, Baseline, Optional }
 
         private static Support ExpectedSupport(MetadataType type, TargetArchitecture arch)
@@ -169,7 +191,7 @@ namespace ILCompiler.Compiler.Tests
                 var reader = new ILReader(body.GetILBytes());
                 if (method.GetName() == "get_IsSupported")
                 {
-                    Assert.Equal(ILOpcode.ldc_i4_1, reader.ReadILOpcode());
+                    AssertRequiredSupport(method, body);
                     continue;
                 }
                 bool lowered = false;
@@ -283,7 +305,7 @@ namespace ILCompiler.Compiler.Tests
                     var reader = new ILReader(body.GetILBytes());
                     if (method.GetName() == "get_IsSupported")
                     {
-                        Assert.Equal(ILOpcode.ldc_i4_1, reader.ReadILOpcode());
+                        AssertRequiredSupport(method, body);
                         continue;
                     }
 
