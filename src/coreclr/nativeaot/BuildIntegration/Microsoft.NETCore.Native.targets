@@ -16,6 +16,8 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <PropertyGroup Condition="'$(_targetArchitecture)' == 'wasm'">
     <NativeCodeGen>llvm</NativeCodeGen>
+    <!-- NAOT-LLVM: Omit native DWARF from optimized Wasm unless debugging was requested. -->
+    <NativeDebugSymbols Condition="'$(NativeDebugSymbols)' == '' and '$(Optimize)' == 'true' and '$(WasmEmitSourceMap)' != 'true'">false</NativeDebugSymbols>
   </PropertyGroup>
 
   <!-- NAOT-LLVM: LLVM code generation for non-WASM targets produces LLVM IR/bitcode that is compiled with clang and linked with the platform linker. -->
