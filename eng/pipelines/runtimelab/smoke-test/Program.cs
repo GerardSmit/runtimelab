@@ -7,6 +7,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -122,6 +123,17 @@ internal static class Program
         catch (Exception e) when (e.Message == "expected")
         {
             finallyCount++;
+            string? originalStack = e.StackTrace;
+            try
+            {
+                ExceptionDispatchInfo.Capture(e).Throw();
+            }
+            catch (InvalidOperationException rethrown)
+            {
+                Check(ReferenceEquals(e, rethrown), "exception dispatch identity");
+                if (!string.IsNullOrEmpty(originalStack))
+                    Check(rethrown.StackTrace?.StartsWith(originalStack, StringComparison.Ordinal) == true, "exception dispatch stack");
+            }
         }
         Check(finallyCount == 2, "exception handling");
 

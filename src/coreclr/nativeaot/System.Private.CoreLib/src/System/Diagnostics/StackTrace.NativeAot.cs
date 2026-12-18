@@ -21,7 +21,9 @@ namespace System.Diagnostics
 #if TARGET_LLVM
             if (!RuntimeAugments.PreciseVirtualUnwind)
             {
+#if TARGET_BROWSER // NAOT-LLVM: Only browsers provide a native stack when precise unwinding is off.
                 InitializeForCurrentThreadViaNativeUnwind(SystemDiagnosticsStackDepth, skipFrames, needFileInfo);
+#endif
                 return;
             }
 #endif
@@ -41,7 +43,9 @@ namespace System.Diagnostics
 #if TARGET_LLVM
             if (!RuntimeAugments.PreciseVirtualUnwind)
             {
+#if TARGET_BROWSER // NAOT-LLVM: Only browsers provide a native stack when precise unwinding is off.
                 InitializeForIpAddressArrayViaNativeUnwind(exception.GetStackIPs(), skipFrames, needFileInfo);
+#endif
                 return;
             }
 #endif

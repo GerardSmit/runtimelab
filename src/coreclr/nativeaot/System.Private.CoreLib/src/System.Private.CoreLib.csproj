@@ -320,13 +320,9 @@
     <Compile Include="Internal\Runtime\Augments\RuntimeAugments.Llvm.cs" />
     <Compile Include="Internal\Runtime\CompilerServices\UnboxingStubTargetsMap.cs" />
     <Compile Include="Internal\Runtime\Augments\RuntimeAugments.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
-    <Compile Include="System\Exception.NativeAot.Llvm.cs" />
-    <Compile Include="System\Exception.NativeAot.Llvm.NonBrowser.cs" Condition="'$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Exception.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
-    <Compile Include="System\Diagnostics\StackTrace.NativeAot.Llvm.NonBrowser.cs" Condition="'$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Diagnostics\StackTrace.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
     <Compile Include="System\Diagnostics\StackFrame.NativeAot.Llvm.cs" />
-    <Compile Include="System\Diagnostics\StackFrame.NativeAot.Llvm.NonBrowser.cs" Condition="'$(TargetsBrowser)' != 'true'" />
     <Compile Include="System\Diagnostics\StackFrame.NativeAot.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
     <Compile Include="System\Threading\WasmJspi.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
     <Compile Include="System\Threading\WasmJspi.Browser.Threads.cs" Condition="'$(TargetsBrowser)' == 'true' and '$(WasmEnableThreads)' == 'true'" />

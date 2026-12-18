@@ -54,7 +54,11 @@ namespace System.Diagnostics
                 return;
             }
 
+#if TARGET_BROWSER
             InitializeMethodNameForNativeUnwind();
+#else
+            _methodName ??= UnknownStackFrameString;
+#endif
         }
     }
 }
