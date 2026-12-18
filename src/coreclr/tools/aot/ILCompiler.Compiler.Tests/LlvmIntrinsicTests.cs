@@ -255,6 +255,60 @@ namespace ILCompiler.Compiler.Tests
         }
 
         [Theory]
+        [InlineData(TargetArchitecture.X86, 3595)]
+        [InlineData(TargetArchitecture.X64, 3656)]
+        [InlineData(TargetArchitecture.ARM64, 5251)]
+        public void EveryRequiredIsaHasABody(TargetArchitecture arch, int expected)
+        {
+            EcmaModule coreLib = LoadCoreLib(arch);
+            // Enable every mapped ISA together to audit the backend independently of CPU presets.
+            InstructionSetFlags flags = default;
+            foreach (var info in InstructionSetFlags.ArchitectureToValidInstructionSets(arch))
+                if (info.ManagedName != "")
+                    flags.AddInstructionSet(info.InstructionSet);
+
+            var provider = CreateProvider(coreLib, new InstructionSetSupport(flags, default, arch));
+            int count = 0;
+            foreach (EcmaType type in coreLib.GetAllTypes())
+            {
+                if (InstructionSetSupport.GetHardwareIntrinsicId(arch, type) == "")
+                    continue;
+
+                foreach (EcmaMethod method in type.GetMethods().OfType<EcmaMethod>())
+                {
+                    if (!method.Signature.IsStatic || !method.Attributes.HasFlag(System.Reflection.MethodAttributes.Public))
+                        continue;
+
+                    MethodIL body = provider.GetMethodIL(method);
+                    var reader = new ILReader(body.GetILBytes());
+                    if (method.GetName() == "get_IsSupported")
+                    {
+                        Assert.Equal(ILOpcode.ldc_i4_1, reader.ReadILOpcode());
+                        continue;
+                    }
+
+                    bool implemented = false;
+                    while (reader.HasNext)
+                    {
+                        ILOpcode opcode = reader.ReadILOpcode();
+                        if (opcode != ILOpcode.call)
+                        {
+                            reader.Skip(opcode);
+                            continue;
+                        }
+                        var callee = (MethodDesc)body.GetObject(reader.ReadILToken());
+                        Assert.NotSame(method, callee);
+                        implemented |= callee.GetName().StartsWith("__naot_llvm_", StringComparison.Ordinal) ||
+                            callee.OwningType is MetadataType owner && owner.Name == "BitOperations"u8;
+                    }
+                    Assert.True(implemented, method.ToString());
+                    count++;
+                }
+            }
+            Assert.Equal(expected, count);
+        }
+
+        [Theory]
         [InlineData(TargetArchitecture.X86)]
         [InlineData(TargetArchitecture.X64)]
         [InlineData(TargetArchitecture.ARM64)]
