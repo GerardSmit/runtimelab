@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 #include "llvm.h"
+#include "llvmconsole.h"
 
 // TODO-LLVM-Upstream: figure out how to fix these warnings in LLVM headers.
 #pragma warning(push)
@@ -73,7 +74,7 @@ class RuntimeHelpers
         return fn->getArg(static_cast<unsigned>(fn->arg_size() - 1));
     }
 
-    Function* redirect(Function* helper, bool takesThread = false, bool redirectAll = true)
+    Function* redirect(Function* helper, bool takesThread = false, bool redirectAll = true, bool shareAllocations = false)
     {
         FunctionType* type = helper->getFunctionType();
         if (takesThread)
@@ -90,11 +91,27 @@ class RuntimeHelpers
         };
         if (redirectAll && takesThread)
         {
+            llvm::DenseMap<Function*, unsigned> sites;
+            if (shareAllocations)
+            {
+                for (llvm::Use& use : helper->uses())
+                {
+                    if (isCall(use))
+                        sites[llvm::cast<llvm::CallBase>(use.getUser())->getFunction()]++;
+                }
+            }
             for (llvm::Use& use : helper->uses())
             {
                 if (isCall(use))
                 {
-                    threadCalls.push_back({llvm::cast<llvm::CallBase>(use.getUser()), fn});
+                    auto* call = llvm::cast<llvm::CallBase>(use.getUser());
+                    Function* caller = call->getFunction();
+                    // Share repeated expansions in size builds. Keep the inline
+                    // fast path for isolated allocations and hot callers.
+                    if (shareAllocations && caller->hasOptSize() && !caller->hasFnAttribute(llvm::Attribute::Hot) &&
+                        sites.lookup(caller) >= 2)
+                        continue;
+                    threadCalls.push_back({call, fn});
                 }
             }
         }
@@ -381,7 +398,8 @@ class RuntimeHelpers
         }
         // Group direct EEType references by physical size. Retarget only the
         // original sites so the specialized slow paths still call the runtime.
-        Function* fn = redirect(helper, /* takesThread */ true);
+        bool share = (JitConfig.LlvmConsoleOz() != 0) && IsHorizonTarget(module.getTargetTriple(), true);
+        Function* fn = redirect(helper, /* takesThread */ true, /* redirectAll */ true, share);
         if (!array && !compactSizes.empty())
         {
             llvm::DenseMap<unsigned, Function*> stubs;
