@@ -75,22 +75,6 @@ FCIMPLEND
 #include <arm_neon.h>
 #endif
 
-FCIMPL4(CPU_FEATURE("+crc") uint32_t, RhpArmCrc32, uint32_t crc, uint64_t data, int size, int castagnoli)
-{
-    switch (size)
-    {
-        case 1:
-            return castagnoli ? __crc32cb(crc, static_cast<uint8_t>(data)) : __crc32b(crc, static_cast<uint8_t>(data));
-        case 2:
-            return castagnoli ? __crc32ch(crc, static_cast<uint16_t>(data)) : __crc32h(crc, static_cast<uint16_t>(data));
-        case 4:
-            return castagnoli ? __crc32cw(crc, static_cast<uint32_t>(data)) : __crc32w(crc, static_cast<uint32_t>(data));
-        default:
-            return castagnoli ? __crc32cd(crc, data) : __crc32d(crc, data);
-    }
-}
-FCIMPLEND
-
 FCIMPL4(CPU_FEATURE("+crypto") void, RhpArmSha256, uint32_t* state, const uint32_t* b, const uint32_t* c, int operation)
 {
     uint32x4_t value = vld1q_u32(state);

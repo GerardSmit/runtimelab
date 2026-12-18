@@ -206,6 +206,11 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+aes");
             result = lowerArmCrypto(_builder, name, storage);
         }
+        else if (triple.isAArch64() && name.starts_with("Crc32_"))
+        {
+            addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+crc");
+            result = lowerArmCrypto(_builder, name, storage);
+        }
         else if (triple.isX86() && name.starts_with("Avx10"))
         {
             Function* function = _builder.GetInsertBlock()->getParent();

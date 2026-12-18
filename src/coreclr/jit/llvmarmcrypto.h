@@ -72,6 +72,48 @@ class ArmCryptoLowering
         return call(id, bytes);
     }
 
+    Value* crc32(StringRef name)
+    {
+        if (name != "ComputeCrc32" && name != "ComputeCrc32C")
+        {
+            return nullptr;
+        }
+
+        bool castagnoli = name.ends_with("C");
+        unsigned bits = StringSwitch<unsigned>(m_types[1])
+            .Case("Byte", 8)
+            .Case("UInt16", 16)
+            .Case("UInt32", 32)
+            .Cases({"UInt64", "UIntPtr"}, 64)
+            .Default(0);
+        Intrinsic::ID id;
+        switch (bits)
+        {
+            case 8:
+                id = castagnoli ? Intrinsic::aarch64_crc32cb : Intrinsic::aarch64_crc32b;
+                break;
+            case 16:
+                id = castagnoli ? Intrinsic::aarch64_crc32ch : Intrinsic::aarch64_crc32h;
+                break;
+            case 32:
+                id = castagnoli ? Intrinsic::aarch64_crc32cw : Intrinsic::aarch64_crc32w;
+                break;
+            case 64:
+                id = castagnoli ? Intrinsic::aarch64_crc32cx : Intrinsic::aarch64_crc32x;
+                break;
+            default:
+                return nullptr;
+        }
+
+        Type* i32 = m_builder.getInt32Ty();
+        Value* data = load(m_builder.getIntNTy(bits), 1);
+        if (bits < 32)
+        {
+            data = m_builder.CreateZExt(data, i32);
+        }
+        return m_builder.CreateIntrinsic(id, {load(i32, 0), data});
+    }
+
 public:
     ArmCryptoLowering(IRBuilder<>& builder, ArrayRef<Value*> storage) : m_builder(builder), m_storage(storage)
     {
@@ -91,6 +133,7 @@ public:
         using Lower = Value* (ArmCryptoLowering::*)(StringRef);
         Lower lowerFamily = StringSwitch<Lower>(family)
             .Case("Aes", &ArmCryptoLowering::aes)
+            .Case("Crc32", &ArmCryptoLowering::crc32)
             .Default(nullptr);
         Value* value = lowerFamily == nullptr ? nullptr : (this->*lowerFamily)(name);
         return value == nullptr ? nullptr : m_builder.CreateAlignedStore(value, m_storage[0], Align(1));

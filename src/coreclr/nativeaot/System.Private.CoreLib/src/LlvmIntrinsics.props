@@ -5,7 +5,6 @@
   </ItemGroup>
   <ItemGroup Condition="'$(Platform)' == 'arm64'">
     <Compile Include="System\Runtime\Intrinsics\Arm\ArmBase.Llvm.cs" />
-    <Compile Include="System\Runtime\Intrinsics\Arm\Crc32.Llvm.cs" />
     <Compile Include="System\Runtime\Intrinsics\Arm\Sha256.Llvm.cs" />
   </ItemGroup>
 </Project>
