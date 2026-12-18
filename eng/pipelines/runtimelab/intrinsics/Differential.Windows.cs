@@ -27,6 +27,12 @@ internal static unsafe partial class Differential
             .OrderBy(EncodeName, StringComparer.Ordinal).ToArray();
     }
 
+    private static int[] LaneControls()
+    {
+        int[] lanes = { 0, 1, 2, 3, 8 };
+        return lanes.SelectMany(high => lanes.Select(low => (high << 4) | low)).ToArray();
+    }
+
     private static void Generate(MethodInfo[] methods)
     {
         using var w = new StreamWriter("Fuzz.cs");
@@ -67,6 +73,16 @@ internal static unsafe partial class Differential
                     Unsafe.WriteUnaligned(p + 352, y);
                 }
 
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MixLocal(byte* p)
+                {
+                    var x = Unsafe.ReadUnaligned<Vector256<int>>(p);
+                    var y = Unsafe.ReadUnaligned<Vector256<int>>(p + 64);
+                    for (int n = 0; n < p[128]; n++)
+                        x = Avx2.Add(Avx2.Shuffle(x, 0x93), y);
+                    Unsafe.WriteUnaligned(p + 320, x);
+                }
+
                 // A wider limit must keep the back-edge poll even after
                 // all of the calls in the loop become instructions.
                 [MethodImpl(MethodImplOptions.NoInlining)]
@@ -79,11 +95,34 @@ internal static unsafe partial class Differential
                     Unsafe.WriteUnaligned(p + 320, x);
                 }
             """);
+        // Exercise all pairs of input lanes, including duplicated and zeroed
+        // halves. Use literal controls so the shuffle is known at compile time.
+        foreach (int control in LaneControls())
+        {
+            w.WriteLine($$"""
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void Lanes{{control}}(byte* p)
+                {
+                    var x = Unsafe.ReadUnaligned<Vector256<long>>(p);
+                    var y = Unsafe.ReadUnaligned<Vector256<long>>(p + 64);
+                    for (int n = 0; n < p[128]; n++)
+                    {
+                        x = Avx2.Subtract(x, Avx2.Permute2x128(x, y, {{control}}));
+                        y = Avx2.Xor(x, y);
+                    }
+                    Unsafe.WriteUnaligned(p + 320, x);
+                    Unsafe.WriteUnaligned(p + 352, y);
+                }
+                """);
+        }
         w.WriteLine("[UnmanagedCallersOnly(EntryPoint=\"RunCase\")] public static int Run(int id,byte* p){try {switch(id){");
         for (int i = 0; i < methods.Length; i++)
             w.WriteLine($"case {i}: Op{i}(p);return 0;");
+        foreach (int control in LaneControls())
+            w.WriteLine($"case {-4 - control}: Lanes{control}(p);return 0;");
         w.WriteLine("""
             case -1: Mix(p); return 0;
+            case -3: MixLocal(p); return 0;
             case -2: MixWide(p); return 0;
             default: return -1;
             }}
@@ -238,6 +277,19 @@ internal static unsafe partial class Differential
             if (stock(-2, a) != 0 || llvm(-2, b) != 0 || !data.SequenceEqual(other))
                 throw new Exception($"AVX2 MixWide failed at seed {seed}, limit {limit}");
             checks++;
+        }
+
+        foreach (int id in LaneControls().Select(control => -4 - control).Append(-3))
+        {
+            for (int j = 0; j < 256; j++)
+            {
+                mixInputs.NextBytes(data);
+                data[128] = (byte)j;
+                data.CopyTo(other);
+                if (stock(id, a) != 0 || llvm(id, b) != 0 || !data.SequenceEqual(other))
+                    throw new Exception($"AVX2 lane test {id} failed at seed {seed}, limit {j}");
+                checks++;
+            }
         }
 
         for (int j = 0; j < count; j++)

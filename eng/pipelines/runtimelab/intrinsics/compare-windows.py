@@ -21,8 +21,8 @@ OUTPUT = Path(__file__).resolve().parents[4] / "artifacts/tests/llvm-intrinsics/
 def disassemble(name):
     # LINK /OPT:ICF can assign the same address to multiple overloads.
     link_map = (OUTPUT / f"{name}.map").read_text(encoding="utf-8", errors="replace")
-    symbols = dict(re.findall(r" Fuzz_Fuzz__(Op\d+|Mix|MixWide) +([a-fA-F0-9]{16}) ", link_map))
-    if not {"Mix", "MixWide"} <= symbols.keys():
+    symbols = dict(re.findall(r" Fuzz_Fuzz__(Op\d+|Mix|MixWide|MixLocal) +([a-fA-F0-9]{16}) ", link_map))
+    if not {"Mix", "MixWide", "MixLocal"} <= symbols.keys():
         raise RuntimeError(f"Missing loop symbols in {name}.map, rerun run-windows.ps1")
     listing = subprocess.check_output(
         ["llvm-objdump", "-d", "--no-show-raw-insn", OUTPUT / f"{name}.dll"], text=True)
@@ -38,7 +38,7 @@ def disassemble(name):
             if op in ("retq", "ret", "int3"):
                 break
         result[symbol] = block
-        if name == "llvm" and symbol in ("Mix", "MixWide"):
+        if name == "llvm" and symbol in ("Mix", "MixWide", "MixLocal"):
             check_loop(symbol, link_map, [line for _, line in instructions[start:start + len(block)]])
     return result
 
@@ -52,6 +52,11 @@ def check_loop(symbol, link_map, lines):
 
     polls = references("RhpGcPoll")
     traps = references("RhpTrapThreads")
+    if symbol == "Mix" and (any(line.startswith("vperm2") for line in lines)
+                            or not any(line.startswith("vpaddd") and "%xmm" in line for line in lines)):
+        raise RuntimeError("Cross-lane recurrence still permutes 256-bit values inside Mix")
+    if symbol == "MixLocal" and not any(line.startswith("vpaddd") and "%ymm" in line for line in lines):
+        raise RuntimeError("Lane-local arithmetic should remain 256 bits wide")
     if symbol == "MixWide":
         if polls != 1 or traps != 1:
             raise RuntimeError(f"Expected one back-edge poll in {symbol}, got {polls} calls and {traps} trap loads")
