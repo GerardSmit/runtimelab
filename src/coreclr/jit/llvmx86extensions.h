@@ -80,7 +80,7 @@ static Value* lowerPclmulqdq(IRBuilder<>& builder, unsigned width, ArrayRef<Valu
     }
     for (unsigned index = 0; index < 2; index++)
     {
-        Value* high     = builder.CreateICmpNE(builder.CreateAnd(operands[2], 1 << (index * 4)), builder.getInt8(0));
+        Value* high     = builder.CreateICmpNE(builder.CreateAnd(operands[2], 1ULL << (index * 4)), builder.getInt8(0));
         Value* swapped  = builder.CreateShuffleVector(operands[index], swapMask);
         operands[index] = builder.CreateSelect(high, swapped, operands[index]);
     }

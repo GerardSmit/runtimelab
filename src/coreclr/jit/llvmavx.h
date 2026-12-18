@@ -105,7 +105,7 @@ static Constant* splat(FixedVectorType* type, uint64_t value)
 
 static Value* controlBit(IRBuilder<>& builder, Value* control, unsigned bit)
 {
-    return builder.CreateIsNotNull(builder.CreateAnd(control, 1u << bit));
+    return builder.CreateIsNotNull(builder.CreateAnd(control, 1ULL << bit));
 }
 
 static Value* controlField(IRBuilder<>& builder, Value* control, unsigned offset, unsigned mask)
@@ -251,7 +251,7 @@ static Value* blend(IRBuilder<>& builder, Value* left, Value* right, Value* cont
     auto* element = builder.getIntNTy(vectorType(left)->getScalarSizeInBits());
     SmallVector<Constant*, 16> bits;
     for (unsigned lane = 0; lane < lanes; lane++)
-        bits.push_back(ConstantInt::get(element, 1u << (lane % maskPeriod)));
+        bits.push_back(ConstantInt::get(element, 1ULL << (lane % maskPeriod)));
     Value* controls = builder.CreateVectorSplat(lanes, builder.CreateZExtOrTrunc(control, element));
     Value* mask = builder.CreateIsNotNull(builder.CreateAnd(controls, ConstantVector::get(bits)));
     return builder.CreateSelect(mask, right, left);
