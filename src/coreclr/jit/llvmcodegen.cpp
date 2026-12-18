@@ -59,6 +59,7 @@ struct FunctionInfo
     };
     Instruction* LastEarlyPrologInst;
     llvm::LoadInst* ShadowLimitLoad;
+    Value* ExceptionFlagAddress;
     Function* GcPoll;
     Value* FirstNullCheck;
     llvm::BasicBlock* BoundedLoopBody;
@@ -2326,6 +2327,16 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
     mapGenTreeToValue(lclHeap, lclHeapValue);
 }
 
+// Materialize TLS addresses together with the reverse transition so
+// Windows x64 can reuse the module TLS base across calls. Only the
+// addresses are invariant. The flag and limit still need fresh loads.
+static Value* callbackTlsAddress(Function* fn, Value* symbol)
+{
+    auto& entry = fn->getEntryBlock();
+    llvm::IRBuilder<> builder(&entry, entry.getFirstInsertionPt());
+    return builder.CreateThreadLocalAddress(symbol);
+}
+
 //------------------------------------------------------------------------
 // emitShadowStackOverflowCheck: Fail fast if this method's shadow frame
 // does not fit on the shadow stack.
@@ -2357,6 +2368,9 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, 
     Type* intPtrLlvmType = getIntPtrLlvmType();
     // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
     Value* limitAddrValue = getOrCreateDataSymbol("RhpShadowStackLimit", /* isThreadLocal */ true);
+    if (_compiler->opts.IsReversePInvoke() && m_context->Module.getTargetTriple().isOSWindows() &&
+        m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86_64)
+        limitAddrValue = callbackTlsAddress(_builder.GetInsertBlock()->getParent(), limitAddrValue);
     auto* limit = _builder.CreateLoad(getPtrLlvmType(), limitAddrValue);
     if (!mayStartAboveLimit)
         getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).ShadowLimitLoad = limit;
@@ -4951,6 +4965,17 @@ Value* Llvm::getOrCreateExceptionThrownAddressValue()
         m_exceptionThrownAddressValue = getOrCreateSymbol(GetExceptionThrownVariable(), /* isThreadLocal */ true);
     }
 
+    if (_compiler->opts.IsReversePInvoke() && m_context->Module.getTargetTriple().isOSWindows() &&
+        m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86_64)
+    {
+        auto& root = getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX);
+        if (_builder.GetInsertBlock()->getParent() == root.LlvmFunction)
+        {
+            if (!root.ExceptionFlagAddress)
+                root.ExceptionFlagAddress = callbackTlsAddress(root.LlvmFunction, m_exceptionThrownAddressValue);
+            return root.ExceptionFlagAddress;
+        }
+    }
     return m_exceptionThrownAddressValue;
 }
 
