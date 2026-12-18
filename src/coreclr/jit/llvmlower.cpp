@@ -667,7 +667,7 @@ void Llvm::lowerCall(GenTreeCall* callNode)
 
     // Leaf RuntimeImports already have a direct entry point. Use the native ABI without
     // building a P/Invoke cell or passing the managed shadow stack.
-    CorInfoCallConvExtension convention;
+    CorInfoCallConvExtension convention = CorInfoCallConvExtension::Managed;
     bool nativeLeaf = (callNode->gtCallType == CT_USER_FUNC) && !callNode->IsUnmanaged() &&
                       (callNode->gtControlExpr == nullptr) && (callNode->gtEntryPoint.accessType == IAT_VALUE) &&
                       (callNode->gtEntryPoint.handle != nullptr) &&
