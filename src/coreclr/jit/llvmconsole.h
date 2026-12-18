@@ -33,4 +33,5 @@ inline ConsoleCpu GetConsoleCpu(const llvm::Triple& triple)
     return ConsoleCpu::None;
 }
 
-std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& output, bool optimizeSize, bool ndsThumb, bool disableCrBits);
+std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& output, bool optimizeSize,
+                              bool ndsThumb, bool disableCrBits, bool horizonThumb, bool mergeFunctions);

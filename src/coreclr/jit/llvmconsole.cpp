@@ -15,6 +15,48 @@
 #include "../../../eng/embedded/psp/ExpandI64Shifts.h"
 #include <mutex>
 
+// Thumb-1 on ARM11 lacks the ARM DSP, exclusive and VFP instructions.
+// Decide after inlining so a Thumb caller cannot acquire an ARM-only intrinsic.
+// Keep aggregate arguments in ARM mode too, since they can contain FP lanes.
+static bool CanUseHorizonThumb(const llvm::Function& function)
+{
+    if (function.isDeclaration() || function.hasFnAttribute(llvm::Attribute::Hot) ||
+        function.hasFnAttribute(llvm::Attribute::OptimizeNone) || function.isVarArg())
+        return false;
+
+    auto needsArm = [](llvm::Type* type) {
+        return type->isFloatingPointTy() || type->isVectorTy() || type->isAggregateType();
+    };
+    if (needsArm(function.getReturnType()))
+        return false;
+    for (const auto& arg : function.args())
+    {
+        if (needsArm(arg.getType()))
+            return false;
+    }
+
+    for (const auto& block : function)
+    {
+        for (const auto& inst : block)
+        {
+            if (inst.isAtomic() || needsArm(inst.getType()))
+                return false;
+            if (auto* call = llvm::dyn_cast<llvm::CallBase>(&inst))
+            {
+                auto* callee = call->getCalledFunction();
+                if (call->isInlineAsm() || (callee && callee->getName().starts_with("llvm.arm.")))
+                    return false;
+            }
+            for (const auto& operand : inst.operands())
+            {
+                if (needsArm(operand->getType()))
+                    return false;
+            }
+        }
+    }
+    return true;
+}
+
 static void InitializeConsoleTargets()
 {
     LLVMInitializePowerPCTargetInfo();
@@ -36,7 +78,8 @@ static void InitializeConsoleTargets()
 }
 #endif
 
-std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& output, bool optimizeSize, bool ndsThumb, bool disableCrBits)
+std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& output, bool optimizeSize,
+                              bool ndsThumb, bool disableCrBits, bool horizonThumb, bool mergeFunctions)
 {
 #ifndef FEATURE_LLVM_CONSOLE_OBJECTS
     return "Native console output requires an LLVM32 JIT built with the ARM, PowerPC and Mips backends";
@@ -130,7 +173,10 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
     llvm::FunctionAnalysisManager functions;
     llvm::CGSCCAnalysisManager sccs;
     llvm::ModuleAnalysisManager modules;
-    llvm::PassBuilder builder(machine.get());
+    llvm::PipelineTuningOptions tuning;
+    if (mergeFunctions)
+        tuning.MergeFunctions = true;
+    llvm::PassBuilder builder(machine.get(), tuning);
     builder.registerModuleAnalyses(modules);
     builder.registerCGSCCAnalyses(sccs);
     builder.registerFunctionAnalyses(functions);
@@ -168,6 +214,14 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
     if (profile == ConsoleCpu::Allegrex)
         pipeline.addPass(llvm::createModuleToFunctionPassAdaptor(ExpandI64Shifts()));
     pipeline.run(module, modules);
+    if (profile == ConsoleCpu::Arm11 && horizonThumb)
+    {
+        for (auto& function : module)
+        {
+            if (CanUseHorizonThumb(function))
+                function.addFnAttr("target-features", "+thumb-mode,+vfp2,+strict-align,-neon");
+        }
+    }
     if (llvm::verifyModule(module, &llvm::errs()))
         return "Invalid optimized console module: " + module.getName().str();
 

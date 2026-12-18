@@ -10,6 +10,8 @@ compression (the SDK lacks System.IO.Compression.Native).
 
 See [GameLoop](tests/GameLoop/README.md) for the DS and Old 3DS RAM and GC stress benchmark.
 
+See [Footprint](tests/Footprint/README.md) for 3DS size profiles, code generation and memory measurements.
+
 ## Build
 
 Run from the repository root with .NET 11. Use a console-enabled LLVM32 ILC,
@@ -32,7 +34,7 @@ bash "$smoke/link.sh" "$target"
 ```
 
 Use nds, horizon, gamecube, wii, wiiu, psp or vita. The compile and link
-steps may run on separate hosts. Transfer the object files and app.results.txt
+steps may run on separate hosts. Transfer the object files, app.profile and app.results.txt
 together. For a runtime-only SDK supply both reference sets explicitly after
 the managed DLL, e.g. `"-r:$private/*.dll" "-r:$framework/*.dll"`.
 Use target-endian CoreLib, TypeLoader, Reflection.Execution and StackTraceMetadata
