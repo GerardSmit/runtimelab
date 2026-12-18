@@ -1202,14 +1202,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpeq.wide.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %9, i16 -1)
-  %11 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %10, i64 0)
-  store <8 x i16> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 8 x i16>
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpeq.nxv8i16(<vscale x 8 x i1> %9, <vscale x 8 x i16> %5, <vscale x 8 x i16> %8)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %10, i16 -1)
+  %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
+  store <8 x i16> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpeq.wide.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 2 x i64>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpeq.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16>, <vscale x 8 x i1>, i16)
 declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
@@ -1239,14 +1240,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpeq.wide.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %9, i32 -1)
-  %11 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %10, i64 0)
-  store <4 x i32> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 4 x i32>
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpeq.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %5, <vscale x 4 x i32> %8)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %10, i32 -1)
+  %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
+  store <4 x i32> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpeq.wide.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 2 x i64>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpeq.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
 declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
@@ -1276,13 +1278,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpeq.wide.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 2 x i64> %7)
-  %9 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %8, i8 -1)
-  %10 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %9, i64 0)
-  store <16 x i8> %10, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 16 x i8>
+  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpeq.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 16 x i8> %8)
+  %10 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %9, i8 -1)
+  %11 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %10, i64 0)
+  store <16 x i8> %11, ptr %0, align 1
   ret void
 }
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpeq.wide.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 2 x i64>)
+declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpeq.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8>, <vscale x 16 x i1>, i8)
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
@@ -1328,13 +1331,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmphi.wide.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 2 x i64> %7)
-  %9 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %8, i8 -1)
-  %10 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %9, i64 0)
-  store <16 x i8> %10, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 16 x i8>
+  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmphi.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 16 x i8> %8)
+  %10 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %9, i8 -1)
+  %11 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %10, i64 0)
+  store <16 x i8> %11, ptr %0, align 1
   ret void
 }
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmphi.wide.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 2 x i64>)
+declare <vscale x 16 x i1> @llvm.aarch64.sve.cmphi.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8>, <vscale x 16 x i1>, i8)
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
@@ -1382,14 +1386,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpgt.wide.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %9, i16 -1)
-  %11 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %10, i64 0)
-  store <8 x i16> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 8 x i16>
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpgt.nxv8i16(<vscale x 8 x i1> %9, <vscale x 8 x i16> %5, <vscale x 8 x i16> %8)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %10, i16 -1)
+  %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
+  store <8 x i16> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpgt.wide.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 2 x i64>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpgt.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16>, <vscale x 8 x i1>, i16)
 declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
@@ -1419,14 +1424,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpgt.wide.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %9, i32 -1)
-  %11 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %10, i64 0)
-  store <4 x i32> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 4 x i32>
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpgt.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %5, <vscale x 4 x i32> %8)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %10, i32 -1)
+  %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
+  store <4 x i32> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpgt.wide.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 2 x i64>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpgt.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
 declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
@@ -1472,13 +1478,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpgt.wide.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 2 x i64> %7)
-  %9 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %8, i8 -1)
-  %10 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %9, i64 0)
-  store <16 x i8> %10, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 16 x i8>
+  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpgt.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 16 x i8> %8)
+  %10 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %9, i8 -1)
+  %11 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %10, i64 0)
+  store <16 x i8> %11, ptr %0, align 1
   ret void
 }
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpgt.wide.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 2 x i64>)
+declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpgt.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8>, <vscale x 16 x i1>, i8)
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
@@ -1526,14 +1533,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmphi.wide.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %9, i16 -1)
-  %11 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %10, i64 0)
-  store <8 x i16> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 8 x i16>
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmphi.nxv8i16(<vscale x 8 x i1> %9, <vscale x 8 x i16> %5, <vscale x 8 x i16> %8)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %10, i16 -1)
+  %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
+  store <8 x i16> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmphi.wide.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 2 x i64>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.cmphi.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16>, <vscale x 8 x i1>, i16)
 declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
@@ -1563,14 +1571,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmphi.wide.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %9, i32 -1)
-  %11 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %10, i64 0)
-  store <4 x i32> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 4 x i32>
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmphi.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %5, <vscale x 4 x i32> %8)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %10, i32 -1)
+  %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
+  store <4 x i32> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmphi.wide.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 2 x i64>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmphi.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
 declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
@@ -1616,13 +1625,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmphs.wide.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 2 x i64> %7)
-  %9 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %8, i8 -1)
-  %10 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %9, i64 0)
-  store <16 x i8> %10, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 16 x i8>
+  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmphs.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 16 x i8> %8)
+  %10 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %9, i8 -1)
+  %11 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %10, i64 0)
+  store <16 x i8> %11, ptr %0, align 1
   ret void
 }
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmphs.wide.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 2 x i64>)
+declare <vscale x 16 x i1> @llvm.aarch64.sve.cmphs.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8>, <vscale x 16 x i1>, i8)
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
@@ -1670,14 +1680,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpge.wide.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %9, i16 -1)
-  %11 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %10, i64 0)
-  store <8 x i16> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 8 x i16>
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpge.nxv8i16(<vscale x 8 x i1> %9, <vscale x 8 x i16> %5, <vscale x 8 x i16> %8)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %10, i16 -1)
+  %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
+  store <8 x i16> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpge.wide.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 2 x i64>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpge.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16>, <vscale x 8 x i1>, i16)
 declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
@@ -1707,14 +1718,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpge.wide.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %9, i32 -1)
-  %11 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %10, i64 0)
-  store <4 x i32> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 4 x i32>
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpge.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %5, <vscale x 4 x i32> %8)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %10, i32 -1)
+  %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
+  store <4 x i32> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpge.wide.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 2 x i64>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpge.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
 declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
@@ -1760,13 +1772,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpge.wide.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 2 x i64> %7)
-  %9 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %8, i8 -1)
-  %10 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %9, i64 0)
-  store <16 x i8> %10, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 16 x i8>
+  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpge.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 16 x i8> %8)
+  %10 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %9, i8 -1)
+  %11 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %10, i64 0)
+  store <16 x i8> %11, ptr %0, align 1
   ret void
 }
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpge.wide.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 2 x i64>)
+declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpge.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8>, <vscale x 16 x i1>, i8)
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
@@ -1814,14 +1827,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmphs.wide.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %9, i16 -1)
-  %11 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %10, i64 0)
-  store <8 x i16> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 8 x i16>
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmphs.nxv8i16(<vscale x 8 x i1> %9, <vscale x 8 x i16> %5, <vscale x 8 x i16> %8)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %10, i16 -1)
+  %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
+  store <8 x i16> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmphs.wide.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 2 x i64>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.cmphs.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16>, <vscale x 8 x i1>, i16)
 declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
@@ -1851,14 +1865,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmphs.wide.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %9, i32 -1)
-  %11 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %10, i64 0)
-  store <4 x i32> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 4 x i32>
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmphs.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %5, <vscale x 4 x i32> %8)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %10, i32 -1)
+  %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
+  store <4 x i32> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmphs.wide.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 2 x i64>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmphs.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
 declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
@@ -1904,13 +1919,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmplo.wide.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 2 x i64> %7)
-  %9 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %8, i8 -1)
-  %10 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %9, i64 0)
-  store <16 x i8> %10, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 16 x i8>
+  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmphi.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %8, <vscale x 16 x i8> %5)
+  %10 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %9, i8 -1)
+  %11 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %10, i64 0)
+  store <16 x i8> %11, ptr %0, align 1
   ret void
 }
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmplo.wide.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 2 x i64>)
+declare <vscale x 16 x i1> @llvm.aarch64.sve.cmphi.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8>, <vscale x 16 x i1>, i8)
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
@@ -1958,14 +1974,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmplt.wide.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %9, i16 -1)
-  %11 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %10, i64 0)
-  store <8 x i16> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 8 x i16>
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpgt.nxv8i16(<vscale x 8 x i1> %9, <vscale x 8 x i16> %8, <vscale x 8 x i16> %5)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %10, i16 -1)
+  %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
+  store <8 x i16> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmplt.wide.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 2 x i64>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpgt.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16>, <vscale x 8 x i1>, i16)
 declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
@@ -1995,14 +2012,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmplt.wide.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %9, i32 -1)
-  %11 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %10, i64 0)
-  store <4 x i32> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 4 x i32>
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpgt.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %8, <vscale x 4 x i32> %5)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %10, i32 -1)
+  %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
+  store <4 x i32> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmplt.wide.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 2 x i64>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpgt.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
 declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
@@ -2048,13 +2066,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmplt.wide.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 2 x i64> %7)
-  %9 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %8, i8 -1)
-  %10 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %9, i64 0)
-  store <16 x i8> %10, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 16 x i8>
+  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpgt.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %8, <vscale x 16 x i8> %5)
+  %10 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %9, i8 -1)
+  %11 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %10, i64 0)
+  store <16 x i8> %11, ptr %0, align 1
   ret void
 }
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmplt.wide.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 2 x i64>)
+declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpgt.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8>, <vscale x 16 x i1>, i8)
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
@@ -2102,14 +2121,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmplo.wide.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %9, i16 -1)
-  %11 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %10, i64 0)
-  store <8 x i16> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 8 x i16>
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmphi.nxv8i16(<vscale x 8 x i1> %9, <vscale x 8 x i16> %8, <vscale x 8 x i16> %5)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %10, i16 -1)
+  %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
+  store <8 x i16> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmplo.wide.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 2 x i64>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.cmphi.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16>, <vscale x 8 x i1>, i16)
 declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
@@ -2139,14 +2159,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmplo.wide.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %9, i32 -1)
-  %11 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %10, i64 0)
-  store <4 x i32> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 4 x i32>
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmphi.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %8, <vscale x 4 x i32> %5)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %10, i32 -1)
+  %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
+  store <4 x i32> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmplo.wide.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 2 x i64>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmphi.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
 declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
@@ -2192,13 +2213,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpls.wide.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 2 x i64> %7)
-  %9 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %8, i8 -1)
-  %10 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %9, i64 0)
-  store <16 x i8> %10, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 16 x i8>
+  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmphs.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %8, <vscale x 16 x i8> %5)
+  %10 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %9, i8 -1)
+  %11 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %10, i64 0)
+  store <16 x i8> %11, ptr %0, align 1
   ret void
 }
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpls.wide.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 2 x i64>)
+declare <vscale x 16 x i1> @llvm.aarch64.sve.cmphs.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8>, <vscale x 16 x i1>, i8)
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
@@ -2246,14 +2268,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmple.wide.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %9, i16 -1)
-  %11 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %10, i64 0)
-  store <8 x i16> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 8 x i16>
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpge.nxv8i16(<vscale x 8 x i1> %9, <vscale x 8 x i16> %8, <vscale x 8 x i16> %5)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %10, i16 -1)
+  %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
+  store <8 x i16> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmple.wide.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 2 x i64>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpge.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16>, <vscale x 8 x i1>, i16)
 declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
@@ -2283,14 +2306,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmple.wide.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %9, i32 -1)
-  %11 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %10, i64 0)
-  store <4 x i32> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 4 x i32>
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpge.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %8, <vscale x 4 x i32> %5)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %10, i32 -1)
+  %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
+  store <4 x i32> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmple.wide.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 2 x i64>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpge.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
 declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
@@ -2336,13 +2360,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmple.wide.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 2 x i64> %7)
-  %9 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %8, i8 -1)
-  %10 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %9, i64 0)
-  store <16 x i8> %10, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 16 x i8>
+  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpge.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %8, <vscale x 16 x i8> %5)
+  %10 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %9, i8 -1)
+  %11 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %10, i64 0)
+  store <16 x i8> %11, ptr %0, align 1
   ret void
 }
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmple.wide.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 2 x i64>)
+declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpge.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8>, <vscale x 16 x i1>, i8)
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
@@ -2390,14 +2415,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpls.wide.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %9, i16 -1)
-  %11 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %10, i64 0)
-  store <8 x i16> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 8 x i16>
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmphs.nxv8i16(<vscale x 8 x i1> %9, <vscale x 8 x i16> %8, <vscale x 8 x i16> %5)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %10, i16 -1)
+  %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
+  store <8 x i16> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpls.wide.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 2 x i64>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.cmphs.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16>, <vscale x 8 x i1>, i16)
 declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
@@ -2427,14 +2453,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpls.wide.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %9, i32 -1)
-  %11 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %10, i64 0)
-  store <4 x i32> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 4 x i32>
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmphs.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %8, <vscale x 4 x i32> %5)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %10, i32 -1)
+  %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
+  store <4 x i32> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpls.wide.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 2 x i64>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmphs.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
 declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
@@ -2517,14 +2544,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.wide.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %9, i16 -1)
-  %11 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %10, i64 0)
-  store <8 x i16> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 8 x i16>
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %9, <vscale x 8 x i16> %5, <vscale x 8 x i16> %8)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %10, i16 -1)
+  %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
+  store <8 x i16> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.wide.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 2 x i64>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16>, <vscale x 8 x i1>, i16)
 declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
@@ -2554,14 +2582,15 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.wide.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %5, <vscale x 2 x i64> %7)
-  %10 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %9, i32 -1)
-  %11 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %10, i64 0)
-  store <4 x i32> %11, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 4 x i32>
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %5, <vscale x 4 x i32> %8)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %10, i32 -1)
+  %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
+  store <4 x i32> %12, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.wide.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 2 x i64>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
 declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
@@ -2591,13 +2620,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.wide.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 2 x i64> %7)
-  %9 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %8, i8 -1)
-  %10 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %9, i64 0)
-  store <16 x i8> %10, ptr %0, align 1
+  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 16 x i8>
+  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %5, <vscale x 16 x i8> %8)
+  %10 = call <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8> zeroinitializer, <vscale x 16 x i1> %9, i8 -1)
+  %11 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %10, i64 0)
+  store <16 x i8> %11, ptr %0, align 1
   ret void
 }
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.wide.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 2 x i64>)
+declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare <vscale x 16 x i8> @llvm.aarch64.sve.dup.nxv16i8(<vscale x 16 x i8>, <vscale x 16 x i1>, i8)
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
@@ -2780,12 +2810,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %9 = load <16 x i8>, ptr %3, align 1
   %10 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %9, i64 0)
   %11 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %6, <vscale x 16 x i8> zeroinitializer)
-  %12 = call <vscale x 16 x i8> @llvm.aarch64.sve.clasta.nxv16i8(<vscale x 16 x i1> %11, <vscale x 16 x i8> %8, <vscale x 16 x i8> %10)
-  %13 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %12, i64 0)
-  store <16 x i8> %13, ptr %0, align 1
+  %12 = extractelement <vscale x 16 x i8> %8, i64 0
+  %13 = call i8 @llvm.aarch64.sve.clasta.n.nxv16i8(<vscale x 16 x i1> %11, i8 %12, <vscale x 16 x i8> %10)
+  %14 = insertelement <vscale x 16 x i8> zeroinitializer, i8 %13, i64 0
+  %15 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %14, i64 0)
+  store <16 x i8> %15, ptr %0, align 1
   ret void
 }
-declare <vscale x 16 x i8> @llvm.aarch64.sve.clasta.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
+declare i8 @llvm.aarch64.sve.clasta.n.nxv16i8(<vscale x 16 x i1>, i8, <vscale x 16 x i8>)
 declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
@@ -2815,12 +2847,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %11 = bitcast <vscale x 2 x double> %6 to <vscale x 2 x i64>
   %12 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
   %13 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %12, <vscale x 2 x i64> %11, <vscale x 2 x i64> zeroinitializer)
-  %14 = call <vscale x 2 x double> @llvm.aarch64.sve.clasta.nxv2f64(<vscale x 2 x i1> %13, <vscale x 2 x double> %8, <vscale x 2 x double> %10)
-  %15 = call <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double> %14, i64 0)
-  store <2 x double> %15, ptr %0, align 1
+  %14 = extractelement <vscale x 2 x double> %8, i64 0
+  %15 = call double @llvm.aarch64.sve.clasta.n.nxv2f64(<vscale x 2 x i1> %13, double %14, <vscale x 2 x double> %10)
+  %16 = insertelement <vscale x 2 x double> zeroinitializer, double %15, i64 0
+  %17 = call <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double> %16, i64 0)
+  store <2 x double> %17, ptr %0, align 1
   ret void
 }
-declare <vscale x 2 x double> @llvm.aarch64.sve.clasta.nxv2f64(<vscale x 2 x i1>, <vscale x 2 x double>, <vscale x 2 x double>)
+declare double @llvm.aarch64.sve.clasta.n.nxv2f64(<vscale x 2 x i1>, double, <vscale x 2 x double>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
 declare <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double>, i64 immarg)
@@ -2853,12 +2887,17 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %10 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %9, i64 0)
   %11 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
   %12 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %11, <vscale x 8 x i16> %6, <vscale x 8 x i16> zeroinitializer)
-  %13 = call <vscale x 8 x i16> @llvm.aarch64.sve.clasta.nxv8i16(<vscale x 8 x i1> %12, <vscale x 8 x i16> %8, <vscale x 8 x i16> %10)
-  %14 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %13, i64 0)
-  store <8 x i16> %14, ptr %0, align 1
+  %13 = bitcast <vscale x 8 x i16> %8 to <vscale x 8 x half>
+  %14 = extractelement <vscale x 8 x half> %13, i64 0
+  %15 = bitcast <vscale x 8 x i16> %10 to <vscale x 8 x half>
+  %16 = call half @llvm.aarch64.sve.clasta.n.nxv8f16(<vscale x 8 x i1> %12, half %14, <vscale x 8 x half> %15)
+  %17 = bitcast half %16 to i16
+  %18 = insertelement <vscale x 8 x i16> zeroinitializer, i16 %17, i64 0
+  %19 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %18, i64 0)
+  store <8 x i16> %19, ptr %0, align 1
   ret void
 }
-declare <vscale x 8 x i16> @llvm.aarch64.sve.clasta.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
+declare half @llvm.aarch64.sve.clasta.n.nxv8f16(<vscale x 8 x i1>, half, <vscale x 8 x half>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
@@ -2891,12 +2930,17 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
   %11 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
   %12 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %11, <vscale x 4 x i32> %6, <vscale x 4 x i32> zeroinitializer)
-  %13 = call <vscale x 4 x i32> @llvm.aarch64.sve.clasta.nxv4i32(<vscale x 4 x i1> %12, <vscale x 4 x i32> %8, <vscale x 4 x i32> %10)
-  %14 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %13, i64 0)
-  store <4 x i32> %14, ptr %0, align 1
+  %13 = bitcast <vscale x 4 x i32> %8 to <vscale x 4 x float>
+  %14 = extractelement <vscale x 4 x float> %13, i64 0
+  %15 = bitcast <vscale x 4 x i32> %10 to <vscale x 4 x float>
+  %16 = call float @llvm.aarch64.sve.clasta.n.nxv4f32(<vscale x 4 x i1> %12, float %14, <vscale x 4 x float> %15)
+  %17 = bitcast float %16 to i32
+  %18 = insertelement <vscale x 4 x i32> zeroinitializer, i32 %17, i64 0
+  %19 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %18, i64 0)
+  store <4 x i32> %19, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x i32> @llvm.aarch64.sve.clasta.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
+declare float @llvm.aarch64.sve.clasta.n.nxv4f32(<vscale x 4 x i1>, float, <vscale x 4 x float>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
@@ -2929,12 +2973,17 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %10 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %9, i64 0)
   %11 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
   %12 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %11, <vscale x 2 x i64> %6, <vscale x 2 x i64> zeroinitializer)
-  %13 = call <vscale x 2 x i64> @llvm.aarch64.sve.clasta.nxv2i64(<vscale x 2 x i1> %12, <vscale x 2 x i64> %8, <vscale x 2 x i64> %10)
-  %14 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %13, i64 0)
-  store <2 x i64> %14, ptr %0, align 1
+  %13 = bitcast <vscale x 2 x i64> %8 to <vscale x 2 x double>
+  %14 = extractelement <vscale x 2 x double> %13, i64 0
+  %15 = bitcast <vscale x 2 x i64> %10 to <vscale x 2 x double>
+  %16 = call double @llvm.aarch64.sve.clasta.n.nxv2f64(<vscale x 2 x i1> %12, double %14, <vscale x 2 x double> %15)
+  %17 = bitcast double %16 to i64
+  %18 = insertelement <vscale x 2 x i64> zeroinitializer, i64 %17, i64 0
+  %19 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %18, i64 0)
+  store <2 x i64> %19, ptr %0, align 1
   ret void
 }
-declare <vscale x 2 x i64> @llvm.aarch64.sve.clasta.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
+declare double @llvm.aarch64.sve.clasta.n.nxv2f64(<vscale x 2 x i1>, double, <vscale x 2 x double>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
 declare <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64>, i64 immarg)
@@ -2968,12 +3017,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %11 = bitcast <vscale x 4 x float> %6 to <vscale x 4 x i32>
   %12 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
   %13 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %12, <vscale x 4 x i32> %11, <vscale x 4 x i32> zeroinitializer)
-  %14 = call <vscale x 4 x float> @llvm.aarch64.sve.clasta.nxv4f32(<vscale x 4 x i1> %13, <vscale x 4 x float> %8, <vscale x 4 x float> %10)
-  %15 = call <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float> %14, i64 0)
-  store <4 x float> %15, ptr %0, align 1
+  %14 = extractelement <vscale x 4 x float> %8, i64 0
+  %15 = call float @llvm.aarch64.sve.clasta.n.nxv4f32(<vscale x 4 x i1> %13, float %14, <vscale x 4 x float> %10)
+  %16 = insertelement <vscale x 4 x float> zeroinitializer, float %15, i64 0
+  %17 = call <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float> %16, i64 0)
+  store <4 x float> %17, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x float> @llvm.aarch64.sve.clasta.nxv4f32(<vscale x 4 x i1>, <vscale x 4 x float>, <vscale x 4 x float>)
+declare float @llvm.aarch64.sve.clasta.n.nxv4f32(<vscale x 4 x i1>, float, <vscale x 4 x float>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float>, i64 immarg)
@@ -3005,12 +3056,134 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %9 = load <16 x i8>, ptr %3, align 1
   %10 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %9, i64 0)
   %11 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %6, <vscale x 16 x i8> zeroinitializer)
-  %12 = call <vscale x 16 x i8> @llvm.aarch64.sve.clastb.nxv16i8(<vscale x 16 x i1> %11, <vscale x 16 x i8> %8, <vscale x 16 x i8> %10)
+  %12 = call <vscale x 16 x i8> @llvm.aarch64.sve.clasta.nxv16i8(<vscale x 16 x i1> %11, <vscale x 16 x i8> %8, <vscale x 16 x i8> %10)
   %13 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %12, i64 0)
   store <16 x i8> %13, ptr %0, align 1
   ret void
 }
-declare <vscale x 16 x i8> @llvm.aarch64.sve.clastb.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
+declare <vscale x 16 x i8> @llvm.aarch64.sve.clasta.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
+declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
+declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
+declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <2 x double>, ptr %1, align 1
+  %6 = call <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double> poison, <2 x double> %5, i64 0)
+  %7 = load <2 x double>, ptr %2, align 1
+  %8 = call <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double> poison, <2 x double> %7, i64 0)
+  %9 = load <2 x double>, ptr %3, align 1
+  %10 = call <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double> poison, <2 x double> %9, i64 0)
+  %11 = bitcast <vscale x 2 x double> %6 to <vscale x 2 x i64>
+  %12 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
+  %13 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %12, <vscale x 2 x i64> %11, <vscale x 2 x i64> zeroinitializer)
+  %14 = call <vscale x 2 x double> @llvm.aarch64.sve.clasta.nxv2f64(<vscale x 2 x i1> %13, <vscale x 2 x double> %8, <vscale x 2 x double> %10)
+  %15 = call <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double> %14, i64 0)
+  store <2 x double> %15, ptr %0, align 1
+  ret void
+}
+declare <vscale x 2 x double> @llvm.aarch64.sve.clasta.nxv2f64(<vscale x 2 x i1>, <vscale x 2 x double>, <vscale x 2 x double>)
+declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
+declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
+declare <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double>, i64 immarg)
+declare <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double>, <2 x double>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <8 x i16>, ptr %1, align 1
+  %6 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %5, i64 0)
+  %7 = load <8 x i16>, ptr %2, align 1
+  %8 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %7, i64 0)
+  %9 = load <8 x i16>, ptr %3, align 1
+  %10 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %9, i64 0)
+  %11 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %12 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %11, <vscale x 8 x i16> %6, <vscale x 8 x i16> zeroinitializer)
+  %13 = call <vscale x 8 x i16> @llvm.aarch64.sve.clasta.nxv8i16(<vscale x 8 x i1> %12, <vscale x 8 x i16> %8, <vscale x 8 x i16> %10)
+  %14 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %13, i64 0)
+  store <8 x i16> %14, ptr %0, align 1
+  ret void
+}
+declare <vscale x 8 x i16> @llvm.aarch64.sve.clasta.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
+declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
+declare <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16>, <8 x i16>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <4 x i32>, ptr %1, align 1
+  %6 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %5, i64 0)
+  %7 = load <4 x i32>, ptr %2, align 1
+  %8 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %7, i64 0)
+  %9 = load <4 x i32>, ptr %3, align 1
+  %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
+  %11 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %12 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %11, <vscale x 4 x i32> %6, <vscale x 4 x i32> zeroinitializer)
+  %13 = call <vscale x 4 x i32> @llvm.aarch64.sve.clasta.nxv4i32(<vscale x 4 x i1> %12, <vscale x 4 x i32> %8, <vscale x 4 x i32> %10)
+  %14 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %13, i64 0)
+  store <4 x i32> %14, ptr %0, align 1
+  ret void
+}
+declare <vscale x 4 x i32> @llvm.aarch64.sve.clasta.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
+declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
+declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <2 x i64>, ptr %1, align 1
+  %6 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %5, i64 0)
+  %7 = load <2 x i64>, ptr %2, align 1
+  %8 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %7, i64 0)
+  %9 = load <2 x i64>, ptr %3, align 1
+  %10 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %9, i64 0)
+  %11 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
+  %12 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %11, <vscale x 2 x i64> %6, <vscale x 2 x i64> zeroinitializer)
+  %13 = call <vscale x 2 x i64> @llvm.aarch64.sve.clasta.nxv2i64(<vscale x 2 x i1> %12, <vscale x 2 x i64> %8, <vscale x 2 x i64> %10)
+  %14 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %13, i64 0)
+  store <2 x i64> %14, ptr %0, align 1
+  ret void
+}
+declare <vscale x 2 x i64> @llvm.aarch64.sve.clasta.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
+declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
+declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
+declare <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64>, i64 immarg)
+declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <4 x float>, ptr %1, align 1
+  %6 = call <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float> poison, <4 x float> %5, i64 0)
+  %7 = load <4 x float>, ptr %2, align 1
+  %8 = call <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float> poison, <4 x float> %7, i64 0)
+  %9 = load <4 x float>, ptr %3, align 1
+  %10 = call <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float> poison, <4 x float> %9, i64 0)
+  %11 = bitcast <vscale x 4 x float> %6 to <vscale x 4 x i32>
+  %12 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %13 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %12, <vscale x 4 x i32> %11, <vscale x 4 x i32> zeroinitializer)
+  %14 = call <vscale x 4 x float> @llvm.aarch64.sve.clasta.nxv4f32(<vscale x 4 x i1> %13, <vscale x 4 x float> %8, <vscale x 4 x float> %10)
+  %15 = call <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float> %14, i64 0)
+  store <4 x float> %15, ptr %0, align 1
+  ret void
+}
+declare <vscale x 4 x float> @llvm.aarch64.sve.clasta.nxv4f32(<vscale x 4 x i1>, <vscale x 4 x float>, <vscale x 4 x float>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
+declare <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float>, i64 immarg)
+declare <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float>, <4 x float>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <16 x i8>, ptr %1, align 1
+  %6 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %5, i64 0)
+  %7 = load <16 x i8>, ptr %2, align 1
+  %8 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %7, i64 0)
+  %9 = load <16 x i8>, ptr %3, align 1
+  %10 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %9, i64 0)
+  %11 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %6, <vscale x 16 x i8> zeroinitializer)
+  %12 = extractelement <vscale x 16 x i8> %8, i64 0
+  %13 = call i8 @llvm.aarch64.sve.clastb.n.nxv16i8(<vscale x 16 x i1> %11, i8 %12, <vscale x 16 x i8> %10)
+  %14 = insertelement <vscale x 16 x i8> zeroinitializer, i8 %13, i64 0
+  %15 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %14, i64 0)
+  store <16 x i8> %15, ptr %0, align 1
+  ret void
+}
+declare i8 @llvm.aarch64.sve.clastb.n.nxv16i8(<vscale x 16 x i1>, i8, <vscale x 16 x i8>)
 declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
@@ -3040,12 +3213,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %11 = bitcast <vscale x 2 x double> %6 to <vscale x 2 x i64>
   %12 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
   %13 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %12, <vscale x 2 x i64> %11, <vscale x 2 x i64> zeroinitializer)
-  %14 = call <vscale x 2 x double> @llvm.aarch64.sve.clastb.nxv2f64(<vscale x 2 x i1> %13, <vscale x 2 x double> %8, <vscale x 2 x double> %10)
-  %15 = call <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double> %14, i64 0)
-  store <2 x double> %15, ptr %0, align 1
+  %14 = extractelement <vscale x 2 x double> %8, i64 0
+  %15 = call double @llvm.aarch64.sve.clastb.n.nxv2f64(<vscale x 2 x i1> %13, double %14, <vscale x 2 x double> %10)
+  %16 = insertelement <vscale x 2 x double> zeroinitializer, double %15, i64 0
+  %17 = call <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double> %16, i64 0)
+  store <2 x double> %17, ptr %0, align 1
   ret void
 }
-declare <vscale x 2 x double> @llvm.aarch64.sve.clastb.nxv2f64(<vscale x 2 x i1>, <vscale x 2 x double>, <vscale x 2 x double>)
+declare double @llvm.aarch64.sve.clastb.n.nxv2f64(<vscale x 2 x i1>, double, <vscale x 2 x double>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
 declare <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double>, i64 immarg)
@@ -3078,12 +3253,17 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %10 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %9, i64 0)
   %11 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
   %12 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %11, <vscale x 8 x i16> %6, <vscale x 8 x i16> zeroinitializer)
-  %13 = call <vscale x 8 x i16> @llvm.aarch64.sve.clastb.nxv8i16(<vscale x 8 x i1> %12, <vscale x 8 x i16> %8, <vscale x 8 x i16> %10)
-  %14 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %13, i64 0)
-  store <8 x i16> %14, ptr %0, align 1
+  %13 = bitcast <vscale x 8 x i16> %8 to <vscale x 8 x half>
+  %14 = extractelement <vscale x 8 x half> %13, i64 0
+  %15 = bitcast <vscale x 8 x i16> %10 to <vscale x 8 x half>
+  %16 = call half @llvm.aarch64.sve.clastb.n.nxv8f16(<vscale x 8 x i1> %12, half %14, <vscale x 8 x half> %15)
+  %17 = bitcast half %16 to i16
+  %18 = insertelement <vscale x 8 x i16> zeroinitializer, i16 %17, i64 0
+  %19 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %18, i64 0)
+  store <8 x i16> %19, ptr %0, align 1
   ret void
 }
-declare <vscale x 8 x i16> @llvm.aarch64.sve.clastb.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
+declare half @llvm.aarch64.sve.clastb.n.nxv8f16(<vscale x 8 x i1>, half, <vscale x 8 x half>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
@@ -3116,12 +3296,17 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
   %11 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
   %12 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %11, <vscale x 4 x i32> %6, <vscale x 4 x i32> zeroinitializer)
-  %13 = call <vscale x 4 x i32> @llvm.aarch64.sve.clastb.nxv4i32(<vscale x 4 x i1> %12, <vscale x 4 x i32> %8, <vscale x 4 x i32> %10)
-  %14 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %13, i64 0)
-  store <4 x i32> %14, ptr %0, align 1
+  %13 = bitcast <vscale x 4 x i32> %8 to <vscale x 4 x float>
+  %14 = extractelement <vscale x 4 x float> %13, i64 0
+  %15 = bitcast <vscale x 4 x i32> %10 to <vscale x 4 x float>
+  %16 = call float @llvm.aarch64.sve.clastb.n.nxv4f32(<vscale x 4 x i1> %12, float %14, <vscale x 4 x float> %15)
+  %17 = bitcast float %16 to i32
+  %18 = insertelement <vscale x 4 x i32> zeroinitializer, i32 %17, i64 0
+  %19 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %18, i64 0)
+  store <4 x i32> %19, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x i32> @llvm.aarch64.sve.clastb.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
+declare float @llvm.aarch64.sve.clastb.n.nxv4f32(<vscale x 4 x i1>, float, <vscale x 4 x float>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
@@ -3154,12 +3339,17 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %10 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %9, i64 0)
   %11 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
   %12 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %11, <vscale x 2 x i64> %6, <vscale x 2 x i64> zeroinitializer)
-  %13 = call <vscale x 2 x i64> @llvm.aarch64.sve.clastb.nxv2i64(<vscale x 2 x i1> %12, <vscale x 2 x i64> %8, <vscale x 2 x i64> %10)
-  %14 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %13, i64 0)
-  store <2 x i64> %14, ptr %0, align 1
+  %13 = bitcast <vscale x 2 x i64> %8 to <vscale x 2 x double>
+  %14 = extractelement <vscale x 2 x double> %13, i64 0
+  %15 = bitcast <vscale x 2 x i64> %10 to <vscale x 2 x double>
+  %16 = call double @llvm.aarch64.sve.clastb.n.nxv2f64(<vscale x 2 x i1> %12, double %14, <vscale x 2 x double> %15)
+  %17 = bitcast double %16 to i64
+  %18 = insertelement <vscale x 2 x i64> zeroinitializer, i64 %17, i64 0
+  %19 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %18, i64 0)
+  store <2 x i64> %19, ptr %0, align 1
   ret void
 }
-declare <vscale x 2 x i64> @llvm.aarch64.sve.clastb.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
+declare double @llvm.aarch64.sve.clastb.n.nxv2f64(<vscale x 2 x i1>, double, <vscale x 2 x double>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
 declare <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64>, i64 immarg)
@@ -3193,12 +3383,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %11 = bitcast <vscale x 4 x float> %6 to <vscale x 4 x i32>
   %12 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
   %13 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %12, <vscale x 4 x i32> %11, <vscale x 4 x i32> zeroinitializer)
-  %14 = call <vscale x 4 x float> @llvm.aarch64.sve.clastb.nxv4f32(<vscale x 4 x i1> %13, <vscale x 4 x float> %8, <vscale x 4 x float> %10)
-  %15 = call <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float> %14, i64 0)
-  store <4 x float> %15, ptr %0, align 1
+  %14 = extractelement <vscale x 4 x float> %8, i64 0
+  %15 = call float @llvm.aarch64.sve.clastb.n.nxv4f32(<vscale x 4 x i1> %13, float %14, <vscale x 4 x float> %10)
+  %16 = insertelement <vscale x 4 x float> zeroinitializer, float %15, i64 0
+  %17 = call <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float> %16, i64 0)
+  store <4 x float> %17, ptr %0, align 1
   ret void
 }
-declare <vscale x 4 x float> @llvm.aarch64.sve.clastb.nxv4f32(<vscale x 4 x i1>, <vscale x 4 x float>, <vscale x 4 x float>)
+declare float @llvm.aarch64.sve.clastb.n.nxv4f32(<vscale x 4 x i1>, float, <vscale x 4 x float>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float>, i64 immarg)
@@ -3220,6 +3412,126 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
 declare float @llvm.aarch64.sve.clastb.n.nxv4f32(<vscale x 4 x i1>, float, <vscale x 4 x float>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
+declare <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float>, <4 x float>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <16 x i8>, ptr %1, align 1
+  %6 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %5, i64 0)
+  %7 = load <16 x i8>, ptr %2, align 1
+  %8 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %7, i64 0)
+  %9 = load <16 x i8>, ptr %3, align 1
+  %10 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %9, i64 0)
+  %11 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %6, <vscale x 16 x i8> zeroinitializer)
+  %12 = call <vscale x 16 x i8> @llvm.aarch64.sve.clastb.nxv16i8(<vscale x 16 x i1> %11, <vscale x 16 x i8> %8, <vscale x 16 x i8> %10)
+  %13 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %12, i64 0)
+  store <16 x i8> %13, ptr %0, align 1
+  ret void
+}
+declare <vscale x 16 x i8> @llvm.aarch64.sve.clastb.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
+declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
+declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
+declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <2 x double>, ptr %1, align 1
+  %6 = call <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double> poison, <2 x double> %5, i64 0)
+  %7 = load <2 x double>, ptr %2, align 1
+  %8 = call <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double> poison, <2 x double> %7, i64 0)
+  %9 = load <2 x double>, ptr %3, align 1
+  %10 = call <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double> poison, <2 x double> %9, i64 0)
+  %11 = bitcast <vscale x 2 x double> %6 to <vscale x 2 x i64>
+  %12 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
+  %13 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %12, <vscale x 2 x i64> %11, <vscale x 2 x i64> zeroinitializer)
+  %14 = call <vscale x 2 x double> @llvm.aarch64.sve.clastb.nxv2f64(<vscale x 2 x i1> %13, <vscale x 2 x double> %8, <vscale x 2 x double> %10)
+  %15 = call <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double> %14, i64 0)
+  store <2 x double> %15, ptr %0, align 1
+  ret void
+}
+declare <vscale x 2 x double> @llvm.aarch64.sve.clastb.nxv2f64(<vscale x 2 x i1>, <vscale x 2 x double>, <vscale x 2 x double>)
+declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
+declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
+declare <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double>, i64 immarg)
+declare <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double>, <2 x double>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <8 x i16>, ptr %1, align 1
+  %6 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %5, i64 0)
+  %7 = load <8 x i16>, ptr %2, align 1
+  %8 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %7, i64 0)
+  %9 = load <8 x i16>, ptr %3, align 1
+  %10 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %9, i64 0)
+  %11 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %12 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %11, <vscale x 8 x i16> %6, <vscale x 8 x i16> zeroinitializer)
+  %13 = call <vscale x 8 x i16> @llvm.aarch64.sve.clastb.nxv8i16(<vscale x 8 x i1> %12, <vscale x 8 x i16> %8, <vscale x 8 x i16> %10)
+  %14 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %13, i64 0)
+  store <8 x i16> %14, ptr %0, align 1
+  ret void
+}
+declare <vscale x 8 x i16> @llvm.aarch64.sve.clastb.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
+declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
+declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
+declare <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16>, <8 x i16>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <4 x i32>, ptr %1, align 1
+  %6 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %5, i64 0)
+  %7 = load <4 x i32>, ptr %2, align 1
+  %8 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %7, i64 0)
+  %9 = load <4 x i32>, ptr %3, align 1
+  %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
+  %11 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %12 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %11, <vscale x 4 x i32> %6, <vscale x 4 x i32> zeroinitializer)
+  %13 = call <vscale x 4 x i32> @llvm.aarch64.sve.clastb.nxv4i32(<vscale x 4 x i1> %12, <vscale x 4 x i32> %8, <vscale x 4 x i32> %10)
+  %14 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %13, i64 0)
+  store <4 x i32> %14, ptr %0, align 1
+  ret void
+}
+declare <vscale x 4 x i32> @llvm.aarch64.sve.clastb.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
+declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
+declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <2 x i64>, ptr %1, align 1
+  %6 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %5, i64 0)
+  %7 = load <2 x i64>, ptr %2, align 1
+  %8 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %7, i64 0)
+  %9 = load <2 x i64>, ptr %3, align 1
+  %10 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %9, i64 0)
+  %11 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
+  %12 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %11, <vscale x 2 x i64> %6, <vscale x 2 x i64> zeroinitializer)
+  %13 = call <vscale x 2 x i64> @llvm.aarch64.sve.clastb.nxv2i64(<vscale x 2 x i1> %12, <vscale x 2 x i64> %8, <vscale x 2 x i64> %10)
+  %14 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %13, i64 0)
+  store <2 x i64> %14, ptr %0, align 1
+  ret void
+}
+declare <vscale x 2 x i64> @llvm.aarch64.sve.clastb.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
+declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
+declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
+declare <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64>, i64 immarg)
+declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
+  %5 = load <4 x float>, ptr %1, align 1
+  %6 = call <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float> poison, <4 x float> %5, i64 0)
+  %7 = load <4 x float>, ptr %2, align 1
+  %8 = call <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float> poison, <4 x float> %7, i64 0)
+  %9 = load <4 x float>, ptr %3, align 1
+  %10 = call <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float> poison, <4 x float> %9, i64 0)
+  %11 = bitcast <vscale x 4 x float> %6 to <vscale x 4 x i32>
+  %12 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %13 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %12, <vscale x 4 x i32> %11, <vscale x 4 x i32> zeroinitializer)
+  %14 = call <vscale x 4 x float> @llvm.aarch64.sve.clastb.nxv4f32(<vscale x 4 x i1> %13, <vscale x 4 x float> %8, <vscale x 4 x float> %10)
+  %15 = call <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float> %14, i64 0)
+  store <4 x float> %15, ptr %0, align 1
+  ret void
+}
+declare <vscale x 4 x float> @llvm.aarch64.sve.clastb.nxv4f32(<vscale x 4 x i1>, <vscale x 4 x float>, <vscale x 4 x float>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
+declare <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float>, i64 immarg)
 declare <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float>, <4 x float>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
@@ -4892,19 +5204,20 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double> poison, <2 x double> %4, i64 0)
   %6 = load <2 x double>, ptr %2, align 1
   %7 = call <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double> poison, <2 x double> %6, i64 0)
-  %8 = bitcast <vscale x 2 x double> %5 to <vscale x 2 x i64>
-  %9 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
-  %10 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %9, <vscale x 2 x i64> %8, <vscale x 2 x i64> zeroinitializer)
-  %11 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv2i1(<vscale x 2 x i1> %10)
-  %12 = bitcast <vscale x 2 x double> %7 to <vscale x 2 x i64>
-  %13 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %9, <vscale x 2 x i64> %12, <vscale x 2 x i64> zeroinitializer)
-  %14 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv2i1(<vscale x 2 x i1> %13)
-  %15 = call <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i1> %11, <vscale x 16 x i1> %14)
-  %16 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %15)
-  %17 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %16, i64 -1)
-  %18 = bitcast <vscale x 2 x i64> %17 to <vscale x 2 x double>
-  %19 = call <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double> %18, i64 0)
-  store <2 x double> %19, ptr %0, align 1
+  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv2i1(<vscale x 2 x i1> splat (i1 true))
+  %9 = bitcast <vscale x 2 x double> %5 to <vscale x 2 x i64>
+  %10 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
+  %11 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %10, <vscale x 2 x i64> %9, <vscale x 2 x i64> zeroinitializer)
+  %12 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv2i1(<vscale x 2 x i1> %11)
+  %13 = bitcast <vscale x 2 x double> %7 to <vscale x 2 x i64>
+  %14 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %10, <vscale x 2 x i64> %13, <vscale x 2 x i64> zeroinitializer)
+  %15 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv2i1(<vscale x 2 x i1> %14)
+  %16 = call <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1> %8, <vscale x 16 x i1> %12, <vscale x 16 x i1> %15)
+  %17 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %16)
+  %18 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %17, i64 -1)
+  %19 = bitcast <vscale x 2 x i64> %18 to <vscale x 2 x double>
+  %20 = call <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double> %19, i64 0)
+  store <2 x double> %20, ptr %0, align 1
   ret void
 }
 declare <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1>, <vscale x 16 x i1>, <vscale x 16 x i1>)
@@ -4939,16 +5252,17 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %4, i64 0)
   %6 = load <8 x i16>, ptr %2, align 1
   %7 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %6, i64 0)
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %5, <vscale x 8 x i16> zeroinitializer)
-  %10 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv8i1(<vscale x 8 x i1> %9)
-  %11 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %7, <vscale x 8 x i16> zeroinitializer)
-  %12 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv8i1(<vscale x 8 x i1> %11)
-  %13 = call <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i1> %10, <vscale x 16 x i1> %12)
-  %14 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %13)
-  %15 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %14, i16 -1)
-  %16 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %15, i64 0)
-  store <8 x i16> %16, ptr %0, align 1
+  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv8i1(<vscale x 8 x i1> splat (i1 true))
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %9, <vscale x 8 x i16> %5, <vscale x 8 x i16> zeroinitializer)
+  %11 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv8i1(<vscale x 8 x i1> %10)
+  %12 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %9, <vscale x 8 x i16> %7, <vscale x 8 x i16> zeroinitializer)
+  %13 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv8i1(<vscale x 8 x i1> %12)
+  %14 = call <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1> %8, <vscale x 16 x i1> %11, <vscale x 16 x i1> %13)
+  %15 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %14)
+  %16 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %15, i16 -1)
+  %17 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %16, i64 0)
+  store <8 x i16> %17, ptr %0, align 1
   ret void
 }
 declare <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1>, <vscale x 16 x i1>, <vscale x 16 x i1>)
@@ -4964,16 +5278,17 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %4, i64 0)
   %6 = load <4 x i32>, ptr %2, align 1
   %7 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %6, i64 0)
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %5, <vscale x 4 x i32> zeroinitializer)
-  %10 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv4i1(<vscale x 4 x i1> %9)
-  %11 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %7, <vscale x 4 x i32> zeroinitializer)
-  %12 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv4i1(<vscale x 4 x i1> %11)
-  %13 = call <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i1> %10, <vscale x 16 x i1> %12)
-  %14 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %13)
-  %15 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %14, i32 -1)
-  %16 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %15, i64 0)
-  store <4 x i32> %16, ptr %0, align 1
+  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv4i1(<vscale x 4 x i1> splat (i1 true))
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %5, <vscale x 4 x i32> zeroinitializer)
+  %11 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv4i1(<vscale x 4 x i1> %10)
+  %12 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %7, <vscale x 4 x i32> zeroinitializer)
+  %13 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv4i1(<vscale x 4 x i1> %12)
+  %14 = call <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1> %8, <vscale x 16 x i1> %11, <vscale x 16 x i1> %13)
+  %15 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %14)
+  %16 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %15, i32 -1)
+  %17 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %16, i64 0)
+  store <4 x i32> %17, ptr %0, align 1
   ret void
 }
 declare <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1>, <vscale x 16 x i1>, <vscale x 16 x i1>)
@@ -4989,16 +5304,17 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %4, i64 0)
   %6 = load <2 x i64>, ptr %2, align 1
   %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
-  %8 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
-  %9 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %8, <vscale x 2 x i64> %5, <vscale x 2 x i64> zeroinitializer)
-  %10 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv2i1(<vscale x 2 x i1> %9)
-  %11 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %8, <vscale x 2 x i64> %7, <vscale x 2 x i64> zeroinitializer)
-  %12 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv2i1(<vscale x 2 x i1> %11)
-  %13 = call <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i1> %10, <vscale x 16 x i1> %12)
-  %14 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %13)
-  %15 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %14, i64 -1)
-  %16 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %15, i64 0)
-  store <2 x i64> %16, ptr %0, align 1
+  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv2i1(<vscale x 2 x i1> splat (i1 true))
+  %9 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
+  %10 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %9, <vscale x 2 x i64> %5, <vscale x 2 x i64> zeroinitializer)
+  %11 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv2i1(<vscale x 2 x i1> %10)
+  %12 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %9, <vscale x 2 x i64> %7, <vscale x 2 x i64> zeroinitializer)
+  %13 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv2i1(<vscale x 2 x i1> %12)
+  %14 = call <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1> %8, <vscale x 16 x i1> %11, <vscale x 16 x i1> %13)
+  %15 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %14)
+  %16 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %15, i64 -1)
+  %17 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %16, i64 0)
+  store <2 x i64> %17, ptr %0, align 1
   ret void
 }
 declare <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1>, <vscale x 16 x i1>, <vscale x 16 x i1>)
@@ -5014,19 +5330,20 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %5 = call <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float> poison, <4 x float> %4, i64 0)
   %6 = load <4 x float>, ptr %2, align 1
   %7 = call <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float> poison, <4 x float> %6, i64 0)
-  %8 = bitcast <vscale x 4 x float> %5 to <vscale x 4 x i32>
-  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %8, <vscale x 4 x i32> zeroinitializer)
-  %11 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv4i1(<vscale x 4 x i1> %10)
-  %12 = bitcast <vscale x 4 x float> %7 to <vscale x 4 x i32>
-  %13 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %9, <vscale x 4 x i32> %12, <vscale x 4 x i32> zeroinitializer)
-  %14 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv4i1(<vscale x 4 x i1> %13)
-  %15 = call <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i1> %11, <vscale x 16 x i1> %14)
-  %16 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %15)
-  %17 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %16, i32 -1)
-  %18 = bitcast <vscale x 4 x i32> %17 to <vscale x 4 x float>
-  %19 = call <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float> %18, i64 0)
-  store <4 x float> %19, ptr %0, align 1
+  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv4i1(<vscale x 4 x i1> splat (i1 true))
+  %9 = bitcast <vscale x 4 x float> %5 to <vscale x 4 x i32>
+  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %11 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %10, <vscale x 4 x i32> %9, <vscale x 4 x i32> zeroinitializer)
+  %12 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv4i1(<vscale x 4 x i1> %11)
+  %13 = bitcast <vscale x 4 x float> %7 to <vscale x 4 x i32>
+  %14 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %10, <vscale x 4 x i32> %13, <vscale x 4 x i32> zeroinitializer)
+  %15 = call <vscale x 16 x i1> @llvm.aarch64.sve.convert.to.svbool.nxv4i1(<vscale x 4 x i1> %14)
+  %16 = call <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1> %8, <vscale x 16 x i1> %12, <vscale x 16 x i1> %15)
+  %17 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %16)
+  %18 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %17, i32 -1)
+  %19 = bitcast <vscale x 4 x i32> %18 to <vscale x 4 x float>
+  %20 = call <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float> %19, i64 0)
+  store <4 x float> %20, ptr %0, align 1
   ret void
 }
 declare <vscale x 16 x i1> @llvm.aarch64.sve.brkn.z.nxv16i1(<vscale x 16 x i1>, <vscale x 16 x i1>, <vscale x 16 x i1>)
@@ -5530,1252 +5847,236 @@ declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 imm
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1) {
   %3 = load i8, ptr %1, align 1
-  switch i8 %3, label %159 [
+  switch i8 %3, label %125 [
     i8 0, label %4
-    i8 1, label %9
-    i8 2, label %14
-    i8 3, label %19
-    i8 4, label %24
-    i8 5, label %29
-    i8 6, label %34
-    i8 7, label %39
-    i8 8, label %44
-    i8 9, label %49
-    i8 10, label %54
-    i8 11, label %59
-    i8 12, label %64
-    i8 13, label %69
-    i8 14, label %74
-    i8 15, label %79
-    i8 16, label %84
-    i8 17, label %89
-    i8 18, label %94
-    i8 19, label %99
-    i8 20, label %104
-    i8 21, label %109
-    i8 22, label %114
-    i8 23, label %119
-    i8 24, label %124
-    i8 25, label %129
-    i8 26, label %134
-    i8 27, label %139
-    i8 28, label %144
-    i8 29, label %149
-    i8 30, label %154
-    i8 31, label %160
+    i8 1, label %126
+    i8 2, label %8
+    i8 3, label %12
+    i8 4, label %16
+    i8 5, label %20
+    i8 6, label %24
+    i8 7, label %28
+    i8 8, label %32
+    i8 9, label %36
+    i8 10, label %40
+    i8 11, label %44
+    i8 12, label %48
+    i8 13, label %52
+    i8 14, label %56
+    i8 15, label %60
+    i8 16, label %64
+    i8 17, label %68
+    i8 18, label %72
+    i8 19, label %76
+    i8 20, label %80
+    i8 21, label %84
+    i8 22, label %88
+    i8 23, label %92
+    i8 24, label %96
+    i8 25, label %100
+    i8 26, label %104
+    i8 27, label %108
+    i8 28, label %112
+    i8 29, label %116
+    i8 30, label %120
+    i8 31, label %124
   ]
 
 4:
-  %5 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 0)
-  %6 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %5)
-  %7 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %6, i64 -1)
-  %8 = bitcast <vscale x 2 x i64> %7 to <vscale x 2 x double>
-  br label %160
+  %5 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 0)
+  %6 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %5, i64 -1)
+  %7 = bitcast <vscale x 2 x i64> %6 to <vscale x 2 x double>
+  br label %126
 
-9:
-  %10 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 1)
-  %11 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %10)
-  %12 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %11, i64 -1)
-  %13 = bitcast <vscale x 2 x i64> %12 to <vscale x 2 x double>
-  br label %160
+8:
+  %9 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 2)
+  %10 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %9, i64 -1)
+  %11 = bitcast <vscale x 2 x i64> %10 to <vscale x 2 x double>
+  br label %126
 
-14:
-  %15 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 2)
-  %16 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %15)
-  %17 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %16, i64 -1)
-  %18 = bitcast <vscale x 2 x i64> %17 to <vscale x 2 x double>
-  br label %160
+12:
+  %13 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 3)
+  %14 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %13, i64 -1)
+  %15 = bitcast <vscale x 2 x i64> %14 to <vscale x 2 x double>
+  br label %126
 
-19:
-  %20 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 3)
-  %21 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %20)
+16:
+  %17 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 4)
+  %18 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %17, i64 -1)
+  %19 = bitcast <vscale x 2 x i64> %18 to <vscale x 2 x double>
+  br label %126
+
+20:
+  %21 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 5)
   %22 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %21, i64 -1)
   %23 = bitcast <vscale x 2 x i64> %22 to <vscale x 2 x double>
-  br label %160
+  br label %126
 
 24:
-  %25 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 4)
-  %26 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %25)
-  %27 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %26, i64 -1)
-  %28 = bitcast <vscale x 2 x i64> %27 to <vscale x 2 x double>
-  br label %160
+  %25 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 6)
+  %26 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %25, i64 -1)
+  %27 = bitcast <vscale x 2 x i64> %26 to <vscale x 2 x double>
+  br label %126
 
-29:
-  %30 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 5)
-  %31 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %30)
-  %32 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %31, i64 -1)
-  %33 = bitcast <vscale x 2 x i64> %32 to <vscale x 2 x double>
-  br label %160
+28:
+  %29 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 7)
+  %30 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %29, i64 -1)
+  %31 = bitcast <vscale x 2 x i64> %30 to <vscale x 2 x double>
+  br label %126
 
-34:
-  %35 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 6)
-  %36 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %35)
-  %37 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %36, i64 -1)
-  %38 = bitcast <vscale x 2 x i64> %37 to <vscale x 2 x double>
-  br label %160
+32:
+  %33 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 8)
+  %34 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %33, i64 -1)
+  %35 = bitcast <vscale x 2 x i64> %34 to <vscale x 2 x double>
+  br label %126
 
-39:
-  %40 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 7)
-  %41 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %40)
+36:
+  %37 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 9)
+  %38 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %37, i64 -1)
+  %39 = bitcast <vscale x 2 x i64> %38 to <vscale x 2 x double>
+  br label %126
+
+40:
+  %41 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 10)
   %42 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %41, i64 -1)
   %43 = bitcast <vscale x 2 x i64> %42 to <vscale x 2 x double>
-  br label %160
+  br label %126
 
 44:
-  %45 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 8)
-  %46 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %45)
-  %47 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %46, i64 -1)
-  %48 = bitcast <vscale x 2 x i64> %47 to <vscale x 2 x double>
-  br label %160
+  %45 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 11)
+  %46 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %45, i64 -1)
+  %47 = bitcast <vscale x 2 x i64> %46 to <vscale x 2 x double>
+  br label %126
 
-49:
-  %50 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 9)
-  %51 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %50)
-  %52 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %51, i64 -1)
-  %53 = bitcast <vscale x 2 x i64> %52 to <vscale x 2 x double>
-  br label %160
+48:
+  %49 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 12)
+  %50 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %49, i64 -1)
+  %51 = bitcast <vscale x 2 x i64> %50 to <vscale x 2 x double>
+  br label %126
 
-54:
-  %55 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 10)
-  %56 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %55)
-  %57 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %56, i64 -1)
-  %58 = bitcast <vscale x 2 x i64> %57 to <vscale x 2 x double>
-  br label %160
+52:
+  %53 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 13)
+  %54 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %53, i64 -1)
+  %55 = bitcast <vscale x 2 x i64> %54 to <vscale x 2 x double>
+  br label %126
 
-59:
-  %60 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 11)
-  %61 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %60)
+56:
+  %57 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 14)
+  %58 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %57, i64 -1)
+  %59 = bitcast <vscale x 2 x i64> %58 to <vscale x 2 x double>
+  br label %126
+
+60:
+  %61 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 15)
   %62 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %61, i64 -1)
   %63 = bitcast <vscale x 2 x i64> %62 to <vscale x 2 x double>
-  br label %160
+  br label %126
 
 64:
-  %65 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 12)
-  %66 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %65)
-  %67 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %66, i64 -1)
-  %68 = bitcast <vscale x 2 x i64> %67 to <vscale x 2 x double>
-  br label %160
+  %65 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 16)
+  %66 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %65, i64 -1)
+  %67 = bitcast <vscale x 2 x i64> %66 to <vscale x 2 x double>
+  br label %126
 
-69:
-  %70 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 13)
-  %71 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %70)
-  %72 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %71, i64 -1)
-  %73 = bitcast <vscale x 2 x i64> %72 to <vscale x 2 x double>
-  br label %160
+68:
+  %69 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 17)
+  %70 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %69, i64 -1)
+  %71 = bitcast <vscale x 2 x i64> %70 to <vscale x 2 x double>
+  br label %126
 
-74:
-  %75 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 14)
-  %76 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %75)
-  %77 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %76, i64 -1)
-  %78 = bitcast <vscale x 2 x i64> %77 to <vscale x 2 x double>
-  br label %160
+72:
+  %73 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 18)
+  %74 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %73, i64 -1)
+  %75 = bitcast <vscale x 2 x i64> %74 to <vscale x 2 x double>
+  br label %126
 
-79:
-  %80 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 15)
-  %81 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %80)
+76:
+  %77 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 19)
+  %78 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %77, i64 -1)
+  %79 = bitcast <vscale x 2 x i64> %78 to <vscale x 2 x double>
+  br label %126
+
+80:
+  %81 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 20)
   %82 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %81, i64 -1)
   %83 = bitcast <vscale x 2 x i64> %82 to <vscale x 2 x double>
-  br label %160
+  br label %126
 
 84:
-  %85 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 16)
-  %86 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %85)
-  %87 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %86, i64 -1)
-  %88 = bitcast <vscale x 2 x i64> %87 to <vscale x 2 x double>
-  br label %160
+  %85 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 21)
+  %86 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %85, i64 -1)
+  %87 = bitcast <vscale x 2 x i64> %86 to <vscale x 2 x double>
+  br label %126
 
-89:
-  %90 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 17)
-  %91 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %90)
-  %92 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %91, i64 -1)
-  %93 = bitcast <vscale x 2 x i64> %92 to <vscale x 2 x double>
-  br label %160
+88:
+  %89 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 22)
+  %90 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %89, i64 -1)
+  %91 = bitcast <vscale x 2 x i64> %90 to <vscale x 2 x double>
+  br label %126
 
-94:
-  %95 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 18)
-  %96 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %95)
-  %97 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %96, i64 -1)
-  %98 = bitcast <vscale x 2 x i64> %97 to <vscale x 2 x double>
-  br label %160
+92:
+  %93 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 23)
+  %94 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %93, i64 -1)
+  %95 = bitcast <vscale x 2 x i64> %94 to <vscale x 2 x double>
+  br label %126
 
-99:
-  %100 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 19)
-  %101 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %100)
+96:
+  %97 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 24)
+  %98 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %97, i64 -1)
+  %99 = bitcast <vscale x 2 x i64> %98 to <vscale x 2 x double>
+  br label %126
+
+100:
+  %101 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 25)
   %102 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %101, i64 -1)
   %103 = bitcast <vscale x 2 x i64> %102 to <vscale x 2 x double>
-  br label %160
+  br label %126
 
 104:
-  %105 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 20)
-  %106 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %105)
-  %107 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %106, i64 -1)
-  %108 = bitcast <vscale x 2 x i64> %107 to <vscale x 2 x double>
-  br label %160
+  %105 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 26)
+  %106 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %105, i64 -1)
+  %107 = bitcast <vscale x 2 x i64> %106 to <vscale x 2 x double>
+  br label %126
 
-109:
-  %110 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 21)
-  %111 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %110)
-  %112 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %111, i64 -1)
-  %113 = bitcast <vscale x 2 x i64> %112 to <vscale x 2 x double>
-  br label %160
+108:
+  %109 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 27)
+  %110 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %109, i64 -1)
+  %111 = bitcast <vscale x 2 x i64> %110 to <vscale x 2 x double>
+  br label %126
 
-114:
-  %115 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 22)
-  %116 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %115)
-  %117 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %116, i64 -1)
-  %118 = bitcast <vscale x 2 x i64> %117 to <vscale x 2 x double>
-  br label %160
+112:
+  %113 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 28)
+  %114 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %113, i64 -1)
+  %115 = bitcast <vscale x 2 x i64> %114 to <vscale x 2 x double>
+  br label %126
 
-119:
-  %120 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 23)
-  %121 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %120)
+116:
+  %117 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 29)
+  %118 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %117, i64 -1)
+  %119 = bitcast <vscale x 2 x i64> %118 to <vscale x 2 x double>
+  br label %126
+
+120:
+  %121 = call <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 30)
   %122 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %121, i64 -1)
   %123 = bitcast <vscale x 2 x i64> %122 to <vscale x 2 x double>
-  br label %160
+  br label %126
 
 124:
-  %125 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 24)
-  %126 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %125)
-  %127 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %126, i64 -1)
-  %128 = bitcast <vscale x 2 x i64> %127 to <vscale x 2 x double>
-  br label %160
+  br label %126
 
-129:
-  %130 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 25)
-  %131 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %130)
-  %132 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %131, i64 -1)
-  %133 = bitcast <vscale x 2 x i64> %132 to <vscale x 2 x double>
-  br label %160
-
-134:
-  %135 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 26)
-  %136 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %135)
-  %137 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %136, i64 -1)
-  %138 = bitcast <vscale x 2 x i64> %137 to <vscale x 2 x double>
-  br label %160
-
-139:
-  %140 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 27)
-  %141 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %140)
-  %142 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %141, i64 -1)
-  %143 = bitcast <vscale x 2 x i64> %142 to <vscale x 2 x double>
-  br label %160
-
-144:
-  %145 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 28)
-  %146 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %145)
-  %147 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %146, i64 -1)
-  %148 = bitcast <vscale x 2 x i64> %147 to <vscale x)ir",
-R"ir( 2 x double>
-  br label %160
-
-149:
-  %150 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 29)
-  %151 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %150)
-  %152 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %151, i64 -1)
-  %153 = bitcast <vscale x 2 x i64> %152 to <vscale x 2 x double>
-  br label %160
-
-154:
-  %155 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 30)
-  %156 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %155)
-  %157 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %156, i64 -1)
-  %158 = bitcast <vscale x 2 x i64> %157 to <vscale x 2 x double>
-  br label %160
-
-159:
+125:
   unreachable
 
-160:
-  %161 = phi <vscale x 2 x double> [ %8, %4 ], [ %13, %9 ], [ %18, %14 ], [ %23, %19 ], [ %28, %24 ], [ %33, %29 ], [ %38, %34 ], [ %43, %39 ], [ %48, %44 ], [ %53, %49 ], [ %58, %54 ], [ %63, %59 ], [ %68, %64 ], [ %73, %69 ], [ %78, %74 ], [ %83, %79 ], [ %88, %84 ], [ %93, %89 ], [ %98, %94 ], [ %103, %99 ], [ %108, %104 ], [ %113, %109 ], [ %118, %114 ], [ %123, %119 ], [ %128, %124 ], [ %133, %129 ], [ %138, %134 ], [ %143, %139 ], [ %148, %144 ], [ %153, %149 ], [ %158, %154 ], [ splat (double 0xFFFFFFFFFFFFFFFF), %2 ]
-  %162 = call <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double> %161, i64 0)
-  store <2 x double> %162, ptr %0, align 1
+126:
+  %127 = phi <vscale x 2 x double> [ %7, %4 ], [ splat (double 0xFFFFFFFFFFFFFFFF), %124 ], [ %11, %8 ], [ %15, %12 ], [ %19, %16 ], [ %23, %20 ], [ %27, %24 ], [ %31, %28 ], [ %35, %32 ], [ %39, %36 ], [ %43, %40 ], [ %47, %44 ], [ %51, %48 ], [ %55, %52 ], [ %59, %56 ], [ %63, %60 ], [ %67, %64 ], [ %71, %68 ], [ %75, %72 ], [ %79, %76 ], [ %83, %80 ], [ %87, %84 ], [ %91, %88 ], [ %95, %92 ], [ %99, %96 ], [ %103, %100 ], [ %107, %104 ], [ %111, %108 ], [ %115, %112 ], [ %119, %116 ], [ %123, %120 ], [ bitcast (<vscale x 2 x i64> insertelement (<vscale x 2 x i64> zeroinitializer, i64 -1, i64 0) to <vscale x 2 x double>), %2 ]
+  %128 = call <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double> %127, i64 0)
+  store <2 x double> %128, ptr %0, align 1
   ret void
 }
-declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
 declare <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64>, <vscale x 2 x i1>, i64)
-declare <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 immarg)
+declare <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 immarg)
 declare <2 x double> @llvm.vector.extract.v2f64.nxv2f64(<vscale x 2 x double>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1) {
-  %3 = load i8, ptr %1, align 1
-  switch i8 %3, label %128 [
-    i8 0, label %4
-    i8 1, label %8
-    i8 2, label %12
-    i8 3, label %16
-    i8 4, label %20
-    i8 5, label %24
-    i8 6, label %28
-    i8 7, label %32
-    i8 8, label %36
-    i8 9, label %40
-    i8 10, label %44
-    i8 11, label %48
-    i8 12, label %52
-    i8 13, label %56
-    i8 14, label %60
-    i8 15, label %64
-    i8 16, label %68
-    i8 17, label %72
-    i8 18, label %76
-    i8 19, label %80
-    i8 20, label %84
-    i8 21, label %88
-    i8 22, label %92
-    i8 23, label %96
-    i8 24, label %100
-    i8 25, label %104
-    i8 26, label %108
-    i8 27, label %112
-    i8 28, label %116
-    i8 29, label %120
-    i8 30, label %124
-    i8 31, label %129
-  ]
-
-4:
-  %5 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 0)
-  %6 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %5)
-  %7 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %6, i16 -1)
-  br label %129
-
-8:
-  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 1)
-  %10 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %9)
-  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %10, i16 -1)
-  br label %129
-
-12:
-  %13 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 2)
-  %14 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %13)
-  %15 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %14, i16 -1)
-  br label %129
-
-16:
-  %17 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 3)
-  %18 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %17)
-  %19 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %18, i16 -1)
-  br label %129
-
-20:
-  %21 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 4)
-  %22 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %21)
-  %23 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %22, i16 -1)
-  br label %129
-
-24:
-  %25 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 5)
-  %26 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %25)
-  %27 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %26, i16 -1)
-  br label %129
-
-28:
-  %29 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 6)
-  %30 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %29)
-  %31 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %30, i16 -1)
-  br label %129
-
-32:
-  %33 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 7)
-  %34 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %33)
-  %35 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %34, i16 -1)
-  br label %129
-
-36:
-  %37 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 8)
-  %38 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %37)
-  %39 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %38, i16 -1)
-  br label %129
-
-40:
-  %41 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 9)
-  %42 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %41)
-  %43 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %42, i16 -1)
-  br label %129
-
-44:
-  %45 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 10)
-  %46 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %45)
-  %47 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %46, i16 -1)
-  br label %129
-
-48:
-  %49 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 11)
-  %50 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %49)
-  %51 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %50, i16 -1)
-  br label %129
-
-52:
-  %53 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 12)
-  %54 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %53)
-  %55 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %54, i16 -1)
-  br label %129
-
-56:
-  %57 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 13)
-  %58 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %57)
-  %59 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %58, i16 -1)
-  br label %129
-
-60:
-  %61 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 14)
-  %62 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %61)
-  %63 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %62, i16 -1)
-  br label %129
-
-64:
-  %65 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 15)
-  %66 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %65)
-  %67 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %66, i16 -1)
-  br label %129
-
-68:
-  %69 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 16)
-  %70 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %69)
-  %71 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %70, i16 -1)
-  br label %129
-
-72:
-  %73 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 17)
-  %74 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %73)
-  %75 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %74, i16 -1)
-  br label %129
-
-76:
-  %77 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 18)
-  %78 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %77)
-  %79 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %78, i16 -1)
-  br label %129
-
-80:
-  %81 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 19)
-  %82 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %81)
-  %83 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %82, i16 -1)
-  br label %129
-
-84:
-  %85 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 20)
-  %86 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %85)
-  %87 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %86, i16 -1)
-  br label %129
-
-88:
-  %89 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 21)
-  %90 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %89)
-  %91 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %90, i16 -1)
-  br label %129
-
-92:
-  %93 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 22)
-  %94 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %93)
-  %95 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %94, i16 -1)
-  br label %129
-
-96:
-  %97 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 23)
-  %98 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %97)
-  %99 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %98, i16 -1)
-  br label %129
-
-100:
-  %101 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 24)
-  %102 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %101)
-  %103 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %102, i16 -1)
-  br label %129
-
-104:
-  %105 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 25)
-  %106 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %105)
-  %107 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %106, i16 -1)
-  br label %129
-
-108:
-  %109 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 26)
-  %110 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %109)
-  %111 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %110, i16 -1)
-  br label %129
-
-112:
-  %113 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 27)
-  %114 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %113)
-  %115 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %114, i16 -1)
-  br label %129
-
-116:
-  %117 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 28)
-  %118 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %117)
-  %119 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %118, i16 -1)
-  br label %129
-
-120:
-  %121 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 29)
-  %122 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %121)
-  %123 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %122, i16 -1)
-  br label %129
-
-124:
-  %125 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 30)
-  %126 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> %125)
-  %127 = call <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16> zeroinitializer, <vscale x 8 x i1> %126, i16 -1)
-  br label %129
-
-128:
-  unreachable
-
-129:
-  %130 = phi <vscale x 8 x i16> [ %7, %4 ], [ %11, %8 ], [ %15, %12 ], [ %19, %16 ], [ %23, %20 ], [ %27, %24 ], [ %31, %28 ], [ %35, %32 ], [ %39, %36 ], [ %43, %40 ], [ %47, %44 ], [ %51, %48 ], [ %55, %52 ], [ %59, %56 ], [ %63, %60 ], [ %67, %64 ], [ %71, %68 ], [ %75, %72 ], [ %79, %76 ], [ %83, %80 ], [ %87, %84 ], [ %91, %88 ], [ %95, %92 ], [ %99, %96 ], [ %103, %100 ], [ %107, %104 ], [ %111, %108 ], [ %115, %112 ], [ %119, %116 ], [ %123, %120 ], [ %127, %124 ], [ splat (i16 -1), %2 ]
-  %131 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %130, i64 0)
-  store <8 x i16> %131, ptr %0, align 1
-  ret void
-}
-declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
-declare <vscale x 8 x i16> @llvm.aarch64.sve.dup.nxv8i16(<vscale x 8 x i16>, <vscale x 8 x i1>, i16)
-declare <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 immarg)
-declare <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1) {
-  %3 = load i8, ptr %1, align 1
-  switch i8 %3, label %128 [
-    i8 0, label %4
-    i8 1, label %8
-    i8 2, label %12
-    i8 3, label %16
-    i8 4, label %20
-    i8 5, label %24
-    i8 6, label %28
-    i8 7, label %32
-    i8 8, label %36
-    i8 9, label %40
-    i8 10, label %44
-    i8 11, label %48
-    i8 12, label %52
-    i8 13, label %56
-    i8 14, label %60
-    i8 15, label %64
-    i8 16, label %68
-    i8 17, label %72
-    i8 18, label %76
-    i8 19, label %80
-    i8 20, label %84
-    i8 21, label %88
-    i8 22, label %92
-    i8 23, label %96
-    i8 24, label %100
-    i8 25, label %104
-    i8 26, label %108
-    i8 27, label %112
-    i8 28, label %116
-    i8 29, label %120
-    i8 30, label %124
-    i8 31, label %129
-  ]
-
-4:
-  %5 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 0)
-  %6 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %5)
-  %7 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %6, i32 -1)
-  br label %129
-
-8:
-  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 1)
-  %10 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %9)
-  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %10, i32 -1)
-  br label %129
-
-12:
-  %13 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 2)
-  %14 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %13)
-  %15 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %14, i32 -1)
-  br label %129
-
-16:
-  %17 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 3)
-  %18 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %17)
-  %19 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %18, i32 -1)
-  br label %129
-
-20:
-  %21 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 4)
-  %22 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %21)
-  %23 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %22, i32 -1)
-  br label %129
-
-24:
-  %25 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 5)
-  %26 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %25)
-  %27 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %26, i32 -1)
-  br label %129
-
-28:
-  %29 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 6)
-  %30 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %29)
-  %31 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %30, i32 -1)
-  br label %129
-
-32:
-  %33 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 7)
-  %34 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %33)
-  %35 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %34, i32 -1)
-  br label %129
-
-36:
-  %37 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 8)
-  %38 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %37)
-  %39 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %38, i32 -1)
-  br label %129
-
-40:
-  %41 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 9)
-  %42 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %41)
-  %43 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %42, i32 -1)
-  br label %129
-
-44:
-  %45 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 10)
-  %46 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %45)
-  %47 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %46, i32 -1)
-  br label %129
-
-48:
-  %49 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 11)
-  %50 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %49)
-  %51 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %50, i32 -1)
-  br label %129
-
-52:
-  %53 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 12)
-  %54 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %53)
-  %55 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %54, i32 -1)
-  br label %129
-
-56:
-  %57 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 13)
-  %58 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %57)
-  %59 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %58, i32 -1)
-  br label %129
-
-60:
-  %61 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 14)
-  %62 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %61)
-  %63 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %62, i32 -1)
-  br label %129
-
-64:
-  %65 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 15)
-  %66 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %65)
-  %67 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %66, i32 -1)
-  br label %129
-
-68:
-  %69 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 16)
-  %70 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %69)
-  %71 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %70, i32 -1)
-  br label %129
-
-72:
-  %73 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 17)
-  %74 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %73)
-  %75 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %74, i32 -1)
-  br label %129
-
-76:
-  %77 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 18)
-  %78 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %77)
-  %79 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %78, i32 -1)
-  br label %129
-
-80:
-  %81 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 19)
-  %82 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %81)
-  %83 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %82, i32 -1)
-  br label %129
-
-84:
-  %85 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 20)
-  %86 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %85)
-  %87 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %86, i32 -1)
-  br label %129
-
-88:
-  %89 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 21)
-  %90 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %89)
-  %91 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %90, i32 -1)
-  br label %129
-
-92:
-  %93 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 22)
-  %94 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %93)
-  %95 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %94, i32 -1)
-  br label %129
-
-96:
-  %97 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 23)
-  %98 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %97)
-  %99 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %98, i32 -1)
-  br label %129
-
-100:
-  %101 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 24)
-  %102 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %101)
-  %103 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %102, i32 -1)
-  br label %129
-
-104:
-  %105 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 25)
-  %106 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %105)
-  %107 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %106, i32 -1)
-  br label %129
-
-108:
-  %109 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 26)
-  %110 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %109)
-  %111 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %110, i32 -1)
-  br label %129
-
-112:
-  %113 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 27)
-  %114 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %113)
-  %115 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %114, i32 -1)
-  br label %129
-
-116:
-  %117 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 28)
-  %118 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %117)
-  %119 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %118, i32 -1)
-  br label %129
-
-120:
-  %121 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 29)
-  %122 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %121)
-  %123 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %122, i32 -1)
-  br label %129
-
-124:
-  %125 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 30)
-  %126 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %125)
-  %127 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %126, i32 -1)
-  br label %129
-
-128:
-  unreachable
-
-129:
-  %130 = phi <vscale x 4 x i32> [ %7, %4 ], [ %11, %8 ], [ %15, %12 ], [ %19, %16 ], [ %23, %20 ], [ %27, %24 ], [ %31, %28 ], [ %35, %32 ], [ %39, %36 ], [ %43, %40 ], [ %47, %44 ], [ %51, %48 ], [ %55, %52 ], [ %59, %56 ], [ %63, %60 ], [ %67, %64 ], [ %71, %68 ], [ %75, %72 ], [ %79, %76 ], [ %83, %80 ], [ %87, %84 ], [ %91, %88 ], [ %95, %92 ], [ %99, %96 ], [ %103, %100 ], [ %107, %104 ], [ %111, %108 ], [ %115, %112 ], [ %119, %116 ], [ %123, %120 ], [ %127, %124 ], [ splat (i32 -1), %2 ]
-  %131 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %130, i64 0)
-  store <4 x i32> %131, ptr %0, align 1
-  ret void
-}
-declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
-declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
-declare <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 immarg)
-declare <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1) {
-  %3 = load i8, ptr %1, align 1
-  switch i8 %3, label %128 [
-    i8 0, label %4
-    i8 1, label %8
-    i8 2, label %12
-    i8 3, label %16
-    i8 4, label %20
-    i8 5, label %24
-    i8 6, label %28
-    i8 7, label %32
-    i8 8, label %36
-    i8 9, label %40
-    i8 10, label %44
-    i8 11, label %48
-    i8 12, label %52
-    i8 13, label %56
-    i8 14, label %60
-    i8 15, label %64
-    i8 16, label %68
-    i8 17, label %72
-    i8 18, label %76
-    i8 19, label %80
-    i8 20, label %84
-    i8 21, label %88
-    i8 22, label %92
-    i8 23, label %96
-    i8 24, label %100
-    i8 25, label %104
-    i8 26, label %108
-    i8 27, label %112
-    i8 28, label %116
-    i8 29, label %120
-    i8 30, label %124
-    i8 31, label %129
-  ]
-
-4:
-  %5 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 0)
-  %6 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %5)
-  %7 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %6, i64 -1)
-  br label %129
-
-8:
-  %9 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 1)
-  %10 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %9)
-  %11 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %10, i64 -1)
-  br label %129
-
-12:
-  %13 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 2)
-  %14 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %13)
-  %15 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %14, i64 -1)
-  br label %129
-
-16:
-  %17 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 3)
-  %18 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %17)
-  %19 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %18, i64 -1)
-  br label %129
-
-20:
-  %21 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 4)
-  %22 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %21)
-  %23 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %22, i64 -1)
-  br label %129
-
-24:
-  %25 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 5)
-  %26 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %25)
-  %27 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %26, i64 -1)
-  br label %129
-
-28:
-  %29 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 6)
-  %30 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %29)
-  %31 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %30, i64 -1)
-  br label %129
-
-32:
-  %33 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 7)
-  %34 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %33)
-  %35 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %34, i64 -1)
-  br label %129
-
-36:
-  %37 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 8)
-  %38 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %37)
-  %39 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %38, i64 -1)
-  br label %129
-
-40:
-  %41 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 9)
-  %42 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %41)
-  %43 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %42, i64 -1)
-  br label %129
-
-44:
-  %45 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 10)
-  %46 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %45)
-  %47 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %46, i64 -1)
-  br label %129
-
-48:
-  %49 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 11)
-  %50 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %49)
-  %51 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %50, i64 -1)
-  br label %129
-
-52:
-  %53 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 12)
-  %54 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %53)
-  %55 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %54, i64 -1)
-  br label %129
-
-56:
-  %57 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 13)
-  %58 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %57)
-  %59 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %58, i64 -1)
-  br label %129
-
-60:
-  %61 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 14)
-  %62 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %61)
-  %63 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %62, i64 -1)
-  br label %129
-
-64:
-  %65 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 15)
-  %66 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %65)
-  %67 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %66, i64 -1)
-  br label %129
-
-68:
-  %69 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 16)
-  %70 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %69)
-  %71 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %70, i64 -1)
-  br label %129
-
-72:
-  %73 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 17)
-  %74 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %73)
-  %75 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %74, i64 -1)
-  br label %129
-
-76:
-  %77 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 18)
-  %78 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %77)
-  %79 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %78, i64 -1)
-  br label %129
-
-80:
-  %81 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 19)
-  %82 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %81)
-  %83 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %82, i64 -1)
-  br label %129
-
-84:
-  %85 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 20)
-  %86 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %85)
-  %87 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %86, i64 -1)
-  br label %129
-
-88:
-  %89 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 21)
-  %90 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %89)
-  %91 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %90, i64 -1)
-  br label %129
-
-92:
-  %93 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 22)
-  %94 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %93)
-  %95 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %94, i64 -1)
-  br label %129
-
-96:
-  %97 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 23)
-  %98 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %97)
-  %99 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %98, i64 -1)
-  br label %129
-
-100:
-  %101 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 24)
-  %102 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %101)
-  %103 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %102, i64 -1)
-  br label %129
-
-104:
-  %105 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 25)
-  %106 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %105)
-  %107 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %106, i64 -1)
-  br label %129
-
-108:
-  %109 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 26)
-  %110 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %109)
-  %111 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %110, i64 -1)
-  br label %129
-
-112:
-  %113 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 27)
-  %114 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %113)
-  %115 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %114, i64 -1)
-  br label %129
-
-116:
-  %117 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 28)
-  %118 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %117)
-  %119 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %118, i64 -1)
-  br label %129
-
-120:
-  %121 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 29)
-  %122 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %121)
-  %123 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %122, i64 -1)
-  br label %129
-
-124:
-  %125 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 30)
-  %126 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> %125)
-  %127 = call <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64> zeroinitializer, <vscale x 2 x i1> %126, i64 -1)
-  br label %129
-
-128:
-  unreachable
-
-129:
-  %130 = phi <vscale x 2 x i64> [ %7, %4 ], [ %11, %8 ], [ %15, %12 ], [ %19, %16 ], [ %23, %20 ], [ %27, %24 ], [ %31, %28 ], [ %35, %32 ], [ %39, %36 ], [ %43, %40 ], [ %47, %44 ], [ %51, %48 ], [ %55, %52 ], [ %59, %56 ], [ %63, %60 ], [ %67, %64 ], [ %71, %68 ], [ %75, %72 ], [ %79, %76 ], [ %83, %80 ], [ %87, %84 ], [ %91, %88 ], [ %95, %92 ], [ %99, %96 ], [ %103, %100 ], [ %107, %104 ], [ %111, %108 ], [ %115, %112 ], [ %119, %116 ], [ %123, %120 ], [ %127, %124 ], [ splat (i64 -1), %2 ]
-  %131 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %130, i64 0)
-  store <2 x i64> %131, ptr %0, align 1
-  ret void
-}
-declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
-declare <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64>, <vscale x 2 x i1>, i64)
-declare <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 immarg)
-declare <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1) {
-  %3 = load i8, ptr %1, align 1
-  switch i8 %3, label %159 [
-    i8 0, label %4
-    i8 1, label %9
-    i8 2, label %14
-    i8 3, label %19
-    i8 4, label %24
-    i8 5, label %29
-    i8 6, label %34
-    i8 7, label %39
-    i8 8, label %44
-    i8 9, label %49
-    i8 10, label %54
-    i8 11, label %59
-    i8 12, label %64
-    i8 13, label %69
-    i8 14, label %74
-    i8 15, label %79
-    i8 16, label %84
-    i8 17, label %89
-    i8 18, label %94
-    i8 19, label %99
-    i8 20, label %104
-    i8 21, label %109
-    i8 22, label %114
-    i8 23, label %119
-    i8 24, label %124
-    i8 25, label %129
-    i8 26, label %134
-    i8 27, label %139
-    i8 28, label %144
-    i8 29, label %149
-    i8 30, label %154
-    i8 31, label %160
-  ]
-
-4:
-  %5 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 0)
-  %6 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %5)
-  %7 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %6, i32 -1)
-  %8 = bitcast <vscale x 4 x i32> %7 to <vscale x 4 x float>
-  br label %160
-
-9:
-  %10 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 1)
-  %11 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %10)
-  %12 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %11, i32 -1)
-  %13 = bitcast <vscale x 4 x i32> %12 to <vscale x 4 x float>
-  br label %160
-
-14:
-  %15 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 2)
-  %16 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %15)
-  %17 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %16, i32 -1)
-  %18 = bitcast <vscale x 4 x i32> %17 to <vscale x 4 x float>
-  br label %160
-
-19:
-  %20 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 3)
-  %21 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %20)
-  %22 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %21, i32 -1)
-  %23 = bitcast <vscale x 4 x i32> %22 to <vscale x 4 x float>
-  br label %160
-
-24:
-  %25 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 4)
-  %26 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %25)
-  %27 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %26, i32 -1)
-  %28 = bitcast <vscale x 4 x i32> %27 to <vscale x 4 x float>
-  br label %160
-
-29:
-  %30 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 5)
-  %31 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %30)
-  %32 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %31, i32 -1)
-  %33 = bitcast <vscale x 4 x i32> %32 to <vscale x 4 x float>
-  br label %160
-
-34:
-  %35 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 6)
-  %36 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %35)
-  %37 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %36, i32 -1)
-  %38 = bitcast <vscale x 4 x i32> %37 to <vscale x 4 x float>
-  br label %160
-
-39:
-  %40 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 7)
-  %41 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %40)
-  %42 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %41, i32 -1)
-  %43 = bitcast <vscale x 4 x i32> %42 to <vscale x 4 x float>
-  br label %160
-
-44:
-  %45 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 8)
-  %46 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %45)
-  %47 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %46, i32 -1)
-  %48 = bitcast <vscale x 4 x i32> %47 to <vscale x 4 x float>
-  br label %160
-
-49:
-  %50 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 9)
-  %51 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %50)
-  %52 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %51, i32 -1)
-  %53 = bitcast <vscale x 4 x i32> %52 to <vscale x 4 x float>
-  br label %160
-
-54:
-  %55 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 10)
-  %56 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %55)
-  %57 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %56, i32 -1)
-  %58 = bitcast <vscale x 4 x i32> %57 to <vscale x 4 x float>
-  br label %160
-
-59:
-  %60 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 11)
-  %61 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %60)
-  %62 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %61, i32 -1)
-  %63 = bitcast <vscale x 4 x i32> %62 to <vscale x 4 x float>
-  br label %160
-
-64:
-  %65 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 12)
-  %66 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %65)
-  %67 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %66, i32 -1)
-  %68 = bitcast <vscale x 4 x i32> %67 to <vscale x 4 x float>
-  br label %160
-
-69:
-  %70 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 13)
-  %71 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %70)
-  %72 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %71, i32 -1)
-  %73 = bitcast <vscale x 4 x i32> %72 to <vscale x 4 x float>
-  br label %160
-
-74:
-  %75 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 14)
-  %76 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %75)
-  %77 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %76, i32 -1)
-  %78 = bitcast <vscale x 4 x i32> %77 to <vscale x 4 x float>
-  br label %160
-
-79:
-  %80 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 15)
-  %81 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %80)
-  %82 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %81, i32 -1)
-  %83 = bitcast <vscale x 4 x i32> %82 to <vscale x 4 x float>
-  br label %160
-
-84:
-  %85 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 16)
-  %86 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %85)
-  %87 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %86, i32 -1)
-  %88 = bitcast <vscale x 4 x i32> %87 to <vscale x 4 x float>
-  br label %160
-
-89:
-  %90 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 17)
-  %91 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %90)
-  %92 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %91, i32 -1)
-  %93 = bitcast <vscale x 4 x i32> %92 to <vscale x 4 x float>
-  br label %160
-
-94:
-  %95 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 18)
-  %96 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %95)
-  %97 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %96, i32 -1)
-  %98 = bitcast <vscale x 4 x i32> %97 to <vscale x 4 x float>
-  br label %160
-
-99:
-  %100 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 19)
-  %101 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %100)
-  %102 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %101, i32 -1)
-  %103 = bitcast <vscale x 4 x i32> %102 to <vscale x 4 x float>
-  br label %160
-
-104:
-  %105 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 20)
-  %106 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %105)
-  %107 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %106, i32 -1)
-  %108 = bitcast <vscale x 4 x i32> %107 to <vscale x 4 x float>
-  br label %160
-
-109:
-  %110 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 21)
-  %111 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %110)
-  %112 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %111, i32 -1)
-  %113 = bitcast <vscale x 4 x i32> %112 to <vscale x 4 x float>
-  br label %160
-
-114:
-  %115 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 22)
-  %116 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %115)
-  %117 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %116, i32 -1)
-  %118 = bitcast <vscale x 4 x i32> %117 to <vscale x 4 x float>
-  br label %160
-
-119:
-  %120 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 23)
-  %121 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %120)
-  %122 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %121, i32 -1)
-  %123 = bitcast <vscale x 4 x i32> %122 to <vscale x 4 x float>
-  br label %160
-
-124:
-  %125 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 24)
-  %126 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %125)
-  %127 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %126, i32 -1)
-  %128 = bitcast <vscale x 4 x i32> %127 to <vscale x 4 x float>
-  br label %160
-
-129:
-  %130 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 25)
-  %131 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %130)
-  %132 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %131, i32 -1)
-  %133 = bitcast <vscale x 4 x i32> %132 to <vscale x 4 x float>
-  br label %160
-
-134:
-  %135 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 26)
-  %136 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %135)
-  %137 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %136, i32 -1)
-  %138 = bitcast <vscale x 4 x i32> %137 to <vscale x 4 x float>
-  br label %160
-
-139:
-  %140 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 27)
-  %141 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %140)
-  %142 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %141, i32 -1)
-  %143 = bitcast <vscale x 4 x i32> %142 to <vscale x 4 x float>
-  br label %160
-
-144:
-  %145 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 28)
-  %146 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %145)
-  %147 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %146, i32 -1)
-  %148 = bitcast <vscale x 4 x i32> %147 to <vscale x 4 x float>
-  br label %160
-)ir",
-R"ir(
-149:
-  %150 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 29)
-  %151 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %150)
-  %152 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %151, i32 -1)
-  %153 = bitcast <vscale x 4 x i32> %152 to <vscale x 4 x float>
-  br label %160
-
-154:
-  %155 = call <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 30)
-  %156 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> %155)
-  %157 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %156, i32 -1)
-  %158 = bitcast <vscale x 4 x i32> %157 to <vscale x 4 x float>
-  br label %160
-
-159:
-  unreachable
-
-160:
-  %161 = phi <vscale x 4 x float> [ %8, %4 ], [ %13, %9 ], [ %18, %14 ], [ %23, %19 ], [ %28, %24 ], [ %33, %29 ], [ %38, %34 ], [ %43, %39 ], [ %48, %44 ], [ %53, %49 ], [ %58, %54 ], [ %63, %59 ], [ %68, %64 ], [ %73, %69 ], [ %78, %74 ], [ %83, %79 ], [ %88, %84 ], [ %93, %89 ], [ %98, %94 ], [ %103, %99 ], [ %108, %104 ], [ %113, %109 ], [ %118, %114 ], [ %123, %119 ], [ %128, %124 ], [ %133, %129 ], [ %138, %134 ], [ %143, %139 ], [ %148, %144 ], [ %153, %149 ], [ %158, %154 ], [ splat (float 0xFFFFFFFFE0000000), %2 ]
-  %162 = call <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float> %161, i64 0)
-  store <4 x float> %162, ptr %0, align 1
-  ret void
-}
-declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
-declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
-declare <vscale x 16 x i1> @llvm.aarch64.sve.ptrue.nxv16i1(i32 immarg)
-declare <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1) {
   %3 = load i8, ptr %1, align 1
@@ -7385,6 +6686,239 @@ R"ir(define void @recipe(ptr %0, ptr %1) {
 declare <vscale x 2 x i64> @llvm.aarch64.sve.dup.nxv2i64(<vscale x 2 x i64>, <vscale x 2 x i1>, i64)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.ptrue.nxv2i1(i32 immarg)
 declare <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1) {
+  %3 = load i8, ptr %1, align 1
+  switch i8 %3, label %125 [
+    i8 0, label %4
+    i8 1, label %126
+    i8 2, label %8
+    i8 3, label %12
+    i8 4, label %16
+    i8 5, label %20
+    i8 6, label %24
+    i8 7, label %28
+    i8 8, label %32
+    i8 9, label %36
+    i8 10, label %40
+    i8 11, label %44
+    i8 12, label %48
+    i8 13, label %52
+    i8 14, label %56
+    i8 15, label %60
+    i8 16, label %64
+    i8 17, label %68
+    i8 18, label %72
+    i8 19, label %76
+    i8 20, label %80
+    i8 21, label %84
+    i8 22, label %88
+    i8 23, label %92
+    i8 24, label %96
+    i8 25, label %100
+    i8 26, label %104
+    i8 27, label %108
+    i8 28, label %112
+    i8 29, label %116
+    i8 30, label %120
+    i8 31, label %124
+  ]
+
+4:
+  %5 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 0)
+  %6 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %5, i32 -1)
+  %7 = bitcast <vscale x 4 x i32> %6 to <vscale x 4 x float>
+  br label %126
+
+8:
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 2)
+  %10 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %9, i32 -1)
+  %11 = bitcast <vscale x 4 x i32> %10 to <vscale x 4 x float>
+  br label %126
+
+12:
+  %13 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 3)
+  %14 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %13, i32 -1)
+  %15 = bitcast <vscale x 4 x i32> %14 to <vscale x 4 x float>
+  br label %126
+
+16:
+  %17 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 4)
+  %18 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %17, i32 -1)
+  %19 = bitcast <vscale x 4 x i32> %18 to <vscale x 4 x float>
+  br label %126
+
+20:
+  %21 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 5)
+  %22 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %21, i32 -1)
+  %23 = bitcast <vscale x 4 x i32> %22 to <vscale x 4 x float>
+  br label %126
+
+24:
+  %25 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 6)
+  %26 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %25, i32 -1)
+  %27 = bitcast <vscale x 4 x i32> %26 to <vscale x 4 x float>
+  br label %126
+
+28:
+  %29 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 7)
+  %30 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %29, i32 -1)
+  %31 = bitcast <vscale x 4 x i32> %30 to <vscale x 4 x float>
+  br label %126
+
+32:
+  %33 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 8)
+  %34 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %33, i32 -1)
+  %35 = bitcast <vscale x 4 x i32> %34 to <vscale x 4 x float>
+  br label %126
+
+36:
+  %37 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 9)
+  %38 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %37, i32 -1)
+  %39 = bitcast <vscale x 4 x i32> %38 to <vscale x 4 x float>
+  br label %126
+
+40:
+  %41 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 10)
+  %42 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %41, i32 -1)
+  %43 = bitcast <vscale x 4 x i32> %42 to <vscale x 4 x float>
+  br label %126
+
+44:
+  %45 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 11)
+  %46 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %45, i32 -1)
+  %47 = bitcast <vscale x 4 x i32> %46 to <vscale x 4 x float>
+  br label %126
+
+48:
+  %49 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 12)
+  %50 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %49, i32 -1)
+  %51 = bitcast <vscale x 4 x i32> %50 to <vscale x 4 x float>
+  br label %126
+
+52:
+  %53 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 13)
+  %54 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %53, i32 -1)
+  %55 = bitcast <vscale x 4 x i32> %54 to <vscale x 4 x float>
+  br label %126
+
+56:
+  %57 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 14)
+  %58 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %57, i32 -1)
+  %59 = bitcast <vscale x 4 x i32> %58 to <vscale x 4 x float>
+  br label %126
+
+60:
+  %61 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 15)
+  %62 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %61, i32 -1)
+  %63 = bitcast <vscale x 4 x i32> %62 to <vscale x 4 x float>
+  br label %126
+
+64:
+  %65 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 16)
+  %66 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %65, i32 -1)
+  %67 = bitcast <vscale x 4 x i32> %66 to <vscale x 4 x float>
+  br label %126
+
+68:
+  %69 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 17)
+  %70 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %69, i32 -1)
+  %71 = bitcast <vscale x 4 x i32> %70 to <vscale x 4 x float>
+  br label %126
+
+72:
+  %73 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 18)
+  %74 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %73, i32 -1)
+  %75 = bitcast <vscale x 4 x i32> %74 to <vscale x 4 x float>
+  br label %126
+
+76:
+  %77 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 19)
+  %78 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %77, i32 -1)
+  %79 = bitcast <vscale x 4 x i32> %78 to <vscale x 4 x float>
+  br label %126
+
+80:
+  %81 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 20)
+  %82 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %81, i32 -1)
+  %83 = bitcast <vscale x 4 x i32> %82 to <vscale x 4 x float>
+  br label %126
+
+84:
+  %85 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 21)
+  %86 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %85, i32 -1)
+  %87 = bitcast <vscale x 4 x i32> %86 to <vscale x 4 x float>
+  br label %126
+
+88:
+  %89 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 22)
+  %90 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %89, i32 -1)
+  %91 = bitcast <vscale x 4 x i32> %90 to <vscale x 4 x float>
+  br label %126
+
+92:
+  %93 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 23)
+  %94 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %93, i32 -1)
+  %95 = bitcast <vscale x 4 x i32> %94 to <vscale x 4 x float>
+  br label %126
+
+96:
+  %97 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 24)
+  %98 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %97, i32 -1)
+  %99 = bitcast <vscale x 4 x i32> %98 to <vscale x 4 x float>
+  br label %126
+
+100:
+  %101 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 25)
+  %102 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %101, i32 -1)
+  %103 = bitcast <vscale x 4 x i32> %102 to <vscale x 4 x float>
+  br label %126
+
+104:
+  %105 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 26)
+  %106 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %105, i32 -1)
+  %107 = bitcast <vscale x 4 x i32> %106 to <vscale x 4 x float>
+  br label %126
+
+108:
+  %109 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 27)
+  %110 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %109, i32 -1)
+  %111 = bitcast <vscale x 4 x i32> %110 to <vscale x 4 x float>
+  br label %126
+
+112:
+  %113 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 28)
+  %114 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %113, i32 -1)
+  %115 = bitcast <vscale x 4 x i32> %114 to <vscale x 4 x float>
+  br label %126
+
+116:
+  %117 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 29)
+  %118 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %117, i32 -1)
+  %119 = bitcast <vscale x 4 x i32> %118 to <vscale x 4 x float>
+  br label %126
+
+120:
+  %121 = call <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 30)
+  %122 = call <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> %121, i32 -1)
+  %123 = bitcast <vscale x 4 x i32> %122 to <vscale x 4 x float>
+  br label %126
+
+124:
+  br label %126
+
+125:
+  unreachable
+
+126:
+  %127 = phi <vscale x 4 x float> [ %7, %4 ], [ splat (float 0xFFFFFFFFE0000000), %124 ], [ %11, %8 ], [ %15, %12 ], [ %19, %16 ], [ %23, %20 ], [ %27, %24 ], [ %31, %28 ], [ %35, %32 ], [ %39, %36 ], [ %43, %40 ], [ %47, %44 ], [ %51, %48 ], [ %55, %52 ], [ %59, %56 ], [ %63, %60 ], [ %67, %64 ], [ %71, %68 ], [ %75, %72 ], [ %79, %76 ], [ %83, %80 ], [ %87, %84 ], [ %91, %88 ], [ %95, %92 ], [ %99, %96 ], [ %103, %100 ], [ %107, %104 ], [ %111, %108 ], [ %115, %112 ], [ %119, %116 ], [ %123, %120 ], [ bitcast (<vscale x 4 x i32> insertelement (<vscale x 4 x i32> zeroinitializer, i32 -1, i64 0) to <vscale x 4 x float>), %2 ]
+  %128 = call <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float> %127, i64 0)
+  store <4 x float> %128, ptr %0, align 1
+  ret void
+}
+declare <vscale x 4 x i32> @llvm.aarch64.sve.dup.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, i32)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.ptrue.nxv4i1(i32 immarg)
+declare <4 x float> @llvm.vector.extract.v4f32.nxv4f32(<vscale x 4 x float>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load i32, ptr %1, align 1
@@ -76632,14 +76166,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load i32, ptr %1, align 1
   %5 = load <16 x i8>, ptr %2, align 1
   %6 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %5, i64 0)
-  %7 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %6, <vscale x 16 x i8> zeroinitializer)
-  %8 = call i32 @llvm.aarch64.sve.sqdecp.n32.nxv16i1(i32 %4, <vscale x 16 x i1> %7)
-  %9 = sext i32 %8 to i64
+  %7 = sext i32 %4 to i64
+  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %6, <vscale x 16 x i8> zeroinitializer)
+  %9 = call i64 @llvm.aarch64.sve.sqdecp.n64.nxv16i1(i64 %7, <vscale x 16 x i1> %8)
   store i64 %9, ptr %0, align 1
   ret void
 }
 declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
-declare i32 @llvm.aarch64.sve.sqdecp.n32.nxv16i1(i32, <vscale x 16 x i1>)
+declare i64 @llvm.aarch64.sve.sqdecp.n64.nxv16i1(i64, <vscale x 16 x i1>)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -76653,33 +76187,6 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
 }
 declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare i64 @llvm.aarch64.sve.sqdecp.n64.nxv16i1(i64, <vscale x 16 x i1>)
-declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i32, ptr %1, align 1
-  %5 = load <16 x i8>, ptr %2, align 1
-  %6 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %5, i64 0)
-  %7 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %6, <vscale x 16 x i8> zeroinitializer)
-  %8 = call i32 @llvm.aarch64.sve.uqdecp.n32.nxv16i1(i32 %4, <vscale x 16 x i1> %7)
-  %9 = zext i32 %8 to i64
-  store i64 %9, ptr %0, align 1
-  ret void
-}
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
-declare i32 @llvm.aarch64.sve.uqdecp.n32.nxv16i1(i32, <vscale x 16 x i1>)
-declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i64, ptr %1, align 1
-  %5 = load <16 x i8>, ptr %2, align 1
-  %6 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %5, i64 0)
-  %7 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %6, <vscale x 16 x i8> zeroinitializer)
-  %8 = call i64 @llvm.aarch64.sve.uqdecp.n64.nxv16i1(i64 %4, <vscale x 16 x i1> %7)
-  store i64 %8, ptr %0, align 1
-  ret void
-}
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
-declare i64 @llvm.aarch64.sve.uqdecp.n64.nxv16i1(i64, <vscale x 16 x i1>)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -76740,16 +76247,16 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load i32, ptr %1, align 1
   %5 = load <8 x i16>, ptr %2, align 1
   %6 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %5, i64 0)
-  %7 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %7, <vscale x 8 x i16> %6, <vscale x 8 x i16> zeroinitializer)
-  %9 = call i32 @llvm.aarch64.sve.sqdecp.n32.nxv8i1(i32 %4, <vscale x 8 x i1> %8)
-  %10 = sext i32 %9 to i64
+  %7 = sext i32 %4 to i64
+  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %6, <vscale x 8 x i16> zeroinitializer)
+  %10 = call i64 @llvm.aarch64.sve.sqdecp.n64.nxv8i1(i64 %7, <vscale x 8 x i1> %9)
   store i64 %10, ptr %0, align 1
   ret void
 }
 declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
-declare i32 @llvm.aarch64.sve.sqdecp.n32.nxv8i1(i32, <vscale x 8 x i1>)
+declare i64 @llvm.aarch64.sve.sqdecp.n64.nxv8i1(i64, <vscale x 8 x i1>)
 declare <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16>, <8 x i16>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -76765,37 +76272,6 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
 declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare i64 @llvm.aarch64.sve.sqdecp.n64.nxv8i1(i64, <vscale x 8 x i1>)
-declare <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16>, <8 x i16>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i32, ptr %1, align 1
-  %5 = load <8 x i16>, ptr %2, align 1
-  %6 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %5, i64 0)
-  %7 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %7, <vscale x 8 x i16> %6, <vscale x 8 x i16> zeroinitializer)
-  %9 = call i32 @llvm.aarch64.sve.uqdecp.n32.nxv8i1(i32 %4, <vscale x 8 x i1> %8)
-  %10 = zext i32 %9 to i64
-  store i64 %10, ptr %0, align 1
-  ret void
-}
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
-declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
-declare i32 @llvm.aarch64.sve.uqdecp.n32.nxv8i1(i32, <vscale x 8 x i1>)
-declare <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16>, <8 x i16>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i64, ptr %1, align 1
-  %5 = load <8 x i16>, ptr %2, align 1
-  %6 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %5, i64 0)
-  %7 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %7, <vscale x 8 x i16> %6, <vscale x 8 x i16> zeroinitializer)
-  %9 = call i64 @llvm.aarch64.sve.uqdecp.n64.nxv8i1(i64 %4, <vscale x 8 x i1> %8)
-  store i64 %9, ptr %0, align 1
-  ret void
-}
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
-declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
-declare i64 @llvm.aarch64.sve.uqdecp.n64.nxv8i1(i64, <vscale x 8 x i1>)
 declare <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16>, <8 x i16>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -76820,16 +76296,16 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load i32, ptr %1, align 1
   %5 = load <4 x i32>, ptr %2, align 1
   %6 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %5, i64 0)
-  %7 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %7, <vscale x 4 x i32> %6, <vscale x 4 x i32> zeroinitializer)
-  %9 = call i32 @llvm.aarch64.sve.sqdecp.n32.nxv4i1(i32 %4, <vscale x 4 x i1> %8)
-  %10 = sext i32 %9 to i64
+  %7 = sext i32 %4 to i64
+  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %6, <vscale x 4 x i32> zeroinitializer)
+  %10 = call i64 @llvm.aarch64.sve.sqdecp.n64.nxv4i1(i64 %7, <vscale x 4 x i1> %9)
   store i64 %10, ptr %0, align 1
   ret void
 }
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
-declare i32 @llvm.aarch64.sve.sqdecp.n32.nxv4i1(i32, <vscale x 4 x i1>)
+declare i64 @llvm.aarch64.sve.sqdecp.n64.nxv4i1(i64, <vscale x 4 x i1>)
 declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -76845,37 +76321,6 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare i64 @llvm.aarch64.sve.sqdecp.n64.nxv4i1(i64, <vscale x 4 x i1>)
-declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i32, ptr %1, align 1
-  %5 = load <4 x i32>, ptr %2, align 1
-  %6 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %5, i64 0)
-  %7 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %7, <vscale x 4 x i32> %6, <vscale x 4 x i32> zeroinitializer)
-  %9 = call i32 @llvm.aarch64.sve.uqdecp.n32.nxv4i1(i32 %4, <vscale x 4 x i1> %8)
-  %10 = zext i32 %9 to i64
-  store i64 %10, ptr %0, align 1
-  ret void
-}
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
-declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
-declare i32 @llvm.aarch64.sve.uqdecp.n32.nxv4i1(i32, <vscale x 4 x i1>)
-declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i64, ptr %1, align 1
-  %5 = load <4 x i32>, ptr %2, align 1
-  %6 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %5, i64 0)
-  %7 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %7, <vscale x 4 x i32> %6, <vscale x 4 x i32> zeroinitializer)
-  %9 = call i64 @llvm.aarch64.sve.uqdecp.n64.nxv4i1(i64 %4, <vscale x 4 x i1> %8)
-  store i64 %9, ptr %0, align 1
-  ret void
-}
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
-declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
-declare i64 @llvm.aarch64.sve.uqdecp.n64.nxv4i1(i64, <vscale x 4 x i1>)
 declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -76900,16 +76345,16 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load i32, ptr %1, align 1
   %5 = load <2 x i64>, ptr %2, align 1
   %6 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %5, i64 0)
-  %7 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %7, <vscale x 2 x i64> %6, <vscale x 2 x i64> zeroinitializer)
-  %9 = call i32 @llvm.aarch64.sve.sqdecp.n32.nxv2i1(i32 %4, <vscale x 2 x i1> %8)
-  %10 = sext i32 %9 to i64
+  %7 = sext i32 %4 to i64
+  %8 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
+  %9 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %8, <vscale x 2 x i64> %6, <vscale x 2 x i64> zeroinitializer)
+  %10 = call i64 @llvm.aarch64.sve.sqdecp.n64.nxv2i1(i64 %7, <vscale x 2 x i1> %9)
   store i64 %10, ptr %0, align 1
   ret void
 }
 declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
-declare i32 @llvm.aarch64.sve.sqdecp.n32.nxv2i1(i32, <vscale x 2 x i1>)
+declare i64 @llvm.aarch64.sve.sqdecp.n64.nxv2i1(i64, <vscale x 2 x i1>)
 declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -76925,37 +76370,6 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
 declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
 declare i64 @llvm.aarch64.sve.sqdecp.n64.nxv2i1(i64, <vscale x 2 x i1>)
-declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i32, ptr %1, align 1
-  %5 = load <2 x i64>, ptr %2, align 1
-  %6 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %5, i64 0)
-  %7 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %7, <vscale x 2 x i64> %6, <vscale x 2 x i64> zeroinitializer)
-  %9 = call i32 @llvm.aarch64.sve.uqdecp.n32.nxv2i1(i32 %4, <vscale x 2 x i1> %8)
-  %10 = zext i32 %9 to i64
-  store i64 %10, ptr %0, align 1
-  ret void
-}
-declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
-declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
-declare i32 @llvm.aarch64.sve.uqdecp.n32.nxv2i1(i32, <vscale x 2 x i1>)
-declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i64, ptr %1, align 1
-  %5 = load <2 x i64>, ptr %2, align 1
-  %6 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %5, i64 0)
-  %7 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %7, <vscale x 2 x i64> %6, <vscale x 2 x i64> zeroinitializer)
-  %9 = call i64 @llvm.aarch64.sve.uqdecp.n64.nxv2i1(i64 %4, <vscale x 2 x i1> %8)
-  store i64 %9, ptr %0, align 1
-  ret void
-}
-declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
-declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
-declare i64 @llvm.aarch64.sve.uqdecp.n64.nxv2i1(i64, <vscale x 2 x i1>)
 declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -133908,14 +133322,14 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load i32, ptr %1, align 1
   %5 = load <16 x i8>, ptr %2, align 1
   %6 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %5, i64 0)
-  %7 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %6, <vscale x 16 x i8> zeroinitializer)
-  %8 = call i32 @llvm.aarch64.sve.sqincp.n32.nxv16i1(i32 %4, <vscale x 16 x i1> %7)
-  %9 = sext i32 %8 to i64
+  %7 = sext i32 %4 to i64
+  %8 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %6, <vscale x 16 x i8> zeroinitializer)
+  %9 = call i64 @llvm.aarch64.sve.sqincp.n64.nxv16i1(i64 %7, <vscale x 16 x i1> %8)
   store i64 %9, ptr %0, align 1
   ret void
 }
 declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
-declare i32 @llvm.aarch64.sve.sqincp.n32.nxv16i1(i32, <vscale x 16 x i1>)
+declare i64 @llvm.aarch64.sve.sqincp.n64.nxv16i1(i64, <vscale x 16 x i1>)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -133929,33 +133343,6 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
 }
 declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
 declare i64 @llvm.aarch64.sve.sqincp.n64.nxv16i1(i64, <vscale x 16 x i1>)
-declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i32, ptr %1, align 1
-  %5 = load <16 x i8>, ptr %2, align 1
-  %6 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %5, i64 0)
-  %7 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %6, <vscale x 16 x i8> zeroinitializer)
-  %8 = call i32 @llvm.aarch64.sve.uqincp.n32.nxv16i1(i32 %4, <vscale x 16 x i1> %7)
-  %9 = zext i32 %8 to i64
-  store i64 %9, ptr %0, align 1
-  ret void
-}
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
-declare i32 @llvm.aarch64.sve.uqincp.n32.nxv16i1(i32, <vscale x 16 x i1>)
-declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i64, ptr %1, align 1
-  %5 = load <16 x i8>, ptr %2, align 1
-  %6 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %5, i64 0)
-  %7 = call <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1> splat (i1 true), <vscale x 16 x i8> %6, <vscale x 16 x i8> zeroinitializer)
-  %8 = call i64 @llvm.aarch64.sve.uqincp.n64.nxv16i1(i64 %4, <vscale x 16 x i1> %7)
-  store i64 %8, ptr %0, align 1
-  ret void
-}
-declare <vscale x 16 x i1> @llvm.aarch64.sve.cmpne.nxv16i8(<vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
-declare i64 @llvm.aarch64.sve.uqincp.n64.nxv16i1(i64, <vscale x 16 x i1>)
 declare <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8>, <16 x i8>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -134016,16 +133403,16 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load i32, ptr %1, align 1
   %5 = load <8 x i16>, ptr %2, align 1
   %6 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %5, i64 0)
-  %7 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %7, <vscale x 8 x i16> %6, <vscale x 8 x i16> zeroinitializer)
-  %9 = call i32 @llvm.aarch64.sve.sqincp.n32.nxv8i1(i32 %4, <vscale x 8 x i1> %8)
-  %10 = sext i32 %9 to i64
+  %7 = sext i32 %4 to i64
+  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
+  %9 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %8, <vscale x 8 x i16> %6, <vscale x 8 x i16> zeroinitializer)
+  %10 = call i64 @llvm.aarch64.sve.sqincp.n64.nxv8i1(i64 %7, <vscale x 8 x i1> %9)
   store i64 %10, ptr %0, align 1
   ret void
 }
 declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
-declare i32 @llvm.aarch64.sve.sqincp.n32.nxv8i1(i32, <vscale x 8 x i1>)
+declare i64 @llvm.aarch64.sve.sqincp.n64.nxv8i1(i64, <vscale x 8 x i1>)
 declare <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16>, <8 x i16>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -134041,37 +133428,6 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
 declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
 declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
 declare i64 @llvm.aarch64.sve.sqincp.n64.nxv8i1(i64, <vscale x 8 x i1>)
-declare <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16>, <8 x i16>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i32, ptr %1, align 1
-  %5 = load <8 x i16>, ptr %2, align 1
-  %6 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %5, i64 0)
-  %7 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %7, <vscale x 8 x i16> %6, <vscale x 8 x i16> zeroinitializer)
-  %9 = call i32 @llvm.aarch64.sve.uqincp.n32.nxv8i1(i32 %4, <vscale x 8 x i1> %8)
-  %10 = zext i32 %9 to i64
-  store i64 %10, ptr %0, align 1
-  ret void
-}
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
-declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
-declare i32 @llvm.aarch64.sve.uqincp.n32.nxv8i1(i32, <vscale x 8 x i1>)
-declare <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16>, <8 x i16>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i64, ptr %1, align 1
-  %5 = load <8 x i16>, ptr %2, align 1
-  %6 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %5, i64 0)
-  %7 = call <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1> %7, <vscale x 8 x i16> %6, <vscale x 8 x i16> zeroinitializer)
-  %9 = call i64 @llvm.aarch64.sve.uqincp.n64.nxv8i1(i64 %4, <vscale x 8 x i1> %8)
-  store i64 %9, ptr %0, align 1
-  ret void
-}
-declare <vscale x 8 x i1> @llvm.aarch64.sve.cmpne.nxv8i16(<vscale x 8 x i1>, <vscale x 8 x i16>, <vscale x 8 x i16>)
-declare <vscale x 8 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv8i1(<vscale x 16 x i1>)
-declare i64 @llvm.aarch64.sve.uqincp.n64.nxv8i1(i64, <vscale x 8 x i1>)
 declare <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16>, <8 x i16>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -134096,16 +133452,16 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load i32, ptr %1, align 1
   %5 = load <4 x i32>, ptr %2, align 1
   %6 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %5, i64 0)
-  %7 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %7, <vscale x 4 x i32> %6, <vscale x 4 x i32> zeroinitializer)
-  %9 = call i32 @llvm.aarch64.sve.sqincp.n32.nxv4i1(i32 %4, <vscale x 4 x i1> %8)
-  %10 = sext i32 %9 to i64
+  %7 = sext i32 %4 to i64
+  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %9 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %8, <vscale x 4 x i32> %6, <vscale x 4 x i32> zeroinitializer)
+  %10 = call i64 @llvm.aarch64.sve.sqincp.n64.nxv4i1(i64 %7, <vscale x 4 x i1> %9)
   store i64 %10, ptr %0, align 1
   ret void
 }
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
-declare i32 @llvm.aarch64.sve.sqincp.n32.nxv4i1(i32, <vscale x 4 x i1>)
+declare i64 @llvm.aarch64.sve.sqincp.n64.nxv4i1(i64, <vscale x 4 x i1>)
 declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -134121,37 +133477,6 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
 declare i64 @llvm.aarch64.sve.sqincp.n64.nxv4i1(i64, <vscale x 4 x i1>)
-declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i32, ptr %1, align 1
-  %5 = load <4 x i32>, ptr %2, align 1
-  %6 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %5, i64 0)
-  %7 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %7, <vscale x 4 x i32> %6, <vscale x 4 x i32> zeroinitializer)
-  %9 = call i32 @llvm.aarch64.sve.uqincp.n32.nxv4i1(i32 %4, <vscale x 4 x i1> %8)
-  %10 = zext i32 %9 to i64
-  store i64 %10, ptr %0, align 1
-  ret void
-}
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
-declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
-declare i32 @llvm.aarch64.sve.uqincp.n32.nxv4i1(i32, <vscale x 4 x i1>)
-declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i64, ptr %1, align 1
-  %5 = load <4 x i32>, ptr %2, align 1
-  %6 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %5, i64 0)
-  %7 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %7, <vscale x 4 x i32> %6, <vscale x 4 x i32> zeroinitializer)
-  %9 = call i64 @llvm.aarch64.sve.uqincp.n64.nxv4i1(i64 %4, <vscale x 4 x i1> %8)
-  store i64 %9, ptr %0, align 1
-  ret void
-}
-declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
-declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
-declare i64 @llvm.aarch64.sve.uqincp.n64.nxv4i1(i64, <vscale x 4 x i1>)
 declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -134176,16 +133501,16 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load i32, ptr %1, align 1
   %5 = load <2 x i64>, ptr %2, align 1
   %6 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %5, i64 0)
-  %7 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %7, <vscale x 2 x i64> %6, <vscale x 2 x i64> zeroinitializer)
-  %9 = call i32 @llvm.aarch64.sve.sqincp.n32.nxv2i1(i32 %4, <vscale x 2 x i1> %8)
-  %10 = sext i32 %9 to i64
+  %7 = sext i32 %4 to i64
+  %8 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
+  %9 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %8, <vscale x 2 x i64> %6, <vscale x 2 x i64> zeroinitializer)
+  %10 = call i64 @llvm.aarch64.sve.sqincp.n64.nxv2i1(i64 %7, <vscale x 2 x i1> %9)
   store i64 %10, ptr %0, align 1
   ret void
 }
 declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
-declare i32 @llvm.aarch64.sve.sqincp.n32.nxv2i1(i32, <vscale x 2 x i1>)
+declare i64 @llvm.aarch64.sve.sqincp.n64.nxv2i1(i64, <vscale x 2 x i1>)
 declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -134201,37 +133526,6 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
 declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
 declare i64 @llvm.aarch64.sve.sqincp.n64.nxv2i1(i64, <vscale x 2 x i1>)
-declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i32, ptr %1, align 1
-  %5 = load <2 x i64>, ptr %2, align 1
-  %6 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %5, i64 0)
-  %7 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %7, <vscale x 2 x i64> %6, <vscale x 2 x i64> zeroinitializer)
-  %9 = call i32 @llvm.aarch64.sve.uqincp.n32.nxv2i1(i32 %4, <vscale x 2 x i1> %8)
-  %10 = zext i32 %9 to i64
-  store i64 %10, ptr %0, align 1
-  ret void
-}
-declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
-declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
-declare i32 @llvm.aarch64.sve.uqincp.n32.nxv2i1(i32, <vscale x 2 x i1>)
-declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
-)ir",
-R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
-  %4 = load i64, ptr %1, align 1
-  %5 = load <2 x i64>, ptr %2, align 1
-  %6 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %5, i64 0)
-  %7 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
-  %8 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %7, <vscale x 2 x i64> %6, <vscale x 2 x i64> zeroinitializer)
-  %9 = call i64 @llvm.aarch64.sve.uqincp.n64.nxv2i1(i64 %4, <vscale x 2 x i1> %8)
-  store i64 %9, ptr %0, align 1
-  ret void
-}
-declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
-declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
-declare i64 @llvm.aarch64.sve.uqincp.n64.nxv2i1(i64, <vscale x 2 x i1>)
 declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
@@ -134297,12 +133591,12 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %13 = bitcast <vscale x 2 x double> %7 to <vscale x 2 x i64>
   %14 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
   %15 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %14, <vscale x 2 x i64> %13, <vscale x 2 x i64> zeroinitializer)
-  call void @llvm.aarch64.sve.st1.scatter.nxv2f64(<vscale x 2 x double> %12, <vscale x 2 x i1> %15, ptr %8, <vscale x 2 x i64> %10)
+  call void @llvm.aarch64.sve.st1.scatter.index.nxv2f64(<vscale x 2 x double> %12, <vscale x 2 x i1> %15, ptr %8, <vscale x 2 x i64> %10)
   ret void
 }
 declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
-declare void @llvm.aarch64.sve.st1.scatter.nxv2f64(<vscale x 2 x double>, <vscale x 2 x i1>, ptr, <vscale x 2 x i64>)
+declare void @llvm.aarch64.sve.st1.scatter.index.nxv2f64(<vscale x 2 x double>, <vscale x 2 x i1>, ptr, <vscale x 2 x i64>)
 declare <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double>, <2 x double>, i64 immarg)
 declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
 )ir",
@@ -134335,12 +133629,12 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %12 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %11, i64 0)
   %13 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
   %14 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %13, <vscale x 4 x i32> %7, <vscale x 4 x i32> zeroinitializer)
-  call void @llvm.aarch64.sve.st1.scatter.sxtw.nxv4i32(<vscale x 4 x i32> %12, <vscale x 4 x i1> %14, ptr %8, <vscale x 4 x i32> %10)
+  call void @llvm.aarch64.sve.st1.scatter.sxtw.index.nxv4i32(<vscale x 4 x i32> %12, <vscale x 4 x i1> %14, ptr %8, <vscale x 4 x i32> %10)
   ret void
 }
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
-declare void @llvm.aarch64.sve.st1.scatter.sxtw.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, ptr, <vscale x 4 x i32>)
+declare void @llvm.aarch64.sve.st1.scatter.sxtw.index.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, ptr, <vscale x 4 x i32>)
 declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
@@ -134353,12 +133647,12 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %12 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %11, i64 0)
   %13 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
   %14 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %13, <vscale x 4 x i32> %7, <vscale x 4 x i32> zeroinitializer)
-  call void @llvm.aarch64.sve.st1.scatter.uxtw.nxv4i32(<vscale x 4 x i32> %12, <vscale x 4 x i1> %14, ptr %8, <vscale x 4 x i32> %10)
+  call void @llvm.aarch64.sve.st1.scatter.uxtw.index.nxv4i32(<vscale x 4 x i32> %12, <vscale x 4 x i1> %14, ptr %8, <vscale x 4 x i32> %10)
   ret void
 }
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
-declare void @llvm.aarch64.sve.st1.scatter.uxtw.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, ptr, <vscale x 4 x i32>)
+declare void @llvm.aarch64.sve.st1.scatter.uxtw.index.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, ptr, <vscale x 4 x i32>)
 declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
@@ -134371,12 +133665,12 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %12 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %11, i64 0)
   %13 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
   %14 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %13, <vscale x 2 x i64> %7, <vscale x 2 x i64> zeroinitializer)
-  call void @llvm.aarch64.sve.st1.scatter.nxv2i64(<vscale x 2 x i64> %12, <vscale x 2 x i1> %14, ptr %8, <vscale x 2 x i64> %10)
+  call void @llvm.aarch64.sve.st1.scatter.index.nxv2i64(<vscale x 2 x i64> %12, <vscale x 2 x i1> %14, ptr %8, <vscale x 2 x i64> %10)
   ret void
 }
 declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
 declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
-declare void @llvm.aarch64.sve.st1.scatter.nxv2i64(<vscale x 2 x i64>, <vscale x 2 x i1>, ptr, <vscale x 2 x i64>)
+declare void @llvm.aarch64.sve.st1.scatter.index.nxv2i64(<vscale x 2 x i64>, <vscale x 2 x i1>, ptr, <vscale x 2 x i64>)
 declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
@@ -134407,12 +133701,12 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %13 = bitcast <vscale x 4 x float> %7 to <vscale x 4 x i32>
   %14 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
   %15 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %14, <vscale x 4 x i32> %13, <vscale x 4 x i32> zeroinitializer)
-  call void @llvm.aarch64.sve.st1.scatter.sxtw.nxv4f32(<vscale x 4 x float> %12, <vscale x 4 x i1> %15, ptr %8, <vscale x 4 x i32> %10)
+  call void @llvm.aarch64.sve.st1.scatter.sxtw.index.nxv4f32(<vscale x 4 x float> %12, <vscale x 4 x i1> %15, ptr %8, <vscale x 4 x i32> %10)
   ret void
 }
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
-declare void @llvm.aarch64.sve.st1.scatter.sxtw.nxv4f32(<vscale x 4 x float>, <vscale x 4 x i1>, ptr, <vscale x 4 x i32>)
+declare void @llvm.aarch64.sve.st1.scatter.sxtw.index.nxv4f32(<vscale x 4 x float>, <vscale x 4 x i1>, ptr, <vscale x 4 x i32>)
 declare <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float>, <4 x float>, i64 immarg)
 declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
 )ir",
@@ -134427,12 +133721,12 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
   %13 = bitcast <vscale x 4 x float> %7 to <vscale x 4 x i32>
   %14 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
   %15 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %14, <vscale x 4 x i32> %13, <vscale x 4 x i32> zeroinitializer)
-  call void @llvm.aarch64.sve.st1.scatter.uxtw.nxv4f32(<vscale x 4 x float> %12, <vscale x 4 x i1> %15, ptr %8, <vscale x 4 x i32> %10)
+  call void @llvm.aarch64.sve.st1.scatter.uxtw.index.nxv4f32(<vscale x 4 x float> %12, <vscale x 4 x i1> %15, ptr %8, <vscale x 4 x i32> %10)
   ret void
 }
 declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
 declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
-declare void @llvm.aarch64.sve.st1.scatter.uxtw.nxv4f32(<vscale x 4 x float>, <vscale x 4 x i1>, ptr, <vscale x 4 x i32>)
+declare void @llvm.aarch64.sve.st1.scatter.uxtw.index.nxv4f32(<vscale x 4 x float>, <vscale x 4 x i1>, ptr, <vscale x 4 x i32>)
 declare <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float>, <4 x float>, i64 immarg)
 declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
 )ir",
@@ -134698,6 +133992,120 @@ declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vs
 declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
 declare void @llvm.aarch64.sve.st1.scatter.nxv2i8(<vscale x 2 x i8>, <vscale x 2 x i1>, ptr, <vscale x 2 x i64>)
 declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
+  %6 = load <2 x double>, ptr %1, align 1
+  %7 = call <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double> poison, <2 x double> %6, i64 0)
+  %8 = load ptr, ptr %2, align 1
+  %9 = load <2 x i64>, ptr %3, align 1
+  %10 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %9, i64 0)
+  %11 = load <2 x double>, ptr %4, align 1
+  %12 = call <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double> poison, <2 x double> %11, i64 0)
+  %13 = bitcast <vscale x 2 x double> %7 to <vscale x 2 x i64>
+  %14 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
+  %15 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %14, <vscale x 2 x i64> %13, <vscale x 2 x i64> zeroinitializer)
+  call void @llvm.aarch64.sve.st1.scatter.nxv2f64(<vscale x 2 x double> %12, <vscale x 2 x i1> %15, ptr %8, <vscale x 2 x i64> %10)
+  ret void
+}
+declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
+declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
+declare void @llvm.aarch64.sve.st1.scatter.nxv2f64(<vscale x 2 x double>, <vscale x 2 x i1>, ptr, <vscale x 2 x i64>)
+declare <vscale x 2 x double> @llvm.vector.insert.nxv2f64.v2f64(<vscale x 2 x double>, <2 x double>, i64 immarg)
+declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
+  %6 = load <4 x i32>, ptr %1, align 1
+  %7 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %6, i64 0)
+  %8 = load ptr, ptr %2, align 1
+  %9 = load <4 x i32>, ptr %3, align 1
+  %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
+  %11 = load <4 x i32>, ptr %4, align 1
+  %12 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %11, i64 0)
+  %13 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %14 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %13, <vscale x 4 x i32> %7, <vscale x 4 x i32> zeroinitializer)
+  call void @llvm.aarch64.sve.st1.scatter.sxtw.nxv4i32(<vscale x 4 x i32> %12, <vscale x 4 x i1> %14, ptr %8, <vscale x 4 x i32> %10)
+  ret void
+}
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
+declare void @llvm.aarch64.sve.st1.scatter.sxtw.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, ptr, <vscale x 4 x i32>)
+declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
+  %6 = load <4 x i32>, ptr %1, align 1
+  %7 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %6, i64 0)
+  %8 = load ptr, ptr %2, align 1
+  %9 = load <4 x i32>, ptr %3, align 1
+  %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
+  %11 = load <4 x i32>, ptr %4, align 1
+  %12 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %11, i64 0)
+  %13 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %14 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %13, <vscale x 4 x i32> %7, <vscale x 4 x i32> zeroinitializer)
+  call void @llvm.aarch64.sve.st1.scatter.uxtw.nxv4i32(<vscale x 4 x i32> %12, <vscale x 4 x i1> %14, ptr %8, <vscale x 4 x i32> %10)
+  ret void
+}
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
+declare void @llvm.aarch64.sve.st1.scatter.uxtw.nxv4i32(<vscale x 4 x i32>, <vscale x 4 x i1>, ptr, <vscale x 4 x i32>)
+declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
+  %6 = load <2 x i64>, ptr %1, align 1
+  %7 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %6, i64 0)
+  %8 = load ptr, ptr %2, align 1
+  %9 = load <2 x i64>, ptr %3, align 1
+  %10 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %9, i64 0)
+  %11 = load <2 x i64>, ptr %4, align 1
+  %12 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %11, i64 0)
+  %13 = call <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1> splat (i1 true))
+  %14 = call <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1> %13, <vscale x 2 x i64> %7, <vscale x 2 x i64> zeroinitializer)
+  call void @llvm.aarch64.sve.st1.scatter.nxv2i64(<vscale x 2 x i64> %12, <vscale x 2 x i1> %14, ptr %8, <vscale x 2 x i64> %10)
+  ret void
+}
+declare <vscale x 2 x i1> @llvm.aarch64.sve.cmpne.nxv2i64(<vscale x 2 x i1>, <vscale x 2 x i64>, <vscale x 2 x i64>)
+declare <vscale x 2 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv2i1(<vscale x 16 x i1>)
+declare void @llvm.aarch64.sve.st1.scatter.nxv2i64(<vscale x 2 x i64>, <vscale x 2 x i1>, ptr, <vscale x 2 x i64>)
+declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
+  %6 = load <4 x float>, ptr %1, align 1
+  %7 = call <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float> poison, <4 x float> %6, i64 0)
+  %8 = load ptr, ptr %2, align 1
+  %9 = load <4 x i32>, ptr %3, align 1
+  %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
+  %11 = load <4 x float>, ptr %4, align 1
+  %12 = call <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float> poison, <4 x float> %11, i64 0)
+  %13 = bitcast <vscale x 4 x float> %7 to <vscale x 4 x i32>
+  %14 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %15 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %14, <vscale x 4 x i32> %13, <vscale x 4 x i32> zeroinitializer)
+  call void @llvm.aarch64.sve.st1.scatter.sxtw.nxv4f32(<vscale x 4 x float> %12, <vscale x 4 x i1> %15, ptr %8, <vscale x 4 x i32> %10)
+  ret void
+}
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
+declare void @llvm.aarch64.sve.st1.scatter.sxtw.nxv4f32(<vscale x 4 x float>, <vscale x 4 x i1>, ptr, <vscale x 4 x i32>)
+declare <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float>, <4 x float>, i64 immarg)
+declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
+)ir",
+R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4) {
+  %6 = load <4 x float>, ptr %1, align 1
+  %7 = call <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float> poison, <4 x float> %6, i64 0)
+  %8 = load ptr, ptr %2, align 1
+  %9 = load <4 x i32>, ptr %3, align 1
+  %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
+  %11 = load <4 x float>, ptr %4, align 1
+  %12 = call <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float> poison, <4 x float> %11, i64 0)
+  %13 = bitcast <vscale x 4 x float> %7 to <vscale x 4 x i32>
+  %14 = call <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1> splat (i1 true))
+  %15 = call <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1> %14, <vscale x 4 x i32> %13, <vscale x 4 x i32> zeroinitializer)
+  call void @llvm.aarch64.sve.st1.scatter.uxtw.nxv4f32(<vscale x 4 x float> %12, <vscale x 4 x i1> %15, ptr %8, <vscale x 4 x i32> %10)
+  ret void
+}
+declare <vscale x 4 x i1> @llvm.aarch64.sve.cmpne.nxv4i32(<vscale x 4 x i1>, <vscale x 4 x i32>, <vscale x 4 x i32>)
+declare <vscale x 4 x i1> @llvm.aarch64.sve.convert.from.svbool.nxv4i1(<vscale x 16 x i1>)
+declare void @llvm.aarch64.sve.st1.scatter.uxtw.nxv4f32(<vscale x 4 x float>, <vscale x 4 x i1>, ptr, <vscale x 4 x i32>)
+declare <vscale x 4 x float> @llvm.vector.insert.nxv4f32.v4f32(<vscale x 4 x float>, <4 x float>, i64 immarg)
+declare <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32>, <4 x i32>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1, ptr %2) {
   %4 = load <2 x double>, ptr %1, align 1
@@ -138042,11 +137450,15 @@ declare <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64>, i64 imm
 declare <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64>, <2 x i64>, i64 immarg)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1) {
-  %3 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> zeroinitializer, i64 0)
-  store <16 x i8> %3, ptr %0, align 1
+  %3 = load <16 x i8>, ptr %1, align 1
+  %4 = call i8 @llvm.vector.reduce.xor.v16i8(<16 x i8> %3)
+  %5 = insertelement <vscale x 16 x i8> zeroinitializer, i8 %4, i64 0
+  %6 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %5, i64 0)
+  store <16 x i8> %6, ptr %0, align 1
   ret void
 }
 declare <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8>, i64 immarg)
+declare i8 @llvm.vector.reduce.xor.v16i8(<16 x i8>)
 )ir",
 R"ir(define void @recipe(ptr %0, ptr %1) {
   %3 = load <8 x i16>, ptr %1, align 1
@@ -138978,7 +138390,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %7, i64 0)
   %9 = load <4 x i32>, ptr %3, align 1
   %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
-  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.adclb.nxv4i32(<vscale x 4 x i32> %6, <vscale x 4 x i32> %8, <vscale x 4 x i32> %10)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.adclb.nxv4i32(<vscale x 4 x i32> %10, <vscale x 4 x i32> %6, <vscale x 4 x i32> %8)
   %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
   store <4 x i32> %12, ptr %0, align 1
   ret void
@@ -138994,7 +138406,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %7, i64 0)
   %9 = load <2 x i64>, ptr %3, align 1
   %10 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %9, i64 0)
-  %11 = call <vscale x 2 x i64> @llvm.aarch64.sve.adclb.nxv2i64(<vscale x 2 x i64> %6, <vscale x 2 x i64> %8, <vscale x 2 x i64> %10)
+  %11 = call <vscale x 2 x i64> @llvm.aarch64.sve.adclb.nxv2i64(<vscale x 2 x i64> %10, <vscale x 2 x i64> %6, <vscale x 2 x i64> %8)
   %12 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %11, i64 0)
   store <2 x i64> %12, ptr %0, align 1
   ret void
@@ -139010,7 +138422,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %7, i64 0)
   %9 = load <4 x i32>, ptr %3, align 1
   %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
-  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.adclt.nxv4i32(<vscale x 4 x i32> %6, <vscale x 4 x i32> %8, <vscale x 4 x i32> %10)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.adclt.nxv4i32(<vscale x 4 x i32> %10, <vscale x 4 x i32> %6, <vscale x 4 x i32> %8)
   %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
   store <4 x i32> %12, ptr %0, align 1
   ret void
@@ -139026,7 +138438,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %7, i64 0)
   %9 = load <2 x i64>, ptr %3, align 1
   %10 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %9, i64 0)
-  %11 = call <vscale x 2 x i64> @llvm.aarch64.sve.adclt.nxv2i64(<vscale x 2 x i64> %6, <vscale x 2 x i64> %8, <vscale x 2 x i64> %10)
+  %11 = call <vscale x 2 x i64> @llvm.aarch64.sve.adclt.nxv2i64(<vscale x 2 x i64> %10, <vscale x 2 x i64> %6, <vscale x 2 x i64> %8)
   %12 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %11, i64 0)
   store <2 x i64> %12, ptr %0, align 1
   ret void
@@ -140270,7 +139682,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %7, i64 0)
   %9 = load <16 x i8>, ptr %3, align 1
   %10 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %9, i64 0)
-  %11 = call <vscale x 16 x i8> @llvm.aarch64.sve.bsl.nxv16i8(<vscale x 16 x i8> %6, <vscale x 16 x i8> %8, <vscale x 16 x i8> %10)
+  %11 = call <vscale x 16 x i8> @llvm.aarch64.sve.bsl.nxv16i8(<vscale x 16 x i8> %8, <vscale x 16 x i8> %10, <vscale x 16 x i8> %6)
   %12 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %11, i64 0)
   store <16 x i8> %12, ptr %0, align 1
   ret void
@@ -140286,7 +139698,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %7, i64 0)
   %9 = load <8 x i16>, ptr %3, align 1
   %10 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %9, i64 0)
-  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.bsl.nxv8i16(<vscale x 8 x i16> %6, <vscale x 8 x i16> %8, <vscale x 8 x i16> %10)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.bsl.nxv8i16(<vscale x 8 x i16> %8, <vscale x 8 x i16> %10, <vscale x 8 x i16> %6)
   %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
   store <8 x i16> %12, ptr %0, align 1
   ret void
@@ -140302,7 +139714,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %7, i64 0)
   %9 = load <4 x i32>, ptr %3, align 1
   %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
-  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.bsl.nxv4i32(<vscale x 4 x i32> %6, <vscale x 4 x i32> %8, <vscale x 4 x i32> %10)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.bsl.nxv4i32(<vscale x 4 x i32> %8, <vscale x 4 x i32> %10, <vscale x 4 x i32> %6)
   %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
   store <4 x i32> %12, ptr %0, align 1
   ret void
@@ -140318,7 +139730,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %7, i64 0)
   %9 = load <2 x i64>, ptr %3, align 1
   %10 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %9, i64 0)
-  %11 = call <vscale x 2 x i64> @llvm.aarch64.sve.bsl.nxv2i64(<vscale x 2 x i64> %6, <vscale x 2 x i64> %8, <vscale x 2 x i64> %10)
+  %11 = call <vscale x 2 x i64> @llvm.aarch64.sve.bsl.nxv2i64(<vscale x 2 x i64> %8, <vscale x 2 x i64> %10, <vscale x 2 x i64> %6)
   %12 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %11, i64 0)
   store <2 x i64> %12, ptr %0, align 1
   ret void
@@ -140334,7 +139746,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %7, i64 0)
   %9 = load <16 x i8>, ptr %3, align 1
   %10 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %9, i64 0)
-  %11 = call <vscale x 16 x i8> @llvm.aarch64.sve.bsl1n.nxv16i8(<vscale x 16 x i8> %6, <vscale x 16 x i8> %8, <vscale x 16 x i8> %10)
+  %11 = call <vscale x 16 x i8> @llvm.aarch64.sve.bsl1n.nxv16i8(<vscale x 16 x i8> %8, <vscale x 16 x i8> %10, <vscale x 16 x i8> %6)
   %12 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %11, i64 0)
   store <16 x i8> %12, ptr %0, align 1
   ret void
@@ -140350,7 +139762,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %7, i64 0)
   %9 = load <8 x i16>, ptr %3, align 1
   %10 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %9, i64 0)
-  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.bsl1n.nxv8i16(<vscale x 8 x i16> %6, <vscale x 8 x i16> %8, <vscale x 8 x i16> %10)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.bsl1n.nxv8i16(<vscale x 8 x i16> %8, <vscale x 8 x i16> %10, <vscale x 8 x i16> %6)
   %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
   store <8 x i16> %12, ptr %0, align 1
   ret void
@@ -140366,7 +139778,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %7, i64 0)
   %9 = load <4 x i32>, ptr %3, align 1
   %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
-  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.bsl1n.nxv4i32(<vscale x 4 x i32> %6, <vscale x 4 x i32> %8, <vscale x 4 x i32> %10)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.bsl1n.nxv4i32(<vscale x 4 x i32> %8, <vscale x 4 x i32> %10, <vscale x 4 x i32> %6)
   %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
   store <4 x i32> %12, ptr %0, align 1
   ret void
@@ -140382,7 +139794,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %7, i64 0)
   %9 = load <2 x i64>, ptr %3, align 1
   %10 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %9, i64 0)
-  %11 = call <vscale x 2 x i64> @llvm.aarch64.sve.bsl1n.nxv2i64(<vscale x 2 x i64> %6, <vscale x 2 x i64> %8, <vscale x 2 x i64> %10)
+  %11 = call <vscale x 2 x i64> @llvm.aarch64.sve.bsl1n.nxv2i64(<vscale x 2 x i64> %8, <vscale x 2 x i64> %10, <vscale x 2 x i64> %6)
   %12 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %11, i64 0)
   store <2 x i64> %12, ptr %0, align 1
   ret void
@@ -140398,7 +139810,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %7, i64 0)
   %9 = load <16 x i8>, ptr %3, align 1
   %10 = call <vscale x 16 x i8> @llvm.vector.insert.nxv16i8.v16i8(<vscale x 16 x i8> poison, <16 x i8> %9, i64 0)
-  %11 = call <vscale x 16 x i8> @llvm.aarch64.sve.bsl2n.nxv16i8(<vscale x 16 x i8> %6, <vscale x 16 x i8> %8, <vscale x 16 x i8> %10)
+  %11 = call <vscale x 16 x i8> @llvm.aarch64.sve.bsl2n.nxv16i8(<vscale x 16 x i8> %8, <vscale x 16 x i8> %10, <vscale x 16 x i8> %6)
   %12 = call <16 x i8> @llvm.vector.extract.v16i8.nxv16i8(<vscale x 16 x i8> %11, i64 0)
   store <16 x i8> %12, ptr %0, align 1
   ret void
@@ -140414,7 +139826,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %7, i64 0)
   %9 = load <8 x i16>, ptr %3, align 1
   %10 = call <vscale x 8 x i16> @llvm.vector.insert.nxv8i16.v8i16(<vscale x 8 x i16> poison, <8 x i16> %9, i64 0)
-  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.bsl2n.nxv8i16(<vscale x 8 x i16> %6, <vscale x 8 x i16> %8, <vscale x 8 x i16> %10)
+  %11 = call <vscale x 8 x i16> @llvm.aarch64.sve.bsl2n.nxv8i16(<vscale x 8 x i16> %8, <vscale x 8 x i16> %10, <vscale x 8 x i16> %6)
   %12 = call <8 x i16> @llvm.vector.extract.v8i16.nxv8i16(<vscale x 8 x i16> %11, i64 0)
   store <8 x i16> %12, ptr %0, align 1
   ret void
@@ -140430,7 +139842,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %7, i64 0)
   %9 = load <4 x i32>, ptr %3, align 1
   %10 = call <vscale x 4 x i32> @llvm.vector.insert.nxv4i32.v4i32(<vscale x 4 x i32> poison, <4 x i32> %9, i64 0)
-  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.bsl2n.nxv4i32(<vscale x 4 x i32> %6, <vscale x 4 x i32> %8, <vscale x 4 x i32> %10)
+  %11 = call <vscale x 4 x i32> @llvm.aarch64.sve.bsl2n.nxv4i32(<vscale x 4 x i32> %8, <vscale x 4 x i32> %10, <vscale x 4 x i32> %6)
   %12 = call <4 x i32> @llvm.vector.extract.v4i32.nxv4i32(<vscale x 4 x i32> %11, i64 0)
   store <4 x i32> %12, ptr %0, align 1
   ret void
@@ -140446,7 +139858,7 @@ R"ir(define void @recipe(ptr %0, ptr %1, ptr %2, ptr %3) {
   %8 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %7, i64 0)
   %9 = load <2 x i64>, ptr %3, align 1
   %10 = call <vscale x 2 x i64> @llvm.vector.insert.nxv2i64.v2i64(<vscale x 2 x i64> poison, <2 x i64> %9, i64 0)
-  %11 = call <vscale x 2 x i64> @llvm.aarch64.sve.bsl2n.nxv2i64(<vscale x 2 x i64> %6, <vscale x 2 x i64> %8, <vscale x 2 x i64> %10)
+  %11 = call <vscale x 2 x i64> @llvm.aarch64.sve.bsl2n.nxv2i64(<vscale x 2 x i64> %8, <vscale x 2 x i64> %10, <vscale x 2 x i64> %6)
   %12 = call <2 x i64> @llvm.vector.extract.v2i64.nxv2i64(<vscale x 2 x i64> %11, i64 0)
   store <2 x i64> %12, ptr %0, align 1
   ret void
@@ -163914,1017 +163326,1017 @@ static const unsigned SveOffsets[] = {
     208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223,
     224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239,
     240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255,
-    256, 257, 258, 259, 260, 261, 262, 263, 265, 266, 267, 268, 270, 271, 272, 273,
-    274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289,
-    290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305,
-    306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321,
-    322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 333, 334, 335, 336, 337, 338,
-    339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354,
-    355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370,
-    371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386,
-    387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402,
-    403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418,
-    419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434,
-    435, 436, 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450,
-    451, 452, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 464, 465, 466,
-    467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482,
-    483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498,
-    499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513, 514,
-    515, 516, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 527, 528, 529, 530,
-    531, 532, 533, 534, 535, 536, 537, 538, 539, 540, 541, 542, 543, 544, 545, 546,
-    547, 548, 549, 550, 551, 552, 553, 554, 555, 556, 557, 558, 559, 560, 561, 562,
-    563, 564, 565, 566, 567, 568, 569, 570, 571, 572, 573, 574, 575, 576, 577, 578,
-    579, 580, 581, 582, 583, 584, 585, 586, 587, 588, 589, 590, 591, 592, 593, 594,
-    595, 596, 597, 598, 599, 600, 601, 602, 603, 604, 605, 606, 607, 608, 609, 610,
-    611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 622, 623, 624, 625, 626,
-    627, 628, 629, 630, 631, 632, 633, 634, 635, 636, 637, 638, 639, 640, 641, 642,
-    643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655, 656, 657, 658,
-    659, 660, 661, 662, 663, 664, 665, 666, 667, 668, 669, 670, 671, 672, 673, 674,
-    675, 676, 677, 678, 679, 680, 681, 682, 683, 684, 685, 686, 687, 688, 689, 690,
-    691, 692, 693, 694, 695, 696, 697, 698, 699, 700, 701, 702, 703, 704, 705, 706,
-    707, 708, 709, 710, 711, 712, 713, 714, 715, 716, 717, 718, 719, 720, 721, 722,
-    723, 724, 725, 726, 727, 728, 734, 740, 746, 752, 760, 768, 774, 780, 786, 792,
-    800, 808, 814, 820, 826, 832, 840, 848, 854, 860, 866, 872, 873, 874, 875, 876,
-    877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888, 889, 890, 891, 892,
-    893, 894, 900, 906, 912, 918, 926, 934, 940, 946, 952, 958, 966, 974, 980, 986,
-    992, 998, 1006, 1014, 1020, 1026, 1032, 1038, 1039, 1040, 1041, 1042, 1043, 1044, 1045, 1046,
-    1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 1060, 1061, 1062,
-    1063, 1064, 1065, 1066, 1067, 1068, 1069, 1070, 1071, 1072, 1073, 1074, 1075, 1076, 1077, 1078,
-    1079, 1080, 1081, 1082, 1083, 1084, 1085, 1086, 1087, 1088, 1089, 1090, 1091, 1092, 1093, 1094,
-    1095, 1096, 1097, 1098, 1099, 1100, 1101, 1102, 1103, 1104, 1105, 1106, 1108, 1109, 1110, 1111,
-    1112, 1113, 1114, 1115, 1116, 1117, 1118, 1119, 1120, 1121, 1122, 1123, 1124, 1125, 1126, 1127,
-    1128, 1129, 1130, 1131, 1132, 1133, 1134, 1135, 1136, 1137, 1138, 1139, 1140, 1141, 1142, 1143,
-    1144, 1145, 1146, 1147, 1148, 1149, 1150, 1151, 1152, 1153, 1154, 1155, 1156, 1157, 1158, 1159,
-    1160, 1161, 1162, 1163, 1164, 1165, 1166, 1167, 1168, 1169, 1170, 1171, 1172, 1173, 1174, 1175,
-    1176, 1177, 1178, 1179, 1180, 1181, 1182, 1183, 1184, 1185, 1186, 1187, 1188, 1189, 1190, 1191,
-    1192, 1193, 1194, 1195, 1196, 1197, 1198, 1199, 1200, 1201, 1202, 1203, 1204, 1205, 1206, 1207,
-    1208, 1209, 1210, 1211, 1212, 1213, 1214, 1215, 1216, 1217, 1218, 1219, 1220, 1221, 1222, 1223,
-    1224, 1225, 1226, 1227, 1228, 1229, 1230, 1231, 1232, 1233, 1234, 1235, 1236, 1237, 1238, 1239,
-    1240, 1241, 1242, 1243, 1244, 1245, 1246, 1247, 1248, 1249, 1250, 1251, 1252, 1253, 1254, 1255,
-    1256, 1257, 1258, 1259, 1260, 1261, 1262, 1263, 1264, 1265, 1266, 1267, 1268, 1269, 1270, 1271,
-    1272, 1273, 1274, 1275, 1276, 1277, 1278, 1279, 1280, 1281, 1282, 1283, 1284, 1285, 1286, 1287,
-    1288, 1289, 1290, 1291, 1292, 1293, 1294, 1295, 1296, 1297, 1298, 1299, 1300, 1301, 1302, 1303,
-    1304, 1305, 1306, 1307, 1308, 1309, 1310, 1311, 1312, 1313, 1314, 1315, 1316, 1317, 1318, 1319,
-    1320, 1321, 1322, 1323, 1324, 1325, 1326, 1327, 1328, 1329, 1330, 1331, 1332, 1333, 1334, 1335,
-    1336, 1337, 1338, 1339, 1340, 1341, 1342, 1343, 1344, 1345, 1346, 1347, 1348, 1349, 1350, 1351,
-    1352, 1353, 1354, 1355, 1356, 1357, 1358, 1359, 1360, 1361, 1362, 1363, 1364, 1365, 1366, 1367,
-    1368, 1369, 1370, 1371, 1372, 1373, 1374, 1375, 1376, 1377, 1378, 1379, 1380, 1381, 1382, 1383,
-    1384, 1385, 1386, 1387, 1388, 1389, 1390, 1391, 1392, 1393, 1394, 1395, 1396, 1397, 1398, 1399,
-    1400, 1401, 1402, 1403, 1404, 1405, 1406, 1407, 1408, 1409, 1410, 1411, 1412, 1413, 1414, 1415,
-    1416, 1417, 1418, 1419, 1420, 1421, 1422, 1423, 1424, 1425, 1426, 1427, 1428, 1429, 1430, 1431,
-    1432, 1433, 1434, 1435, 1436, 1437, 1438, 1439, 1440, 1441, 1442, 1443, 1444, 1445, 1446, 1447,
-    1448, 1449, 1450, 1451, 1452, 1453, 1454, 1455, 1456, 1457, 1458, 1459, 1460, 1461, 1462, 1463,
-    1464, 1465, 1466, 1467, 1468, 1469, 1470, 1471, 1472, 1473, 1474, 1475, 1476, 1477, 1478, 1479,
-    1480, 1481, 1482, 1483, 1484, 1485, 1486, 1487, 1488, 1489, 1490, 1491, 1492, 1493, 1494, 1495,
-    1496, 1497, 1498, 1499, 1500, 1501, 1502, 1503, 1504, 1505, 1506, 1507, 1508, 1509, 1510, 1511,
-    1512, 1513, 1514, 1515, 1516, 1517, 1518, 1519, 1520, 1521, 1522, 1523, 1524, 1525, 1526, 1527,
-    1528, 1529, 1530, 1531, 1532, 1533, 1534, 1535, 1536, 1537, 1538, 1539, 1540, 1541, 1542, 1543,
-    1544, 1545, 1546, 1547, 1548, 1549, 1550, 1551, 1552, 1553, 1554, 1555, 1556, 1557, 1558, 1559,
-    1560, 1561, 1562, 1563, 1564, 1565, 1566, 1567, 1568, 1569, 1570, 1571, 1572, 1573, 1574, 1575,
-    1576, 1577, 1578, 1579, 1580, 1581, 1582, 1583, 1584, 1585, 1586, 1587, 1588, 1589, 1590, 1591,
-    1592, 1593, 1594, 1595, 1596, 1597, 1598, 1599, 1600, 1601, 1602, 1603, 1604, 1605, 1606, 1607,
-    1608, 1609, 1610, 1611, 1612, 1613, 1614, 1615, 1616, 1617, 1618, 1619, 1620, 1621, 1622, 1623,
-    1624, 1625, 1626, 1627, 1628, 1629, 1630, 1631, 1632, 1633, 1634, 1635, 1636, 1637, 1638, 1639,
-    1640, 1641, 1642, 1643, 1644, 1645, 1646, 1647, 1648, 1649, 1650, 1651, 1652, 1653, 1654, 1655,
-    1656, 1657, 1658, 1659, 1660, 1661, 1662, 1663, 1664, 1665, 1666, 1667, 1668, 1669, 1670, 1671,
-    1672, 1673, 1674, 1675, 1676, 1677, 1678, 1679, 1680, 1681, 1682, 1683, 1684, 1685, 1686, 1687,
-    1688, 1689, 1690, 1691, 1692, 1693, 1694, 1695, 1696, 1697, 1698, 1699, 1700, 1701, 1702, 1703,
-    1704, 1705, 1706, 1707, 1708, 1709, 1710, 1711, 1712, 1713, 1714, 1715, 1716, 1717, 1718, 1719,
-    1720, 1721, 1722, 1723, 1724, 1725, 1726, 1727, 1728, 1729, 1730, 1731, 1732, 1733, 1734, 1735,
-    1736, 1737, 1738, 1739, 1740, 1741, 1742, 1743, 1744, 1745, 1746, 1747, 1748, 1749, 1750, 1751,
-    1752, 1753, 1754, 1755, 1756, 1757, 1758, 1759, 1760, 1761, 1762, 1763, 1764, 1765, 1766, 1767,
-    1768, 1769, 1770, 1771, 1773, 1774, 1775, 1776, 1777, 1778, 1779, 1780, 1782, 1783, 1784, 1785,
-    1786, 1787, 1788, 1789, 1790, 1791, 1792, 1793, 1794, 1795, 1796, 1797, 1798, 1799, 1800, 1801,
-    1802, 1803, 1804, 1805, 1807, 1808, 1809, 1811, 1812, 1813, 1814, 1815, 1816, 1817, 1818, 1819,
-    1820, 1821, 1822, 1823, 1824, 1825, 1826, 1828, 1829, 1830, 1831, 1833, 1834, 1835, 1836, 1837,
-    1838, 1839, 1840, 1841, 1842, 1843, 1844, 1845, 1846, 1847, 1848, 1849, 1851, 1852, 1853, 1854,
-    1855, 1856, 1857, 1858, 1859, 1860, 1861, 1862, 1863, 1864, 1865, 1866, 1868, 1869, 1870, 1871,
-    1873, 1874, 1875, 1876, 1877, 1878, 1879, 1880, 1881, 1882, 1883, 1884, 1885, 1886, 1887, 1888,
-    1889, 1890, 1891, 1892, 1893, 1894, 1895, 1896, 1897, 1898, 1899, 1900, 1901, 1902, 1903, 1904,
-    1905, 1906, 1907, 1908, 1909, 1910, 1911, 1912, 1913, 1914, 1915, 1916, 1917, 1918, 1919, 1920,
-    1921, 1922, 1923, 1924, 1925, 1926, 1927, 1928, 1929, 1930, 1931, 1932, 1933, 1934, 1935, 1936,
-    1937, 1938, 1939, 1940, 1941, 1942, 1943, 1944, 1945, 1946, 1947, 1948, 1949, 1950, 1951, 1952,
-    1953, 1954, 1955, 1956, 1957, 1958, 1960, 1961, 1962, 1963,
+    256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271,
+    272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287,
+    288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303,
+    304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319,
+    320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335,
+    336, 337, 338, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352,
+    353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368,
+    369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384,
+    385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400,
+    401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416,
+    417, 418, 419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432,
+    433, 434, 435, 436, 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448,
+    449, 450, 451, 452, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 464,
+    465, 466, 467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480,
+    481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496,
+    497, 498, 499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512,
+    513, 514, 515, 516, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 527, 528,
+    529, 530, 531, 532, 533, 534, 535, 536, 537, 538, 539, 540, 541, 542, 543, 544,
+    545, 546, 547, 548, 549, 550, 551, 552, 553, 554, 555, 556, 557, 558, 559, 560,
+    561, 562, 563, 564, 565, 566, 567, 568, 569, 570, 571, 572, 573, 574, 575, 576,
+    577, 578, 579, 580, 581, 582, 583, 584, 585, 586, 587, 588, 589, 590, 591, 592,
+    593, 594, 595, 596, 597, 598, 599, 600, 601, 602, 603, 604, 605, 606, 607, 608,
+    609, 610, 611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 622, 623, 624,
+    625, 626, 627, 628, 629, 630, 631, 632, 633, 634, 635, 636, 637, 638, 639, 640,
+    641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655, 656,
+    657, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668, 669, 670, 671, 672,
+    673, 674, 675, 676, 677, 678, 679, 680, 681, 682, 683, 684, 685, 686, 687, 688,
+    689, 690, 691, 692, 693, 694, 695, 696, 697, 698, 699, 700, 701, 702, 703, 704,
+    705, 706, 707, 708, 709, 710, 711, 712, 713, 714, 715, 716, 717, 718, 719, 720,
+    721, 722, 723, 724, 725, 726, 727, 728, 729, 730, 731, 732, 733, 734, 735, 741,
+    747, 753, 759, 767, 775, 781, 787, 793, 799, 807, 815, 821, 827, 833, 839, 847,
+    855, 861, 867, 873, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888, 889, 890,
+    891, 892, 893, 899, 905, 911, 917, 925, 933, 939, 945, 951, 957, 965, 973, 979,
+    985, 991, 997, 1005, 1013, 1019, 1025, 1031, 1037, 1038, 1039, 1040, 1041, 1042, 1043, 1044,
+    1045, 1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 1060,
+    1061, 1062, 1063, 1064, 1065, 1066, 1067, 1068, 1069, 1070, 1071, 1072, 1073, 1074, 1075, 1076,
+    1077, 1078, 1079, 1080, 1081, 1082, 1083, 1084, 1085, 1086, 1087, 1088, 1089, 1090, 1091, 1092,
+    1093, 1094, 1095, 1096, 1097, 1098, 1099, 1100, 1101, 1102, 1103, 1105, 1106, 1107, 1108, 1109,
+    1110, 1111, 1112, 1113, 1114, 1115, 1116, 1117, 1118, 1119, 1120, 1121, 1122, 1123, 1124, 1125,
+    1126, 1127, 1128, 1129, 1130, 1131, 1132, 1133, 1134, 1135, 1136, 1137, 1138, 1139, 1140, 1141,
+    1142, 1143, 1144, 1145, 1146, 1147, 1148, 1149, 1150, 1151, 1152, 1153, 1154, 1155, 1156, 1157,
+    1158, 1159, 1160, 1161, 1162, 1163, 1164, 1165, 1166, 1167, 1168, 1169, 1170, 1171, 1172, 1173,
+    1174, 1175, 1176, 1177, 1178, 1179, 1180, 1181, 1182, 1183, 1184, 1185, 1186, 1187, 1188, 1189,
+    1190, 1191, 1192, 1193, 1194, 1195, 1196, 1197, 1198, 1199, 1200, 1201, 1202, 1203, 1204, 1205,
+    1206, 1207, 1208, 1209, 1210, 1211, 1212, 1213, 1214, 1215, 1216, 1217, 1218, 1219, 1220, 1221,
+    1222, 1223, 1224, 1225, 1226, 1227, 1228, 1229, 1230, 1231, 1232, 1233, 1234, 1235, 1236, 1237,
+    1238, 1239, 1240, 1241, 1242, 1243, 1244, 1245, 1246, 1247, 1248, 1249, 1250, 1251, 1252, 1253,
+    1254, 1255, 1256, 1257, 1258, 1259, 1260, 1261, 1262, 1263, 1264, 1265, 1266, 1267, 1268, 1269,
+    1270, 1271, 1272, 1273, 1274, 1275, 1276, 1277, 1278, 1279, 1280, 1281, 1282, 1283, 1284, 1285,
+    1286, 1287, 1288, 1289, 1290, 1291, 1292, 1293, 1294, 1295, 1296, 1297, 1298, 1299, 1300, 1301,
+    1302, 1303, 1304, 1305, 1306, 1307, 1308, 1309, 1310, 1311, 1312, 1313, 1314, 1315, 1316, 1317,
+    1318, 1319, 1320, 1321, 1322, 1323, 1324, 1325, 1326, 1327, 1328, 1329, 1330, 1331, 1332, 1333,
+    1334, 1335, 1336, 1337, 1338, 1339, 1340, 1341, 1342, 1343, 1344, 1345, 1346, 1347, 1348, 1349,
+    1350, 1351, 1352, 1353, 1354, 1355, 1356, 1357, 1358, 1359, 1360, 1361, 1362, 1363, 1364, 1365,
+    1366, 1367, 1368, 1369, 1370, 1371, 1372, 1373, 1374, 1375, 1376, 1377, 1378, 1379, 1380, 1381,
+    1382, 1383, 1384, 1385, 1386, 1387, 1388, 1389, 1390, 1391, 1392, 1393, 1394, 1395, 1396, 1397,
+    1398, 1399, 1400, 1401, 1402, 1403, 1404, 1405, 1406, 1407, 1408, 1409, 1410, 1411, 1412, 1413,
+    1414, 1415, 1416, 1417, 1418, 1419, 1420, 1421, 1422, 1423, 1424, 1425, 1426, 1427, 1428, 1429,
+    1430, 1431, 1432, 1433, 1434, 1435, 1436, 1437, 1438, 1439, 1440, 1441, 1442, 1443, 1444, 1445,
+    1446, 1447, 1448, 1449, 1450, 1451, 1452, 1453, 1454, 1455, 1456, 1457, 1458, 1459, 1460, 1461,
+    1462, 1463, 1464, 1465, 1466, 1467, 1468, 1469, 1470, 1471, 1472, 1473, 1474, 1475, 1476, 1477,
+    1478, 1479, 1480, 1481, 1482, 1483, 1484, 1485, 1486, 1487, 1488, 1489, 1490, 1491, 1492, 1493,
+    1494, 1495, 1496, 1497, 1498, 1499, 1500, 1501, 1502, 1503, 1504, 1505, 1506, 1507, 1508, 1509,
+    1510, 1511, 1512, 1513, 1514, 1515, 1516, 1517, 1518, 1519, 1520, 1521, 1522, 1523, 1524, 1525,
+    1526, 1527, 1528, 1529, 1530, 1531, 1532, 1533, 1534, 1535, 1536, 1537, 1538, 1539, 1540, 1541,
+    1542, 1543, 1544, 1545, 1546, 1547, 1548, 1549, 1550, 1551, 1552, 1553, 1554, 1555, 1556, 1557,
+    1558, 1559, 1560, 1561, 1562, 1563, 1564, 1565, 1566, 1567, 1568, 1569, 1570, 1571, 1572, 1573,
+    1574, 1575, 1576, 1577, 1578, 1579, 1580, 1581, 1582, 1583, 1584, 1585, 1586, 1587, 1588, 1589,
+    1590, 1591, 1592, 1593, 1594, 1595, 1596, 1597, 1598, 1599, 1600, 1601, 1602, 1603, 1604, 1605,
+    1606, 1607, 1608, 1609, 1610, 1611, 1612, 1613, 1614, 1615, 1616, 1617, 1618, 1619, 1620, 1621,
+    1622, 1623, 1624, 1625, 1626, 1627, 1628, 1629, 1630, 1631, 1632, 1633, 1634, 1635, 1636, 1637,
+    1638, 1639, 1640, 1641, 1642, 1643, 1644, 1645, 1646, 1647, 1648, 1649, 1650, 1651, 1652, 1653,
+    1654, 1655, 1656, 1657, 1658, 1659, 1660, 1661, 1662, 1663, 1664, 1665, 1666, 1667, 1668, 1669,
+    1670, 1671, 1672, 1673, 1674, 1675, 1676, 1677, 1678, 1679, 1680, 1681, 1682, 1683, 1684, 1685,
+    1686, 1687, 1688, 1689, 1690, 1691, 1692, 1693, 1694, 1695, 1696, 1697, 1698, 1699, 1700, 1701,
+    1702, 1703, 1704, 1705, 1706, 1707, 1708, 1709, 1710, 1711, 1712, 1713, 1714, 1715, 1716, 1717,
+    1718, 1719, 1720, 1721, 1722, 1723, 1724, 1725, 1726, 1727, 1728, 1729, 1730, 1731, 1732, 1733,
+    1734, 1735, 1736, 1737, 1738, 1739, 1740, 1741, 1742, 1743, 1744, 1745, 1746, 1747, 1748, 1749,
+    1750, 1751, 1752, 1753, 1754, 1755, 1756, 1757, 1758, 1759, 1760, 1761, 1762, 1763, 1764, 1765,
+    1766, 1767, 1768, 1770, 1771, 1772, 1773, 1774, 1775, 1776, 1777, 1779, 1780, 1781, 1782, 1783,
+    1784, 1785, 1786, 1787, 1788, 1789, 1790, 1791, 1792, 1793, 1794, 1795, 1796, 1797, 1798, 1799,
+    1800, 1801, 1802, 1804, 1805, 1806, 1808, 1809, 1810, 1811, 1812, 1813, 1814, 1815, 1816, 1817,
+    1818, 1819, 1820, 1821, 1822, 1823, 1825, 1826, 1827, 1828, 1830, 1831, 1832, 1833, 1834, 1835,
+    1836, 1837, 1838, 1839, 1840, 1841, 1842, 1843, 1844, 1845, 1846, 1848, 1849, 1850, 1851, 1852,
+    1853, 1854, 1855, 1856, 1857, 1858, 1859, 1860, 1861, 1862, 1863, 1865, 1866, 1867, 1868, 1870,
+    1871, 1872, 1873, 1874, 1875, 1876, 1877, 1878, 1879, 1880, 1881, 1882, 1883, 1884, 1885, 1886,
+    1887, 1888, 1889, 1890, 1891, 1892, 1893, 1894, 1895, 1896, 1897, 1898, 1899, 1900, 1901, 1902,
+    1903, 1904, 1905, 1906, 1907, 1908, 1909, 1910, 1911, 1912, 1913, 1914, 1915, 1916, 1917, 1918,
+    1919, 1920, 1921, 1922, 1923, 1924, 1925, 1926, 1927, 1928, 1929, 1930, 1931, 1932, 1933, 1934,
+    1935, 1936, 1937, 1938, 1939, 1940, 1941, 1942, 1943, 1944, 1945, 1946, 1947, 1948, 1949, 1950,
+    1951, 1952, 1953, 1954, 1955, 1957, 1958, 1959, 1960,
 };
 
 static const IntrinsicRecipeEntry SveEntries[] = {
-    {"Sve2_AbsSaturate_V128Int16", 1025},
-    {"Sve2_AbsSaturate_V128Int32", 1026},
-    {"Sve2_AbsSaturate_V128Int64", 1027},
-    {"Sve2_AbsSaturate_V128SByte", 1024},
-    {"Sve2_AbsoluteDifferenceAdd_V128Byte_V128Byte_V128Byte", 1028},
-    {"Sve2_AbsoluteDifferenceAdd_V128Int16_V128Int16_V128Int16", 1029},
-    {"Sve2_AbsoluteDifferenceAdd_V128Int32_V128Int32_V128Int32", 1030},
-    {"Sve2_AbsoluteDifferenceAdd_V128Int64_V128Int64_V128Int64", 1031},
-    {"Sve2_AbsoluteDifferenceAdd_V128SByte_V128SByte_V128SByte", 1032},
-    {"Sve2_AbsoluteDifferenceAdd_V128UInt16_V128UInt16_V128UInt16", 1033},
-    {"Sve2_AbsoluteDifferenceAdd_V128UInt32_V128UInt32_V128UInt32", 1034},
-    {"Sve2_AbsoluteDifferenceAdd_V128UInt64_V128UInt64_V128UInt64", 1035},
-    {"Sve2_AbsoluteDifferenceWideningEven_V128Byte_V128Byte", 1051},
-    {"Sve2_AbsoluteDifferenceWideningEven_V128Int16_V128Int16", 1049},
-    {"Sve2_AbsoluteDifferenceWideningEven_V128Int32_V128Int32", 1050},
-    {"Sve2_AbsoluteDifferenceWideningEven_V128SByte_V128SByte", 1048},
-    {"Sve2_AbsoluteDifferenceWideningEven_V128UInt16_V128UInt16", 1052},
-    {"Sve2_AbsoluteDifferenceWideningEven_V128UInt32_V128UInt32", 1053},
-    {"Sve2_AbsoluteDifferenceWideningLowerAndAddEven_V128Int16_V128SByte_V128SByte", 1036},
-    {"Sve2_AbsoluteDifferenceWideningLowerAndAddEven_V128Int32_V128Int16_V128Int16", 1037},
-    {"Sve2_AbsoluteDifferenceWideningLowerAndAddEven_V128Int64_V128Int32_V128Int32", 1038},
-    {"Sve2_AbsoluteDifferenceWideningLowerAndAddEven_V128UInt16_V128Byte_V128Byte", 1039},
-    {"Sve2_AbsoluteDifferenceWideningLowerAndAddEven_V128UInt32_V128UInt16_V128UInt16", 1040},
-    {"Sve2_AbsoluteDifferenceWideningLowerAndAddEven_V128UInt64_V128UInt32_V128UInt32", 1041},
-    {"Sve2_AbsoluteDifferenceWideningLowerAndAddOdd_V128Int16_V128SByte_V128SByte", 1042},
-    {"Sve2_AbsoluteDifferenceWideningLowerAndAddOdd_V128Int32_V128Int16_V128Int16", 1043},
-    {"Sve2_AbsoluteDifferenceWideningLowerAndAddOdd_V128Int64_V128Int32_V128Int32", 1044},
-    {"Sve2_AbsoluteDifferenceWideningLowerAndAddOdd_V128UInt16_V128Byte_V128Byte", 1045},
-    {"Sve2_AbsoluteDifferenceWideningLowerAndAddOdd_V128UInt32_V128UInt16_V128UInt16", 1046},
-    {"Sve2_AbsoluteDifferenceWideningLowerAndAddOdd_V128UInt64_V128UInt32_V128UInt32", 1047},
-    {"Sve2_AbsoluteDifferenceWideningOdd_V128Byte_V128Byte", 1057},
-    {"Sve2_AbsoluteDifferenceWideningOdd_V128Int16_V128Int16", 1055},
-    {"Sve2_AbsoluteDifferenceWideningOdd_V128Int32_V128Int32", 1056},
-    {"Sve2_AbsoluteDifferenceWideningOdd_V128SByte_V128SByte", 1054},
-    {"Sve2_AbsoluteDifferenceWideningOdd_V128UInt16_V128UInt16", 1058},
-    {"Sve2_AbsoluteDifferenceWideningOdd_V128UInt32_V128UInt32", 1059},
-    {"Sve2_AddCarryWideningEven_V128UInt32_V128UInt32_V128UInt32", 1060},
-    {"Sve2_AddCarryWideningEven_V128UInt64_V128UInt64_V128UInt64", 1061},
-    {"Sve2_AddCarryWideningOdd_V128UInt32_V128UInt32_V128UInt32", 1062},
-    {"Sve2_AddCarryWideningOdd_V128UInt64_V128UInt64_V128UInt64", 1063},
-    {"Sve2_AddHighNarrowingEven_V128Int16_V128Int16", 1064},
-    {"Sve2_AddHighNarrowingEven_V128Int32_V128Int32", 1065},
-    {"Sve2_AddHighNarrowingEven_V128Int64_V128Int64", 1066},
-    {"Sve2_AddHighNarrowingEven_V128UInt16_V128UInt16", 1064},
-    {"Sve2_AddHighNarrowingEven_V128UInt32_V128UInt32", 1065},
-    {"Sve2_AddHighNarrowingEven_V128UInt64_V128UInt64", 1066},
-    {"Sve2_AddHighNarrowingOdd_V128Byte_V128UInt16_V128UInt16", 1067},
-    {"Sve2_AddHighNarrowingOdd_V128Int16_V128Int32_V128Int32", 1068},
-    {"Sve2_AddHighNarrowingOdd_V128Int32_V128Int64_V128Int64", 1069},
-    {"Sve2_AddHighNarrowingOdd_V128SByte_V128Int16_V128Int16", 1067},
-    {"Sve2_AddHighNarrowingOdd_V128UInt16_V128UInt32_V128UInt32", 1068},
-    {"Sve2_AddHighNarrowingOdd_V128UInt32_V128UInt64_V128UInt64", 1069},
-    {"Sve2_AddPairwiseWideningAndAdd_V128Int16_V128SByte", 1076},
-    {"Sve2_AddPairwiseWideningAndAdd_V128Int32_V128Int16", 1077},
-    {"Sve2_AddPairwiseWideningAndAdd_V128Int64_V128Int32", 1078},
-    {"Sve2_AddPairwiseWideningAndAdd_V128UInt16_V128Byte", 1079},
-    {"Sve2_AddPairwiseWideningAndAdd_V128UInt32_V128UInt16", 1080},
-    {"Sve2_AddPairwiseWideningAndAdd_V128UInt64_V128UInt32", 1081},
-    {"Sve2_AddPairwise_V128Byte_V128Byte", 1070},
-    {"Sve2_AddPairwise_V128Double_V128Double", 1071},
-    {"Sve2_AddPairwise_V128Int16_V128Int16", 1072},
-    {"Sve2_AddPairwise_V128Int32_V128Int32", 1073},
-    {"Sve2_AddPairwise_V128Int64_V128Int64", 1074},
-    {"Sve2_AddPairwise_V128SByte_V128SByte", 1070},
-    {"Sve2_AddPairwise_V128Single_V128Single", 1075},
-    {"Sve2_AddPairwise_V128UInt16_V128UInt16", 1072},
-    {"Sve2_AddPairwise_V128UInt32_V128UInt32", 1073},
-    {"Sve2_AddPairwise_V128UInt64_V128UInt64", 1074},
-    {"Sve2_AddRotateComplex_V128Byte_V128Byte_Byte", 1082},
-    {"Sve2_AddRotateComplex_V128Int16_V128Int16_Byte", 1083},
-    {"Sve2_AddRotateComplex_V128Int32_V128Int32_Byte", 1084},
-    {"Sve2_AddRotateComplex_V128Int64_V128Int64_Byte", 1085},
-    {"Sve2_AddRotateComplex_V128SByte_V128SByte_Byte", 1082},
-    {"Sve2_AddRotateComplex_V128UInt16_V128UInt16_Byte", 1083},
-    {"Sve2_AddRotateComplex_V128UInt32_V128UInt32_Byte", 1084},
-    {"Sve2_AddRotateComplex_V128UInt64_V128UInt64_Byte", 1085},
-    {"Sve2_AddRoundedHighNarrowingEven_V128Int16_V128Int16", 1086},
-    {"Sve2_AddRoundedHighNarrowingEven_V128Int32_V128Int32", 1087},
-    {"Sve2_AddRoundedHighNarrowingEven_V128Int64_V128Int64", 1088},
-    {"Sve2_AddRoundedHighNarrowingEven_V128UInt16_V128UInt16", 1086},
-    {"Sve2_AddRoundedHighNarrowingEven_V128UInt32_V128UInt32", 1087},
-    {"Sve2_AddRoundedHighNarrowingEven_V128UInt64_V128UInt64", 1088},
-    {"Sve2_AddRoundedHighNarrowingOdd_V128Byte_V128UInt16_V128UInt16", 1089},
-    {"Sve2_AddRoundedHighNarrowingOdd_V128Int16_V128Int32_V128Int32", 1090},
-    {"Sve2_AddRoundedHighNarrowingOdd_V128Int32_V128Int64_V128Int64", 1091},
-    {"Sve2_AddRoundedHighNarrowingOdd_V128SByte_V128Int16_V128Int16", 1089},
-    {"Sve2_AddRoundedHighNarrowingOdd_V128UInt16_V128UInt32_V128UInt32", 1090},
-    {"Sve2_AddRoundedHighNarrowingOdd_V128UInt32_V128UInt64_V128UInt64", 1091},
-    {"Sve2_AddSaturateRotateComplex_V128Int16_V128Int16_Byte", 1108},
-    {"Sve2_AddSaturateRotateComplex_V128Int32_V128Int32_Byte", 1109},
-    {"Sve2_AddSaturateRotateComplex_V128Int64_V128Int64_Byte", 1110},
-    {"Sve2_AddSaturateRotateComplex_V128SByte_V128SByte_Byte", 1111},
-    {"Sve2_AddSaturate_V128Byte_V128Byte", 1092},
-    {"Sve2_AddSaturate_V128Byte_V128SByte", 1100},
-    {"Sve2_AddSaturate_V128Int16_V128Int16", 1093},
-    {"Sve2_AddSaturate_V128Int16_V128UInt16", 1104},
-    {"Sve2_AddSaturate_V128Int32_V128Int32", 1094},
-    {"Sve2_AddSaturate_V128Int32_V128UInt32", 1105},
-    {"Sve2_AddSaturate_V128Int64_V128Int64", 1095},
-    {"Sve2_AddSaturate_V128Int64_V128UInt64", 1106},
-    {"Sve2_AddSaturate_V128SByte_V128Byte", 1107},
-    {"Sve2_AddSaturate_V128SByte_V128SByte", 1096},
-    {"Sve2_AddSaturate_V128UInt16_V128Int16", 1101},
-    {"Sve2_AddSaturate_V128UInt16_V128UInt16", 1097},
-    {"Sve2_AddSaturate_V128UInt32_V128Int32", 1102},
-    {"Sve2_AddSaturate_V128UInt32_V128UInt32", 1098},
-    {"Sve2_AddSaturate_V128UInt64_V128Int64", 1103},
-    {"Sve2_AddSaturate_V128UInt64_V128UInt64", 1099},
-    {"Sve2_AddWideningEvenOdd_V128Int16_V128Int16", 1125},
-    {"Sve2_AddWideningEvenOdd_V128Int32_V128Int32", 1126},
-    {"Sve2_AddWideningEvenOdd_V128SByte_V128SByte", 1124},
-    {"Sve2_AddWideningEven_V128Byte_V128Byte", 1121},
-    {"Sve2_AddWideningEven_V128Int16_V128Int16", 1119},
-    {"Sve2_AddWideningEven_V128Int16_V128SByte", 1112},
-    {"Sve2_AddWideningEven_V128Int32_V128Int16", 1113},
-    {"Sve2_AddWideningEven_V128Int32_V128Int32", 1120},
-    {"Sve2_AddWideningEven_V128Int64_V128Int32", 1114},
-    {"Sve2_AddWideningEven_V128SByte_V128SByte", 1118},
-    {"Sve2_AddWideningEven_V128UInt16_V128Byte", 1115},
-    {"Sve2_AddWideningEven_V128UInt16_V128UInt16", 1122},
-    {"Sve2_AddWideningEven_V128UInt32_V128UInt16", 1116},
-    {"Sve2_AddWideningEven_V128UInt32_V128UInt32", 1123},
-    {"Sve2_AddWideningEven_V128UInt64_V128UInt32", 1117},
-    {"Sve2_AddWideningOdd_V128Byte_V128Byte", 1136},
-    {"Sve2_AddWideningOdd_V128Int16_V128Int16", 1134},
-    {"Sve2_AddWideningOdd_V128Int16_V128SByte", 1127},
-    {"Sve2_AddWideningOdd_V128Int32_V128Int16", 1128},
-    {"Sve2_AddWideningOdd_V128Int32_V128Int32", 1135},
-    {"Sve2_AddWideningOdd_V128Int64_V128Int32", 1129},
-    {"Sve2_AddWideningOdd_V128SByte_V128SByte", 1133},
-    {"Sve2_AddWideningOdd_V128UInt16_V128Byte", 1130},
-    {"Sve2_AddWideningOdd_V128UInt16_V128UInt16", 1137},
-    {"Sve2_AddWideningOdd_V128UInt32_V128UInt16", 1131},
-    {"Sve2_AddWideningOdd_V128UInt32_V128UInt32", 1138},
-    {"Sve2_AddWideningOdd_V128UInt64_V128UInt32", 1132},
-    {"Sve2_BitwiseClearXor_V128Byte_V128Byte_V128Byte", 1139},
-    {"Sve2_BitwiseClearXor_V128Int16_V128Int16_V128Int16", 1140},
-    {"Sve2_BitwiseClearXor_V128Int32_V128Int32_V128Int32", 1141},
-    {"Sve2_BitwiseClearXor_V128Int64_V128Int64_V128Int64", 1142},
-    {"Sve2_BitwiseClearXor_V128SByte_V128SByte_V128SByte", 1139},
-    {"Sve2_BitwiseClearXor_V128UInt16_V128UInt16_V128UInt16", 1140},
-    {"Sve2_BitwiseClearXor_V128UInt32_V128UInt32_V128UInt32", 1141},
-    {"Sve2_BitwiseClearXor_V128UInt64_V128UInt64_V128UInt64", 1142},
-    {"Sve2_BitwiseSelectLeftInverted_V128Byte_V128Byte_V128Byte", 1147},
-    {"Sve2_BitwiseSelectLeftInverted_V128Int16_V128Int16_V128Int16", 1148},
-    {"Sve2_BitwiseSelectLeftInverted_V128Int32_V128Int32_V128Int32", 1149},
-    {"Sve2_BitwiseSelectLeftInverted_V128Int64_V128Int64_V128Int64", 1150},
-    {"Sve2_BitwiseSelectLeftInverted_V128SByte_V128SByte_V128SByte", 1147},
-    {"Sve2_BitwiseSelectLeftInverted_V128UInt16_V128UInt16_V128UInt16", 1148},
-    {"Sve2_BitwiseSelectLeftInverted_V128UInt32_V128UInt32_V128UInt32", 1149},
-    {"Sve2_BitwiseSelectLeftInverted_V128UInt64_V128UInt64_V128UInt64", 1150},
-    {"Sve2_BitwiseSelectRightInverted_V128Byte_V128Byte_V128Byte", 1151},
-    {"Sve2_BitwiseSelectRightInverted_V128Int16_V128Int16_V128Int16", 1152},
-    {"Sve2_BitwiseSelectRightInverted_V128Int32_V128Int32_V128Int32", 1153},
-    {"Sve2_BitwiseSelectRightInverted_V128Int64_V128Int64_V128Int64", 1154},
-    {"Sve2_BitwiseSelectRightInverted_V128SByte_V128SByte_V128SByte", 1151},
-    {"Sve2_BitwiseSelectRightInverted_V128UInt16_V128UInt16_V128UInt16", 1152},
-    {"Sve2_BitwiseSelectRightInverted_V128UInt32_V128UInt32_V128UInt32", 1153},
-    {"Sve2_BitwiseSelectRightInverted_V128UInt64_V128UInt64_V128UInt64", 1154},
-    {"Sve2_BitwiseSelect_V128Byte_V128Byte_V128Byte", 1143},
-    {"Sve2_BitwiseSelect_V128Int16_V128Int16_V128Int16", 1144},
-    {"Sve2_BitwiseSelect_V128Int32_V128Int32_V128Int32", 1145},
-    {"Sve2_BitwiseSelect_V128Int64_V128Int64_V128Int64", 1146},
-    {"Sve2_BitwiseSelect_V128SByte_V128SByte_V128SByte", 1143},
-    {"Sve2_BitwiseSelect_V128UInt16_V128UInt16_V128UInt16", 1144},
-    {"Sve2_BitwiseSelect_V128UInt32_V128UInt32_V128UInt32", 1145},
-    {"Sve2_BitwiseSelect_V128UInt64_V128UInt64_V128UInt64", 1146},
-    {"Sve2_ConvertToDoubleOdd_V128Single", 1224},
-    {"Sve2_ConvertToSingleEvenRoundToOdd_V128Double", 1225},
-    {"Sve2_ConvertToSingleOddRoundToOdd_V128Single_V128Double", 1156},
-    {"Sve2_ConvertToSingleOdd_V128Single_V128Double", 1155},
-    {"Sve2_CountMatchingElementsIn128BitSegments_V128Byte_V128Byte", 1159},
-    {"Sve2_CountMatchingElementsIn128BitSegments_V128SByte_V128SByte", 1159},
-    {"Sve2_CountMatchingElements_V128Int32_V128Int32_V128Int32", 1157},
-    {"Sve2_CountMatchingElements_V128Int64_V128Int64_V128Int64", 1158},
-    {"Sve2_CountMatchingElements_V128UInt32_V128UInt32_V128UInt32", 1157},
-    {"Sve2_CountMatchingElements_V128UInt64_V128UInt64_V128UInt64", 1158},
-    {"Sve2_CreateWhileGreaterThanMaskByte_Int32_Int32", 1160},
-    {"Sve2_CreateWhileGreaterThanMaskByte_Int64_Int64", 1161},
-    {"Sve2_CreateWhileGreaterThanMaskByte_UInt32_UInt32", 1162},
-    {"Sve2_CreateWhileGreaterThanMaskByte_UInt64_UInt64", 1163},
-    {"Sve2_CreateWhileGreaterThanMaskDouble_Int32_Int32", 1164},
-    {"Sve2_CreateWhileGreaterThanMaskDouble_Int64_Int64", 1165},
-    {"Sve2_CreateWhileGreaterThanMaskDouble_UInt32_UInt32", 1166},
-    {"Sve2_CreateWhileGreaterThanMaskDouble_UInt64_UInt64", 1167},
-    {"Sve2_CreateWhileGreaterThanMaskInt16_Int32_Int32", 1168},
-    {"Sve2_CreateWhileGreaterThanMaskInt16_Int64_Int64", 1169},
-    {"Sve2_CreateWhileGreaterThanMaskInt16_UInt32_UInt32", 1170},
-    {"Sve2_CreateWhileGreaterThanMaskInt16_UInt64_UInt64", 1171},
-    {"Sve2_CreateWhileGreaterThanMaskInt32_Int32_Int32", 1172},
-    {"Sve2_CreateWhileGreaterThanMaskInt32_Int64_Int64", 1173},
-    {"Sve2_CreateWhileGreaterThanMaskInt32_UInt32_UInt32", 1174},
-    {"Sve2_CreateWhileGreaterThanMaskInt32_UInt64_UInt64", 1175},
-    {"Sve2_CreateWhileGreaterThanMaskInt64_Int32_Int32", 1176},
-    {"Sve2_CreateWhileGreaterThanMaskInt64_Int64_Int64", 1177},
-    {"Sve2_CreateWhileGreaterThanMaskInt64_UInt32_UInt32", 1178},
-    {"Sve2_CreateWhileGreaterThanMaskInt64_UInt64_UInt64", 1179},
-    {"Sve2_CreateWhileGreaterThanMaskSByte_Int32_Int32", 1160},
-    {"Sve2_CreateWhileGreaterThanMaskSByte_Int64_Int64", 1161},
-    {"Sve2_CreateWhileGreaterThanMaskSByte_UInt32_UInt32", 1162},
-    {"Sve2_CreateWhileGreaterThanMaskSByte_UInt64_UInt64", 1163},
-    {"Sve2_CreateWhileGreaterThanMaskSingle_Int32_Int32", 1180},
-    {"Sve2_CreateWhileGreaterThanMaskSingle_Int64_Int64", 1181},
-    {"Sve2_CreateWhileGreaterThanMaskSingle_UInt32_UInt32", 1182},
-    {"Sve2_CreateWhileGreaterThanMaskSingle_UInt64_UInt64", 1183},
-    {"Sve2_CreateWhileGreaterThanMaskUInt16_Int32_Int32", 1168},
-    {"Sve2_CreateWhileGreaterThanMaskUInt16_Int64_Int64", 1169},
-    {"Sve2_CreateWhileGreaterThanMaskUInt16_UInt32_UInt32", 1170},
-    {"Sve2_CreateWhileGreaterThanMaskUInt16_UInt64_UInt64", 1171},
-    {"Sve2_CreateWhileGreaterThanMaskUInt32_Int32_Int32", 1172},
-    {"Sve2_CreateWhileGreaterThanMaskUInt32_Int64_Int64", 1173},
-    {"Sve2_CreateWhileGreaterThanMaskUInt32_UInt32_UInt32", 1174},
-    {"Sve2_CreateWhileGreaterThanMaskUInt32_UInt64_UInt64", 1175},
-    {"Sve2_CreateWhileGreaterThanMaskUInt64_Int32_Int32", 1176},
-    {"Sve2_CreateWhileGreaterThanMaskUInt64_Int64_Int64", 1177},
-    {"Sve2_CreateWhileGreaterThanMaskUInt64_UInt32_UInt32", 1178},
-    {"Sve2_CreateWhileGreaterThanMaskUInt64_UInt64_UInt64", 1179},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskByte_Int32_Int32", 1184},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskByte_Int64_Int64", 1185},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskByte_UInt32_UInt32", 1186},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskByte_UInt64_UInt64", 1187},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskDouble_Int32_Int32", 1188},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskDouble_Int64_Int64", 1189},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskDouble_UInt32_UInt32", 1190},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskDouble_UInt64_UInt64", 1191},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt16_Int32_Int32", 1192},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt16_Int64_Int64", 1193},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt16_UInt32_UInt32", 1194},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt16_UInt64_UInt64", 1195},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt32_Int32_Int32", 1196},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt32_Int64_Int64", 1197},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt32_UInt32_UInt32", 1198},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt32_UInt64_UInt64", 1199},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt64_Int32_Int32", 1200},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt64_Int64_Int64", 1201},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt64_UInt32_UInt32", 1202},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt64_UInt64_UInt64", 1203},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskSByte_Int32_Int32", 1184},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskSByte_Int64_Int64", 1185},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskSByte_UInt32_UInt32", 1186},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskSByte_UInt64_UInt64", 1187},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskSingle_Int32_Int32", 1204},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskSingle_Int64_Int64", 1205},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskSingle_UInt32_UInt32", 1206},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskSingle_UInt64_UInt64", 1207},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt16_Int32_Int32", 1192},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt16_Int64_Int64", 1193},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt16_UInt32_UInt32", 1194},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt16_UInt64_UInt64", 1195},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt32_Int32_Int32", 1196},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt32_Int64_Int64", 1197},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt32_UInt32_UInt32", 1198},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt32_UInt64_UInt64", 1199},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt64_Int32_Int32", 1200},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt64_Int64_Int64", 1201},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt64_UInt32_UInt32", 1202},
-    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt64_UInt64_UInt64", 1203},
-    {"Sve2_CreateWhileReadAfterWriteMaskByte_PByte_PByte", 1208},
-    {"Sve2_CreateWhileReadAfterWriteMaskDouble_PDouble_PDouble", 1209},
-    {"Sve2_CreateWhileReadAfterWriteMaskInt16_PInt16_PInt16", 1210},
-    {"Sve2_CreateWhileReadAfterWriteMaskInt32_PInt32_PInt32", 1211},
-    {"Sve2_CreateWhileReadAfterWriteMaskInt64_PInt64_PInt64", 1212},
-    {"Sve2_CreateWhileReadAfterWriteMaskSByte_PSByte_PSByte", 1208},
-    {"Sve2_CreateWhileReadAfterWriteMaskSingle_PSingle_PSingle", 1213},
-    {"Sve2_CreateWhileReadAfterWriteMaskUInt16_PUInt16_PUInt16", 1210},
-    {"Sve2_CreateWhileReadAfterWriteMaskUInt32_PUInt32_PUInt32", 1211},
-    {"Sve2_CreateWhileReadAfterWriteMaskUInt64_PUInt64_PUInt64", 1212},
-    {"Sve2_CreateWhileWriteAfterReadMaskByte_PByte_PByte", 1214},
-    {"Sve2_CreateWhileWriteAfterReadMaskDouble_PDouble_PDouble", 1215},
-    {"Sve2_CreateWhileWriteAfterReadMaskInt16_PInt16_PInt16", 1216},
-    {"Sve2_CreateWhileWriteAfterReadMaskInt32_PInt32_PInt32", 1217},
-    {"Sve2_CreateWhileWriteAfterReadMaskInt64_PInt64_PInt64", 1218},
-    {"Sve2_CreateWhileWriteAfterReadMaskSByte_PSByte_PSByte", 1214},
-    {"Sve2_CreateWhileWriteAfterReadMaskSingle_PSingle_PSingle", 1219},
-    {"Sve2_CreateWhileWriteAfterReadMaskUInt16_PUInt16_PUInt16", 1216},
-    {"Sve2_CreateWhileWriteAfterReadMaskUInt32_PUInt32_PUInt32", 1217},
-    {"Sve2_CreateWhileWriteAfterReadMaskUInt64_PUInt64_PUInt64", 1218},
-    {"Sve2_DotProductRotateComplexBySelectedIndex_V128Int32_V128SByte_V128SByte_Byte_Byte", 1222},
-    {"Sve2_DotProductRotateComplexBySelectedIndex_V128Int64_V128Int16_V128Int16_Byte_Byte", 1223},
-    {"Sve2_DotProductRotateComplex_V128Int32_V128SByte_V128SByte_Byte", 1220},
-    {"Sve2_DotProductRotateComplex_V128Int64_V128Int16_V128Int16_Byte", 1221},
-    {"Sve2_FusedAddHalving_V128Byte_V128Byte", 1226},
-    {"Sve2_FusedAddHalving_V128Int16_V128Int16", 1227},
-    {"Sve2_FusedAddHalving_V128Int32_V128Int32", 1228},
-    {"Sve2_FusedAddHalving_V128Int64_V128Int64", 1229},
-    {"Sve2_FusedAddHalving_V128SByte_V128SByte", 1230},
-    {"Sve2_FusedAddHalving_V128UInt16_V128UInt16", 1231},
-    {"Sve2_FusedAddHalving_V128UInt32_V128UInt32", 1232},
-    {"Sve2_FusedAddHalving_V128UInt64_V128UInt64", 1233},
-    {"Sve2_FusedAddRoundedHalving_V128Byte_V128Byte", 1242},
-    {"Sve2_FusedAddRoundedHalving_V128Int16_V128Int16", 1243},
-    {"Sve2_FusedAddRoundedHalving_V128Int32_V128Int32", 1244},
-    {"Sve2_FusedAddRoundedHalving_V128Int64_V128Int64", 1245},
-    {"Sve2_FusedAddRoundedHalving_V128SByte_V128SByte", 1246},
-    {"Sve2_FusedAddRoundedHalving_V128UInt16_V128UInt16", 1247},
-    {"Sve2_FusedAddRoundedHalving_V128UInt32_V128UInt32", 1248},
-    {"Sve2_FusedAddRoundedHalving_V128UInt64_V128UInt64", 1249},
-    {"Sve2_FusedSubtractHalving_V128Byte_V128Byte", 1234},
-    {"Sve2_FusedSubtractHalving_V128Int16_V128Int16", 1235},
-    {"Sve2_FusedSubtractHalving_V128Int32_V128Int32", 1236},
-    {"Sve2_FusedSubtractHalving_V128Int64_V128Int64", 1237},
-    {"Sve2_FusedSubtractHalving_V128SByte_V128SByte", 1238},
-    {"Sve2_FusedSubtractHalving_V128UInt16_V128UInt16", 1239},
-    {"Sve2_FusedSubtractHalving_V128UInt32_V128UInt32", 1240},
-    {"Sve2_FusedSubtractHalving_V128UInt64_V128UInt64", 1241},
-    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128Int32_PByte_V128UInt32", 1250},
-    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128Int64_PByte_V128Int64", 1252},
-    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128Int64_PByte_V128UInt64", 1252},
-    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128Int64_V128UInt64", 1251},
-    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128UInt32_PByte_V128UInt32", 1250},
-    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128UInt64_PByte_V128Int64", 1252},
-    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128UInt64_PByte_V128UInt64", 1252},
-    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128UInt64_V128UInt64", 1251},
-    {"Sve2_GatherVectorInt16SignExtendNonTemporal_V128Int64_PInt16_V128Int64", 1254},
-    {"Sve2_GatherVectorInt16SignExtendNonTemporal_V128Int64_PInt16_V128UInt64", 1254},
-    {"Sve2_GatherVectorInt16SignExtendNonTemporal_V128Int64_V128UInt64", 1253},
-    {"Sve2_GatherVectorInt16SignExtendNonTemporal_V128UInt64_PInt16_V128Int64", 1254},
-    {"Sve2_GatherVectorInt16SignExtendNonTemporal_V128UInt64_PInt16_V128UInt64", 1254},
-    {"Sve2_GatherVectorInt16SignExtendNonTemporal_V128UInt64_V128UInt64", 1253},
-    {"Sve2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_V128Int32_PInt16_V128UInt32", 1255},
-    {"Sve2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_V128Int64_PInt16_V128Int64", 1256},
-    {"Sve2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_V128Int64_PInt16_V128UInt64", 1256},
-    {"Sve2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_V128UInt32_PInt16_V128UInt32", 1255},
-    {"Sve2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_V128UInt64_PInt16_V128Int64", 1256},
-    {"Sve2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_V128UInt64_PInt16_V128UInt64", 1256},
-    {"Sve2_GatherVectorInt32SignExtendNonTemporal_V128Int64_PInt32_V128Int64", 1258},
-    {"Sve2_GatherVectorInt32SignExtendNonTemporal_V128Int64_PInt32_V128UInt64", 1258},
-    {"Sve2_GatherVectorInt32SignExtendNonTemporal_V128Int64_V128UInt64", 1257},
-    {"Sve2_GatherVectorInt32SignExtendNonTemporal_V128UInt64_PInt32_V128Int64", 1258},
-    {"Sve2_GatherVectorInt32SignExtendNonTemporal_V128UInt64_PInt32_V128UInt64", 1258},
-    {"Sve2_GatherVectorInt32SignExtendNonTemporal_V128UInt64_V128UInt64", 1257},
-    {"Sve2_GatherVectorInt32WithByteOffsetsSignExtendNonTemporal_V128Int64_PInt32_V128Int64", 1259},
-    {"Sve2_GatherVectorInt32WithByteOffsetsSignExtendNonTemporal_V128Int64_PInt32_V128UInt64", 1259},
-    {"Sve2_GatherVectorInt32WithByteOffsetsSignExtendNonTemporal_V128UInt64_PInt32_V128Int64", 1259},
-    {"Sve2_GatherVectorInt32WithByteOffsetsSignExtendNonTemporal_V128UInt64_PInt32_V128UInt64", 1259},
-    {"Sve2_GatherVectorNonTemporal_V128Double_PDouble_V128Int64", 1261},
-    {"Sve2_GatherVectorNonTemporal_V128Double_PDouble_V128UInt64", 1261},
-    {"Sve2_GatherVectorNonTemporal_V128Double_V128UInt64", 1260},
-    {"Sve2_GatherVectorNonTemporal_V128Int64_PInt64_V128Int64", 1263},
-    {"Sve2_GatherVectorNonTemporal_V128Int64_PInt64_V128UInt64", 1263},
-    {"Sve2_GatherVectorNonTemporal_V128Int64_V128UInt64", 1262},
-    {"Sve2_GatherVectorNonTemporal_V128UInt64_PUInt64_V128Int64", 1263},
-    {"Sve2_GatherVectorNonTemporal_V128UInt64_PUInt64_V128UInt64", 1263},
-    {"Sve2_GatherVectorNonTemporal_V128UInt64_V128UInt64", 1262},
-    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128Int32_PSByte_V128UInt32", 1268},
-    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128Int64_PSByte_V128Int64", 1270},
-    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128Int64_PSByte_V128UInt64", 1270},
-    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128Int64_V128UInt64", 1269},
-    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128UInt32_PSByte_V128UInt32", 1268},
-    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128UInt64_PSByte_V128Int64", 1270},
-    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128UInt64_PSByte_V128UInt64", 1270},
-    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128UInt64_V128UInt64", 1269},
-    {"Sve2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_V128Int32_PUInt16_V128UInt32", 1271},
-    {"Sve2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_V128Int64_PUInt16_V128Int64", 1272},
-    {"Sve2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_V128Int64_PUInt16_V128UInt64", 1272},
-    {"Sve2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_V128UInt32_PUInt16_V128UInt32", 1271},
-    {"Sve2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_V128UInt64_PUInt16_V128Int64", 1272},
-    {"Sve2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_V128UInt64_PUInt16_V128UInt64", 1272},
-    {"Sve2_GatherVectorUInt16ZeroExtendNonTemporal_V128Int64_PUInt16_V128Int64", 1274},
-    {"Sve2_GatherVectorUInt16ZeroExtendNonTemporal_V128Int64_PUInt16_V128UInt64", 1274},
-    {"Sve2_GatherVectorUInt16ZeroExtendNonTemporal_V128Int64_V128UInt64", 1273},
-    {"Sve2_GatherVectorUInt16ZeroExtendNonTemporal_V128UInt64_PUInt16_V128Int64", 1274},
-    {"Sve2_GatherVectorUInt16ZeroExtendNonTemporal_V128UInt64_PUInt16_V128UInt64", 1274},
-    {"Sve2_GatherVectorUInt16ZeroExtendNonTemporal_V128UInt64_V128UInt64", 1273},
-    {"Sve2_GatherVectorUInt32WithByteOffsetsZeroExtendNonTemporal_V128Int64_PUInt32_V128Int64", 1275},
-    {"Sve2_GatherVectorUInt32WithByteOffsetsZeroExtendNonTemporal_V128Int64_PUInt32_V128UInt64", 1275},
-    {"Sve2_GatherVectorUInt32WithByteOffsetsZeroExtendNonTemporal_V128UInt64_PUInt32_V128Int64", 1275},
-    {"Sve2_GatherVectorUInt32WithByteOffsetsZeroExtendNonTemporal_V128UInt64_PUInt32_V128UInt64", 1275},
-    {"Sve2_GatherVectorUInt32ZeroExtendNonTemporal_V128Int64_PUInt32_V128Int64", 1277},
-    {"Sve2_GatherVectorUInt32ZeroExtendNonTemporal_V128Int64_PUInt32_V128UInt64", 1277},
-    {"Sve2_GatherVectorUInt32ZeroExtendNonTemporal_V128Int64_V128UInt64", 1276},
-    {"Sve2_GatherVectorUInt32ZeroExtendNonTemporal_V128UInt64_PUInt32_V128Int64", 1277},
-    {"Sve2_GatherVectorUInt32ZeroExtendNonTemporal_V128UInt64_PUInt32_V128UInt64", 1277},
-    {"Sve2_GatherVectorUInt32ZeroExtendNonTemporal_V128UInt64_V128UInt64", 1276},
-    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128Double_PDouble_V128Int64", 1264},
-    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128Double_PDouble_V128UInt64", 1264},
-    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128Int32_PInt32_V128UInt32", 1265},
-    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128Int64_PInt64_V128Int64", 1266},
-    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128Int64_PInt64_V128UInt64", 1266},
-    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128Single_PSingle_V128UInt32", 1267},
-    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128UInt32_PUInt32_V128UInt32", 1265},
-    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128UInt64_PUInt64_V128Int64", 1266},
-    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128UInt64_PUInt64_V128UInt64", 1266},
-    {"Sve2_InterleavingXorEvenOdd_V128Byte_V128Byte_V128Byte", 1278},
-    {"Sve2_InterleavingXorEvenOdd_V128Int16_V128Int16_V128Int16", 1279},
-    {"Sve2_InterleavingXorEvenOdd_V128Int32_V128Int32_V128Int32", 1280},
-    {"Sve2_InterleavingXorEvenOdd_V128Int64_V128Int64_V128Int64", 1281},
-    {"Sve2_InterleavingXorEvenOdd_V128SByte_V128SByte_V128SByte", 1278},
-    {"Sve2_InterleavingXorEvenOdd_V128UInt16_V128UInt16_V128UInt16", 1279},
-    {"Sve2_InterleavingXorEvenOdd_V128UInt32_V128UInt32_V128UInt32", 1280},
-    {"Sve2_InterleavingXorEvenOdd_V128UInt64_V128UInt64_V128UInt64", 1281},
-    {"Sve2_InterleavingXorOddEven_V128Byte_V128Byte_V128Byte", 1282},
-    {"Sve2_InterleavingXorOddEven_V128Int16_V128Int16_V128Int16", 1283},
-    {"Sve2_InterleavingXorOddEven_V128Int32_V128Int32_V128Int32", 1284},
-    {"Sve2_InterleavingXorOddEven_V128Int64_V128Int64_V128Int64", 1285},
-    {"Sve2_InterleavingXorOddEven_V128SByte_V128SByte_V128SByte", 1282},
-    {"Sve2_InterleavingXorOddEven_V128UInt16_V128UInt16_V128UInt16", 1283},
-    {"Sve2_InterleavingXorOddEven_V128UInt32_V128UInt32_V128UInt32", 1284},
-    {"Sve2_InterleavingXorOddEven_V128UInt64_V128UInt64_V128UInt64", 1285},
-    {"Sve2_Log2_V128Double", 1287},
-    {"Sve2_Log2_V128Single", 1286},
-    {"Sve2_Match_V128Byte_V128Byte_V128Byte", 1288},
-    {"Sve2_Match_V128Int16_V128Int16_V128Int16", 1289},
-    {"Sve2_Match_V128SByte_V128SByte_V128SByte", 1288},
-    {"Sve2_Match_V128UInt16_V128UInt16_V128UInt16", 1289},
-    {"Sve2_MaxNumberPairwise_V128Double_V128Double", 1290},
-    {"Sve2_MaxNumberPairwise_V128Single_V128Single", 1291},
-    {"Sve2_MaxPairwise_V128Byte_V128Byte", 1292},
-    {"Sve2_MaxPairwise_V128Double_V128Double", 1293},
-    {"Sve2_MaxPairwise_V128Int16_V128Int16", 1294},
-    {"Sve2_MaxPairwise_V128Int32_V128Int32", 1295},
-    {"Sve2_MaxPairwise_V128Int64_V128Int64", 1296},
-    {"Sve2_MaxPairwise_V128SByte_V128SByte", 1297},
-    {"Sve2_MaxPairwise_V128Single_V128Single", 1298},
-    {"Sve2_MaxPairwise_V128UInt16_V128UInt16", 1299},
-    {"Sve2_MaxPairwise_V128UInt32_V128UInt32", 1300},
-    {"Sve2_MaxPairwise_V128UInt64_V128UInt64", 1301},
-    {"Sve2_MinNumberPairwise_V128Double_V128Double", 1302},
-    {"Sve2_MinNumberPairwise_V128Single_V128Single", 1303},
-    {"Sve2_MinPairwise_V128Byte_V128Byte", 1304},
-    {"Sve2_MinPairwise_V128Double_V128Double", 1305},
-    {"Sve2_MinPairwise_V128Int16_V128Int16", 1306},
-    {"Sve2_MinPairwise_V128Int32_V128Int32", 1307},
-    {"Sve2_MinPairwise_V128Int64_V128Int64", 1308},
-    {"Sve2_MinPairwise_V128SByte_V128SByte", 1309},
-    {"Sve2_MinPairwise_V128Single_V128Single", 1310},
-    {"Sve2_MinPairwise_V128UInt16_V128UInt16", 1311},
-    {"Sve2_MinPairwise_V128UInt32_V128UInt32", 1312},
-    {"Sve2_MinPairwise_V128UInt64_V128UInt64", 1313},
-    {"Sve2_MultiplyAddBySelectedScalar_V128Int16_V128Int16_V128Int16_Byte", 1314},
-    {"Sve2_MultiplyAddBySelectedScalar_V128Int32_V128Int32_V128Int32_Byte", 1315},
-    {"Sve2_MultiplyAddBySelectedScalar_V128Int64_V128Int64_V128Int64_Byte", 1316},
-    {"Sve2_MultiplyAddBySelectedScalar_V128UInt16_V128UInt16_V128UInt16_Byte", 1314},
-    {"Sve2_MultiplyAddBySelectedScalar_V128UInt32_V128UInt32_V128UInt32_Byte", 1315},
-    {"Sve2_MultiplyAddBySelectedScalar_V128UInt64_V128UInt64_V128UInt64_Byte", 1316},
-    {"Sve2_MultiplyAddRotateComplexBySelectedScalar_V128Int16_V128Int16_V128Int16_Byte_Byte", 1321},
-    {"Sve2_MultiplyAddRotateComplexBySelectedScalar_V128Int32_V128Int32_V128Int32_Byte_Byte", 1322},
-    {"Sve2_MultiplyAddRotateComplexBySelectedScalar_V128UInt16_V128UInt16_V128UInt16_Byte_Byte", 1321},
-    {"Sve2_MultiplyAddRotateComplexBySelectedScalar_V128UInt32_V128UInt32_V128UInt32_Byte_Byte", 1322},
-    {"Sve2_MultiplyAddRotateComplex_V128Byte_V128Byte_V128Byte_Byte", 1317},
-    {"Sve2_MultiplyAddRotateComplex_V128Int16_V128Int16_V128Int16_Byte", 1318},
-    {"Sve2_MultiplyAddRotateComplex_V128Int32_V128Int32_V128Int32_Byte", 1319},
-    {"Sve2_MultiplyAddRotateComplex_V128Int64_V128Int64_V128Int64_Byte", 1320},
-    {"Sve2_MultiplyAddRotateComplex_V128SByte_V128SByte_V128SByte_Byte", 1317},
-    {"Sve2_MultiplyAddRotateComplex_V128UInt16_V128UInt16_V128UInt16_Byte", 1318},
-    {"Sve2_MultiplyAddRotateComplex_V128UInt32_V128UInt32_V128UInt32_Byte", 1319},
-    {"Sve2_MultiplyAddRotateComplex_V128UInt64_V128UInt64_V128UInt64_Byte", 1320},
-    {"Sve2_MultiplyAddRoundedDoublingSaturateHighRotateComplexBySelectedScalar_V128Int16_V128Int16_V128Int16_Byte_Byte", 1327},
-    {"Sve2_MultiplyAddRoundedDoublingSaturateHighRotateComplexBySelectedScalar_V128Int32_V128Int32_V128Int32_Byte_Byte", 1328},
-    {"Sve2_MultiplyAddRoundedDoublingSaturateHighRotateComplex_V128Int16_V128Int16_V128Int16_Byte", 1323},
-    {"Sve2_MultiplyAddRoundedDoublingSaturateHighRotateComplex_V128Int32_V128Int32_V128Int32_Byte", 1324},
-    {"Sve2_MultiplyAddRoundedDoublingSaturateHighRotateComplex_V128Int64_V128Int64_V128Int64_Byte", 1325},
-    {"Sve2_MultiplyAddRoundedDoublingSaturateHighRotateComplex_V128SByte_V128SByte_V128SByte_Byte", 1326},
-    {"Sve2_MultiplyBySelectedScalarWideningEvenAndAdd_V128Int32_V128Int16_V128Int16_Byte", 1335},
-    {"Sve2_MultiplyBySelectedScalarWideningEvenAndAdd_V128Int64_V128Int32_V128Int32_Byte", 1336},
-    {"Sve2_MultiplyBySelectedScalarWideningEvenAndAdd_V128UInt32_V128UInt16_V128UInt16_Byte", 1337},
-    {"Sve2_MultiplyBySelectedScalarWideningEvenAndAdd_V128UInt64_V128UInt32_V128UInt32_Byte", 1338},
-    {"Sve2_MultiplyBySelectedScalarWideningEvenAndSubtract_V128Int32_V128Int16_V128Int16_Byte", 1361},
-    {"Sve2_MultiplyBySelectedScalarWideningEvenAndSubtract_V128Int64_V128Int32_V128Int32_Byte", 1362},
-    {"Sve2_MultiplyBySelectedScalarWideningEvenAndSubtract_V128UInt32_V128UInt16_V128UInt16_Byte", 1363},
-    {"Sve2_MultiplyBySelectedScalarWideningEvenAndSubtract_V128UInt64_V128UInt32_V128UInt32_Byte", 1364},
-    {"Sve2_MultiplyBySelectedScalarWideningEven_V128Int16_V128Int16_Byte", 1388},
-    {"Sve2_MultiplyBySelectedScalarWideningEven_V128Int32_V128Int32_Byte", 1389},
-    {"Sve2_MultiplyBySelectedScalarWideningEven_V128UInt16_V128UInt16_Byte", 1390},
-    {"Sve2_MultiplyBySelectedScalarWideningEven_V128UInt32_V128UInt32_Byte", 1391},
-    {"Sve2_MultiplyBySelectedScalarWideningOddAndAdd_V128Int32_V128Int16_V128Int16_Byte", 1345},
-    {"Sve2_MultiplyBySelectedScalarWideningOddAndAdd_V128Int64_V128Int32_V128Int32_Byte", 1346},
-    {"Sve2_MultiplyBySelectedScalarWideningOddAndAdd_V128UInt32_V128UInt16_V128UInt16_Byte", 1347},
-    {"Sve2_MultiplyBySelectedScalarWideningOddAndAdd_V128UInt64_V128UInt32_V128UInt32_Byte", 1348},
-    {"Sve2_MultiplyBySelectedScalarWideningOddAndSubtract_V128Int32_V128Int16_V128Int16_Byte", 1371},
-    {"Sve2_MultiplyBySelectedScalarWideningOddAndSubtract_V128Int64_V128Int32_V128Int32_Byte", 1372},
-    {"Sve2_MultiplyBySelectedScalarWideningOddAndSubtract_V128UInt32_V128UInt16_V128UInt16_Byte", 1373},
-    {"Sve2_MultiplyBySelectedScalarWideningOddAndSubtract_V128UInt64_V128UInt32_V128UInt32_Byte", 1374},
-    {"Sve2_MultiplyBySelectedScalarWideningOdd_V128Int16_V128Int16_Byte", 1398},
-    {"Sve2_MultiplyBySelectedScalarWideningOdd_V128Int32_V128Int32_Byte", 1399},
-    {"Sve2_MultiplyBySelectedScalarWideningOdd_V128UInt16_V128UInt16_Byte", 1400},
-    {"Sve2_MultiplyBySelectedScalarWideningOdd_V128UInt32_V128UInt32_Byte", 1401},
-    {"Sve2_MultiplyBySelectedScalar_V128Int16_V128Int16_Byte", 1349},
-    {"Sve2_MultiplyBySelectedScalar_V128Int32_V128Int32_Byte", 1350},
-    {"Sve2_MultiplyBySelectedScalar_V128Int64_V128Int64_Byte", 1351},
-    {"Sve2_MultiplyBySelectedScalar_V128UInt16_V128UInt16_Byte", 1349},
-    {"Sve2_MultiplyBySelectedScalar_V128UInt32_V128UInt32_Byte", 1350},
-    {"Sve2_MultiplyBySelectedScalar_V128UInt64_V128UInt64_Byte", 1351},
-    {"Sve2_MultiplyDoublingBySelectedScalarSaturateHigh_V128Int16_V128Int16_Byte", 1375},
-    {"Sve2_MultiplyDoublingBySelectedScalarSaturateHigh_V128Int32_V128Int32_Byte", 1376},
-    {"Sve2_MultiplyDoublingBySelectedScalarSaturateHigh_V128Int64_V128Int64_Byte", 1377},
-    {"Sve2_MultiplyDoublingSaturateHigh_V128Int16_V128Int16", 1379},
-    {"Sve2_MultiplyDoublingSaturateHigh_V128Int32_V128Int32", 1380},
-    {"Sve2_MultiplyDoublingSaturateHigh_V128Int64_V128Int64", 1381},
-    {"Sve2_MultiplyDoublingSaturateHigh_V128SByte_V128SByte", 1378},
-    {"Sve2_MultiplyDoublingWideningAndAddSaturateEvenOdd_V128Int16_V128SByte_V128SByte", 1412},
-    {"Sve2_MultiplyDoublingWideningAndAddSaturateEvenOdd_V128Int32_V128Int16_V128Int16", 1413},
-    {"Sve2_MultiplyDoublingWideningAndAddSaturateEvenOdd_V128Int64_V128Int32_V128Int32", 1414},
-    {"Sve2_MultiplyDoublingWideningAndAddSaturateEven_V128Int16_V128SByte_V128SByte", 1409},
-    {"Sve2_MultiplyDoublingWideningAndAddSaturateEven_V128Int32_V128Int16_V128Int16", 1410},
-    {"Sve2_MultiplyDoublingWideningAndAddSaturateEven_V128Int64_V128Int32_V128Int32", 1411},
-    {"Sve2_MultiplyDoublingWideningAndAddSaturateOdd_V128Int16_V128SByte_V128SByte", 1415},
-    {"Sve2_MultiplyDoublingWideningAndAddSaturateOdd_V128Int32_V128Int16_V128Int16", 1416},
-    {"Sve2_MultiplyDoublingWideningAndAddSaturateOdd_V128Int64_V128Int32_V128Int32", 1417},
-    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateEvenOdd_V128Int16_V128SByte_V128SByte", 1421},
-    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateEvenOdd_V128Int32_V128Int16_V128Int16", 1422},
-    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateEvenOdd_V128Int64_V128Int32_V128Int32", 1423},
-    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateEven_V128Int16_V128SByte_V128SByte", 1418},
-    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateEven_V128Int32_V128Int16_V128Int16", 1419},
-    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateEven_V128Int64_V128Int32_V128Int32", 1420},
-    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateOdd_V128Int16_V128SByte_V128SByte", 1424},
-    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateOdd_V128Int32_V128Int16_V128Int16", 1425},
-    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateOdd_V128Int64_V128Int32_V128Int32", 1426},
-    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndAddSaturateEven_V128Int32_V128Int16_V128Int16_Byte", 1427},
-    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndAddSaturateEven_V128Int64_V128Int32_V128Int32_Byte", 1428},
-    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndAddSaturateOdd_V128Int32_V128Int16_V128Int16_Byte", 1429},
-    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndAddSaturateOdd_V128Int64_V128Int32_V128Int32_Byte", 1430},
-    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndSubtractSaturateEven_V128Int32_V128Int16_V128Int16_Byte", 1431},
-    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndSubtractSaturateEven_V128Int64_V128Int32_V128Int32_Byte", 1432},
-    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndSubtractSaturateOdd_V128Int32_V128Int16_V128Int16_Byte", 1433},
-    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndSubtractSaturateOdd_V128Int64_V128Int32_V128Int32_Byte", 1434},
-    {"Sve2_MultiplyDoublingWideningSaturateEvenBySelectedScalar_V128Int16_V128Int16_Byte", 1438},
-    {"Sve2_MultiplyDoublingWideningSaturateEvenBySelectedScalar_V128Int32_V128Int32_Byte", 1439},
-    {"Sve2_MultiplyDoublingWideningSaturateEven_V128Int16_V128Int16", 1436},
-    {"Sve2_MultiplyDoublingWideningSaturateEven_V128Int32_V128Int32", 1437},
-    {"Sve2_MultiplyDoublingWideningSaturateEven_V128SByte_V128SByte", 1435},
-    {"Sve2_MultiplyDoublingWideningSaturateOddBySelectedScalar_V128Int16_V128Int16_Byte", 1443},
-    {"Sve2_MultiplyDoublingWideningSaturateOddBySelectedScalar_V128Int32_V128Int32_Byte", 1444},
-    {"Sve2_MultiplyDoublingWideningSaturateOdd_V128Int16_V128Int16", 1441},
-    {"Sve2_MultiplyDoublingWideningSaturateOdd_V128Int32_V128Int32", 1442},
-    {"Sve2_MultiplyDoublingWideningSaturateOdd_V128SByte_V128SByte", 1440},
-    {"Sve2_MultiplyRoundedDoublingBySelectedScalarSaturateHigh_V128Int16_V128Int16_Byte", 1445},
-    {"Sve2_MultiplyRoundedDoublingBySelectedScalarSaturateHigh_V128Int32_V128Int32_Byte", 1446},
-    {"Sve2_MultiplyRoundedDoublingBySelectedScalarSaturateHigh_V128Int64_V128Int64_Byte", 1447},
-    {"Sve2_MultiplyRoundedDoublingSaturateAndAddHigh_V128Int16_V128Int16_V128Int16", 1449},
-    {"Sve2_MultiplyRoundedDoublingSaturateAndAddHigh_V128Int32_V128Int32_V128Int32", 1450},
-    {"Sve2_MultiplyRoundedDoublingSaturateAndAddHigh_V128Int64_V128Int64_V128Int64", 1451},
-    {"Sve2_MultiplyRoundedDoublingSaturateAndAddHigh_V128SByte_V128SByte_V128SByte", 1448},
-    {"Sve2_MultiplyRoundedDoublingSaturateAndSubtractHigh_V128Int16_V128Int16_V128Int16", 1453},
-    {"Sve2_MultiplyRoundedDoublingSaturateAndSubtractHigh_V128Int32_V128Int32_V128Int32", 1454},
-    {"Sve2_MultiplyRoundedDoublingSaturateAndSubtractHigh_V128Int64_V128Int64_V128Int64", 1455},
-    {"Sve2_MultiplyRoundedDoublingSaturateAndSubtractHigh_V128SByte_V128SByte_V128SByte", 1452},
-    {"Sve2_MultiplyRoundedDoublingSaturateBySelectedScalarAndAddHigh_V128Int16_V128Int16_V128Int16_Byte", 1456},
-    {"Sve2_MultiplyRoundedDoublingSaturateBySelectedScalarAndAddHigh_V128Int32_V128Int32_V128Int32_Byte", 1457},
-    {"Sve2_MultiplyRoundedDoublingSaturateBySelectedScalarAndAddHigh_V128Int64_V128Int64_V128Int64_Byte", 1458},
-    {"Sve2_MultiplyRoundedDoublingSaturateBySelectedScalarAndSubtractHigh_V128Int16_V128Int16_V128Int16_Byte", 1459},
-    {"Sve2_MultiplyRoundedDoublingSaturateBySelectedScalarAndSubtractHigh_V128Int32_V128Int32_V128Int32_Byte", 1460},
-    {"Sve2_MultiplyRoundedDoublingSaturateBySelectedScalarAndSubtractHigh_V128Int64_V128Int64_V128Int64_Byte", 1461},
-    {"Sve2_MultiplyRoundedDoublingSaturateHigh_V128Int16_V128Int16", 1463},
-    {"Sve2_MultiplyRoundedDoublingSaturateHigh_V128Int32_V128Int32", 1464},
-    {"Sve2_MultiplyRoundedDoublingSaturateHigh_V128Int64_V128Int64", 1465},
-    {"Sve2_MultiplyRoundedDoublingSaturateHigh_V128SByte_V128SByte", 1462},
-    {"Sve2_MultiplySubtractBySelectedScalar_V128Int16_V128Int16_V128Int16_Byte", 1352},
-    {"Sve2_MultiplySubtractBySelectedScalar_V128Int32_V128Int32_V128Int32_Byte", 1353},
-    {"Sve2_MultiplySubtractBySelectedScalar_V128Int64_V128Int64_V128Int64_Byte", 1354},
-    {"Sve2_MultiplySubtractBySelectedScalar_V128UInt16_V128UInt16_V128UInt16_Byte", 1352},
-    {"Sve2_MultiplySubtractBySelectedScalar_V128UInt32_V128UInt32_V128UInt32_Byte", 1353},
-    {"Sve2_MultiplySubtractBySelectedScalar_V128UInt64_V128UInt64_V128UInt64_Byte", 1354},
-    {"Sve2_MultiplyWideningEvenAndAdd_V128Int16_V128SByte_V128SByte", 1329},
-    {"Sve2_MultiplyWideningEvenAndAdd_V128Int32_V128Int16_V128Int16", 1330},
-    {"Sve2_MultiplyWideningEvenAndAdd_V128Int64_V128Int32_V128Int32", 1331},
-    {"Sve2_MultiplyWideningEvenAndAdd_V128UInt16_V128Byte_V128Byte", 1332},
-    {"Sve2_MultiplyWideningEvenAndAdd_V128UInt32_V128UInt16_V128UInt16", 1333},
-    {"Sve2_MultiplyWideningEvenAndAdd_V128UInt64_V128UInt32_V128UInt32", 1334},
-    {"Sve2_MultiplyWideningEvenAndSubtract_V128Int16_V128SByte_V128SByte", 1355},
-    {"Sve2_MultiplyWideningEvenAndSubtract_V128Int32_V128Int16_V128Int16", 1356},
-    {"Sve2_MultiplyWideningEvenAndSubtract_V128Int64_V128Int32_V128Int32", 1357},
-    {"Sve2_MultiplyWideningEvenAndSubtract_V128UInt16_V128Byte_V128Byte", 1358},
-    {"Sve2_MultiplyWideningEvenAndSubtract_V128UInt32_V128UInt16_V128UInt16", 1359},
-    {"Sve2_MultiplyWideningEvenAndSubtract_V128UInt64_V128UInt32_V128UInt32", 1360},
-    {"Sve2_MultiplyWideningEven_V128Byte_V128Byte", 1385},
-    {"Sve2_MultiplyWideningEven_V128Int16_V128Int16", 1383},
-    {"Sve2_MultiplyWideningEven_V128Int32_V128Int32", 1384},
-    {"Sve2_MultiplyWideningEven_V128SByte_V128SByte", 1382},
-    {"Sve2_MultiplyWideningEven_V128UInt16_V128UInt16", 1386},
-    {"Sve2_MultiplyWideningEven_V128UInt32_V128UInt32", 1387},
-    {"Sve2_MultiplyWideningOddAndAdd_V128Int16_V128SByte_V128SByte", 1339},
-    {"Sve2_MultiplyWideningOddAndAdd_V128Int32_V128Int16_V128Int16", 1340},
-    {"Sve2_MultiplyWideningOddAndAdd_V128Int64_V128Int32_V128Int32", 1341},
-    {"Sve2_MultiplyWideningOddAndAdd_V128UInt16_V128Byte_V128Byte", 1342},
-    {"Sve2_MultiplyWideningOddAndAdd_V128UInt32_V128UInt16_V128UInt16", 1343},
-    {"Sve2_MultiplyWideningOddAndAdd_V128UInt64_V128UInt32_V128UInt32", 1344},
-    {"Sve2_MultiplyWideningOddAndSubtract_V128Int16_V128SByte_V128SByte", 1365},
-    {"Sve2_MultiplyWideningOddAndSubtract_V128Int32_V128Int16_V128Int16", 1366},
-    {"Sve2_MultiplyWideningOddAndSubtract_V128Int64_V128Int32_V128Int32", 1367},
-    {"Sve2_MultiplyWideningOddAndSubtract_V128UInt16_V128Byte_V128Byte", 1368},
-    {"Sve2_MultiplyWideningOddAndSubtract_V128UInt32_V128UInt16_V128UInt16", 1369},
-    {"Sve2_MultiplyWideningOddAndSubtract_V128UInt64_V128UInt32_V128UInt32", 1370},
-    {"Sve2_MultiplyWideningOdd_V128Byte_V128Byte", 1395},
-    {"Sve2_MultiplyWideningOdd_V128Int16_V128Int16", 1393},
-    {"Sve2_MultiplyWideningOdd_V128Int32_V128Int32", 1394},
-    {"Sve2_MultiplyWideningOdd_V128SByte_V128SByte", 1392},
-    {"Sve2_MultiplyWideningOdd_V128UInt16_V128UInt16", 1396},
-    {"Sve2_MultiplyWideningOdd_V128UInt32_V128UInt32", 1397},
-    {"Sve2_NegateSaturate_V128Int16", 1467},
-    {"Sve2_NegateSaturate_V128Int32", 1468},
-    {"Sve2_NegateSaturate_V128Int64", 1469},
-    {"Sve2_NegateSaturate_V128SByte", 1466},
-    {"Sve2_NoMatch_V128Byte_V128Byte_V128Byte", 1402},
-    {"Sve2_NoMatch_V128Int16_V128Int16_V128Int16", 1403},
-    {"Sve2_NoMatch_V128SByte_V128SByte_V128SByte", 1402},
-    {"Sve2_NoMatch_V128UInt16_V128UInt16_V128UInt16", 1403},
-    {"Sve2_PolynomialMultiplyWideningEven_V128Byte_V128Byte", 1405},
-    {"Sve2_PolynomialMultiplyWideningEven_V128UInt32_V128UInt32", 1406},
-    {"Sve2_PolynomialMultiplyWideningOdd_V128Byte_V128Byte", 1407},
-    {"Sve2_PolynomialMultiplyWideningOdd_V128UInt32_V128UInt32", 1408},
-    {"Sve2_PolynomialMultiply_V128Byte_V128Byte", 1404},
-    {"Sve2_PolynomialMultiply_V128SByte_V128SByte", 1404},
-    {"Sve2_ReciprocalEstimate_V128UInt32", 1470},
-    {"Sve2_ReciprocalSqrtEstimate_V128UInt32", 1471},
-    {"Sve2_SaturatingExtractNarrowingLower_V128Int16", 1472},
-    {"Sve2_SaturatingExtractNarrowingLower_V128Int32", 1473},
-    {"Sve2_SaturatingExtractNarrowingLower_V128Int64", 1474},
-    {"Sve2_SaturatingExtractNarrowingLower_V128UInt16", 1475},
-    {"Sve2_SaturatingExtractNarrowingLower_V128UInt32", 1476},
-    {"Sve2_SaturatingExtractNarrowingLower_V128UInt64", 1477},
-    {"Sve2_SaturatingExtractNarrowingUpper_V128Byte_V128UInt16", 1481},
-    {"Sve2_SaturatingExtractNarrowingUpper_V128Int16_V128Int32", 1479},
-    {"Sve2_SaturatingExtractNarrowingUpper_V128Int32_V128Int64", 1480},
-    {"Sve2_SaturatingExtractNarrowingUpper_V128SByte_V128Int16", 1478},
-    {"Sve2_SaturatingExtractNarrowingUpper_V128UInt16_V128UInt32", 1482},
-    {"Sve2_SaturatingExtractNarrowingUpper_V128UInt32_V128UInt64", 1483},
-    {"Sve2_SaturatingExtractUnsignedNarrowingLower_V128Int16", 1484},
-    {"Sve2_SaturatingExtractUnsignedNarrowingLower_V128Int32", 1485},
-    {"Sve2_SaturatingExtractUnsignedNarrowingLower_V128Int64", 1486},
-    {"Sve2_SaturatingExtractUnsignedNarrowingUpper_V128Byte_V128Int16", 1487},
-    {"Sve2_SaturatingExtractUnsignedNarrowingUpper_V128UInt16_V128Int32", 1488},
-    {"Sve2_SaturatingExtractUnsignedNarrowingUpper_V128UInt32_V128Int64", 1489},
-    {"Sve2_Scatter16BitNarrowingNonTemporal_V128Int64_PInt16_V128Int64_V128Int64", 1491},
-    {"Sve2_Scatter16BitNarrowingNonTemporal_V128Int64_PInt16_V128UInt64_V128Int64", 1491},
-    {"Sve2_Scatter16BitNarrowingNonTemporal_V128Int64_V128UInt64_V128Int64", 1490},
-    {"Sve2_Scatter16BitNarrowingNonTemporal_V128UInt64_PUInt16_V128Int64_V128UInt64", 1491},
-    {"Sve2_Scatter16BitNarrowingNonTemporal_V128UInt64_PUInt16_V128UInt64_V128UInt64", 1491},
-    {"Sve2_Scatter16BitNarrowingNonTemporal_V128UInt64_V128UInt64_V128UInt64", 1490},
-    {"Sve2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_V128Int32_PInt16_V128UInt32_V128Int32", 1492},
-    {"Sve2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_V128Int64_PInt16_V128Int64_V128Int64", 1493},
-    {"Sve2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_V128Int64_PInt16_V128UInt64_V128Int64", 1493},
-    {"Sve2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_V128UInt32_PUInt16_V128UInt32_V128UInt32", 1492},
-    {"Sve2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_V128UInt64_PUInt16_V128Int64_V128UInt64", 1493},
-    {"Sve2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_V128UInt64_PUInt16_V128UInt64_V128UInt64", 1493},
-    {"Sve2_Scatter32BitNarrowingNonTemporal_V128Int64_PInt32_V128Int64_V128Int64", 1495},
-    {"Sve2_Scatter32BitNarrowingNonTemporal_V128Int64_PInt32_V128UInt64_V128Int64", 1495},
-    {"Sve2_Scatter32BitNarrowingNonTemporal_V128Int64_V128UInt64_V128Int64", 1494},
-    {"Sve2_Scatter32BitNarrowingNonTemporal_V128UInt64_PUInt32_V128Int64_V128UInt64", 1495},
-    {"Sve2_Scatter32BitNarrowingNonTemporal_V128UInt64_PUInt32_V128UInt64_V128UInt64", 1495},
-    {"Sve2_Scatter32BitNarrowingNonTemporal_V128UInt64_V128UInt64_V128UInt64", 1494},
-    {"Sve2_Scatter32BitWithByteOffsetsNarrowingNonTemporal_V128Int64_PInt32_V128Int64_V128Int64", 1496},
-    {"Sve2_Scatter32BitWithByteOffsetsNarrowingNonTemporal_V128Int64_PInt32_V128UInt64_V128Int64", 1496},
-    {"Sve2_Scatter32BitWithByteOffsetsNarrowingNonTemporal_V128UInt64_PUInt32_V128Int64_V128UInt64", 1496},
-    {"Sve2_Scatter32BitWithByteOffsetsNarrowingNonTemporal_V128UInt64_PUInt32_V128UInt64_V128UInt64", 1496},
-    {"Sve2_Scatter8BitNarrowingNonTemporal_V128Int64_V128UInt64_V128Int64", 1497},
-    {"Sve2_Scatter8BitNarrowingNonTemporal_V128UInt64_V128UInt64_V128UInt64", 1497},
-    {"Sve2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_V128Int32_PSByte_V128UInt32_V128Int32", 1498},
-    {"Sve2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_V128Int64_PSByte_V128Int64_V128Int64", 1499},
-    {"Sve2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_V128Int64_PSByte_V128UInt64_V128Int64", 1499},
-    {"Sve2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_V128UInt32_PByte_V128UInt32_V128UInt32", 1498},
-    {"Sve2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_V128UInt64_PByte_V128Int64_V128UInt64", 1499},
-    {"Sve2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_V128UInt64_PByte_V128UInt64_V128UInt64", 1499},
-    {"Sve2_ScatterNonTemporal_V128Double_PDouble_V128Int64_V128Double", 1502},
-    {"Sve2_ScatterNonTemporal_V128Double_PDouble_V128UInt64_V128Double", 1502},
-    {"Sve2_ScatterNonTemporal_V128Double_V128UInt64_V128Double", 1500},
-    {"Sve2_ScatterNonTemporal_V128Int64_PInt64_V128Int64_V128Int64", 1503},
-    {"Sve2_ScatterNonTemporal_V128Int64_PInt64_V128UInt64_V128Int64", 1503},
-    {"Sve2_ScatterNonTemporal_V128Int64_V128UInt64_V128Int64", 1501},
-    {"Sve2_ScatterNonTemporal_V128UInt64_PUInt64_V128Int64_V128UInt64", 1503},
-    {"Sve2_ScatterNonTemporal_V128UInt64_PUInt64_V128UInt64_V128UInt64", 1503},
-    {"Sve2_ScatterNonTemporal_V128UInt64_V128UInt64_V128UInt64", 1501},
-    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128Double_PDouble_V128Int64_V128Double", 1504},
-    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128Double_PDouble_V128UInt64_V128Double", 1504},
-    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128Int32_PInt32_V128UInt32_V128Int32", 1505},
-    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128Int64_PInt64_V128Int64_V128Int64", 1506},
-    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128Int64_PInt64_V128UInt64_V128Int64", 1506},
-    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128Single_PSingle_V128UInt32_V128Single", 1507},
-    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128UInt32_PUInt32_V128UInt32_V128UInt32", 1505},
-    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128UInt64_PUInt64_V128Int64_V128UInt64", 1506},
-    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128UInt64_PUInt64_V128UInt64_V128UInt64", 1506},
-    {"Sve2_ShiftArithmeticRoundedSaturate_V128Int16_V128Int16", 1512},
-    {"Sve2_ShiftArithmeticRoundedSaturate_V128Int32_V128Int32", 1513},
-    {"Sve2_ShiftArithmeticRoundedSaturate_V128Int64_V128Int64", 1514},
-    {"Sve2_ShiftArithmeticRoundedSaturate_V128SByte_V128SByte", 1515},
-    {"Sve2_ShiftArithmeticRounded_V128Int16_V128Int16", 1508},
-    {"Sve2_ShiftArithmeticRounded_V128Int32_V128Int32", 1509},
-    {"Sve2_ShiftArithmeticRounded_V128Int64_V128Int64", 1510},
-    {"Sve2_ShiftArithmeticRounded_V128SByte_V128SByte", 1511},
-    {"Sve2_ShiftArithmeticSaturate_V128Int16_V128Int16", 1516},
-    {"Sve2_ShiftArithmeticSaturate_V128Int32_V128Int32", 1517},
-    {"Sve2_ShiftArithmeticSaturate_V128Int64_V128Int64", 1518},
-    {"Sve2_ShiftArithmeticSaturate_V128SByte_V128SByte", 1519},
-    {"Sve2_ShiftLeftAndInsert_V128Byte_V128Byte_Byte", 1520},
-    {"Sve2_ShiftLeftAndInsert_V128Int16_V128Int16_Byte", 1521},
-    {"Sve2_ShiftLeftAndInsert_V128Int32_V128Int32_Byte", 1522},
-    {"Sve2_ShiftLeftAndInsert_V128Int64_V128Int64_Byte", 1523},
-    {"Sve2_ShiftLeftAndInsert_V128SByte_V128SByte_Byte", 1520},
-    {"Sve2_ShiftLeftAndInsert_V128UInt16_V128UInt16_Byte", 1521},
-    {"Sve2_ShiftLeftAndInsert_V128UInt32_V128UInt32_Byte", 1522},
-    {"Sve2_ShiftLeftAndInsert_V128UInt64_V128UInt64_Byte", 1523},
-    {"Sve2_ShiftLeftLogicalSaturateUnsigned_V128Int16_Byte", 1529},
-    {"Sve2_ShiftLeftLogicalSaturateUnsigned_V128Int32_Byte", 1530},
-    {"Sve2_ShiftLeftLogicalSaturateUnsigned_V128Int64_Byte", 1531},
-    {"Sve2_ShiftLeftLogicalSaturateUnsigned_V128SByte_Byte", 1528},
-    {"Sve2_ShiftLeftLogicalSaturate_V128Byte_V128SByte", 1524},
-    {"Sve2_ShiftLeftLogicalSaturate_V128UInt16_V128Int16", 1525},
-    {"Sve2_ShiftLeftLogicalSaturate_V128UInt32_V128Int32", 1526},
-    {"Sve2_ShiftLeftLogicalSaturate_V128UInt64_V128Int64", 1527},
-    {"Sve2_ShiftLeftLogicalWideningEven_V128Byte_Byte", 1535},
-    {"Sve2_ShiftLeftLogicalWideningEven_V128Int16_Byte", 1533},
-    {"Sve2_ShiftLeftLogicalWideningEven_V128Int32_Byte", 1534},
-    {"Sve2_ShiftLeftLogicalWideningEven_V128SByte_Byte", 1532},
-    {"Sve2_ShiftLeftLogicalWideningEven_V128UInt16_Byte", 1536},
-    {"Sve2_ShiftLeftLogicalWideningEven_V128UInt32_Byte", 1537},
-    {"Sve2_ShiftLeftLogicalWideningOdd_V128Byte_Byte", 1541},
-    {"Sve2_ShiftLeftLogicalWideningOdd_V128Int16_Byte", 1539},
-    {"Sve2_ShiftLeftLogicalWideningOdd_V128Int32_Byte", 1540},
-    {"Sve2_ShiftLeftLogicalWideningOdd_V128SByte_Byte", 1538},
-    {"Sve2_ShiftLeftLogicalWideningOdd_V128UInt16_Byte", 1542},
-    {"Sve2_ShiftLeftLogicalWideningOdd_V128UInt32_Byte", 1543},
-    {"Sve2_ShiftLogicalRoundedSaturate_V128Byte_V128SByte", 1548},
-    {"Sve2_ShiftLogicalRoundedSaturate_V128UInt16_V128Int16", 1549},
-    {"Sve2_ShiftLogicalRoundedSaturate_V128UInt32_V128Int32", 1550},
-    {"Sve2_ShiftLogicalRoundedSaturate_V128UInt64_V128Int64", 1551},
-    {"Sve2_ShiftLogicalRounded_V128Byte_V128SByte", 1544},
-    {"Sve2_ShiftLogicalRounded_V128UInt16_V128Int16", 1545},
-    {"Sve2_ShiftLogicalRounded_V128UInt32_V128Int32", 1546},
-    {"Sve2_ShiftLogicalRounded_V128UInt64_V128Int64", 1547},
-    {"Sve2_ShiftRightAndInsert_V128Byte_V128Byte_Byte", 1552},
-    {"Sve2_ShiftRightAndInsert_V128Int16_V128Int16_Byte", 1553},
-    {"Sve2_ShiftRightAndInsert_V128Int32_V128Int32_Byte", 1554},
-    {"Sve2_ShiftRightAndInsert_V128Int64_V128Int64_Byte", 1555},
-    {"Sve2_ShiftRightAndInsert_V128SByte_V128SByte_Byte", 1552},
-    {"Sve2_ShiftRightAndInsert_V128UInt16_V128UInt16_Byte", 1553},
-    {"Sve2_ShiftRightAndInsert_V128UInt32_V128UInt32_Byte", 1554},
-    {"Sve2_ShiftRightAndInsert_V128UInt64_V128UInt64_Byte", 1555},
-    {"Sve2_ShiftRightArithmeticAdd_V128Int16_V128Int16_Byte", 1556},
-    {"Sve2_ShiftRightArithmeticAdd_V128Int32_V128Int32_Byte", 1557},
-    {"Sve2_ShiftRightArithmeticAdd_V128Int64_V128Int64_Byte", 1558},
-    {"Sve2_ShiftRightArithmeticAdd_V128SByte_V128SByte_Byte", 1559},
-    {"Sve2_ShiftRightArithmeticNarrowingSaturateEven_V128Int16_Byte", 1562},
-    {"Sve2_ShiftRightArithmeticNarrowingSaturateEven_V128Int32_Byte", 1560},
-    {"Sve2_ShiftRightArithmeticNarrowingSaturateEven_V128Int64_Byte", 1561},
-    {"Sve2_ShiftRightArithmeticNarrowingSaturateOdd_V128Int16_V128Int32_Byte", 1563},
-    {"Sve2_ShiftRightArithmeticNarrowingSaturateOdd_V128Int32_V128Int64_Byte", 1564},
-    {"Sve2_ShiftRightArithmeticNarrowingSaturateOdd_V128SByte_V128Int16_Byte", 1565},
-    {"Sve2_ShiftRightArithmeticNarrowingSaturateUnsignedEven_V128Int16_Byte", 1566},
-    {"Sve2_ShiftRightArithmeticNarrowingSaturateUnsignedEven_V128Int32_Byte", 1567},
-    {"Sve2_ShiftRightArithmeticNarrowingSaturateUnsignedEven_V128Int64_Byte", 1568},
-    {"Sve2_ShiftRightArithmeticNarrowingSaturateUnsignedOdd_V128Byte_V128Int16_Byte", 1569},
-    {"Sve2_ShiftRightArithmeticNarrowingSaturateUnsignedOdd_V128UInt16_V128Int32_Byte", 1570},
-    {"Sve2_ShiftRightArithmeticNarrowingSaturateUnsignedOdd_V128UInt32_V128Int64_Byte", 1571},
-    {"Sve2_ShiftRightArithmeticRoundedAdd_V128Int16_V128Int16_Byte", 1576},
-    {"Sve2_ShiftRightArithmeticRoundedAdd_V128Int32_V128Int32_Byte", 1577},
-    {"Sve2_ShiftRightArithmeticRoundedAdd_V128Int64_V128Int64_Byte", 1578},
-    {"Sve2_ShiftRightArithmeticRoundedAdd_V128SByte_V128SByte_Byte", 1579},
-    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateEven_V128Int16_Byte", 1582},
-    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateEven_V128Int32_Byte", 1580},
-    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateEven_V128Int64_Byte", 1581},
-    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateOdd_V128Int16_V128Int32_Byte", 1583},
-    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateOdd_V128Int32_V128Int64_Byte", 1584},
-    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateOdd_V128SByte_V128Int16_Byte", 1585},
-    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedEven_V128Int16_Byte", 1586},
-    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedEven_V128Int32_Byte", 1587},
-    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedEven_V128Int64_Byte", 1588},
-    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedOdd_V128Byte_V128Int16_Byte", 1589},
-    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedOdd_V128UInt16_V128Int32_Byte", 1590},
-    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedOdd_V128UInt32_V128Int64_Byte", 1591},
-    {"Sve2_ShiftRightArithmeticRounded_V128Int16_Byte", 1572},
-    {"Sve2_ShiftRightArithmeticRounded_V128Int32_Byte", 1573},
-    {"Sve2_ShiftRightArithmeticRounded_V128Int64_Byte", 1574},
-    {"Sve2_ShiftRightArithmeticRounded_V128SByte_Byte", 1575},
-    {"Sve2_ShiftRightLogicalAdd_V128Byte_V128Byte_Byte", 1592},
-    {"Sve2_ShiftRightLogicalAdd_V128UInt16_V128UInt16_Byte", 1593},
-    {"Sve2_ShiftRightLogicalAdd_V128UInt32_V128UInt32_Byte", 1594},
-    {"Sve2_ShiftRightLogicalAdd_V128UInt64_V128UInt64_Byte", 1595},
-    {"Sve2_ShiftRightLogicalNarrowingEven_V128Int16_Byte", 1596},
-    {"Sve2_ShiftRightLogicalNarrowingEven_V128Int32_Byte", 1597},
-    {"Sve2_ShiftRightLogicalNarrowingEven_V128Int64_Byte", 1598},
-    {"Sve2_ShiftRightLogicalNarrowingEven_V128UInt16_Byte", 1596},
-    {"Sve2_ShiftRightLogicalNarrowingEven_V128UInt32_Byte", 1597},
-    {"Sve2_ShiftRightLogicalNarrowingEven_V128UInt64_Byte", 1598},
-    {"Sve2_ShiftRightLogicalNarrowingOdd_V128Byte_V128UInt16_Byte", 1599},
-    {"Sve2_ShiftRightLogicalNarrowingOdd_V128Int16_V128Int32_Byte", 1600},
-    {"Sve2_ShiftRightLogicalNarrowingOdd_V128Int32_V128Int64_Byte", 1601},
-    {"Sve2_ShiftRightLogicalNarrowingOdd_V128SByte_V128Int16_Byte", 1599},
-    {"Sve2_ShiftRightLogicalNarrowingOdd_V128UInt16_V128UInt32_Byte", 1600},
-    {"Sve2_ShiftRightLogicalNarrowingOdd_V128UInt32_V128UInt64_Byte", 1601},
-    {"Sve2_ShiftRightLogicalNarrowingSaturateEven_V128UInt16_Byte", 1602},
-    {"Sve2_ShiftRightLogicalNarrowingSaturateEven_V128UInt32_Byte", 1603},
-    {"Sve2_ShiftRightLogicalNarrowingSaturateEven_V128UInt64_Byte", 1604},
-    {"Sve2_ShiftRightLogicalNarrowingSaturateOdd_V128Byte_V128UInt16_Byte", 1605},
-    {"Sve2_ShiftRightLogicalNarrowingSaturateOdd_V128UInt16_V128UInt32_Byte", 1606},
-    {"Sve2_ShiftRightLogicalNarrowingSaturateOdd_V128UInt32_V128UInt64_Byte", 1607},
-    {"Sve2_ShiftRightLogicalRoundedAdd_V128Byte_V128Byte_Byte", 1612},
-    {"Sve2_ShiftRightLogicalRoundedAdd_V128UInt16_V128UInt16_Byte", 1613},
-    {"Sve2_ShiftRightLogicalRoundedAdd_V128UInt32_V128UInt32_Byte", 1614},
-    {"Sve2_ShiftRightLogicalRoundedAdd_V128UInt64_V128UInt64_Byte", 1615},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingEven_V128Int16_Byte", 1616},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingEven_V128Int32_Byte", 1617},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingEven_V128Int64_Byte", 1618},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingEven_V128UInt16_Byte", 1616},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingEven_V128UInt32_Byte", 1617},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingEven_V128UInt64_Byte", 1618},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingOdd_V128Byte_V128UInt16_Byte", 1619},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingOdd_V128Int16_V128Int32_Byte", 1620},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingOdd_V128Int32_V128Int64_Byte", 1621},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingOdd_V128SByte_V128Int16_Byte", 1619},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingOdd_V128UInt16_V128UInt32_Byte", 1620},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingOdd_V128UInt32_V128UInt64_Byte", 1621},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingSaturateEven_V128UInt16_Byte", 1622},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingSaturateEven_V128UInt32_Byte", 1623},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingSaturateEven_V128UInt64_Byte", 1624},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingSaturateOdd_V128Byte_V128UInt16_Byte", 1625},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingSaturateOdd_V128UInt16_V128UInt32_Byte", 1626},
-    {"Sve2_ShiftRightLogicalRoundedNarrowingSaturateOdd_V128UInt32_V128UInt64_Byte", 1627},
-    {"Sve2_ShiftRightLogicalRounded_V128Byte_Byte", 1608},
-    {"Sve2_ShiftRightLogicalRounded_V128UInt16_Byte", 1609},
-    {"Sve2_ShiftRightLogicalRounded_V128UInt32_Byte", 1610},
-    {"Sve2_ShiftRightLogicalRounded_V128UInt64_Byte", 1611},
-    {"Sve2_SubtractBorrowWideningEven_V128UInt32_V128UInt32_V128UInt32", 1628},
-    {"Sve2_SubtractBorrowWideningEven_V128UInt64_V128UInt64_V128UInt64", 1629},
-    {"Sve2_SubtractBorrowWideningOdd_V128UInt32_V128UInt32_V128UInt32", 1630},
-    {"Sve2_SubtractBorrowWideningOdd_V128UInt64_V128UInt64_V128UInt64", 1631},
-    {"Sve2_SubtractHighNarrowingEven_V128Int16_V128Int16", 1632},
-    {"Sve2_SubtractHighNarrowingEven_V128Int32_V128Int32", 1633},
-    {"Sve2_SubtractHighNarrowingEven_V128Int64_V128Int64", 1634},
-    {"Sve2_SubtractHighNarrowingEven_V128UInt16_V128UInt16", 1632},
-    {"Sve2_SubtractHighNarrowingEven_V128UInt32_V128UInt32", 1633},
-    {"Sve2_SubtractHighNarrowingEven_V128UInt64_V128UInt64", 1634},
-    {"Sve2_SubtractHighNarrowingOdd_V128Byte_V128UInt16_V128UInt16", 1635},
-    {"Sve2_SubtractHighNarrowingOdd_V128Int16_V128Int32_V128Int32", 1636},
-    {"Sve2_SubtractHighNarrowingOdd_V128Int32_V128Int64_V128Int64", 1637},
-    {"Sve2_SubtractHighNarrowingOdd_V128SByte_V128Int16_V128Int16", 1635},
-    {"Sve2_SubtractHighNarrowingOdd_V128UInt16_V128UInt32_V128UInt32", 1636},
-    {"Sve2_SubtractHighNarrowingOdd_V128UInt32_V128UInt64_V128UInt64", 1637},
-    {"Sve2_SubtractRoundedHighNarrowingEven_V128Int16_V128Int16", 1638},
-    {"Sve2_SubtractRoundedHighNarrowingEven_V128Int32_V128Int32", 1639},
-    {"Sve2_SubtractRoundedHighNarrowingEven_V128Int64_V128Int64", 1640},
-    {"Sve2_SubtractRoundedHighNarrowingEven_V128UInt16_V128UInt16", 1638},
-    {"Sve2_SubtractRoundedHighNarrowingEven_V128UInt32_V128UInt32", 1639},
-    {"Sve2_SubtractRoundedHighNarrowingEven_V128UInt64_V128UInt64", 1640},
-    {"Sve2_SubtractRoundedHighNarrowingOdd_V128Byte_V128UInt16_V128UInt16", 1641},
-    {"Sve2_SubtractRoundedHighNarrowingOdd_V128Int16_V128Int32_V128Int32", 1642},
-    {"Sve2_SubtractRoundedHighNarrowingOdd_V128Int32_V128Int64_V128Int64", 1643},
-    {"Sve2_SubtractRoundedHighNarrowingOdd_V128SByte_V128Int16_V128Int16", 1641},
-    {"Sve2_SubtractRoundedHighNarrowingOdd_V128UInt16_V128UInt32_V128UInt32", 1642},
-    {"Sve2_SubtractRoundedHighNarrowingOdd_V128UInt32_V128UInt64_V128UInt64", 1643},
-    {"Sve2_SubtractSaturate_V128Byte_V128Byte", 1644},
-    {"Sve2_SubtractSaturate_V128Int16_V128Int16", 1645},
-    {"Sve2_SubtractSaturate_V128Int32_V128Int32", 1646},
-    {"Sve2_SubtractSaturate_V128Int64_V128Int64", 1647},
-    {"Sve2_SubtractSaturate_V128SByte_V128SByte", 1648},
-    {"Sve2_SubtractSaturate_V128UInt16_V128UInt16", 1649},
-    {"Sve2_SubtractSaturate_V128UInt32_V128UInt32", 1650},
-    {"Sve2_SubtractSaturate_V128UInt64_V128UInt64", 1651},
-    {"Sve2_SubtractWideningEvenOdd_V128Int16_V128Int16", 1665},
-    {"Sve2_SubtractWideningEvenOdd_V128Int32_V128Int32", 1666},
-    {"Sve2_SubtractWideningEvenOdd_V128SByte_V128SByte", 1664},
-    {"Sve2_SubtractWideningEven_V128Byte_V128Byte", 1661},
-    {"Sve2_SubtractWideningEven_V128Int16_V128Int16", 1659},
-    {"Sve2_SubtractWideningEven_V128Int16_V128SByte", 1652},
-    {"Sve2_SubtractWideningEven_V128Int32_V128Int16", 1653},
-    {"Sve2_SubtractWideningEven_V128Int32_V128Int32", 1660},
-    {"Sve2_SubtractWideningEven_V128Int64_V128Int32", 1654},
-    {"Sve2_SubtractWideningEven_V128SByte_V128SByte", 1658},
-    {"Sve2_SubtractWideningEven_V128UInt16_V128Byte", 1655},
-    {"Sve2_SubtractWideningEven_V128UInt16_V128UInt16", 1662},
-    {"Sve2_SubtractWideningEven_V128UInt32_V128UInt16", 1656},
-    {"Sve2_SubtractWideningEven_V128UInt32_V128UInt32", 1663},
-    {"Sve2_SubtractWideningEven_V128UInt64_V128UInt32", 1657},
-    {"Sve2_SubtractWideningOddEven_V128Int16_V128Int16", 1680},
-    {"Sve2_SubtractWideningOddEven_V128Int32_V128Int32", 1681},
-    {"Sve2_SubtractWideningOddEven_V128SByte_V128SByte", 1679},
-    {"Sve2_SubtractWideningOdd_V128Byte_V128Byte", 1676},
-    {"Sve2_SubtractWideningOdd_V128Int16_V128Int16", 1674},
-    {"Sve2_SubtractWideningOdd_V128Int16_V128SByte", 1667},
-    {"Sve2_SubtractWideningOdd_V128Int32_V128Int16", 1668},
-    {"Sve2_SubtractWideningOdd_V128Int32_V128Int32", 1675},
-    {"Sve2_SubtractWideningOdd_V128Int64_V128Int32", 1669},
-    {"Sve2_SubtractWideningOdd_V128SByte_V128SByte", 1673},
-    {"Sve2_SubtractWideningOdd_V128UInt16_V128Byte", 1670},
-    {"Sve2_SubtractWideningOdd_V128UInt16_V128UInt16", 1677},
-    {"Sve2_SubtractWideningOdd_V128UInt32_V128UInt16", 1671},
-    {"Sve2_SubtractWideningOdd_V128UInt32_V128UInt32", 1678},
-    {"Sve2_SubtractWideningOdd_V128UInt64_V128UInt32", 1672},
-    {"Sve2_VectorTableLookupExtension_V128Byte_V128Byte_V128Byte", 1688},
-    {"Sve2_VectorTableLookupExtension_V128Double_V128Double_V128UInt64", 1693},
-    {"Sve2_VectorTableLookupExtension_V128Int16_V128Int16_V128UInt16", 1689},
-    {"Sve2_VectorTableLookupExtension_V128Int32_V128Int32_V128UInt32", 1690},
-    {"Sve2_VectorTableLookupExtension_V128Int64_V128Int64_V128UInt64", 1691},
-    {"Sve2_VectorTableLookupExtension_V128SByte_V128SByte_V128Byte", 1688},
-    {"Sve2_VectorTableLookupExtension_V128Single_V128Single_V128UInt32", 1692},
-    {"Sve2_VectorTableLookupExtension_V128UInt16_V128UInt16_V128UInt16", 1689},
-    {"Sve2_VectorTableLookupExtension_V128UInt32_V128UInt32_V128UInt32", 1690},
-    {"Sve2_VectorTableLookupExtension_V128UInt64_V128UInt64_V128UInt64", 1691},
-    {"Sve2_VectorTableLookup_T2V128Byte_V128Byte", 1682},
-    {"Sve2_VectorTableLookup_T2V128Double_V128UInt64", 1687},
-    {"Sve2_VectorTableLookup_T2V128Int16_V128UInt16", 1683},
-    {"Sve2_VectorTableLookup_T2V128Int32_V128UInt32", 1684},
-    {"Sve2_VectorTableLookup_T2V128Int64_V128UInt64", 1685},
-    {"Sve2_VectorTableLookup_T2V128SByte_V128Byte", 1682},
-    {"Sve2_VectorTableLookup_T2V128Single_V128UInt32", 1686},
-    {"Sve2_VectorTableLookup_T2V128UInt16_V128UInt16", 1683},
-    {"Sve2_VectorTableLookup_T2V128UInt32_V128UInt32", 1684},
-    {"Sve2_VectorTableLookup_T2V128UInt64_V128UInt64", 1685},
-    {"Sve2_XorRotateRight_V128Byte_V128Byte_Byte", 1698},
-    {"Sve2_XorRotateRight_V128Int16_V128Int16_Byte", 1699},
-    {"Sve2_XorRotateRight_V128Int32_V128Int32_Byte", 1700},
-    {"Sve2_XorRotateRight_V128Int64_V128Int64_Byte", 1701},
-    {"Sve2_XorRotateRight_V128SByte_V128SByte_Byte", 1698},
-    {"Sve2_XorRotateRight_V128UInt16_V128UInt16_Byte", 1699},
-    {"Sve2_XorRotateRight_V128UInt32_V128UInt32_Byte", 1700},
-    {"Sve2_XorRotateRight_V128UInt64_V128UInt64_Byte", 1701},
-    {"Sve2_Xor_V128Byte_V128Byte_V128Byte", 1694},
-    {"Sve2_Xor_V128Int16_V128Int16_V128Int16", 1695},
-    {"Sve2_Xor_V128Int32_V128Int32_V128Int32", 1696},
-    {"Sve2_Xor_V128Int64_V128Int64_V128Int64", 1697},
-    {"Sve2_Xor_V128SByte_V128SByte_V128SByte", 1694},
-    {"Sve2_Xor_V128UInt16_V128UInt16_V128UInt16", 1695},
-    {"Sve2_Xor_V128UInt32_V128UInt32_V128UInt32", 1696},
-    {"Sve2_Xor_V128UInt64_V128UInt64_V128UInt64", 1697},
-    {"SveSha3_BitwiseRotateLeftBy1AndXor_V128Int64_V128Int64", 1702},
-    {"SveSha3_BitwiseRotateLeftBy1AndXor_V128UInt64_V128UInt64", 1702},
-    {"SveSm4_Encode_V128UInt32_V128UInt32", 1703},
-    {"SveSm4_KeyUpdate_V128UInt32_V128UInt32", 1704},
+    {"Sve2_AbsSaturate_V128Int16", 1024},
+    {"Sve2_AbsSaturate_V128Int32", 1025},
+    {"Sve2_AbsSaturate_V128Int64", 1026},
+    {"Sve2_AbsSaturate_V128SByte", 1023},
+    {"Sve2_AbsoluteDifferenceAdd_V128Byte_V128Byte_V128Byte", 1027},
+    {"Sve2_AbsoluteDifferenceAdd_V128Int16_V128Int16_V128Int16", 1028},
+    {"Sve2_AbsoluteDifferenceAdd_V128Int32_V128Int32_V128Int32", 1029},
+    {"Sve2_AbsoluteDifferenceAdd_V128Int64_V128Int64_V128Int64", 1030},
+    {"Sve2_AbsoluteDifferenceAdd_V128SByte_V128SByte_V128SByte", 1031},
+    {"Sve2_AbsoluteDifferenceAdd_V128UInt16_V128UInt16_V128UInt16", 1032},
+    {"Sve2_AbsoluteDifferenceAdd_V128UInt32_V128UInt32_V128UInt32", 1033},
+    {"Sve2_AbsoluteDifferenceAdd_V128UInt64_V128UInt64_V128UInt64", 1034},
+    {"Sve2_AbsoluteDifferenceWideningEven_V128Byte_V128Byte", 1050},
+    {"Sve2_AbsoluteDifferenceWideningEven_V128Int16_V128Int16", 1048},
+    {"Sve2_AbsoluteDifferenceWideningEven_V128Int32_V128Int32", 1049},
+    {"Sve2_AbsoluteDifferenceWideningEven_V128SByte_V128SByte", 1047},
+    {"Sve2_AbsoluteDifferenceWideningEven_V128UInt16_V128UInt16", 1051},
+    {"Sve2_AbsoluteDifferenceWideningEven_V128UInt32_V128UInt32", 1052},
+    {"Sve2_AbsoluteDifferenceWideningLowerAndAddEven_V128Int16_V128SByte_V128SByte", 1035},
+    {"Sve2_AbsoluteDifferenceWideningLowerAndAddEven_V128Int32_V128Int16_V128Int16", 1036},
+    {"Sve2_AbsoluteDifferenceWideningLowerAndAddEven_V128Int64_V128Int32_V128Int32", 1037},
+    {"Sve2_AbsoluteDifferenceWideningLowerAndAddEven_V128UInt16_V128Byte_V128Byte", 1038},
+    {"Sve2_AbsoluteDifferenceWideningLowerAndAddEven_V128UInt32_V128UInt16_V128UInt16", 1039},
+    {"Sve2_AbsoluteDifferenceWideningLowerAndAddEven_V128UInt64_V128UInt32_V128UInt32", 1040},
+    {"Sve2_AbsoluteDifferenceWideningLowerAndAddOdd_V128Int16_V128SByte_V128SByte", 1041},
+    {"Sve2_AbsoluteDifferenceWideningLowerAndAddOdd_V128Int32_V128Int16_V128Int16", 1042},
+    {"Sve2_AbsoluteDifferenceWideningLowerAndAddOdd_V128Int64_V128Int32_V128Int32", 1043},
+    {"Sve2_AbsoluteDifferenceWideningLowerAndAddOdd_V128UInt16_V128Byte_V128Byte", 1044},
+    {"Sve2_AbsoluteDifferenceWideningLowerAndAddOdd_V128UInt32_V128UInt16_V128UInt16", 1045},
+    {"Sve2_AbsoluteDifferenceWideningLowerAndAddOdd_V128UInt64_V128UInt32_V128UInt32", 1046},
+    {"Sve2_AbsoluteDifferenceWideningOdd_V128Byte_V128Byte", 1056},
+    {"Sve2_AbsoluteDifferenceWideningOdd_V128Int16_V128Int16", 1054},
+    {"Sve2_AbsoluteDifferenceWideningOdd_V128Int32_V128Int32", 1055},
+    {"Sve2_AbsoluteDifferenceWideningOdd_V128SByte_V128SByte", 1053},
+    {"Sve2_AbsoluteDifferenceWideningOdd_V128UInt16_V128UInt16", 1057},
+    {"Sve2_AbsoluteDifferenceWideningOdd_V128UInt32_V128UInt32", 1058},
+    {"Sve2_AddCarryWideningEven_V128UInt32_V128UInt32_V128UInt32", 1059},
+    {"Sve2_AddCarryWideningEven_V128UInt64_V128UInt64_V128UInt64", 1060},
+    {"Sve2_AddCarryWideningOdd_V128UInt32_V128UInt32_V128UInt32", 1061},
+    {"Sve2_AddCarryWideningOdd_V128UInt64_V128UInt64_V128UInt64", 1062},
+    {"Sve2_AddHighNarrowingEven_V128Int16_V128Int16", 1063},
+    {"Sve2_AddHighNarrowingEven_V128Int32_V128Int32", 1064},
+    {"Sve2_AddHighNarrowingEven_V128Int64_V128Int64", 1065},
+    {"Sve2_AddHighNarrowingEven_V128UInt16_V128UInt16", 1063},
+    {"Sve2_AddHighNarrowingEven_V128UInt32_V128UInt32", 1064},
+    {"Sve2_AddHighNarrowingEven_V128UInt64_V128UInt64", 1065},
+    {"Sve2_AddHighNarrowingOdd_V128Byte_V128UInt16_V128UInt16", 1066},
+    {"Sve2_AddHighNarrowingOdd_V128Int16_V128Int32_V128Int32", 1067},
+    {"Sve2_AddHighNarrowingOdd_V128Int32_V128Int64_V128Int64", 1068},
+    {"Sve2_AddHighNarrowingOdd_V128SByte_V128Int16_V128Int16", 1066},
+    {"Sve2_AddHighNarrowingOdd_V128UInt16_V128UInt32_V128UInt32", 1067},
+    {"Sve2_AddHighNarrowingOdd_V128UInt32_V128UInt64_V128UInt64", 1068},
+    {"Sve2_AddPairwiseWideningAndAdd_V128Int16_V128SByte", 1075},
+    {"Sve2_AddPairwiseWideningAndAdd_V128Int32_V128Int16", 1076},
+    {"Sve2_AddPairwiseWideningAndAdd_V128Int64_V128Int32", 1077},
+    {"Sve2_AddPairwiseWideningAndAdd_V128UInt16_V128Byte", 1078},
+    {"Sve2_AddPairwiseWideningAndAdd_V128UInt32_V128UInt16", 1079},
+    {"Sve2_AddPairwiseWideningAndAdd_V128UInt64_V128UInt32", 1080},
+    {"Sve2_AddPairwise_V128Byte_V128Byte", 1069},
+    {"Sve2_AddPairwise_V128Double_V128Double", 1070},
+    {"Sve2_AddPairwise_V128Int16_V128Int16", 1071},
+    {"Sve2_AddPairwise_V128Int32_V128Int32", 1072},
+    {"Sve2_AddPairwise_V128Int64_V128Int64", 1073},
+    {"Sve2_AddPairwise_V128SByte_V128SByte", 1069},
+    {"Sve2_AddPairwise_V128Single_V128Single", 1074},
+    {"Sve2_AddPairwise_V128UInt16_V128UInt16", 1071},
+    {"Sve2_AddPairwise_V128UInt32_V128UInt32", 1072},
+    {"Sve2_AddPairwise_V128UInt64_V128UInt64", 1073},
+    {"Sve2_AddRotateComplex_V128Byte_V128Byte_Byte", 1081},
+    {"Sve2_AddRotateComplex_V128Int16_V128Int16_Byte", 1082},
+    {"Sve2_AddRotateComplex_V128Int32_V128Int32_Byte", 1083},
+    {"Sve2_AddRotateComplex_V128Int64_V128Int64_Byte", 1084},
+    {"Sve2_AddRotateComplex_V128SByte_V128SByte_Byte", 1081},
+    {"Sve2_AddRotateComplex_V128UInt16_V128UInt16_Byte", 1082},
+    {"Sve2_AddRotateComplex_V128UInt32_V128UInt32_Byte", 1083},
+    {"Sve2_AddRotateComplex_V128UInt64_V128UInt64_Byte", 1084},
+    {"Sve2_AddRoundedHighNarrowingEven_V128Int16_V128Int16", 1085},
+    {"Sve2_AddRoundedHighNarrowingEven_V128Int32_V128Int32", 1086},
+    {"Sve2_AddRoundedHighNarrowingEven_V128Int64_V128Int64", 1087},
+    {"Sve2_AddRoundedHighNarrowingEven_V128UInt16_V128UInt16", 1085},
+    {"Sve2_AddRoundedHighNarrowingEven_V128UInt32_V128UInt32", 1086},
+    {"Sve2_AddRoundedHighNarrowingEven_V128UInt64_V128UInt64", 1087},
+    {"Sve2_AddRoundedHighNarrowingOdd_V128Byte_V128UInt16_V128UInt16", 1088},
+    {"Sve2_AddRoundedHighNarrowingOdd_V128Int16_V128Int32_V128Int32", 1089},
+    {"Sve2_AddRoundedHighNarrowingOdd_V128Int32_V128Int64_V128Int64", 1090},
+    {"Sve2_AddRoundedHighNarrowingOdd_V128SByte_V128Int16_V128Int16", 1088},
+    {"Sve2_AddRoundedHighNarrowingOdd_V128UInt16_V128UInt32_V128UInt32", 1089},
+    {"Sve2_AddRoundedHighNarrowingOdd_V128UInt32_V128UInt64_V128UInt64", 1090},
+    {"Sve2_AddSaturateRotateComplex_V128Int16_V128Int16_Byte", 1107},
+    {"Sve2_AddSaturateRotateComplex_V128Int32_V128Int32_Byte", 1108},
+    {"Sve2_AddSaturateRotateComplex_V128Int64_V128Int64_Byte", 1109},
+    {"Sve2_AddSaturateRotateComplex_V128SByte_V128SByte_Byte", 1110},
+    {"Sve2_AddSaturate_V128Byte_V128Byte", 1091},
+    {"Sve2_AddSaturate_V128Byte_V128SByte", 1099},
+    {"Sve2_AddSaturate_V128Int16_V128Int16", 1092},
+    {"Sve2_AddSaturate_V128Int16_V128UInt16", 1103},
+    {"Sve2_AddSaturate_V128Int32_V128Int32", 1093},
+    {"Sve2_AddSaturate_V128Int32_V128UInt32", 1104},
+    {"Sve2_AddSaturate_V128Int64_V128Int64", 1094},
+    {"Sve2_AddSaturate_V128Int64_V128UInt64", 1105},
+    {"Sve2_AddSaturate_V128SByte_V128Byte", 1106},
+    {"Sve2_AddSaturate_V128SByte_V128SByte", 1095},
+    {"Sve2_AddSaturate_V128UInt16_V128Int16", 1100},
+    {"Sve2_AddSaturate_V128UInt16_V128UInt16", 1096},
+    {"Sve2_AddSaturate_V128UInt32_V128Int32", 1101},
+    {"Sve2_AddSaturate_V128UInt32_V128UInt32", 1097},
+    {"Sve2_AddSaturate_V128UInt64_V128Int64", 1102},
+    {"Sve2_AddSaturate_V128UInt64_V128UInt64", 1098},
+    {"Sve2_AddWideningEvenOdd_V128Int16_V128Int16", 1124},
+    {"Sve2_AddWideningEvenOdd_V128Int32_V128Int32", 1125},
+    {"Sve2_AddWideningEvenOdd_V128SByte_V128SByte", 1123},
+    {"Sve2_AddWideningEven_V128Byte_V128Byte", 1120},
+    {"Sve2_AddWideningEven_V128Int16_V128Int16", 1118},
+    {"Sve2_AddWideningEven_V128Int16_V128SByte", 1111},
+    {"Sve2_AddWideningEven_V128Int32_V128Int16", 1112},
+    {"Sve2_AddWideningEven_V128Int32_V128Int32", 1119},
+    {"Sve2_AddWideningEven_V128Int64_V128Int32", 1113},
+    {"Sve2_AddWideningEven_V128SByte_V128SByte", 1117},
+    {"Sve2_AddWideningEven_V128UInt16_V128Byte", 1114},
+    {"Sve2_AddWideningEven_V128UInt16_V128UInt16", 1121},
+    {"Sve2_AddWideningEven_V128UInt32_V128UInt16", 1115},
+    {"Sve2_AddWideningEven_V128UInt32_V128UInt32", 1122},
+    {"Sve2_AddWideningEven_V128UInt64_V128UInt32", 1116},
+    {"Sve2_AddWideningOdd_V128Byte_V128Byte", 1135},
+    {"Sve2_AddWideningOdd_V128Int16_V128Int16", 1133},
+    {"Sve2_AddWideningOdd_V128Int16_V128SByte", 1126},
+    {"Sve2_AddWideningOdd_V128Int32_V128Int16", 1127},
+    {"Sve2_AddWideningOdd_V128Int32_V128Int32", 1134},
+    {"Sve2_AddWideningOdd_V128Int64_V128Int32", 1128},
+    {"Sve2_AddWideningOdd_V128SByte_V128SByte", 1132},
+    {"Sve2_AddWideningOdd_V128UInt16_V128Byte", 1129},
+    {"Sve2_AddWideningOdd_V128UInt16_V128UInt16", 1136},
+    {"Sve2_AddWideningOdd_V128UInt32_V128UInt16", 1130},
+    {"Sve2_AddWideningOdd_V128UInt32_V128UInt32", 1137},
+    {"Sve2_AddWideningOdd_V128UInt64_V128UInt32", 1131},
+    {"Sve2_BitwiseClearXor_V128Byte_V128Byte_V128Byte", 1138},
+    {"Sve2_BitwiseClearXor_V128Int16_V128Int16_V128Int16", 1139},
+    {"Sve2_BitwiseClearXor_V128Int32_V128Int32_V128Int32", 1140},
+    {"Sve2_BitwiseClearXor_V128Int64_V128Int64_V128Int64", 1141},
+    {"Sve2_BitwiseClearXor_V128SByte_V128SByte_V128SByte", 1138},
+    {"Sve2_BitwiseClearXor_V128UInt16_V128UInt16_V128UInt16", 1139},
+    {"Sve2_BitwiseClearXor_V128UInt32_V128UInt32_V128UInt32", 1140},
+    {"Sve2_BitwiseClearXor_V128UInt64_V128UInt64_V128UInt64", 1141},
+    {"Sve2_BitwiseSelectLeftInverted_V128Byte_V128Byte_V128Byte", 1146},
+    {"Sve2_BitwiseSelectLeftInverted_V128Int16_V128Int16_V128Int16", 1147},
+    {"Sve2_BitwiseSelectLeftInverted_V128Int32_V128Int32_V128Int32", 1148},
+    {"Sve2_BitwiseSelectLeftInverted_V128Int64_V128Int64_V128Int64", 1149},
+    {"Sve2_BitwiseSelectLeftInverted_V128SByte_V128SByte_V128SByte", 1146},
+    {"Sve2_BitwiseSelectLeftInverted_V128UInt16_V128UInt16_V128UInt16", 1147},
+    {"Sve2_BitwiseSelectLeftInverted_V128UInt32_V128UInt32_V128UInt32", 1148},
+    {"Sve2_BitwiseSelectLeftInverted_V128UInt64_V128UInt64_V128UInt64", 1149},
+    {"Sve2_BitwiseSelectRightInverted_V128Byte_V128Byte_V128Byte", 1150},
+    {"Sve2_BitwiseSelectRightInverted_V128Int16_V128Int16_V128Int16", 1151},
+    {"Sve2_BitwiseSelectRightInverted_V128Int32_V128Int32_V128Int32", 1152},
+    {"Sve2_BitwiseSelectRightInverted_V128Int64_V128Int64_V128Int64", 1153},
+    {"Sve2_BitwiseSelectRightInverted_V128SByte_V128SByte_V128SByte", 1150},
+    {"Sve2_BitwiseSelectRightInverted_V128UInt16_V128UInt16_V128UInt16", 1151},
+    {"Sve2_BitwiseSelectRightInverted_V128UInt32_V128UInt32_V128UInt32", 1152},
+    {"Sve2_BitwiseSelectRightInverted_V128UInt64_V128UInt64_V128UInt64", 1153},
+    {"Sve2_BitwiseSelect_V128Byte_V128Byte_V128Byte", 1142},
+    {"Sve2_BitwiseSelect_V128Int16_V128Int16_V128Int16", 1143},
+    {"Sve2_BitwiseSelect_V128Int32_V128Int32_V128Int32", 1144},
+    {"Sve2_BitwiseSelect_V128Int64_V128Int64_V128Int64", 1145},
+    {"Sve2_BitwiseSelect_V128SByte_V128SByte_V128SByte", 1142},
+    {"Sve2_BitwiseSelect_V128UInt16_V128UInt16_V128UInt16", 1143},
+    {"Sve2_BitwiseSelect_V128UInt32_V128UInt32_V128UInt32", 1144},
+    {"Sve2_BitwiseSelect_V128UInt64_V128UInt64_V128UInt64", 1145},
+    {"Sve2_ConvertToDoubleOdd_V128Single", 1223},
+    {"Sve2_ConvertToSingleEvenRoundToOdd_V128Double", 1224},
+    {"Sve2_ConvertToSingleOddRoundToOdd_V128Single_V128Double", 1155},
+    {"Sve2_ConvertToSingleOdd_V128Single_V128Double", 1154},
+    {"Sve2_CountMatchingElementsIn128BitSegments_V128Byte_V128Byte", 1158},
+    {"Sve2_CountMatchingElementsIn128BitSegments_V128SByte_V128SByte", 1158},
+    {"Sve2_CountMatchingElements_V128Int32_V128Int32_V128Int32", 1156},
+    {"Sve2_CountMatchingElements_V128Int64_V128Int64_V128Int64", 1157},
+    {"Sve2_CountMatchingElements_V128UInt32_V128UInt32_V128UInt32", 1156},
+    {"Sve2_CountMatchingElements_V128UInt64_V128UInt64_V128UInt64", 1157},
+    {"Sve2_CreateWhileGreaterThanMaskByte_Int32_Int32", 1159},
+    {"Sve2_CreateWhileGreaterThanMaskByte_Int64_Int64", 1160},
+    {"Sve2_CreateWhileGreaterThanMaskByte_UInt32_UInt32", 1161},
+    {"Sve2_CreateWhileGreaterThanMaskByte_UInt64_UInt64", 1162},
+    {"Sve2_CreateWhileGreaterThanMaskDouble_Int32_Int32", 1163},
+    {"Sve2_CreateWhileGreaterThanMaskDouble_Int64_Int64", 1164},
+    {"Sve2_CreateWhileGreaterThanMaskDouble_UInt32_UInt32", 1165},
+    {"Sve2_CreateWhileGreaterThanMaskDouble_UInt64_UInt64", 1166},
+    {"Sve2_CreateWhileGreaterThanMaskInt16_Int32_Int32", 1167},
+    {"Sve2_CreateWhileGreaterThanMaskInt16_Int64_Int64", 1168},
+    {"Sve2_CreateWhileGreaterThanMaskInt16_UInt32_UInt32", 1169},
+    {"Sve2_CreateWhileGreaterThanMaskInt16_UInt64_UInt64", 1170},
+    {"Sve2_CreateWhileGreaterThanMaskInt32_Int32_Int32", 1171},
+    {"Sve2_CreateWhileGreaterThanMaskInt32_Int64_Int64", 1172},
+    {"Sve2_CreateWhileGreaterThanMaskInt32_UInt32_UInt32", 1173},
+    {"Sve2_CreateWhileGreaterThanMaskInt32_UInt64_UInt64", 1174},
+    {"Sve2_CreateWhileGreaterThanMaskInt64_Int32_Int32", 1175},
+    {"Sve2_CreateWhileGreaterThanMaskInt64_Int64_Int64", 1176},
+    {"Sve2_CreateWhileGreaterThanMaskInt64_UInt32_UInt32", 1177},
+    {"Sve2_CreateWhileGreaterThanMaskInt64_UInt64_UInt64", 1178},
+    {"Sve2_CreateWhileGreaterThanMaskSByte_Int32_Int32", 1159},
+    {"Sve2_CreateWhileGreaterThanMaskSByte_Int64_Int64", 1160},
+    {"Sve2_CreateWhileGreaterThanMaskSByte_UInt32_UInt32", 1161},
+    {"Sve2_CreateWhileGreaterThanMaskSByte_UInt64_UInt64", 1162},
+    {"Sve2_CreateWhileGreaterThanMaskSingle_Int32_Int32", 1179},
+    {"Sve2_CreateWhileGreaterThanMaskSingle_Int64_Int64", 1180},
+    {"Sve2_CreateWhileGreaterThanMaskSingle_UInt32_UInt32", 1181},
+    {"Sve2_CreateWhileGreaterThanMaskSingle_UInt64_UInt64", 1182},
+    {"Sve2_CreateWhileGreaterThanMaskUInt16_Int32_Int32", 1167},
+    {"Sve2_CreateWhileGreaterThanMaskUInt16_Int64_Int64", 1168},
+    {"Sve2_CreateWhileGreaterThanMaskUInt16_UInt32_UInt32", 1169},
+    {"Sve2_CreateWhileGreaterThanMaskUInt16_UInt64_UInt64", 1170},
+    {"Sve2_CreateWhileGreaterThanMaskUInt32_Int32_Int32", 1171},
+    {"Sve2_CreateWhileGreaterThanMaskUInt32_Int64_Int64", 1172},
+    {"Sve2_CreateWhileGreaterThanMaskUInt32_UInt32_UInt32", 1173},
+    {"Sve2_CreateWhileGreaterThanMaskUInt32_UInt64_UInt64", 1174},
+    {"Sve2_CreateWhileGreaterThanMaskUInt64_Int32_Int32", 1175},
+    {"Sve2_CreateWhileGreaterThanMaskUInt64_Int64_Int64", 1176},
+    {"Sve2_CreateWhileGreaterThanMaskUInt64_UInt32_UInt32", 1177},
+    {"Sve2_CreateWhileGreaterThanMaskUInt64_UInt64_UInt64", 1178},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskByte_Int32_Int32", 1183},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskByte_Int64_Int64", 1184},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskByte_UInt32_UInt32", 1185},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskByte_UInt64_UInt64", 1186},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskDouble_Int32_Int32", 1187},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskDouble_Int64_Int64", 1188},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskDouble_UInt32_UInt32", 1189},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskDouble_UInt64_UInt64", 1190},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt16_Int32_Int32", 1191},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt16_Int64_Int64", 1192},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt16_UInt32_UInt32", 1193},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt16_UInt64_UInt64", 1194},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt32_Int32_Int32", 1195},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt32_Int64_Int64", 1196},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt32_UInt32_UInt32", 1197},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt32_UInt64_UInt64", 1198},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt64_Int32_Int32", 1199},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt64_Int64_Int64", 1200},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt64_UInt32_UInt32", 1201},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskInt64_UInt64_UInt64", 1202},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskSByte_Int32_Int32", 1183},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskSByte_Int64_Int64", 1184},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskSByte_UInt32_UInt32", 1185},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskSByte_UInt64_UInt64", 1186},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskSingle_Int32_Int32", 1203},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskSingle_Int64_Int64", 1204},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskSingle_UInt32_UInt32", 1205},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskSingle_UInt64_UInt64", 1206},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt16_Int32_Int32", 1191},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt16_Int64_Int64", 1192},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt16_UInt32_UInt32", 1193},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt16_UInt64_UInt64", 1194},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt32_Int32_Int32", 1195},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt32_Int64_Int64", 1196},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt32_UInt32_UInt32", 1197},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt32_UInt64_UInt64", 1198},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt64_Int32_Int32", 1199},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt64_Int64_Int64", 1200},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt64_UInt32_UInt32", 1201},
+    {"Sve2_CreateWhileGreaterThanOrEqualMaskUInt64_UInt64_UInt64", 1202},
+    {"Sve2_CreateWhileReadAfterWriteMaskByte_PByte_PByte", 1207},
+    {"Sve2_CreateWhileReadAfterWriteMaskDouble_PDouble_PDouble", 1208},
+    {"Sve2_CreateWhileReadAfterWriteMaskInt16_PInt16_PInt16", 1209},
+    {"Sve2_CreateWhileReadAfterWriteMaskInt32_PInt32_PInt32", 1210},
+    {"Sve2_CreateWhileReadAfterWriteMaskInt64_PInt64_PInt64", 1211},
+    {"Sve2_CreateWhileReadAfterWriteMaskSByte_PSByte_PSByte", 1207},
+    {"Sve2_CreateWhileReadAfterWriteMaskSingle_PSingle_PSingle", 1212},
+    {"Sve2_CreateWhileReadAfterWriteMaskUInt16_PUInt16_PUInt16", 1209},
+    {"Sve2_CreateWhileReadAfterWriteMaskUInt32_PUInt32_PUInt32", 1210},
+    {"Sve2_CreateWhileReadAfterWriteMaskUInt64_PUInt64_PUInt64", 1211},
+    {"Sve2_CreateWhileWriteAfterReadMaskByte_PByte_PByte", 1213},
+    {"Sve2_CreateWhileWriteAfterReadMaskDouble_PDouble_PDouble", 1214},
+    {"Sve2_CreateWhileWriteAfterReadMaskInt16_PInt16_PInt16", 1215},
+    {"Sve2_CreateWhileWriteAfterReadMaskInt32_PInt32_PInt32", 1216},
+    {"Sve2_CreateWhileWriteAfterReadMaskInt64_PInt64_PInt64", 1217},
+    {"Sve2_CreateWhileWriteAfterReadMaskSByte_PSByte_PSByte", 1213},
+    {"Sve2_CreateWhileWriteAfterReadMaskSingle_PSingle_PSingle", 1218},
+    {"Sve2_CreateWhileWriteAfterReadMaskUInt16_PUInt16_PUInt16", 1215},
+    {"Sve2_CreateWhileWriteAfterReadMaskUInt32_PUInt32_PUInt32", 1216},
+    {"Sve2_CreateWhileWriteAfterReadMaskUInt64_PUInt64_PUInt64", 1217},
+    {"Sve2_DotProductRotateComplexBySelectedIndex_V128Int32_V128SByte_V128SByte_Byte_Byte", 1221},
+    {"Sve2_DotProductRotateComplexBySelectedIndex_V128Int64_V128Int16_V128Int16_Byte_Byte", 1222},
+    {"Sve2_DotProductRotateComplex_V128Int32_V128SByte_V128SByte_Byte", 1219},
+    {"Sve2_DotProductRotateComplex_V128Int64_V128Int16_V128Int16_Byte", 1220},
+    {"Sve2_FusedAddHalving_V128Byte_V128Byte", 1225},
+    {"Sve2_FusedAddHalving_V128Int16_V128Int16", 1226},
+    {"Sve2_FusedAddHalving_V128Int32_V128Int32", 1227},
+    {"Sve2_FusedAddHalving_V128Int64_V128Int64", 1228},
+    {"Sve2_FusedAddHalving_V128SByte_V128SByte", 1229},
+    {"Sve2_FusedAddHalving_V128UInt16_V128UInt16", 1230},
+    {"Sve2_FusedAddHalving_V128UInt32_V128UInt32", 1231},
+    {"Sve2_FusedAddHalving_V128UInt64_V128UInt64", 1232},
+    {"Sve2_FusedAddRoundedHalving_V128Byte_V128Byte", 1241},
+    {"Sve2_FusedAddRoundedHalving_V128Int16_V128Int16", 1242},
+    {"Sve2_FusedAddRoundedHalving_V128Int32_V128Int32", 1243},
+    {"Sve2_FusedAddRoundedHalving_V128Int64_V128Int64", 1244},
+    {"Sve2_FusedAddRoundedHalving_V128SByte_V128SByte", 1245},
+    {"Sve2_FusedAddRoundedHalving_V128UInt16_V128UInt16", 1246},
+    {"Sve2_FusedAddRoundedHalving_V128UInt32_V128UInt32", 1247},
+    {"Sve2_FusedAddRoundedHalving_V128UInt64_V128UInt64", 1248},
+    {"Sve2_FusedSubtractHalving_V128Byte_V128Byte", 1233},
+    {"Sve2_FusedSubtractHalving_V128Int16_V128Int16", 1234},
+    {"Sve2_FusedSubtractHalving_V128Int32_V128Int32", 1235},
+    {"Sve2_FusedSubtractHalving_V128Int64_V128Int64", 1236},
+    {"Sve2_FusedSubtractHalving_V128SByte_V128SByte", 1237},
+    {"Sve2_FusedSubtractHalving_V128UInt16_V128UInt16", 1238},
+    {"Sve2_FusedSubtractHalving_V128UInt32_V128UInt32", 1239},
+    {"Sve2_FusedSubtractHalving_V128UInt64_V128UInt64", 1240},
+    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128Int32_PByte_V128UInt32", 1249},
+    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128Int64_PByte_V128Int64", 1251},
+    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128Int64_PByte_V128UInt64", 1251},
+    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128Int64_V128UInt64", 1250},
+    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128UInt32_PByte_V128UInt32", 1249},
+    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128UInt64_PByte_V128Int64", 1251},
+    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128UInt64_PByte_V128UInt64", 1251},
+    {"Sve2_GatherVectorByteZeroExtendNonTemporal_V128UInt64_V128UInt64", 1250},
+    {"Sve2_GatherVectorInt16SignExtendNonTemporal_V128Int64_PInt16_V128Int64", 1253},
+    {"Sve2_GatherVectorInt16SignExtendNonTemporal_V128Int64_PInt16_V128UInt64", 1253},
+    {"Sve2_GatherVectorInt16SignExtendNonTemporal_V128Int64_V128UInt64", 1252},
+    {"Sve2_GatherVectorInt16SignExtendNonTemporal_V128UInt64_PInt16_V128Int64", 1253},
+    {"Sve2_GatherVectorInt16SignExtendNonTemporal_V128UInt64_PInt16_V128UInt64", 1253},
+    {"Sve2_GatherVectorInt16SignExtendNonTemporal_V128UInt64_V128UInt64", 1252},
+    {"Sve2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_V128Int32_PInt16_V128UInt32", 1254},
+    {"Sve2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_V128Int64_PInt16_V128Int64", 1255},
+    {"Sve2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_V128Int64_PInt16_V128UInt64", 1255},
+    {"Sve2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_V128UInt32_PInt16_V128UInt32", 1254},
+    {"Sve2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_V128UInt64_PInt16_V128Int64", 1255},
+    {"Sve2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_V128UInt64_PInt16_V128UInt64", 1255},
+    {"Sve2_GatherVectorInt32SignExtendNonTemporal_V128Int64_PInt32_V128Int64", 1257},
+    {"Sve2_GatherVectorInt32SignExtendNonTemporal_V128Int64_PInt32_V128UInt64", 1257},
+    {"Sve2_GatherVectorInt32SignExtendNonTemporal_V128Int64_V128UInt64", 1256},
+    {"Sve2_GatherVectorInt32SignExtendNonTemporal_V128UInt64_PInt32_V128Int64", 1257},
+    {"Sve2_GatherVectorInt32SignExtendNonTemporal_V128UInt64_PInt32_V128UInt64", 1257},
+    {"Sve2_GatherVectorInt32SignExtendNonTemporal_V128UInt64_V128UInt64", 1256},
+    {"Sve2_GatherVectorInt32WithByteOffsetsSignExtendNonTemporal_V128Int64_PInt32_V128Int64", 1258},
+    {"Sve2_GatherVectorInt32WithByteOffsetsSignExtendNonTemporal_V128Int64_PInt32_V128UInt64", 1258},
+    {"Sve2_GatherVectorInt32WithByteOffsetsSignExtendNonTemporal_V128UInt64_PInt32_V128Int64", 1258},
+    {"Sve2_GatherVectorInt32WithByteOffsetsSignExtendNonTemporal_V128UInt64_PInt32_V128UInt64", 1258},
+    {"Sve2_GatherVectorNonTemporal_V128Double_PDouble_V128Int64", 1260},
+    {"Sve2_GatherVectorNonTemporal_V128Double_PDouble_V128UInt64", 1260},
+    {"Sve2_GatherVectorNonTemporal_V128Double_V128UInt64", 1259},
+    {"Sve2_GatherVectorNonTemporal_V128Int64_PInt64_V128Int64", 1262},
+    {"Sve2_GatherVectorNonTemporal_V128Int64_PInt64_V128UInt64", 1262},
+    {"Sve2_GatherVectorNonTemporal_V128Int64_V128UInt64", 1261},
+    {"Sve2_GatherVectorNonTemporal_V128UInt64_PUInt64_V128Int64", 1262},
+    {"Sve2_GatherVectorNonTemporal_V128UInt64_PUInt64_V128UInt64", 1262},
+    {"Sve2_GatherVectorNonTemporal_V128UInt64_V128UInt64", 1261},
+    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128Int32_PSByte_V128UInt32", 1267},
+    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128Int64_PSByte_V128Int64", 1269},
+    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128Int64_PSByte_V128UInt64", 1269},
+    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128Int64_V128UInt64", 1268},
+    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128UInt32_PSByte_V128UInt32", 1267},
+    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128UInt64_PSByte_V128Int64", 1269},
+    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128UInt64_PSByte_V128UInt64", 1269},
+    {"Sve2_GatherVectorSByteSignExtendNonTemporal_V128UInt64_V128UInt64", 1268},
+    {"Sve2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_V128Int32_PUInt16_V128UInt32", 1270},
+    {"Sve2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_V128Int64_PUInt16_V128Int64", 1271},
+    {"Sve2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_V128Int64_PUInt16_V128UInt64", 1271},
+    {"Sve2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_V128UInt32_PUInt16_V128UInt32", 1270},
+    {"Sve2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_V128UInt64_PUInt16_V128Int64", 1271},
+    {"Sve2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_V128UInt64_PUInt16_V128UInt64", 1271},
+    {"Sve2_GatherVectorUInt16ZeroExtendNonTemporal_V128Int64_PUInt16_V128Int64", 1273},
+    {"Sve2_GatherVectorUInt16ZeroExtendNonTemporal_V128Int64_PUInt16_V128UInt64", 1273},
+    {"Sve2_GatherVectorUInt16ZeroExtendNonTemporal_V128Int64_V128UInt64", 1272},
+    {"Sve2_GatherVectorUInt16ZeroExtendNonTemporal_V128UInt64_PUInt16_V128Int64", 1273},
+    {"Sve2_GatherVectorUInt16ZeroExtendNonTemporal_V128UInt64_PUInt16_V128UInt64", 1273},
+    {"Sve2_GatherVectorUInt16ZeroExtendNonTemporal_V128UInt64_V128UInt64", 1272},
+    {"Sve2_GatherVectorUInt32WithByteOffsetsZeroExtendNonTemporal_V128Int64_PUInt32_V128Int64", 1274},
+    {"Sve2_GatherVectorUInt32WithByteOffsetsZeroExtendNonTemporal_V128Int64_PUInt32_V128UInt64", 1274},
+    {"Sve2_GatherVectorUInt32WithByteOffsetsZeroExtendNonTemporal_V128UInt64_PUInt32_V128Int64", 1274},
+    {"Sve2_GatherVectorUInt32WithByteOffsetsZeroExtendNonTemporal_V128UInt64_PUInt32_V128UInt64", 1274},
+    {"Sve2_GatherVectorUInt32ZeroExtendNonTemporal_V128Int64_PUInt32_V128Int64", 1276},
+    {"Sve2_GatherVectorUInt32ZeroExtendNonTemporal_V128Int64_PUInt32_V128UInt64", 1276},
+    {"Sve2_GatherVectorUInt32ZeroExtendNonTemporal_V128Int64_V128UInt64", 1275},
+    {"Sve2_GatherVectorUInt32ZeroExtendNonTemporal_V128UInt64_PUInt32_V128Int64", 1276},
+    {"Sve2_GatherVectorUInt32ZeroExtendNonTemporal_V128UInt64_PUInt32_V128UInt64", 1276},
+    {"Sve2_GatherVectorUInt32ZeroExtendNonTemporal_V128UInt64_V128UInt64", 1275},
+    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128Double_PDouble_V128Int64", 1263},
+    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128Double_PDouble_V128UInt64", 1263},
+    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128Int32_PInt32_V128UInt32", 1264},
+    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128Int64_PInt64_V128Int64", 1265},
+    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128Int64_PInt64_V128UInt64", 1265},
+    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128Single_PSingle_V128UInt32", 1266},
+    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128UInt32_PUInt32_V128UInt32", 1264},
+    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128UInt64_PUInt64_V128Int64", 1265},
+    {"Sve2_GatherVectorWithByteOffsetsNonTemporal_V128UInt64_PUInt64_V128UInt64", 1265},
+    {"Sve2_InterleavingXorEvenOdd_V128Byte_V128Byte_V128Byte", 1277},
+    {"Sve2_InterleavingXorEvenOdd_V128Int16_V128Int16_V128Int16", 1278},
+    {"Sve2_InterleavingXorEvenOdd_V128Int32_V128Int32_V128Int32", 1279},
+    {"Sve2_InterleavingXorEvenOdd_V128Int64_V128Int64_V128Int64", 1280},
+    {"Sve2_InterleavingXorEvenOdd_V128SByte_V128SByte_V128SByte", 1277},
+    {"Sve2_InterleavingXorEvenOdd_V128UInt16_V128UInt16_V128UInt16", 1278},
+    {"Sve2_InterleavingXorEvenOdd_V128UInt32_V128UInt32_V128UInt32", 1279},
+    {"Sve2_InterleavingXorEvenOdd_V128UInt64_V128UInt64_V128UInt64", 1280},
+    {"Sve2_InterleavingXorOddEven_V128Byte_V128Byte_V128Byte", 1281},
+    {"Sve2_InterleavingXorOddEven_V128Int16_V128Int16_V128Int16", 1282},
+    {"Sve2_InterleavingXorOddEven_V128Int32_V128Int32_V128Int32", 1283},
+    {"Sve2_InterleavingXorOddEven_V128Int64_V128Int64_V128Int64", 1284},
+    {"Sve2_InterleavingXorOddEven_V128SByte_V128SByte_V128SByte", 1281},
+    {"Sve2_InterleavingXorOddEven_V128UInt16_V128UInt16_V128UInt16", 1282},
+    {"Sve2_InterleavingXorOddEven_V128UInt32_V128UInt32_V128UInt32", 1283},
+    {"Sve2_InterleavingXorOddEven_V128UInt64_V128UInt64_V128UInt64", 1284},
+    {"Sve2_Log2_V128Double", 1286},
+    {"Sve2_Log2_V128Single", 1285},
+    {"Sve2_Match_V128Byte_V128Byte_V128Byte", 1287},
+    {"Sve2_Match_V128Int16_V128Int16_V128Int16", 1288},
+    {"Sve2_Match_V128SByte_V128SByte_V128SByte", 1287},
+    {"Sve2_Match_V128UInt16_V128UInt16_V128UInt16", 1288},
+    {"Sve2_MaxNumberPairwise_V128Double_V128Double", 1289},
+    {"Sve2_MaxNumberPairwise_V128Single_V128Single", 1290},
+    {"Sve2_MaxPairwise_V128Byte_V128Byte", 1291},
+    {"Sve2_MaxPairwise_V128Double_V128Double", 1292},
+    {"Sve2_MaxPairwise_V128Int16_V128Int16", 1293},
+    {"Sve2_MaxPairwise_V128Int32_V128Int32", 1294},
+    {"Sve2_MaxPairwise_V128Int64_V128Int64", 1295},
+    {"Sve2_MaxPairwise_V128SByte_V128SByte", 1296},
+    {"Sve2_MaxPairwise_V128Single_V128Single", 1297},
+    {"Sve2_MaxPairwise_V128UInt16_V128UInt16", 1298},
+    {"Sve2_MaxPairwise_V128UInt32_V128UInt32", 1299},
+    {"Sve2_MaxPairwise_V128UInt64_V128UInt64", 1300},
+    {"Sve2_MinNumberPairwise_V128Double_V128Double", 1301},
+    {"Sve2_MinNumberPairwise_V128Single_V128Single", 1302},
+    {"Sve2_MinPairwise_V128Byte_V128Byte", 1303},
+    {"Sve2_MinPairwise_V128Double_V128Double", 1304},
+    {"Sve2_MinPairwise_V128Int16_V128Int16", 1305},
+    {"Sve2_MinPairwise_V128Int32_V128Int32", 1306},
+    {"Sve2_MinPairwise_V128Int64_V128Int64", 1307},
+    {"Sve2_MinPairwise_V128SByte_V128SByte", 1308},
+    {"Sve2_MinPairwise_V128Single_V128Single", 1309},
+    {"Sve2_MinPairwise_V128UInt16_V128UInt16", 1310},
+    {"Sve2_MinPairwise_V128UInt32_V128UInt32", 1311},
+    {"Sve2_MinPairwise_V128UInt64_V128UInt64", 1312},
+    {"Sve2_MultiplyAddBySelectedScalar_V128Int16_V128Int16_V128Int16_Byte", 1313},
+    {"Sve2_MultiplyAddBySelectedScalar_V128Int32_V128Int32_V128Int32_Byte", 1314},
+    {"Sve2_MultiplyAddBySelectedScalar_V128Int64_V128Int64_V128Int64_Byte", 1315},
+    {"Sve2_MultiplyAddBySelectedScalar_V128UInt16_V128UInt16_V128UInt16_Byte", 1313},
+    {"Sve2_MultiplyAddBySelectedScalar_V128UInt32_V128UInt32_V128UInt32_Byte", 1314},
+    {"Sve2_MultiplyAddBySelectedScalar_V128UInt64_V128UInt64_V128UInt64_Byte", 1315},
+    {"Sve2_MultiplyAddRotateComplexBySelectedScalar_V128Int16_V128Int16_V128Int16_Byte_Byte", 1320},
+    {"Sve2_MultiplyAddRotateComplexBySelectedScalar_V128Int32_V128Int32_V128Int32_Byte_Byte", 1321},
+    {"Sve2_MultiplyAddRotateComplexBySelectedScalar_V128UInt16_V128UInt16_V128UInt16_Byte_Byte", 1320},
+    {"Sve2_MultiplyAddRotateComplexBySelectedScalar_V128UInt32_V128UInt32_V128UInt32_Byte_Byte", 1321},
+    {"Sve2_MultiplyAddRotateComplex_V128Byte_V128Byte_V128Byte_Byte", 1316},
+    {"Sve2_MultiplyAddRotateComplex_V128Int16_V128Int16_V128Int16_Byte", 1317},
+    {"Sve2_MultiplyAddRotateComplex_V128Int32_V128Int32_V128Int32_Byte", 1318},
+    {"Sve2_MultiplyAddRotateComplex_V128Int64_V128Int64_V128Int64_Byte", 1319},
+    {"Sve2_MultiplyAddRotateComplex_V128SByte_V128SByte_V128SByte_Byte", 1316},
+    {"Sve2_MultiplyAddRotateComplex_V128UInt16_V128UInt16_V128UInt16_Byte", 1317},
+    {"Sve2_MultiplyAddRotateComplex_V128UInt32_V128UInt32_V128UInt32_Byte", 1318},
+    {"Sve2_MultiplyAddRotateComplex_V128UInt64_V128UInt64_V128UInt64_Byte", 1319},
+    {"Sve2_MultiplyAddRoundedDoublingSaturateHighRotateComplexBySelectedScalar_V128Int16_V128Int16_V128Int16_Byte_Byte", 1326},
+    {"Sve2_MultiplyAddRoundedDoublingSaturateHighRotateComplexBySelectedScalar_V128Int32_V128Int32_V128Int32_Byte_Byte", 1327},
+    {"Sve2_MultiplyAddRoundedDoublingSaturateHighRotateComplex_V128Int16_V128Int16_V128Int16_Byte", 1322},
+    {"Sve2_MultiplyAddRoundedDoublingSaturateHighRotateComplex_V128Int32_V128Int32_V128Int32_Byte", 1323},
+    {"Sve2_MultiplyAddRoundedDoublingSaturateHighRotateComplex_V128Int64_V128Int64_V128Int64_Byte", 1324},
+    {"Sve2_MultiplyAddRoundedDoublingSaturateHighRotateComplex_V128SByte_V128SByte_V128SByte_Byte", 1325},
+    {"Sve2_MultiplyBySelectedScalarWideningEvenAndAdd_V128Int32_V128Int16_V128Int16_Byte", 1334},
+    {"Sve2_MultiplyBySelectedScalarWideningEvenAndAdd_V128Int64_V128Int32_V128Int32_Byte", 1335},
+    {"Sve2_MultiplyBySelectedScalarWideningEvenAndAdd_V128UInt32_V128UInt16_V128UInt16_Byte", 1336},
+    {"Sve2_MultiplyBySelectedScalarWideningEvenAndAdd_V128UInt64_V128UInt32_V128UInt32_Byte", 1337},
+    {"Sve2_MultiplyBySelectedScalarWideningEvenAndSubtract_V128Int32_V128Int16_V128Int16_Byte", 1360},
+    {"Sve2_MultiplyBySelectedScalarWideningEvenAndSubtract_V128Int64_V128Int32_V128Int32_Byte", 1361},
+    {"Sve2_MultiplyBySelectedScalarWideningEvenAndSubtract_V128UInt32_V128UInt16_V128UInt16_Byte", 1362},
+    {"Sve2_MultiplyBySelectedScalarWideningEvenAndSubtract_V128UInt64_V128UInt32_V128UInt32_Byte", 1363},
+    {"Sve2_MultiplyBySelectedScalarWideningEven_V128Int16_V128Int16_Byte", 1387},
+    {"Sve2_MultiplyBySelectedScalarWideningEven_V128Int32_V128Int32_Byte", 1388},
+    {"Sve2_MultiplyBySelectedScalarWideningEven_V128UInt16_V128UInt16_Byte", 1389},
+    {"Sve2_MultiplyBySelectedScalarWideningEven_V128UInt32_V128UInt32_Byte", 1390},
+    {"Sve2_MultiplyBySelectedScalarWideningOddAndAdd_V128Int32_V128Int16_V128Int16_Byte", 1344},
+    {"Sve2_MultiplyBySelectedScalarWideningOddAndAdd_V128Int64_V128Int32_V128Int32_Byte", 1345},
+    {"Sve2_MultiplyBySelectedScalarWideningOddAndAdd_V128UInt32_V128UInt16_V128UInt16_Byte", 1346},
+    {"Sve2_MultiplyBySelectedScalarWideningOddAndAdd_V128UInt64_V128UInt32_V128UInt32_Byte", 1347},
+    {"Sve2_MultiplyBySelectedScalarWideningOddAndSubtract_V128Int32_V128Int16_V128Int16_Byte", 1370},
+    {"Sve2_MultiplyBySelectedScalarWideningOddAndSubtract_V128Int64_V128Int32_V128Int32_Byte", 1371},
+    {"Sve2_MultiplyBySelectedScalarWideningOddAndSubtract_V128UInt32_V128UInt16_V128UInt16_Byte", 1372},
+    {"Sve2_MultiplyBySelectedScalarWideningOddAndSubtract_V128UInt64_V128UInt32_V128UInt32_Byte", 1373},
+    {"Sve2_MultiplyBySelectedScalarWideningOdd_V128Int16_V128Int16_Byte", 1397},
+    {"Sve2_MultiplyBySelectedScalarWideningOdd_V128Int32_V128Int32_Byte", 1398},
+    {"Sve2_MultiplyBySelectedScalarWideningOdd_V128UInt16_V128UInt16_Byte", 1399},
+    {"Sve2_MultiplyBySelectedScalarWideningOdd_V128UInt32_V128UInt32_Byte", 1400},
+    {"Sve2_MultiplyBySelectedScalar_V128Int16_V128Int16_Byte", 1348},
+    {"Sve2_MultiplyBySelectedScalar_V128Int32_V128Int32_Byte", 1349},
+    {"Sve2_MultiplyBySelectedScalar_V128Int64_V128Int64_Byte", 1350},
+    {"Sve2_MultiplyBySelectedScalar_V128UInt16_V128UInt16_Byte", 1348},
+    {"Sve2_MultiplyBySelectedScalar_V128UInt32_V128UInt32_Byte", 1349},
+    {"Sve2_MultiplyBySelectedScalar_V128UInt64_V128UInt64_Byte", 1350},
+    {"Sve2_MultiplyDoublingBySelectedScalarSaturateHigh_V128Int16_V128Int16_Byte", 1374},
+    {"Sve2_MultiplyDoublingBySelectedScalarSaturateHigh_V128Int32_V128Int32_Byte", 1375},
+    {"Sve2_MultiplyDoublingBySelectedScalarSaturateHigh_V128Int64_V128Int64_Byte", 1376},
+    {"Sve2_MultiplyDoublingSaturateHigh_V128Int16_V128Int16", 1378},
+    {"Sve2_MultiplyDoublingSaturateHigh_V128Int32_V128Int32", 1379},
+    {"Sve2_MultiplyDoublingSaturateHigh_V128Int64_V128Int64", 1380},
+    {"Sve2_MultiplyDoublingSaturateHigh_V128SByte_V128SByte", 1377},
+    {"Sve2_MultiplyDoublingWideningAndAddSaturateEvenOdd_V128Int16_V128SByte_V128SByte", 1411},
+    {"Sve2_MultiplyDoublingWideningAndAddSaturateEvenOdd_V128Int32_V128Int16_V128Int16", 1412},
+    {"Sve2_MultiplyDoublingWideningAndAddSaturateEvenOdd_V128Int64_V128Int32_V128Int32", 1413},
+    {"Sve2_MultiplyDoublingWideningAndAddSaturateEven_V128Int16_V128SByte_V128SByte", 1408},
+    {"Sve2_MultiplyDoublingWideningAndAddSaturateEven_V128Int32_V128Int16_V128Int16", 1409},
+    {"Sve2_MultiplyDoublingWideningAndAddSaturateEven_V128Int64_V128Int32_V128Int32", 1410},
+    {"Sve2_MultiplyDoublingWideningAndAddSaturateOdd_V128Int16_V128SByte_V128SByte", 1414},
+    {"Sve2_MultiplyDoublingWideningAndAddSaturateOdd_V128Int32_V128Int16_V128Int16", 1415},
+    {"Sve2_MultiplyDoublingWideningAndAddSaturateOdd_V128Int64_V128Int32_V128Int32", 1416},
+    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateEvenOdd_V128Int16_V128SByte_V128SByte", 1420},
+    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateEvenOdd_V128Int32_V128Int16_V128Int16", 1421},
+    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateEvenOdd_V128Int64_V128Int32_V128Int32", 1422},
+    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateEven_V128Int16_V128SByte_V128SByte", 1417},
+    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateEven_V128Int32_V128Int16_V128Int16", 1418},
+    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateEven_V128Int64_V128Int32_V128Int32", 1419},
+    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateOdd_V128Int16_V128SByte_V128SByte", 1423},
+    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateOdd_V128Int32_V128Int16_V128Int16", 1424},
+    {"Sve2_MultiplyDoublingWideningAndSubtractSaturateOdd_V128Int64_V128Int32_V128Int32", 1425},
+    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndAddSaturateEven_V128Int32_V128Int16_V128Int16_Byte", 1426},
+    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndAddSaturateEven_V128Int64_V128Int32_V128Int32_Byte", 1427},
+    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndAddSaturateOdd_V128Int32_V128Int16_V128Int16_Byte", 1428},
+    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndAddSaturateOdd_V128Int64_V128Int32_V128Int32_Byte", 1429},
+    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndSubtractSaturateEven_V128Int32_V128Int16_V128Int16_Byte", 1430},
+    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndSubtractSaturateEven_V128Int64_V128Int32_V128Int32_Byte", 1431},
+    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndSubtractSaturateOdd_V128Int32_V128Int16_V128Int16_Byte", 1432},
+    {"Sve2_MultiplyDoublingWideningBySelectedScalarAndSubtractSaturateOdd_V128Int64_V128Int32_V128Int32_Byte", 1433},
+    {"Sve2_MultiplyDoublingWideningSaturateEvenBySelectedScalar_V128Int16_V128Int16_Byte", 1437},
+    {"Sve2_MultiplyDoublingWideningSaturateEvenBySelectedScalar_V128Int32_V128Int32_Byte", 1438},
+    {"Sve2_MultiplyDoublingWideningSaturateEven_V128Int16_V128Int16", 1435},
+    {"Sve2_MultiplyDoublingWideningSaturateEven_V128Int32_V128Int32", 1436},
+    {"Sve2_MultiplyDoublingWideningSaturateEven_V128SByte_V128SByte", 1434},
+    {"Sve2_MultiplyDoublingWideningSaturateOddBySelectedScalar_V128Int16_V128Int16_Byte", 1442},
+    {"Sve2_MultiplyDoublingWideningSaturateOddBySelectedScalar_V128Int32_V128Int32_Byte", 1443},
+    {"Sve2_MultiplyDoublingWideningSaturateOdd_V128Int16_V128Int16", 1440},
+    {"Sve2_MultiplyDoublingWideningSaturateOdd_V128Int32_V128Int32", 1441},
+    {"Sve2_MultiplyDoublingWideningSaturateOdd_V128SByte_V128SByte", 1439},
+    {"Sve2_MultiplyRoundedDoublingBySelectedScalarSaturateHigh_V128Int16_V128Int16_Byte", 1444},
+    {"Sve2_MultiplyRoundedDoublingBySelectedScalarSaturateHigh_V128Int32_V128Int32_Byte", 1445},
+    {"Sve2_MultiplyRoundedDoublingBySelectedScalarSaturateHigh_V128Int64_V128Int64_Byte", 1446},
+    {"Sve2_MultiplyRoundedDoublingSaturateAndAddHigh_V128Int16_V128Int16_V128Int16", 1448},
+    {"Sve2_MultiplyRoundedDoublingSaturateAndAddHigh_V128Int32_V128Int32_V128Int32", 1449},
+    {"Sve2_MultiplyRoundedDoublingSaturateAndAddHigh_V128Int64_V128Int64_V128Int64", 1450},
+    {"Sve2_MultiplyRoundedDoublingSaturateAndAddHigh_V128SByte_V128SByte_V128SByte", 1447},
+    {"Sve2_MultiplyRoundedDoublingSaturateAndSubtractHigh_V128Int16_V128Int16_V128Int16", 1452},
+    {"Sve2_MultiplyRoundedDoublingSaturateAndSubtractHigh_V128Int32_V128Int32_V128Int32", 1453},
+    {"Sve2_MultiplyRoundedDoublingSaturateAndSubtractHigh_V128Int64_V128Int64_V128Int64", 1454},
+    {"Sve2_MultiplyRoundedDoublingSaturateAndSubtractHigh_V128SByte_V128SByte_V128SByte", 1451},
+    {"Sve2_MultiplyRoundedDoublingSaturateBySelectedScalarAndAddHigh_V128Int16_V128Int16_V128Int16_Byte", 1455},
+    {"Sve2_MultiplyRoundedDoublingSaturateBySelectedScalarAndAddHigh_V128Int32_V128Int32_V128Int32_Byte", 1456},
+    {"Sve2_MultiplyRoundedDoublingSaturateBySelectedScalarAndAddHigh_V128Int64_V128Int64_V128Int64_Byte", 1457},
+    {"Sve2_MultiplyRoundedDoublingSaturateBySelectedScalarAndSubtractHigh_V128Int16_V128Int16_V128Int16_Byte", 1458},
+    {"Sve2_MultiplyRoundedDoublingSaturateBySelectedScalarAndSubtractHigh_V128Int32_V128Int32_V128Int32_Byte", 1459},
+    {"Sve2_MultiplyRoundedDoublingSaturateBySelectedScalarAndSubtractHigh_V128Int64_V128Int64_V128Int64_Byte", 1460},
+    {"Sve2_MultiplyRoundedDoublingSaturateHigh_V128Int16_V128Int16", 1462},
+    {"Sve2_MultiplyRoundedDoublingSaturateHigh_V128Int32_V128Int32", 1463},
+    {"Sve2_MultiplyRoundedDoublingSaturateHigh_V128Int64_V128Int64", 1464},
+    {"Sve2_MultiplyRoundedDoublingSaturateHigh_V128SByte_V128SByte", 1461},
+    {"Sve2_MultiplySubtractBySelectedScalar_V128Int16_V128Int16_V128Int16_Byte", 1351},
+    {"Sve2_MultiplySubtractBySelectedScalar_V128Int32_V128Int32_V128Int32_Byte", 1352},
+    {"Sve2_MultiplySubtractBySelectedScalar_V128Int64_V128Int64_V128Int64_Byte", 1353},
+    {"Sve2_MultiplySubtractBySelectedScalar_V128UInt16_V128UInt16_V128UInt16_Byte", 1351},
+    {"Sve2_MultiplySubtractBySelectedScalar_V128UInt32_V128UInt32_V128UInt32_Byte", 1352},
+    {"Sve2_MultiplySubtractBySelectedScalar_V128UInt64_V128UInt64_V128UInt64_Byte", 1353},
+    {"Sve2_MultiplyWideningEvenAndAdd_V128Int16_V128SByte_V128SByte", 1328},
+    {"Sve2_MultiplyWideningEvenAndAdd_V128Int32_V128Int16_V128Int16", 1329},
+    {"Sve2_MultiplyWideningEvenAndAdd_V128Int64_V128Int32_V128Int32", 1330},
+    {"Sve2_MultiplyWideningEvenAndAdd_V128UInt16_V128Byte_V128Byte", 1331},
+    {"Sve2_MultiplyWideningEvenAndAdd_V128UInt32_V128UInt16_V128UInt16", 1332},
+    {"Sve2_MultiplyWideningEvenAndAdd_V128UInt64_V128UInt32_V128UInt32", 1333},
+    {"Sve2_MultiplyWideningEvenAndSubtract_V128Int16_V128SByte_V128SByte", 1354},
+    {"Sve2_MultiplyWideningEvenAndSubtract_V128Int32_V128Int16_V128Int16", 1355},
+    {"Sve2_MultiplyWideningEvenAndSubtract_V128Int64_V128Int32_V128Int32", 1356},
+    {"Sve2_MultiplyWideningEvenAndSubtract_V128UInt16_V128Byte_V128Byte", 1357},
+    {"Sve2_MultiplyWideningEvenAndSubtract_V128UInt32_V128UInt16_V128UInt16", 1358},
+    {"Sve2_MultiplyWideningEvenAndSubtract_V128UInt64_V128UInt32_V128UInt32", 1359},
+    {"Sve2_MultiplyWideningEven_V128Byte_V128Byte", 1384},
+    {"Sve2_MultiplyWideningEven_V128Int16_V128Int16", 1382},
+    {"Sve2_MultiplyWideningEven_V128Int32_V128Int32", 1383},
+    {"Sve2_MultiplyWideningEven_V128SByte_V128SByte", 1381},
+    {"Sve2_MultiplyWideningEven_V128UInt16_V128UInt16", 1385},
+    {"Sve2_MultiplyWideningEven_V128UInt32_V128UInt32", 1386},
+    {"Sve2_MultiplyWideningOddAndAdd_V128Int16_V128SByte_V128SByte", 1338},
+    {"Sve2_MultiplyWideningOddAndAdd_V128Int32_V128Int16_V128Int16", 1339},
+    {"Sve2_MultiplyWideningOddAndAdd_V128Int64_V128Int32_V128Int32", 1340},
+    {"Sve2_MultiplyWideningOddAndAdd_V128UInt16_V128Byte_V128Byte", 1341},
+    {"Sve2_MultiplyWideningOddAndAdd_V128UInt32_V128UInt16_V128UInt16", 1342},
+    {"Sve2_MultiplyWideningOddAndAdd_V128UInt64_V128UInt32_V128UInt32", 1343},
+    {"Sve2_MultiplyWideningOddAndSubtract_V128Int16_V128SByte_V128SByte", 1364},
+    {"Sve2_MultiplyWideningOddAndSubtract_V128Int32_V128Int16_V128Int16", 1365},
+    {"Sve2_MultiplyWideningOddAndSubtract_V128Int64_V128Int32_V128Int32", 1366},
+    {"Sve2_MultiplyWideningOddAndSubtract_V128UInt16_V128Byte_V128Byte", 1367},
+    {"Sve2_MultiplyWideningOddAndSubtract_V128UInt32_V128UInt16_V128UInt16", 1368},
+    {"Sve2_MultiplyWideningOddAndSubtract_V128UInt64_V128UInt32_V128UInt32", 1369},
+    {"Sve2_MultiplyWideningOdd_V128Byte_V128Byte", 1394},
+    {"Sve2_MultiplyWideningOdd_V128Int16_V128Int16", 1392},
+    {"Sve2_MultiplyWideningOdd_V128Int32_V128Int32", 1393},
+    {"Sve2_MultiplyWideningOdd_V128SByte_V128SByte", 1391},
+    {"Sve2_MultiplyWideningOdd_V128UInt16_V128UInt16", 1395},
+    {"Sve2_MultiplyWideningOdd_V128UInt32_V128UInt32", 1396},
+    {"Sve2_NegateSaturate_V128Int16", 1466},
+    {"Sve2_NegateSaturate_V128Int32", 1467},
+    {"Sve2_NegateSaturate_V128Int64", 1468},
+    {"Sve2_NegateSaturate_V128SByte", 1465},
+    {"Sve2_NoMatch_V128Byte_V128Byte_V128Byte", 1401},
+    {"Sve2_NoMatch_V128Int16_V128Int16_V128Int16", 1402},
+    {"Sve2_NoMatch_V128SByte_V128SByte_V128SByte", 1401},
+    {"Sve2_NoMatch_V128UInt16_V128UInt16_V128UInt16", 1402},
+    {"Sve2_PolynomialMultiplyWideningEven_V128Byte_V128Byte", 1404},
+    {"Sve2_PolynomialMultiplyWideningEven_V128UInt32_V128UInt32", 1405},
+    {"Sve2_PolynomialMultiplyWideningOdd_V128Byte_V128Byte", 1406},
+    {"Sve2_PolynomialMultiplyWideningOdd_V128UInt32_V128UInt32", 1407},
+    {"Sve2_PolynomialMultiply_V128Byte_V128Byte", 1403},
+    {"Sve2_PolynomialMultiply_V128SByte_V128SByte", 1403},
+    {"Sve2_ReciprocalEstimate_V128UInt32", 1469},
+    {"Sve2_ReciprocalSqrtEstimate_V128UInt32", 1470},
+    {"Sve2_SaturatingExtractNarrowingLower_V128Int16", 1471},
+    {"Sve2_SaturatingExtractNarrowingLower_V128Int32", 1472},
+    {"Sve2_SaturatingExtractNarrowingLower_V128Int64", 1473},
+    {"Sve2_SaturatingExtractNarrowingLower_V128UInt16", 1474},
+    {"Sve2_SaturatingExtractNarrowingLower_V128UInt32", 1475},
+    {"Sve2_SaturatingExtractNarrowingLower_V128UInt64", 1476},
+    {"Sve2_SaturatingExtractNarrowingUpper_V128Byte_V128UInt16", 1480},
+    {"Sve2_SaturatingExtractNarrowingUpper_V128Int16_V128Int32", 1478},
+    {"Sve2_SaturatingExtractNarrowingUpper_V128Int32_V128Int64", 1479},
+    {"Sve2_SaturatingExtractNarrowingUpper_V128SByte_V128Int16", 1477},
+    {"Sve2_SaturatingExtractNarrowingUpper_V128UInt16_V128UInt32", 1481},
+    {"Sve2_SaturatingExtractNarrowingUpper_V128UInt32_V128UInt64", 1482},
+    {"Sve2_SaturatingExtractUnsignedNarrowingLower_V128Int16", 1483},
+    {"Sve2_SaturatingExtractUnsignedNarrowingLower_V128Int32", 1484},
+    {"Sve2_SaturatingExtractUnsignedNarrowingLower_V128Int64", 1485},
+    {"Sve2_SaturatingExtractUnsignedNarrowingUpper_V128Byte_V128Int16", 1486},
+    {"Sve2_SaturatingExtractUnsignedNarrowingUpper_V128UInt16_V128Int32", 1487},
+    {"Sve2_SaturatingExtractUnsignedNarrowingUpper_V128UInt32_V128Int64", 1488},
+    {"Sve2_Scatter16BitNarrowingNonTemporal_V128Int64_PInt16_V128Int64_V128Int64", 1490},
+    {"Sve2_Scatter16BitNarrowingNonTemporal_V128Int64_PInt16_V128UInt64_V128Int64", 1490},
+    {"Sve2_Scatter16BitNarrowingNonTemporal_V128Int64_V128UInt64_V128Int64", 1489},
+    {"Sve2_Scatter16BitNarrowingNonTemporal_V128UInt64_PUInt16_V128Int64_V128UInt64", 1490},
+    {"Sve2_Scatter16BitNarrowingNonTemporal_V128UInt64_PUInt16_V128UInt64_V128UInt64", 1490},
+    {"Sve2_Scatter16BitNarrowingNonTemporal_V128UInt64_V128UInt64_V128UInt64", 1489},
+    {"Sve2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_V128Int32_PInt16_V128UInt32_V128Int32", 1491},
+    {"Sve2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_V128Int64_PInt16_V128Int64_V128Int64", 1492},
+    {"Sve2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_V128Int64_PInt16_V128UInt64_V128Int64", 1492},
+    {"Sve2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_V128UInt32_PUInt16_V128UInt32_V128UInt32", 1491},
+    {"Sve2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_V128UInt64_PUInt16_V128Int64_V128UInt64", 1492},
+    {"Sve2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_V128UInt64_PUInt16_V128UInt64_V128UInt64", 1492},
+    {"Sve2_Scatter32BitNarrowingNonTemporal_V128Int64_PInt32_V128Int64_V128Int64", 1494},
+    {"Sve2_Scatter32BitNarrowingNonTemporal_V128Int64_PInt32_V128UInt64_V128Int64", 1494},
+    {"Sve2_Scatter32BitNarrowingNonTemporal_V128Int64_V128UInt64_V128Int64", 1493},
+    {"Sve2_Scatter32BitNarrowingNonTemporal_V128UInt64_PUInt32_V128Int64_V128UInt64", 1494},
+    {"Sve2_Scatter32BitNarrowingNonTemporal_V128UInt64_PUInt32_V128UInt64_V128UInt64", 1494},
+    {"Sve2_Scatter32BitNarrowingNonTemporal_V128UInt64_V128UInt64_V128UInt64", 1493},
+    {"Sve2_Scatter32BitWithByteOffsetsNarrowingNonTemporal_V128Int64_PInt32_V128Int64_V128Int64", 1495},
+    {"Sve2_Scatter32BitWithByteOffsetsNarrowingNonTemporal_V128Int64_PInt32_V128UInt64_V128Int64", 1495},
+    {"Sve2_Scatter32BitWithByteOffsetsNarrowingNonTemporal_V128UInt64_PUInt32_V128Int64_V128UInt64", 1495},
+    {"Sve2_Scatter32BitWithByteOffsetsNarrowingNonTemporal_V128UInt64_PUInt32_V128UInt64_V128UInt64", 1495},
+    {"Sve2_Scatter8BitNarrowingNonTemporal_V128Int64_V128UInt64_V128Int64", 1496},
+    {"Sve2_Scatter8BitNarrowingNonTemporal_V128UInt64_V128UInt64_V128UInt64", 1496},
+    {"Sve2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_V128Int32_PSByte_V128UInt32_V128Int32", 1497},
+    {"Sve2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_V128Int64_PSByte_V128Int64_V128Int64", 1498},
+    {"Sve2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_V128Int64_PSByte_V128UInt64_V128Int64", 1498},
+    {"Sve2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_V128UInt32_PByte_V128UInt32_V128UInt32", 1497},
+    {"Sve2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_V128UInt64_PByte_V128Int64_V128UInt64", 1498},
+    {"Sve2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_V128UInt64_PByte_V128UInt64_V128UInt64", 1498},
+    {"Sve2_ScatterNonTemporal_V128Double_PDouble_V128Int64_V128Double", 1501},
+    {"Sve2_ScatterNonTemporal_V128Double_PDouble_V128UInt64_V128Double", 1501},
+    {"Sve2_ScatterNonTemporal_V128Double_V128UInt64_V128Double", 1499},
+    {"Sve2_ScatterNonTemporal_V128Int64_PInt64_V128Int64_V128Int64", 1502},
+    {"Sve2_ScatterNonTemporal_V128Int64_PInt64_V128UInt64_V128Int64", 1502},
+    {"Sve2_ScatterNonTemporal_V128Int64_V128UInt64_V128Int64", 1500},
+    {"Sve2_ScatterNonTemporal_V128UInt64_PUInt64_V128Int64_V128UInt64", 1502},
+    {"Sve2_ScatterNonTemporal_V128UInt64_PUInt64_V128UInt64_V128UInt64", 1502},
+    {"Sve2_ScatterNonTemporal_V128UInt64_V128UInt64_V128UInt64", 1500},
+    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128Double_PDouble_V128Int64_V128Double", 1503},
+    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128Double_PDouble_V128UInt64_V128Double", 1503},
+    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128Int32_PInt32_V128UInt32_V128Int32", 1504},
+    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128Int64_PInt64_V128Int64_V128Int64", 1505},
+    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128Int64_PInt64_V128UInt64_V128Int64", 1505},
+    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128Single_PSingle_V128UInt32_V128Single", 1506},
+    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128UInt32_PUInt32_V128UInt32_V128UInt32", 1504},
+    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128UInt64_PUInt64_V128Int64_V128UInt64", 1505},
+    {"Sve2_ScatterWithByteOffsetsNonTemporal_V128UInt64_PUInt64_V128UInt64_V128UInt64", 1505},
+    {"Sve2_ShiftArithmeticRoundedSaturate_V128Int16_V128Int16", 1511},
+    {"Sve2_ShiftArithmeticRoundedSaturate_V128Int32_V128Int32", 1512},
+    {"Sve2_ShiftArithmeticRoundedSaturate_V128Int64_V128Int64", 1513},
+    {"Sve2_ShiftArithmeticRoundedSaturate_V128SByte_V128SByte", 1514},
+    {"Sve2_ShiftArithmeticRounded_V128Int16_V128Int16", 1507},
+    {"Sve2_ShiftArithmeticRounded_V128Int32_V128Int32", 1508},
+    {"Sve2_ShiftArithmeticRounded_V128Int64_V128Int64", 1509},
+    {"Sve2_ShiftArithmeticRounded_V128SByte_V128SByte", 1510},
+    {"Sve2_ShiftArithmeticSaturate_V128Int16_V128Int16", 1515},
+    {"Sve2_ShiftArithmeticSaturate_V128Int32_V128Int32", 1516},
+    {"Sve2_ShiftArithmeticSaturate_V128Int64_V128Int64", 1517},
+    {"Sve2_ShiftArithmeticSaturate_V128SByte_V128SByte", 1518},
+    {"Sve2_ShiftLeftAndInsert_V128Byte_V128Byte_Byte", 1519},
+    {"Sve2_ShiftLeftAndInsert_V128Int16_V128Int16_Byte", 1520},
+    {"Sve2_ShiftLeftAndInsert_V128Int32_V128Int32_Byte", 1521},
+    {"Sve2_ShiftLeftAndInsert_V128Int64_V128Int64_Byte", 1522},
+    {"Sve2_ShiftLeftAndInsert_V128SByte_V128SByte_Byte", 1519},
+    {"Sve2_ShiftLeftAndInsert_V128UInt16_V128UInt16_Byte", 1520},
+    {"Sve2_ShiftLeftAndInsert_V128UInt32_V128UInt32_Byte", 1521},
+    {"Sve2_ShiftLeftAndInsert_V128UInt64_V128UInt64_Byte", 1522},
+    {"Sve2_ShiftLeftLogicalSaturateUnsigned_V128Int16_Byte", 1528},
+    {"Sve2_ShiftLeftLogicalSaturateUnsigned_V128Int32_Byte", 1529},
+    {"Sve2_ShiftLeftLogicalSaturateUnsigned_V128Int64_Byte", 1530},
+    {"Sve2_ShiftLeftLogicalSaturateUnsigned_V128SByte_Byte", 1527},
+    {"Sve2_ShiftLeftLogicalSaturate_V128Byte_V128SByte", 1523},
+    {"Sve2_ShiftLeftLogicalSaturate_V128UInt16_V128Int16", 1524},
+    {"Sve2_ShiftLeftLogicalSaturate_V128UInt32_V128Int32", 1525},
+    {"Sve2_ShiftLeftLogicalSaturate_V128UInt64_V128Int64", 1526},
+    {"Sve2_ShiftLeftLogicalWideningEven_V128Byte_Byte", 1534},
+    {"Sve2_ShiftLeftLogicalWideningEven_V128Int16_Byte", 1532},
+    {"Sve2_ShiftLeftLogicalWideningEven_V128Int32_Byte", 1533},
+    {"Sve2_ShiftLeftLogicalWideningEven_V128SByte_Byte", 1531},
+    {"Sve2_ShiftLeftLogicalWideningEven_V128UInt16_Byte", 1535},
+    {"Sve2_ShiftLeftLogicalWideningEven_V128UInt32_Byte", 1536},
+    {"Sve2_ShiftLeftLogicalWideningOdd_V128Byte_Byte", 1540},
+    {"Sve2_ShiftLeftLogicalWideningOdd_V128Int16_Byte", 1538},
+    {"Sve2_ShiftLeftLogicalWideningOdd_V128Int32_Byte", 1539},
+    {"Sve2_ShiftLeftLogicalWideningOdd_V128SByte_Byte", 1537},
+    {"Sve2_ShiftLeftLogicalWideningOdd_V128UInt16_Byte", 1541},
+    {"Sve2_ShiftLeftLogicalWideningOdd_V128UInt32_Byte", 1542},
+    {"Sve2_ShiftLogicalRoundedSaturate_V128Byte_V128SByte", 1547},
+    {"Sve2_ShiftLogicalRoundedSaturate_V128UInt16_V128Int16", 1548},
+    {"Sve2_ShiftLogicalRoundedSaturate_V128UInt32_V128Int32", 1549},
+    {"Sve2_ShiftLogicalRoundedSaturate_V128UInt64_V128Int64", 1550},
+    {"Sve2_ShiftLogicalRounded_V128Byte_V128SByte", 1543},
+    {"Sve2_ShiftLogicalRounded_V128UInt16_V128Int16", 1544},
+    {"Sve2_ShiftLogicalRounded_V128UInt32_V128Int32", 1545},
+    {"Sve2_ShiftLogicalRounded_V128UInt64_V128Int64", 1546},
+    {"Sve2_ShiftRightAndInsert_V128Byte_V128Byte_Byte", 1551},
+    {"Sve2_ShiftRightAndInsert_V128Int16_V128Int16_Byte", 1552},
+    {"Sve2_ShiftRightAndInsert_V128Int32_V128Int32_Byte", 1553},
+    {"Sve2_ShiftRightAndInsert_V128Int64_V128Int64_Byte", 1554},
+    {"Sve2_ShiftRightAndInsert_V128SByte_V128SByte_Byte", 1551},
+    {"Sve2_ShiftRightAndInsert_V128UInt16_V128UInt16_Byte", 1552},
+    {"Sve2_ShiftRightAndInsert_V128UInt32_V128UInt32_Byte", 1553},
+    {"Sve2_ShiftRightAndInsert_V128UInt64_V128UInt64_Byte", 1554},
+    {"Sve2_ShiftRightArithmeticAdd_V128Int16_V128Int16_Byte", 1555},
+    {"Sve2_ShiftRightArithmeticAdd_V128Int32_V128Int32_Byte", 1556},
+    {"Sve2_ShiftRightArithmeticAdd_V128Int64_V128Int64_Byte", 1557},
+    {"Sve2_ShiftRightArithmeticAdd_V128SByte_V128SByte_Byte", 1558},
+    {"Sve2_ShiftRightArithmeticNarrowingSaturateEven_V128Int16_Byte", 1561},
+    {"Sve2_ShiftRightArithmeticNarrowingSaturateEven_V128Int32_Byte", 1559},
+    {"Sve2_ShiftRightArithmeticNarrowingSaturateEven_V128Int64_Byte", 1560},
+    {"Sve2_ShiftRightArithmeticNarrowingSaturateOdd_V128Int16_V128Int32_Byte", 1562},
+    {"Sve2_ShiftRightArithmeticNarrowingSaturateOdd_V128Int32_V128Int64_Byte", 1563},
+    {"Sve2_ShiftRightArithmeticNarrowingSaturateOdd_V128SByte_V128Int16_Byte", 1564},
+    {"Sve2_ShiftRightArithmeticNarrowingSaturateUnsignedEven_V128Int16_Byte", 1565},
+    {"Sve2_ShiftRightArithmeticNarrowingSaturateUnsignedEven_V128Int32_Byte", 1566},
+    {"Sve2_ShiftRightArithmeticNarrowingSaturateUnsignedEven_V128Int64_Byte", 1567},
+    {"Sve2_ShiftRightArithmeticNarrowingSaturateUnsignedOdd_V128Byte_V128Int16_Byte", 1568},
+    {"Sve2_ShiftRightArithmeticNarrowingSaturateUnsignedOdd_V128UInt16_V128Int32_Byte", 1569},
+    {"Sve2_ShiftRightArithmeticNarrowingSaturateUnsignedOdd_V128UInt32_V128Int64_Byte", 1570},
+    {"Sve2_ShiftRightArithmeticRoundedAdd_V128Int16_V128Int16_Byte", 1575},
+    {"Sve2_ShiftRightArithmeticRoundedAdd_V128Int32_V128Int32_Byte", 1576},
+    {"Sve2_ShiftRightArithmeticRoundedAdd_V128Int64_V128Int64_Byte", 1577},
+    {"Sve2_ShiftRightArithmeticRoundedAdd_V128SByte_V128SByte_Byte", 1578},
+    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateEven_V128Int16_Byte", 1581},
+    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateEven_V128Int32_Byte", 1579},
+    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateEven_V128Int64_Byte", 1580},
+    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateOdd_V128Int16_V128Int32_Byte", 1582},
+    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateOdd_V128Int32_V128Int64_Byte", 1583},
+    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateOdd_V128SByte_V128Int16_Byte", 1584},
+    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedEven_V128Int16_Byte", 1585},
+    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedEven_V128Int32_Byte", 1586},
+    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedEven_V128Int64_Byte", 1587},
+    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedOdd_V128Byte_V128Int16_Byte", 1588},
+    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedOdd_V128UInt16_V128Int32_Byte", 1589},
+    {"Sve2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedOdd_V128UInt32_V128Int64_Byte", 1590},
+    {"Sve2_ShiftRightArithmeticRounded_V128Int16_Byte", 1571},
+    {"Sve2_ShiftRightArithmeticRounded_V128Int32_Byte", 1572},
+    {"Sve2_ShiftRightArithmeticRounded_V128Int64_Byte", 1573},
+    {"Sve2_ShiftRightArithmeticRounded_V128SByte_Byte", 1574},
+    {"Sve2_ShiftRightLogicalAdd_V128Byte_V128Byte_Byte", 1591},
+    {"Sve2_ShiftRightLogicalAdd_V128UInt16_V128UInt16_Byte", 1592},
+    {"Sve2_ShiftRightLogicalAdd_V128UInt32_V128UInt32_Byte", 1593},
+    {"Sve2_ShiftRightLogicalAdd_V128UInt64_V128UInt64_Byte", 1594},
+    {"Sve2_ShiftRightLogicalNarrowingEven_V128Int16_Byte", 1595},
+    {"Sve2_ShiftRightLogicalNarrowingEven_V128Int32_Byte", 1596},
+    {"Sve2_ShiftRightLogicalNarrowingEven_V128Int64_Byte", 1597},
+    {"Sve2_ShiftRightLogicalNarrowingEven_V128UInt16_Byte", 1595},
+    {"Sve2_ShiftRightLogicalNarrowingEven_V128UInt32_Byte", 1596},
+    {"Sve2_ShiftRightLogicalNarrowingEven_V128UInt64_Byte", 1597},
+    {"Sve2_ShiftRightLogicalNarrowingOdd_V128Byte_V128UInt16_Byte", 1598},
+    {"Sve2_ShiftRightLogicalNarrowingOdd_V128Int16_V128Int32_Byte", 1599},
+    {"Sve2_ShiftRightLogicalNarrowingOdd_V128Int32_V128Int64_Byte", 1600},
+    {"Sve2_ShiftRightLogicalNarrowingOdd_V128SByte_V128Int16_Byte", 1598},
+    {"Sve2_ShiftRightLogicalNarrowingOdd_V128UInt16_V128UInt32_Byte", 1599},
+    {"Sve2_ShiftRightLogicalNarrowingOdd_V128UInt32_V128UInt64_Byte", 1600},
+    {"Sve2_ShiftRightLogicalNarrowingSaturateEven_V128UInt16_Byte", 1601},
+    {"Sve2_ShiftRightLogicalNarrowingSaturateEven_V128UInt32_Byte", 1602},
+    {"Sve2_ShiftRightLogicalNarrowingSaturateEven_V128UInt64_Byte", 1603},
+    {"Sve2_ShiftRightLogicalNarrowingSaturateOdd_V128Byte_V128UInt16_Byte", 1604},
+    {"Sve2_ShiftRightLogicalNarrowingSaturateOdd_V128UInt16_V128UInt32_Byte", 1605},
+    {"Sve2_ShiftRightLogicalNarrowingSaturateOdd_V128UInt32_V128UInt64_Byte", 1606},
+    {"Sve2_ShiftRightLogicalRoundedAdd_V128Byte_V128Byte_Byte", 1611},
+    {"Sve2_ShiftRightLogicalRoundedAdd_V128UInt16_V128UInt16_Byte", 1612},
+    {"Sve2_ShiftRightLogicalRoundedAdd_V128UInt32_V128UInt32_Byte", 1613},
+    {"Sve2_ShiftRightLogicalRoundedAdd_V128UInt64_V128UInt64_Byte", 1614},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingEven_V128Int16_Byte", 1615},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingEven_V128Int32_Byte", 1616},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingEven_V128Int64_Byte", 1617},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingEven_V128UInt16_Byte", 1615},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingEven_V128UInt32_Byte", 1616},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingEven_V128UInt64_Byte", 1617},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingOdd_V128Byte_V128UInt16_Byte", 1618},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingOdd_V128Int16_V128Int32_Byte", 1619},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingOdd_V128Int32_V128Int64_Byte", 1620},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingOdd_V128SByte_V128Int16_Byte", 1618},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingOdd_V128UInt16_V128UInt32_Byte", 1619},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingOdd_V128UInt32_V128UInt64_Byte", 1620},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingSaturateEven_V128UInt16_Byte", 1621},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingSaturateEven_V128UInt32_Byte", 1622},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingSaturateEven_V128UInt64_Byte", 1623},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingSaturateOdd_V128Byte_V128UInt16_Byte", 1624},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingSaturateOdd_V128UInt16_V128UInt32_Byte", 1625},
+    {"Sve2_ShiftRightLogicalRoundedNarrowingSaturateOdd_V128UInt32_V128UInt64_Byte", 1626},
+    {"Sve2_ShiftRightLogicalRounded_V128Byte_Byte", 1607},
+    {"Sve2_ShiftRightLogicalRounded_V128UInt16_Byte", 1608},
+    {"Sve2_ShiftRightLogicalRounded_V128UInt32_Byte", 1609},
+    {"Sve2_ShiftRightLogicalRounded_V128UInt64_Byte", 1610},
+    {"Sve2_SubtractBorrowWideningEven_V128UInt32_V128UInt32_V128UInt32", 1627},
+    {"Sve2_SubtractBorrowWideningEven_V128UInt64_V128UInt64_V128UInt64", 1628},
+    {"Sve2_SubtractBorrowWideningOdd_V128UInt32_V128UInt32_V128UInt32", 1629},
+    {"Sve2_SubtractBorrowWideningOdd_V128UInt64_V128UInt64_V128UInt64", 1630},
+    {"Sve2_SubtractHighNarrowingEven_V128Int16_V128Int16", 1631},
+    {"Sve2_SubtractHighNarrowingEven_V128Int32_V128Int32", 1632},
+    {"Sve2_SubtractHighNarrowingEven_V128Int64_V128Int64", 1633},
+    {"Sve2_SubtractHighNarrowingEven_V128UInt16_V128UInt16", 1631},
+    {"Sve2_SubtractHighNarrowingEven_V128UInt32_V128UInt32", 1632},
+    {"Sve2_SubtractHighNarrowingEven_V128UInt64_V128UInt64", 1633},
+    {"Sve2_SubtractHighNarrowingOdd_V128Byte_V128UInt16_V128UInt16", 1634},
+    {"Sve2_SubtractHighNarrowingOdd_V128Int16_V128Int32_V128Int32", 1635},
+    {"Sve2_SubtractHighNarrowingOdd_V128Int32_V128Int64_V128Int64", 1636},
+    {"Sve2_SubtractHighNarrowingOdd_V128SByte_V128Int16_V128Int16", 1634},
+    {"Sve2_SubtractHighNarrowingOdd_V128UInt16_V128UInt32_V128UInt32", 1635},
+    {"Sve2_SubtractHighNarrowingOdd_V128UInt32_V128UInt64_V128UInt64", 1636},
+    {"Sve2_SubtractRoundedHighNarrowingEven_V128Int16_V128Int16", 1637},
+    {"Sve2_SubtractRoundedHighNarrowingEven_V128Int32_V128Int32", 1638},
+    {"Sve2_SubtractRoundedHighNarrowingEven_V128Int64_V128Int64", 1639},
+    {"Sve2_SubtractRoundedHighNarrowingEven_V128UInt16_V128UInt16", 1637},
+    {"Sve2_SubtractRoundedHighNarrowingEven_V128UInt32_V128UInt32", 1638},
+    {"Sve2_SubtractRoundedHighNarrowingEven_V128UInt64_V128UInt64", 1639},
+    {"Sve2_SubtractRoundedHighNarrowingOdd_V128Byte_V128UInt16_V128UInt16", 1640},
+    {"Sve2_SubtractRoundedHighNarrowingOdd_V128Int16_V128Int32_V128Int32", 1641},
+    {"Sve2_SubtractRoundedHighNarrowingOdd_V128Int32_V128Int64_V128Int64", 1642},
+    {"Sve2_SubtractRoundedHighNarrowingOdd_V128SByte_V128Int16_V128Int16", 1640},
+    {"Sve2_SubtractRoundedHighNarrowingOdd_V128UInt16_V128UInt32_V128UInt32", 1641},
+    {"Sve2_SubtractRoundedHighNarrowingOdd_V128UInt32_V128UInt64_V128UInt64", 1642},
+    {"Sve2_SubtractSaturate_V128Byte_V128Byte", 1643},
+    {"Sve2_SubtractSaturate_V128Int16_V128Int16", 1644},
+    {"Sve2_SubtractSaturate_V128Int32_V128Int32", 1645},
+    {"Sve2_SubtractSaturate_V128Int64_V128Int64", 1646},
+    {"Sve2_SubtractSaturate_V128SByte_V128SByte", 1647},
+    {"Sve2_SubtractSaturate_V128UInt16_V128UInt16", 1648},
+    {"Sve2_SubtractSaturate_V128UInt32_V128UInt32", 1649},
+    {"Sve2_SubtractSaturate_V128UInt64_V128UInt64", 1650},
+    {"Sve2_SubtractWideningEvenOdd_V128Int16_V128Int16", 1664},
+    {"Sve2_SubtractWideningEvenOdd_V128Int32_V128Int32", 1665},
+    {"Sve2_SubtractWideningEvenOdd_V128SByte_V128SByte", 1663},
+    {"Sve2_SubtractWideningEven_V128Byte_V128Byte", 1660},
+    {"Sve2_SubtractWideningEven_V128Int16_V128Int16", 1658},
+    {"Sve2_SubtractWideningEven_V128Int16_V128SByte", 1651},
+    {"Sve2_SubtractWideningEven_V128Int32_V128Int16", 1652},
+    {"Sve2_SubtractWideningEven_V128Int32_V128Int32", 1659},
+    {"Sve2_SubtractWideningEven_V128Int64_V128Int32", 1653},
+    {"Sve2_SubtractWideningEven_V128SByte_V128SByte", 1657},
+    {"Sve2_SubtractWideningEven_V128UInt16_V128Byte", 1654},
+    {"Sve2_SubtractWideningEven_V128UInt16_V128UInt16", 1661},
+    {"Sve2_SubtractWideningEven_V128UInt32_V128UInt16", 1655},
+    {"Sve2_SubtractWideningEven_V128UInt32_V128UInt32", 1662},
+    {"Sve2_SubtractWideningEven_V128UInt64_V128UInt32", 1656},
+    {"Sve2_SubtractWideningOddEven_V128Int16_V128Int16", 1679},
+    {"Sve2_SubtractWideningOddEven_V128Int32_V128Int32", 1680},
+    {"Sve2_SubtractWideningOddEven_V128SByte_V128SByte", 1678},
+    {"Sve2_SubtractWideningOdd_V128Byte_V128Byte", 1675},
+    {"Sve2_SubtractWideningOdd_V128Int16_V128Int16", 1673},
+    {"Sve2_SubtractWideningOdd_V128Int16_V128SByte", 1666},
+    {"Sve2_SubtractWideningOdd_V128Int32_V128Int16", 1667},
+    {"Sve2_SubtractWideningOdd_V128Int32_V128Int32", 1674},
+    {"Sve2_SubtractWideningOdd_V128Int64_V128Int32", 1668},
+    {"Sve2_SubtractWideningOdd_V128SByte_V128SByte", 1672},
+    {"Sve2_SubtractWideningOdd_V128UInt16_V128Byte", 1669},
+    {"Sve2_SubtractWideningOdd_V128UInt16_V128UInt16", 1676},
+    {"Sve2_SubtractWideningOdd_V128UInt32_V128UInt16", 1670},
+    {"Sve2_SubtractWideningOdd_V128UInt32_V128UInt32", 1677},
+    {"Sve2_SubtractWideningOdd_V128UInt64_V128UInt32", 1671},
+    {"Sve2_VectorTableLookupExtension_V128Byte_V128Byte_V128Byte", 1687},
+    {"Sve2_VectorTableLookupExtension_V128Double_V128Double_V128UInt64", 1692},
+    {"Sve2_VectorTableLookupExtension_V128Int16_V128Int16_V128UInt16", 1688},
+    {"Sve2_VectorTableLookupExtension_V128Int32_V128Int32_V128UInt32", 1689},
+    {"Sve2_VectorTableLookupExtension_V128Int64_V128Int64_V128UInt64", 1690},
+    {"Sve2_VectorTableLookupExtension_V128SByte_V128SByte_V128Byte", 1687},
+    {"Sve2_VectorTableLookupExtension_V128Single_V128Single_V128UInt32", 1691},
+    {"Sve2_VectorTableLookupExtension_V128UInt16_V128UInt16_V128UInt16", 1688},
+    {"Sve2_VectorTableLookupExtension_V128UInt32_V128UInt32_V128UInt32", 1689},
+    {"Sve2_VectorTableLookupExtension_V128UInt64_V128UInt64_V128UInt64", 1690},
+    {"Sve2_VectorTableLookup_T2V128Byte_V128Byte", 1681},
+    {"Sve2_VectorTableLookup_T2V128Double_V128UInt64", 1686},
+    {"Sve2_VectorTableLookup_T2V128Int16_V128UInt16", 1682},
+    {"Sve2_VectorTableLookup_T2V128Int32_V128UInt32", 1683},
+    {"Sve2_VectorTableLookup_T2V128Int64_V128UInt64", 1684},
+    {"Sve2_VectorTableLookup_T2V128SByte_V128Byte", 1681},
+    {"Sve2_VectorTableLookup_T2V128Single_V128UInt32", 1685},
+    {"Sve2_VectorTableLookup_T2V128UInt16_V128UInt16", 1682},
+    {"Sve2_VectorTableLookup_T2V128UInt32_V128UInt32", 1683},
+    {"Sve2_VectorTableLookup_T2V128UInt64_V128UInt64", 1684},
+    {"Sve2_XorRotateRight_V128Byte_V128Byte_Byte", 1697},
+    {"Sve2_XorRotateRight_V128Int16_V128Int16_Byte", 1698},
+    {"Sve2_XorRotateRight_V128Int32_V128Int32_Byte", 1699},
+    {"Sve2_XorRotateRight_V128Int64_V128Int64_Byte", 1700},
+    {"Sve2_XorRotateRight_V128SByte_V128SByte_Byte", 1697},
+    {"Sve2_XorRotateRight_V128UInt16_V128UInt16_Byte", 1698},
+    {"Sve2_XorRotateRight_V128UInt32_V128UInt32_Byte", 1699},
+    {"Sve2_XorRotateRight_V128UInt64_V128UInt64_Byte", 1700},
+    {"Sve2_Xor_V128Byte_V128Byte_V128Byte", 1693},
+    {"Sve2_Xor_V128Int16_V128Int16_V128Int16", 1694},
+    {"Sve2_Xor_V128Int32_V128Int32_V128Int32", 1695},
+    {"Sve2_Xor_V128Int64_V128Int64_V128Int64", 1696},
+    {"Sve2_Xor_V128SByte_V128SByte_V128SByte", 1693},
+    {"Sve2_Xor_V128UInt16_V128UInt16_V128UInt16", 1694},
+    {"Sve2_Xor_V128UInt32_V128UInt32_V128UInt32", 1695},
+    {"Sve2_Xor_V128UInt64_V128UInt64_V128UInt64", 1696},
+    {"SveSha3_BitwiseRotateLeftBy1AndXor_V128Int64_V128Int64", 1701},
+    {"SveSha3_BitwiseRotateLeftBy1AndXor_V128UInt64_V128UInt64", 1701},
+    {"SveSm4_Encode_V128UInt32_V128UInt32", 1702},
+    {"SveSm4_KeyUpdate_V128UInt32_V128UInt32", 1703},
     {"Sve_Abs_V128Double", 0},
     {"Sve_Abs_V128Int16", 1},
     {"Sve_Abs_V128Int32", 2},
@@ -165127,16 +164539,16 @@ static const IntrinsicRecipeEntry SveEntries[] = {
     {"Sve_Compute8BitAddresses_V128UInt32_V128UInt32", 162},
     {"Sve_Compute8BitAddresses_V128UInt64_V128Int64", 163},
     {"Sve_Compute8BitAddresses_V128UInt64_V128UInt64", 163},
-    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128Byte_V128Byte_V128Byte", 164},
-    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128Double_V128Double_V128Double", 166},
-    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128Int16_V128Int16_V128Int16", 168},
-    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128Int32_V128Int32_V128Int32", 170},
-    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128Int64_V128Int64_V128Int64", 172},
-    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128SByte_V128SByte_V128SByte", 164},
-    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128Single_V128Single_V128Single", 174},
-    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128UInt16_V128UInt16_V128UInt16", 168},
-    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128UInt32_V128UInt32_V128UInt32", 170},
-    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128UInt64_V128UInt64_V128UInt64", 172},
+    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128Byte_V128Byte_V128Byte", 176},
+    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128Double_V128Double_V128Double", 177},
+    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128Int16_V128Int16_V128Int16", 178},
+    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128Int32_V128Int32_V128Int32", 179},
+    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128Int64_V128Int64_V128Int64", 180},
+    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128SByte_V128SByte_V128SByte", 176},
+    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128Single_V128Single_V128Single", 181},
+    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128UInt16_V128UInt16_V128UInt16", 178},
+    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128UInt32_V128UInt32_V128UInt32", 179},
+    {"Sve_ConditionalExtractAfterLastActiveElementAndReplicate_V128UInt64_V128UInt64_V128UInt64", 180},
     {"Sve_ConditionalExtractAfterLastActiveElement_V128Byte_Byte_V128Byte", 165},
     {"Sve_ConditionalExtractAfterLastActiveElement_V128Byte_V128Byte_V128Byte", 164},
     {"Sve_ConditionalExtractAfterLastActiveElement_V128Double_Double_V128Double", 167},
@@ -165157,1364 +164569,1364 @@ static const IntrinsicRecipeEntry SveEntries[] = {
     {"Sve_ConditionalExtractAfterLastActiveElement_V128UInt32_V128UInt32_V128UInt32", 170},
     {"Sve_ConditionalExtractAfterLastActiveElement_V128UInt64_UInt64_V128UInt64", 173},
     {"Sve_ConditionalExtractAfterLastActiveElement_V128UInt64_V128UInt64_V128UInt64", 172},
-    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128Byte_V128Byte_V128Byte", 176},
-    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128Double_V128Double_V128Double", 178},
-    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128Int16_V128Int16_V128Int16", 180},
-    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128Int32_V128Int32_V128Int32", 182},
-    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128Int64_V128Int64_V128Int64", 184},
-    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128SByte_V128SByte_V128SByte", 176},
-    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128Single_V128Single_V128Single", 186},
-    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128UInt16_V128UInt16_V128UInt16", 180},
-    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128UInt32_V128UInt32_V128UInt32", 182},
-    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128UInt64_V128UInt64_V128UInt64", 184},
-    {"Sve_ConditionalExtractLastActiveElement_V128Byte_Byte_V128Byte", 177},
-    {"Sve_ConditionalExtractLastActiveElement_V128Byte_V128Byte_V128Byte", 176},
-    {"Sve_ConditionalExtractLastActiveElement_V128Double_Double_V128Double", 179},
-    {"Sve_ConditionalExtractLastActiveElement_V128Double_V128Double_V128Double", 178},
-    {"Sve_ConditionalExtractLastActiveElement_V128Int16_Int16_V128Int16", 181},
-    {"Sve_ConditionalExtractLastActiveElement_V128Int16_V128Int16_V128Int16", 180},
-    {"Sve_ConditionalExtractLastActiveElement_V128Int32_Int32_V128Int32", 183},
-    {"Sve_ConditionalExtractLastActiveElement_V128Int32_V128Int32_V128Int32", 182},
-    {"Sve_ConditionalExtractLastActiveElement_V128Int64_Int64_V128Int64", 185},
-    {"Sve_ConditionalExtractLastActiveElement_V128Int64_V128Int64_V128Int64", 184},
-    {"Sve_ConditionalExtractLastActiveElement_V128SByte_SByte_V128SByte", 177},
-    {"Sve_ConditionalExtractLastActiveElement_V128SByte_V128SByte_V128SByte", 176},
-    {"Sve_ConditionalExtractLastActiveElement_V128Single_Single_V128Single", 187},
-    {"Sve_ConditionalExtractLastActiveElement_V128Single_V128Single_V128Single", 186},
-    {"Sve_ConditionalExtractLastActiveElement_V128UInt16_UInt16_V128UInt16", 181},
-    {"Sve_ConditionalExtractLastActiveElement_V128UInt16_V128UInt16_V128UInt16", 180},
-    {"Sve_ConditionalExtractLastActiveElement_V128UInt32_UInt32_V128UInt32", 183},
-    {"Sve_ConditionalExtractLastActiveElement_V128UInt32_V128UInt32_V128UInt32", 182},
-    {"Sve_ConditionalExtractLastActiveElement_V128UInt64_UInt64_V128UInt64", 185},
-    {"Sve_ConditionalExtractLastActiveElement_V128UInt64_V128UInt64_V128UInt64", 184},
-    {"Sve_ConditionalSelect_V128Byte_V128Byte_V128Byte", 188},
-    {"Sve_ConditionalSelect_V128Double_V128Double_V128Double", 189},
-    {"Sve_ConditionalSelect_V128Int16_V128Int16_V128Int16", 190},
-    {"Sve_ConditionalSelect_V128Int32_V128Int32_V128Int32", 191},
-    {"Sve_ConditionalSelect_V128Int64_V128Int64_V128Int64", 192},
-    {"Sve_ConditionalSelect_V128SByte_V128SByte_V128SByte", 188},
-    {"Sve_ConditionalSelect_V128Single_V128Single_V128Single", 193},
-    {"Sve_ConditionalSelect_V128UInt16_V128UInt16_V128UInt16", 190},
-    {"Sve_ConditionalSelect_V128UInt32_V128UInt32_V128UInt32", 191},
-    {"Sve_ConditionalSelect_V128UInt64_V128UInt64_V128UInt64", 192},
-    {"Sve_ConvertToDouble_V128Int32", 194},
-    {"Sve_ConvertToDouble_V128Int64", 195},
-    {"Sve_ConvertToDouble_V128Single", 196},
-    {"Sve_ConvertToDouble_V128UInt32", 197},
-    {"Sve_ConvertToDouble_V128UInt64", 198},
-    {"Sve_ConvertToInt32_V128Double", 199},
-    {"Sve_ConvertToInt32_V128Single", 200},
-    {"Sve_ConvertToInt64_V128Double", 201},
-    {"Sve_ConvertToInt64_V128Single", 202},
-    {"Sve_ConvertToSingle_V128Double", 203},
-    {"Sve_ConvertToSingle_V128Int32", 204},
-    {"Sve_ConvertToSingle_V128Int64", 205},
-    {"Sve_ConvertToSingle_V128UInt32", 206},
-    {"Sve_ConvertToSingle_V128UInt64", 207},
-    {"Sve_ConvertToUInt32_V128Double", 208},
-    {"Sve_ConvertToUInt32_V128Single", 209},
-    {"Sve_ConvertToUInt64_V128Double", 210},
-    {"Sve_ConvertToUInt64_V128Single", 211},
-    {"Sve_Count16BitElements_SveMaskPattern", 212},
-    {"Sve_Count32BitElements_SveMaskPattern", 213},
-    {"Sve_Count64BitElements_SveMaskPattern", 214},
-    {"Sve_Count8BitElements_SveMaskPattern", 215},
-    {"Sve_CreateBreakAfterMask_V128Byte_V128Byte", 217},
-    {"Sve_CreateBreakAfterMask_V128Double_V128Double", 216},
-    {"Sve_CreateBreakAfterMask_V128Int16_V128Int16", 218},
-    {"Sve_CreateBreakAfterMask_V128Int32_V128Int32", 219},
-    {"Sve_CreateBreakAfterMask_V128Int64_V128Int64", 220},
-    {"Sve_CreateBreakAfterMask_V128SByte_V128SByte", 217},
-    {"Sve_CreateBreakAfterMask_V128Single_V128Single", 221},
-    {"Sve_CreateBreakAfterMask_V128UInt16_V128UInt16", 218},
-    {"Sve_CreateBreakAfterMask_V128UInt32_V128UInt32", 219},
-    {"Sve_CreateBreakAfterMask_V128UInt64_V128UInt64", 220},
-    {"Sve_CreateBreakAfterPropagateMask_V128Byte_V128Byte_V128Byte", 223},
-    {"Sve_CreateBreakAfterPropagateMask_V128Double_V128Double_V128Double", 222},
-    {"Sve_CreateBreakAfterPropagateMask_V128Int16_V128Int16_V128Int16", 224},
-    {"Sve_CreateBreakAfterPropagateMask_V128Int32_V128Int32_V128Int32", 225},
-    {"Sve_CreateBreakAfterPropagateMask_V128Int64_V128Int64_V128Int64", 226},
-    {"Sve_CreateBreakAfterPropagateMask_V128SByte_V128SByte_V128SByte", 223},
-    {"Sve_CreateBreakAfterPropagateMask_V128Single_V128Single_V128Single", 227},
-    {"Sve_CreateBreakAfterPropagateMask_V128UInt16_V128UInt16_V128UInt16", 224},
-    {"Sve_CreateBreakAfterPropagateMask_V128UInt32_V128UInt32_V128UInt32", 225},
-    {"Sve_CreateBreakAfterPropagateMask_V128UInt64_V128UInt64_V128UInt64", 226},
-    {"Sve_CreateBreakBeforeMask_V128Byte_V128Byte", 229},
-    {"Sve_CreateBreakBeforeMask_V128Double_V128Double", 228},
-    {"Sve_CreateBreakBeforeMask_V128Int16_V128Int16", 230},
-    {"Sve_CreateBreakBeforeMask_V128Int32_V128Int32", 231},
-    {"Sve_CreateBreakBeforeMask_V128Int64_V128Int64", 232},
-    {"Sve_CreateBreakBeforeMask_V128SByte_V128SByte", 229},
-    {"Sve_CreateBreakBeforeMask_V128Single_V128Single", 233},
-    {"Sve_CreateBreakBeforeMask_V128UInt16_V128UInt16", 230},
-    {"Sve_CreateBreakBeforeMask_V128UInt32_V128UInt32", 231},
-    {"Sve_CreateBreakBeforeMask_V128UInt64_V128UInt64", 232},
-    {"Sve_CreateBreakBeforePropagateMask_V128Byte_V128Byte_V128Byte", 235},
-    {"Sve_CreateBreakBeforePropagateMask_V128Double_V128Double_V128Double", 234},
-    {"Sve_CreateBreakBeforePropagateMask_V128Int16_V128Int16_V128Int16", 236},
-    {"Sve_CreateBreakBeforePropagateMask_V128Int32_V128Int32_V128Int32", 237},
-    {"Sve_CreateBreakBeforePropagateMask_V128Int64_V128Int64_V128Int64", 238},
-    {"Sve_CreateBreakBeforePropagateMask_V128SByte_V128SByte_V128SByte", 235},
-    {"Sve_CreateBreakBeforePropagateMask_V128Single_V128Single_V128Single", 239},
-    {"Sve_CreateBreakBeforePropagateMask_V128UInt16_V128UInt16_V128UInt16", 236},
-    {"Sve_CreateBreakBeforePropagateMask_V128UInt32_V128UInt32_V128UInt32", 237},
-    {"Sve_CreateBreakBeforePropagateMask_V128UInt64_V128UInt64_V128UInt64", 238},
-    {"Sve_CreateBreakPropagateMask_V128Byte_V128Byte", 241},
-    {"Sve_CreateBreakPropagateMask_V128Double_V128Double", 240},
-    {"Sve_CreateBreakPropagateMask_V128Int16_V128Int16", 242},
-    {"Sve_CreateBreakPropagateMask_V128Int32_V128Int32", 243},
-    {"Sve_CreateBreakPropagateMask_V128Int64_V128Int64", 244},
-    {"Sve_CreateBreakPropagateMask_V128SByte_V128SByte", 241},
-    {"Sve_CreateBreakPropagateMask_V128Single_V128Single", 245},
-    {"Sve_CreateBreakPropagateMask_V128UInt16_V128UInt16", 242},
-    {"Sve_CreateBreakPropagateMask_V128UInt32_V128UInt32", 243},
-    {"Sve_CreateBreakPropagateMask_V128UInt64_V128UInt64", 244},
-    {"Sve_CreateFalseMaskByte", 246},
-    {"Sve_CreateFalseMaskDouble", 247},
-    {"Sve_CreateFalseMaskInt16", 248},
-    {"Sve_CreateFalseMaskInt32", 249},
-    {"Sve_CreateFalseMaskInt64", 250},
-    {"Sve_CreateFalseMaskSByte", 246},
-    {"Sve_CreateFalseMaskSingle", 251},
-    {"Sve_CreateFalseMaskUInt16", 248},
-    {"Sve_CreateFalseMaskUInt32", 249},
-    {"Sve_CreateFalseMaskUInt64", 250},
-    {"Sve_CreateMaskForFirstActiveElement_V128Byte_V128Byte", 253},
-    {"Sve_CreateMaskForFirstActiveElement_V128Double_V128Double", 252},
-    {"Sve_CreateMaskForFirstActiveElement_V128Int16_V128Int16", 254},
-    {"Sve_CreateMaskForFirstActiveElement_V128Int32_V128Int32", 255},
-    {"Sve_CreateMaskForFirstActiveElement_V128Int64_V128Int64", 256},
-    {"Sve_CreateMaskForFirstActiveElement_V128SByte_V128SByte", 253},
-    {"Sve_CreateMaskForFirstActiveElement_V128Single_V128Single", 257},
-    {"Sve_CreateMaskForFirstActiveElement_V128UInt16_V128UInt16", 254},
-    {"Sve_CreateMaskForFirstActiveElement_V128UInt32_V128UInt32", 255},
-    {"Sve_CreateMaskForFirstActiveElement_V128UInt64_V128UInt64", 256},
-    {"Sve_CreateMaskForNextActiveElement_V128Byte_V128Byte", 258},
-    {"Sve_CreateMaskForNextActiveElement_V128UInt16_V128UInt16", 259},
-    {"Sve_CreateMaskForNextActiveElement_V128UInt32_V128UInt32", 260},
-    {"Sve_CreateMaskForNextActiveElement_V128UInt64_V128UInt64", 261},
-    {"Sve_CreateTrueMaskByte_SveMaskPattern", 262},
-    {"Sve_CreateTrueMaskDouble_SveMaskPattern", 263},
-    {"Sve_CreateTrueMaskInt16_SveMaskPattern", 264},
-    {"Sve_CreateTrueMaskInt32_SveMaskPattern", 265},
-    {"Sve_CreateTrueMaskInt64_SveMaskPattern", 266},
-    {"Sve_CreateTrueMaskSByte_SveMaskPattern", 262},
-    {"Sve_CreateTrueMaskSingle_SveMaskPattern", 267},
-    {"Sve_CreateTrueMaskUInt16_SveMaskPattern", 268},
-    {"Sve_CreateTrueMaskUInt32_SveMaskPattern", 269},
-    {"Sve_CreateTrueMaskUInt64_SveMaskPattern", 270},
-    {"Sve_CreateWhileLessThanMaskByte_Int32_Int32", 271},
-    {"Sve_CreateWhileLessThanMaskByte_Int64_Int64", 272},
-    {"Sve_CreateWhileLessThanMaskByte_UInt32_UInt32", 273},
-    {"Sve_CreateWhileLessThanMaskByte_UInt64_UInt64", 274},
-    {"Sve_CreateWhileLessThanMaskDouble_Int32_Int32", 275},
-    {"Sve_CreateWhileLessThanMaskDouble_Int64_Int64", 276},
-    {"Sve_CreateWhileLessThanMaskDouble_UInt32_UInt32", 277},
-    {"Sve_CreateWhileLessThanMaskDouble_UInt64_UInt64", 278},
-    {"Sve_CreateWhileLessThanMaskInt16_Int32_Int32", 279},
-    {"Sve_CreateWhileLessThanMaskInt16_Int64_Int64", 280},
-    {"Sve_CreateWhileLessThanMaskInt16_UInt32_UInt32", 281},
-    {"Sve_CreateWhileLessThanMaskInt16_UInt64_UInt64", 282},
-    {"Sve_CreateWhileLessThanMaskInt32_Int32_Int32", 283},
-    {"Sve_CreateWhileLessThanMaskInt32_Int64_Int64", 284},
-    {"Sve_CreateWhileLessThanMaskInt32_UInt32_UInt32", 285},
-    {"Sve_CreateWhileLessThanMaskInt32_UInt64_UInt64", 286},
-    {"Sve_CreateWhileLessThanMaskInt64_Int32_Int32", 287},
-    {"Sve_CreateWhileLessThanMaskInt64_Int64_Int64", 288},
-    {"Sve_CreateWhileLessThanMaskInt64_UInt32_UInt32", 289},
-    {"Sve_CreateWhileLessThanMaskInt64_UInt64_UInt64", 290},
-    {"Sve_CreateWhileLessThanMaskSByte_Int32_Int32", 271},
-    {"Sve_CreateWhileLessThanMaskSByte_Int64_Int64", 272},
-    {"Sve_CreateWhileLessThanMaskSByte_UInt32_UInt32", 273},
-    {"Sve_CreateWhileLessThanMaskSByte_UInt64_UInt64", 274},
-    {"Sve_CreateWhileLessThanMaskSingle_Int32_Int32", 291},
-    {"Sve_CreateWhileLessThanMaskSingle_Int64_Int64", 292},
-    {"Sve_CreateWhileLessThanMaskSingle_UInt32_UInt32", 293},
-    {"Sve_CreateWhileLessThanMaskSingle_UInt64_UInt64", 294},
-    {"Sve_CreateWhileLessThanMaskUInt16_Int32_Int32", 279},
-    {"Sve_CreateWhileLessThanMaskUInt16_Int64_Int64", 280},
-    {"Sve_CreateWhileLessThanMaskUInt16_UInt32_UInt32", 281},
-    {"Sve_CreateWhileLessThanMaskUInt16_UInt64_UInt64", 282},
-    {"Sve_CreateWhileLessThanMaskUInt32_Int32_Int32", 283},
-    {"Sve_CreateWhileLessThanMaskUInt32_Int64_Int64", 284},
-    {"Sve_CreateWhileLessThanMaskUInt32_UInt32_UInt32", 285},
-    {"Sve_CreateWhileLessThanMaskUInt32_UInt64_UInt64", 286},
-    {"Sve_CreateWhileLessThanMaskUInt64_Int32_Int32", 287},
-    {"Sve_CreateWhileLessThanMaskUInt64_Int64_Int64", 288},
-    {"Sve_CreateWhileLessThanMaskUInt64_UInt32_UInt32", 289},
-    {"Sve_CreateWhileLessThanMaskUInt64_UInt64_UInt64", 290},
-    {"Sve_CreateWhileLessThanOrEqualMaskByte_Int32_Int32", 295},
-    {"Sve_CreateWhileLessThanOrEqualMaskByte_Int64_Int64", 296},
-    {"Sve_CreateWhileLessThanOrEqualMaskByte_UInt32_UInt32", 297},
-    {"Sve_CreateWhileLessThanOrEqualMaskByte_UInt64_UInt64", 298},
-    {"Sve_CreateWhileLessThanOrEqualMaskDouble_Int32_Int32", 299},
-    {"Sve_CreateWhileLessThanOrEqualMaskDouble_Int64_Int64", 300},
-    {"Sve_CreateWhileLessThanOrEqualMaskDouble_UInt32_UInt32", 301},
-    {"Sve_CreateWhileLessThanOrEqualMaskDouble_UInt64_UInt64", 302},
-    {"Sve_CreateWhileLessThanOrEqualMaskInt16_Int32_Int32", 303},
-    {"Sve_CreateWhileLessThanOrEqualMaskInt16_Int64_Int64", 304},
-    {"Sve_CreateWhileLessThanOrEqualMaskInt16_UInt32_UInt32", 305},
-    {"Sve_CreateWhileLessThanOrEqualMaskInt16_UInt64_UInt64", 306},
-    {"Sve_CreateWhileLessThanOrEqualMaskInt32_Int32_Int32", 307},
-    {"Sve_CreateWhileLessThanOrEqualMaskInt32_Int64_Int64", 308},
-    {"Sve_CreateWhileLessThanOrEqualMaskInt32_UInt32_UInt32", 309},
-    {"Sve_CreateWhileLessThanOrEqualMaskInt32_UInt64_UInt64", 310},
-    {"Sve_CreateWhileLessThanOrEqualMaskInt64_Int32_Int32", 311},
-    {"Sve_CreateWhileLessThanOrEqualMaskInt64_Int64_Int64", 312},
-    {"Sve_CreateWhileLessThanOrEqualMaskInt64_UInt32_UInt32", 313},
-    {"Sve_CreateWhileLessThanOrEqualMaskInt64_UInt64_UInt64", 314},
-    {"Sve_CreateWhileLessThanOrEqualMaskSByte_Int32_Int32", 295},
-    {"Sve_CreateWhileLessThanOrEqualMaskSByte_Int64_Int64", 296},
-    {"Sve_CreateWhileLessThanOrEqualMaskSByte_UInt32_UInt32", 297},
-    {"Sve_CreateWhileLessThanOrEqualMaskSByte_UInt64_UInt64", 298},
-    {"Sve_CreateWhileLessThanOrEqualMaskSingle_Int32_Int32", 315},
-    {"Sve_CreateWhileLessThanOrEqualMaskSingle_Int64_Int64", 316},
-    {"Sve_CreateWhileLessThanOrEqualMaskSingle_UInt32_UInt32", 317},
-    {"Sve_CreateWhileLessThanOrEqualMaskSingle_UInt64_UInt64", 318},
-    {"Sve_CreateWhileLessThanOrEqualMaskUInt16_Int32_Int32", 303},
-    {"Sve_CreateWhileLessThanOrEqualMaskUInt16_Int64_Int64", 304},
-    {"Sve_CreateWhileLessThanOrEqualMaskUInt16_UInt32_UInt32", 305},
-    {"Sve_CreateWhileLessThanOrEqualMaskUInt16_UInt64_UInt64", 306},
-    {"Sve_CreateWhileLessThanOrEqualMaskUInt32_Int32_Int32", 307},
-    {"Sve_CreateWhileLessThanOrEqualMaskUInt32_Int64_Int64", 308},
-    {"Sve_CreateWhileLessThanOrEqualMaskUInt32_UInt32_UInt32", 309},
-    {"Sve_CreateWhileLessThanOrEqualMaskUInt32_UInt64_UInt64", 310},
-    {"Sve_CreateWhileLessThanOrEqualMaskUInt64_Int32_Int32", 311},
-    {"Sve_CreateWhileLessThanOrEqualMaskUInt64_Int64_Int64", 312},
-    {"Sve_CreateWhileLessThanOrEqualMaskUInt64_UInt32_UInt32", 313},
-    {"Sve_CreateWhileLessThanOrEqualMaskUInt64_UInt64_UInt64", 314},
-    {"Sve_Divide_V128Double_V128Double", 319},
-    {"Sve_Divide_V128Single_V128Single", 320},
-    {"Sve_DotProductBySelectedScalar_V128Int32_V128SByte_V128SByte_Byte", 325},
-    {"Sve_DotProductBySelectedScalar_V128Int64_V128Int16_V128Int16_Byte", 326},
-    {"Sve_DotProductBySelectedScalar_V128UInt32_V128Byte_V128Byte_Byte", 327},
-    {"Sve_DotProductBySelectedScalar_V128UInt64_V128UInt16_V128UInt16_Byte", 328},
-    {"Sve_DotProduct_V128Int32_V128SByte_V128SByte", 321},
-    {"Sve_DotProduct_V128Int64_V128Int16_V128Int16", 322},
-    {"Sve_DotProduct_V128UInt32_V128Byte_V128Byte", 323},
-    {"Sve_DotProduct_V128UInt64_V128UInt16_V128UInt16", 324},
-    {"Sve_DuplicateSelectedScalarToVector_V128Byte_Byte", 329},
-    {"Sve_DuplicateSelectedScalarToVector_V128Double_Byte", 330},
-    {"Sve_DuplicateSelectedScalarToVector_V128Int16_Byte", 331},
-    {"Sve_DuplicateSelectedScalarToVector_V128Int32_Byte", 332},
-    {"Sve_DuplicateSelectedScalarToVector_V128Int64_Byte", 333},
-    {"Sve_DuplicateSelectedScalarToVector_V128SByte_Byte", 329},
-    {"Sve_DuplicateSelectedScalarToVector_V128Single_Byte", 334},
-    {"Sve_DuplicateSelectedScalarToVector_V128UInt16_Byte", 331},
-    {"Sve_DuplicateSelectedScalarToVector_V128UInt32_Byte", 332},
-    {"Sve_DuplicateSelectedScalarToVector_V128UInt64_Byte", 333},
-    {"Sve_ExtractAfterLastActiveElementScalar_V128Byte_V128Byte", 336},
-    {"Sve_ExtractAfterLastActiveElementScalar_V128Double_V128Double", 338},
-    {"Sve_ExtractAfterLastActiveElementScalar_V128Int16_V128Int16", 340},
-    {"Sve_ExtractAfterLastActiveElementScalar_V128Int32_V128Int32", 342},
-    {"Sve_ExtractAfterLastActiveElementScalar_V128Int64_V128Int64", 344},
-    {"Sve_ExtractAfterLastActiveElementScalar_V128SByte_V128SByte", 336},
-    {"Sve_ExtractAfterLastActiveElementScalar_V128Single_V128Single", 346},
-    {"Sve_ExtractAfterLastActiveElementScalar_V128UInt16_V128UInt16", 340},
-    {"Sve_ExtractAfterLastActiveElementScalar_V128UInt32_V128UInt32", 342},
-    {"Sve_ExtractAfterLastActiveElementScalar_V128UInt64_V128UInt64", 344},
-    {"Sve_ExtractAfterLastActiveElement_V128Byte_V128Byte", 335},
-    {"Sve_ExtractAfterLastActiveElement_V128Double_V128Double", 337},
-    {"Sve_ExtractAfterLastActiveElement_V128Int16_V128Int16", 339},
-    {"Sve_ExtractAfterLastActiveElement_V128Int32_V128Int32", 341},
-    {"Sve_ExtractAfterLastActiveElement_V128Int64_V128Int64", 343},
-    {"Sve_ExtractAfterLastActiveElement_V128SByte_V128SByte", 335},
-    {"Sve_ExtractAfterLastActiveElement_V128Single_V128Single", 345},
-    {"Sve_ExtractAfterLastActiveElement_V128UInt16_V128UInt16", 339},
-    {"Sve_ExtractAfterLastActiveElement_V128UInt32_V128UInt32", 341},
-    {"Sve_ExtractAfterLastActiveElement_V128UInt64_V128UInt64", 343},
-    {"Sve_ExtractLastActiveElementScalar_V128Byte_V128Byte", 348},
-    {"Sve_ExtractLastActiveElementScalar_V128Double_V128Double", 350},
-    {"Sve_ExtractLastActiveElementScalar_V128Int16_V128Int16", 352},
-    {"Sve_ExtractLastActiveElementScalar_V128Int32_V128Int32", 354},
-    {"Sve_ExtractLastActiveElementScalar_V128Int64_V128Int64", 356},
-    {"Sve_ExtractLastActiveElementScalar_V128SByte_V128SByte", 348},
-    {"Sve_ExtractLastActiveElementScalar_V128Single_V128Single", 358},
-    {"Sve_ExtractLastActiveElementScalar_V128UInt16_V128UInt16", 352},
-    {"Sve_ExtractLastActiveElementScalar_V128UInt32_V128UInt32", 354},
-    {"Sve_ExtractLastActiveElementScalar_V128UInt64_V128UInt64", 356},
-    {"Sve_ExtractLastActiveElement_V128Byte_V128Byte", 347},
-    {"Sve_ExtractLastActiveElement_V128Double_V128Double", 349},
-    {"Sve_ExtractLastActiveElement_V128Int16_V128Int16", 351},
-    {"Sve_ExtractLastActiveElement_V128Int32_V128Int32", 353},
-    {"Sve_ExtractLastActiveElement_V128Int64_V128Int64", 355},
-    {"Sve_ExtractLastActiveElement_V128SByte_V128SByte", 347},
-    {"Sve_ExtractLastActiveElement_V128Single_V128Single", 357},
-    {"Sve_ExtractLastActiveElement_V128UInt16_V128UInt16", 351},
-    {"Sve_ExtractLastActiveElement_V128UInt32_V128UInt32", 353},
-    {"Sve_ExtractLastActiveElement_V128UInt64_V128UInt64", 355},
-    {"Sve_ExtractVector_V128Byte_V128Byte_Byte", 359},
-    {"Sve_ExtractVector_V128Double_V128Double_Byte", 360},
-    {"Sve_ExtractVector_V128Int16_V128Int16_Byte", 361},
-    {"Sve_ExtractVector_V128Int32_V128Int32_Byte", 362},
-    {"Sve_ExtractVector_V128Int64_V128Int64_Byte", 363},
-    {"Sve_ExtractVector_V128SByte_V128SByte_Byte", 359},
-    {"Sve_ExtractVector_V128Single_V128Single_Byte", 364},
-    {"Sve_ExtractVector_V128UInt16_V128UInt16_Byte", 361},
-    {"Sve_ExtractVector_V128UInt32_V128UInt32_Byte", 362},
-    {"Sve_ExtractVector_V128UInt64_V128UInt64_Byte", 363},
-    {"Sve_FloatingPointExponentialAccelerator_V128UInt32", 366},
-    {"Sve_FloatingPointExponentialAccelerator_V128UInt64", 365},
-    {"Sve_FusedMultiplyAddBySelectedScalar_V128Double_V128Double_V128Double_Byte", 369},
-    {"Sve_FusedMultiplyAddBySelectedScalar_V128Single_V128Single_V128Single_Byte", 370},
-    {"Sve_FusedMultiplyAddNegated_V128Double_V128Double_V128Double", 371},
-    {"Sve_FusedMultiplyAddNegated_V128Single_V128Single_V128Single", 372},
-    {"Sve_FusedMultiplyAdd_V128Double_V128Double_V128Double", 367},
-    {"Sve_FusedMultiplyAdd_V128Single_V128Single_V128Single", 368},
-    {"Sve_FusedMultiplySubtractBySelectedScalar_V128Double_V128Double_V128Double_Byte", 375},
-    {"Sve_FusedMultiplySubtractBySelectedScalar_V128Single_V128Single_V128Single_Byte", 376},
-    {"Sve_FusedMultiplySubtractNegated_V128Double_V128Double_V128Double", 377},
-    {"Sve_FusedMultiplySubtractNegated_V128Single_V128Single_V128Single", 378},
-    {"Sve_FusedMultiplySubtract_V128Double_V128Double_V128Double", 373},
-    {"Sve_FusedMultiplySubtract_V128Single_V128Single_V128Single", 374},
-    {"Sve_GatherPrefetch16Bit_V128Int16_PVoid_V128Int32_SvePrefetchType", 379},
-    {"Sve_GatherPrefetch16Bit_V128Int16_PVoid_V128Int64_SvePrefetchType", 380},
-    {"Sve_GatherPrefetch16Bit_V128Int16_PVoid_V128UInt32_SvePrefetchType", 381},
-    {"Sve_GatherPrefetch16Bit_V128Int16_PVoid_V128UInt64_SvePrefetchType", 380},
-    {"Sve_GatherPrefetch16Bit_V128Int16_V128UInt64_SvePrefetchType", 382},
-    {"Sve_GatherPrefetch16Bit_V128UInt16_PVoid_V128Int32_SvePrefetchType", 379},
-    {"Sve_GatherPrefetch16Bit_V128UInt16_PVoid_V128Int64_SvePrefetchType", 380},
-    {"Sve_GatherPrefetch16Bit_V128UInt16_PVoid_V128UInt32_SvePrefetchType", 381},
-    {"Sve_GatherPrefetch16Bit_V128UInt16_PVoid_V128UInt64_SvePrefetchType", 380},
-    {"Sve_GatherPrefetch16Bit_V128UInt16_V128UInt64_SvePrefetchType", 382},
-    {"Sve_GatherPrefetch32Bit_V128Int32_PVoid_V128Int32_SvePrefetchType", 383},
-    {"Sve_GatherPrefetch32Bit_V128Int32_PVoid_V128Int64_SvePrefetchType", 384},
-    {"Sve_GatherPrefetch32Bit_V128Int32_PVoid_V128UInt32_SvePrefetchType", 385},
-    {"Sve_GatherPrefetch32Bit_V128Int32_PVoid_V128UInt64_SvePrefetchType", 384},
-    {"Sve_GatherPrefetch32Bit_V128Int32_V128UInt64_SvePrefetchType", 386},
-    {"Sve_GatherPrefetch32Bit_V128UInt32_PVoid_V128Int32_SvePrefetchType", 383},
-    {"Sve_GatherPrefetch32Bit_V128UInt32_PVoid_V128Int64_SvePrefetchType", 384},
-    {"Sve_GatherPrefetch32Bit_V128UInt32_PVoid_V128UInt32_SvePrefetchType", 385},
-    {"Sve_GatherPrefetch32Bit_V128UInt32_PVoid_V128UInt64_SvePrefetchType", 384},
-    {"Sve_GatherPrefetch32Bit_V128UInt32_V128UInt64_SvePrefetchType", 386},
-    {"Sve_GatherPrefetch64Bit_V128Int64_PVoid_V128Int32_SvePrefetchType", 387},
-    {"Sve_GatherPrefetch64Bit_V128Int64_PVoid_V128Int64_SvePrefetchType", 388},
-    {"Sve_GatherPrefetch64Bit_V128Int64_PVoid_V128UInt32_SvePrefetchType", 389},
-    {"Sve_GatherPrefetch64Bit_V128Int64_PVoid_V128UInt64_SvePrefetchType", 388},
-    {"Sve_GatherPrefetch64Bit_V128Int64_V128UInt64_SvePrefetchType", 390},
-    {"Sve_GatherPrefetch64Bit_V128UInt64_PVoid_V128Int32_SvePrefetchType", 387},
-    {"Sve_GatherPrefetch64Bit_V128UInt64_PVoid_V128Int64_SvePrefetchType", 388},
-    {"Sve_GatherPrefetch64Bit_V128UInt64_PVoid_V128UInt32_SvePrefetchType", 389},
-    {"Sve_GatherPrefetch64Bit_V128UInt64_PVoid_V128UInt64_SvePrefetchType", 388},
-    {"Sve_GatherPrefetch64Bit_V128UInt64_V128UInt64_SvePrefetchType", 390},
-    {"Sve_GatherPrefetch8Bit_V128Byte_PVoid_V128Int32_SvePrefetchType", 391},
-    {"Sve_GatherPrefetch8Bit_V128Byte_PVoid_V128Int64_SvePrefetchType", 392},
-    {"Sve_GatherPrefetch8Bit_V128Byte_PVoid_V128UInt32_SvePrefetchType", 393},
-    {"Sve_GatherPrefetch8Bit_V128Byte_PVoid_V128UInt64_SvePrefetchType", 392},
-    {"Sve_GatherPrefetch8Bit_V128Byte_V128UInt64_SvePrefetchType", 394},
-    {"Sve_GatherPrefetch8Bit_V128SByte_PVoid_V128Int32_SvePrefetchType", 391},
-    {"Sve_GatherPrefetch8Bit_V128SByte_PVoid_V128Int64_SvePrefetchType", 392},
-    {"Sve_GatherPrefetch8Bit_V128SByte_PVoid_V128UInt32_SvePrefetchType", 393},
-    {"Sve_GatherPrefetch8Bit_V128SByte_PVoid_V128UInt64_SvePrefetchType", 392},
-    {"Sve_GatherPrefetch8Bit_V128SByte_V128UInt64_SvePrefetchType", 394},
-    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128Int32_PByte_V128Int32", 407},
-    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128Int32_PByte_V128UInt32", 408},
-    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128Int64_PByte_V128Int64", 409},
-    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128Int64_PByte_V128UInt64", 409},
-    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128Int64_V128UInt64", 410},
-    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128UInt32_PByte_V128Int32", 407},
-    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128UInt32_PByte_V128UInt32", 408},
-    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128UInt64_PByte_V128Int64", 409},
-    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128UInt64_PByte_V128UInt64", 409},
-    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128UInt64_V128UInt64", 410},
-    {"Sve_GatherVectorByteZeroExtend_V128Int32_PByte_V128Int32", 403},
-    {"Sve_GatherVectorByteZeroExtend_V128Int32_PByte_V128UInt32", 404},
-    {"Sve_GatherVectorByteZeroExtend_V128Int64_PByte_V128Int64", 405},
-    {"Sve_GatherVectorByteZeroExtend_V128Int64_PByte_V128UInt64", 405},
-    {"Sve_GatherVectorByteZeroExtend_V128Int64_V128UInt64", 406},
-    {"Sve_GatherVectorByteZeroExtend_V128UInt32_PByte_V128Int32", 403},
-    {"Sve_GatherVectorByteZeroExtend_V128UInt32_PByte_V128UInt32", 404},
-    {"Sve_GatherVectorByteZeroExtend_V128UInt64_PByte_V128Int64", 405},
-    {"Sve_GatherVectorByteZeroExtend_V128UInt64_PByte_V128UInt64", 405},
-    {"Sve_GatherVectorByteZeroExtend_V128UInt64_V128UInt64", 406},
-    {"Sve_GatherVectorFirstFaulting_V128Double_PDouble_V128Int64", 411},
-    {"Sve_GatherVectorFirstFaulting_V128Double_PDouble_V128UInt64", 411},
-    {"Sve_GatherVectorFirstFaulting_V128Double_V128UInt64", 412},
-    {"Sve_GatherVectorFirstFaulting_V128Int32_PInt32_V128Int32", 413},
-    {"Sve_GatherVectorFirstFaulting_V128Int32_PInt32_V128UInt32", 414},
-    {"Sve_GatherVectorFirstFaulting_V128Int64_PInt64_V128Int64", 416},
-    {"Sve_GatherVectorFirstFaulting_V128Int64_PInt64_V128UInt64", 416},
-    {"Sve_GatherVectorFirstFaulting_V128Int64_V128UInt64", 415},
-    {"Sve_GatherVectorFirstFaulting_V128Single_PSingle_V128Int32", 417},
-    {"Sve_GatherVectorFirstFaulting_V128Single_PSingle_V128UInt32", 418},
-    {"Sve_GatherVectorFirstFaulting_V128UInt32_PUInt32_V128Int32", 413},
-    {"Sve_GatherVectorFirstFaulting_V128UInt32_PUInt32_V128UInt32", 414},
-    {"Sve_GatherVectorFirstFaulting_V128UInt64_PUInt64_V128Int64", 416},
-    {"Sve_GatherVectorFirstFaulting_V128UInt64_PUInt64_V128UInt64", 416},
-    {"Sve_GatherVectorFirstFaulting_V128UInt64_V128UInt64", 415},
-    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128Int32_PInt16_V128Int32", 423},
-    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128Int32_PInt16_V128UInt32", 424},
-    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128Int64_PInt16_V128Int64", 425},
-    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128Int64_PInt16_V128UInt64", 425},
-    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128Int64_V128UInt64", 426},
-    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128UInt32_PInt16_V128Int32", 423},
-    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128UInt32_PInt16_V128UInt32", 424},
-    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128UInt64_PInt16_V128Int64", 425},
-    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128UInt64_PInt16_V128UInt64", 425},
-    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128UInt64_V128UInt64", 426},
-    {"Sve_GatherVectorInt16SignExtend_V128Int32_PInt16_V128Int32", 419},
-    {"Sve_GatherVectorInt16SignExtend_V128Int32_PInt16_V128UInt32", 420},
-    {"Sve_GatherVectorInt16SignExtend_V128Int64_PInt16_V128Int64", 421},
-    {"Sve_GatherVectorInt16SignExtend_V128Int64_PInt16_V128UInt64", 421},
-    {"Sve_GatherVectorInt16SignExtend_V128Int64_V128UInt64", 422},
-    {"Sve_GatherVectorInt16SignExtend_V128UInt32_PInt16_V128Int32", 419},
-    {"Sve_GatherVectorInt16SignExtend_V128UInt32_PInt16_V128UInt32", 420},
-    {"Sve_GatherVectorInt16SignExtend_V128UInt64_PInt16_V128Int64", 421},
-    {"Sve_GatherVectorInt16SignExtend_V128UInt64_PInt16_V128UInt64", 421},
-    {"Sve_GatherVectorInt16SignExtend_V128UInt64_V128UInt64", 422},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128Int32_PInt16_V128Int32", 430},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128Int32_PInt16_V128UInt32", 431},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128Int64_PInt16_V128Int64", 432},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128Int64_PInt16_V128UInt64", 432},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128UInt32_PInt16_V128Int32", 430},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128UInt32_PInt16_V128UInt32", 431},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128UInt64_PInt16_V128Int64", 432},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128UInt64_PInt16_V128UInt64", 432},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128Int32_PInt16_V128Int32", 427},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128Int32_PInt16_V128UInt32", 428},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128Int64_PInt16_V128Int64", 429},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128Int64_PInt16_V128UInt64", 429},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128UInt32_PInt16_V128Int32", 427},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128UInt32_PInt16_V128UInt32", 428},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128UInt64_PInt16_V128Int64", 429},
-    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128UInt64_PInt16_V128UInt64", 429},
-    {"Sve_GatherVectorInt32SignExtendFirstFaulting_V128Int64_PInt32_V128Int64", 435},
-    {"Sve_GatherVectorInt32SignExtendFirstFaulting_V128Int64_PInt32_V128UInt64", 435},
-    {"Sve_GatherVectorInt32SignExtendFirstFaulting_V128Int64_V128UInt64", 436},
-    {"Sve_GatherVectorInt32SignExtendFirstFaulting_V128UInt64_PInt32_V128Int64", 435},
-    {"Sve_GatherVectorInt32SignExtendFirstFaulting_V128UInt64_PInt32_V128UInt64", 435},
-    {"Sve_GatherVectorInt32SignExtendFirstFaulting_V128UInt64_V128UInt64", 436},
-    {"Sve_GatherVectorInt32SignExtend_V128Int64_PInt32_V128Int64", 433},
-    {"Sve_GatherVectorInt32SignExtend_V128Int64_PInt32_V128UInt64", 433},
-    {"Sve_GatherVectorInt32SignExtend_V128Int64_V128UInt64", 434},
-    {"Sve_GatherVectorInt32SignExtend_V128UInt64_PInt32_V128Int64", 433},
-    {"Sve_GatherVectorInt32SignExtend_V128UInt64_PInt32_V128UInt64", 433},
-    {"Sve_GatherVectorInt32SignExtend_V128UInt64_V128UInt64", 434},
-    {"Sve_GatherVectorInt32WithByteOffsetsSignExtendFirstFaulting_V128Int64_PInt32_V128Int64", 438},
-    {"Sve_GatherVectorInt32WithByteOffsetsSignExtendFirstFaulting_V128Int64_PInt32_V128UInt64", 438},
-    {"Sve_GatherVectorInt32WithByteOffsetsSignExtendFirstFaulting_V128UInt64_PInt32_V128Int64", 438},
-    {"Sve_GatherVectorInt32WithByteOffsetsSignExtendFirstFaulting_V128UInt64_PInt32_V128UInt64", 438},
-    {"Sve_GatherVectorInt32WithByteOffsetsSignExtend_V128Int64_PInt32_V128Int64", 437},
-    {"Sve_GatherVectorInt32WithByteOffsetsSignExtend_V128Int64_PInt32_V128UInt64", 437},
-    {"Sve_GatherVectorInt32WithByteOffsetsSignExtend_V128UInt64_PInt32_V128Int64", 437},
-    {"Sve_GatherVectorInt32WithByteOffsetsSignExtend_V128UInt64_PInt32_V128UInt64", 437},
-    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128Int32_PSByte_V128Int32", 443},
-    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128Int32_PSByte_V128UInt32", 444},
-    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128Int64_PSByte_V128Int64", 445},
-    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128Int64_PSByte_V128UInt64", 445},
-    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128Int64_V128UInt64", 446},
-    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128UInt32_PSByte_V128Int32", 443},
-    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128UInt32_PSByte_V128UInt32", 444},
-    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128UInt64_PSByte_V128Int64", 445},
-    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128UInt64_PSByte_V128UInt64", 445},
-    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128UInt64_V128UInt64", 446},
-    {"Sve_GatherVectorSByteSignExtend_V128Int32_PSByte_V128Int32", 439},
-    {"Sve_GatherVectorSByteSignExtend_V128Int32_PSByte_V128UInt32", 440},
-    {"Sve_GatherVectorSByteSignExtend_V128Int64_PSByte_V128Int64", 441},
-    {"Sve_GatherVectorSByteSignExtend_V128Int64_PSByte_V128UInt64", 441},
-    {"Sve_GatherVectorSByteSignExtend_V128Int64_V128UInt64", 442},
-    {"Sve_GatherVectorSByteSignExtend_V128UInt32_PSByte_V128Int32", 439},
-    {"Sve_GatherVectorSByteSignExtend_V128UInt32_PSByte_V128UInt32", 440},
-    {"Sve_GatherVectorSByteSignExtend_V128UInt64_PSByte_V128Int64", 441},
-    {"Sve_GatherVectorSByteSignExtend_V128UInt64_PSByte_V128UInt64", 441},
-    {"Sve_GatherVectorSByteSignExtend_V128UInt64_V128UInt64", 442},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128Int32_PUInt16_V128Int32", 450},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128Int32_PUInt16_V128UInt32", 451},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128Int64_PUInt16_V128Int64", 452},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128Int64_PUInt16_V128UInt64", 452},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128UInt32_PUInt16_V128Int32", 450},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128UInt32_PUInt16_V128UInt32", 451},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128UInt64_PUInt16_V128Int64", 452},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128UInt64_PUInt16_V128UInt64", 452},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128Int32_PUInt16_V128Int32", 447},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128Int32_PUInt16_V128UInt32", 448},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128Int64_PUInt16_V128Int64", 449},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128Int64_PUInt16_V128UInt64", 449},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128UInt32_PUInt16_V128Int32", 447},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128UInt32_PUInt16_V128UInt32", 448},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128UInt64_PUInt16_V128Int64", 449},
-    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128UInt64_PUInt16_V128UInt64", 449},
-    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128Int32_PUInt16_V128Int32", 457},
-    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128Int32_PUInt16_V128UInt32", 458},
-    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128Int64_PUInt16_V128Int64", 459},
-    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128Int64_PUInt16_V128UInt64", 459},
-    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128Int64_V128UInt64", 460},
-    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128UInt32_PUInt16_V128Int32", 457},
-    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128UInt32_PUInt16_V128UInt32", 458},
-    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128UInt64_PUInt16_V128Int64", 459},
-    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128UInt64_PUInt16_V128UInt64", 459},
-    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128UInt64_V128UInt64", 460},
-    {"Sve_GatherVectorUInt16ZeroExtend_V128Int32_PUInt16_V128Int32", 453},
-    {"Sve_GatherVectorUInt16ZeroExtend_V128Int32_PUInt16_V128UInt32", 454},
-    {"Sve_GatherVectorUInt16ZeroExtend_V128Int64_PUInt16_V128Int64", 455},
-    {"Sve_GatherVectorUInt16ZeroExtend_V128Int64_PUInt16_V128UInt64", 455},
-    {"Sve_GatherVectorUInt16ZeroExtend_V128Int64_V128UInt64", 456},
-    {"Sve_GatherVectorUInt16ZeroExtend_V128UInt32_PUInt16_V128Int32", 453},
-    {"Sve_GatherVectorUInt16ZeroExtend_V128UInt32_PUInt16_V128UInt32", 454},
-    {"Sve_GatherVectorUInt16ZeroExtend_V128UInt64_PUInt16_V128Int64", 455},
-    {"Sve_GatherVectorUInt16ZeroExtend_V128UInt64_PUInt16_V128UInt64", 455},
-    {"Sve_GatherVectorUInt16ZeroExtend_V128UInt64_V128UInt64", 456},
-    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtendFirstFaulting_V128Int64_PUInt32_V128Int64", 462},
-    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtendFirstFaulting_V128Int64_PUInt32_V128UInt64", 462},
-    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtendFirstFaulting_V128UInt64_PUInt32_V128Int64", 462},
-    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtendFirstFaulting_V128UInt64_PUInt32_V128UInt64", 462},
-    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtend_V128Int64_PUInt32_V128Int64", 461},
-    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtend_V128Int64_PUInt32_V128UInt64", 461},
-    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtend_V128UInt64_PUInt32_V128Int64", 461},
-    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtend_V128UInt64_PUInt32_V128UInt64", 461},
-    {"Sve_GatherVectorUInt32ZeroExtendFirstFaulting_V128Int64_PUInt32_V128Int64", 465},
-    {"Sve_GatherVectorUInt32ZeroExtendFirstFaulting_V128Int64_PUInt32_V128UInt64", 465},
-    {"Sve_GatherVectorUInt32ZeroExtendFirstFaulting_V128Int64_V128UInt64", 466},
-    {"Sve_GatherVectorUInt32ZeroExtendFirstFaulting_V128UInt64_PUInt32_V128Int64", 465},
-    {"Sve_GatherVectorUInt32ZeroExtendFirstFaulting_V128UInt64_PUInt32_V128UInt64", 465},
-    {"Sve_GatherVectorUInt32ZeroExtendFirstFaulting_V128UInt64_V128UInt64", 466},
-    {"Sve_GatherVectorUInt32ZeroExtend_V128Int64_PUInt32_V128Int64", 463},
-    {"Sve_GatherVectorUInt32ZeroExtend_V128Int64_PUInt32_V128UInt64", 463},
-    {"Sve_GatherVectorUInt32ZeroExtend_V128Int64_V128UInt64", 464},
-    {"Sve_GatherVectorUInt32ZeroExtend_V128UInt64_PUInt32_V128Int64", 463},
-    {"Sve_GatherVectorUInt32ZeroExtend_V128UInt64_PUInt32_V128UInt64", 463},
-    {"Sve_GatherVectorUInt32ZeroExtend_V128UInt64_V128UInt64", 464},
-    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Double_PDouble_V128Int64", 467},
-    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Double_PDouble_V128UInt64", 467},
-    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Int32_PInt32_V128Int32", 468},
-    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Int32_PInt32_V128UInt32", 469},
-    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Int64_PInt64_V128Int64", 470},
-    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Int64_PInt64_V128UInt64", 470},
-    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Single_PSingle_V128Int32", 471},
-    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Single_PSingle_V128UInt32", 472},
-    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128UInt32_PUInt32_V128Int32", 468},
-    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128UInt32_PUInt32_V128UInt32", 469},
-    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128UInt64_PUInt64_V128Int64", 470},
-    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128UInt64_PUInt64_V128UInt64", 470},
-    {"Sve_GatherVectorWithByteOffsets_V128Double_PDouble_V128Int64", 473},
-    {"Sve_GatherVectorWithByteOffsets_V128Double_PDouble_V128UInt64", 473},
-    {"Sve_GatherVectorWithByteOffsets_V128Int32_PInt32_V128Int32", 474},
-    {"Sve_GatherVectorWithByteOffsets_V128Int32_PInt32_V128UInt32", 475},
-    {"Sve_GatherVectorWithByteOffsets_V128Int64_PInt64_V128Int64", 476},
-    {"Sve_GatherVectorWithByteOffsets_V128Int64_PInt64_V128UInt64", 476},
-    {"Sve_GatherVectorWithByteOffsets_V128Single_PSingle_V128Int32", 477},
-    {"Sve_GatherVectorWithByteOffsets_V128Single_PSingle_V128UInt32", 478},
-    {"Sve_GatherVectorWithByteOffsets_V128UInt32_PUInt32_V128Int32", 474},
-    {"Sve_GatherVectorWithByteOffsets_V128UInt32_PUInt32_V128UInt32", 475},
-    {"Sve_GatherVectorWithByteOffsets_V128UInt64_PUInt64_V128Int64", 476},
-    {"Sve_GatherVectorWithByteOffsets_V128UInt64_PUInt64_V128UInt64", 476},
-    {"Sve_GatherVector_V128Double_PDouble_V128Int64", 395},
-    {"Sve_GatherVector_V128Double_PDouble_V128UInt64", 395},
-    {"Sve_GatherVector_V128Double_V128UInt64", 396},
-    {"Sve_GatherVector_V128Int32_PInt32_V128Int32", 397},
-    {"Sve_GatherVector_V128Int32_PInt32_V128UInt32", 398},
-    {"Sve_GatherVector_V128Int64_PInt64_V128Int64", 399},
-    {"Sve_GatherVector_V128Int64_PInt64_V128UInt64", 399},
-    {"Sve_GatherVector_V128Int64_V128UInt64", 400},
-    {"Sve_GatherVector_V128Single_PSingle_V128Int32", 401},
-    {"Sve_GatherVector_V128Single_PSingle_V128UInt32", 402},
-    {"Sve_GatherVector_V128UInt32_PUInt32_V128Int32", 397},
-    {"Sve_GatherVector_V128UInt32_PUInt32_V128UInt32", 398},
-    {"Sve_GatherVector_V128UInt64_PUInt64_V128Int64", 399},
-    {"Sve_GatherVector_V128UInt64_PUInt64_V128UInt64", 399},
-    {"Sve_GatherVector_V128UInt64_V128UInt64", 400},
-    {"Sve_GetActiveElementCount_V128Byte_V128Byte", 479},
-    {"Sve_GetActiveElementCount_V128Double_V128Double", 480},
-    {"Sve_GetActiveElementCount_V128Int16_V128Int16", 481},
-    {"Sve_GetActiveElementCount_V128Int32_V128Int32", 482},
-    {"Sve_GetActiveElementCount_V128Int64_V128Int64", 483},
-    {"Sve_GetActiveElementCount_V128SByte_V128SByte", 479},
-    {"Sve_GetActiveElementCount_V128Single_V128Single", 484},
-    {"Sve_GetActiveElementCount_V128UInt16_V128UInt16", 485},
-    {"Sve_GetActiveElementCount_V128UInt32_V128UInt32", 486},
-    {"Sve_GetActiveElementCount_V128UInt64_V128UInt64", 487},
-    {"Sve_GetFfrByte", 488},
-    {"Sve_GetFfrDouble", 489},
-    {"Sve_GetFfrInt16", 490},
-    {"Sve_GetFfrInt32", 491},
-    {"Sve_GetFfrInt64", 492},
-    {"Sve_GetFfrSByte", 488},
-    {"Sve_GetFfrSingle", 493},
-    {"Sve_GetFfrUInt16", 490},
-    {"Sve_GetFfrUInt32", 491},
-    {"Sve_GetFfrUInt64", 492},
-    {"Sve_InsertIntoShiftedVector_V128Byte_Byte", 494},
-    {"Sve_InsertIntoShiftedVector_V128Double_Double", 495},
-    {"Sve_InsertIntoShiftedVector_V128Int16_Int16", 496},
-    {"Sve_InsertIntoShiftedVector_V128Int32_Int32", 497},
-    {"Sve_InsertIntoShiftedVector_V128Int64_Int64", 498},
-    {"Sve_InsertIntoShiftedVector_V128SByte_SByte", 494},
-    {"Sve_InsertIntoShiftedVector_V128Single_Single", 499},
-    {"Sve_InsertIntoShiftedVector_V128UInt16_UInt16", 496},
-    {"Sve_InsertIntoShiftedVector_V128UInt32_UInt32", 497},
-    {"Sve_InsertIntoShiftedVector_V128UInt64_UInt64", 498},
-    {"Sve_LeadingSignCount_V128Int16", 501},
-    {"Sve_LeadingSignCount_V128Int32", 502},
-    {"Sve_LeadingSignCount_V128Int64", 503},
-    {"Sve_LeadingSignCount_V128SByte", 500},
-    {"Sve_LeadingZeroCount_V128Byte", 504},
-    {"Sve_LeadingZeroCount_V128Int16", 505},
-    {"Sve_LeadingZeroCount_V128Int32", 506},
-    {"Sve_LeadingZeroCount_V128Int64", 507},
-    {"Sve_LeadingZeroCount_V128SByte", 504},
-    {"Sve_LeadingZeroCount_V128UInt16", 505},
-    {"Sve_LeadingZeroCount_V128UInt32", 506},
-    {"Sve_LeadingZeroCount_V128UInt64", 507},
-    {"Sve_Load2xVectorAndUnzip_V128Byte_PByte", 574},
-    {"Sve_Load2xVectorAndUnzip_V128Double_PDouble", 575},
-    {"Sve_Load2xVectorAndUnzip_V128Int16_PInt16", 576},
-    {"Sve_Load2xVectorAndUnzip_V128Int32_PInt32", 577},
-    {"Sve_Load2xVectorAndUnzip_V128Int64_PInt64", 578},
-    {"Sve_Load2xVectorAndUnzip_V128SByte_PSByte", 574},
-    {"Sve_Load2xVectorAndUnzip_V128Single_PSingle", 579},
-    {"Sve_Load2xVectorAndUnzip_V128UInt16_PUInt16", 576},
-    {"Sve_Load2xVectorAndUnzip_V128UInt32_PUInt32", 577},
-    {"Sve_Load2xVectorAndUnzip_V128UInt64_PUInt64", 578},
-    {"Sve_Load3xVectorAndUnzip_V128Byte_PByte", 580},
-    {"Sve_Load3xVectorAndUnzip_V128Double_PDouble", 581},
-    {"Sve_Load3xVectorAndUnzip_V128Int16_PInt16", 582},
-    {"Sve_Load3xVectorAndUnzip_V128Int32_PInt32", 583},
-    {"Sve_Load3xVectorAndUnzip_V128Int64_PInt64", 584},
-    {"Sve_Load3xVectorAndUnzip_V128SByte_PSByte", 580},
-    {"Sve_Load3xVectorAndUnzip_V128Single_PSingle", 585},
-    {"Sve_Load3xVectorAndUnzip_V128UInt16_PUInt16", 582},
-    {"Sve_Load3xVectorAndUnzip_V128UInt32_PUInt32", 583},
-    {"Sve_Load3xVectorAndUnzip_V128UInt64_PUInt64", 584},
-    {"Sve_Load4xVectorAndUnzip_V128Byte_PByte", 586},
-    {"Sve_Load4xVectorAndUnzip_V128Double_PDouble", 587},
-    {"Sve_Load4xVectorAndUnzip_V128Int16_PInt16", 588},
-    {"Sve_Load4xVectorAndUnzip_V128Int32_PInt32", 589},
-    {"Sve_Load4xVectorAndUnzip_V128Int64_PInt64", 590},
-    {"Sve_Load4xVectorAndUnzip_V128SByte_PSByte", 586},
-    {"Sve_Load4xVectorAndUnzip_V128Single_PSingle", 591},
-    {"Sve_Load4xVectorAndUnzip_V128UInt16_PUInt16", 588},
-    {"Sve_Load4xVectorAndUnzip_V128UInt32_PUInt32", 589},
-    {"Sve_Load4xVectorAndUnzip_V128UInt64_PUInt64", 590},
-    {"Sve_LoadVector128AndReplicateToVector_V128Byte_PByte", 514},
-    {"Sve_LoadVector128AndReplicateToVector_V128Double_PDouble", 515},
-    {"Sve_LoadVector128AndReplicateToVector_V128Int16_PInt16", 516},
-    {"Sve_LoadVector128AndReplicateToVector_V128Int32_PInt32", 517},
-    {"Sve_LoadVector128AndReplicateToVector_V128Int64_PInt64", 518},
-    {"Sve_LoadVector128AndReplicateToVector_V128SByte_PSByte", 514},
-    {"Sve_LoadVector128AndReplicateToVector_V128Single_PSingle", 519},
-    {"Sve_LoadVector128AndReplicateToVector_V128UInt16_PUInt16", 516},
-    {"Sve_LoadVector128AndReplicateToVector_V128UInt32_PUInt32", 517},
-    {"Sve_LoadVector128AndReplicateToVector_V128UInt64_PUInt64", 518},
-    {"Sve_LoadVectorByteNonFaultingZeroExtendToInt16_V128Int16_PByte", 520},
-    {"Sve_LoadVectorByteNonFaultingZeroExtendToInt32_V128Int32_PByte", 521},
-    {"Sve_LoadVectorByteNonFaultingZeroExtendToInt64_V128Int64_PByte", 522},
-    {"Sve_LoadVectorByteNonFaultingZeroExtendToUInt16_V128UInt16_PByte", 520},
-    {"Sve_LoadVectorByteNonFaultingZeroExtendToUInt32_V128UInt32_PByte", 521},
-    {"Sve_LoadVectorByteNonFaultingZeroExtendToUInt64_V128UInt64_PByte", 522},
-    {"Sve_LoadVectorByteZeroExtendFirstFaulting_V128Int16_PByte", 523},
-    {"Sve_LoadVectorByteZeroExtendFirstFaulting_V128Int32_PByte", 524},
-    {"Sve_LoadVectorByteZeroExtendFirstFaulting_V128Int64_PByte", 525},
-    {"Sve_LoadVectorByteZeroExtendFirstFaulting_V128UInt16_PByte", 523},
-    {"Sve_LoadVectorByteZeroExtendFirstFaulting_V128UInt32_PByte", 524},
-    {"Sve_LoadVectorByteZeroExtendFirstFaulting_V128UInt64_PByte", 525},
-    {"Sve_LoadVectorByteZeroExtendToInt16_V128Int16_PByte", 526},
-    {"Sve_LoadVectorByteZeroExtendToInt32_V128Int32_PByte", 527},
-    {"Sve_LoadVectorByteZeroExtendToInt64_V128Int64_PByte", 528},
-    {"Sve_LoadVectorByteZeroExtendToUInt16_V128UInt16_PByte", 526},
-    {"Sve_LoadVectorByteZeroExtendToUInt32_V128UInt32_PByte", 527},
-    {"Sve_LoadVectorByteZeroExtendToUInt64_V128UInt64_PByte", 528},
-    {"Sve_LoadVectorFirstFaulting_V128Byte_PByte", 529},
-    {"Sve_LoadVectorFirstFaulting_V128Double_PDouble", 530},
-    {"Sve_LoadVectorFirstFaulting_V128Int16_PInt16", 531},
-    {"Sve_LoadVectorFirstFaulting_V128Int32_PInt32", 532},
-    {"Sve_LoadVectorFirstFaulting_V128Int64_PInt64", 533},
-    {"Sve_LoadVectorFirstFaulting_V128SByte_PSByte", 529},
-    {"Sve_LoadVectorFirstFaulting_V128Single_PSingle", 534},
-    {"Sve_LoadVectorFirstFaulting_V128UInt16_PUInt16", 531},
-    {"Sve_LoadVectorFirstFaulting_V128UInt32_PUInt32", 532},
-    {"Sve_LoadVectorFirstFaulting_V128UInt64_PUInt64", 533},
-    {"Sve_LoadVectorInt16NonFaultingSignExtendToInt32_V128Int32_PInt16", 535},
-    {"Sve_LoadVectorInt16NonFaultingSignExtendToInt64_V128Int64_PInt16", 536},
-    {"Sve_LoadVectorInt16NonFaultingSignExtendToUInt32_V128UInt32_PInt16", 535},
-    {"Sve_LoadVectorInt16NonFaultingSignExtendToUInt64_V128UInt64_PInt16", 536},
-    {"Sve_LoadVectorInt16SignExtendFirstFaulting_V128Int32_PInt16", 537},
-    {"Sve_LoadVectorInt16SignExtendFirstFaulting_V128Int64_PInt16", 538},
-    {"Sve_LoadVectorInt16SignExtendFirstFaulting_V128UInt32_PInt16", 537},
-    {"Sve_LoadVectorInt16SignExtendFirstFaulting_V128UInt64_PInt16", 538},
-    {"Sve_LoadVectorInt16SignExtendToInt32_V128Int32_PInt16", 539},
-    {"Sve_LoadVectorInt16SignExtendToInt64_V128Int64_PInt16", 540},
-    {"Sve_LoadVectorInt16SignExtendToUInt32_V128UInt32_PInt16", 539},
-    {"Sve_LoadVectorInt16SignExtendToUInt64_V128UInt64_PInt16", 540},
-    {"Sve_LoadVectorInt32NonFaultingSignExtendToInt64_V128Int64_PInt32", 541},
-    {"Sve_LoadVectorInt32NonFaultingSignExtendToUInt64_V128UInt64_PInt32", 541},
-    {"Sve_LoadVectorInt32SignExtendFirstFaulting_V128Int64_PInt32", 542},
-    {"Sve_LoadVectorInt32SignExtendFirstFaulting_V128UInt64_PInt32", 542},
-    {"Sve_LoadVectorInt32SignExtendToInt64_V128Int64_PInt32", 543},
-    {"Sve_LoadVectorInt32SignExtendToUInt64_V128UInt64_PInt32", 543},
-    {"Sve_LoadVectorNonFaulting_V128Byte_PByte", 544},
-    {"Sve_LoadVectorNonFaulting_V128Double_PDouble", 545},
-    {"Sve_LoadVectorNonFaulting_V128Int16_PInt16", 546},
-    {"Sve_LoadVectorNonFaulting_V128Int32_PInt32", 547},
-    {"Sve_LoadVectorNonFaulting_V128Int64_PInt64", 548},
-    {"Sve_LoadVectorNonFaulting_V128SByte_PSByte", 544},
-    {"Sve_LoadVectorNonFaulting_V128Single_PSingle", 549},
-    {"Sve_LoadVectorNonFaulting_V128UInt16_PUInt16", 546},
-    {"Sve_LoadVectorNonFaulting_V128UInt32_PUInt32", 547},
-    {"Sve_LoadVectorNonFaulting_V128UInt64_PUInt64", 548},
-    {"Sve_LoadVectorNonTemporal_V128Byte_PByte", 550},
-    {"Sve_LoadVectorNonTemporal_V128Double_PDouble", 551},
-    {"Sve_LoadVectorNonTemporal_V128Int16_PInt16", 552},
-    {"Sve_LoadVectorNonTemporal_V128Int32_PInt32", 553},
-    {"Sve_LoadVectorNonTemporal_V128Int64_PInt64", 554},
-    {"Sve_LoadVectorNonTemporal_V128SByte_PSByte", 550},
-    {"Sve_LoadVectorNonTemporal_V128Single_PSingle", 555},
-    {"Sve_LoadVectorNonTemporal_V128UInt16_PUInt16", 552},
-    {"Sve_LoadVectorNonTemporal_V128UInt32_PUInt32", 553},
-    {"Sve_LoadVectorNonTemporal_V128UInt64_PUInt64", 554},
-    {"Sve_LoadVectorSByteNonFaultingSignExtendToInt16_V128Int16_PSByte", 556},
-    {"Sve_LoadVectorSByteNonFaultingSignExtendToInt32_V128Int32_PSByte", 557},
-    {"Sve_LoadVectorSByteNonFaultingSignExtendToInt64_V128Int64_PSByte", 558},
-    {"Sve_LoadVectorSByteNonFaultingSignExtendToUInt16_V128UInt16_PSByte", 556},
-    {"Sve_LoadVectorSByteNonFaultingSignExtendToUInt32_V128UInt32_PSByte", 557},
-    {"Sve_LoadVectorSByteNonFaultingSignExtendToUInt64_V128UInt64_PSByte", 558},
-    {"Sve_LoadVectorSByteSignExtendFirstFaulting_V128Int16_PSByte", 559},
-    {"Sve_LoadVectorSByteSignExtendFirstFaulting_V128Int32_PSByte", 560},
-    {"Sve_LoadVectorSByteSignExtendFirstFaulting_V128Int64_PSByte", 561},
-    {"Sve_LoadVectorSByteSignExtendFirstFaulting_V128UInt16_PSByte", 559},
-    {"Sve_LoadVectorSByteSignExtendFirstFaulting_V128UInt32_PSByte", 560},
-    {"Sve_LoadVectorSByteSignExtendFirstFaulting_V128UInt64_PSByte", 561},
-    {"Sve_LoadVectorSByteSignExtendToInt16_V128Int16_PSByte", 562},
-    {"Sve_LoadVectorSByteSignExtendToInt32_V128Int32_PSByte", 563},
-    {"Sve_LoadVectorSByteSignExtendToInt64_V128Int64_PSByte", 564},
-    {"Sve_LoadVectorSByteSignExtendToUInt16_V128UInt16_PSByte", 562},
-    {"Sve_LoadVectorSByteSignExtendToUInt32_V128UInt32_PSByte", 563},
-    {"Sve_LoadVectorSByteSignExtendToUInt64_V128UInt64_PSByte", 564},
-    {"Sve_LoadVectorUInt16NonFaultingZeroExtendToInt32_V128Int32_PUInt16", 565},
-    {"Sve_LoadVectorUInt16NonFaultingZeroExtendToInt64_V128Int64_PUInt16", 566},
-    {"Sve_LoadVectorUInt16NonFaultingZeroExtendToUInt32_V128UInt32_PUInt16", 565},
-    {"Sve_LoadVectorUInt16NonFaultingZeroExtendToUInt64_V128UInt64_PUInt16", 566},
-    {"Sve_LoadVectorUInt16ZeroExtendFirstFaulting_V128Int32_PUInt16", 567},
-    {"Sve_LoadVectorUInt16ZeroExtendFirstFaulting_V128Int64_PUInt16", 568},
-    {"Sve_LoadVectorUInt16ZeroExtendFirstFaulting_V128UInt32_PUInt16", 567},
-    {"Sve_LoadVectorUInt16ZeroExtendFirstFaulting_V128UInt64_PUInt16", 568},
-    {"Sve_LoadVectorUInt16ZeroExtendToInt32_V128Int32_PUInt16", 569},
-    {"Sve_LoadVectorUInt16ZeroExtendToInt64_V128Int64_PUInt16", 570},
-    {"Sve_LoadVectorUInt16ZeroExtendToUInt32_V128UInt32_PUInt16", 569},
-    {"Sve_LoadVectorUInt16ZeroExtendToUInt64_V128UInt64_PUInt16", 570},
-    {"Sve_LoadVectorUInt32NonFaultingZeroExtendToInt64_V128Int64_PUInt32", 571},
-    {"Sve_LoadVectorUInt32NonFaultingZeroExtendToUInt64_V128UInt64_PUInt32", 571},
-    {"Sve_LoadVectorUInt32ZeroExtendFirstFaulting_V128Int64_PUInt32", 572},
-    {"Sve_LoadVectorUInt32ZeroExtendFirstFaulting_V128UInt64_PUInt32", 572},
-    {"Sve_LoadVectorUInt32ZeroExtendToInt64_V128Int64_PUInt32", 573},
-    {"Sve_LoadVectorUInt32ZeroExtendToUInt64_V128UInt64_PUInt32", 573},
-    {"Sve_LoadVector_V128Byte_PByte", 508},
-    {"Sve_LoadVector_V128Double_PDouble", 509},
-    {"Sve_LoadVector_V128Int16_PInt16", 510},
-    {"Sve_LoadVector_V128Int32_PInt32", 511},
-    {"Sve_LoadVector_V128Int64_PInt64", 512},
-    {"Sve_LoadVector_V128SByte_PSByte", 508},
-    {"Sve_LoadVector_V128Single_PSingle", 513},
-    {"Sve_LoadVector_V128UInt16_PUInt16", 510},
-    {"Sve_LoadVector_V128UInt32_PUInt32", 511},
-    {"Sve_LoadVector_V128UInt64_PUInt64", 512},
-    {"Sve_MaxAcross_V128Byte", 602},
-    {"Sve_MaxAcross_V128Double", 603},
-    {"Sve_MaxAcross_V128Int16", 604},
-    {"Sve_MaxAcross_V128Int32", 605},
-    {"Sve_MaxAcross_V128Int64", 606},
-    {"Sve_MaxAcross_V128SByte", 607},
-    {"Sve_MaxAcross_V128Single", 608},
-    {"Sve_MaxAcross_V128UInt16", 609},
-    {"Sve_MaxAcross_V128UInt32", 610},
-    {"Sve_MaxAcross_V128UInt64", 611},
-    {"Sve_MaxNumberAcross_V128Double", 614},
-    {"Sve_MaxNumberAcross_V128Single", 615},
-    {"Sve_MaxNumber_V128Double_V128Double", 612},
-    {"Sve_MaxNumber_V128Single_V128Single", 613},
-    {"Sve_Max_V128Byte_V128Byte", 592},
-    {"Sve_Max_V128Double_V128Double", 593},
-    {"Sve_Max_V128Int16_V128Int16", 594},
-    {"Sve_Max_V128Int32_V128Int32", 595},
-    {"Sve_Max_V128Int64_V128Int64", 596},
-    {"Sve_Max_V128SByte_V128SByte", 597},
-    {"Sve_Max_V128Single_V128Single", 598},
-    {"Sve_Max_V128UInt16_V128UInt16", 599},
-    {"Sve_Max_V128UInt32_V128UInt32", 600},
-    {"Sve_Max_V128UInt64_V128UInt64", 601},
-    {"Sve_MinAcross_V128Byte", 626},
-    {"Sve_MinAcross_V128Double", 627},
-    {"Sve_MinAcross_V128Int16", 628},
-    {"Sve_MinAcross_V128Int32", 629},
-    {"Sve_MinAcross_V128Int64", 630},
-    {"Sve_MinAcross_V128SByte", 631},
-    {"Sve_MinAcross_V128Single", 632},
-    {"Sve_MinAcross_V128UInt16", 633},
-    {"Sve_MinAcross_V128UInt32", 634},
-    {"Sve_MinAcross_V128UInt64", 635},
-    {"Sve_MinNumberAcross_V128Double", 638},
-    {"Sve_MinNumberAcross_V128Single", 639},
-    {"Sve_MinNumber_V128Double_V128Double", 636},
-    {"Sve_MinNumber_V128Single_V128Single", 637},
-    {"Sve_Min_V128Byte_V128Byte", 616},
-    {"Sve_Min_V128Double_V128Double", 617},
-    {"Sve_Min_V128Int16_V128Int16", 618},
-    {"Sve_Min_V128Int32_V128Int32", 619},
-    {"Sve_Min_V128Int64_V128Int64", 620},
-    {"Sve_Min_V128SByte_V128SByte", 621},
-    {"Sve_Min_V128Single_V128Single", 622},
-    {"Sve_Min_V128UInt16_V128UInt16", 623},
-    {"Sve_Min_V128UInt32_V128UInt32", 624},
-    {"Sve_Min_V128UInt64_V128UInt64", 625},
-    {"Sve_MultiplyAddRotateComplexBySelectedScalar_V128Single_V128Single_V128Single_Byte_Byte", 652},
-    {"Sve_MultiplyAddRotateComplex_V128Double_V128Double_V128Double_Byte", 650},
-    {"Sve_MultiplyAddRotateComplex_V128Single_V128Single_V128Single_Byte", 651},
-    {"Sve_MultiplyAdd_V128Byte_V128Byte_V128Byte", 646},
-    {"Sve_MultiplyAdd_V128Int16_V128Int16_V128Int16", 647},
-    {"Sve_MultiplyAdd_V128Int32_V128Int32_V128Int32", 648},
-    {"Sve_MultiplyAdd_V128Int64_V128Int64_V128Int64", 649},
-    {"Sve_MultiplyAdd_V128SByte_V128SByte_V128SByte", 646},
-    {"Sve_MultiplyAdd_V128UInt16_V128UInt16_V128UInt16", 647},
-    {"Sve_MultiplyAdd_V128UInt32_V128UInt32_V128UInt32", 648},
-    {"Sve_MultiplyAdd_V128UInt64_V128UInt64_V128UInt64", 649},
-    {"Sve_MultiplyBySelectedScalar_V128Double_V128Double_Byte", 653},
-    {"Sve_MultiplyBySelectedScalar_V128Single_V128Single_Byte", 654},
-    {"Sve_MultiplyExtended_V128Double_V128Double", 655},
-    {"Sve_MultiplyExtended_V128Single_V128Single", 656},
-    {"Sve_MultiplySubtract_V128Byte_V128Byte_V128Byte", 657},
-    {"Sve_MultiplySubtract_V128Int16_V128Int16_V128Int16", 658},
-    {"Sve_MultiplySubtract_V128Int32_V128Int32_V128Int32", 659},
-    {"Sve_MultiplySubtract_V128Int64_V128Int64_V128Int64", 660},
-    {"Sve_MultiplySubtract_V128SByte_V128SByte_V128SByte", 657},
-    {"Sve_MultiplySubtract_V128UInt16_V128UInt16_V128UInt16", 658},
-    {"Sve_MultiplySubtract_V128UInt32_V128UInt32_V128UInt32", 659},
-    {"Sve_MultiplySubtract_V128UInt64_V128UInt64_V128UInt64", 660},
-    {"Sve_Multiply_V128Byte_V128Byte", 640},
-    {"Sve_Multiply_V128Double_V128Double", 641},
-    {"Sve_Multiply_V128Int16_V128Int16", 642},
-    {"Sve_Multiply_V128Int32_V128Int32", 643},
-    {"Sve_Multiply_V128Int64_V128Int64", 644},
-    {"Sve_Multiply_V128SByte_V128SByte", 640},
-    {"Sve_Multiply_V128Single_V128Single", 645},
-    {"Sve_Multiply_V128UInt16_V128UInt16", 642},
-    {"Sve_Multiply_V128UInt32_V128UInt32", 643},
-    {"Sve_Multiply_V128UInt64_V128UInt64", 644},
-    {"Sve_Negate_V128Double", 661},
-    {"Sve_Negate_V128Int16", 662},
-    {"Sve_Negate_V128Int32", 663},
-    {"Sve_Negate_V128Int64", 664},
-    {"Sve_Negate_V128SByte", 665},
-    {"Sve_Negate_V128Single", 666},
-    {"Sve_Not_V128Byte", 667},
-    {"Sve_Not_V128Int16", 668},
-    {"Sve_Not_V128Int32", 669},
-    {"Sve_Not_V128Int64", 670},
-    {"Sve_Not_V128SByte", 667},
-    {"Sve_Not_V128UInt16", 668},
-    {"Sve_Not_V128UInt32", 669},
-    {"Sve_Not_V128UInt64", 670},
-    {"Sve_OrAcross_V128Byte", 675},
-    {"Sve_OrAcross_V128Int16", 676},
-    {"Sve_OrAcross_V128Int32", 677},
-    {"Sve_OrAcross_V128Int64", 678},
-    {"Sve_OrAcross_V128SByte", 675},
-    {"Sve_OrAcross_V128UInt16", 676},
-    {"Sve_OrAcross_V128UInt32", 677},
-    {"Sve_OrAcross_V128UInt64", 678},
-    {"Sve_Or_V128Byte_V128Byte", 671},
-    {"Sve_Or_V128Int16_V128Int16", 672},
-    {"Sve_Or_V128Int32_V128Int32", 673},
-    {"Sve_Or_V128Int64_V128Int64", 674},
-    {"Sve_Or_V128SByte_V128SByte", 671},
-    {"Sve_Or_V128UInt16_V128UInt16", 672},
-    {"Sve_Or_V128UInt32_V128UInt32", 673},
-    {"Sve_Or_V128UInt64_V128UInt64", 674},
-    {"Sve_PopCount_V128Byte", 679},
-    {"Sve_PopCount_V128Double", 683},
-    {"Sve_PopCount_V128Int16", 680},
-    {"Sve_PopCount_V128Int32", 681},
-    {"Sve_PopCount_V128Int64", 684},
-    {"Sve_PopCount_V128SByte", 679},
-    {"Sve_PopCount_V128Single", 682},
-    {"Sve_PopCount_V128UInt16", 680},
-    {"Sve_PopCount_V128UInt32", 681},
-    {"Sve_PopCount_V128UInt64", 684},
-    {"Sve_Prefetch16Bit_V128UInt16_PVoid_SvePrefetchType", 685},
-    {"Sve_Prefetch32Bit_V128UInt32_PVoid_SvePrefetchType", 686},
-    {"Sve_Prefetch64Bit_V128UInt64_PVoid_SvePrefetchType", 687},
-    {"Sve_Prefetch8Bit_V128Byte_PVoid_SvePrefetchType", 688},
-    {"Sve_ReciprocalEstimate_V128Double", 689},
-    {"Sve_ReciprocalEstimate_V128Single", 690},
-    {"Sve_ReciprocalExponent_V128Double", 691},
-    {"Sve_ReciprocalExponent_V128Single", 692},
-    {"Sve_ReciprocalSqrtEstimate_V128Double", 693},
-    {"Sve_ReciprocalSqrtEstimate_V128Single", 694},
-    {"Sve_ReciprocalSqrtStep_V128Double_V128Double", 695},
-    {"Sve_ReciprocalSqrtStep_V128Single_V128Single", 696},
-    {"Sve_ReciprocalStep_V128Double_V128Double", 697},
-    {"Sve_ReciprocalStep_V128Single_V128Single", 698},
-    {"Sve_ReverseBits_V128Byte", 699},
-    {"Sve_ReverseBits_V128Int16", 700},
-    {"Sve_ReverseBits_V128Int32", 701},
-    {"Sve_ReverseBits_V128Int64", 702},
-    {"Sve_ReverseBits_V128SByte", 699},
-    {"Sve_ReverseBits_V128UInt16", 700},
-    {"Sve_ReverseBits_V128UInt32", 701},
-    {"Sve_ReverseBits_V128UInt64", 702},
-    {"Sve_ReverseElement16_V128Int32", 709},
-    {"Sve_ReverseElement16_V128Int64", 710},
-    {"Sve_ReverseElement16_V128UInt32", 709},
-    {"Sve_ReverseElement16_V128UInt64", 710},
-    {"Sve_ReverseElement32_V128Int64", 711},
-    {"Sve_ReverseElement32_V128UInt64", 711},
-    {"Sve_ReverseElement8_V128Int16", 712},
-    {"Sve_ReverseElement8_V128Int32", 713},
-    {"Sve_ReverseElement8_V128Int64", 714},
-    {"Sve_ReverseElement8_V128UInt16", 712},
-    {"Sve_ReverseElement8_V128UInt32", 713},
-    {"Sve_ReverseElement8_V128UInt64", 714},
-    {"Sve_ReverseElement_V128Byte", 703},
-    {"Sve_ReverseElement_V128Double", 704},
-    {"Sve_ReverseElement_V128Int16", 705},
-    {"Sve_ReverseElement_V128Int32", 706},
-    {"Sve_ReverseElement_V128Int64", 707},
-    {"Sve_ReverseElement_V128SByte", 703},
-    {"Sve_ReverseElement_V128Single", 708},
-    {"Sve_ReverseElement_V128UInt16", 705},
-    {"Sve_ReverseElement_V128UInt32", 706},
-    {"Sve_ReverseElement_V128UInt64", 707},
-    {"Sve_RoundAwayFromZero_V128Double", 715},
-    {"Sve_RoundAwayFromZero_V128Single", 716},
-    {"Sve_RoundToNearest_V128Double", 717},
-    {"Sve_RoundToNearest_V128Single", 718},
-    {"Sve_RoundToNegativeInfinity_V128Double", 719},
-    {"Sve_RoundToNegativeInfinity_V128Single", 720},
-    {"Sve_RoundToPositiveInfinity_V128Double", 721},
-    {"Sve_RoundToPositiveInfinity_V128Single", 722},
-    {"Sve_RoundToZero_V128Double", 723},
-    {"Sve_RoundToZero_V128Single", 724},
-    {"Sve_SaturatingDecrementBy16BitElementCount_Int32_Byte_SveMaskPattern", 725},
-    {"Sve_SaturatingDecrementBy16BitElementCount_Int64_Byte_SveMaskPattern", 726},
-    {"Sve_SaturatingDecrementBy16BitElementCount_UInt32_Byte_SveMaskPattern", 727},
-    {"Sve_SaturatingDecrementBy16BitElementCount_UInt64_Byte_SveMaskPattern", 728},
-    {"Sve_SaturatingDecrementBy16BitElementCount_V128Int16_Byte_SveMaskPattern", 729},
-    {"Sve_SaturatingDecrementBy16BitElementCount_V128UInt16_Byte_SveMaskPattern", 730},
-    {"Sve_SaturatingDecrementBy32BitElementCount_Int32_Byte_SveMaskPattern", 731},
-    {"Sve_SaturatingDecrementBy32BitElementCount_Int64_Byte_SveMaskPattern", 732},
-    {"Sve_SaturatingDecrementBy32BitElementCount_UInt32_Byte_SveMaskPattern", 733},
-    {"Sve_SaturatingDecrementBy32BitElementCount_UInt64_Byte_SveMaskPattern", 734},
-    {"Sve_SaturatingDecrementBy32BitElementCount_V128Int32_Byte_SveMaskPattern", 735},
-    {"Sve_SaturatingDecrementBy32BitElementCount_V128UInt32_Byte_SveMaskPattern", 736},
-    {"Sve_SaturatingDecrementBy64BitElementCount_Int32_Byte_SveMaskPattern", 737},
-    {"Sve_SaturatingDecrementBy64BitElementCount_Int64_Byte_SveMaskPattern", 738},
-    {"Sve_SaturatingDecrementBy64BitElementCount_UInt32_Byte_SveMaskPattern", 739},
-    {"Sve_SaturatingDecrementBy64BitElementCount_UInt64_Byte_SveMaskPattern", 740},
-    {"Sve_SaturatingDecrementBy64BitElementCount_V128Int64_Byte_SveMaskPattern", 741},
-    {"Sve_SaturatingDecrementBy64BitElementCount_V128UInt64_Byte_SveMaskPattern", 742},
-    {"Sve_SaturatingDecrementBy8BitElementCount_Int32_Byte_SveMaskPattern", 743},
-    {"Sve_SaturatingDecrementBy8BitElementCount_Int64_Byte_SveMaskPattern", 744},
-    {"Sve_SaturatingDecrementBy8BitElementCount_UInt32_Byte_SveMaskPattern", 745},
-    {"Sve_SaturatingDecrementBy8BitElementCount_UInt64_Byte_SveMaskPattern", 746},
-    {"Sve_SaturatingDecrementByActiveElementCount_Int32_V128Byte", 747},
-    {"Sve_SaturatingDecrementByActiveElementCount_Int32_V128UInt16", 754},
-    {"Sve_SaturatingDecrementByActiveElementCount_Int32_V128UInt32", 759},
-    {"Sve_SaturatingDecrementByActiveElementCount_Int32_V128UInt64", 764},
-    {"Sve_SaturatingDecrementByActiveElementCount_Int64_V128Byte", 748},
-    {"Sve_SaturatingDecrementByActiveElementCount_Int64_V128UInt16", 755},
-    {"Sve_SaturatingDecrementByActiveElementCount_Int64_V128UInt32", 760},
-    {"Sve_SaturatingDecrementByActiveElementCount_Int64_V128UInt64", 765},
-    {"Sve_SaturatingDecrementByActiveElementCount_UInt32_V128Byte", 749},
-    {"Sve_SaturatingDecrementByActiveElementCount_UInt32_V128UInt16", 756},
-    {"Sve_SaturatingDecrementByActiveElementCount_UInt32_V128UInt32", 761},
-    {"Sve_SaturatingDecrementByActiveElementCount_UInt32_V128UInt64", 766},
-    {"Sve_SaturatingDecrementByActiveElementCount_UInt64_V128Byte", 750},
-    {"Sve_SaturatingDecrementByActiveElementCount_UInt64_V128UInt16", 757},
-    {"Sve_SaturatingDecrementByActiveElementCount_UInt64_V128UInt32", 762},
-    {"Sve_SaturatingDecrementByActiveElementCount_UInt64_V128UInt64", 767},
-    {"Sve_SaturatingDecrementByActiveElementCount_V128Int16_V128Int16", 751},
-    {"Sve_SaturatingDecrementByActiveElementCount_V128Int32_V128Int32", 752},
-    {"Sve_SaturatingDecrementByActiveElementCount_V128Int64_V128Int64", 753},
-    {"Sve_SaturatingDecrementByActiveElementCount_V128UInt16_V128UInt16", 758},
-    {"Sve_SaturatingDecrementByActiveElementCount_V128UInt32_V128UInt32", 763},
-    {"Sve_SaturatingDecrementByActiveElementCount_V128UInt64_V128UInt64", 768},
-    {"Sve_SaturatingIncrementBy16BitElementCount_Int32_Byte_SveMaskPattern", 769},
-    {"Sve_SaturatingIncrementBy16BitElementCount_Int64_Byte_SveMaskPattern", 770},
-    {"Sve_SaturatingIncrementBy16BitElementCount_UInt32_Byte_SveMaskPattern", 771},
-    {"Sve_SaturatingIncrementBy16BitElementCount_UInt64_Byte_SveMaskPattern", 772},
-    {"Sve_SaturatingIncrementBy16BitElementCount_V128Int16_Byte_SveMaskPattern", 773},
-    {"Sve_SaturatingIncrementBy16BitElementCount_V128UInt16_Byte_SveMaskPattern", 774},
-    {"Sve_SaturatingIncrementBy32BitElementCount_Int32_Byte_SveMaskPattern", 775},
-    {"Sve_SaturatingIncrementBy32BitElementCount_Int64_Byte_SveMaskPattern", 776},
-    {"Sve_SaturatingIncrementBy32BitElementCount_UInt32_Byte_SveMaskPattern", 777},
-    {"Sve_SaturatingIncrementBy32BitElementCount_UInt64_Byte_SveMaskPattern", 778},
-    {"Sve_SaturatingIncrementBy32BitElementCount_V128Int32_Byte_SveMaskPattern", 779},
-    {"Sve_SaturatingIncrementBy32BitElementCount_V128UInt32_Byte_SveMaskPattern", 780},
-    {"Sve_SaturatingIncrementBy64BitElementCount_Int32_Byte_SveMaskPattern", 781},
-    {"Sve_SaturatingIncrementBy64BitElementCount_Int64_Byte_SveMaskPattern", 782},
-    {"Sve_SaturatingIncrementBy64BitElementCount_UInt32_Byte_SveMaskPattern", 783},
-    {"Sve_SaturatingIncrementBy64BitElementCount_UInt64_Byte_SveMaskPattern", 784},
-    {"Sve_SaturatingIncrementBy64BitElementCount_V128Int64_Byte_SveMaskPattern", 785},
-    {"Sve_SaturatingIncrementBy64BitElementCount_V128UInt64_Byte_SveMaskPattern", 786},
-    {"Sve_SaturatingIncrementBy8BitElementCount_Int32_Byte_SveMaskPattern", 787},
-    {"Sve_SaturatingIncrementBy8BitElementCount_Int64_Byte_SveMaskPattern", 788},
-    {"Sve_SaturatingIncrementBy8BitElementCount_UInt32_Byte_SveMaskPattern", 789},
-    {"Sve_SaturatingIncrementBy8BitElementCount_UInt64_Byte_SveMaskPattern", 790},
-    {"Sve_SaturatingIncrementByActiveElementCount_Int32_V128Byte", 791},
-    {"Sve_SaturatingIncrementByActiveElementCount_Int32_V128UInt16", 798},
-    {"Sve_SaturatingIncrementByActiveElementCount_Int32_V128UInt32", 803},
-    {"Sve_SaturatingIncrementByActiveElementCount_Int32_V128UInt64", 808},
-    {"Sve_SaturatingIncrementByActiveElementCount_Int64_V128Byte", 792},
-    {"Sve_SaturatingIncrementByActiveElementCount_Int64_V128UInt16", 799},
-    {"Sve_SaturatingIncrementByActiveElementCount_Int64_V128UInt32", 804},
-    {"Sve_SaturatingIncrementByActiveElementCount_Int64_V128UInt64", 809},
-    {"Sve_SaturatingIncrementByActiveElementCount_UInt32_V128Byte", 793},
-    {"Sve_SaturatingIncrementByActiveElementCount_UInt32_V128UInt16", 800},
-    {"Sve_SaturatingIncrementByActiveElementCount_UInt32_V128UInt32", 805},
-    {"Sve_SaturatingIncrementByActiveElementCount_UInt32_V128UInt64", 810},
-    {"Sve_SaturatingIncrementByActiveElementCount_UInt64_V128Byte", 794},
-    {"Sve_SaturatingIncrementByActiveElementCount_UInt64_V128UInt16", 801},
-    {"Sve_SaturatingIncrementByActiveElementCount_UInt64_V128UInt32", 806},
-    {"Sve_SaturatingIncrementByActiveElementCount_UInt64_V128UInt64", 811},
-    {"Sve_SaturatingIncrementByActiveElementCount_V128Int16_V128Int16", 795},
-    {"Sve_SaturatingIncrementByActiveElementCount_V128Int32_V128Int32", 796},
-    {"Sve_SaturatingIncrementByActiveElementCount_V128Int64_V128Int64", 797},
-    {"Sve_SaturatingIncrementByActiveElementCount_V128UInt16_V128UInt16", 802},
-    {"Sve_SaturatingIncrementByActiveElementCount_V128UInt32_V128UInt32", 807},
-    {"Sve_SaturatingIncrementByActiveElementCount_V128UInt64_V128UInt64", 812},
-    {"Sve_Scale_V128Double_V128Int64", 813},
-    {"Sve_Scale_V128Single_V128Int32", 814},
-    {"Sve_Scatter16BitNarrowing_V128Int32_PInt16_V128Int32_V128Int32", 824},
-    {"Sve_Scatter16BitNarrowing_V128Int32_PInt16_V128UInt32_V128Int32", 825},
-    {"Sve_Scatter16BitNarrowing_V128Int64_PInt16_V128Int64_V128Int64", 826},
-    {"Sve_Scatter16BitNarrowing_V128Int64_PInt16_V128UInt64_V128Int64", 826},
-    {"Sve_Scatter16BitNarrowing_V128Int64_V128UInt64_V128Int64", 823},
-    {"Sve_Scatter16BitNarrowing_V128UInt32_PUInt16_V128Int32_V128UInt32", 824},
-    {"Sve_Scatter16BitNarrowing_V128UInt32_PUInt16_V128UInt32_V128UInt32", 825},
-    {"Sve_Scatter16BitNarrowing_V128UInt64_PUInt16_V128Int64_V128UInt64", 826},
-    {"Sve_Scatter16BitNarrowing_V128UInt64_PUInt16_V128UInt64_V128UInt64", 826},
-    {"Sve_Scatter16BitNarrowing_V128UInt64_V128UInt64_V128UInt64", 823},
-    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128Int32_PInt16_V128Int32_V128Int32", 827},
-    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128Int32_PInt16_V128UInt32_V128Int32", 828},
-    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128Int64_PInt16_V128Int64_V128Int64", 829},
-    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128Int64_PInt16_V128UInt64_V128Int64", 829},
-    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128UInt32_PUInt16_V128Int32_V128UInt32", 827},
-    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128UInt32_PUInt16_V128UInt32_V128UInt32", 828},
-    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128UInt64_PUInt16_V128Int64_V128UInt64", 829},
-    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128UInt64_PUInt16_V128UInt64_V128UInt64", 829},
-    {"Sve_Scatter32BitNarrowing_V128Int64_PInt32_V128Int64_V128Int64", 831},
-    {"Sve_Scatter32BitNarrowing_V128Int64_PInt32_V128UInt64_V128Int64", 831},
-    {"Sve_Scatter32BitNarrowing_V128Int64_V128UInt64_V128Int64", 830},
-    {"Sve_Scatter32BitNarrowing_V128UInt64_PUInt32_V128Int64_V128UInt64", 831},
-    {"Sve_Scatter32BitNarrowing_V128UInt64_PUInt32_V128UInt64_V128UInt64", 831},
-    {"Sve_Scatter32BitNarrowing_V128UInt64_V128UInt64_V128UInt64", 830},
-    {"Sve_Scatter32BitWithByteOffsetsNarrowing_V128Int64_PInt32_V128Int64_V128Int64", 832},
-    {"Sve_Scatter32BitWithByteOffsetsNarrowing_V128Int64_PInt32_V128UInt64_V128Int64", 832},
-    {"Sve_Scatter32BitWithByteOffsetsNarrowing_V128UInt64_PUInt32_V128Int64_V128UInt64", 832},
-    {"Sve_Scatter32BitWithByteOffsetsNarrowing_V128UInt64_PUInt32_V128UInt64_V128UInt64", 832},
-    {"Sve_Scatter8BitNarrowing_V128Int64_V128UInt64_V128Int64", 833},
-    {"Sve_Scatter8BitNarrowing_V128UInt64_V128UInt64_V128UInt64", 833},
-    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128Int32_PSByte_V128Int32_V128Int32", 834},
-    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128Int32_PSByte_V128UInt32_V128Int32", 835},
-    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128Int64_PSByte_V128Int64_V128Int64", 836},
-    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128Int64_PSByte_V128UInt64_V128Int64", 836},
-    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128UInt32_PByte_V128Int32_V128UInt32", 834},
-    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128UInt32_PByte_V128UInt32_V128UInt32", 835},
-    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128UInt64_PByte_V128Int64_V128UInt64", 836},
-    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128UInt64_PByte_V128UInt64_V128UInt64", 836},
-    {"Sve_ScatterWithByteOffsets_V128Double_PDouble_V128Int64_V128Double", 815},
-    {"Sve_ScatterWithByteOffsets_V128Double_PDouble_V128UInt64_V128Double", 815},
-    {"Sve_ScatterWithByteOffsets_V128Int32_PInt32_V128Int32_V128Int32", 817},
-    {"Sve_ScatterWithByteOffsets_V128Int32_PInt32_V128UInt32_V128Int32", 818},
-    {"Sve_ScatterWithByteOffsets_V128Int64_PInt64_V128Int64_V128Int64", 819},
-    {"Sve_ScatterWithByteOffsets_V128Int64_PInt64_V128UInt64_V128Int64", 819},
-    {"Sve_ScatterWithByteOffsets_V128Single_PSingle_V128Int32_V128Single", 821},
-    {"Sve_ScatterWithByteOffsets_V128Single_PSingle_V128UInt32_V128Single", 822},
-    {"Sve_ScatterWithByteOffsets_V128UInt32_PUInt32_V128Int32_V128UInt32", 817},
-    {"Sve_ScatterWithByteOffsets_V128UInt32_PUInt32_V128UInt32_V128UInt32", 818},
-    {"Sve_ScatterWithByteOffsets_V128UInt64_PUInt64_V128Int64_V128UInt64", 819},
-    {"Sve_ScatterWithByteOffsets_V128UInt64_PUInt64_V128UInt64_V128UInt64", 819},
-    {"Sve_Scatter_V128Double_PDouble_V128Int64_V128Double", 815},
-    {"Sve_Scatter_V128Double_PDouble_V128UInt64_V128Double", 815},
-    {"Sve_Scatter_V128Double_V128UInt64_V128Double", 816},
-    {"Sve_Scatter_V128Int32_PInt32_V128Int32_V128Int32", 817},
-    {"Sve_Scatter_V128Int32_PInt32_V128UInt32_V128Int32", 818},
-    {"Sve_Scatter_V128Int64_PInt64_V128Int64_V128Int64", 819},
-    {"Sve_Scatter_V128Int64_PInt64_V128UInt64_V128Int64", 819},
-    {"Sve_Scatter_V128Int64_V128UInt64_V128Int64", 820},
-    {"Sve_Scatter_V128Single_PSingle_V128Int32_V128Single", 821},
-    {"Sve_Scatter_V128Single_PSingle_V128UInt32_V128Single", 822},
-    {"Sve_Scatter_V128UInt32_PUInt32_V128Int32_V128UInt32", 817},
-    {"Sve_Scatter_V128UInt32_PUInt32_V128UInt32_V128UInt32", 818},
-    {"Sve_Scatter_V128UInt64_PUInt64_V128Int64_V128UInt64", 819},
-    {"Sve_Scatter_V128UInt64_PUInt64_V128UInt64_V128UInt64", 819},
-    {"Sve_Scatter_V128UInt64_V128UInt64_V128UInt64", 820},
-    {"Sve_SetFfr_V128Byte", 838},
-    {"Sve_SetFfr_V128Double", 837},
-    {"Sve_SetFfr_V128Int16", 839},
-    {"Sve_SetFfr_V128Int32", 840},
-    {"Sve_SetFfr_V128Int64", 841},
-    {"Sve_SetFfr_V128SByte", 838},
-    {"Sve_SetFfr_V128Single", 842},
-    {"Sve_SetFfr_V128UInt16", 839},
-    {"Sve_SetFfr_V128UInt32", 840},
-    {"Sve_SetFfr_V128UInt64", 841},
-    {"Sve_ShiftLeftLogical_V128Byte_V128Byte", 843},
-    {"Sve_ShiftLeftLogical_V128Byte_V128UInt64", 844},
-    {"Sve_ShiftLeftLogical_V128Int16_V128UInt16", 845},
-    {"Sve_ShiftLeftLogical_V128Int16_V128UInt64", 846},
-    {"Sve_ShiftLeftLogical_V128Int32_V128UInt32", 847},
-    {"Sve_ShiftLeftLogical_V128Int32_V128UInt64", 848},
-    {"Sve_ShiftLeftLogical_V128Int64_V128UInt64", 849},
-    {"Sve_ShiftLeftLogical_V128SByte_V128Byte", 843},
-    {"Sve_ShiftLeftLogical_V128SByte_V128UInt64", 844},
-    {"Sve_ShiftLeftLogical_V128UInt16_V128UInt16", 845},
-    {"Sve_ShiftLeftLogical_V128UInt16_V128UInt64", 846},
-    {"Sve_ShiftLeftLogical_V128UInt32_V128UInt32", 847},
-    {"Sve_ShiftLeftLogical_V128UInt32_V128UInt64", 848},
-    {"Sve_ShiftLeftLogical_V128UInt64_V128UInt64", 849},
-    {"Sve_ShiftRightArithmeticForDivide_V128Int16_Byte", 857},
-    {"Sve_ShiftRightArithmeticForDivide_V128Int32_Byte", 858},
-    {"Sve_ShiftRightArithmeticForDivide_V128Int64_Byte", 859},
-    {"Sve_ShiftRightArithmeticForDivide_V128SByte_Byte", 860},
-    {"Sve_ShiftRightArithmetic_V128Int16_V128UInt16", 850},
-    {"Sve_ShiftRightArithmetic_V128Int16_V128UInt64", 851},
-    {"Sve_ShiftRightArithmetic_V128Int32_V128UInt32", 852},
-    {"Sve_ShiftRightArithmetic_V128Int32_V128UInt64", 853},
-    {"Sve_ShiftRightArithmetic_V128Int64_V128UInt64", 854},
-    {"Sve_ShiftRightArithmetic_V128SByte_V128Byte", 855},
-    {"Sve_ShiftRightArithmetic_V128SByte_V128UInt64", 856},
-    {"Sve_ShiftRightLogical_V128Byte_V128Byte", 861},
-    {"Sve_ShiftRightLogical_V128Byte_V128UInt64", 862},
-    {"Sve_ShiftRightLogical_V128UInt16_V128UInt16", 863},
-    {"Sve_ShiftRightLogical_V128UInt16_V128UInt64", 864},
-    {"Sve_ShiftRightLogical_V128UInt32_V128UInt32", 865},
-    {"Sve_ShiftRightLogical_V128UInt32_V128UInt64", 866},
-    {"Sve_ShiftRightLogical_V128UInt64_V128UInt64", 867},
-    {"Sve_SignExtend16_V128Int32", 868},
-    {"Sve_SignExtend16_V128Int64", 869},
-    {"Sve_SignExtend32_V128Int64", 870},
-    {"Sve_SignExtend8_V128Int16", 871},
-    {"Sve_SignExtend8_V128Int32", 872},
-    {"Sve_SignExtend8_V128Int64", 873},
-    {"Sve_SignExtendWideningLower_V128Int16", 875},
-    {"Sve_SignExtendWideningLower_V128Int32", 876},
-    {"Sve_SignExtendWideningLower_V128SByte", 874},
-    {"Sve_SignExtendWideningUpper_V128Int16", 878},
-    {"Sve_SignExtendWideningUpper_V128Int32", 879},
-    {"Sve_SignExtendWideningUpper_V128SByte", 877},
-    {"Sve_Splice_V128Byte_V128Byte_V128Byte", 880},
-    {"Sve_Splice_V128Double_V128Double_V128Double", 881},
-    {"Sve_Splice_V128Int16_V128Int16_V128Int16", 882},
-    {"Sve_Splice_V128Int32_V128Int32_V128Int32", 883},
-    {"Sve_Splice_V128Int64_V128Int64_V128Int64", 884},
-    {"Sve_Splice_V128SByte_V128SByte_V128SByte", 880},
-    {"Sve_Splice_V128Single_V128Single_V128Single", 885},
-    {"Sve_Splice_V128UInt16_V128UInt16_V128UInt16", 882},
-    {"Sve_Splice_V128UInt32_V128UInt32_V128UInt32", 883},
-    {"Sve_Splice_V128UInt64_V128UInt64_V128UInt64", 884},
-    {"Sve_Sqrt_V128Double", 886},
-    {"Sve_Sqrt_V128Single", 887},
-    {"Sve_StoreAndZip_V128Byte_PByte_T2V128Byte", 889},
-    {"Sve_StoreAndZip_V128Byte_PByte_T3V128Byte", 890},
-    {"Sve_StoreAndZip_V128Byte_PByte_T4V128Byte", 891},
-    {"Sve_StoreAndZip_V128Byte_PByte_V128Byte", 888},
-    {"Sve_StoreAndZip_V128Double_PDouble_T2V128Double", 893},
-    {"Sve_StoreAndZip_V128Double_PDouble_T3V128Double", 894},
-    {"Sve_StoreAndZip_V128Double_PDouble_T4V128Double", 895},
-    {"Sve_StoreAndZip_V128Double_PDouble_V128Double", 892},
-    {"Sve_StoreAndZip_V128Int16_PInt16_T2V128Int16", 897},
-    {"Sve_StoreAndZip_V128Int16_PInt16_T3V128Int16", 898},
-    {"Sve_StoreAndZip_V128Int16_PInt16_T4V128Int16", 899},
-    {"Sve_StoreAndZip_V128Int16_PInt16_V128Int16", 896},
-    {"Sve_StoreAndZip_V128Int32_PInt32_T2V128Int32", 901},
-    {"Sve_StoreAndZip_V128Int32_PInt32_T3V128Int32", 902},
-    {"Sve_StoreAndZip_V128Int32_PInt32_T4V128Int32", 903},
-    {"Sve_StoreAndZip_V128Int32_PInt32_V128Int32", 900},
-    {"Sve_StoreAndZip_V128Int64_PInt64_T2V128Int64", 905},
-    {"Sve_StoreAndZip_V128Int64_PInt64_T3V128Int64", 906},
-    {"Sve_StoreAndZip_V128Int64_PInt64_T4V128Int64", 907},
-    {"Sve_StoreAndZip_V128Int64_PInt64_V128Int64", 904},
-    {"Sve_StoreAndZip_V128SByte_PSByte_T2V128SByte", 889},
-    {"Sve_StoreAndZip_V128SByte_PSByte_T3V128SByte", 890},
-    {"Sve_StoreAndZip_V128SByte_PSByte_T4V128SByte", 891},
-    {"Sve_StoreAndZip_V128SByte_PSByte_V128SByte", 888},
-    {"Sve_StoreAndZip_V128Single_PSingle_T2V128Single", 909},
-    {"Sve_StoreAndZip_V128Single_PSingle_T3V128Single", 910},
-    {"Sve_StoreAndZip_V128Single_PSingle_T4V128Single", 911},
-    {"Sve_StoreAndZip_V128Single_PSingle_V128Single", 908},
-    {"Sve_StoreAndZip_V128UInt16_PUInt16_T2V128UInt16", 897},
-    {"Sve_StoreAndZip_V128UInt16_PUInt16_T3V128UInt16", 898},
-    {"Sve_StoreAndZip_V128UInt16_PUInt16_T4V128UInt16", 899},
-    {"Sve_StoreAndZip_V128UInt16_PUInt16_V128UInt16", 896},
-    {"Sve_StoreAndZip_V128UInt32_PUInt32_T2V128UInt32", 901},
-    {"Sve_StoreAndZip_V128UInt32_PUInt32_T3V128UInt32", 902},
-    {"Sve_StoreAndZip_V128UInt32_PUInt32_T4V128UInt32", 903},
-    {"Sve_StoreAndZip_V128UInt32_PUInt32_V128UInt32", 900},
-    {"Sve_StoreAndZip_V128UInt64_PUInt64_T2V128UInt64", 905},
-    {"Sve_StoreAndZip_V128UInt64_PUInt64_T3V128UInt64", 906},
-    {"Sve_StoreAndZip_V128UInt64_PUInt64_T4V128UInt64", 907},
-    {"Sve_StoreAndZip_V128UInt64_PUInt64_V128UInt64", 904},
-    {"Sve_StoreNarrowing_V128Int16_PSByte_V128Int16", 912},
-    {"Sve_StoreNarrowing_V128Int32_PInt16_V128Int32", 914},
-    {"Sve_StoreNarrowing_V128Int32_PSByte_V128Int32", 913},
-    {"Sve_StoreNarrowing_V128Int64_PInt16_V128Int64", 916},
-    {"Sve_StoreNarrowing_V128Int64_PInt32_V128Int64", 917},
-    {"Sve_StoreNarrowing_V128Int64_PSByte_V128Int64", 915},
-    {"Sve_StoreNarrowing_V128UInt16_PByte_V128UInt16", 912},
-    {"Sve_StoreNarrowing_V128UInt32_PByte_V128UInt32", 913},
-    {"Sve_StoreNarrowing_V128UInt32_PUInt16_V128UInt32", 914},
-    {"Sve_StoreNarrowing_V128UInt64_PByte_V128UInt64", 915},
-    {"Sve_StoreNarrowing_V128UInt64_PUInt16_V128UInt64", 916},
-    {"Sve_StoreNarrowing_V128UInt64_PUInt32_V128UInt64", 917},
-    {"Sve_StoreNonTemporal_V128Byte_PByte_V128Byte", 918},
-    {"Sve_StoreNonTemporal_V128Double_PDouble_V128Double", 919},
-    {"Sve_StoreNonTemporal_V128Int16_PInt16_V128Int16", 920},
-    {"Sve_StoreNonTemporal_V128Int32_PInt32_V128Int32", 921},
-    {"Sve_StoreNonTemporal_V128Int64_PInt64_V128Int64", 922},
-    {"Sve_StoreNonTemporal_V128SByte_PSByte_V128SByte", 918},
-    {"Sve_StoreNonTemporal_V128Single_PSingle_V128Single", 923},
-    {"Sve_StoreNonTemporal_V128UInt16_PUInt16_V128UInt16", 920},
-    {"Sve_StoreNonTemporal_V128UInt32_PUInt32_V128UInt32", 921},
-    {"Sve_StoreNonTemporal_V128UInt64_PUInt64_V128UInt64", 922},
-    {"Sve_SubtractSaturate_V128Byte_V128Byte", 930},
-    {"Sve_SubtractSaturate_V128Int16_V128Int16", 931},
-    {"Sve_SubtractSaturate_V128Int32_V128Int32", 932},
-    {"Sve_SubtractSaturate_V128Int64_V128Int64", 933},
-    {"Sve_SubtractSaturate_V128SByte_V128SByte", 934},
-    {"Sve_SubtractSaturate_V128UInt16_V128UInt16", 935},
-    {"Sve_SubtractSaturate_V128UInt32_V128UInt32", 936},
-    {"Sve_SubtractSaturate_V128UInt64_V128UInt64", 937},
-    {"Sve_Subtract_V128Byte_V128Byte", 924},
-    {"Sve_Subtract_V128Double_V128Double", 925},
-    {"Sve_Subtract_V128Int16_V128Int16", 926},
-    {"Sve_Subtract_V128Int32_V128Int32", 927},
-    {"Sve_Subtract_V128Int64_V128Int64", 928},
-    {"Sve_Subtract_V128SByte_V128SByte", 924},
-    {"Sve_Subtract_V128Single_V128Single", 929},
-    {"Sve_Subtract_V128UInt16_V128UInt16", 926},
-    {"Sve_Subtract_V128UInt32_V128UInt32", 927},
-    {"Sve_Subtract_V128UInt64_V128UInt64", 928},
-    {"Sve_TestAnyTrue_V128Byte_V128Byte", 939},
-    {"Sve_TestAnyTrue_V128Double_V128Double", 938},
-    {"Sve_TestAnyTrue_V128Int16_V128Int16", 940},
-    {"Sve_TestAnyTrue_V128Int32_V128Int32", 941},
-    {"Sve_TestAnyTrue_V128Int64_V128Int64", 942},
-    {"Sve_TestAnyTrue_V128SByte_V128SByte", 939},
-    {"Sve_TestAnyTrue_V128Single_V128Single", 943},
-    {"Sve_TestAnyTrue_V128UInt16_V128UInt16", 940},
-    {"Sve_TestAnyTrue_V128UInt32_V128UInt32", 941},
-    {"Sve_TestAnyTrue_V128UInt64_V128UInt64", 942},
-    {"Sve_TestFirstTrue_V128Byte_V128Byte", 945},
-    {"Sve_TestFirstTrue_V128Double_V128Double", 944},
-    {"Sve_TestFirstTrue_V128Int16_V128Int16", 946},
-    {"Sve_TestFirstTrue_V128Int32_V128Int32", 947},
-    {"Sve_TestFirstTrue_V128Int64_V128Int64", 948},
-    {"Sve_TestFirstTrue_V128SByte_V128SByte", 945},
-    {"Sve_TestFirstTrue_V128Single_V128Single", 949},
-    {"Sve_TestFirstTrue_V128UInt16_V128UInt16", 946},
-    {"Sve_TestFirstTrue_V128UInt32_V128UInt32", 947},
-    {"Sve_TestFirstTrue_V128UInt64_V128UInt64", 948},
-    {"Sve_TestLastTrue_V128Byte_V128Byte", 951},
-    {"Sve_TestLastTrue_V128Double_V128Double", 950},
-    {"Sve_TestLastTrue_V128Int16_V128Int16", 952},
-    {"Sve_TestLastTrue_V128Int32_V128Int32", 953},
-    {"Sve_TestLastTrue_V128Int64_V128Int64", 954},
-    {"Sve_TestLastTrue_V128SByte_V128SByte", 951},
-    {"Sve_TestLastTrue_V128Single_V128Single", 955},
-    {"Sve_TestLastTrue_V128UInt16_V128UInt16", 952},
-    {"Sve_TestLastTrue_V128UInt32_V128UInt32", 953},
-    {"Sve_TestLastTrue_V128UInt64_V128UInt64", 954},
-    {"Sve_TransposeEven_V128Byte_V128Byte", 956},
-    {"Sve_TransposeEven_V128Double_V128Double", 957},
-    {"Sve_TransposeEven_V128Int16_V128Int16", 958},
-    {"Sve_TransposeEven_V128Int32_V128Int32", 959},
-    {"Sve_TransposeEven_V128Int64_V128Int64", 960},
-    {"Sve_TransposeEven_V128SByte_V128SByte", 956},
-    {"Sve_TransposeEven_V128Single_V128Single", 961},
-    {"Sve_TransposeEven_V128UInt16_V128UInt16", 958},
-    {"Sve_TransposeEven_V128UInt32_V128UInt32", 959},
-    {"Sve_TransposeEven_V128UInt64_V128UInt64", 960},
-    {"Sve_TransposeOdd_V128Byte_V128Byte", 962},
-    {"Sve_TransposeOdd_V128Double_V128Double", 963},
-    {"Sve_TransposeOdd_V128Int16_V128Int16", 964},
-    {"Sve_TransposeOdd_V128Int32_V128Int32", 965},
-    {"Sve_TransposeOdd_V128Int64_V128Int64", 966},
-    {"Sve_TransposeOdd_V128SByte_V128SByte", 962},
-    {"Sve_TransposeOdd_V128Single_V128Single", 967},
-    {"Sve_TransposeOdd_V128UInt16_V128UInt16", 964},
-    {"Sve_TransposeOdd_V128UInt32_V128UInt32", 965},
-    {"Sve_TransposeOdd_V128UInt64_V128UInt64", 966},
-    {"Sve_TrigonometricMultiplyAddCoefficient_V128Double_V128Double_Byte", 968},
-    {"Sve_TrigonometricMultiplyAddCoefficient_V128Single_V128Single_Byte", 969},
-    {"Sve_TrigonometricSelectCoefficient_V128Double_V128UInt64", 970},
-    {"Sve_TrigonometricSelectCoefficient_V128Single_V128UInt32", 971},
-    {"Sve_TrigonometricStartingValue_V128Double_V128UInt64", 972},
-    {"Sve_TrigonometricStartingValue_V128Single_V128UInt32", 973},
-    {"Sve_UnzipEven_V128Byte_V128Byte", 974},
-    {"Sve_UnzipEven_V128Double_V128Double", 975},
-    {"Sve_UnzipEven_V128Int16_V128Int16", 976},
-    {"Sve_UnzipEven_V128Int32_V128Int32", 977},
-    {"Sve_UnzipEven_V128Int64_V128Int64", 978},
-    {"Sve_UnzipEven_V128SByte_V128SByte", 974},
-    {"Sve_UnzipEven_V128Single_V128Single", 979},
-    {"Sve_UnzipEven_V128UInt16_V128UInt16", 976},
-    {"Sve_UnzipEven_V128UInt32_V128UInt32", 977},
-    {"Sve_UnzipEven_V128UInt64_V128UInt64", 978},
-    {"Sve_UnzipOdd_V128Byte_V128Byte", 980},
-    {"Sve_UnzipOdd_V128Double_V128Double", 981},
-    {"Sve_UnzipOdd_V128Int16_V128Int16", 982},
-    {"Sve_UnzipOdd_V128Int32_V128Int32", 983},
-    {"Sve_UnzipOdd_V128Int64_V128Int64", 984},
-    {"Sve_UnzipOdd_V128SByte_V128SByte", 980},
-    {"Sve_UnzipOdd_V128Single_V128Single", 985},
-    {"Sve_UnzipOdd_V128UInt16_V128UInt16", 982},
-    {"Sve_UnzipOdd_V128UInt32_V128UInt32", 983},
-    {"Sve_UnzipOdd_V128UInt64_V128UInt64", 984},
-    {"Sve_VectorTableLookup_V128Byte_V128Byte", 986},
-    {"Sve_VectorTableLookup_V128Double_V128UInt64", 987},
-    {"Sve_VectorTableLookup_V128Int16_V128UInt16", 988},
-    {"Sve_VectorTableLookup_V128Int32_V128UInt32", 989},
-    {"Sve_VectorTableLookup_V128Int64_V128UInt64", 990},
-    {"Sve_VectorTableLookup_V128SByte_V128Byte", 986},
-    {"Sve_VectorTableLookup_V128Single_V128UInt32", 991},
-    {"Sve_VectorTableLookup_V128UInt16_V128UInt16", 988},
-    {"Sve_VectorTableLookup_V128UInt32_V128UInt32", 989},
-    {"Sve_VectorTableLookup_V128UInt64_V128UInt64", 990},
-    {"Sve_XorAcross_V128Byte", 996},
-    {"Sve_XorAcross_V128Int16", 997},
-    {"Sve_XorAcross_V128Int32", 998},
-    {"Sve_XorAcross_V128Int64", 999},
-    {"Sve_XorAcross_V128SByte", 996},
-    {"Sve_XorAcross_V128UInt16", 997},
-    {"Sve_XorAcross_V128UInt32", 998},
-    {"Sve_XorAcross_V128UInt64", 999},
-    {"Sve_Xor_V128Byte_V128Byte", 992},
-    {"Sve_Xor_V128Int16_V128Int16", 993},
-    {"Sve_Xor_V128Int32_V128Int32", 994},
-    {"Sve_Xor_V128Int64_V128Int64", 995},
-    {"Sve_Xor_V128SByte_V128SByte", 992},
-    {"Sve_Xor_V128UInt16_V128UInt16", 993},
-    {"Sve_Xor_V128UInt32_V128UInt32", 994},
-    {"Sve_Xor_V128UInt64_V128UInt64", 995},
-    {"Sve_ZeroExtend16_V128UInt32", 1000},
-    {"Sve_ZeroExtend16_V128UInt64", 1001},
-    {"Sve_ZeroExtend32_V128UInt64", 1002},
-    {"Sve_ZeroExtend8_V128UInt16", 1003},
-    {"Sve_ZeroExtend8_V128UInt32", 1004},
-    {"Sve_ZeroExtend8_V128UInt64", 1005},
-    {"Sve_ZeroExtendWideningLower_V128Byte", 1006},
-    {"Sve_ZeroExtendWideningLower_V128UInt16", 1007},
-    {"Sve_ZeroExtendWideningLower_V128UInt32", 1008},
-    {"Sve_ZeroExtendWideningUpper_V128Byte", 1009},
-    {"Sve_ZeroExtendWideningUpper_V128UInt16", 1010},
-    {"Sve_ZeroExtendWideningUpper_V128UInt32", 1011},
-    {"Sve_ZipHigh_V128Byte_V128Byte", 1012},
-    {"Sve_ZipHigh_V128Double_V128Double", 1013},
-    {"Sve_ZipHigh_V128Int16_V128Int16", 1014},
-    {"Sve_ZipHigh_V128Int32_V128Int32", 1015},
-    {"Sve_ZipHigh_V128Int64_V128Int64", 1016},
-    {"Sve_ZipHigh_V128SByte_V128SByte", 1012},
-    {"Sve_ZipHigh_V128Single_V128Single", 1017},
-    {"Sve_ZipHigh_V128UInt16_V128UInt16", 1014},
-    {"Sve_ZipHigh_V128UInt32_V128UInt32", 1015},
-    {"Sve_ZipHigh_V128UInt64_V128UInt64", 1016},
-    {"Sve_ZipLow_V128Byte_V128Byte", 1018},
-    {"Sve_ZipLow_V128Double_V128Double", 1019},
-    {"Sve_ZipLow_V128Int16_V128Int16", 1020},
-    {"Sve_ZipLow_V128Int32_V128Int32", 1021},
-    {"Sve_ZipLow_V128Int64_V128Int64", 1022},
-    {"Sve_ZipLow_V128SByte_V128SByte", 1018},
-    {"Sve_ZipLow_V128Single_V128Single", 1023},
-    {"Sve_ZipLow_V128UInt16_V128UInt16", 1020},
-    {"Sve_ZipLow_V128UInt32_V128UInt32", 1021},
-    {"Sve_ZipLow_V128UInt64_V128UInt64", 1022},
+    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128Byte_V128Byte_V128Byte", 194},
+    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128Double_V128Double_V128Double", 195},
+    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128Int16_V128Int16_V128Int16", 196},
+    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128Int32_V128Int32_V128Int32", 197},
+    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128Int64_V128Int64_V128Int64", 198},
+    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128SByte_V128SByte_V128SByte", 194},
+    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128Single_V128Single_V128Single", 199},
+    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128UInt16_V128UInt16_V128UInt16", 196},
+    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128UInt32_V128UInt32_V128UInt32", 197},
+    {"Sve_ConditionalExtractLastActiveElementAndReplicate_V128UInt64_V128UInt64_V128UInt64", 198},
+    {"Sve_ConditionalExtractLastActiveElement_V128Byte_Byte_V128Byte", 183},
+    {"Sve_ConditionalExtractLastActiveElement_V128Byte_V128Byte_V128Byte", 182},
+    {"Sve_ConditionalExtractLastActiveElement_V128Double_Double_V128Double", 185},
+    {"Sve_ConditionalExtractLastActiveElement_V128Double_V128Double_V128Double", 184},
+    {"Sve_ConditionalExtractLastActiveElement_V128Int16_Int16_V128Int16", 187},
+    {"Sve_ConditionalExtractLastActiveElement_V128Int16_V128Int16_V128Int16", 186},
+    {"Sve_ConditionalExtractLastActiveElement_V128Int32_Int32_V128Int32", 189},
+    {"Sve_ConditionalExtractLastActiveElement_V128Int32_V128Int32_V128Int32", 188},
+    {"Sve_ConditionalExtractLastActiveElement_V128Int64_Int64_V128Int64", 191},
+    {"Sve_ConditionalExtractLastActiveElement_V128Int64_V128Int64_V128Int64", 190},
+    {"Sve_ConditionalExtractLastActiveElement_V128SByte_SByte_V128SByte", 183},
+    {"Sve_ConditionalExtractLastActiveElement_V128SByte_V128SByte_V128SByte", 182},
+    {"Sve_ConditionalExtractLastActiveElement_V128Single_Single_V128Single", 193},
+    {"Sve_ConditionalExtractLastActiveElement_V128Single_V128Single_V128Single", 192},
+    {"Sve_ConditionalExtractLastActiveElement_V128UInt16_UInt16_V128UInt16", 187},
+    {"Sve_ConditionalExtractLastActiveElement_V128UInt16_V128UInt16_V128UInt16", 186},
+    {"Sve_ConditionalExtractLastActiveElement_V128UInt32_UInt32_V128UInt32", 189},
+    {"Sve_ConditionalExtractLastActiveElement_V128UInt32_V128UInt32_V128UInt32", 188},
+    {"Sve_ConditionalExtractLastActiveElement_V128UInt64_UInt64_V128UInt64", 191},
+    {"Sve_ConditionalExtractLastActiveElement_V128UInt64_V128UInt64_V128UInt64", 190},
+    {"Sve_ConditionalSelect_V128Byte_V128Byte_V128Byte", 200},
+    {"Sve_ConditionalSelect_V128Double_V128Double_V128Double", 201},
+    {"Sve_ConditionalSelect_V128Int16_V128Int16_V128Int16", 202},
+    {"Sve_ConditionalSelect_V128Int32_V128Int32_V128Int32", 203},
+    {"Sve_ConditionalSelect_V128Int64_V128Int64_V128Int64", 204},
+    {"Sve_ConditionalSelect_V128SByte_V128SByte_V128SByte", 200},
+    {"Sve_ConditionalSelect_V128Single_V128Single_V128Single", 205},
+    {"Sve_ConditionalSelect_V128UInt16_V128UInt16_V128UInt16", 202},
+    {"Sve_ConditionalSelect_V128UInt32_V128UInt32_V128UInt32", 203},
+    {"Sve_ConditionalSelect_V128UInt64_V128UInt64_V128UInt64", 204},
+    {"Sve_ConvertToDouble_V128Int32", 206},
+    {"Sve_ConvertToDouble_V128Int64", 207},
+    {"Sve_ConvertToDouble_V128Single", 208},
+    {"Sve_ConvertToDouble_V128UInt32", 209},
+    {"Sve_ConvertToDouble_V128UInt64", 210},
+    {"Sve_ConvertToInt32_V128Double", 211},
+    {"Sve_ConvertToInt32_V128Single", 212},
+    {"Sve_ConvertToInt64_V128Double", 213},
+    {"Sve_ConvertToInt64_V128Single", 214},
+    {"Sve_ConvertToSingle_V128Double", 215},
+    {"Sve_ConvertToSingle_V128Int32", 216},
+    {"Sve_ConvertToSingle_V128Int64", 217},
+    {"Sve_ConvertToSingle_V128UInt32", 218},
+    {"Sve_ConvertToSingle_V128UInt64", 219},
+    {"Sve_ConvertToUInt32_V128Double", 220},
+    {"Sve_ConvertToUInt32_V128Single", 221},
+    {"Sve_ConvertToUInt64_V128Double", 222},
+    {"Sve_ConvertToUInt64_V128Single", 223},
+    {"Sve_Count16BitElements_SveMaskPattern", 224},
+    {"Sve_Count32BitElements_SveMaskPattern", 225},
+    {"Sve_Count64BitElements_SveMaskPattern", 226},
+    {"Sve_Count8BitElements_SveMaskPattern", 227},
+    {"Sve_CreateBreakAfterMask_V128Byte_V128Byte", 229},
+    {"Sve_CreateBreakAfterMask_V128Double_V128Double", 228},
+    {"Sve_CreateBreakAfterMask_V128Int16_V128Int16", 230},
+    {"Sve_CreateBreakAfterMask_V128Int32_V128Int32", 231},
+    {"Sve_CreateBreakAfterMask_V128Int64_V128Int64", 232},
+    {"Sve_CreateBreakAfterMask_V128SByte_V128SByte", 229},
+    {"Sve_CreateBreakAfterMask_V128Single_V128Single", 233},
+    {"Sve_CreateBreakAfterMask_V128UInt16_V128UInt16", 230},
+    {"Sve_CreateBreakAfterMask_V128UInt32_V128UInt32", 231},
+    {"Sve_CreateBreakAfterMask_V128UInt64_V128UInt64", 232},
+    {"Sve_CreateBreakAfterPropagateMask_V128Byte_V128Byte_V128Byte", 235},
+    {"Sve_CreateBreakAfterPropagateMask_V128Double_V128Double_V128Double", 234},
+    {"Sve_CreateBreakAfterPropagateMask_V128Int16_V128Int16_V128Int16", 236},
+    {"Sve_CreateBreakAfterPropagateMask_V128Int32_V128Int32_V128Int32", 237},
+    {"Sve_CreateBreakAfterPropagateMask_V128Int64_V128Int64_V128Int64", 238},
+    {"Sve_CreateBreakAfterPropagateMask_V128SByte_V128SByte_V128SByte", 235},
+    {"Sve_CreateBreakAfterPropagateMask_V128Single_V128Single_V128Single", 239},
+    {"Sve_CreateBreakAfterPropagateMask_V128UInt16_V128UInt16_V128UInt16", 236},
+    {"Sve_CreateBreakAfterPropagateMask_V128UInt32_V128UInt32_V128UInt32", 237},
+    {"Sve_CreateBreakAfterPropagateMask_V128UInt64_V128UInt64_V128UInt64", 238},
+    {"Sve_CreateBreakBeforeMask_V128Byte_V128Byte", 241},
+    {"Sve_CreateBreakBeforeMask_V128Double_V128Double", 240},
+    {"Sve_CreateBreakBeforeMask_V128Int16_V128Int16", 242},
+    {"Sve_CreateBreakBeforeMask_V128Int32_V128Int32", 243},
+    {"Sve_CreateBreakBeforeMask_V128Int64_V128Int64", 244},
+    {"Sve_CreateBreakBeforeMask_V128SByte_V128SByte", 241},
+    {"Sve_CreateBreakBeforeMask_V128Single_V128Single", 245},
+    {"Sve_CreateBreakBeforeMask_V128UInt16_V128UInt16", 242},
+    {"Sve_CreateBreakBeforeMask_V128UInt32_V128UInt32", 243},
+    {"Sve_CreateBreakBeforeMask_V128UInt64_V128UInt64", 244},
+    {"Sve_CreateBreakBeforePropagateMask_V128Byte_V128Byte_V128Byte", 247},
+    {"Sve_CreateBreakBeforePropagateMask_V128Double_V128Double_V128Double", 246},
+    {"Sve_CreateBreakBeforePropagateMask_V128Int16_V128Int16_V128Int16", 248},
+    {"Sve_CreateBreakBeforePropagateMask_V128Int32_V128Int32_V128Int32", 249},
+    {"Sve_CreateBreakBeforePropagateMask_V128Int64_V128Int64_V128Int64", 250},
+    {"Sve_CreateBreakBeforePropagateMask_V128SByte_V128SByte_V128SByte", 247},
+    {"Sve_CreateBreakBeforePropagateMask_V128Single_V128Single_V128Single", 251},
+    {"Sve_CreateBreakBeforePropagateMask_V128UInt16_V128UInt16_V128UInt16", 248},
+    {"Sve_CreateBreakBeforePropagateMask_V128UInt32_V128UInt32_V128UInt32", 249},
+    {"Sve_CreateBreakBeforePropagateMask_V128UInt64_V128UInt64_V128UInt64", 250},
+    {"Sve_CreateBreakPropagateMask_V128Byte_V128Byte", 253},
+    {"Sve_CreateBreakPropagateMask_V128Double_V128Double", 252},
+    {"Sve_CreateBreakPropagateMask_V128Int16_V128Int16", 254},
+    {"Sve_CreateBreakPropagateMask_V128Int32_V128Int32", 255},
+    {"Sve_CreateBreakPropagateMask_V128Int64_V128Int64", 256},
+    {"Sve_CreateBreakPropagateMask_V128SByte_V128SByte", 253},
+    {"Sve_CreateBreakPropagateMask_V128Single_V128Single", 257},
+    {"Sve_CreateBreakPropagateMask_V128UInt16_V128UInt16", 254},
+    {"Sve_CreateBreakPropagateMask_V128UInt32_V128UInt32", 255},
+    {"Sve_CreateBreakPropagateMask_V128UInt64_V128UInt64", 256},
+    {"Sve_CreateFalseMaskByte", 258},
+    {"Sve_CreateFalseMaskDouble", 259},
+    {"Sve_CreateFalseMaskInt16", 260},
+    {"Sve_CreateFalseMaskInt32", 261},
+    {"Sve_CreateFalseMaskInt64", 262},
+    {"Sve_CreateFalseMaskSByte", 258},
+    {"Sve_CreateFalseMaskSingle", 263},
+    {"Sve_CreateFalseMaskUInt16", 260},
+    {"Sve_CreateFalseMaskUInt32", 261},
+    {"Sve_CreateFalseMaskUInt64", 262},
+    {"Sve_CreateMaskForFirstActiveElement_V128Byte_V128Byte", 265},
+    {"Sve_CreateMaskForFirstActiveElement_V128Double_V128Double", 264},
+    {"Sve_CreateMaskForFirstActiveElement_V128Int16_V128Int16", 266},
+    {"Sve_CreateMaskForFirstActiveElement_V128Int32_V128Int32", 267},
+    {"Sve_CreateMaskForFirstActiveElement_V128Int64_V128Int64", 268},
+    {"Sve_CreateMaskForFirstActiveElement_V128SByte_V128SByte", 265},
+    {"Sve_CreateMaskForFirstActiveElement_V128Single_V128Single", 269},
+    {"Sve_CreateMaskForFirstActiveElement_V128UInt16_V128UInt16", 266},
+    {"Sve_CreateMaskForFirstActiveElement_V128UInt32_V128UInt32", 267},
+    {"Sve_CreateMaskForFirstActiveElement_V128UInt64_V128UInt64", 268},
+    {"Sve_CreateMaskForNextActiveElement_V128Byte_V128Byte", 270},
+    {"Sve_CreateMaskForNextActiveElement_V128UInt16_V128UInt16", 271},
+    {"Sve_CreateMaskForNextActiveElement_V128UInt32_V128UInt32", 272},
+    {"Sve_CreateMaskForNextActiveElement_V128UInt64_V128UInt64", 273},
+    {"Sve_CreateTrueMaskByte_SveMaskPattern", 274},
+    {"Sve_CreateTrueMaskDouble_SveMaskPattern", 275},
+    {"Sve_CreateTrueMaskInt16_SveMaskPattern", 276},
+    {"Sve_CreateTrueMaskInt32_SveMaskPattern", 277},
+    {"Sve_CreateTrueMaskInt64_SveMaskPattern", 278},
+    {"Sve_CreateTrueMaskSByte_SveMaskPattern", 274},
+    {"Sve_CreateTrueMaskSingle_SveMaskPattern", 279},
+    {"Sve_CreateTrueMaskUInt16_SveMaskPattern", 276},
+    {"Sve_CreateTrueMaskUInt32_SveMaskPattern", 277},
+    {"Sve_CreateTrueMaskUInt64_SveMaskPattern", 278},
+    {"Sve_CreateWhileLessThanMaskByte_Int32_Int32", 280},
+    {"Sve_CreateWhileLessThanMaskByte_Int64_Int64", 281},
+    {"Sve_CreateWhileLessThanMaskByte_UInt32_UInt32", 282},
+    {"Sve_CreateWhileLessThanMaskByte_UInt64_UInt64", 283},
+    {"Sve_CreateWhileLessThanMaskDouble_Int32_Int32", 284},
+    {"Sve_CreateWhileLessThanMaskDouble_Int64_Int64", 285},
+    {"Sve_CreateWhileLessThanMaskDouble_UInt32_UInt32", 286},
+    {"Sve_CreateWhileLessThanMaskDouble_UInt64_UInt64", 287},
+    {"Sve_CreateWhileLessThanMaskInt16_Int32_Int32", 288},
+    {"Sve_CreateWhileLessThanMaskInt16_Int64_Int64", 289},
+    {"Sve_CreateWhileLessThanMaskInt16_UInt32_UInt32", 290},
+    {"Sve_CreateWhileLessThanMaskInt16_UInt64_UInt64", 291},
+    {"Sve_CreateWhileLessThanMaskInt32_Int32_Int32", 292},
+    {"Sve_CreateWhileLessThanMaskInt32_Int64_Int64", 293},
+    {"Sve_CreateWhileLessThanMaskInt32_UInt32_UInt32", 294},
+    {"Sve_CreateWhileLessThanMaskInt32_UInt64_UInt64", 295},
+    {"Sve_CreateWhileLessThanMaskInt64_Int32_Int32", 296},
+    {"Sve_CreateWhileLessThanMaskInt64_Int64_Int64", 297},
+    {"Sve_CreateWhileLessThanMaskInt64_UInt32_UInt32", 298},
+    {"Sve_CreateWhileLessThanMaskInt64_UInt64_UInt64", 299},
+    {"Sve_CreateWhileLessThanMaskSByte_Int32_Int32", 280},
+    {"Sve_CreateWhileLessThanMaskSByte_Int64_Int64", 281},
+    {"Sve_CreateWhileLessThanMaskSByte_UInt32_UInt32", 282},
+    {"Sve_CreateWhileLessThanMaskSByte_UInt64_UInt64", 283},
+    {"Sve_CreateWhileLessThanMaskSingle_Int32_Int32", 300},
+    {"Sve_CreateWhileLessThanMaskSingle_Int64_Int64", 301},
+    {"Sve_CreateWhileLessThanMaskSingle_UInt32_UInt32", 302},
+    {"Sve_CreateWhileLessThanMaskSingle_UInt64_UInt64", 303},
+    {"Sve_CreateWhileLessThanMaskUInt16_Int32_Int32", 288},
+    {"Sve_CreateWhileLessThanMaskUInt16_Int64_Int64", 289},
+    {"Sve_CreateWhileLessThanMaskUInt16_UInt32_UInt32", 290},
+    {"Sve_CreateWhileLessThanMaskUInt16_UInt64_UInt64", 291},
+    {"Sve_CreateWhileLessThanMaskUInt32_Int32_Int32", 292},
+    {"Sve_CreateWhileLessThanMaskUInt32_Int64_Int64", 293},
+    {"Sve_CreateWhileLessThanMaskUInt32_UInt32_UInt32", 294},
+    {"Sve_CreateWhileLessThanMaskUInt32_UInt64_UInt64", 295},
+    {"Sve_CreateWhileLessThanMaskUInt64_Int32_Int32", 296},
+    {"Sve_CreateWhileLessThanMaskUInt64_Int64_Int64", 297},
+    {"Sve_CreateWhileLessThanMaskUInt64_UInt32_UInt32", 298},
+    {"Sve_CreateWhileLessThanMaskUInt64_UInt64_UInt64", 299},
+    {"Sve_CreateWhileLessThanOrEqualMaskByte_Int32_Int32", 304},
+    {"Sve_CreateWhileLessThanOrEqualMaskByte_Int64_Int64", 305},
+    {"Sve_CreateWhileLessThanOrEqualMaskByte_UInt32_UInt32", 306},
+    {"Sve_CreateWhileLessThanOrEqualMaskByte_UInt64_UInt64", 307},
+    {"Sve_CreateWhileLessThanOrEqualMaskDouble_Int32_Int32", 308},
+    {"Sve_CreateWhileLessThanOrEqualMaskDouble_Int64_Int64", 309},
+    {"Sve_CreateWhileLessThanOrEqualMaskDouble_UInt32_UInt32", 310},
+    {"Sve_CreateWhileLessThanOrEqualMaskDouble_UInt64_UInt64", 311},
+    {"Sve_CreateWhileLessThanOrEqualMaskInt16_Int32_Int32", 312},
+    {"Sve_CreateWhileLessThanOrEqualMaskInt16_Int64_Int64", 313},
+    {"Sve_CreateWhileLessThanOrEqualMaskInt16_UInt32_UInt32", 314},
+    {"Sve_CreateWhileLessThanOrEqualMaskInt16_UInt64_UInt64", 315},
+    {"Sve_CreateWhileLessThanOrEqualMaskInt32_Int32_Int32", 316},
+    {"Sve_CreateWhileLessThanOrEqualMaskInt32_Int64_Int64", 317},
+    {"Sve_CreateWhileLessThanOrEqualMaskInt32_UInt32_UInt32", 318},
+    {"Sve_CreateWhileLessThanOrEqualMaskInt32_UInt64_UInt64", 319},
+    {"Sve_CreateWhileLessThanOrEqualMaskInt64_Int32_Int32", 320},
+    {"Sve_CreateWhileLessThanOrEqualMaskInt64_Int64_Int64", 321},
+    {"Sve_CreateWhileLessThanOrEqualMaskInt64_UInt32_UInt32", 322},
+    {"Sve_CreateWhileLessThanOrEqualMaskInt64_UInt64_UInt64", 323},
+    {"Sve_CreateWhileLessThanOrEqualMaskSByte_Int32_Int32", 304},
+    {"Sve_CreateWhileLessThanOrEqualMaskSByte_Int64_Int64", 305},
+    {"Sve_CreateWhileLessThanOrEqualMaskSByte_UInt32_UInt32", 306},
+    {"Sve_CreateWhileLessThanOrEqualMaskSByte_UInt64_UInt64", 307},
+    {"Sve_CreateWhileLessThanOrEqualMaskSingle_Int32_Int32", 324},
+    {"Sve_CreateWhileLessThanOrEqualMaskSingle_Int64_Int64", 325},
+    {"Sve_CreateWhileLessThanOrEqualMaskSingle_UInt32_UInt32", 326},
+    {"Sve_CreateWhileLessThanOrEqualMaskSingle_UInt64_UInt64", 327},
+    {"Sve_CreateWhileLessThanOrEqualMaskUInt16_Int32_Int32", 312},
+    {"Sve_CreateWhileLessThanOrEqualMaskUInt16_Int64_Int64", 313},
+    {"Sve_CreateWhileLessThanOrEqualMaskUInt16_UInt32_UInt32", 314},
+    {"Sve_CreateWhileLessThanOrEqualMaskUInt16_UInt64_UInt64", 315},
+    {"Sve_CreateWhileLessThanOrEqualMaskUInt32_Int32_Int32", 316},
+    {"Sve_CreateWhileLessThanOrEqualMaskUInt32_Int64_Int64", 317},
+    {"Sve_CreateWhileLessThanOrEqualMaskUInt32_UInt32_UInt32", 318},
+    {"Sve_CreateWhileLessThanOrEqualMaskUInt32_UInt64_UInt64", 319},
+    {"Sve_CreateWhileLessThanOrEqualMaskUInt64_Int32_Int32", 320},
+    {"Sve_CreateWhileLessThanOrEqualMaskUInt64_Int64_Int64", 321},
+    {"Sve_CreateWhileLessThanOrEqualMaskUInt64_UInt32_UInt32", 322},
+    {"Sve_CreateWhileLessThanOrEqualMaskUInt64_UInt64_UInt64", 323},
+    {"Sve_Divide_V128Double_V128Double", 328},
+    {"Sve_Divide_V128Single_V128Single", 329},
+    {"Sve_DotProductBySelectedScalar_V128Int32_V128SByte_V128SByte_Byte", 334},
+    {"Sve_DotProductBySelectedScalar_V128Int64_V128Int16_V128Int16_Byte", 335},
+    {"Sve_DotProductBySelectedScalar_V128UInt32_V128Byte_V128Byte_Byte", 336},
+    {"Sve_DotProductBySelectedScalar_V128UInt64_V128UInt16_V128UInt16_Byte", 337},
+    {"Sve_DotProduct_V128Int32_V128SByte_V128SByte", 330},
+    {"Sve_DotProduct_V128Int64_V128Int16_V128Int16", 331},
+    {"Sve_DotProduct_V128UInt32_V128Byte_V128Byte", 332},
+    {"Sve_DotProduct_V128UInt64_V128UInt16_V128UInt16", 333},
+    {"Sve_DuplicateSelectedScalarToVector_V128Byte_Byte", 338},
+    {"Sve_DuplicateSelectedScalarToVector_V128Double_Byte", 339},
+    {"Sve_DuplicateSelectedScalarToVector_V128Int16_Byte", 340},
+    {"Sve_DuplicateSelectedScalarToVector_V128Int32_Byte", 341},
+    {"Sve_DuplicateSelectedScalarToVector_V128Int64_Byte", 342},
+    {"Sve_DuplicateSelectedScalarToVector_V128SByte_Byte", 338},
+    {"Sve_DuplicateSelectedScalarToVector_V128Single_Byte", 343},
+    {"Sve_DuplicateSelectedScalarToVector_V128UInt16_Byte", 340},
+    {"Sve_DuplicateSelectedScalarToVector_V128UInt32_Byte", 341},
+    {"Sve_DuplicateSelectedScalarToVector_V128UInt64_Byte", 342},
+    {"Sve_ExtractAfterLastActiveElementScalar_V128Byte_V128Byte", 345},
+    {"Sve_ExtractAfterLastActiveElementScalar_V128Double_V128Double", 347},
+    {"Sve_ExtractAfterLastActiveElementScalar_V128Int16_V128Int16", 349},
+    {"Sve_ExtractAfterLastActiveElementScalar_V128Int32_V128Int32", 351},
+    {"Sve_ExtractAfterLastActiveElementScalar_V128Int64_V128Int64", 353},
+    {"Sve_ExtractAfterLastActiveElementScalar_V128SByte_V128SByte", 345},
+    {"Sve_ExtractAfterLastActiveElementScalar_V128Single_V128Single", 355},
+    {"Sve_ExtractAfterLastActiveElementScalar_V128UInt16_V128UInt16", 349},
+    {"Sve_ExtractAfterLastActiveElementScalar_V128UInt32_V128UInt32", 351},
+    {"Sve_ExtractAfterLastActiveElementScalar_V128UInt64_V128UInt64", 353},
+    {"Sve_ExtractAfterLastActiveElement_V128Byte_V128Byte", 344},
+    {"Sve_ExtractAfterLastActiveElement_V128Double_V128Double", 346},
+    {"Sve_ExtractAfterLastActiveElement_V128Int16_V128Int16", 348},
+    {"Sve_ExtractAfterLastActiveElement_V128Int32_V128Int32", 350},
+    {"Sve_ExtractAfterLastActiveElement_V128Int64_V128Int64", 352},
+    {"Sve_ExtractAfterLastActiveElement_V128SByte_V128SByte", 344},
+    {"Sve_ExtractAfterLastActiveElement_V128Single_V128Single", 354},
+    {"Sve_ExtractAfterLastActiveElement_V128UInt16_V128UInt16", 348},
+    {"Sve_ExtractAfterLastActiveElement_V128UInt32_V128UInt32", 350},
+    {"Sve_ExtractAfterLastActiveElement_V128UInt64_V128UInt64", 352},
+    {"Sve_ExtractLastActiveElementScalar_V128Byte_V128Byte", 357},
+    {"Sve_ExtractLastActiveElementScalar_V128Double_V128Double", 359},
+    {"Sve_ExtractLastActiveElementScalar_V128Int16_V128Int16", 361},
+    {"Sve_ExtractLastActiveElementScalar_V128Int32_V128Int32", 363},
+    {"Sve_ExtractLastActiveElementScalar_V128Int64_V128Int64", 365},
+    {"Sve_ExtractLastActiveElementScalar_V128SByte_V128SByte", 357},
+    {"Sve_ExtractLastActiveElementScalar_V128Single_V128Single", 367},
+    {"Sve_ExtractLastActiveElementScalar_V128UInt16_V128UInt16", 361},
+    {"Sve_ExtractLastActiveElementScalar_V128UInt32_V128UInt32", 363},
+    {"Sve_ExtractLastActiveElementScalar_V128UInt64_V128UInt64", 365},
+    {"Sve_ExtractLastActiveElement_V128Byte_V128Byte", 356},
+    {"Sve_ExtractLastActiveElement_V128Double_V128Double", 358},
+    {"Sve_ExtractLastActiveElement_V128Int16_V128Int16", 360},
+    {"Sve_ExtractLastActiveElement_V128Int32_V128Int32", 362},
+    {"Sve_ExtractLastActiveElement_V128Int64_V128Int64", 364},
+    {"Sve_ExtractLastActiveElement_V128SByte_V128SByte", 356},
+    {"Sve_ExtractLastActiveElement_V128Single_V128Single", 366},
+    {"Sve_ExtractLastActiveElement_V128UInt16_V128UInt16", 360},
+    {"Sve_ExtractLastActiveElement_V128UInt32_V128UInt32", 362},
+    {"Sve_ExtractLastActiveElement_V128UInt64_V128UInt64", 364},
+    {"Sve_ExtractVector_V128Byte_V128Byte_Byte", 368},
+    {"Sve_ExtractVector_V128Double_V128Double_Byte", 369},
+    {"Sve_ExtractVector_V128Int16_V128Int16_Byte", 370},
+    {"Sve_ExtractVector_V128Int32_V128Int32_Byte", 371},
+    {"Sve_ExtractVector_V128Int64_V128Int64_Byte", 372},
+    {"Sve_ExtractVector_V128SByte_V128SByte_Byte", 368},
+    {"Sve_ExtractVector_V128Single_V128Single_Byte", 373},
+    {"Sve_ExtractVector_V128UInt16_V128UInt16_Byte", 370},
+    {"Sve_ExtractVector_V128UInt32_V128UInt32_Byte", 371},
+    {"Sve_ExtractVector_V128UInt64_V128UInt64_Byte", 372},
+    {"Sve_FloatingPointExponentialAccelerator_V128UInt32", 375},
+    {"Sve_FloatingPointExponentialAccelerator_V128UInt64", 374},
+    {"Sve_FusedMultiplyAddBySelectedScalar_V128Double_V128Double_V128Double_Byte", 378},
+    {"Sve_FusedMultiplyAddBySelectedScalar_V128Single_V128Single_V128Single_Byte", 379},
+    {"Sve_FusedMultiplyAddNegated_V128Double_V128Double_V128Double", 380},
+    {"Sve_FusedMultiplyAddNegated_V128Single_V128Single_V128Single", 381},
+    {"Sve_FusedMultiplyAdd_V128Double_V128Double_V128Double", 376},
+    {"Sve_FusedMultiplyAdd_V128Single_V128Single_V128Single", 377},
+    {"Sve_FusedMultiplySubtractBySelectedScalar_V128Double_V128Double_V128Double_Byte", 384},
+    {"Sve_FusedMultiplySubtractBySelectedScalar_V128Single_V128Single_V128Single_Byte", 385},
+    {"Sve_FusedMultiplySubtractNegated_V128Double_V128Double_V128Double", 386},
+    {"Sve_FusedMultiplySubtractNegated_V128Single_V128Single_V128Single", 387},
+    {"Sve_FusedMultiplySubtract_V128Double_V128Double_V128Double", 382},
+    {"Sve_FusedMultiplySubtract_V128Single_V128Single_V128Single", 383},
+    {"Sve_GatherPrefetch16Bit_V128Int16_PVoid_V128Int32_SvePrefetchType", 388},
+    {"Sve_GatherPrefetch16Bit_V128Int16_PVoid_V128Int64_SvePrefetchType", 389},
+    {"Sve_GatherPrefetch16Bit_V128Int16_PVoid_V128UInt32_SvePrefetchType", 390},
+    {"Sve_GatherPrefetch16Bit_V128Int16_PVoid_V128UInt64_SvePrefetchType", 389},
+    {"Sve_GatherPrefetch16Bit_V128Int16_V128UInt64_SvePrefetchType", 391},
+    {"Sve_GatherPrefetch16Bit_V128UInt16_PVoid_V128Int32_SvePrefetchType", 388},
+    {"Sve_GatherPrefetch16Bit_V128UInt16_PVoid_V128Int64_SvePrefetchType", 389},
+    {"Sve_GatherPrefetch16Bit_V128UInt16_PVoid_V128UInt32_SvePrefetchType", 390},
+    {"Sve_GatherPrefetch16Bit_V128UInt16_PVoid_V128UInt64_SvePrefetchType", 389},
+    {"Sve_GatherPrefetch16Bit_V128UInt16_V128UInt64_SvePrefetchType", 391},
+    {"Sve_GatherPrefetch32Bit_V128Int32_PVoid_V128Int32_SvePrefetchType", 392},
+    {"Sve_GatherPrefetch32Bit_V128Int32_PVoid_V128Int64_SvePrefetchType", 393},
+    {"Sve_GatherPrefetch32Bit_V128Int32_PVoid_V128UInt32_SvePrefetchType", 394},
+    {"Sve_GatherPrefetch32Bit_V128Int32_PVoid_V128UInt64_SvePrefetchType", 393},
+    {"Sve_GatherPrefetch32Bit_V128Int32_V128UInt64_SvePrefetchType", 395},
+    {"Sve_GatherPrefetch32Bit_V128UInt32_PVoid_V128Int32_SvePrefetchType", 392},
+    {"Sve_GatherPrefetch32Bit_V128UInt32_PVoid_V128Int64_SvePrefetchType", 393},
+    {"Sve_GatherPrefetch32Bit_V128UInt32_PVoid_V128UInt32_SvePrefetchType", 394},
+    {"Sve_GatherPrefetch32Bit_V128UInt32_PVoid_V128UInt64_SvePrefetchType", 393},
+    {"Sve_GatherPrefetch32Bit_V128UInt32_V128UInt64_SvePrefetchType", 395},
+    {"Sve_GatherPrefetch64Bit_V128Int64_PVoid_V128Int32_SvePrefetchType", 396},
+    {"Sve_GatherPrefetch64Bit_V128Int64_PVoid_V128Int64_SvePrefetchType", 397},
+    {"Sve_GatherPrefetch64Bit_V128Int64_PVoid_V128UInt32_SvePrefetchType", 398},
+    {"Sve_GatherPrefetch64Bit_V128Int64_PVoid_V128UInt64_SvePrefetchType", 397},
+    {"Sve_GatherPrefetch64Bit_V128Int64_V128UInt64_SvePrefetchType", 399},
+    {"Sve_GatherPrefetch64Bit_V128UInt64_PVoid_V128Int32_SvePrefetchType", 396},
+    {"Sve_GatherPrefetch64Bit_V128UInt64_PVoid_V128Int64_SvePrefetchType", 397},
+    {"Sve_GatherPrefetch64Bit_V128UInt64_PVoid_V128UInt32_SvePrefetchType", 398},
+    {"Sve_GatherPrefetch64Bit_V128UInt64_PVoid_V128UInt64_SvePrefetchType", 397},
+    {"Sve_GatherPrefetch64Bit_V128UInt64_V128UInt64_SvePrefetchType", 399},
+    {"Sve_GatherPrefetch8Bit_V128Byte_PVoid_V128Int32_SvePrefetchType", 400},
+    {"Sve_GatherPrefetch8Bit_V128Byte_PVoid_V128Int64_SvePrefetchType", 401},
+    {"Sve_GatherPrefetch8Bit_V128Byte_PVoid_V128UInt32_SvePrefetchType", 402},
+    {"Sve_GatherPrefetch8Bit_V128Byte_PVoid_V128UInt64_SvePrefetchType", 401},
+    {"Sve_GatherPrefetch8Bit_V128Byte_V128UInt64_SvePrefetchType", 403},
+    {"Sve_GatherPrefetch8Bit_V128SByte_PVoid_V128Int32_SvePrefetchType", 400},
+    {"Sve_GatherPrefetch8Bit_V128SByte_PVoid_V128Int64_SvePrefetchType", 401},
+    {"Sve_GatherPrefetch8Bit_V128SByte_PVoid_V128UInt32_SvePrefetchType", 402},
+    {"Sve_GatherPrefetch8Bit_V128SByte_PVoid_V128UInt64_SvePrefetchType", 401},
+    {"Sve_GatherPrefetch8Bit_V128SByte_V128UInt64_SvePrefetchType", 403},
+    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128Int32_PByte_V128Int32", 416},
+    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128Int32_PByte_V128UInt32", 417},
+    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128Int64_PByte_V128Int64", 418},
+    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128Int64_PByte_V128UInt64", 418},
+    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128Int64_V128UInt64", 419},
+    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128UInt32_PByte_V128Int32", 416},
+    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128UInt32_PByte_V128UInt32", 417},
+    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128UInt64_PByte_V128Int64", 418},
+    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128UInt64_PByte_V128UInt64", 418},
+    {"Sve_GatherVectorByteZeroExtendFirstFaulting_V128UInt64_V128UInt64", 419},
+    {"Sve_GatherVectorByteZeroExtend_V128Int32_PByte_V128Int32", 412},
+    {"Sve_GatherVectorByteZeroExtend_V128Int32_PByte_V128UInt32", 413},
+    {"Sve_GatherVectorByteZeroExtend_V128Int64_PByte_V128Int64", 414},
+    {"Sve_GatherVectorByteZeroExtend_V128Int64_PByte_V128UInt64", 414},
+    {"Sve_GatherVectorByteZeroExtend_V128Int64_V128UInt64", 415},
+    {"Sve_GatherVectorByteZeroExtend_V128UInt32_PByte_V128Int32", 412},
+    {"Sve_GatherVectorByteZeroExtend_V128UInt32_PByte_V128UInt32", 413},
+    {"Sve_GatherVectorByteZeroExtend_V128UInt64_PByte_V128Int64", 414},
+    {"Sve_GatherVectorByteZeroExtend_V128UInt64_PByte_V128UInt64", 414},
+    {"Sve_GatherVectorByteZeroExtend_V128UInt64_V128UInt64", 415},
+    {"Sve_GatherVectorFirstFaulting_V128Double_PDouble_V128Int64", 420},
+    {"Sve_GatherVectorFirstFaulting_V128Double_PDouble_V128UInt64", 420},
+    {"Sve_GatherVectorFirstFaulting_V128Double_V128UInt64", 421},
+    {"Sve_GatherVectorFirstFaulting_V128Int32_PInt32_V128Int32", 422},
+    {"Sve_GatherVectorFirstFaulting_V128Int32_PInt32_V128UInt32", 423},
+    {"Sve_GatherVectorFirstFaulting_V128Int64_PInt64_V128Int64", 425},
+    {"Sve_GatherVectorFirstFaulting_V128Int64_PInt64_V128UInt64", 425},
+    {"Sve_GatherVectorFirstFaulting_V128Int64_V128UInt64", 424},
+    {"Sve_GatherVectorFirstFaulting_V128Single_PSingle_V128Int32", 426},
+    {"Sve_GatherVectorFirstFaulting_V128Single_PSingle_V128UInt32", 427},
+    {"Sve_GatherVectorFirstFaulting_V128UInt32_PUInt32_V128Int32", 422},
+    {"Sve_GatherVectorFirstFaulting_V128UInt32_PUInt32_V128UInt32", 423},
+    {"Sve_GatherVectorFirstFaulting_V128UInt64_PUInt64_V128Int64", 425},
+    {"Sve_GatherVectorFirstFaulting_V128UInt64_PUInt64_V128UInt64", 425},
+    {"Sve_GatherVectorFirstFaulting_V128UInt64_V128UInt64", 424},
+    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128Int32_PInt16_V128Int32", 432},
+    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128Int32_PInt16_V128UInt32", 433},
+    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128Int64_PInt16_V128Int64", 434},
+    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128Int64_PInt16_V128UInt64", 434},
+    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128Int64_V128UInt64", 435},
+    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128UInt32_PInt16_V128Int32", 432},
+    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128UInt32_PInt16_V128UInt32", 433},
+    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128UInt64_PInt16_V128Int64", 434},
+    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128UInt64_PInt16_V128UInt64", 434},
+    {"Sve_GatherVectorInt16SignExtendFirstFaulting_V128UInt64_V128UInt64", 435},
+    {"Sve_GatherVectorInt16SignExtend_V128Int32_PInt16_V128Int32", 428},
+    {"Sve_GatherVectorInt16SignExtend_V128Int32_PInt16_V128UInt32", 429},
+    {"Sve_GatherVectorInt16SignExtend_V128Int64_PInt16_V128Int64", 430},
+    {"Sve_GatherVectorInt16SignExtend_V128Int64_PInt16_V128UInt64", 430},
+    {"Sve_GatherVectorInt16SignExtend_V128Int64_V128UInt64", 431},
+    {"Sve_GatherVectorInt16SignExtend_V128UInt32_PInt16_V128Int32", 428},
+    {"Sve_GatherVectorInt16SignExtend_V128UInt32_PInt16_V128UInt32", 429},
+    {"Sve_GatherVectorInt16SignExtend_V128UInt64_PInt16_V128Int64", 430},
+    {"Sve_GatherVectorInt16SignExtend_V128UInt64_PInt16_V128UInt64", 430},
+    {"Sve_GatherVectorInt16SignExtend_V128UInt64_V128UInt64", 431},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128Int32_PInt16_V128Int32", 439},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128Int32_PInt16_V128UInt32", 440},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128Int64_PInt16_V128Int64", 441},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128Int64_PInt16_V128UInt64", 441},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128UInt32_PInt16_V128Int32", 439},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128UInt32_PInt16_V128UInt32", 440},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128UInt64_PInt16_V128Int64", 441},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtendFirstFaulting_V128UInt64_PInt16_V128UInt64", 441},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128Int32_PInt16_V128Int32", 436},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128Int32_PInt16_V128UInt32", 437},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128Int64_PInt16_V128Int64", 438},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128Int64_PInt16_V128UInt64", 438},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128UInt32_PInt16_V128Int32", 436},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128UInt32_PInt16_V128UInt32", 437},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128UInt64_PInt16_V128Int64", 438},
+    {"Sve_GatherVectorInt16WithByteOffsetsSignExtend_V128UInt64_PInt16_V128UInt64", 438},
+    {"Sve_GatherVectorInt32SignExtendFirstFaulting_V128Int64_PInt32_V128Int64", 444},
+    {"Sve_GatherVectorInt32SignExtendFirstFaulting_V128Int64_PInt32_V128UInt64", 444},
+    {"Sve_GatherVectorInt32SignExtendFirstFaulting_V128Int64_V128UInt64", 445},
+    {"Sve_GatherVectorInt32SignExtendFirstFaulting_V128UInt64_PInt32_V128Int64", 444},
+    {"Sve_GatherVectorInt32SignExtendFirstFaulting_V128UInt64_PInt32_V128UInt64", 444},
+    {"Sve_GatherVectorInt32SignExtendFirstFaulting_V128UInt64_V128UInt64", 445},
+    {"Sve_GatherVectorInt32SignExtend_V128Int64_PInt32_V128Int64", 442},
+    {"Sve_GatherVectorInt32SignExtend_V128Int64_PInt32_V128UInt64", 442},
+    {"Sve_GatherVectorInt32SignExtend_V128Int64_V128UInt64", 443},
+    {"Sve_GatherVectorInt32SignExtend_V128UInt64_PInt32_V128Int64", 442},
+    {"Sve_GatherVectorInt32SignExtend_V128UInt64_PInt32_V128UInt64", 442},
+    {"Sve_GatherVectorInt32SignExtend_V128UInt64_V128UInt64", 443},
+    {"Sve_GatherVectorInt32WithByteOffsetsSignExtendFirstFaulting_V128Int64_PInt32_V128Int64", 447},
+    {"Sve_GatherVectorInt32WithByteOffsetsSignExtendFirstFaulting_V128Int64_PInt32_V128UInt64", 447},
+    {"Sve_GatherVectorInt32WithByteOffsetsSignExtendFirstFaulting_V128UInt64_PInt32_V128Int64", 447},
+    {"Sve_GatherVectorInt32WithByteOffsetsSignExtendFirstFaulting_V128UInt64_PInt32_V128UInt64", 447},
+    {"Sve_GatherVectorInt32WithByteOffsetsSignExtend_V128Int64_PInt32_V128Int64", 446},
+    {"Sve_GatherVectorInt32WithByteOffsetsSignExtend_V128Int64_PInt32_V128UInt64", 446},
+    {"Sve_GatherVectorInt32WithByteOffsetsSignExtend_V128UInt64_PInt32_V128Int64", 446},
+    {"Sve_GatherVectorInt32WithByteOffsetsSignExtend_V128UInt64_PInt32_V128UInt64", 446},
+    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128Int32_PSByte_V128Int32", 452},
+    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128Int32_PSByte_V128UInt32", 453},
+    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128Int64_PSByte_V128Int64", 454},
+    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128Int64_PSByte_V128UInt64", 454},
+    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128Int64_V128UInt64", 455},
+    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128UInt32_PSByte_V128Int32", 452},
+    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128UInt32_PSByte_V128UInt32", 453},
+    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128UInt64_PSByte_V128Int64", 454},
+    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128UInt64_PSByte_V128UInt64", 454},
+    {"Sve_GatherVectorSByteSignExtendFirstFaulting_V128UInt64_V128UInt64", 455},
+    {"Sve_GatherVectorSByteSignExtend_V128Int32_PSByte_V128Int32", 448},
+    {"Sve_GatherVectorSByteSignExtend_V128Int32_PSByte_V128UInt32", 449},
+    {"Sve_GatherVectorSByteSignExtend_V128Int64_PSByte_V128Int64", 450},
+    {"Sve_GatherVectorSByteSignExtend_V128Int64_PSByte_V128UInt64", 450},
+    {"Sve_GatherVectorSByteSignExtend_V128Int64_V128UInt64", 451},
+    {"Sve_GatherVectorSByteSignExtend_V128UInt32_PSByte_V128Int32", 448},
+    {"Sve_GatherVectorSByteSignExtend_V128UInt32_PSByte_V128UInt32", 449},
+    {"Sve_GatherVectorSByteSignExtend_V128UInt64_PSByte_V128Int64", 450},
+    {"Sve_GatherVectorSByteSignExtend_V128UInt64_PSByte_V128UInt64", 450},
+    {"Sve_GatherVectorSByteSignExtend_V128UInt64_V128UInt64", 451},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128Int32_PUInt16_V128Int32", 459},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128Int32_PUInt16_V128UInt32", 460},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128Int64_PUInt16_V128Int64", 461},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128Int64_PUInt16_V128UInt64", 461},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128UInt32_PUInt16_V128Int32", 459},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128UInt32_PUInt16_V128UInt32", 460},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128UInt64_PUInt16_V128Int64", 461},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtendFirstFaulting_V128UInt64_PUInt16_V128UInt64", 461},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128Int32_PUInt16_V128Int32", 456},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128Int32_PUInt16_V128UInt32", 457},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128Int64_PUInt16_V128Int64", 458},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128Int64_PUInt16_V128UInt64", 458},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128UInt32_PUInt16_V128Int32", 456},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128UInt32_PUInt16_V128UInt32", 457},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128UInt64_PUInt16_V128Int64", 458},
+    {"Sve_GatherVectorUInt16WithByteOffsetsZeroExtend_V128UInt64_PUInt16_V128UInt64", 458},
+    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128Int32_PUInt16_V128Int32", 466},
+    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128Int32_PUInt16_V128UInt32", 467},
+    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128Int64_PUInt16_V128Int64", 468},
+    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128Int64_PUInt16_V128UInt64", 468},
+    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128Int64_V128UInt64", 469},
+    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128UInt32_PUInt16_V128Int32", 466},
+    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128UInt32_PUInt16_V128UInt32", 467},
+    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128UInt64_PUInt16_V128Int64", 468},
+    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128UInt64_PUInt16_V128UInt64", 468},
+    {"Sve_GatherVectorUInt16ZeroExtendFirstFaulting_V128UInt64_V128UInt64", 469},
+    {"Sve_GatherVectorUInt16ZeroExtend_V128Int32_PUInt16_V128Int32", 462},
+    {"Sve_GatherVectorUInt16ZeroExtend_V128Int32_PUInt16_V128UInt32", 463},
+    {"Sve_GatherVectorUInt16ZeroExtend_V128Int64_PUInt16_V128Int64", 464},
+    {"Sve_GatherVectorUInt16ZeroExtend_V128Int64_PUInt16_V128UInt64", 464},
+    {"Sve_GatherVectorUInt16ZeroExtend_V128Int64_V128UInt64", 465},
+    {"Sve_GatherVectorUInt16ZeroExtend_V128UInt32_PUInt16_V128Int32", 462},
+    {"Sve_GatherVectorUInt16ZeroExtend_V128UInt32_PUInt16_V128UInt32", 463},
+    {"Sve_GatherVectorUInt16ZeroExtend_V128UInt64_PUInt16_V128Int64", 464},
+    {"Sve_GatherVectorUInt16ZeroExtend_V128UInt64_PUInt16_V128UInt64", 464},
+    {"Sve_GatherVectorUInt16ZeroExtend_V128UInt64_V128UInt64", 465},
+    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtendFirstFaulting_V128Int64_PUInt32_V128Int64", 471},
+    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtendFirstFaulting_V128Int64_PUInt32_V128UInt64", 471},
+    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtendFirstFaulting_V128UInt64_PUInt32_V128Int64", 471},
+    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtendFirstFaulting_V128UInt64_PUInt32_V128UInt64", 471},
+    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtend_V128Int64_PUInt32_V128Int64", 470},
+    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtend_V128Int64_PUInt32_V128UInt64", 470},
+    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtend_V128UInt64_PUInt32_V128Int64", 470},
+    {"Sve_GatherVectorUInt32WithByteOffsetsZeroExtend_V128UInt64_PUInt32_V128UInt64", 470},
+    {"Sve_GatherVectorUInt32ZeroExtendFirstFaulting_V128Int64_PUInt32_V128Int64", 474},
+    {"Sve_GatherVectorUInt32ZeroExtendFirstFaulting_V128Int64_PUInt32_V128UInt64", 474},
+    {"Sve_GatherVectorUInt32ZeroExtendFirstFaulting_V128Int64_V128UInt64", 475},
+    {"Sve_GatherVectorUInt32ZeroExtendFirstFaulting_V128UInt64_PUInt32_V128Int64", 474},
+    {"Sve_GatherVectorUInt32ZeroExtendFirstFaulting_V128UInt64_PUInt32_V128UInt64", 474},
+    {"Sve_GatherVectorUInt32ZeroExtendFirstFaulting_V128UInt64_V128UInt64", 475},
+    {"Sve_GatherVectorUInt32ZeroExtend_V128Int64_PUInt32_V128Int64", 472},
+    {"Sve_GatherVectorUInt32ZeroExtend_V128Int64_PUInt32_V128UInt64", 472},
+    {"Sve_GatherVectorUInt32ZeroExtend_V128Int64_V128UInt64", 473},
+    {"Sve_GatherVectorUInt32ZeroExtend_V128UInt64_PUInt32_V128Int64", 472},
+    {"Sve_GatherVectorUInt32ZeroExtend_V128UInt64_PUInt32_V128UInt64", 472},
+    {"Sve_GatherVectorUInt32ZeroExtend_V128UInt64_V128UInt64", 473},
+    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Double_PDouble_V128Int64", 476},
+    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Double_PDouble_V128UInt64", 476},
+    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Int32_PInt32_V128Int32", 477},
+    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Int32_PInt32_V128UInt32", 478},
+    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Int64_PInt64_V128Int64", 479},
+    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Int64_PInt64_V128UInt64", 479},
+    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Single_PSingle_V128Int32", 480},
+    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128Single_PSingle_V128UInt32", 481},
+    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128UInt32_PUInt32_V128Int32", 477},
+    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128UInt32_PUInt32_V128UInt32", 478},
+    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128UInt64_PUInt64_V128Int64", 479},
+    {"Sve_GatherVectorWithByteOffsetFirstFaulting_V128UInt64_PUInt64_V128UInt64", 479},
+    {"Sve_GatherVectorWithByteOffsets_V128Double_PDouble_V128Int64", 482},
+    {"Sve_GatherVectorWithByteOffsets_V128Double_PDouble_V128UInt64", 482},
+    {"Sve_GatherVectorWithByteOffsets_V128Int32_PInt32_V128Int32", 483},
+    {"Sve_GatherVectorWithByteOffsets_V128Int32_PInt32_V128UInt32", 484},
+    {"Sve_GatherVectorWithByteOffsets_V128Int64_PInt64_V128Int64", 485},
+    {"Sve_GatherVectorWithByteOffsets_V128Int64_PInt64_V128UInt64", 485},
+    {"Sve_GatherVectorWithByteOffsets_V128Single_PSingle_V128Int32", 486},
+    {"Sve_GatherVectorWithByteOffsets_V128Single_PSingle_V128UInt32", 487},
+    {"Sve_GatherVectorWithByteOffsets_V128UInt32_PUInt32_V128Int32", 483},
+    {"Sve_GatherVectorWithByteOffsets_V128UInt32_PUInt32_V128UInt32", 484},
+    {"Sve_GatherVectorWithByteOffsets_V128UInt64_PUInt64_V128Int64", 485},
+    {"Sve_GatherVectorWithByteOffsets_V128UInt64_PUInt64_V128UInt64", 485},
+    {"Sve_GatherVector_V128Double_PDouble_V128Int64", 404},
+    {"Sve_GatherVector_V128Double_PDouble_V128UInt64", 404},
+    {"Sve_GatherVector_V128Double_V128UInt64", 405},
+    {"Sve_GatherVector_V128Int32_PInt32_V128Int32", 406},
+    {"Sve_GatherVector_V128Int32_PInt32_V128UInt32", 407},
+    {"Sve_GatherVector_V128Int64_PInt64_V128Int64", 408},
+    {"Sve_GatherVector_V128Int64_PInt64_V128UInt64", 408},
+    {"Sve_GatherVector_V128Int64_V128UInt64", 409},
+    {"Sve_GatherVector_V128Single_PSingle_V128Int32", 410},
+    {"Sve_GatherVector_V128Single_PSingle_V128UInt32", 411},
+    {"Sve_GatherVector_V128UInt32_PUInt32_V128Int32", 406},
+    {"Sve_GatherVector_V128UInt32_PUInt32_V128UInt32", 407},
+    {"Sve_GatherVector_V128UInt64_PUInt64_V128Int64", 408},
+    {"Sve_GatherVector_V128UInt64_PUInt64_V128UInt64", 408},
+    {"Sve_GatherVector_V128UInt64_V128UInt64", 409},
+    {"Sve_GetActiveElementCount_V128Byte_V128Byte", 488},
+    {"Sve_GetActiveElementCount_V128Double_V128Double", 489},
+    {"Sve_GetActiveElementCount_V128Int16_V128Int16", 490},
+    {"Sve_GetActiveElementCount_V128Int32_V128Int32", 491},
+    {"Sve_GetActiveElementCount_V128Int64_V128Int64", 492},
+    {"Sve_GetActiveElementCount_V128SByte_V128SByte", 488},
+    {"Sve_GetActiveElementCount_V128Single_V128Single", 493},
+    {"Sve_GetActiveElementCount_V128UInt16_V128UInt16", 494},
+    {"Sve_GetActiveElementCount_V128UInt32_V128UInt32", 495},
+    {"Sve_GetActiveElementCount_V128UInt64_V128UInt64", 496},
+    {"Sve_GetFfrByte", 497},
+    {"Sve_GetFfrDouble", 498},
+    {"Sve_GetFfrInt16", 499},
+    {"Sve_GetFfrInt32", 500},
+    {"Sve_GetFfrInt64", 501},
+    {"Sve_GetFfrSByte", 497},
+    {"Sve_GetFfrSingle", 502},
+    {"Sve_GetFfrUInt16", 499},
+    {"Sve_GetFfrUInt32", 500},
+    {"Sve_GetFfrUInt64", 501},
+    {"Sve_InsertIntoShiftedVector_V128Byte_Byte", 503},
+    {"Sve_InsertIntoShiftedVector_V128Double_Double", 504},
+    {"Sve_InsertIntoShiftedVector_V128Int16_Int16", 505},
+    {"Sve_InsertIntoShiftedVector_V128Int32_Int32", 506},
+    {"Sve_InsertIntoShiftedVector_V128Int64_Int64", 507},
+    {"Sve_InsertIntoShiftedVector_V128SByte_SByte", 503},
+    {"Sve_InsertIntoShiftedVector_V128Single_Single", 508},
+    {"Sve_InsertIntoShiftedVector_V128UInt16_UInt16", 505},
+    {"Sve_InsertIntoShiftedVector_V128UInt32_UInt32", 506},
+    {"Sve_InsertIntoShiftedVector_V128UInt64_UInt64", 507},
+    {"Sve_LeadingSignCount_V128Int16", 510},
+    {"Sve_LeadingSignCount_V128Int32", 511},
+    {"Sve_LeadingSignCount_V128Int64", 512},
+    {"Sve_LeadingSignCount_V128SByte", 509},
+    {"Sve_LeadingZeroCount_V128Byte", 513},
+    {"Sve_LeadingZeroCount_V128Int16", 514},
+    {"Sve_LeadingZeroCount_V128Int32", 515},
+    {"Sve_LeadingZeroCount_V128Int64", 516},
+    {"Sve_LeadingZeroCount_V128SByte", 513},
+    {"Sve_LeadingZeroCount_V128UInt16", 514},
+    {"Sve_LeadingZeroCount_V128UInt32", 515},
+    {"Sve_LeadingZeroCount_V128UInt64", 516},
+    {"Sve_Load2xVectorAndUnzip_V128Byte_PByte", 583},
+    {"Sve_Load2xVectorAndUnzip_V128Double_PDouble", 584},
+    {"Sve_Load2xVectorAndUnzip_V128Int16_PInt16", 585},
+    {"Sve_Load2xVectorAndUnzip_V128Int32_PInt32", 586},
+    {"Sve_Load2xVectorAndUnzip_V128Int64_PInt64", 587},
+    {"Sve_Load2xVectorAndUnzip_V128SByte_PSByte", 583},
+    {"Sve_Load2xVectorAndUnzip_V128Single_PSingle", 588},
+    {"Sve_Load2xVectorAndUnzip_V128UInt16_PUInt16", 585},
+    {"Sve_Load2xVectorAndUnzip_V128UInt32_PUInt32", 586},
+    {"Sve_Load2xVectorAndUnzip_V128UInt64_PUInt64", 587},
+    {"Sve_Load3xVectorAndUnzip_V128Byte_PByte", 589},
+    {"Sve_Load3xVectorAndUnzip_V128Double_PDouble", 590},
+    {"Sve_Load3xVectorAndUnzip_V128Int16_PInt16", 591},
+    {"Sve_Load3xVectorAndUnzip_V128Int32_PInt32", 592},
+    {"Sve_Load3xVectorAndUnzip_V128Int64_PInt64", 593},
+    {"Sve_Load3xVectorAndUnzip_V128SByte_PSByte", 589},
+    {"Sve_Load3xVectorAndUnzip_V128Single_PSingle", 594},
+    {"Sve_Load3xVectorAndUnzip_V128UInt16_PUInt16", 591},
+    {"Sve_Load3xVectorAndUnzip_V128UInt32_PUInt32", 592},
+    {"Sve_Load3xVectorAndUnzip_V128UInt64_PUInt64", 593},
+    {"Sve_Load4xVectorAndUnzip_V128Byte_PByte", 595},
+    {"Sve_Load4xVectorAndUnzip_V128Double_PDouble", 596},
+    {"Sve_Load4xVectorAndUnzip_V128Int16_PInt16", 597},
+    {"Sve_Load4xVectorAndUnzip_V128Int32_PInt32", 598},
+    {"Sve_Load4xVectorAndUnzip_V128Int64_PInt64", 599},
+    {"Sve_Load4xVectorAndUnzip_V128SByte_PSByte", 595},
+    {"Sve_Load4xVectorAndUnzip_V128Single_PSingle", 600},
+    {"Sve_Load4xVectorAndUnzip_V128UInt16_PUInt16", 597},
+    {"Sve_Load4xVectorAndUnzip_V128UInt32_PUInt32", 598},
+    {"Sve_Load4xVectorAndUnzip_V128UInt64_PUInt64", 599},
+    {"Sve_LoadVector128AndReplicateToVector_V128Byte_PByte", 523},
+    {"Sve_LoadVector128AndReplicateToVector_V128Double_PDouble", 524},
+    {"Sve_LoadVector128AndReplicateToVector_V128Int16_PInt16", 525},
+    {"Sve_LoadVector128AndReplicateToVector_V128Int32_PInt32", 526},
+    {"Sve_LoadVector128AndReplicateToVector_V128Int64_PInt64", 527},
+    {"Sve_LoadVector128AndReplicateToVector_V128SByte_PSByte", 523},
+    {"Sve_LoadVector128AndReplicateToVector_V128Single_PSingle", 528},
+    {"Sve_LoadVector128AndReplicateToVector_V128UInt16_PUInt16", 525},
+    {"Sve_LoadVector128AndReplicateToVector_V128UInt32_PUInt32", 526},
+    {"Sve_LoadVector128AndReplicateToVector_V128UInt64_PUInt64", 527},
+    {"Sve_LoadVectorByteNonFaultingZeroExtendToInt16_V128Int16_PByte", 529},
+    {"Sve_LoadVectorByteNonFaultingZeroExtendToInt32_V128Int32_PByte", 530},
+    {"Sve_LoadVectorByteNonFaultingZeroExtendToInt64_V128Int64_PByte", 531},
+    {"Sve_LoadVectorByteNonFaultingZeroExtendToUInt16_V128UInt16_PByte", 529},
+    {"Sve_LoadVectorByteNonFaultingZeroExtendToUInt32_V128UInt32_PByte", 530},
+    {"Sve_LoadVectorByteNonFaultingZeroExtendToUInt64_V128UInt64_PByte", 531},
+    {"Sve_LoadVectorByteZeroExtendFirstFaulting_V128Int16_PByte", 532},
+    {"Sve_LoadVectorByteZeroExtendFirstFaulting_V128Int32_PByte", 533},
+    {"Sve_LoadVectorByteZeroExtendFirstFaulting_V128Int64_PByte", 534},
+    {"Sve_LoadVectorByteZeroExtendFirstFaulting_V128UInt16_PByte", 532},
+    {"Sve_LoadVectorByteZeroExtendFirstFaulting_V128UInt32_PByte", 533},
+    {"Sve_LoadVectorByteZeroExtendFirstFaulting_V128UInt64_PByte", 534},
+    {"Sve_LoadVectorByteZeroExtendToInt16_V128Int16_PByte", 535},
+    {"Sve_LoadVectorByteZeroExtendToInt32_V128Int32_PByte", 536},
+    {"Sve_LoadVectorByteZeroExtendToInt64_V128Int64_PByte", 537},
+    {"Sve_LoadVectorByteZeroExtendToUInt16_V128UInt16_PByte", 535},
+    {"Sve_LoadVectorByteZeroExtendToUInt32_V128UInt32_PByte", 536},
+    {"Sve_LoadVectorByteZeroExtendToUInt64_V128UInt64_PByte", 537},
+    {"Sve_LoadVectorFirstFaulting_V128Byte_PByte", 538},
+    {"Sve_LoadVectorFirstFaulting_V128Double_PDouble", 539},
+    {"Sve_LoadVectorFirstFaulting_V128Int16_PInt16", 540},
+    {"Sve_LoadVectorFirstFaulting_V128Int32_PInt32", 541},
+    {"Sve_LoadVectorFirstFaulting_V128Int64_PInt64", 542},
+    {"Sve_LoadVectorFirstFaulting_V128SByte_PSByte", 538},
+    {"Sve_LoadVectorFirstFaulting_V128Single_PSingle", 543},
+    {"Sve_LoadVectorFirstFaulting_V128UInt16_PUInt16", 540},
+    {"Sve_LoadVectorFirstFaulting_V128UInt32_PUInt32", 541},
+    {"Sve_LoadVectorFirstFaulting_V128UInt64_PUInt64", 542},
+    {"Sve_LoadVectorInt16NonFaultingSignExtendToInt32_V128Int32_PInt16", 544},
+    {"Sve_LoadVectorInt16NonFaultingSignExtendToInt64_V128Int64_PInt16", 545},
+    {"Sve_LoadVectorInt16NonFaultingSignExtendToUInt32_V128UInt32_PInt16", 544},
+    {"Sve_LoadVectorInt16NonFaultingSignExtendToUInt64_V128UInt64_PInt16", 545},
+    {"Sve_LoadVectorInt16SignExtendFirstFaulting_V128Int32_PInt16", 546},
+    {"Sve_LoadVectorInt16SignExtendFirstFaulting_V128Int64_PInt16", 547},
+    {"Sve_LoadVectorInt16SignExtendFirstFaulting_V128UInt32_PInt16", 546},
+    {"Sve_LoadVectorInt16SignExtendFirstFaulting_V128UInt64_PInt16", 547},
+    {"Sve_LoadVectorInt16SignExtendToInt32_V128Int32_PInt16", 548},
+    {"Sve_LoadVectorInt16SignExtendToInt64_V128Int64_PInt16", 549},
+    {"Sve_LoadVectorInt16SignExtendToUInt32_V128UInt32_PInt16", 548},
+    {"Sve_LoadVectorInt16SignExtendToUInt64_V128UInt64_PInt16", 549},
+    {"Sve_LoadVectorInt32NonFaultingSignExtendToInt64_V128Int64_PInt32", 550},
+    {"Sve_LoadVectorInt32NonFaultingSignExtendToUInt64_V128UInt64_PInt32", 550},
+    {"Sve_LoadVectorInt32SignExtendFirstFaulting_V128Int64_PInt32", 551},
+    {"Sve_LoadVectorInt32SignExtendFirstFaulting_V128UInt64_PInt32", 551},
+    {"Sve_LoadVectorInt32SignExtendToInt64_V128Int64_PInt32", 552},
+    {"Sve_LoadVectorInt32SignExtendToUInt64_V128UInt64_PInt32", 552},
+    {"Sve_LoadVectorNonFaulting_V128Byte_PByte", 553},
+    {"Sve_LoadVectorNonFaulting_V128Double_PDouble", 554},
+    {"Sve_LoadVectorNonFaulting_V128Int16_PInt16", 555},
+    {"Sve_LoadVectorNonFaulting_V128Int32_PInt32", 556},
+    {"Sve_LoadVectorNonFaulting_V128Int64_PInt64", 557},
+    {"Sve_LoadVectorNonFaulting_V128SByte_PSByte", 553},
+    {"Sve_LoadVectorNonFaulting_V128Single_PSingle", 558},
+    {"Sve_LoadVectorNonFaulting_V128UInt16_PUInt16", 555},
+    {"Sve_LoadVectorNonFaulting_V128UInt32_PUInt32", 556},
+    {"Sve_LoadVectorNonFaulting_V128UInt64_PUInt64", 557},
+    {"Sve_LoadVectorNonTemporal_V128Byte_PByte", 559},
+    {"Sve_LoadVectorNonTemporal_V128Double_PDouble", 560},
+    {"Sve_LoadVectorNonTemporal_V128Int16_PInt16", 561},
+    {"Sve_LoadVectorNonTemporal_V128Int32_PInt32", 562},
+    {"Sve_LoadVectorNonTemporal_V128Int64_PInt64", 563},
+    {"Sve_LoadVectorNonTemporal_V128SByte_PSByte", 559},
+    {"Sve_LoadVectorNonTemporal_V128Single_PSingle", 564},
+    {"Sve_LoadVectorNonTemporal_V128UInt16_PUInt16", 561},
+    {"Sve_LoadVectorNonTemporal_V128UInt32_PUInt32", 562},
+    {"Sve_LoadVectorNonTemporal_V128UInt64_PUInt64", 563},
+    {"Sve_LoadVectorSByteNonFaultingSignExtendToInt16_V128Int16_PSByte", 565},
+    {"Sve_LoadVectorSByteNonFaultingSignExtendToInt32_V128Int32_PSByte", 566},
+    {"Sve_LoadVectorSByteNonFaultingSignExtendToInt64_V128Int64_PSByte", 567},
+    {"Sve_LoadVectorSByteNonFaultingSignExtendToUInt16_V128UInt16_PSByte", 565},
+    {"Sve_LoadVectorSByteNonFaultingSignExtendToUInt32_V128UInt32_PSByte", 566},
+    {"Sve_LoadVectorSByteNonFaultingSignExtendToUInt64_V128UInt64_PSByte", 567},
+    {"Sve_LoadVectorSByteSignExtendFirstFaulting_V128Int16_PSByte", 568},
+    {"Sve_LoadVectorSByteSignExtendFirstFaulting_V128Int32_PSByte", 569},
+    {"Sve_LoadVectorSByteSignExtendFirstFaulting_V128Int64_PSByte", 570},
+    {"Sve_LoadVectorSByteSignExtendFirstFaulting_V128UInt16_PSByte", 568},
+    {"Sve_LoadVectorSByteSignExtendFirstFaulting_V128UInt32_PSByte", 569},
+    {"Sve_LoadVectorSByteSignExtendFirstFaulting_V128UInt64_PSByte", 570},
+    {"Sve_LoadVectorSByteSignExtendToInt16_V128Int16_PSByte", 571},
+    {"Sve_LoadVectorSByteSignExtendToInt32_V128Int32_PSByte", 572},
+    {"Sve_LoadVectorSByteSignExtendToInt64_V128Int64_PSByte", 573},
+    {"Sve_LoadVectorSByteSignExtendToUInt16_V128UInt16_PSByte", 571},
+    {"Sve_LoadVectorSByteSignExtendToUInt32_V128UInt32_PSByte", 572},
+    {"Sve_LoadVectorSByteSignExtendToUInt64_V128UInt64_PSByte", 573},
+    {"Sve_LoadVectorUInt16NonFaultingZeroExtendToInt32_V128Int32_PUInt16", 574},
+    {"Sve_LoadVectorUInt16NonFaultingZeroExtendToInt64_V128Int64_PUInt16", 575},
+    {"Sve_LoadVectorUInt16NonFaultingZeroExtendToUInt32_V128UInt32_PUInt16", 574},
+    {"Sve_LoadVectorUInt16NonFaultingZeroExtendToUInt64_V128UInt64_PUInt16", 575},
+    {"Sve_LoadVectorUInt16ZeroExtendFirstFaulting_V128Int32_PUInt16", 576},
+    {"Sve_LoadVectorUInt16ZeroExtendFirstFaulting_V128Int64_PUInt16", 577},
+    {"Sve_LoadVectorUInt16ZeroExtendFirstFaulting_V128UInt32_PUInt16", 576},
+    {"Sve_LoadVectorUInt16ZeroExtendFirstFaulting_V128UInt64_PUInt16", 577},
+    {"Sve_LoadVectorUInt16ZeroExtendToInt32_V128Int32_PUInt16", 578},
+    {"Sve_LoadVectorUInt16ZeroExtendToInt64_V128Int64_PUInt16", 579},
+    {"Sve_LoadVectorUInt16ZeroExtendToUInt32_V128UInt32_PUInt16", 578},
+    {"Sve_LoadVectorUInt16ZeroExtendToUInt64_V128UInt64_PUInt16", 579},
+    {"Sve_LoadVectorUInt32NonFaultingZeroExtendToInt64_V128Int64_PUInt32", 580},
+    {"Sve_LoadVectorUInt32NonFaultingZeroExtendToUInt64_V128UInt64_PUInt32", 580},
+    {"Sve_LoadVectorUInt32ZeroExtendFirstFaulting_V128Int64_PUInt32", 581},
+    {"Sve_LoadVectorUInt32ZeroExtendFirstFaulting_V128UInt64_PUInt32", 581},
+    {"Sve_LoadVectorUInt32ZeroExtendToInt64_V128Int64_PUInt32", 582},
+    {"Sve_LoadVectorUInt32ZeroExtendToUInt64_V128UInt64_PUInt32", 582},
+    {"Sve_LoadVector_V128Byte_PByte", 517},
+    {"Sve_LoadVector_V128Double_PDouble", 518},
+    {"Sve_LoadVector_V128Int16_PInt16", 519},
+    {"Sve_LoadVector_V128Int32_PInt32", 520},
+    {"Sve_LoadVector_V128Int64_PInt64", 521},
+    {"Sve_LoadVector_V128SByte_PSByte", 517},
+    {"Sve_LoadVector_V128Single_PSingle", 522},
+    {"Sve_LoadVector_V128UInt16_PUInt16", 519},
+    {"Sve_LoadVector_V128UInt32_PUInt32", 520},
+    {"Sve_LoadVector_V128UInt64_PUInt64", 521},
+    {"Sve_MaxAcross_V128Byte", 611},
+    {"Sve_MaxAcross_V128Double", 612},
+    {"Sve_MaxAcross_V128Int16", 613},
+    {"Sve_MaxAcross_V128Int32", 614},
+    {"Sve_MaxAcross_V128Int64", 615},
+    {"Sve_MaxAcross_V128SByte", 616},
+    {"Sve_MaxAcross_V128Single", 617},
+    {"Sve_MaxAcross_V128UInt16", 618},
+    {"Sve_MaxAcross_V128UInt32", 619},
+    {"Sve_MaxAcross_V128UInt64", 620},
+    {"Sve_MaxNumberAcross_V128Double", 623},
+    {"Sve_MaxNumberAcross_V128Single", 624},
+    {"Sve_MaxNumber_V128Double_V128Double", 621},
+    {"Sve_MaxNumber_V128Single_V128Single", 622},
+    {"Sve_Max_V128Byte_V128Byte", 601},
+    {"Sve_Max_V128Double_V128Double", 602},
+    {"Sve_Max_V128Int16_V128Int16", 603},
+    {"Sve_Max_V128Int32_V128Int32", 604},
+    {"Sve_Max_V128Int64_V128Int64", 605},
+    {"Sve_Max_V128SByte_V128SByte", 606},
+    {"Sve_Max_V128Single_V128Single", 607},
+    {"Sve_Max_V128UInt16_V128UInt16", 608},
+    {"Sve_Max_V128UInt32_V128UInt32", 609},
+    {"Sve_Max_V128UInt64_V128UInt64", 610},
+    {"Sve_MinAcross_V128Byte", 635},
+    {"Sve_MinAcross_V128Double", 636},
+    {"Sve_MinAcross_V128Int16", 637},
+    {"Sve_MinAcross_V128Int32", 638},
+    {"Sve_MinAcross_V128Int64", 639},
+    {"Sve_MinAcross_V128SByte", 640},
+    {"Sve_MinAcross_V128Single", 641},
+    {"Sve_MinAcross_V128UInt16", 642},
+    {"Sve_MinAcross_V128UInt32", 643},
+    {"Sve_MinAcross_V128UInt64", 644},
+    {"Sve_MinNumberAcross_V128Double", 647},
+    {"Sve_MinNumberAcross_V128Single", 648},
+    {"Sve_MinNumber_V128Double_V128Double", 645},
+    {"Sve_MinNumber_V128Single_V128Single", 646},
+    {"Sve_Min_V128Byte_V128Byte", 625},
+    {"Sve_Min_V128Double_V128Double", 626},
+    {"Sve_Min_V128Int16_V128Int16", 627},
+    {"Sve_Min_V128Int32_V128Int32", 628},
+    {"Sve_Min_V128Int64_V128Int64", 629},
+    {"Sve_Min_V128SByte_V128SByte", 630},
+    {"Sve_Min_V128Single_V128Single", 631},
+    {"Sve_Min_V128UInt16_V128UInt16", 632},
+    {"Sve_Min_V128UInt32_V128UInt32", 633},
+    {"Sve_Min_V128UInt64_V128UInt64", 634},
+    {"Sve_MultiplyAddRotateComplexBySelectedScalar_V128Single_V128Single_V128Single_Byte_Byte", 661},
+    {"Sve_MultiplyAddRotateComplex_V128Double_V128Double_V128Double_Byte", 659},
+    {"Sve_MultiplyAddRotateComplex_V128Single_V128Single_V128Single_Byte", 660},
+    {"Sve_MultiplyAdd_V128Byte_V128Byte_V128Byte", 655},
+    {"Sve_MultiplyAdd_V128Int16_V128Int16_V128Int16", 656},
+    {"Sve_MultiplyAdd_V128Int32_V128Int32_V128Int32", 657},
+    {"Sve_MultiplyAdd_V128Int64_V128Int64_V128Int64", 658},
+    {"Sve_MultiplyAdd_V128SByte_V128SByte_V128SByte", 655},
+    {"Sve_MultiplyAdd_V128UInt16_V128UInt16_V128UInt16", 656},
+    {"Sve_MultiplyAdd_V128UInt32_V128UInt32_V128UInt32", 657},
+    {"Sve_MultiplyAdd_V128UInt64_V128UInt64_V128UInt64", 658},
+    {"Sve_MultiplyBySelectedScalar_V128Double_V128Double_Byte", 662},
+    {"Sve_MultiplyBySelectedScalar_V128Single_V128Single_Byte", 663},
+    {"Sve_MultiplyExtended_V128Double_V128Double", 664},
+    {"Sve_MultiplyExtended_V128Single_V128Single", 665},
+    {"Sve_MultiplySubtract_V128Byte_V128Byte_V128Byte", 666},
+    {"Sve_MultiplySubtract_V128Int16_V128Int16_V128Int16", 667},
+    {"Sve_MultiplySubtract_V128Int32_V128Int32_V128Int32", 668},
+    {"Sve_MultiplySubtract_V128Int64_V128Int64_V128Int64", 669},
+    {"Sve_MultiplySubtract_V128SByte_V128SByte_V128SByte", 666},
+    {"Sve_MultiplySubtract_V128UInt16_V128UInt16_V128UInt16", 667},
+    {"Sve_MultiplySubtract_V128UInt32_V128UInt32_V128UInt32", 668},
+    {"Sve_MultiplySubtract_V128UInt64_V128UInt64_V128UInt64", 669},
+    {"Sve_Multiply_V128Byte_V128Byte", 649},
+    {"Sve_Multiply_V128Double_V128Double", 650},
+    {"Sve_Multiply_V128Int16_V128Int16", 651},
+    {"Sve_Multiply_V128Int32_V128Int32", 652},
+    {"Sve_Multiply_V128Int64_V128Int64", 653},
+    {"Sve_Multiply_V128SByte_V128SByte", 649},
+    {"Sve_Multiply_V128Single_V128Single", 654},
+    {"Sve_Multiply_V128UInt16_V128UInt16", 651},
+    {"Sve_Multiply_V128UInt32_V128UInt32", 652},
+    {"Sve_Multiply_V128UInt64_V128UInt64", 653},
+    {"Sve_Negate_V128Double", 670},
+    {"Sve_Negate_V128Int16", 671},
+    {"Sve_Negate_V128Int32", 672},
+    {"Sve_Negate_V128Int64", 673},
+    {"Sve_Negate_V128SByte", 674},
+    {"Sve_Negate_V128Single", 675},
+    {"Sve_Not_V128Byte", 676},
+    {"Sve_Not_V128Int16", 677},
+    {"Sve_Not_V128Int32", 678},
+    {"Sve_Not_V128Int64", 679},
+    {"Sve_Not_V128SByte", 676},
+    {"Sve_Not_V128UInt16", 677},
+    {"Sve_Not_V128UInt32", 678},
+    {"Sve_Not_V128UInt64", 679},
+    {"Sve_OrAcross_V128Byte", 684},
+    {"Sve_OrAcross_V128Int16", 685},
+    {"Sve_OrAcross_V128Int32", 686},
+    {"Sve_OrAcross_V128Int64", 687},
+    {"Sve_OrAcross_V128SByte", 684},
+    {"Sve_OrAcross_V128UInt16", 685},
+    {"Sve_OrAcross_V128UInt32", 686},
+    {"Sve_OrAcross_V128UInt64", 687},
+    {"Sve_Or_V128Byte_V128Byte", 680},
+    {"Sve_Or_V128Int16_V128Int16", 681},
+    {"Sve_Or_V128Int32_V128Int32", 682},
+    {"Sve_Or_V128Int64_V128Int64", 683},
+    {"Sve_Or_V128SByte_V128SByte", 680},
+    {"Sve_Or_V128UInt16_V128UInt16", 681},
+    {"Sve_Or_V128UInt32_V128UInt32", 682},
+    {"Sve_Or_V128UInt64_V128UInt64", 683},
+    {"Sve_PopCount_V128Byte", 688},
+    {"Sve_PopCount_V128Double", 692},
+    {"Sve_PopCount_V128Int16", 689},
+    {"Sve_PopCount_V128Int32", 690},
+    {"Sve_PopCount_V128Int64", 693},
+    {"Sve_PopCount_V128SByte", 688},
+    {"Sve_PopCount_V128Single", 691},
+    {"Sve_PopCount_V128UInt16", 689},
+    {"Sve_PopCount_V128UInt32", 690},
+    {"Sve_PopCount_V128UInt64", 693},
+    {"Sve_Prefetch16Bit_V128UInt16_PVoid_SvePrefetchType", 694},
+    {"Sve_Prefetch32Bit_V128UInt32_PVoid_SvePrefetchType", 695},
+    {"Sve_Prefetch64Bit_V128UInt64_PVoid_SvePrefetchType", 696},
+    {"Sve_Prefetch8Bit_V128Byte_PVoid_SvePrefetchType", 697},
+    {"Sve_ReciprocalEstimate_V128Double", 698},
+    {"Sve_ReciprocalEstimate_V128Single", 699},
+    {"Sve_ReciprocalExponent_V128Double", 700},
+    {"Sve_ReciprocalExponent_V128Single", 701},
+    {"Sve_ReciprocalSqrtEstimate_V128Double", 702},
+    {"Sve_ReciprocalSqrtEstimate_V128Single", 703},
+    {"Sve_ReciprocalSqrtStep_V128Double_V128Double", 704},
+    {"Sve_ReciprocalSqrtStep_V128Single_V128Single", 705},
+    {"Sve_ReciprocalStep_V128Double_V128Double", 706},
+    {"Sve_ReciprocalStep_V128Single_V128Single", 707},
+    {"Sve_ReverseBits_V128Byte", 708},
+    {"Sve_ReverseBits_V128Int16", 709},
+    {"Sve_ReverseBits_V128Int32", 710},
+    {"Sve_ReverseBits_V128Int64", 711},
+    {"Sve_ReverseBits_V128SByte", 708},
+    {"Sve_ReverseBits_V128UInt16", 709},
+    {"Sve_ReverseBits_V128UInt32", 710},
+    {"Sve_ReverseBits_V128UInt64", 711},
+    {"Sve_ReverseElement16_V128Int32", 718},
+    {"Sve_ReverseElement16_V128Int64", 719},
+    {"Sve_ReverseElement16_V128UInt32", 718},
+    {"Sve_ReverseElement16_V128UInt64", 719},
+    {"Sve_ReverseElement32_V128Int64", 720},
+    {"Sve_ReverseElement32_V128UInt64", 720},
+    {"Sve_ReverseElement8_V128Int16", 721},
+    {"Sve_ReverseElement8_V128Int32", 722},
+    {"Sve_ReverseElement8_V128Int64", 723},
+    {"Sve_ReverseElement8_V128UInt16", 721},
+    {"Sve_ReverseElement8_V128UInt32", 722},
+    {"Sve_ReverseElement8_V128UInt64", 723},
+    {"Sve_ReverseElement_V128Byte", 712},
+    {"Sve_ReverseElement_V128Double", 713},
+    {"Sve_ReverseElement_V128Int16", 714},
+    {"Sve_ReverseElement_V128Int32", 715},
+    {"Sve_ReverseElement_V128Int64", 716},
+    {"Sve_ReverseElement_V128SByte", 712},
+    {"Sve_ReverseElement_V128Single", 717},
+    {"Sve_ReverseElement_V128UInt16", 714},
+    {"Sve_ReverseElement_V128UInt32", 715},
+    {"Sve_ReverseElement_V128UInt64", 716},
+    {"Sve_RoundAwayFromZero_V128Double", 724},
+    {"Sve_RoundAwayFromZero_V128Single", 725},
+    {"Sve_RoundToNearest_V128Double", 726},
+    {"Sve_RoundToNearest_V128Single", 727},
+    {"Sve_RoundToNegativeInfinity_V128Double", 728},
+    {"Sve_RoundToNegativeInfinity_V128Single", 729},
+    {"Sve_RoundToPositiveInfinity_V128Double", 730},
+    {"Sve_RoundToPositiveInfinity_V128Single", 731},
+    {"Sve_RoundToZero_V128Double", 732},
+    {"Sve_RoundToZero_V128Single", 733},
+    {"Sve_SaturatingDecrementBy16BitElementCount_Int32_Byte_SveMaskPattern", 734},
+    {"Sve_SaturatingDecrementBy16BitElementCount_Int64_Byte_SveMaskPattern", 735},
+    {"Sve_SaturatingDecrementBy16BitElementCount_UInt32_Byte_SveMaskPattern", 736},
+    {"Sve_SaturatingDecrementBy16BitElementCount_UInt64_Byte_SveMaskPattern", 737},
+    {"Sve_SaturatingDecrementBy16BitElementCount_V128Int16_Byte_SveMaskPattern", 738},
+    {"Sve_SaturatingDecrementBy16BitElementCount_V128UInt16_Byte_SveMaskPattern", 739},
+    {"Sve_SaturatingDecrementBy32BitElementCount_Int32_Byte_SveMaskPattern", 740},
+    {"Sve_SaturatingDecrementBy32BitElementCount_Int64_Byte_SveMaskPattern", 741},
+    {"Sve_SaturatingDecrementBy32BitElementCount_UInt32_Byte_SveMaskPattern", 742},
+    {"Sve_SaturatingDecrementBy32BitElementCount_UInt64_Byte_SveMaskPattern", 743},
+    {"Sve_SaturatingDecrementBy32BitElementCount_V128Int32_Byte_SveMaskPattern", 744},
+    {"Sve_SaturatingDecrementBy32BitElementCount_V128UInt32_Byte_SveMaskPattern", 745},
+    {"Sve_SaturatingDecrementBy64BitElementCount_Int32_Byte_SveMaskPattern", 746},
+    {"Sve_SaturatingDecrementBy64BitElementCount_Int64_Byte_SveMaskPattern", 747},
+    {"Sve_SaturatingDecrementBy64BitElementCount_UInt32_Byte_SveMaskPattern", 748},
+    {"Sve_SaturatingDecrementBy64BitElementCount_UInt64_Byte_SveMaskPattern", 749},
+    {"Sve_SaturatingDecrementBy64BitElementCount_V128Int64_Byte_SveMaskPattern", 750},
+    {"Sve_SaturatingDecrementBy64BitElementCount_V128UInt64_Byte_SveMaskPattern", 751},
+    {"Sve_SaturatingDecrementBy8BitElementCount_Int32_Byte_SveMaskPattern", 752},
+    {"Sve_SaturatingDecrementBy8BitElementCount_Int64_Byte_SveMaskPattern", 753},
+    {"Sve_SaturatingDecrementBy8BitElementCount_UInt32_Byte_SveMaskPattern", 754},
+    {"Sve_SaturatingDecrementBy8BitElementCount_UInt64_Byte_SveMaskPattern", 755},
+    {"Sve_SaturatingDecrementByActiveElementCount_Int32_V128Byte", 756},
+    {"Sve_SaturatingDecrementByActiveElementCount_Int32_V128UInt16", 761},
+    {"Sve_SaturatingDecrementByActiveElementCount_Int32_V128UInt32", 764},
+    {"Sve_SaturatingDecrementByActiveElementCount_Int32_V128UInt64", 767},
+    {"Sve_SaturatingDecrementByActiveElementCount_Int64_V128Byte", 757},
+    {"Sve_SaturatingDecrementByActiveElementCount_Int64_V128UInt16", 762},
+    {"Sve_SaturatingDecrementByActiveElementCount_Int64_V128UInt32", 765},
+    {"Sve_SaturatingDecrementByActiveElementCount_Int64_V128UInt64", 768},
+    {"Sve_SaturatingDecrementByActiveElementCount_UInt32_V128Byte", 756},
+    {"Sve_SaturatingDecrementByActiveElementCount_UInt32_V128UInt16", 761},
+    {"Sve_SaturatingDecrementByActiveElementCount_UInt32_V128UInt32", 764},
+    {"Sve_SaturatingDecrementByActiveElementCount_UInt32_V128UInt64", 767},
+    {"Sve_SaturatingDecrementByActiveElementCount_UInt64_V128Byte", 757},
+    {"Sve_SaturatingDecrementByActiveElementCount_UInt64_V128UInt16", 762},
+    {"Sve_SaturatingDecrementByActiveElementCount_UInt64_V128UInt32", 765},
+    {"Sve_SaturatingDecrementByActiveElementCount_UInt64_V128UInt64", 768},
+    {"Sve_SaturatingDecrementByActiveElementCount_V128Int16_V128Int16", 758},
+    {"Sve_SaturatingDecrementByActiveElementCount_V128Int32_V128Int32", 759},
+    {"Sve_SaturatingDecrementByActiveElementCount_V128Int64_V128Int64", 760},
+    {"Sve_SaturatingDecrementByActiveElementCount_V128UInt16_V128UInt16", 763},
+    {"Sve_SaturatingDecrementByActiveElementCount_V128UInt32_V128UInt32", 766},
+    {"Sve_SaturatingDecrementByActiveElementCount_V128UInt64_V128UInt64", 769},
+    {"Sve_SaturatingIncrementBy16BitElementCount_Int32_Byte_SveMaskPattern", 770},
+    {"Sve_SaturatingIncrementBy16BitElementCount_Int64_Byte_SveMaskPattern", 771},
+    {"Sve_SaturatingIncrementBy16BitElementCount_UInt32_Byte_SveMaskPattern", 772},
+    {"Sve_SaturatingIncrementBy16BitElementCount_UInt64_Byte_SveMaskPattern", 773},
+    {"Sve_SaturatingIncrementBy16BitElementCount_V128Int16_Byte_SveMaskPattern", 774},
+    {"Sve_SaturatingIncrementBy16BitElementCount_V128UInt16_Byte_SveMaskPattern", 775},
+    {"Sve_SaturatingIncrementBy32BitElementCount_Int32_Byte_SveMaskPattern", 776},
+    {"Sve_SaturatingIncrementBy32BitElementCount_Int64_Byte_SveMaskPattern", 777},
+    {"Sve_SaturatingIncrementBy32BitElementCount_UInt32_Byte_SveMaskPattern", 778},
+    {"Sve_SaturatingIncrementBy32BitElementCount_UInt64_Byte_SveMaskPattern", 779},
+    {"Sve_SaturatingIncrementBy32BitElementCount_V128Int32_Byte_SveMaskPattern", 780},
+    {"Sve_SaturatingIncrementBy32BitElementCount_V128UInt32_Byte_SveMaskPattern", 781},
+    {"Sve_SaturatingIncrementBy64BitElementCount_Int32_Byte_SveMaskPattern", 782},
+    {"Sve_SaturatingIncrementBy64BitElementCount_Int64_Byte_SveMaskPattern", 783},
+    {"Sve_SaturatingIncrementBy64BitElementCount_UInt32_Byte_SveMaskPattern", 784},
+    {"Sve_SaturatingIncrementBy64BitElementCount_UInt64_Byte_SveMaskPattern", 785},
+    {"Sve_SaturatingIncrementBy64BitElementCount_V128Int64_Byte_SveMaskPattern", 786},
+    {"Sve_SaturatingIncrementBy64BitElementCount_V128UInt64_Byte_SveMaskPattern", 787},
+    {"Sve_SaturatingIncrementBy8BitElementCount_Int32_Byte_SveMaskPattern", 788},
+    {"Sve_SaturatingIncrementBy8BitElementCount_Int64_Byte_SveMaskPattern", 789},
+    {"Sve_SaturatingIncrementBy8BitElementCount_UInt32_Byte_SveMaskPattern", 790},
+    {"Sve_SaturatingIncrementBy8BitElementCount_UInt64_Byte_SveMaskPattern", 791},
+    {"Sve_SaturatingIncrementByActiveElementCount_Int32_V128Byte", 792},
+    {"Sve_SaturatingIncrementByActiveElementCount_Int32_V128UInt16", 797},
+    {"Sve_SaturatingIncrementByActiveElementCount_Int32_V128UInt32", 800},
+    {"Sve_SaturatingIncrementByActiveElementCount_Int32_V128UInt64", 803},
+    {"Sve_SaturatingIncrementByActiveElementCount_Int64_V128Byte", 793},
+    {"Sve_SaturatingIncrementByActiveElementCount_Int64_V128UInt16", 798},
+    {"Sve_SaturatingIncrementByActiveElementCount_Int64_V128UInt32", 801},
+    {"Sve_SaturatingIncrementByActiveElementCount_Int64_V128UInt64", 804},
+    {"Sve_SaturatingIncrementByActiveElementCount_UInt32_V128Byte", 792},
+    {"Sve_SaturatingIncrementByActiveElementCount_UInt32_V128UInt16", 797},
+    {"Sve_SaturatingIncrementByActiveElementCount_UInt32_V128UInt32", 800},
+    {"Sve_SaturatingIncrementByActiveElementCount_UInt32_V128UInt64", 803},
+    {"Sve_SaturatingIncrementByActiveElementCount_UInt64_V128Byte", 793},
+    {"Sve_SaturatingIncrementByActiveElementCount_UInt64_V128UInt16", 798},
+    {"Sve_SaturatingIncrementByActiveElementCount_UInt64_V128UInt32", 801},
+    {"Sve_SaturatingIncrementByActiveElementCount_UInt64_V128UInt64", 804},
+    {"Sve_SaturatingIncrementByActiveElementCount_V128Int16_V128Int16", 794},
+    {"Sve_SaturatingIncrementByActiveElementCount_V128Int32_V128Int32", 795},
+    {"Sve_SaturatingIncrementByActiveElementCount_V128Int64_V128Int64", 796},
+    {"Sve_SaturatingIncrementByActiveElementCount_V128UInt16_V128UInt16", 799},
+    {"Sve_SaturatingIncrementByActiveElementCount_V128UInt32_V128UInt32", 802},
+    {"Sve_SaturatingIncrementByActiveElementCount_V128UInt64_V128UInt64", 805},
+    {"Sve_Scale_V128Double_V128Int64", 806},
+    {"Sve_Scale_V128Single_V128Int32", 807},
+    {"Sve_Scatter16BitNarrowing_V128Int32_PInt16_V128Int32_V128Int32", 817},
+    {"Sve_Scatter16BitNarrowing_V128Int32_PInt16_V128UInt32_V128Int32", 818},
+    {"Sve_Scatter16BitNarrowing_V128Int64_PInt16_V128Int64_V128Int64", 819},
+    {"Sve_Scatter16BitNarrowing_V128Int64_PInt16_V128UInt64_V128Int64", 819},
+    {"Sve_Scatter16BitNarrowing_V128Int64_V128UInt64_V128Int64", 816},
+    {"Sve_Scatter16BitNarrowing_V128UInt32_PUInt16_V128Int32_V128UInt32", 817},
+    {"Sve_Scatter16BitNarrowing_V128UInt32_PUInt16_V128UInt32_V128UInt32", 818},
+    {"Sve_Scatter16BitNarrowing_V128UInt64_PUInt16_V128Int64_V128UInt64", 819},
+    {"Sve_Scatter16BitNarrowing_V128UInt64_PUInt16_V128UInt64_V128UInt64", 819},
+    {"Sve_Scatter16BitNarrowing_V128UInt64_V128UInt64_V128UInt64", 816},
+    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128Int32_PInt16_V128Int32_V128Int32", 820},
+    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128Int32_PInt16_V128UInt32_V128Int32", 821},
+    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128Int64_PInt16_V128Int64_V128Int64", 822},
+    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128Int64_PInt16_V128UInt64_V128Int64", 822},
+    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128UInt32_PUInt16_V128Int32_V128UInt32", 820},
+    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128UInt32_PUInt16_V128UInt32_V128UInt32", 821},
+    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128UInt64_PUInt16_V128Int64_V128UInt64", 822},
+    {"Sve_Scatter16BitWithByteOffsetsNarrowing_V128UInt64_PUInt16_V128UInt64_V128UInt64", 822},
+    {"Sve_Scatter32BitNarrowing_V128Int64_PInt32_V128Int64_V128Int64", 824},
+    {"Sve_Scatter32BitNarrowing_V128Int64_PInt32_V128UInt64_V128Int64", 824},
+    {"Sve_Scatter32BitNarrowing_V128Int64_V128UInt64_V128Int64", 823},
+    {"Sve_Scatter32BitNarrowing_V128UInt64_PUInt32_V128Int64_V128UInt64", 824},
+    {"Sve_Scatter32BitNarrowing_V128UInt64_PUInt32_V128UInt64_V128UInt64", 824},
+    {"Sve_Scatter32BitNarrowing_V128UInt64_V128UInt64_V128UInt64", 823},
+    {"Sve_Scatter32BitWithByteOffsetsNarrowing_V128Int64_PInt32_V128Int64_V128Int64", 825},
+    {"Sve_Scatter32BitWithByteOffsetsNarrowing_V128Int64_PInt32_V128UInt64_V128Int64", 825},
+    {"Sve_Scatter32BitWithByteOffsetsNarrowing_V128UInt64_PUInt32_V128Int64_V128UInt64", 825},
+    {"Sve_Scatter32BitWithByteOffsetsNarrowing_V128UInt64_PUInt32_V128UInt64_V128UInt64", 825},
+    {"Sve_Scatter8BitNarrowing_V128Int64_V128UInt64_V128Int64", 826},
+    {"Sve_Scatter8BitNarrowing_V128UInt64_V128UInt64_V128UInt64", 826},
+    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128Int32_PSByte_V128Int32_V128Int32", 827},
+    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128Int32_PSByte_V128UInt32_V128Int32", 828},
+    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128Int64_PSByte_V128Int64_V128Int64", 829},
+    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128Int64_PSByte_V128UInt64_V128Int64", 829},
+    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128UInt32_PByte_V128Int32_V128UInt32", 827},
+    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128UInt32_PByte_V128UInt32_V128UInt32", 828},
+    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128UInt64_PByte_V128Int64_V128UInt64", 829},
+    {"Sve_Scatter8BitWithByteOffsetsNarrowing_V128UInt64_PByte_V128UInt64_V128UInt64", 829},
+    {"Sve_ScatterWithByteOffsets_V128Double_PDouble_V128Int64_V128Double", 830},
+    {"Sve_ScatterWithByteOffsets_V128Double_PDouble_V128UInt64_V128Double", 830},
+    {"Sve_ScatterWithByteOffsets_V128Int32_PInt32_V128Int32_V128Int32", 831},
+    {"Sve_ScatterWithByteOffsets_V128Int32_PInt32_V128UInt32_V128Int32", 832},
+    {"Sve_ScatterWithByteOffsets_V128Int64_PInt64_V128Int64_V128Int64", 833},
+    {"Sve_ScatterWithByteOffsets_V128Int64_PInt64_V128UInt64_V128Int64", 833},
+    {"Sve_ScatterWithByteOffsets_V128Single_PSingle_V128Int32_V128Single", 834},
+    {"Sve_ScatterWithByteOffsets_V128Single_PSingle_V128UInt32_V128Single", 835},
+    {"Sve_ScatterWithByteOffsets_V128UInt32_PUInt32_V128Int32_V128UInt32", 831},
+    {"Sve_ScatterWithByteOffsets_V128UInt32_PUInt32_V128UInt32_V128UInt32", 832},
+    {"Sve_ScatterWithByteOffsets_V128UInt64_PUInt64_V128Int64_V128UInt64", 833},
+    {"Sve_ScatterWithByteOffsets_V128UInt64_PUInt64_V128UInt64_V128UInt64", 833},
+    {"Sve_Scatter_V128Double_PDouble_V128Int64_V128Double", 808},
+    {"Sve_Scatter_V128Double_PDouble_V128UInt64_V128Double", 808},
+    {"Sve_Scatter_V128Double_V128UInt64_V128Double", 809},
+    {"Sve_Scatter_V128Int32_PInt32_V128Int32_V128Int32", 810},
+    {"Sve_Scatter_V128Int32_PInt32_V128UInt32_V128Int32", 811},
+    {"Sve_Scatter_V128Int64_PInt64_V128Int64_V128Int64", 812},
+    {"Sve_Scatter_V128Int64_PInt64_V128UInt64_V128Int64", 812},
+    {"Sve_Scatter_V128Int64_V128UInt64_V128Int64", 813},
+    {"Sve_Scatter_V128Single_PSingle_V128Int32_V128Single", 814},
+    {"Sve_Scatter_V128Single_PSingle_V128UInt32_V128Single", 815},
+    {"Sve_Scatter_V128UInt32_PUInt32_V128Int32_V128UInt32", 810},
+    {"Sve_Scatter_V128UInt32_PUInt32_V128UInt32_V128UInt32", 811},
+    {"Sve_Scatter_V128UInt64_PUInt64_V128Int64_V128UInt64", 812},
+    {"Sve_Scatter_V128UInt64_PUInt64_V128UInt64_V128UInt64", 812},
+    {"Sve_Scatter_V128UInt64_V128UInt64_V128UInt64", 813},
+    {"Sve_SetFfr_V128Byte", 837},
+    {"Sve_SetFfr_V128Double", 836},
+    {"Sve_SetFfr_V128Int16", 838},
+    {"Sve_SetFfr_V128Int32", 839},
+    {"Sve_SetFfr_V128Int64", 840},
+    {"Sve_SetFfr_V128SByte", 837},
+    {"Sve_SetFfr_V128Single", 841},
+    {"Sve_SetFfr_V128UInt16", 838},
+    {"Sve_SetFfr_V128UInt32", 839},
+    {"Sve_SetFfr_V128UInt64", 840},
+    {"Sve_ShiftLeftLogical_V128Byte_V128Byte", 842},
+    {"Sve_ShiftLeftLogical_V128Byte_V128UInt64", 843},
+    {"Sve_ShiftLeftLogical_V128Int16_V128UInt16", 844},
+    {"Sve_ShiftLeftLogical_V128Int16_V128UInt64", 845},
+    {"Sve_ShiftLeftLogical_V128Int32_V128UInt32", 846},
+    {"Sve_ShiftLeftLogical_V128Int32_V128UInt64", 847},
+    {"Sve_ShiftLeftLogical_V128Int64_V128UInt64", 848},
+    {"Sve_ShiftLeftLogical_V128SByte_V128Byte", 842},
+    {"Sve_ShiftLeftLogical_V128SByte_V128UInt64", 843},
+    {"Sve_ShiftLeftLogical_V128UInt16_V128UInt16", 844},
+    {"Sve_ShiftLeftLogical_V128UInt16_V128UInt64", 845},
+    {"Sve_ShiftLeftLogical_V128UInt32_V128UInt32", 846},
+    {"Sve_ShiftLeftLogical_V128UInt32_V128UInt64", 847},
+    {"Sve_ShiftLeftLogical_V128UInt64_V128UInt64", 848},
+    {"Sve_ShiftRightArithmeticForDivide_V128Int16_Byte", 856},
+    {"Sve_ShiftRightArithmeticForDivide_V128Int32_Byte", 857},
+    {"Sve_ShiftRightArithmeticForDivide_V128Int64_Byte", 858},
+    {"Sve_ShiftRightArithmeticForDivide_V128SByte_Byte", 859},
+    {"Sve_ShiftRightArithmetic_V128Int16_V128UInt16", 849},
+    {"Sve_ShiftRightArithmetic_V128Int16_V128UInt64", 850},
+    {"Sve_ShiftRightArithmetic_V128Int32_V128UInt32", 851},
+    {"Sve_ShiftRightArithmetic_V128Int32_V128UInt64", 852},
+    {"Sve_ShiftRightArithmetic_V128Int64_V128UInt64", 853},
+    {"Sve_ShiftRightArithmetic_V128SByte_V128Byte", 854},
+    {"Sve_ShiftRightArithmetic_V128SByte_V128UInt64", 855},
+    {"Sve_ShiftRightLogical_V128Byte_V128Byte", 860},
+    {"Sve_ShiftRightLogical_V128Byte_V128UInt64", 861},
+    {"Sve_ShiftRightLogical_V128UInt16_V128UInt16", 862},
+    {"Sve_ShiftRightLogical_V128UInt16_V128UInt64", 863},
+    {"Sve_ShiftRightLogical_V128UInt32_V128UInt32", 864},
+    {"Sve_ShiftRightLogical_V128UInt32_V128UInt64", 865},
+    {"Sve_ShiftRightLogical_V128UInt64_V128UInt64", 866},
+    {"Sve_SignExtend16_V128Int32", 867},
+    {"Sve_SignExtend16_V128Int64", 868},
+    {"Sve_SignExtend32_V128Int64", 869},
+    {"Sve_SignExtend8_V128Int16", 870},
+    {"Sve_SignExtend8_V128Int32", 871},
+    {"Sve_SignExtend8_V128Int64", 872},
+    {"Sve_SignExtendWideningLower_V128Int16", 874},
+    {"Sve_SignExtendWideningLower_V128Int32", 875},
+    {"Sve_SignExtendWideningLower_V128SByte", 873},
+    {"Sve_SignExtendWideningUpper_V128Int16", 877},
+    {"Sve_SignExtendWideningUpper_V128Int32", 878},
+    {"Sve_SignExtendWideningUpper_V128SByte", 876},
+    {"Sve_Splice_V128Byte_V128Byte_V128Byte", 879},
+    {"Sve_Splice_V128Double_V128Double_V128Double", 880},
+    {"Sve_Splice_V128Int16_V128Int16_V128Int16", 881},
+    {"Sve_Splice_V128Int32_V128Int32_V128Int32", 882},
+    {"Sve_Splice_V128Int64_V128Int64_V128Int64", 883},
+    {"Sve_Splice_V128SByte_V128SByte_V128SByte", 879},
+    {"Sve_Splice_V128Single_V128Single_V128Single", 884},
+    {"Sve_Splice_V128UInt16_V128UInt16_V128UInt16", 881},
+    {"Sve_Splice_V128UInt32_V128UInt32_V128UInt32", 882},
+    {"Sve_Splice_V128UInt64_V128UInt64_V128UInt64", 883},
+    {"Sve_Sqrt_V128Double", 885},
+    {"Sve_Sqrt_V128Single", 886},
+    {"Sve_StoreAndZip_V128Byte_PByte_T2V128Byte", 888},
+    {"Sve_StoreAndZip_V128Byte_PByte_T3V128Byte", 889},
+    {"Sve_StoreAndZip_V128Byte_PByte_T4V128Byte", 890},
+    {"Sve_StoreAndZip_V128Byte_PByte_V128Byte", 887},
+    {"Sve_StoreAndZip_V128Double_PDouble_T2V128Double", 892},
+    {"Sve_StoreAndZip_V128Double_PDouble_T3V128Double", 893},
+    {"Sve_StoreAndZip_V128Double_PDouble_T4V128Double", 894},
+    {"Sve_StoreAndZip_V128Double_PDouble_V128Double", 891},
+    {"Sve_StoreAndZip_V128Int16_PInt16_T2V128Int16", 896},
+    {"Sve_StoreAndZip_V128Int16_PInt16_T3V128Int16", 897},
+    {"Sve_StoreAndZip_V128Int16_PInt16_T4V128Int16", 898},
+    {"Sve_StoreAndZip_V128Int16_PInt16_V128Int16", 895},
+    {"Sve_StoreAndZip_V128Int32_PInt32_T2V128Int32", 900},
+    {"Sve_StoreAndZip_V128Int32_PInt32_T3V128Int32", 901},
+    {"Sve_StoreAndZip_V128Int32_PInt32_T4V128Int32", 902},
+    {"Sve_StoreAndZip_V128Int32_PInt32_V128Int32", 899},
+    {"Sve_StoreAndZip_V128Int64_PInt64_T2V128Int64", 904},
+    {"Sve_StoreAndZip_V128Int64_PInt64_T3V128Int64", 905},
+    {"Sve_StoreAndZip_V128Int64_PInt64_T4V128Int64", 906},
+    {"Sve_StoreAndZip_V128Int64_PInt64_V128Int64", 903},
+    {"Sve_StoreAndZip_V128SByte_PSByte_T2V128SByte", 888},
+    {"Sve_StoreAndZip_V128SByte_PSByte_T3V128SByte", 889},
+    {"Sve_StoreAndZip_V128SByte_PSByte_T4V128SByte", 890},
+    {"Sve_StoreAndZip_V128SByte_PSByte_V128SByte", 887},
+    {"Sve_StoreAndZip_V128Single_PSingle_T2V128Single", 908},
+    {"Sve_StoreAndZip_V128Single_PSingle_T3V128Single", 909},
+    {"Sve_StoreAndZip_V128Single_PSingle_T4V128Single", 910},
+    {"Sve_StoreAndZip_V128Single_PSingle_V128Single", 907},
+    {"Sve_StoreAndZip_V128UInt16_PUInt16_T2V128UInt16", 896},
+    {"Sve_StoreAndZip_V128UInt16_PUInt16_T3V128UInt16", 897},
+    {"Sve_StoreAndZip_V128UInt16_PUInt16_T4V128UInt16", 898},
+    {"Sve_StoreAndZip_V128UInt16_PUInt16_V128UInt16", 895},
+    {"Sve_StoreAndZip_V128UInt32_PUInt32_T2V128UInt32", 900},
+    {"Sve_StoreAndZip_V128UInt32_PUInt32_T3V128UInt32", 901},
+    {"Sve_StoreAndZip_V128UInt32_PUInt32_T4V128UInt32", 902},
+    {"Sve_StoreAndZip_V128UInt32_PUInt32_V128UInt32", 899},
+    {"Sve_StoreAndZip_V128UInt64_PUInt64_T2V128UInt64", 904},
+    {"Sve_StoreAndZip_V128UInt64_PUInt64_T3V128UInt64", 905},
+    {"Sve_StoreAndZip_V128UInt64_PUInt64_T4V128UInt64", 906},
+    {"Sve_StoreAndZip_V128UInt64_PUInt64_V128UInt64", 903},
+    {"Sve_StoreNarrowing_V128Int16_PSByte_V128Int16", 911},
+    {"Sve_StoreNarrowing_V128Int32_PInt16_V128Int32", 913},
+    {"Sve_StoreNarrowing_V128Int32_PSByte_V128Int32", 912},
+    {"Sve_StoreNarrowing_V128Int64_PInt16_V128Int64", 915},
+    {"Sve_StoreNarrowing_V128Int64_PInt32_V128Int64", 916},
+    {"Sve_StoreNarrowing_V128Int64_PSByte_V128Int64", 914},
+    {"Sve_StoreNarrowing_V128UInt16_PByte_V128UInt16", 911},
+    {"Sve_StoreNarrowing_V128UInt32_PByte_V128UInt32", 912},
+    {"Sve_StoreNarrowing_V128UInt32_PUInt16_V128UInt32", 913},
+    {"Sve_StoreNarrowing_V128UInt64_PByte_V128UInt64", 914},
+    {"Sve_StoreNarrowing_V128UInt64_PUInt16_V128UInt64", 915},
+    {"Sve_StoreNarrowing_V128UInt64_PUInt32_V128UInt64", 916},
+    {"Sve_StoreNonTemporal_V128Byte_PByte_V128Byte", 917},
+    {"Sve_StoreNonTemporal_V128Double_PDouble_V128Double", 918},
+    {"Sve_StoreNonTemporal_V128Int16_PInt16_V128Int16", 919},
+    {"Sve_StoreNonTemporal_V128Int32_PInt32_V128Int32", 920},
+    {"Sve_StoreNonTemporal_V128Int64_PInt64_V128Int64", 921},
+    {"Sve_StoreNonTemporal_V128SByte_PSByte_V128SByte", 917},
+    {"Sve_StoreNonTemporal_V128Single_PSingle_V128Single", 922},
+    {"Sve_StoreNonTemporal_V128UInt16_PUInt16_V128UInt16", 919},
+    {"Sve_StoreNonTemporal_V128UInt32_PUInt32_V128UInt32", 920},
+    {"Sve_StoreNonTemporal_V128UInt64_PUInt64_V128UInt64", 921},
+    {"Sve_SubtractSaturate_V128Byte_V128Byte", 929},
+    {"Sve_SubtractSaturate_V128Int16_V128Int16", 930},
+    {"Sve_SubtractSaturate_V128Int32_V128Int32", 931},
+    {"Sve_SubtractSaturate_V128Int64_V128Int64", 932},
+    {"Sve_SubtractSaturate_V128SByte_V128SByte", 933},
+    {"Sve_SubtractSaturate_V128UInt16_V128UInt16", 934},
+    {"Sve_SubtractSaturate_V128UInt32_V128UInt32", 935},
+    {"Sve_SubtractSaturate_V128UInt64_V128UInt64", 936},
+    {"Sve_Subtract_V128Byte_V128Byte", 923},
+    {"Sve_Subtract_V128Double_V128Double", 924},
+    {"Sve_Subtract_V128Int16_V128Int16", 925},
+    {"Sve_Subtract_V128Int32_V128Int32", 926},
+    {"Sve_Subtract_V128Int64_V128Int64", 927},
+    {"Sve_Subtract_V128SByte_V128SByte", 923},
+    {"Sve_Subtract_V128Single_V128Single", 928},
+    {"Sve_Subtract_V128UInt16_V128UInt16", 925},
+    {"Sve_Subtract_V128UInt32_V128UInt32", 926},
+    {"Sve_Subtract_V128UInt64_V128UInt64", 927},
+    {"Sve_TestAnyTrue_V128Byte_V128Byte", 938},
+    {"Sve_TestAnyTrue_V128Double_V128Double", 937},
+    {"Sve_TestAnyTrue_V128Int16_V128Int16", 939},
+    {"Sve_TestAnyTrue_V128Int32_V128Int32", 940},
+    {"Sve_TestAnyTrue_V128Int64_V128Int64", 941},
+    {"Sve_TestAnyTrue_V128SByte_V128SByte", 938},
+    {"Sve_TestAnyTrue_V128Single_V128Single", 942},
+    {"Sve_TestAnyTrue_V128UInt16_V128UInt16", 939},
+    {"Sve_TestAnyTrue_V128UInt32_V128UInt32", 940},
+    {"Sve_TestAnyTrue_V128UInt64_V128UInt64", 941},
+    {"Sve_TestFirstTrue_V128Byte_V128Byte", 944},
+    {"Sve_TestFirstTrue_V128Double_V128Double", 943},
+    {"Sve_TestFirstTrue_V128Int16_V128Int16", 945},
+    {"Sve_TestFirstTrue_V128Int32_V128Int32", 946},
+    {"Sve_TestFirstTrue_V128Int64_V128Int64", 947},
+    {"Sve_TestFirstTrue_V128SByte_V128SByte", 944},
+    {"Sve_TestFirstTrue_V128Single_V128Single", 948},
+    {"Sve_TestFirstTrue_V128UInt16_V128UInt16", 945},
+    {"Sve_TestFirstTrue_V128UInt32_V128UInt32", 946},
+    {"Sve_TestFirstTrue_V128UInt64_V128UInt64", 947},
+    {"Sve_TestLastTrue_V128Byte_V128Byte", 950},
+    {"Sve_TestLastTrue_V128Double_V128Double", 949},
+    {"Sve_TestLastTrue_V128Int16_V128Int16", 951},
+    {"Sve_TestLastTrue_V128Int32_V128Int32", 952},
+    {"Sve_TestLastTrue_V128Int64_V128Int64", 953},
+    {"Sve_TestLastTrue_V128SByte_V128SByte", 950},
+    {"Sve_TestLastTrue_V128Single_V128Single", 954},
+    {"Sve_TestLastTrue_V128UInt16_V128UInt16", 951},
+    {"Sve_TestLastTrue_V128UInt32_V128UInt32", 952},
+    {"Sve_TestLastTrue_V128UInt64_V128UInt64", 953},
+    {"Sve_TransposeEven_V128Byte_V128Byte", 955},
+    {"Sve_TransposeEven_V128Double_V128Double", 956},
+    {"Sve_TransposeEven_V128Int16_V128Int16", 957},
+    {"Sve_TransposeEven_V128Int32_V128Int32", 958},
+    {"Sve_TransposeEven_V128Int64_V128Int64", 959},
+    {"Sve_TransposeEven_V128SByte_V128SByte", 955},
+    {"Sve_TransposeEven_V128Single_V128Single", 960},
+    {"Sve_TransposeEven_V128UInt16_V128UInt16", 957},
+    {"Sve_TransposeEven_V128UInt32_V128UInt32", 958},
+    {"Sve_TransposeEven_V128UInt64_V128UInt64", 959},
+    {"Sve_TransposeOdd_V128Byte_V128Byte", 961},
+    {"Sve_TransposeOdd_V128Double_V128Double", 962},
+    {"Sve_TransposeOdd_V128Int16_V128Int16", 963},
+    {"Sve_TransposeOdd_V128Int32_V128Int32", 964},
+    {"Sve_TransposeOdd_V128Int64_V128Int64", 965},
+    {"Sve_TransposeOdd_V128SByte_V128SByte", 961},
+    {"Sve_TransposeOdd_V128Single_V128Single", 966},
+    {"Sve_TransposeOdd_V128UInt16_V128UInt16", 963},
+    {"Sve_TransposeOdd_V128UInt32_V128UInt32", 964},
+    {"Sve_TransposeOdd_V128UInt64_V128UInt64", 965},
+    {"Sve_TrigonometricMultiplyAddCoefficient_V128Double_V128Double_Byte", 967},
+    {"Sve_TrigonometricMultiplyAddCoefficient_V128Single_V128Single_Byte", 968},
+    {"Sve_TrigonometricSelectCoefficient_V128Double_V128UInt64", 969},
+    {"Sve_TrigonometricSelectCoefficient_V128Single_V128UInt32", 970},
+    {"Sve_TrigonometricStartingValue_V128Double_V128UInt64", 971},
+    {"Sve_TrigonometricStartingValue_V128Single_V128UInt32", 972},
+    {"Sve_UnzipEven_V128Byte_V128Byte", 973},
+    {"Sve_UnzipEven_V128Double_V128Double", 974},
+    {"Sve_UnzipEven_V128Int16_V128Int16", 975},
+    {"Sve_UnzipEven_V128Int32_V128Int32", 976},
+    {"Sve_UnzipEven_V128Int64_V128Int64", 977},
+    {"Sve_UnzipEven_V128SByte_V128SByte", 973},
+    {"Sve_UnzipEven_V128Single_V128Single", 978},
+    {"Sve_UnzipEven_V128UInt16_V128UInt16", 975},
+    {"Sve_UnzipEven_V128UInt32_V128UInt32", 976},
+    {"Sve_UnzipEven_V128UInt64_V128UInt64", 977},
+    {"Sve_UnzipOdd_V128Byte_V128Byte", 979},
+    {"Sve_UnzipOdd_V128Double_V128Double", 980},
+    {"Sve_UnzipOdd_V128Int16_V128Int16", 981},
+    {"Sve_UnzipOdd_V128Int32_V128Int32", 982},
+    {"Sve_UnzipOdd_V128Int64_V128Int64", 983},
+    {"Sve_UnzipOdd_V128SByte_V128SByte", 979},
+    {"Sve_UnzipOdd_V128Single_V128Single", 984},
+    {"Sve_UnzipOdd_V128UInt16_V128UInt16", 981},
+    {"Sve_UnzipOdd_V128UInt32_V128UInt32", 982},
+    {"Sve_UnzipOdd_V128UInt64_V128UInt64", 983},
+    {"Sve_VectorTableLookup_V128Byte_V128Byte", 985},
+    {"Sve_VectorTableLookup_V128Double_V128UInt64", 986},
+    {"Sve_VectorTableLookup_V128Int16_V128UInt16", 987},
+    {"Sve_VectorTableLookup_V128Int32_V128UInt32", 988},
+    {"Sve_VectorTableLookup_V128Int64_V128UInt64", 989},
+    {"Sve_VectorTableLookup_V128SByte_V128Byte", 985},
+    {"Sve_VectorTableLookup_V128Single_V128UInt32", 990},
+    {"Sve_VectorTableLookup_V128UInt16_V128UInt16", 987},
+    {"Sve_VectorTableLookup_V128UInt32_V128UInt32", 988},
+    {"Sve_VectorTableLookup_V128UInt64_V128UInt64", 989},
+    {"Sve_XorAcross_V128Byte", 995},
+    {"Sve_XorAcross_V128Int16", 996},
+    {"Sve_XorAcross_V128Int32", 997},
+    {"Sve_XorAcross_V128Int64", 998},
+    {"Sve_XorAcross_V128SByte", 995},
+    {"Sve_XorAcross_V128UInt16", 996},
+    {"Sve_XorAcross_V128UInt32", 997},
+    {"Sve_XorAcross_V128UInt64", 998},
+    {"Sve_Xor_V128Byte_V128Byte", 991},
+    {"Sve_Xor_V128Int16_V128Int16", 992},
+    {"Sve_Xor_V128Int32_V128Int32", 993},
+    {"Sve_Xor_V128Int64_V128Int64", 994},
+    {"Sve_Xor_V128SByte_V128SByte", 991},
+    {"Sve_Xor_V128UInt16_V128UInt16", 992},
+    {"Sve_Xor_V128UInt32_V128UInt32", 993},
+    {"Sve_Xor_V128UInt64_V128UInt64", 994},
+    {"Sve_ZeroExtend16_V128UInt32", 999},
+    {"Sve_ZeroExtend16_V128UInt64", 1000},
+    {"Sve_ZeroExtend32_V128UInt64", 1001},
+    {"Sve_ZeroExtend8_V128UInt16", 1002},
+    {"Sve_ZeroExtend8_V128UInt32", 1003},
+    {"Sve_ZeroExtend8_V128UInt64", 1004},
+    {"Sve_ZeroExtendWideningLower_V128Byte", 1005},
+    {"Sve_ZeroExtendWideningLower_V128UInt16", 1006},
+    {"Sve_ZeroExtendWideningLower_V128UInt32", 1007},
+    {"Sve_ZeroExtendWideningUpper_V128Byte", 1008},
+    {"Sve_ZeroExtendWideningUpper_V128UInt16", 1009},
+    {"Sve_ZeroExtendWideningUpper_V128UInt32", 1010},
+    {"Sve_ZipHigh_V128Byte_V128Byte", 1011},
+    {"Sve_ZipHigh_V128Double_V128Double", 1012},
+    {"Sve_ZipHigh_V128Int16_V128Int16", 1013},
+    {"Sve_ZipHigh_V128Int32_V128Int32", 1014},
+    {"Sve_ZipHigh_V128Int64_V128Int64", 1015},
+    {"Sve_ZipHigh_V128SByte_V128SByte", 1011},
+    {"Sve_ZipHigh_V128Single_V128Single", 1016},
+    {"Sve_ZipHigh_V128UInt16_V128UInt16", 1013},
+    {"Sve_ZipHigh_V128UInt32_V128UInt32", 1014},
+    {"Sve_ZipHigh_V128UInt64_V128UInt64", 1015},
+    {"Sve_ZipLow_V128Byte_V128Byte", 1017},
+    {"Sve_ZipLow_V128Double_V128Double", 1018},
+    {"Sve_ZipLow_V128Int16_V128Int16", 1019},
+    {"Sve_ZipLow_V128Int32_V128Int32", 1020},
+    {"Sve_ZipLow_V128Int64_V128Int64", 1021},
+    {"Sve_ZipLow_V128SByte_V128SByte", 1017},
+    {"Sve_ZipLow_V128Single_V128Single", 1022},
+    {"Sve_ZipLow_V128UInt16_V128UInt16", 1019},
+    {"Sve_ZipLow_V128UInt32_V128UInt32", 1020},
+    {"Sve_ZipLow_V128UInt64_V128UInt64", 1021},
 };

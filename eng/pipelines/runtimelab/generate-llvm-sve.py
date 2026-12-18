@@ -175,6 +175,31 @@ def from_predicate(expression, result):
 
 
 def expression(method, values, signatures):
+    # The managed overloads use the mask and carry in a different position
+    # from ACLE. Keep the operand order of the managed ARM64 instructions.
+    if method.name.startswith("AddCarryWidening"):
+        op = "svadclb" if method.name.endswith("Even") else "svadclt"
+        return f"{op}_{method.result.suffix}(a2, a0, a1)"
+    if method.name.startswith("BitwiseSelect"):
+        op = {"BitwiseSelect": "svbsl", "BitwiseSelectLeftInverted": "svbsl1n",
+              "BitwiseSelectRightInverted": "svbsl2n"}[method.name]
+        return f"{op}_{method.result.suffix}(a1, a2, a0)"
+    if method.name.startswith("CreateTrueMask"):
+        return from_predicate(f"svptrue_pat_b{method.result.bits}({values[0]})", method.result)
+    if method.name == "CreateBreakPropagateMask":
+        pg = f"svptrue_b{method.result.bits}()"
+        left, right = (to_predicate(f"a{i}", arg) for i, arg in enumerate(method.args))
+        return from_predicate(f"svbrkn_b_z({pg}, {left}, {right})", method.result)
+    if method.name == "XorAcross" and method.result.bits == 8:
+        suffix = method.result.suffix
+        return f"svdup_n_{suffix}_z(svptrue_pat_b8(SV_VL1), __builtin_reduce_xor((Fixed_{suffix})a0))"
+    if method.name in ("ConditionalExtractAfterLastActiveElement", "ConditionalExtractLastActiveElement") and method.result.count:
+        suffix = method.result.suffix
+        pg = to_predicate("a0", method.args[0])
+        op = "svclasta" if "After" in method.name else "svclastb"
+        scalar = f"{op}_n_{suffix}({pg}, svlastb_{suffix}(svptrue_pat_b{method.result.bits}(SV_VL1), a1), a2)"
+        return f"svdup_n_{suffix}_z(svptrue_pat_b{method.result.bits}(SV_VL1), {scalar})"
+
     candidates = []
     immediate_names = {position: name for position, name, _ in method.immediates}
     for _, name, params in method.docs:
@@ -239,6 +264,16 @@ def expression(method, values, signatures):
             continue
         if result == method.result.c_type:
             score += 4
+        if method.name == "Scatter" and len(method.args) == 4:
+            name = name.replace("offset_", "index_")
+        if method.name.startswith("Compare") and "_wide_" in name:
+            name = name.replace("_wide_", "_")
+            args[-1] = bitcast("a1", method.args[1].suffix, method.args[0].suffix)
+        if method.name.endswith("ByActiveElementCount") and method.args[0].count == 0:
+            # Scalar SQINCP/SQDECP widen a 32-bit value before saturation.
+            name = name.replace("_n_u64_", "_n_s64_").replace("_n_u32_", "_n_s64_").replace("_n_s32_", "_n_s64_")
+            if method.args[0].bits == 32:
+                args[0] = "(int32_t)a0"
         value = f"{name}({', '.join(args)})"
         if result == "svbool_t" and method.result.count == 1:
             value = from_predicate(value, method.result)
