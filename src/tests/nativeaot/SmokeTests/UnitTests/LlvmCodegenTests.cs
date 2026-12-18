@@ -301,8 +301,10 @@ internal static class LlvmCodegenTests
             bool popcnt = (X86Base.CpuId(1, 0).Ecx & (1 << 23)) != 0;
             bool lzcnt = (uint)X86Base.CpuId(unchecked((int)0x80000000), 0).Eax >= 0x80000001 &&
                 (X86Base.CpuId(unchecked((int)0x80000001), 0).Ecx & (1 << 5)) != 0;
-            if (Popcnt.IsSupported != popcnt || Lzcnt.IsSupported != lzcnt)
-                throw new Exception("x86 features disagree with CPUID");
+            // POPCNT is in NativeAOT's x86-64-v2 baseline. LZCNT requires a higher
+            // instruction set, even when the host CPU reports it.
+            if (Popcnt.IsSupported != popcnt || (Lzcnt.IsSupported && !lzcnt))
+                throw new Exception("Enabled x86 features disagree with CPUID");
 
 #pragma warning disable SYSLIB5004 // X86Base.DivRem is experimental.
             if (X86Base.DivRem((uint)value, 1u, 3u) != (1431655781u, 1u) ||
