@@ -14,6 +14,7 @@
 #pragma warning(disable : 4267)
 #pragma warning(disable : 4459)
 #pragma warning(disable : 4702)
+#include "llvmppc.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/MC/TargetRegistry.h"
@@ -73,6 +74,7 @@ static void InitializeConsoleTargets()
     LLVMInitializePowerPCTarget();
     LLVMInitializePowerPCTargetMC();
     LLVMInitializePowerPCAsmPrinter();
+    LLVMInitializePowerPCAsmParser();
     // The console SDKs reject the hinted bclr encodings emitted by LLVM for the 750.
     if (auto* option = llvm::cl::getRegisteredOptions().lookup("ppc-use-branch-hint"))
         option->addOccurrence(0, "ppc-use-branch-hint", "false");
@@ -228,6 +230,8 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
     if (profile == ConsoleCpu::Allegrex)
         pipeline.addPass(llvm::createModuleToFunctionPassAdaptor(ExpandI64Shifts()));
     pipeline.run(module, modules);
+    if (profile == ConsoleCpu::PowerPC750 && !optimizeSize)
+        LowerPairedSingles(module);
     if (profile == ConsoleCpu::Arm11 && horizonThumb)
     {
         for (auto& function : module)
