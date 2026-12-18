@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 
-internal static unsafe class Differential
+internal static unsafe partial class Differential
 {
     private const int SlotBytes = 64;
     private const int MemoryBytes = 512;

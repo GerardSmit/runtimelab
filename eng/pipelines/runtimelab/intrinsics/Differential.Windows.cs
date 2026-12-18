@@ -1,0 +1,173 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.X86;
+
+internal static unsafe partial class Differential
+{
+    private static string ManagedName(Type t) => t == typeof(void) ? "void" : t.IsPointer ? ManagedName(t.GetElementType()!) + "*" :
+        t.IsGenericType ? t.GetGenericTypeDefinition().FullName!.Split('`')[0] + "<" +
+            string.Join(",", t.GenericTypeArguments.Select(ManagedName)) + ">" : t.FullName!.Replace('+', '.');
+
+    private static MethodInfo[] WinMethods()
+    {
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly;
+        Type[] extra = { typeof(X86Base), typeof(Aes), typeof(Pclmulqdq), typeof(Sse42), typeof(Popcnt), typeof(Lzcnt) };
+        return s_families.Where(t => !t.Name.StartsWith("Avx512", StringComparison.Ordinal)).Concat(extra)
+            .SelectMany(t => t.GetNestedTypes().Where(n => n.Name is "X64" or "V256").Append(t))
+            .Where(t => t.GetProperty("IsSupported", flags)?.GetValue(null) is true)
+            .SelectMany(t => t.GetMethods(flags)).Where(m => !m.IsSpecialName)
+            .OrderBy(EncodeName, StringComparer.Ordinal).ToArray();
+    }
+
+    private static void Generate(MethodInfo[] methods)
+    {
+        using var w = new StreamWriter("Fuzz.cs");
+        w.WriteLine("""
+            using System;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+
+            unsafe class Fuzz
+            {
+                // Check constant immediates and intermediate values kept live across iterations.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                static void Mix(byte* p)
+                {
+                    var x = Unsafe.ReadUnaligned<Vector256<int>>(p);
+                    var y = Unsafe.ReadUnaligned<Vector256<int>>(p + 64);
+                    for (int n = 0; n < p[128]; n++)
+                    {
+                        x = Avx2.Add(x, Avx2.Permute2x128(y, x, 0x21));
+                        y = Avx2.Xor(Avx2.Shuffle(y, 0x93), Avx2.Blend(x, y, 0x55));
+                    }
+                    Unsafe.WriteUnaligned(p + 320, x);
+                    Unsafe.WriteUnaligned(p + 352, y);
+                }
+            """);
+        w.WriteLine("[UnmanagedCallersOnly(EntryPoint=\"RunCase\")] public static int Run(int id,byte* p){try {switch(id){");
+        for (int i = 0; i < methods.Length; i++)
+            w.WriteLine($"case {i}: Op{i}(p);return 0;");
+        w.WriteLine("""
+            case -1: Mix(p); return 0;
+            default: return -1;
+            }}
+            catch (ArgumentOutOfRangeException) { return 1; }
+            catch (OverflowException) { return 2; }
+            catch (DivideByZeroException) { return 3; }
+            catch (PlatformNotSupportedException) { return 4; }
+            catch (NullReferenceException) { return 5; }
+            }
+            """);
+        for (int i = 0; i < methods.Length; i++)
+        {
+            MethodInfo m = methods[i];
+            string args = string.Join(",", m.GetParameters().Select((x, k) => x.ParameterType.IsPointer
+                ? $"({ManagedName(x.ParameterType)})(p+768)" : $"Unsafe.ReadUnaligned<{ManagedName(x.ParameterType)}>(p+{k * SlotBytes})"));
+            string call = $"{ManagedName(m.DeclaringType!)}.{m.Name}({args})";
+            if (m.ReturnType != typeof(void))
+                call = $"Unsafe.WriteUnaligned(p+320,{call})";
+            w.WriteLine($"[MethodImpl(MethodImplOptions.NoInlining)] static void Op{i}(byte* p) => {call};");
+        }
+        w.WriteLine("}");
+        File.WriteAllLines("methods.txt", methods.Select(EncodeName));
+    }
+
+    public static int CompareWin(string[] args)
+    {
+        if (!Avx2.IsSupported || !Fma.IsSupported || !Bmi1.X64.IsSupported || !Bmi2.X64.IsSupported ||
+            !Aes.IsSupported || !Pclmulqdq.IsSupported || !Lzcnt.X64.IsSupported)
+            throw new PlatformNotSupportedException("Requires x86-64-v3 with AES and PCLMULQDQ.");
+        MethodInfo[] methods = WinMethods();
+        if (args.Length == 0)
+        {
+            Generate(methods);
+            Console.WriteLine($"{methods.Length} methods, {string.Join(",", methods.Select(m => m.DeclaringType!.FullName!.Split('.').Last()).Distinct())}");
+            return 0;
+        }
+        if (!methods.Select(EncodeName).SequenceEqual(File.ReadLines("methods.txt")))
+            throw new Exception("Different method inventory");
+        var stock = (delegate* unmanaged<int, byte*, int>)NativeLibrary.GetExport(NativeLibrary.Load(Path.GetFullPath("stock.dll")), "RunCase");
+        var llvm = (delegate* unmanaged<int, byte*, int>)NativeLibrary.GetExport(NativeLibrary.Load(Path.GetFullPath("llvm.dll")), "RunCase");
+        // Exercise the throwing edge of a leaf whose fast path needs no unwind frame.
+        int add = Array.FindIndex(methods, m => EncodeName(m) == "Avx2_Add_V256UInt64_V256UInt64");
+        if (add < 0 || stock(add, null) != 5 || llvm(add, null) != 5)
+            throw new Exception("Expected NullReferenceException from a null input buffer");
+
+        byte* a = (byte*)NativeMemory.AlignedAlloc(BufferBytes * 2, 64);
+        byte* b = a + BufferBytes;
+        Span<byte> data = new(a, BufferBytes), other = new(b, BufferBytes);
+        int seed = int.Parse(args[0]), count = int.Parse(args[1]), checks = 0, differences = 0, failed = 0, nan = 0;
+        var mixInputs = new Random(seed);
+        for (int j = 0; j < count; j++)
+        {
+            mixInputs.NextBytes(data);
+            data[128] = (byte)j;
+            data.CopyTo(other);
+            if (stock(-1, a) != 0 || llvm(-1, b) != 0 || !data.SequenceEqual(other))
+                throw new Exception($"AVX2 Mix failed at seed {seed}, iteration {j}");
+            checks++;
+        }
+
+        for (int i = 0; i < methods.Length; i++)
+        {
+            MethodInfo m = methods[i];
+            var pars = m.GetParameters();
+            bool gather = m.Name.StartsWith("Gather", StringComparison.Ordinal);
+            var random = new Random(seed ^ (i * 7919));
+            int misses = 0;
+            for (int j = 0; j < count; j++)
+            {
+                random.NextBytes(data);
+                if (j < 2) data[..320].Fill((byte)(j * 255));
+                for (int k = 0; k < pars.Length; k++)
+                    PrepareArgument(pars[k], a + k * SlotBytes, gather, j, random);
+                // Leaf zero is stable across processor migrations.
+                if (m.Name == "CpuId")
+                {
+                    *(int*)a = 0;
+                    *(int*)(a + SlotBytes) = 0;
+                }
+                data.CopyTo(other);
+                int x = stock(i, a);
+                Sse2.MemoryFence();
+                int y = llvm(i, b);
+                Sse2.MemoryFence();
+                checks++;
+                if (x == y && data.SequenceEqual(other) && (x == 0 || (m.Name == "DivRem" && x is 2 or 3)))
+                    continue;
+                if (x == 0 && y == 0 && m.DeclaringType == typeof(Fma) &&
+                    data[..320].SequenceEqual(other[..320]) && data[384..].SequenceEqual(other[384..]) &&
+                    EquivalentFmaNaNs(m, data, other.Slice(320, 64), data.Slice(320, 64)))
+                {
+                    nan++;
+                    continue;
+                }
+                differences++;
+                if (misses++ == 0)
+                {
+                    failed++;
+                    int pos = 0;
+                    while (pos < BufferBytes && a[pos] == b[pos])
+                        pos++;
+                    Console.WriteLine($"DIFF {i} {EncodeName(m)} seed={seed} iteration={j} status={x}/{y} offset={pos} stock={Convert.ToHexString(data.Slice(320, 32))} llvm={Convert.ToHexString(other.Slice(320, 32))}");
+                }
+            }
+        }
+        NativeMemory.AlignedFree(a);
+        Console.WriteLine($"{checks} comparisons, {differences} differences in {failed} methods, {nan} equivalent FMA NaNs");
+        return failed == 0 ? 0 : 1;
+    }
+}
+
+internal static class WindowsFuzz
+{
+    private static int Main(string[] args) => Differential.CompareWin(args);
+}
