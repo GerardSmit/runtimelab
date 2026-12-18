@@ -1093,6 +1093,12 @@ namespace Internal.JitInterface
             if (!method.IsIntrinsic)
                 return false;
 
+            // NAOT-LLVM: The universal JIT can only expand 128-bit numerics intrinsics.
+            if (method.Context.Target.IsLlvmCodegen && method.Context.Target.MaximumSimdVectorLength > SimdVectorLength.Vector128Bit &&
+                method.OwningType is MetadataType owner && owner.Namespace == "System.Numerics"u8 &&
+                (owner.Name == "Vector"u8 || owner.Name == "Vector`1"u8))
+                return false;
+
             return !(method.Context.Target.IsLlvmCodegen && !method.Context.Target.IsWasm &&
                 method.Name == "get_IsHardwareAccelerated"u8 && method.OwningType is MetadataType type &&
                 type.Namespace == "System.Runtime.Intrinsics"u8 && type.Name != "Vector128"u8);
@@ -2363,7 +2369,9 @@ namespace Internal.JitInterface
             if (_compilation.IsEffectivelySealed(type))
                 result |= CorInfoFlag.CORINFO_FLG_FINAL;
 
-            if (type.IsIntrinsic)
+            // NAOT-LLVM: Pass wide Vector<T> as a struct just like Vector256<T> and Vector512<T>.
+            if (type.IsIntrinsic && !(type.Context.Target.IsLlvmCodegen && type.Context.Target.MaximumSimdVectorLength > SimdVectorLength.Vector128Bit &&
+                type is MetadataType vector && VectorOfTFieldLayoutAlgorithm.IsVectorOfTType(vector)))
                 result |= CorInfoFlag.CORINFO_FLG_INTRINSIC_TYPE;
 
             if (metadataType != null)

@@ -60,6 +60,8 @@ namespace ILCompiler
                     string vector = ((MetadataType)type).GetName();
                     if (vector.StartsWith("ValueTuple", StringComparison.Ordinal))
                         name.Append('T').Append(type.Instantiation.Length);
+                    else if (vector == "Vector`1")
+                        name.Append(type.Context.Target.MaximumSimdVectorLength == SimdVectorLength.Vector512Bit ? "V512" : "V256");
                     else
                         name.Append('V').Append(vector.AsSpan(6, vector.IndexOf('`') - 6));
                     AppendType(name, type.Instantiation[0]);

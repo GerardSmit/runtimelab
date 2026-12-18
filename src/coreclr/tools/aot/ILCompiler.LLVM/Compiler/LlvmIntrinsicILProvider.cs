@@ -30,6 +30,15 @@ namespace ILCompiler
                 }
 
                 TargetArchitecture arch = method.Context.Target.Architecture;
+                if (method.Context.Target.MaximumSimdVectorLength > SimdVectorLength.Vector128Bit &&
+                    type.Namespace == "System.Numerics"u8 && (type.Name == "Vector"u8 || type.Name == "Vector`1"u8))
+                {
+                    if (method.Name == "get_IsHardwareAccelerated"u8)
+                        return EmitBoolean(method, true);
+                    if (type.HasInstantiation && IsVectorOperator(method, type))
+                        return EmitIntrinsic(method, null);
+                }
+
                 if (arch is TargetArchitecture.X86 or TargetArchitecture.X64 or TargetArchitecture.ARM64 &&
                     type.Namespace == "System.Runtime.Intrinsics"u8)
                 {

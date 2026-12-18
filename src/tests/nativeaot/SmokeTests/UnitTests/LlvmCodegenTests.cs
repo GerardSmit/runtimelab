@@ -158,6 +158,11 @@ internal static class LlvmCodegenTests
             throw new Exception("Inconsistent vector width flags");
 
         // Exercise the same operators on processors with and without wide registers.
+        var native = System.Numerics.Vector<int>.Indices + new System.Numerics.Vector<int>(left);
+        int last = System.Numerics.Vector<int>.Count - 1;
+        if (native[last] != left + last || Unsafe.SizeOf<System.Numerics.Vector<int>>() != (last + 1) * sizeof(int))
+            throw new Exception("Incorrect native vector width");
+
         Vector64<int> small = Vector64.Create(left, right) + Vector64.Create(right, left);
         Vector256<int> medium = (Vector256.Create(left) * Vector256.Create(right)) - Vector256.Create(left);
         Vector512<int> wide = (Vector512.Create(medium, Vector256.Create(left)) + Vector512.Create(right)) ^ Vector512.Create(1);
