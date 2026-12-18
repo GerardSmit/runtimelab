@@ -114,6 +114,31 @@ class ArmCryptoLowering
         return m_builder.CreateIntrinsic(id, {load(i32, 0), data});
     }
 
+    Value* dotProduct(StringRef name)
+    {
+        if (name != "DotProduct" && name != "DotProductBySelectedQuadruplet")
+        {
+            return nullptr;
+        }
+
+        Type* i32 = m_builder.getInt32Ty();
+        auto* accumulatorType = vector(i32, m_types[0]);
+        Type* bytes = vector(m_builder.getInt8Ty(), m_types[1]);
+        Value* right;
+        if (name == "DotProductBySelectedQuadruplet")
+        {
+            Value* groups = load(vector(i32, m_types[2]), 2);
+            Value* group = m_builder.CreateExtractElement(groups, load(m_builder.getInt8Ty(), 3));
+            right = m_builder.CreateBitCast(m_builder.CreateVectorSplat(accumulatorType->getNumElements(), group), bytes);
+        }
+        else
+        {
+            right = load(bytes, 2);
+        }
+        Intrinsic::ID id = m_types[1].ends_with("SByte") ? Intrinsic::aarch64_neon_sdot : Intrinsic::aarch64_neon_udot;
+        return m_builder.CreateIntrinsic(id, {accumulatorType, bytes}, {load(accumulatorType, 0), load(bytes, 1), right});
+    }
+
 public:
     ArmCryptoLowering(IRBuilder<>& builder, ArrayRef<Value*> storage) : m_builder(builder), m_storage(storage)
     {
@@ -134,6 +159,7 @@ public:
         Lower lowerFamily = StringSwitch<Lower>(family)
             .Case("Aes", &ArmCryptoLowering::aes)
             .Case("Crc32", &ArmCryptoLowering::crc32)
+            .Case("Dp", &ArmCryptoLowering::dotProduct)
             .Default(nullptr);
         Value* value = lowerFamily == nullptr ? nullptr : (this->*lowerFamily)(name);
         return value == nullptr ? nullptr : m_builder.CreateAlignedStore(value, m_storage[0], Align(1));

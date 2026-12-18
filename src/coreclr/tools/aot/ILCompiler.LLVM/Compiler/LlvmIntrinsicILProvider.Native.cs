@@ -104,6 +104,8 @@ namespace ILCompiler
                     if (sig[i].Category != TypeFlags.Byte)
                         continue;
                     (int min, int max) = AdvSimdBounds(operation, i);
+                    if (i == 3 && method.Name == "DotProductBySelectedQuadruplet"u8)
+                        max = ((MetadataType)sig[2]).Name == "Vector64`1"u8 ? 1 : 3;
                     if (min == 0 && max == 255)
                         continue;
                     ILCodeLabel valid = emitter.NewCodeLabel();
