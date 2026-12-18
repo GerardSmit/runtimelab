@@ -13,6 +13,9 @@
 #include "pal_threading.h"
 #include "pal_time.h"
 
+#ifdef TARGET_WIIU
+#include <coreinit/event.h>
+#endif
 #include <errno.h>
 #include <pthread.h>
 #ifdef TARGET_HORIZON
@@ -225,25 +228,44 @@ int32_t SystemNative_MProtect(void* address, uint64_t length, int32_t protection
     return 0;
 }
 
-#ifdef TARGET_NDS
-// Calico's __syscall_cond_wait returns ETIMEDOUT immediately for every
-// finite deadline. Register under the caller's lock so even a short pulse
-// during sleep is observed. No heap allocation or helper thread is needed.
-typedef struct NdsWaiter
-{
-    struct NdsWaiter* Next;
-    const void* Key;
-} NdsWaiter;
+// Calico immediately expires finite pthread waits. WUT arms an alarm before
+// entering OSWaitCond, so a short deadline can fire before the thread queues.
+// Register a stack waiter under the caller's lock to retain even a short pulse.
+#if defined(TARGET_NDS) || defined(TARGET_WIIU)
+#define EMBEDDED_TIMED_WAIT
 
-static int NdsTimedWait(NdsWaiter** head, const void* key, pthread_mutex_t* mutex, int32_t milliseconds)
+typedef struct TimedWaiter
 {
+    struct TimedWaiter* Next;
+    const void* Key;
+#ifdef TARGET_WIIU
+    OSEvent Event;
+#endif
+} TimedWaiter;
+
+static int EmbeddedTimedWait(TimedWaiter** head, const void* key, pthread_mutex_t* mutex, int32_t milliseconds)
+{
+    if (milliseconds <= 0)
+        return 0;
     int64_t end = minipal_lowres_ticks() + milliseconds;
-    NdsWaiter waiter = { *head, key };
+    TimedWaiter waiter = { .Next = *head, .Key = key };
+#ifdef TARGET_WIIU
+    OSInitEvent(&waiter.Event, false, OS_EVENT_MODE_AUTO);
+#endif
     *head = &waiter;
-    while (waiter.Key != NULL && minipal_lowres_ticks() < end)
+    while (waiter.Key != NULL)
     {
+        int64_t remaining = end - minipal_lowres_ticks();
+        if (remaining <= 0)
+            break;
         pthread_mutex_unlock(mutex);
+#ifdef TARGET_WIIU
+        // The event retains signals between unlocking and waiting. Recheck
+        // the deadline under the lock since the OS may wake us early.
+        OSWaitEventWithTimeout(&waiter.Event, remaining * 1000000);
+#else
         EmbeddedPlatformSleep(1);
+#endif
         pthread_mutex_lock(mutex);
     }
     while (*head != &waiter)
@@ -252,13 +274,16 @@ static int NdsTimedWait(NdsWaiter** head, const void* key, pthread_mutex_t* mute
     return waiter.Key == NULL;
 }
 
-static bool NdsWakeOne(NdsWaiter* waiter, const void* key)
+static bool WakeTimedWaiter(TimedWaiter* waiter, const void* key)
 {
     for (; waiter; waiter = waiter->Next)
     {
         if (waiter->Key == key)
         {
             waiter->Key = NULL;
+#ifdef TARGET_WIIU
+            OSSignalEvent(&waiter->Event);
+#endif
             return true;
         }
     }
@@ -268,8 +293,8 @@ static bool NdsWakeOne(NdsWaiter* waiter, const void* key)
 
 struct LowLevelMonitor
 {
-#ifdef TARGET_NDS
-    NdsWaiter* Timed;
+#ifdef EMBEDDED_TIMED_WAIT
+    TimedWaiter* Timed;
 #endif
     pthread_mutex_t Mutex;
     pthread_cond_t Condition;
@@ -280,7 +305,7 @@ struct LowLevelMonitor
 // (see PalUnix.cpp), and CMake passes HAVE_PTHREAD_CONDATTR_SETCLOCK.
 #if HAVE_PTHREAD_CONDATTR_SETCLOCK
 static const clockid_t MonitorClock = CLOCK_MONOTONIC;
-#elif !defined(TARGET_NDS)
+#elif !defined(EMBEDDED_TIMED_WAIT)
 static const clockid_t MonitorClock = CLOCK_REALTIME;
 #endif
 
@@ -292,7 +317,7 @@ LowLevelMonitor* SystemNative_LowLevelMonitor_Create(void)
         return NULL;
     }
 
-#ifdef TARGET_NDS
+#ifdef EMBEDDED_TIMED_WAIT
     monitor->Timed = NULL;
 #endif
     pthread_condattr_t conditionAttributes;
@@ -344,7 +369,7 @@ void SystemNative_LowLevelMonitor_Wait(LowLevelMonitor* monitor)
     pthread_cond_wait(&monitor->Condition, &monitor->Mutex);
 }
 
-#ifndef TARGET_NDS
+#ifndef EMBEDDED_TIMED_WAIT
 // pthread_cond_timedwait takes an absolute time on the clock of the condition.
 static struct timespec Deadline(clockid_t clock, int32_t timeoutMilliseconds)
 {
@@ -359,8 +384,8 @@ static struct timespec Deadline(clockid_t clock, int32_t timeoutMilliseconds)
 
 int32_t SystemNative_LowLevelMonitor_TimedWait(LowLevelMonitor* monitor, int32_t timeoutMilliseconds)
 {
-#ifdef TARGET_NDS
-    return NdsTimedWait(&monitor->Timed, monitor, &monitor->Mutex, timeoutMilliseconds);
+#ifdef EMBEDDED_TIMED_WAIT
+    return EmbeddedTimedWait(&monitor->Timed, monitor, &monitor->Mutex, timeoutMilliseconds);
 #else
     struct timespec deadline = Deadline(MonitorClock, timeoutMilliseconds);
     return pthread_cond_timedwait(&monitor->Condition, &monitor->Mutex, &deadline) == 0;
@@ -369,8 +394,8 @@ int32_t SystemNative_LowLevelMonitor_TimedWait(LowLevelMonitor* monitor, int32_t
 
 void SystemNative_LowLevelMonitor_Signal_Release(LowLevelMonitor* monitor)
 {
-#ifdef TARGET_NDS
-    if (!NdsWakeOne(monitor->Timed, monitor))
+#ifdef EMBEDDED_TIMED_WAIT
+    if (!WakeTimedWaiter(monitor->Timed, monitor))
 #endif
         pthread_cond_signal(&monitor->Condition);
     pthread_mutex_unlock(&monitor->Mutex);
@@ -444,8 +469,8 @@ void SystemNative_LowLevelFutex_WakeByAddressSingle(int32_t* address)
 // under the same lock as the waker. Callers handle spurious wakes.
 static pthread_mutex_t s_futexLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t s_futexCondition = PTHREAD_COND_INITIALIZER;
-#ifdef TARGET_NDS
-static NdsWaiter* s_timedFutexes;
+#ifdef EMBEDDED_TIMED_WAIT
+static TimedWaiter* s_timedFutexes;
 #endif
 
 void SystemNative_LowLevelFutex_WaitOnAddress(int32_t* address, int32_t comparand)
@@ -460,10 +485,10 @@ void SystemNative_LowLevelFutex_WaitOnAddress(int32_t* address, int32_t comparan
 
 int32_t SystemNative_LowLevelFutex_WaitOnAddressTimeout(int32_t* address, int32_t comparand, int32_t timeoutMilliseconds)
 {
-#ifdef TARGET_NDS
+#ifdef EMBEDDED_TIMED_WAIT
     pthread_mutex_lock(&s_futexLock);
     int woke = __atomic_load_n(address, __ATOMIC_SEQ_CST) != comparand ||
-        NdsTimedWait(&s_timedFutexes, address, &s_futexLock, timeoutMilliseconds);
+        EmbeddedTimedWait(&s_timedFutexes, address, &s_futexLock, timeoutMilliseconds);
     pthread_mutex_unlock(&s_futexLock);
     return woke;
 #else
@@ -485,8 +510,8 @@ void SystemNative_LowLevelFutex_WakeByAddressSingle(int32_t* address)
 {
     (void)address;
     pthread_mutex_lock(&s_futexLock);
-#ifdef TARGET_NDS
-    if (!NdsWakeOne(s_timedFutexes, address))
+#ifdef EMBEDDED_TIMED_WAIT
+    if (!WakeTimedWaiter(s_timedFutexes, address))
 #endif
         pthread_cond_broadcast(&s_futexCondition);
     pthread_mutex_unlock(&s_futexLock);

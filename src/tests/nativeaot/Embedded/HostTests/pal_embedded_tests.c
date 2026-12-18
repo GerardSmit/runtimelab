@@ -102,6 +102,7 @@ static void MonitorTimedWaitTimesOut(void)
 
     SystemNative_LowLevelMonitor_Acquire(monitor);
     int64_t start = NowMilliseconds();
+    CHECK(!SystemNative_LowLevelMonitor_TimedWait(monitor, 0));
     int32_t signaled = SystemNative_LowLevelMonitor_TimedWait(monitor, 100);
     int64_t elapsed = NowMilliseconds() - start;
     SystemNative_LowLevelMonitor_Release(monitor);
@@ -117,6 +118,7 @@ static void FutexTimedWaitTimesOut(void)
 {
     int32_t value = 1;
     int64_t start = NowMilliseconds();
+    CHECK(!SystemNative_LowLevelFutex_WaitOnAddressTimeout(&value, 1, 0));
     int32_t woken = SystemNative_LowLevelFutex_WaitOnAddressTimeout(&value, 1, 100);
     int64_t elapsed = NowMilliseconds() - start;
 
@@ -157,12 +159,39 @@ static void MonitorTimedWaitWakesOnSignal(void)
     SystemNative_LowLevelMonitor_Destroy(monitor);
 }
 
+static void* WakeFutex(void* argument)
+{
+    int32_t* value = argument;
+    __atomic_store_n(value, 1, __ATOMIC_SEQ_CST);
+    SystemNative_LowLevelFutex_WakeByAddressSingle(value);
+    return NULL;
+}
+
+// Exercise both orders of the registration vs. signal race. Neither a
+// changed comparand nor an already registered waiter should time out.
+static void FutexTimedWaitWakesOnSignal(void)
+{
+    for (int i = 0; i < 32; ++i)
+    {
+        int32_t value = 0;
+        pthread_t worker;
+        int error = pthread_create(&worker, NULL, WakeFutex, &value);
+        CHECK(error == 0);
+        if (error)
+            break;
+        CHECK(SystemNative_LowLevelFutex_WaitOnAddressTimeout(&value, 0, 1000));
+        CHECK(pthread_join(worker, NULL) == 0);
+        CHECK(value == 1);
+    }
+}
+
 int main(void)
 {
     ThreadsAreDetachedWhenTheyReturn();
     MonitorTimedWaitTimesOut();
     MonitorTimedWaitWakesOnSignal();
     FutexTimedWaitTimesOut();
+    FutexTimedWaitWakesOnSignal();
 
     if (s_failures != 0)
     {

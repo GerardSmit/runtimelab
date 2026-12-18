@@ -42,9 +42,6 @@ int benchmark_pin(int cpu)
     sampleWorker = 1;
 #elif defined(SONY_VITA)
     return sceKernelChangeThreadCpuAffinityMask(0, SCE_KERNEL_CPU_MASK_USER_0 << cpu) < 0;
-#elif defined(WUT)
-    if (OSGetThreadAffinity(OSGetCurrentThread()) == OS_THREAD_ATTRIB_AFFINITY_ANY)
-        return !OSSetThreadAffinity(OSGetCurrentThread(), 1 << cpu);
 #else
     (void)cpu;
 #endif
