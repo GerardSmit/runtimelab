@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.X86;
 using System.Threading;
@@ -220,6 +221,8 @@ internal static unsafe partial class Differential
                                   delegate* unmanaged<int, byte*, int> llvm, byte* p, bool allLengths,
                                   int id = -1, string name = "Mix")
     {
+        // Keep the host call site at the same optimization tier throughout the sweep.
+        [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization)]
         double Measure(delegate* unmanaged<int, byte*, int> run, byte* data)
         {
             int calls = id == -1 ? 40000 : 8000;
