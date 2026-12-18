@@ -258,6 +258,15 @@ Value* Llvm::reinterpretStructValue(Value* value, Type* targetType)
     {
         _builder.CreateStore(llvm::Constant::getNullValue(targetType), slot);
     }
+    // PowerPC EABI returns small structs in the low bits of r3 or r3:r4.
+    // On big endian the managed bytes follow the register padding.
+    if ((sourceSize != targetSize) && (m_context->Module.getTargetTriple().getArch() == llvm::Triple::ppc))
+    {
+        uint64_t padding = sourceSize < targetSize ? targetSize - sourceSize : sourceSize - targetSize;
+        Value* bytes = _builder.CreateConstGEP1_64(_builder.getInt8Ty(), slot, padding);
+        _builder.CreateAlignedStore(value, sourceSize < targetSize ? bytes : slot, llvm::Align(1));
+        return _builder.CreateAlignedLoad(targetType, sourceSize < targetSize ? slot : bytes, llvm::Align(1));
+    }
     _builder.CreateAlignedStore(value, slot, slot->getAlign());
     return _builder.CreateAlignedLoad(targetType, slot, slot->getAlign());
 }
