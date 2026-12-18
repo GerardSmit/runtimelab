@@ -88,6 +88,35 @@ static Value* lowerPclmulqdq(IRBuilder<>& builder, unsigned width, ArrayRef<Valu
     return builder.CreateIntrinsic(id, ArrayRef<Type*>(), operands);
 }
 
+static Value* lowerGfni(IRBuilder<>& builder, StringRef method, unsigned width, ArrayRef<Value*> storage)
+{
+    const WidthIntrinsics ids =
+        StringSwitch<WidthIntrinsics>(method)
+            .Case("GaloisFieldMultiply",
+                  {Intrinsic::x86_vgf2p8mulb_128, Intrinsic::x86_vgf2p8mulb_256, Intrinsic::x86_vgf2p8mulb_512})
+            .Case("GaloisFieldAffineTransform", {Intrinsic::x86_vgf2p8affineqb_128, Intrinsic::x86_vgf2p8affineqb_256,
+                                                 Intrinsic::x86_vgf2p8affineqb_512})
+            .Case("GaloisFieldAffineTransformInverse",
+                  {Intrinsic::x86_vgf2p8affineinvqb_128, Intrinsic::x86_vgf2p8affineinvqb_256,
+                   Intrinsic::x86_vgf2p8affineinvqb_512})
+            .Default({});
+    Intrinsic::ID id = ids.get(width);
+    if (id == Intrinsic::not_intrinsic)
+    {
+        return nullptr;
+    }
+
+    auto operands = loadOperands(builder, id, storage);
+    if (operands.size() == 2)
+    {
+        return builder.CreateIntrinsic(id, ArrayRef<Type*>(), operands);
+    }
+
+    // The affine constant is XORed into each result byte after the matrix multiplication.
+    Value* result = builder.CreateIntrinsic(id, ArrayRef<Type*>(), {operands[0], operands[1], builder.getInt8(0)});
+    return builder.CreateXor(result, builder.CreateVectorSplat(width / 8, operands[2]));
+}
+
 } // namespace llvmx86extensions
 
 static llvm::Value* lowerX86Extension(llvm::IRBuilder<>&           builder,
@@ -114,6 +143,11 @@ static llvm::Value* lowerX86Extension(llvm::IRBuilder<>&           builder,
     {
         addTargetFeatures(function, width == 128 ? "+pclmul" : width == 256 ? "+vpclmulqdq,+avx" : "+vpclmulqdq,+avx512f,+avx512bw");
         result = lowerPclmulqdq(builder, width, storage);
+    }
+    else if (family == "Gfni")
+    {
+        addTargetFeatures(function, width == 128 ? "+gfni" : width == 256 ? "+gfni,+avx" : "+gfni,+avx512f,+avx512bw");
+        result = lowerGfni(builder, method, width, storage);
     }
     return result != nullptr ? builder.CreateAlignedStore(result, storage[0], Align(1)) : nullptr;
 }
