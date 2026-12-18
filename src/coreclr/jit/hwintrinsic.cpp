@@ -4588,10 +4588,32 @@ GenTree* Compiler::impXplatIntrinsic(NamedIntrinsic        intrinsic,
             }
 #endif
 
+#ifdef TARGET_LLVM
+            // NAOT-LLVM: A sign change is exact. Let the managed expression fold
+            // into adds and subtracts without extending the live ranges of the products.
+            if (!mustExpand && simdBaseType == TYP_FLOAT && m_llvm->SupportsVectorFmaEstimate() &&
+                impStackTop(1).val->IsCnsVec())
+            {
+                const auto& lanes = impStackTop(1).val->AsVecCon()->gtSimdVal;
+                bool signs = true;
+                for (unsigned i = 0; i < simdSize / sizeof(float); i++)
+                    signs &= (lanes.u32[i] & 0x7FFFFFFF) == 0x3F800000;
+                if (signs)
+                    return nullptr;
+            }
+#endif
             op3 = impSIMDPopStack();
             op2 = impSIMDPopStack();
             op1 = impSIMDPopStack();
 
+#ifdef TARGET_LLVM
+            // NAOT-LLVM: Preserve the permission to fuse this operation on PowerPC.
+            if (simdBaseType == TYP_FLOAT && m_llvm->SupportsVectorFmaEstimate())
+            {
+                retNode = gtNewSimdHWIntrinsicNode(retType, op1, op2, op3, intrinsic, simdBaseType, simdSize);
+                break;
+            }
+#endif
             bool isFmaSupported = varTypeIsFloating(simdBaseType);
 
 #if defined(TARGET_XARCH)

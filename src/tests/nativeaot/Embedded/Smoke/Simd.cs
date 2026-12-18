@@ -24,8 +24,19 @@ namespace EmbeddedSmoke
                 Transform(ref x, ref y);
                 if (Vector128.LoadUnsafe(ref y) != Vector128.Create(1f, -11f, 11f, 19f))
                     return "Incorrect overlapping float transform";
+                MultiplyAdd(ref x, ref y);
+                if (Vector128.LoadUnsafe(ref y) != Vector128.Create(2f, -10f, -132f, 220f))
+                    return "Incorrect overlapping multiply-add estimate";
             }
             return Check(Vector128.Create(1f, -2f, 3f, 4f), Vector128.Create(5f, 6f, 7f, 8f));
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void MultiplyAdd(ref float x, ref float y)
+        {
+            Vector128<float> a = Vector128.LoadUnsafe(ref x);
+            Vector128<float> b = Vector128.LoadUnsafe(ref y);
+            Vector128.StoreUnsafe(Vector128.MultiplyAddEstimate(a, b, a), ref y);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

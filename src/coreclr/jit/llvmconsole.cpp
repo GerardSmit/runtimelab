@@ -16,6 +16,7 @@
 #pragma warning(disable : 4702)
 #include "llvmppc.h"
 #include "llvm/Analysis/LoopInfo.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/MC/TargetRegistry.h"
@@ -26,6 +27,30 @@
 #include "../../../eng/embedded/psp/ExpandI64Shifts.h"
 #pragma warning(pop)
 #include <mutex>
+
+// Some ARM SDKs implement __aeabi_memmove as a byte loop. Once LLVM has
+// optimized small constant copies, send variable-sized moves to libc.
+static void UseLibcMemmove(llvm::Module& module)
+{
+    using namespace llvm;
+    auto* ptr = PointerType::getUnqual(module.getContext());
+    auto* size = Type::getInt32Ty(module.getContext());
+    auto* move = Intrinsic::getDeclarationIfExists(&module, Intrinsic::memmove, {ptr, ptr, size});
+    if (!move)
+        return;
+
+    for (auto* user : make_early_inc_range(move->users()))
+    {
+        auto* call = dyn_cast<MemMoveInst>(user);
+        if (!call || call->isVolatile() || isa<ConstantInt>(call->getLength()))
+            continue;
+        auto libc = module.getOrInsertFunction("memmove", ptr, ptr, ptr, size);
+        IRBuilder<> builder(call);
+        auto* replacement = builder.CreateCall(libc, {call->getRawDest(), call->getRawSource(), call->getLength()});
+        replacement->addFnAttr(Attribute::NoBuiltin);
+        call->eraseFromParent();
+    }
+}
 
 // ARM11 lowers each unaligned word load to four byte loads and three ORs.
 // Keep the original path for arbitrary spans, but compare aligned words
@@ -296,6 +321,8 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
     if (profile == ConsoleCpu::Allegrex)
         pipeline.addPass(llvm::createModuleToFunctionPassAdaptor(ExpandI64Shifts()));
     pipeline.run(module, modules);
+    if (profile == ConsoleCpu::Arm11 || profile == ConsoleCpu::Arm9 || profile == ConsoleCpu::CortexA9)
+        UseLibcMemmove(module);
     if (profile == ConsoleCpu::Arm11 && !optimizeSize)
         SpecializeWordComparisons(module, functions);
     if (profile == ConsoleCpu::PowerPC750 && !optimizeSize)
