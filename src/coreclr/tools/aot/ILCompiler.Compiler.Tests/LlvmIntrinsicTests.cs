@@ -139,6 +139,7 @@ namespace ILCompiler.Compiler.Tests
         [InlineData(TargetArchitecture.ARM64, "Sha1", 6, "sha1")]
         [InlineData(TargetArchitecture.ARM64, "Sha256", 4, "sha2")]
         [InlineData(TargetArchitecture.ARM64, "Sha3", 18, "sha3")]
+        [InlineData(TargetArchitecture.ARM64, "Sm4", 2, "sm4")]
         public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected, string preset = null)
         {
             EcmaModule coreLib = LoadCoreLib(arch);

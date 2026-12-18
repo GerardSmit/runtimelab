@@ -280,6 +280,15 @@ class ArmCryptoLowering
         return nullptr;
     }
 
+    Value* sm4(StringRef name)
+    {
+        Intrinsic::ID id = StringSwitch<Intrinsic::ID>(name)
+            .Case("Encode", Intrinsic::aarch64_crypto_sm4e)
+            .Case("KeyUpdate", Intrinsic::aarch64_crypto_sm4ekey)
+            .Default(Intrinsic::not_intrinsic);
+        return call(id, FixedVectorType::get(m_builder.getInt32Ty(), 4));
+    }
+
 public:
     ArmCryptoLowering(IRBuilder<>& builder, ArrayRef<Value*> storage) : m_builder(builder), m_storage(storage)
     {
@@ -305,6 +314,7 @@ public:
             .Case("Sha1", &ArmCryptoLowering::sha1)
             .Case("Sha256", &ArmCryptoLowering::sha256)
             .Case("Sha3", &ArmCryptoLowering::sha3)
+            .Case("Sm4", &ArmCryptoLowering::sm4)
             .Default(nullptr);
         Value* value = lowerFamily == nullptr ? nullptr : (this->*lowerFamily)(name);
         return value == nullptr ? nullptr : m_builder.CreateAlignedStore(value, m_storage[0], Align(1));
