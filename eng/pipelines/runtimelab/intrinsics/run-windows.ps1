@@ -9,6 +9,7 @@ param(
     [Parameter(Mandatory)][string] $AotSdk,
     [switch] $Benchmark,
     [switch] $BenchmarkAll,
+    [switch] $BenchmarkWorkloads,
     [int[]] $Seeds = @(13, 72345, 20261218, 123456789),
     [ValidateRange(1, 1000000)][int] $Iterations = 2048
 )
@@ -64,7 +65,7 @@ try {
     <NoWarn>$(NoWarn);SYSLIB5004;CA1857</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Fuzz.cs" />
+    <Compile Include="Fuzz.cs;Differential.Workloads.cs" />
     <LinkerArg Include="/map:stock.map" />
   </ItemGroup>
 </Project>
@@ -75,7 +76,7 @@ try {
     $sdk = dotnet --list-sdks | Where-Object { $_ -match '^11\.' } | Select-Object -Last 1
     if ($sdk -notmatch '^(\S+) \[(.*)\]$') { throw 'Missing .NET 11 SDK' }
     $csc = "$($Matches[2])/$($Matches[1])/Roslyn/bincore/csc.dll"
-    Invoke-Checked dotnet $csc /unsafe /optimize /nostdlib /target:library /nologo /nowarn:SYSLIB5004 /r:System.Private.CoreLib.dll Fuzz.cs
+    Invoke-Checked dotnet $csc /unsafe /optimize /nostdlib /target:library /nologo /nowarn:SYSLIB5004 /r:System.Private.CoreLib.dll Fuzz.cs Differential.Workloads.cs
     Invoke-Checked $Ilc Fuzz.dll --nativelib --initassembly:System.Private.CoreLib `
         '--generateunmanagedentrypoints:System.Private.CoreLib,HIDDEN' --runtimeknob:RUNTIME_IDENTIFIER=win-x64 `
         --feature:System.StartupHookProvider.IsSupported=false --export-unmanaged-entrypoints --targetos:windows `
@@ -104,6 +105,9 @@ try {
         Invoke-Checked dotnet $hostDll --benchmark
     }
 
+    if ($BenchmarkWorkloads) {
+        Invoke-Checked dotnet $hostDll --benchmark-workloads
+    }
     Invoke-Checked dotnet $hostDll --stress-transitions
     foreach ($seed in $Seeds) {
         Write-Host "Seed $seed"

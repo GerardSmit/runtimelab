@@ -33,6 +33,12 @@ internal static unsafe partial class Differential
         return lanes.SelectMany(high => lanes.Select(low => (high << 4) | low)).ToArray();
     }
 
+    private static readonly string[] s_workloads = typeof(SimdWorkloads)
+        .GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+        .Select(m => m.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+
+    private static int WorkloadId(int index) => -200 - index;
+
     private static void Generate(MethodInfo[] methods)
     {
         using var w = new StreamWriter("Fuzz.cs");
@@ -118,6 +124,8 @@ internal static unsafe partial class Differential
         w.WriteLine("[UnmanagedCallersOnly(EntryPoint=\"RunCase\")] public static int Run(int id,byte* p){try {switch(id){");
         for (int i = 0; i < methods.Length; i++)
             w.WriteLine($"case {i}: Op{i}(p);return 0;");
+        for (int i = 0; i < s_workloads.Length; i++)
+            w.WriteLine($"case {WorkloadId(i)}: SimdWorkloads.{s_workloads[i]}(p);return 0;");
         foreach (int control in LaneControls())
             w.WriteLine($"case {-4 - control}: Lanes{control}(p);return 0;");
         w.WriteLine("""
@@ -189,20 +197,20 @@ internal static unsafe partial class Differential
     // Include the unmanaged transition and dispatcher on both sides.
     // Alternate order and report medians without a timing-based pass threshold.
     private static void Benchmark(delegate* unmanaged<int, byte*, int> stock,
-                                  delegate* unmanaged<int, byte*, int> llvm, byte* p, bool allLengths)
+                                  delegate* unmanaged<int, byte*, int> llvm, byte* p, bool allLengths, int id = -1, string name = "Mix")
     {
-        static double Measure(delegate* unmanaged<int, byte*, int> run, byte* data)
+        double Measure(delegate* unmanaged<int, byte*, int> run, byte* data)
         {
-            const int Calls = 40000;
+            int calls = id == -1 ? 40000 : 8000;
             long start = Stopwatch.GetTimestamp();
-            for (int i = 0; i < Calls; i++)
-                if (run(-1, data) != 0)
-                    throw new Exception("Mix failed during measurement");
-            return Stopwatch.GetElapsedTime(start).TotalNanoseconds / Calls;
+            for (int i = 0; i < calls; i++)
+                if (run(id, data) != 0)
+                    throw new Exception($"{name} failed during measurement");
+            return Stopwatch.GetElapsedTime(start).TotalNanoseconds / calls;
         }
 
         double[] a = new double[21], b = new double[21];
-        int[] limits = allLengths ? Enumerable.Range(0, 256).ToArray() : new[] { 0, 1, 2, 4, 8, 16, 128, 255 };
+        int[] limits = id != -1 ? new[] { 1, 8, 32, 128, 255 } : allLengths ? Enumerable.Range(0, 256).ToArray() : new[] { 0, 1, 2, 4, 8, 16, 128, 255 };
         foreach (int limit in limits)
         {
             p[128] = (byte)limit;
@@ -223,8 +231,53 @@ internal static unsafe partial class Differential
             }
             Array.Sort(a);
             Array.Sort(b);
-            Console.WriteLine($"Mix {limit,3} iterations, median ns/call  NativeAOT {a[10]:F2}  LLVM {b[10]:F2}");
+            Console.WriteLine($"{name} {limit,3} iterations, median ns/call  NativeAOT {a[10]:F2}  LLVM {b[10]:F2}");
         }
+    }
+
+    private static int RunWorkloads(delegate* unmanaged<int, byte*, int> stock,
+                                    delegate* unmanaged<int, byte*, int> llvm, int seed, bool benchmark)
+    {
+        const int Stride = SimdWorkloads.Bytes + 64;
+        byte* data = (byte*)NativeMemory.AlignedAlloc(2 * Stride, 64);
+        int checks = 0;
+        try
+        {
+            var random = new Random(seed);
+            Span<byte> expected = new(data, Stride), actual = new(data + Stride, Stride);
+            for (int i = 0; i < s_workloads.Length; i++)
+            {
+                string name = s_workloads[i];
+                int id = WorkloadId(i);
+                for (int n = 0; n < (benchmark ? 1 : 256); n++)
+                {
+                    int offset = benchmark ? 0 : random.Next(32);
+                    random.NextBytes(expected);
+                    byte* p = data + offset;
+                    if (name is "FmaDot" or "FloatScale")
+                    {
+                        // Finite operands keep NaN payload selection out of the byte comparison.
+                        for (int j = 0; j < SimdWorkloads.Bytes; j += sizeof(float))
+                            System.Runtime.CompilerServices.Unsafe.WriteUnaligned(p + j, random.NextSingle() - 0.5f);
+                    }
+                    p[128] = (byte)n;
+                    if (benchmark)
+                    {
+                        Benchmark(stock, llvm, p, false, id, name);
+                        break;
+                    }
+                    expected.CopyTo(actual);
+                    if (stock(id, p) != 0 || llvm(id, p + Stride) != 0 || !actual.SequenceEqual(expected))
+                        throw new Exception($"{name} failed at seed {seed}, count {n}, offset {offset}");
+                    checks++;
+                }
+            }
+        }
+        finally
+        {
+            NativeMemory.AlignedFree(data);
+        }
+        return checks;
     }
 
     public static int CompareWin(string[] args)
@@ -244,6 +297,11 @@ internal static unsafe partial class Differential
         var stock = (delegate* unmanaged<int, byte*, int>)NativeLibrary.GetExport(NativeLibrary.Load(Path.GetFullPath("stock.dll")), "RunCase");
         nint llvmLibrary = NativeLibrary.Load(Path.GetFullPath("llvm.dll"));
         var llvm = (delegate* unmanaged<int, byte*, int>)NativeLibrary.GetExport(llvmLibrary, "RunCase");
+        if (args[0] == "--benchmark-workloads")
+        {
+            RunWorkloads(stock, llvm, 13, true);
+            return 0;
+        }
         if (args[0] == "--stress-transitions")
         {
             StressTransitions(llvmLibrary);
@@ -269,6 +327,7 @@ internal static unsafe partial class Differential
         }
 
         int seed = int.Parse(args[0]), count = int.Parse(args[1]), checks = 0, differences = 0, failed = 0, nan = 0;
+        checks += RunWorkloads(stock, llvm, seed, false);
         var mixInputs = new Random(seed);
         foreach (int limit in new[] { -1, 0, 1, 255, 256, 65537 })
         {
