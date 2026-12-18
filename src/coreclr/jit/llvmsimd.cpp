@@ -76,12 +76,28 @@ void Llvm::buildCnsVec(GenTreeVecCon* node)
 {
     assert(node->TypeIs(TYP_SIMD8, TYP_SIMD12, TYP_SIMD16));
 
+    if (GetConsoleCpu(m_context->Module.getTargetTriple()) == ConsoleCpu::PowerPC750)
+    {
+        // The PowerPC importer admits only 32-bit lane constructors. Keep
+        // their numeric values until LLVM lays out each word in target order.
+        // Bitcasts preserve the exact bits of floats, including NaN payloads.
+        ArrayRef<uint32_t> words(node->gtSimdVal.u32, genTypeSize(node) / 4);
+        auto* value = llvm::ConstantDataVector::get(m_context->Context, words);
+        mapGenTreeToValue(node, _builder.CreateBitCast(value, getLlvmTypeForVarType(node->TypeGet())));
+        return;
+    }
     ArrayRef<uint8_t> bytes(node->gtSimdVal.u8, genTypeSize(node));
     mapGenTreeToValue(node, llvm::ConstantDataVector::get(m_context->Context, bytes));
 }
 #endif // FEATURE_SIMD
 
 #ifdef FEATURE_HW_INTRINSICS
+bool Llvm::UsesConsoleWordShuffle() const
+{
+    ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
+    return cpu == ConsoleCpu::PowerPC750 || cpu == ConsoleCpu::Allegrex;
+}
+
 bool Llvm::PrefersScalarVectorFallback() const
 {
     // Do not select general-purpose SIMD algorithms on hardware with only
@@ -393,12 +409,10 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
             case NI_Vector_EqualsAny:
             case NI_Vector_ExtractMostSignificantBits:
                 return cpu == ConsoleCpu::CortexA9 && varTypeIsSmall(simdBaseType);
-            case NI_Vector_GreaterThan:
-                return cpu != ConsoleCpu::PowerPC750 && wordLane;
             case NI_Vector_op_Division:
                 return cpu == ConsoleCpu::PowerPC750 && simdBaseType == TYP_FLOAT;
+            case NI_Vector_GreaterThan:
             case NI_Vector_ConditionalSelect:
-                return cpu != ConsoleCpu::Allegrex && cpu != ConsoleCpu::PowerPC750 && wordLane;
             case NI_Vector_Create:
             case NI_Vector_op_BitwiseAnd:
             case NI_Vector_op_BitwiseOr:
@@ -417,9 +431,9 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
             case NI_Vector_WithElement:
             case NI_Vector_op_UnaryNegation:
             case NI_Vector_Abs:
-                // Folded vector constants use host byte order. Keep lane
-                // construction and shuffles in CoreLib on big-endian targets.
-                return cpu != ConsoleCpu::PowerPC750 && wordLane;
+                return wordLane;
+            case NI_Vector_Dot:
+                return cpu == ConsoleCpu::CortexA9 && simdBaseType == TYP_FLOAT;
             case NI_Vector_LoadUnsafe:
             case NI_Vector_StoreUnsafe:
             case NI_Vector_AsVector:
@@ -986,6 +1000,23 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
 
         // Permutations.
         case NI_PackedSimd_Swizzle:
+            if (simdBaseType == TYP_INT)
+            {
+                // Test the full index before masking it for extractelement.
+                // Large and negative indices must produce zero, not wrap.
+                Value* source = simdOp(1);
+                Value* indices = simdOp(2);
+                result = llvm::PoisonValue::get(vectorType);
+                for (unsigned i = 0; i < elementCount; i++)
+                {
+                    Value* index = _builder.CreateExtractElement(indices, i);
+                    Value* valid = _builder.CreateICmpULT(index, _builder.getInt32(elementCount));
+                    Value* lane = _builder.CreateAnd(index, _builder.getInt32(elementCount - 1));
+                    Value* value = _builder.CreateExtractElement(source, lane);
+                    result = _builder.CreateInsertElement(result, _builder.CreateSelect(valid, value, _builder.getInt32(0)), i);
+                }
+                break;
+            }
             assert(varTypeIsByte(simdBaseType));
             result = buildSimdByteShuffle(node->Op(2), byteSimdOp(1), nullptr);
             break;
