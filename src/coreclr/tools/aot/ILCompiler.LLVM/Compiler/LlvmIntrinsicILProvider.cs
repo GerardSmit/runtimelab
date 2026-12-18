@@ -129,7 +129,8 @@ namespace ILCompiler
             if (!required && !instructionSets.IsInstructionSetOptimisticallySupported(isa))
                 return null;
 
-            bool direct = family.Name == "AvxVnni"u8 || family.Name == "AvxVnniInt8"u8 || family.Name == "AvxVnniInt16"u8 ||
+            bool direct = family.Name == "Avx10v1"u8 || family.Name == "Avx10v2"u8 ||
+                family.Name == "AvxVnni"u8 || family.Name == "AvxVnniInt8"u8 || family.Name == "AvxVnniInt16"u8 ||
                 family.Name == "Gfni"u8 ||
                 family.Name == "Pclmulqdq"u8 || (family.Name == "Aes"u8 && method.Context.Target.Architecture != TargetArchitecture.ARM64) ||
                 avx512 || family.Name == "Avx512Bmm"u8 || family.Name == "Fma"u8 || family.Name == "Avx"u8 || family.Name == "Avx2"u8 || family.Name == "AdvSimd"u8 ||

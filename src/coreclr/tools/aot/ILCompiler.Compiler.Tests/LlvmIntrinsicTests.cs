@@ -128,6 +128,10 @@ namespace ILCompiler.Compiler.Tests
         [InlineData(TargetArchitecture.X64, "AvxVnni", 12, "avxvnni,avx512v3")]
         [InlineData(TargetArchitecture.X64, "AvxVnniInt8", 18, "avxvnniint,avxvnniint_v512")]
         [InlineData(TargetArchitecture.X64, "AvxVnniInt16", 18, "avxvnniint,avxvnniint_v512")]
+        [InlineData(TargetArchitecture.X64, "Avx10v1", 803, "avx10v1")]
+        [InlineData(TargetArchitecture.X64, "Avx10v2", 29, "avx10v2")]
+        [InlineData(TargetArchitecture.X86, "Avx10v1", 789, "avx10v1")]
+        [InlineData(TargetArchitecture.X86, "Avx10v2", 29, "avx10v2")]
         public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected, string preset = null)
         {
             EcmaModule coreLib = LoadCoreLib(arch);

@@ -37,6 +37,7 @@
 #include "llvmsse.h"
 #include "llvmavx2.h"
 #include "llvmavx512.h"
+#include "llvmavx10.h"
 #include "llvmavx512bmm.h"
 #include "llvmfma.h"
 #include "llvmx86extensions.h"
@@ -198,6 +199,12 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
                 function->addFnAttr("target-features", features);
             }
             result = lowerAvx512(_builder, name, storage);
+        }
+        else if (triple.isX86() && name.starts_with("Avx10"))
+        {
+            Function* function = _builder.GetInsertBlock()->getParent();
+            addTargetFeatures(function, name.starts_with("Avx10v1_") ? "+avx10.1" : "+avx10.2");
+            result = lowerAvx10(_builder, name, storage);
         }
         else if (triple.isX86() && name.starts_with("Fma_"))
         {
