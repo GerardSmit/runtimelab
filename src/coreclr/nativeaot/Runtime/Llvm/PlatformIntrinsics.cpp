@@ -68,28 +68,6 @@ FCIMPLEND
 #include <intrin.h>
 #include <arm64intr.h>
 #endif
-#if defined(_MSC_VER) && !defined(__clang__)
-#include <arm64_neon.h>
-#else
-#include <arm_acle.h>
-#include <arm_neon.h>
-#endif
-
-FCIMPL4(CPU_FEATURE("+crypto") void, RhpArmSha256, uint32_t* state, const uint32_t* b, const uint32_t* c, int operation)
-{
-    uint32x4_t value = vld1q_u32(state);
-    uint32x4_t source = vld1q_u32(b);
-    // Matches Sha256.Operation in Sha256.Llvm.cs.
-    switch (operation)
-    {
-        case 0: value = vsha256hq_u32(value, source, vld1q_u32(c)); break;
-        case 1: value = vsha256h2q_u32(value, source, vld1q_u32(c)); break;
-        case 2: value = vsha256su0q_u32(value, source); break;
-        case 3: value = vsha256su1q_u32(value, source, vld1q_u32(c)); break;
-    }
-    vst1q_u32(state, value);
-}
-FCIMPLEND
 
 FCIMPL0(void, RhpArmYield)
 {
