@@ -8,6 +8,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.X86;
+using System.Threading;
 
 internal static unsafe partial class Differential
 {
@@ -38,6 +39,19 @@ internal static unsafe partial class Differential
 
             unsafe class Fuzz
             {
+                [UnmanagedCallersOnly(EntryPoint = "Collect")]
+                public static void Collect() => GC.Collect();
+
+                [UnmanagedCallersOnly(EntryPoint = "Reenter")]
+                public static int Reenter(delegate* unmanaged<int, byte*, int> callback, byte* p)
+                {
+                    // Keep a managed reference live over a nested native transition.
+                    var sentinel = new byte[32];
+                    sentinel[0] = p[0];
+                    int result = callback(-1, p);
+                    return sentinel[0] == p[0] ? result : -1;
+                }
+
                 // Check constant immediates and intermediate values kept live across iterations.
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 static void Mix(byte* p)
@@ -94,6 +108,45 @@ internal static unsafe partial class Differential
         File.WriteAllLines("methods.txt", methods.Select(EncodeName));
     }
 
+    // Attach fresh native callers and reenter through a nested unmanaged
+    // call while the same NativeAOT runtime repeatedly suspends its threads.
+    private static void StressTransitions(nint library)
+    {
+        nint run = NativeLibrary.GetExport(library, "RunCase");
+        nint reenter = NativeLibrary.GetExport(library, "Reenter");
+        var collect = (delegate* unmanaged<void>)NativeLibrary.GetExport(library, "Collect");
+        using var ready = new CountdownEvent(4);
+        int stop = 0;
+        var workers = new Thread[4];
+        for (int i = 0; i < workers.Length; i++)
+        {
+            workers[i] = new Thread(() =>
+            {
+                var nested = (delegate* unmanaged<nint, byte*, int>)reenter;
+                byte* data = stackalloc byte[BufferBytes];
+                new Span<byte>(data, BufferBytes).Fill(17);
+                if (nested(run, data) != 0)
+                    throw new Exception("Initial reverse P/Invoke failed");
+                ready.Signal();
+                do
+                {
+                    data[0]++;
+                    data[128] = data[0];
+                    if (nested(run, data) != 0)
+                        throw new Exception("Nested reverse P/Invoke failed");
+                } while (Volatile.Read(ref stop) == 0);
+            });
+            workers[i].Start();
+        }
+        ready.Wait();
+        for (int i = 0; i < 100; i++)
+            collect();
+        Volatile.Write(ref stop, 1);
+        foreach (Thread worker in workers)
+            worker.Join();
+        Console.WriteLine("Nested reverse P/Invoke passed during 100 collections");
+    }
+
     // Include the unmanaged transition and dispatcher on both sides.
     // Alternate order and report medians without a timing-based pass threshold.
     private static void Benchmark(delegate* unmanaged<int, byte*, int> stock,
@@ -110,7 +163,7 @@ internal static unsafe partial class Differential
         }
 
         double[] a = new double[21], b = new double[21];
-        foreach (byte limit in new byte[] { 0, 1, 16, 128, 255 })
+        foreach (byte limit in new byte[] { 0, 1, 2, 4, 8, 16, 128, 255 })
         {
             p[128] = limit;
             Measure(stock, p);
@@ -149,7 +202,13 @@ internal static unsafe partial class Differential
         if (!methods.Select(EncodeName).SequenceEqual(File.ReadLines("methods.txt")))
             throw new Exception("Different method inventory");
         var stock = (delegate* unmanaged<int, byte*, int>)NativeLibrary.GetExport(NativeLibrary.Load(Path.GetFullPath("stock.dll")), "RunCase");
-        var llvm = (delegate* unmanaged<int, byte*, int>)NativeLibrary.GetExport(NativeLibrary.Load(Path.GetFullPath("llvm.dll")), "RunCase");
+        nint llvmLibrary = NativeLibrary.Load(Path.GetFullPath("llvm.dll"));
+        var llvm = (delegate* unmanaged<int, byte*, int>)NativeLibrary.GetExport(llvmLibrary, "RunCase");
+        if (args[0] == "--stress-transitions")
+        {
+            StressTransitions(llvmLibrary);
+            return 0;
+        }
         // Exercise the throwing edge of a leaf whose fast path needs no unwind frame.
         int add = Array.FindIndex(methods, m => EncodeName(m) == "Avx2_Add_V256UInt64_V256UInt64");
         if (add < 0 || stock(add, null) != 5 || llvm(add, null) != 5)

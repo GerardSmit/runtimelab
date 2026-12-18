@@ -101,6 +101,7 @@ try {
         Invoke-Checked dotnet $hostDll --benchmark
     }
 
+    Invoke-Checked dotnet $hostDll --stress-transitions
     foreach ($seed in $Seeds) {
         Write-Host "Seed $seed"
         Invoke-Checked dotnet $hostDll $seed $Iterations
