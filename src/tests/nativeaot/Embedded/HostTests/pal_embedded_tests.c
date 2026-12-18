@@ -131,10 +131,37 @@ static void FutexTimedWaitTimesOut(void)
     CHECK(NowMilliseconds() - start < 1000);
 }
 
+// A pulse after registration but before the deadline must end a finite wait.
+static void* PulseMonitor(void* argument)
+{
+    LowLevelMonitor* monitor = argument;
+    SystemNative_LowLevelMonitor_Acquire(monitor);
+    SystemNative_LowLevelMonitor_Signal_Release(monitor);
+    return NULL;
+}
+
+static void MonitorTimedWaitWakesOnSignal(void)
+{
+    LowLevelMonitor* monitor = SystemNative_LowLevelMonitor_Create();
+    CHECK(monitor != NULL);
+    if (!monitor) return;
+    SystemNative_LowLevelMonitor_Acquire(monitor);
+    pthread_t worker;
+    int error = pthread_create(&worker, NULL, PulseMonitor, monitor);
+    CHECK(error == 0);
+    if (!error)
+        CHECK(SystemNative_LowLevelMonitor_TimedWait(monitor, 5000));
+    SystemNative_LowLevelMonitor_Release(monitor);
+    if (!error)
+        CHECK(pthread_join(worker, NULL) == 0);
+    SystemNative_LowLevelMonitor_Destroy(monitor);
+}
+
 int main(void)
 {
     ThreadsAreDetachedWhenTheyReturn();
     MonitorTimedWaitTimesOut();
+    MonitorTimedWaitWakesOnSignal();
     FutexTimedWaitTimesOut();
 
     if (s_failures != 0)

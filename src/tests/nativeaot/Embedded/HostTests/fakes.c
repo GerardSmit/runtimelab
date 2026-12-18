@@ -45,3 +45,11 @@ uint32_t EmbeddedPlatformCurrentProcessor(void)
 {
     return 0;
 }
+
+#ifdef TARGET_NDS
+void EmbeddedPlatformSleep(uint32_t milliseconds)
+{
+    struct timespec delay = { 0, (long)milliseconds * 1000000 };
+    nanosleep(&delay, NULL);
+}
+#endif

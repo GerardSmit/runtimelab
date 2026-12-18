@@ -13,6 +13,13 @@ while IFS= read -r obj; do objects+=("$out/${obj##*/}"); done < "$out/app.result
 cd "$out"
 boot="$sdk/libbootstrapperdll.Llvm.o"
 defines=("-DSMOKE_EXPECTED=${SMOKE_EXPECTED:-100}")
+if [[ ${CONCURRENCY:-OFF} == ON ]]; then
+    if [[ ${GAME_LOOP:-OFF} == ON || ${SMOKE_EXE:-OFF} == ON || ${FOOTPRINT:-OFF} == ON ]]; then
+        echo "Concurrency requires its own library smoke host" >&2
+        exit 1
+    fi
+    defines+=(-DCONCURRENCY)
+fi
 if [[ ${FOOTPRINT:-OFF} == ON ]]; then
     if [[ $os != horizon || ${GAME_LOOP:-OFF} == ON || ${SMOKE_EXE:-OFF} == ON ]]; then
         echo "Footprint requires a standalone horizon library" >&2
@@ -56,6 +63,7 @@ case $os in
     nds|horizon)
         export PATH="$DEVKITPRO/devkitARM/bin:$DEVKITPRO/tools/bin:$PATH"
         if [[ $os == nds ]]; then
+            if [[ ${CONCURRENCY:-OFF} == ON ]]; then libs+=(-Wl,--wrap=RhpGcPoll); fi
             # Keep the ARM9 load image below 0x022c0000 for this package heap profile.
             sed 's/LENGTH = 0x27c000/LENGTH = 0x2bc000/' "$DEVKITPRO/calico/lib/ds9.ld" > ds9-smoke.ld
             flags=(-mcpu=arm946e-s -mfloat-abi=soft -marm -specs="$DEVKITPRO/calico/share/ds9.specs")

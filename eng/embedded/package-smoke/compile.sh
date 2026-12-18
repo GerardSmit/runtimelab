@@ -52,7 +52,14 @@ else
 fi
 if [[ $os == nds ]]; then
     modules=1
-    opts+=(--runtimeknob:System.Threading.ThreadPool.MaxThreads=1 --runtimeknob:System.Threading.ThreadPool.MinThreads=1
+    # Older SDKs have no thread policy file.
+    minimum=1 maximum=1
+    if [[ -f $sdk/embedded-threads.txt ]]; then
+        read -r minimum maximum < "$sdk/embedded-threads.txt"
+        [[ $minimum =~ ^[1-9][0-9]{0,4}$ && $maximum =~ ^[1-9][0-9]{0,4}$ ]] &&
+            (( minimum <= maximum && maximum <= 32767 )) || { echo "Invalid thread pool limits" >&2; exit 1; }
+    fi
+    opts+=("--runtimeknob:System.Threading.ThreadPool.MaxThreads=$maximum" "--runtimeknob:System.Threading.ThreadPool.MinThreads=$minimum"
            --feature:Internal.Runtime.MinimalFailFast=true --feature:Internal.Runtime.SmallThreadPoolStacks=true)
 elif [[ $profile == Full ]]; then
     opts+=(--initassembly:System.Private.StackTraceMetadata)

@@ -13,6 +13,7 @@
 #include <time.h>
 
 #ifdef TARGET_WIIU
+#include <coreinit/core.h>
 #include <coreinit/debug.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
@@ -95,15 +96,23 @@ void EmbeddedPlatformYield(void)
     EmbeddedPlatformSleep(1);
 }
 
-// Wii and GameCube have one core. The Wii U PAL pins managed threads to CPU 1.
+// Wii and GameCube have one core. The default Wii U PAL pins managed threads to CPU 1.
 uint32_t EmbeddedPlatformProcessorCount(void)
 {
+#ifdef NAOT_EMBEDDED_MULTICORE
+    return OSGetCoreCount();
+#else
     return 1;
+#endif
 }
 
 uint32_t EmbeddedPlatformCurrentProcessor(void)
 {
+#ifdef NAOT_EMBEDDED_MULTICORE
+    return OSGetCoreId();
+#else
     return 0;
+#endif
 }
 
 // Each port runs one application process.
