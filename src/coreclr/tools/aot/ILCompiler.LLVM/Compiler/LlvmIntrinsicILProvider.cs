@@ -129,7 +129,8 @@ namespace ILCompiler
             if (!required && !instructionSets.IsInstructionSetOptimisticallySupported(isa))
                 return null;
 
-            bool direct = family.Name == "Sm4"u8 ||
+            bool direct = family.Name == "Sve"u8 || family.Name == "Sve2"u8 ||
+                family.Name == "SveSha3"u8 || family.Name == "SveSm4"u8 || family.Name == "Sm4"u8 ||
                 family.Name == "Sha3"u8 ||
                 family.Name == "Sha256"u8 ||
                 family.Name == "Sha1"u8 ||

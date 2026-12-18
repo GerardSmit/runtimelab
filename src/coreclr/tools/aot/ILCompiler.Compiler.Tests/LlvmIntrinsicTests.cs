@@ -140,6 +140,10 @@ namespace ILCompiler.Compiler.Tests
         [InlineData(TargetArchitecture.ARM64, "Sha256", 4, "sha2")]
         [InlineData(TargetArchitecture.ARM64, "Sha3", 18, "sha3")]
         [InlineData(TargetArchitecture.ARM64, "Sm4", 2, "sm4")]
+        [InlineData(TargetArchitecture.ARM64, "Sve", 1592, "sve")]
+        [InlineData(TargetArchitecture.ARM64, "Sve2", 913, "sve2")]
+        [InlineData(TargetArchitecture.ARM64, "SveSha3", 2, "sve_sha3")]
+        [InlineData(TargetArchitecture.ARM64, "SveSm4", 2, "sve_sm4")]
         public void ExplicitIsaLowersEveryOverload(TargetArchitecture arch, string family, int expected, string preset = null)
         {
             EcmaModule coreLib = LoadCoreLib(arch);
@@ -177,7 +181,8 @@ namespace ILCompiler.Compiler.Tests
                     }
                     var callee = (MethodDesc)body.GetObject(reader.ReadILToken());
                     Assert.NotSame(method, callee);
-                    lowered |= callee.GetName().StartsWith($"__naot_llvm_{family}_", StringComparison.Ordinal);
+                    lowered |= callee.GetName().StartsWith($"__naot_llvm_{family}_", StringComparison.Ordinal) &&
+                        callee.GetName() != "__naot_llvm_Sve_get_IsSupported";
                 }
                 Assert.True(lowered, method.ToString());
                 count++;

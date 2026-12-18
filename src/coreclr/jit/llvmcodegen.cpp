@@ -6,6 +6,7 @@
 // ================================================================================================================
 
 #include "llvm.h"
+#include "llvmffr.h"
 #include "llvmabi.h"
 
 // TODO-LLVM-Upstream: figure out how to fix these warnings in LLVM headers.
@@ -2602,9 +2603,18 @@ void Llvm::buildCall(GenTreeCall* call)
         }
     }
     CallSiteFacts callSiteFacts = getCallSiteFactsForCall(call);
+    Value* ffr = nullptr;
+    auto* callee = llvm::dyn_cast<Function>(llvmFuncCallee.getCallee());
+    if (callee != nullptr && isSveFfrEntry(callee))
+    {
+        ffr = sveFfrLocal(_builder);
+        _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), ffr), sveFfrTransfer(_builder));
+    }
     llvm::CallBase* callValue = emitCallOrInvoke(llvmFuncCallee, AsRef(argVec), callSiteFacts);
+    if (ffr != nullptr)
+        _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), sveFfrTransfer(_builder)), ffr);
     if (((call->gtCallMoreFlags & GTF_CALL_M_LLVM_TAILCALL) != 0) &&
-        canEmitMustTail(call, llvmFuncCallee.getFunctionType()) && llvm::isa<llvm::CallInst>(callValue))
+        ffr == nullptr && canEmitMustTail(call, llvmFuncCallee.getFunctionType()) && llvm::isa<llvm::CallInst>(callValue))
     {
         m_tailCalls.push_back({llvm::cast<llvm::CallInst>(callValue), _builder.GetInsertBlock()});
     }

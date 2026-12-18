@@ -67,7 +67,12 @@ namespace ILCompiler
                     if (vector.StartsWith("ValueTuple", StringComparison.Ordinal))
                         name.Append('T').Append(type.Instantiation.Length);
                     else if (vector == "Vector`1")
-                        name.Append(type.Context.Target.MaximumSimdVectorLength == SimdVectorLength.Vector512Bit ? "V512" : "V256");
+                        name.Append(type.Context.Target.MaximumSimdVectorLength switch
+                        {
+                            SimdVectorLength.Vector512Bit => "V512",
+                            SimdVectorLength.Vector256Bit => "V256",
+                            _ => "V128"
+                        });
                     else
                         name.Append('V').Append(vector.AsSpan(6, vector.IndexOf('`') - 6));
                     AppendType(name, type.Instantiation[0]);
@@ -99,11 +104,28 @@ namespace ILCompiler
             if (method.Context.Target.Architecture == TargetArchitecture.ARM64)
             {
                 string operation = marker.DiagnosticName.Substring("__naot_llvm_".Length);
+                bool sve = operation.StartsWith("Sve", StringComparison.Ordinal);
+                if (sve)
+                {
+                    // SVE length is thread-local. Never access a managed Vector<T> slot with a wider register.
+                    MetadataType type = method.Context.SystemModule.GetKnownType("System.Runtime.Intrinsics.Arm"u8, "Sve"u8);
+                    var length = emitter.NewLocal(method.Context.GetWellKnownType(WellKnownType.Int32));
+                    code.EmitLdLoca(length);
+                    code.Emit(ILOpcode.conv_u);
+                    code.Emit(ILOpcode.call, emitter.NewToken(_markers.GetOrAdd(type.GetKnownMethod("get_IsSupported"u8, null),
+                        static m => new IntrinsicMarker(m, false))));
+                    code.EmitLdLoc(length);
+                    code.EmitLdc(1);
+                    ILCodeLabel validLength = emitter.NewCodeLabel();
+                    code.Emit(ILOpcode.beq, validLength);
+                    EmitPlatformNotSupported(emitter, code, method.Context);
+                    code.EmitLabel(validLength);
+                }
                 for (int i = 0; i < sig.Length; i++)
                 {
-                    if (sig[i].Category != TypeFlags.Byte)
+                    if (!sve && sig[i].Category != TypeFlags.Byte)
                         continue;
-                    (int min, int max) = AdvSimdBounds(operation, i);
+                    (int min, int max) = sve ? SveBounds(operation, i) : AdvSimdBounds(operation, i);
                     if (i == 3 && method.Name == "DotProductBySelectedQuadruplet"u8)
                         max = ((MetadataType)sig[2]).Name == "Vector64`1"u8 ? 1 : 3;
                     if (i == 3 && operation.Contains("Rdm_", StringComparison.Ordinal))
@@ -111,7 +133,7 @@ namespace ILCompiler
                         int size = ((MetadataType)sig[2]).Name == "Vector64`1"u8 ? 8 : 16;
                         max = size / (sig[2].Instantiation[0].Category == TypeFlags.Int16 ? 2 : 4) - 1;
                     }
-                    if (method.Name == "XorRotateRight"u8)
+                    if (!sve && method.Name == "XorRotateRight"u8)
                         max = 63;
                     if (min == 0 && max == 255)
                         continue;

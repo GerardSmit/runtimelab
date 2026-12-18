@@ -27,6 +27,16 @@ internal static class LlvmCodegenTests
         TestSse(3);
         TestVectorWidths(7, 11);
         TestAdvSimd(3, 2);
+#pragma warning disable SYSLIB5003 // Exercise the experimental SVE APIs when targeted.
+        if (Sve.IsSupported)
+        {
+            Sve.SetFfr(Vector<byte>.Indices);
+            Vector<byte> mask = Sve.GetFfrByte();
+            if (mask[0] != 0 || mask[15] != byte.MaxValue ||
+                Sve.Add(Vector<int>.Indices, new Vector<int>(3))[3] != 6)
+                throw new Exception("Incorrect SVE arithmetic or first-fault state");
+        }
+#pragma warning restore SYSLIB5003
         TestAvx(3);
         TestAvx2(3);
         TestAvx512(3);

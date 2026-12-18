@@ -43,6 +43,8 @@
 #include "llvmx86extensions.h"
 #include "llvmtargetfeatures.h"
 #include "llvmadvsimd.h"
+#include "llvmsve.h"
+#include "llvmffr.h"
 #include "llvmarmcrypto.h"
 
 void Llvm::setSimdAccessAlignment(Value* loadOrStore)
@@ -180,6 +182,23 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
         Value* result = nullptr;
         if (name.consume_front("Vector_op_"))
             result = lowerVectorOperator(_builder, name, storage);
+        else if (triple.isAArch64() && name.starts_with("Sve"))
+        {
+            Function* function = _builder.GetInsertBlock()->getParent();
+            addTargetFeatures(function, name.starts_with("Sve2_") ? "+sve2" :
+                                        name.starts_with("SveSha3_") ? "+sve2-sha3" :
+                                        name.starts_with("SveSm4_") ? "+sve2-sm4" : "+sve");
+            if (name == "Sve_get_IsSupported")
+            {
+                Value* scale = _builder.CreateIntrinsic(llvm::Intrinsic::vscale, {_builder.getInt32Ty()}, {});
+                return _builder.CreateAlignedStore(scale, storage[0], llvm::Align(1));
+            }
+            if (sveUsesFfr(name))
+            {
+                storage.push_back(isSveFfrEntry(function) ? sveFfrTransfer(_builder) : sveFfrLocal(_builder));
+            }
+            result = lowerSve(_builder, name, storage);
+        }
         else if (triple.isAArch64() && name.starts_with("AdvSimd_"))
             result = lowerAdvSimd(_builder, name, storage);
         else if (triple.isX86() && (name.consume_front("Bmi1_") || name.consume_front("Bmi2_")))
