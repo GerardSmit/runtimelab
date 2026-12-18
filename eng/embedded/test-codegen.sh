@@ -88,6 +88,25 @@ if [[ $arch == powerpc ]]; then
     grep -qw fmadds "$work/estimate.asm"
 fi
 
+# Minimal must work with stock 3dsxtool. Thumb calls use word-aligned
+# literals. ARM calls must allow the linker to select BLX without a veneer.
+if [[ $os == horizon ]]; then
+    for caller in ThumbCaller ArmCaller; do
+        "${compiler[@]}" "${flags[@]}" --Os --singlemethodtypename:"EmbeddedSmoke.Motion, $assembly" \
+            --singlemethodname:"$caller" --codegenopt:ObjectWriter=native --codegenopt:LlvmHorizonThumb=1 \
+            --codegenopt:LlvmConsoleOz=1 -o:"$work/$caller.o"
+        while IFS= read -r file; do
+            [[ "$file" == *.data.* ]] || llvm-readobj --relocations "$file"
+        done < "$work/$caller.results.txt" > "$work/$caller.relocs"
+    done
+    grep -Eq '0x[[:xdigit:]]*[048cC] R_ARM_ABS32 .*__Advance' "$work/ThumbCaller.relocs"
+    grep -Eq 'R_ARM_CALL .*__ThumbCaller' "$work/ArmCaller.relocs"
+    if grep -Ew 'R_ARM_THM_CALL|R_ARM_JUMP24' "$work/"*Caller.relocs; then
+        echo "Unexpected 3DS interworking relocation" >&2
+        exit 1
+    fi
+fi
+
 # Check an integer loop in the size-oriented configuration used by games.
 # Its only volatile access is the runtime's GC trap probe.
 if [[ $os == nds ]]; then
