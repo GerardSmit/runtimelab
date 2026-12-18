@@ -146,8 +146,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- These LLVM options are public and supported. -->
     <WasmEnableJSBigIntIntegration Condition="'$(WasmEnableJSBigIntIntegration)' == ''">true</WasmEnableJSBigIntIntegration>
     <WasmEnableNonTrappingFloatToIntConversions Condition="'$(WasmEnableNonTrappingFloatToIntConversions)' == ''">true</WasmEnableNonTrappingFloatToIntConversions>
-    <!-- SIMD (Vector128 acceleration, "v128" instructions) is experimental and incomplete, so it is opt-in. -->
-    <WasmEnableSIMD Condition="'$(WasmEnableSIMD)' == ''">false</WasmEnableSIMD>
+    <!-- NAOT-LLVM: Use SIMD128 on browser and WASI unless the application targets a scalar engine. -->
+    <WasmEnableSIMD Condition="'$(WasmEnableSIMD)' == '' and ('$(_targetOS)' == 'browser' or '$(_targetOS)' == 'wasi') and !$(IlcInstructionSet.Contains('-simd128'))">true</WasmEnableSIMD>
     <IlcInstructionSet Condition="'$(WasmEnableSIMD)' == 'true' and '$(IlcInstructionSet)' == ''">simd128</IlcInstructionSet>
     <IlcInstructionSet Condition="'$(WasmEnableSIMD)' == 'true' and !$(IlcInstructionSet.Contains('simd128'))">$(IlcInstructionSet),simd128</IlcInstructionSet>
     <!-- Most browsers support WASM EH, so we enable it by default. This is aligned with the upstream behavior. -->
