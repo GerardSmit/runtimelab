@@ -73,6 +73,9 @@ static void InitializeConsoleTargets()
     LLVMInitializePowerPCTarget();
     LLVMInitializePowerPCTargetMC();
     LLVMInitializePowerPCAsmPrinter();
+    // The console SDKs reject the hinted bclr encodings emitted by LLVM for the 750.
+    if (auto* option = llvm::cl::getRegisteredOptions().lookup("ppc-use-branch-hint"))
+        option->addOccurrence(0, "ppc-use-branch-hint", "false");
     LLVMInitializeMipsTargetInfo();
     LLVMInitializeMipsTarget();
     LLVMInitializeMipsTargetMC();
