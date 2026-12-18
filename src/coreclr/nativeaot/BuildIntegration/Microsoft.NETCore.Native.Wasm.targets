@@ -108,6 +108,9 @@ The .NET Foundation licenses this file to you under the MIT license.
        wasm-opt. It keeps the methods that have stack trace data from being inlined, and leaves out the passes that
        merge similar and identical functions, so their frames stay. -->
   <PropertyGroup>
+    <!-- NAOT-LLVM: Post-link rewriting invalidates native debug locations. -->
+    <WasmOptimizeModule Condition="'$(WasmOptimizeModule)' == '' and '$(_targetOS)' == 'browser' and '$(Optimize)' == 'true' and '$(NativeDebugSymbols)' != 'true' and '$(WasmEmitSourceMap)' != 'true'">true</WasmOptimizeModule>
+    <WasmOptimizeModuleFlags Condition="'$(WasmOptimizeModuleFlags)' == '' and '$(OptimizationPreference)' == 'Speed'">-O3</WasmOptimizeModuleFlags>
     <WasmOptimizeModuleFlags Condition="'$(WasmOptimizeModuleFlags)' == ''">-Oz</WasmOptimizeModuleFlags>
   </PropertyGroup>
 
