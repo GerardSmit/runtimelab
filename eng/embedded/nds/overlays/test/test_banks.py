@@ -40,9 +40,31 @@ class TestPlanner(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'NDS160'):
             banks.conflicts({}, ['bad'])
 
+    def test_no_io_closure(self):
+        groups = {'a': {'outer': ['resident']}, 'b': {'inner': []}, 'c': {'other': ['outer']}}
+        routes = {'resident': ['inner']}
+        banks.conflicts(groups, ['a', 'b'], routes, ['a'])
+        for locked, calls in [(['a'], routes), (['a', 'b'], {}), (['b'], routes)]:
+            with self.assertRaisesRegex(ValueError, 'NDS160'):
+                banks.conflicts(groups, locked, calls, ['a'])
+
+    def test_direct_chain(self):
+        groups = {'a': {'a': ['b']}, 'b': {'b': ['c']}, 'c': {'c': ['a']}}
+        graph = banks.conflicts(groups)
+        cfg = dict(slots=2, bytes=512)
+        with self.assertRaisesRegex(ValueError, 'NDS121.*1536 B.*1024 B'):
+            banks.check_slots(groups, graph, cfg)
+        banks.check_slots(groups, graph, dict(cfg, restoreOnReturn=True))
+        banks.check_slots(groups, graph, dict(cfg, slots=3))
+
+    def test_bad_certificate(self):
+        for colors in [None, {}, {'a': True}, {'a': 1}, {'a': 0, 'extra': 0}]:
+            with self.assertRaisesRegex(ValueError, 'NDS170'):
+                banks.verify({'a': set()}, colors, 1)
+
     def test_order_and_relocation(self):
         entries = [dict(name=n, size=8, bank=None, calls=[]) for n in 'abcd']
-        self.assertEqual(banks.group(entries, 16, {'c': 20, 'a': 10}), {'@0': 16, '@1': 16})
+        self.assertEqual(banks.group(entries, 24, {'c': 20, 'a': 10}), {'@0': 24, '@1': 24})
         self.assertEqual(entries[0]['bank'], entries[2]['bank'])
         self.assertEqual(banks.fingerprint(b'abcd1234', [4]), banks.fingerprint(b'abcd4321', [4]))
         self.assertNotEqual(banks.fingerprint(b'abcd1234', [4]), banks.fingerprint(b'xbcd1234', [4]))
@@ -50,9 +72,35 @@ class TestPlanner(unittest.TestCase):
     def test_native_loader(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/'cache'
-            subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
-                            '-I', HERE, HERE/'cache.c', '-o', path], check=True)
-            subprocess.run([path], check=True)
+            for mode in (0, 1):
+                subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
+                                f'-DRESTORE_ON_RETURN={mode}', '-I', HERE, HERE/'cache.c',
+                                '-o', path], check=True)
+                subprocess.run([path], check=True)
+
+    def test_resident_callback(self):
+        graph = {'a': {'outer': ['resident']}, 'b': {'inner': []}, 'c': {'other': []}}
+        calls = banks.Calls(closed=True)
+        for entries in graph.values():
+            for name, edges in entries.items():
+                calls.add(name, edges)
+        calls.add('resident', ['*'])
+        calls.add('callback', ['inner'])
+        calls.addresses.add('callback')
+        selected = {'outer', 'inner', 'other'}
+        routes, exposed = calls.summarize(selected)
+        self.assertEqual(exposed, 1)
+        self.assertEqual(banks.conflicts(graph, routes=routes)['a'], {'b'})
+        calls.closed = False
+        routes, _ = calls.summarize(selected)
+        self.assertEqual(banks.conflicts(graph, routes=routes)['a'], {'b', 'c'})
+
+    def test_restore_with_preload(self):
+        graph = {'a': {'b', 'c'}, 'b': {'a', 'c'}, 'c': {'a', 'b'}}
+        capacity = banks.capacity_graph(graph, dict(restoreOnReturn=True, preload=['a']))
+        self.assertEqual(capacity, {'a': {'b', 'c'}, 'b': {'a'}, 'c': {'a'}})
+        with self.assertRaisesRegex(ValueError, 'NDS122'):
+            banks.color(capacity, dict.fromkeys(capacity, 1), 1)
 
     def test_trace(self):
         with tempfile.TemporaryDirectory() as temp:

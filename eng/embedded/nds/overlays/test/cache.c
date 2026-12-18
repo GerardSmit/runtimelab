@@ -34,7 +34,12 @@ static bool read_bank(Bank b, unsigned char* dest)
 int main(void)
 {
     for (unsigned i = 0; i < BANK_COUNT; i++)
-        nds_directory[i] = (Bank){i, 1, (2166136261u ^ i) * 16777619u};
+    {
+        uint32_t hash = (2166136261u ^ i) * 16777619u;
+        for (unsigned j = 1; j < 8; j++)
+            hash *= 16777619u;
+        nds_directory[i] = (Bank){i, 8, hash};
+    }
     uintptr_t parent = nds_enter(0, 123);
     for (unsigned i = 0; i < 10000; i++)
     {
@@ -43,11 +48,25 @@ int main(void)
         assert(*(unsigned char*)(entry - 1) == id);
         assert(entry == nds_enter(id, 77));
         assert(nds_leave() == 77);
+#if RESTORE_ON_RETURN
+        unsigned other = id == 1 ? 2 : 1;
+        assert(nds_enter(other, 10) == parent);
+        assert(*(unsigned char*)(parent - 1) == other);
+        assert(nds_enter(0, 20) == parent);
+        assert(*(unsigned char*)(parent - 1) == 0);
+        assert(nds_leave() == 20 && *(unsigned char*)(parent - 1) == other);
+        assert(nds_leave() == 10 && *(unsigned char*)(parent - 1) == 0);
+#else
         EXPECT_FAULT(1, nds_enter(id == 1 ? 2 : 1, 10));
+#endif
         assert(nds_leave() == i);
         assert(location[0] && *(unsigned char*)(parent - 1) == 0);
     }
+#if RESTORE_ON_RETURN
+    assert(nds_restores == 20000 && nds_loads == 50001 && nds_peak == 4);
+#else
     assert(nds_loads == 10001 && nds_hits == 10000 && nds_peak == 3);
+#endif
     assert(nds_layout == LAYOUT_ID && nds_count == 8 && nds_dropped);
     assert(nds_events[0] == 0x80000000 && nds_events[1] == 0x80000001 && nds_events[2] == 1);
     assert(nds_events[3] == 0x40000000);

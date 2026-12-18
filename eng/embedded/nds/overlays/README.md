@@ -21,6 +21,7 @@ cp "$ov/test/Entities.csproj" "$ov/test/Entities.cs" "$OUT/src/"
 dotnet build "$OUT/src/Entities.csproj" -c Release \
   -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false
 bash "$smoke/compile.sh" nds "$OUT/src/bin/Release/net11.0/Entities.dll"
+python3 -B "$ov/test/publish.py" "$OUT" -v
 export NDS_OVERLAY_RULES="$ov/test/entities.json"
 NDS_CODE_MODE=Plan bash "$smoke/link.sh" nds
 NDS_CODE_MODE=Overlay bash "$smoke/link.sh" nds
@@ -29,7 +30,15 @@ NDS_CODE_MODE=Overlay bash "$smoke/link.sh" nds
 With a runtime-only SDK supply the two reference sets as described in the package guide.
 Static is the default. Plan writes overlay-plan/plan.json and leaves the previous ROM alone.
 Overlay writes banks/plan.json, transformed copies of the input objects, a linked app.elf
-and a checked app.nds. A failed build can leave an older app.nds in place.
+and a checked app.nds. Static and Overlay package into a temporary directory on the
+output filesystem. Both check the ARM9 bytes against the linked ELF and check the
+ARM7 range. Overlay also checks the NitroFS bank payload. Only a successful check
+replaces app.nds. Always check the exit status because a previous ROM survives
+failure and intermediate files such as app.elf may already have changed.
+
+The publish test uses temporary copies of the compiled Entities objects. It exercises
+all [publish diagnostics](../overlays.md#publish-failures), including a linker overflow,
+a failed packager and corrupt output. It does not need an emulator.
 
 Run app.nds in DS mode. In melonDS DS disable the homebrew SD card and use the interpreter
 for the tested cartridge path. A flashcard or argv-based launch needs a working filesystem
@@ -56,6 +65,32 @@ link.sh with the new NDS_OVERLAY_RULES. The large fixture uses ten consecutive t
 pack together in the tested build. Other orderings can miss repeatedly even with the same
 number of live objects. Load counts are workload and compiler dependent.
 
+Use `generate.py --wide` with the same hundred.json rules to test 600 implementations
+and dispatch to the final ten. This exercises the second group of resident Thumb gates.
+
+## Reduce DS memory at compile time
+
+Rebuild ILC and its LLVM32 JIT together. Both switches below are optional. Set them
+when running compile.sh, then link the resulting objects with the same SDK.
+
+```bash
+NDS_STATIC_TYPES=ON NDS_MOVABLE_CODE=ON bash "$smoke/compile.sh" nds \
+  "$OUT/src/bin/Release/net11.0/Entities.dll"
+```
+
+* NDS_STATIC_TYPES selects `--feature:Internal.Runtime.NdsStaticTypes=true` with
+  `--reflectiondata:none`. Use it only when the program needs neither runtime type
+  construction nor reflection execution. Omit System.Private.TypeLoader and
+  System.Private.Reflection.Execution from any explicit references as well as root
+  and initialization lists. With a runtime-only SDK pass CoreLib and the framework
+  set separately. The compiler rejects the incompatible assemblies. It omits the
+  reverse lookup tables for constructed types, methods and statics while preserving
+  dispatch cells, native references, method tables and live generic dictionaries.
+* NDS_MOVABLE_CODE selects `--codegenopt:LlvmNdsThumb=2`. This disables switch
+  jump tables and shares allocation helpers under size optimization. More bodies
+  can move without embedding code addresses. Check the linked result, since a
+  chain of comparisons can increase code size and execution time.
+
 ## Select code
 
 Use [grouped.json](test/grouped.json) as a starting point. Use full ILC symbol names
@@ -65,13 +100,16 @@ because selected sections are retained. The plan considers candidates before lin
 | JSON field | Meaning |
 | --- | --- |
 | slots | Number of interchangeable slots, 1 through 255. |
-| bytes | Uncompressed bytes per slot, a positive multiple of 32. Includes local call veneers. |
+| bytes | Uncompressed bytes per slot, a positive multiple of 32. Includes local call veneers and four bytes of offset data per entry. |
 | depth | Maximum simultaneously active gated calls including recursion. Exceeding it stops execution. |
 | reserve | Minimum free bytes below 0x02380000 after resident sections and the full cache. |
 | banks | Required groups of methods selected by full-match Python regular expressions. Ambiguous or unmatched rules fail. An empty object allows automatic grouping only. |
 | auto | Optional full-match expression for other candidates. Ineligible bodies stay resident and appear in the report. |
 | weights | Optional map from full method names to nonnegative counts for packing priority. |
 | preload | Optional list of named banks loaded before managed startup and locked until shutdown. Each consumes a permanent slot. |
+| noIo | Optional list of named phase roots. Each root and every bank it can call must be in preload. Opaque calls can require all banks. This covers overlay reads only, not game or host I/O. |
+| closedCalls | Optional audited host contract for narrowing indirect edges. Defaults to false. |
+| restoreOnReturn | Optional synchronous caller restoration on cache saturation. Defaults to false. |
 
 A zero-entry plan fails. The script checks the Calico boot span and runtime high-water
 address separately. NDS_RUNTIME_RESERVE adds headroom (default 16384 bytes) to the linked
@@ -79,11 +117,39 @@ host's NativeAOT window and main stack. The linker also enforces the rules file'
 These are minimum bounds. Include the game's other arenas and platform requirements when
 choosing the reserve. A successful link cannot bound arbitrary dynamic allocations.
 
-If placement fails, inspect conflicts and each entry's calls in plan.json. The asterisk denotes
-an indirect target. A call outside the selected set can potentially reenter any bank unless
-it is a known non-callback compiler helper. The planner propagates nested calls, checks a
+If placement fails, inspect conflicts, routes and each entry's calls in plan.json. The
+planner follows direct calls through resident ILC bodies. An asterisk denotes indirect
+dispatch and a question mark denotes an opaque transfer. By default an unknown native
+call or indirect target can reenter any bank. The planner propagates nested calls, checks a
 coloring certificate and rejects a conflict it cannot place. This conservative policy can
 reject valid games. A failed coloring does not establish a minimum RAM requirement.
+
+Enable closedCalls only after verifying that all callable managed pointers, including
+those passed through native code, originate in ILC address relocations or exported
+symbols visible in the object set. Include every ILC partition. Native imports must
+only call back through those roots. Private aliases in a host, synthetic addresses
+or unlisted modules invalidate this assumption. The analysis retains the closure of
+all addressable targets, including their resident callees. It never uses observed
+classes to exclude unobserved implementations.
+
+## Test synchronous restoration
+
+Set restoreOnReturn to true and slots to 1 in a copy of entities.json or exceptions.json.
+The loader uses idle slots first. If every unlocked slot has live callers, it records
+the current bank and pin count in the resident activation frame. On return it reloads
+that bank into exactly the same slot and verifies its checksum before exposing the
+saved return address. Each nested replacement adds another restoration obligation.
+Preloaded banks stay locked. The plan retains the original conflicts for inspection.
+The capacity check now requires space for every locked bank and one reusable slot if
+any unlocked banks exist. The depth limit remains mandatory.
+
+This mode assumes strictly nested synchronous calls and emulated exceptions. No code,
+exception walker, profiler, DMA or interrupt may read a suspended body's bytes or jump
+to a suspended return address. Only gate addresses may escape. The packer excludes
+methods that materialize the PC using Thumb ADR or high-register PC operations. It
+cannot prove these conditions for arbitrary native code. Restoring a caller can cause
+two storage reads per nested call. Measure worst-frame time before using this mode.
+The nds_restores counter counts the extra reads, which also contribute to nds_loads.
 
 ## Record a development trace
 
@@ -103,7 +169,10 @@ targets. Counters do not measure storage latency.
 
 ## Implementation boundary
 
-The packager redirects global Thumb function symbols to resident ARM entry points.
+The packager redirects global Thumb function symbols to four-byte resident Thumb gates.
+Every 510 gates share a bridge to the ARM wrapper. The wrapper computes the ordinal from
+the gate PC. Only bank boundaries stay resident. The per-method offsets travel in the
+checksummed bank and the runtime checks them before branching.
 A gate saves the caller's return address in a bounded activation stack. It restores the
 original stack arguments, calls the pinned Thumb body and returns through resident cleanup.
 External Thumb calls use PC-relative calls to local absolute-address veneers, so a body
@@ -128,6 +197,7 @@ nds_fault in RAM.
 | 4 or 5 | Wrong context, reentry, exhausted activation capacity or bad entry |
 | 6 through 8 | Invalid bank, entry offset or cache mapping |
 | 9 through 11 | Unbalanced exit, invalid pin or preload during an activation |
+| 12 or 13 | Invalid installation or inconsistent caller restoration |
 
 This is a package-link experiment. It does not yet include the complete ILC provenance
 analysis, per-phase no-I/O proof, independent native control-flow verifier, emergency

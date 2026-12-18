@@ -63,6 +63,26 @@ namespace ILCompiler
             context.LlvmStructClassifier = LlvmStructClassifiers.Create(context.Target, int128ByValue);
         }
 
+        private MetadataManagerOptions GetLlvmMetadataOptions(CompilerTypeSystemContext context, Dictionary<string, bool> switches)
+        {
+            if (!switches.TryGetValue("Internal.Runtime.NdsStaticTypes", out bool enabled) || !enabled)
+                return default;
+
+            if (!context.Target.IsLlvmCodegen || context.Target.Architecture != TargetArchitecture.ARM ||
+                !System.Array.Exists(Get(_command.CodegenOptions), o => o == "LlvmConsole=nds") ||
+                Get(_command.ReflectionData) != "none" || Get(_command.ScanReflection))
+                throw new CommandLineException("NdsStaticTypes requires the DS LLVM backend and --reflectiondata:none without --scanreflection.");
+
+            foreach (string assembly in new[] { "System.Private.TypeLoader", "System.Private.Reflection.Execution" })
+            {
+                if (context.InputFilePaths.ContainsKey(assembly) || context.ReferenceFilePaths.ContainsKey(assembly) ||
+                    System.Array.Exists(Get(_command.InitAssemblies), a => assembly.Equals(a, System.StringComparison.OrdinalIgnoreCase)))
+                    throw new CommandLineException($"NdsStaticTypes cannot include {assembly}.");
+            }
+
+            return MetadataManagerOptions.OmitTypeLoaderLookups;
+        }
+
         private static void AddInternalLlvmFeatureSwitches(CompilerTypeSystemContext context, Dictionary<string, bool> featureSwitches)
         {
             if (!context.Target.IsLlvmCodegen)

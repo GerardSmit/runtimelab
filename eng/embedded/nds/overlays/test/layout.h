@@ -6,4 +6,4 @@
 #define BANK_COUNT 4
 #define ENTRY_COUNT 4
 static const bool locked[BANK_COUNT] = {false};
-static const Entry entries[] = {{0, 0}, {1, 0}, {2, 0}, {3, 0}};
+static const unsigned first[BANK_COUNT+1] = {0, 1, 2, 3, 4};

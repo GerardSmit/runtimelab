@@ -398,7 +398,10 @@ class RuntimeHelpers
         }
         // Group direct EEType references by physical size. Retarget only the
         // original sites so the specialized slow paths still call the runtime.
-        bool share = (JitConfig.LlvmConsoleOz() != 0) && IsHorizonTarget(module.getTargetTriple(), true);
+        const auto& triple = module.getTargetTriple();
+        bool share = (JitConfig.LlvmConsoleOz() != 0) &&
+                     (IsHorizonTarget(triple, true) ||
+                      (JitConfig.LlvmNdsThumb() == 2 && GetConsoleCpu(triple) == ConsoleCpu::Arm9));
         Function* fn = redirect(helper, /* takesThread */ true, /* redirectAll */ true, share);
         if (!array && !compactSizes.empty())
         {

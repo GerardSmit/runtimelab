@@ -9,7 +9,10 @@ out=${OUT:-$repo/artifacts/package-smoke/$os}
 mkdir -p "$out"
 compiler=("${ILC:-ilc}")
 if [[ ${compiler[0]} == *.dll ]]; then compiler=(dotnet "${compiler[0]}"); fi
-if [[ $# -eq 0 ]]; then
+static_types=${NDS_STATIC_TYPES:-OFF}
+if [[ $os == nds && $static_types == ON && $# -eq 0 ]]; then
+    set -- "-r:$sdk/llvm/System.Private.CoreLib.dll" "-r:$sdk/framework/*.dll"
+elif [[ $# -eq 0 ]]; then
     set -- "-r:$sdk/llvm/*.dll" "-r:$sdk/framework/*.dll"
 fi
 opts=()
@@ -81,20 +84,29 @@ if [[ ${DEPENDENCY_GRAPH:-OFF} == ON ]]; then
     opts+=("--dgmllog:$out/compile.dgml" "--scandgmllog:$out/scan.dgml")
 fi
 case $os in
-    nds) arch=arm; opts+=(--codegenopt:LlvmNdsThumb=1 --codegenopt:LlvmConsoleOz=1) ;;
+    nds)
+        arch=arm
+        thumb=1
+        if [[ ${NDS_MOVABLE_CODE:-OFF} == ON ]]; then thumb=2; fi
+        opts+=("--codegenopt:LlvmNdsThumb=$thumb" --codegenopt:LlvmConsoleOz=1)
+        ;;
     horizon|vita) arch=arm ;;
     wii|gamecube) arch=powerpc ;;
     wiiu) arch=powerpc; opts+=(--codegenopt:LlvmPpcDisableCrBits=1) ;;
     psp) arch=mipsel ;;
     *) exit 2 ;;
 esac
+reflection=(--initassembly:System.Private.TypeLoader --initassembly:System.Private.Reflection.Execution --scanreflection)
+if [[ $os == nds && $static_types == ON ]]; then
+    reflection=(--reflectiondata:none --feature:Internal.Runtime.NdsStaticTypes=true)
+fi
 "${compiler[@]}" "$app" "$@" "${opts[@]}" --targetos:linux --targetarch:"$arch" --codegen:llvm \
     --codegenopt:LlvmConsole="$os" --codegenopt:ObjectWriter=native --codegenopt:JitVerifyLlvmIR=1 \
     --feature:System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault=false \
     --codegenopt:MaxLlvmModuleCount="$modules" --codegenopt:LlvmExceptionHandlingModel=emulated \
     --export-unmanaged-entrypoints --generateunmanagedentrypoints:System.Private.CoreLib,HIDDEN \
     --directpinvoke:__Internal --directpinvoke:libSystem.Native --initassembly:System.Private.CoreLib --Os \
-    --initassembly:System.Private.TypeLoader --initassembly:System.Private.Reflection.Execution --scanreflection --resilient \
+    "${reflection[@]}" --resilient \
     --feature:System.Globalization.Invariant=true --feature:System.Resources.UseSystemResourceKeys=true \
     --feature:System.Diagnostics.Tracing.EventSource.IsSupported=false \
     --feature:System.Diagnostics.Tracing.EventSource.EnableActivityTracking=false \

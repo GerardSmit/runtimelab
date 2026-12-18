@@ -81,7 +81,13 @@ Battle can use 862 KiB of distinct code over time (310 + 190 + 210 + 72 + 80). I
 
 A synchronous Field.Tick calling Battle.Tick also retains Field. A resident helper between them does not break the chain. For same-slot transitions, return a request to a resident dispatcher, then dispatch on the next iteration. Alternatively give them distinct slots if they fit. Do not silently rewrite an arbitrary call into a deferred operation. That would change return values, exceptions and ordering.
 
-For a growing battle, split independent phases at real calls or returns. Keep battle state in ordinary heap objects. If one method itself exceeds the largest available slot, try size optimization, controlled outlining with a fresh proof, or a source split. A method cannot straddle mutually exclusive banks. If a truly simultaneous working set is too large, reject the layout. Reloading callers on return would need a different continuation and unwind ABI, outside this design.
+For a growing battle, split independent phases at real calls or returns. Keep battle state in ordinary heap objects. If one method itself exceeds the largest available slot, try size optimization, controlled outlining with a fresh proof, or a source split. A method cannot straddle mutually exclusive banks. If a truly simultaneous working set is too large, reject the layout.
+
+### Optional synchronous restoration
+
+The [experimental restoration mode](overlays/README.md#test-synchronous-restoration) has a narrower execution contract than the default pinning model. It permits a suspended return PC to point into a temporarily absent bank only while its sole path back crosses the resident gate that owes the restoration. No other user of that address is permitted. An active native walker or saved pointer into a suspended body would violate this requirement.
+
+At saturation every unlocked slot is active. Always suspend the same unlocked slot and save its bank and activation count in the entering frame. Deeper hits on any occupied slot return with that slot still pinned by its earlier owner. Deeper misses must therefore suspend the same slot again. By induction on nested returns, the exact prior bytes and pin count are restored before each caller resumes. The proof requires synchronous control flow, checked loads and a bounded activation stack. Preloaded banks cannot be suspended. Emulated exceptions must unwind through the same gate returns, including exceptions raised while filtering. A failed restoration stops in resident code.
 
 ## Build pipeline
 
@@ -183,21 +189,25 @@ A development-only trace records frame, timestamp, call site, resolved destinati
 
 Use profiles only for ordering, grouping, residency and optional prefetch. A legal but frequently alternating pair may need separate slots even if sharing is safe. Allow a host-defined no-I/O phase with a verified preloaded closure and a build error if it does not fit. For ordinary gameplay use measured performance thresholds in CI. A static fit guarantee does not bound storage latency.
 
-### Example publish failures
+### Publish failures
 
-| Proposed code | Example diagnosis | Action |
+The [package tests](overlays/README.md#run-the-custom-collection-test) exercise these checks.
+They cover the single-threaded package host. The checks cannot prove arbitrary stack
+use, native callback behavior or storage progress.
+
+| Code | Package check | Action |
 | --- | --- | --- |
 | NDS100 | Static boot span 3,145,728 B exceeds 2,867,200 B by 278,528 B | Inspect breakdown, trim or enable overlay planning |
 | NDS110 | Fixed allocations exceed physical RAM even with zero bank space | Reduce resident metadata, data or host reservations |
-| NDS120 | Field.Tick → host.Dispatch → Battle.Tick would replace active slot A | Return to the resident loop first or use different slots |
-| NDS121 | Battle → Damage → Animation requires at least 710 KiB for these fixed groups, budget 640 KiB | Split a group, shrink code or defer a phase |
-| NDS122 | No assignment found within search budget | Show best attempt, blocking edges and unresolved gap |
+| NDS120 | Two possibly live banks compete for the only unlocked slot | Add a slot or enable synchronous restoration where supported |
+| NDS121 | Locked banks and working space or a direct call chain exceed slot capacity | Reduce preloads, regroup methods or add slots |
+| NDS122 | Greedy placement failed without a more specific diagnosis | Inspect conflicts in plan.json. This does not prove that every assignment fails. |
 | NDS130 | Unknown callback target at a named import or escaping bank address | Supply a verifiable contract or keep affected code resident |
 | NDS140 | Final veneers or payload alignment exceed slot capacity | Replan from final sizes and report largest contributors |
-| NDS150 | Unsupported unwind, reentry or suspended context | Keep path resident or implement validated support |
+| NDS150 | Concurrent or thread-stress host requested with overlays | Use the single-threaded host or Static |
 | NDS160 | No-I/O phase can reach a bank outside the reserved set | Expand the preloaded set or move dispatch beyond the phase |
-| NDS170 | Pool capacity certificate or address variant is missing | Repack, grow the pool or use fixed slots |
-| NDS180 | Stack guard, loader progress or memory ownership cannot be verified | Supply enforceable bounds and an audited host contract |
+| NDS170 | Capacity certificate is incomplete, inconsistent or stale | Regenerate the plan and relink |
+| NDS180 | Missing or empty host stack or memory window, or invalid ARM7 range | Check the host symbols and ARM7 image |
 
 Recompute the proof on every publish. A new scene that fits an existing mutually exclusive slot may increase only ROM, directory, stubs and type data. A new virtual implementation, callback or static initializer can introduce a new conflict even when code size barely changes. A new effect can increase the largest bank. Check all three cases automatically.
 

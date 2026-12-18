@@ -7,10 +7,16 @@
 .global nds_gate
 .type nds_gate, %function
 nds_gate:
-    /* ip is the entry index. Keep stack arguments at their original SP.
+    /* Each four-byte Thumb gate captures its PC (gate address + 4).
+       Subtract two bridge words for each complete 512-word group.
+       Keep stack arguments at their original SP.
        The resident activation stack holds the caller's LR across the call. */
     push {r0-r3, ip, lr}
-    mov r0, ip
+    ldr r0, =nds_entries + 4
+    sub r0, ip, r0
+    lsr r0, r0, #2
+    lsr r1, r0, #9
+    sub r0, r0, r1, lsl #1
     mov r1, lr
     bl nds_enter
     mov ip, r0

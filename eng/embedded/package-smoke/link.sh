@@ -114,20 +114,30 @@ case $os in
                 *) echo "NDS_CODE_MODE must be Static, Plan or Overlay" >&2; exit 1 ;;
             esac
             arm-none-eabi-gcc "${flags[@]}" -DDS -D__NDS__ -DARM9 -I"$DEVKITPRO/libnds/include" -I"$DEVKITPRO/calico/include" "${defines[@]}" -c "$host" -o host.o
-            arm-none-eabi-g++ "${flags[@]}" -T ds9-smoke.ld -Wl,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -L"$DEVKITPRO/libnds/lib" -L"$DEVKITPRO/calico/lib" -lnds9 -lcalico_ds9 -lm -Wl,--end-group
+            if ! arm-none-eabi-g++ "${flags[@]}" -T ds9-smoke.ld -Wl,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -L"$DEVKITPRO/libnds/lib" -L"$DEVKITPRO/calico/lib" -lnds9 -lcalico_ds9 -lm -Wl,--end-group 2>nds-link.log; then
+                cat nds-link.log >&2
+                if grep -Eq 'region .lma9. overflowed' nds-link.log; then
+                    echo "NDS100 ARM9 boot image exceeds linker capacity" >&2
+                fi
+                if grep -Eq 'region .main. overflowed' nds-link.log; then
+                    echo "NDS110 ARM9 resident allocations exceed main RAM" >&2
+                fi
+                exit 1
+            fi
+            cat nds-link.log >&2
             if [[ $mode == Overlay ]]; then
                 python3 "$overlay/banks.py" pack --out banks app.elf
             fi
             python3 "$overlay/banks.py" budget --reserve "${NDS_RUNTIME_RESERVE:-16384}" app.elf
             python3 "${host%/*}/specialize-arm-unwind.py" "$os" app.elf
             validate_instructions
-            if [[ $mode == Overlay ]]; then
-                ndstool -c banks/candidate.nds -9 app.elf -7 "$DEVKITPRO/calico/bin/ds7_maine.elf" "${rom[@]}"
-                python3 "$overlay/banks.py" verify-rom --out banks banks/candidate.nds
-                mv -f banks/candidate.nds app.nds
-            else
-                ndstool -c app.nds -9 app.elf -7 "$DEVKITPRO/calico/bin/ds7_maine.elf"
-            fi
+            stage=$(mktemp -d .nds-publish.XXXXXX)
+            trap 'rm -f -- "$stage/app.nds"; rmdir -- "$stage"' EXIT
+            verify=(--static)
+            if [[ $mode == Overlay ]]; then verify=(--out banks); fi
+            "${NDSTOOL:-ndstool}" -c "$stage/app.nds" -9 app.elf -7 "$DEVKITPRO/calico/bin/ds7_maine.elf" "${rom[@]}"
+            python3 "$overlay/banks.py" verify-rom --elf app.elf "${verify[@]}" "$stage/app.nds"
+            mv -f -- "$stage/app.nds" app.nds
         else
             if [[ ${FOOTPRINT:-OFF} == ON && ${MEASURE:-OFF} == ON ]]; then
                 libs+=(-Wl,--wrap=RhpGcPoll)

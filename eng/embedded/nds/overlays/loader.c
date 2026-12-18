@@ -10,12 +10,19 @@
 #include <calico/arm/cache.h>
 #endif
 
-typedef struct { uint32_t bank, offset; } Entry;
 typedef struct { uint32_t offset, size, checksum; } Bank;
 typedef struct { uint32_t bank, pins; bool used; } Slot;
-typedef struct { uintptr_t caller; unsigned slot; } Activation;
 
 #include "layout.h"
+
+typedef struct
+{
+    uintptr_t caller;
+    unsigned slot;
+#if RESTORE_ON_RETURN
+    unsigned suspended, pins;
+#endif
+} Activation;
 
 // Patched by the packer after resident addresses have been resolved.
 #ifndef NDS_OVERLAY_TEST
@@ -32,6 +39,9 @@ static unsigned location[BANK_COUNT]; // 1-based, zero means absent
 static unsigned depth, hand;
 static bool loading;
 volatile unsigned nds_loads, nds_hits, nds_peak, nds_fault;
+#if RESTORE_ON_RETURN
+volatile unsigned nds_restores;
+#endif
 
 #if NDS_TRACE_ENTRIES
 // Keep the first events in order. Never silently lose a prefix or accept
@@ -95,13 +105,21 @@ static unsigned victim(void)
             return s;
         slots[s].used = false;
     }
+#if RESTORE_ON_RETURN
+    // At saturation every unlocked slot has live callers. Use the same
+    // lane until the nested chain unwinds. Other pinned slots stay intact.
+    for (unsigned s = 0; s < SLOT_COUNT; s++)
+        if (!locked[slots[s].bank - 1])
+            return s;
+#endif
     fail(1);
 }
 
-static unsigned load(unsigned id, Bank b)
+static void install(unsigned s, unsigned id, Bank b)
 {
-    unsigned s = victim();
     loading = true;
+    if (!b.size || b.size > SLOT_BYTES || location[id])
+        fail(12);
     if (slots[s].bank)
         location[slots[s].bank - 1] = 0;
     slots[s].bank = 0;
@@ -119,7 +137,6 @@ static unsigned load(unsigned id, Bank b)
     slots[s].bank = id + 1;
     location[id] = s + 1;
     nds_loads++;
-    return s;
 }
 
 void nds_preload(void)
@@ -133,7 +150,10 @@ void nds_preload(void)
         Bank b = nds_directory[id];
         if (!b.size || b.size > SLOT_BYTES)
             fail(7);
-        load(id, b);
+        unsigned s = victim();
+        if (slots[s].pins)
+            fail(11);
+        install(s, id, b);
         loading = false;
     }
 }
@@ -149,30 +169,58 @@ uintptr_t nds_enter(unsigned index, uintptr_t caller)
 #endif
     if (loading || depth >= MAX_DEPTH || index >= ENTRY_COUNT)
         fail(5);
-    Entry e = entries[index];
-    if (e.bank >= BANK_COUNT)
+    // Gates are sorted by bank. Only the range boundaries stay resident.
+    unsigned id = 0, end = BANK_COUNT;
+    while (id + 1 < end)
+    {
+        unsigned mid = id + (end - id) / 2;
+        if (first[mid] <= index)
+            id = mid;
+        else
+            end = mid;
+    }
+    if (index < first[id] || index >= first[id+1])
         fail(6);
-    Bank b = nds_directory[e.bank];
-    if (b.size > SLOT_BYTES || e.offset >= b.size || (e.offset & 3))
+    Bank b = nds_directory[id];
+    unsigned count = first[id+1] - first[id];
+    if (b.size > SLOT_BYTES || count >= b.size / 4u)
         fail(7);
     unsigned s;
-    record(index | (location[e.bank] ? 0u : 0x80000000u));
-    if (location[e.bank])
+    Activation frame = {.caller = caller};
+    record(index | (location[id] ? 0u : 0x80000000u));
+    if (location[id])
     {
-        s = location[e.bank] - 1;
-        if (s >= SLOT_COUNT || slots[s].bank != e.bank + 1)
+        s = location[id] - 1;
+        if (s >= SLOT_COUNT || slots[s].bank != id + 1u)
             fail(8);
         nds_hits++;
     }
     else
-        s = load(e.bank, b);
+    {
+        s = victim();
+#if RESTORE_ON_RETURN
+        if (slots[s].pins)
+        {
+            frame.suspended = slots[s].bank;
+            frame.pins = slots[s].pins;
+            slots[s].pins = 0;
+        }
+#endif
+        install(s, id, b);
+    }
+    unsigned limit = b.size - 4u * count;
+    uint32_t offset;
+    memcpy(&offset, &code[s][limit + 4u * (index - first[id])], sizeof(offset));
+    if ((offset & 3) || offset >= limit)
+        fail(7);
     slots[s].pins++;
     slots[s].used = true;
-    stack[depth++] = (Activation){caller, s};
+    frame.slot = s;
+    stack[depth++] = frame;
     if (depth > nds_peak)
         nds_peak = depth;
     loading = false;
-    return (uintptr_t)&code[s][e.offset] | 1;
+    return (uintptr_t)&code[s][offset] | 1;
 }
 
 uintptr_t nds_leave(void)
@@ -183,6 +231,19 @@ uintptr_t nds_leave(void)
     if (a.slot >= SLOT_COUNT || !slots[a.slot].pins)
         fail(10);
     slots[a.slot].pins--;
+#if RESTORE_ON_RETURN
+    if (a.suspended)
+    {
+        unsigned id = a.suspended - 1;
+        if (slots[a.slot].pins || id >= BANK_COUNT || !a.pins)
+            fail(13);
+        install(a.slot, id, nds_directory[id]);
+        slots[a.slot].pins = a.pins;
+        slots[a.slot].used = true;
+        nds_restores++;
+        loading = false;
+    }
+#endif
     record(0x40000000u);
     return a.caller;
 }
