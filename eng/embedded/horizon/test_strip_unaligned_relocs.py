@@ -16,7 +16,6 @@ import unittest
 SHT_PROGBITS = 1
 SHT_REL = 9
 SHF_ALLOC = 0x2
-R_ARM_NONE = 0
 R_ARM_ABS32 = 2
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "strip-unaligned-relocs.py")
@@ -61,30 +60,18 @@ class StripUnalignedRelocsTest(unittest.TestCase):
             with open(path, "rb") as f:
                 return result, f.read()
 
-    def test_only_unaligned_relocations_of_alloc_sections_are_dropped(self):
-        alloc = [rel(0, R_ARM_ABS32), rel(5, R_ARM_ABS32), rel(8, R_ARM_ABS32)]
-        other = [rel(6, R_ARM_ABS32), rel(8, R_ARM_ABS32)]
-        image, offsets, _ = build_elf(alloc, other)
-
+    def test_unaligned_pointer_is_rejected_by_default(self):
+        image, _, _ = build_elf([rel(5, R_ARM_ABS32)], [])
         result, edited = self.run_script(image)
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("dropped 1 unaligned relocations", result.stdout)
-        expected = bytearray(image)
-        # The second relocation of .rel.data is the unaligned one.
-        struct.pack_into("<II", expected, offsets[2] + 8, 0, R_ARM_NONE)
-        self.assertEqual(edited, bytes(expected))
-        self.assertEqual(struct.unpack_from("<II", edited, offsets[2] + 8), (0, 0))
-        # The aligned relocation of the same section and the relocations of the non-alloc section are unchanged.
-        self.assertEqual(edited[offsets[2]:offsets[2] + 8], alloc[0])
-        self.assertEqual(edited[offsets[2] + 16:offsets[2] + 24], alloc[2])
-        self.assertEqual(edited[offsets[4]:offsets[4] + 16], b"".join(other))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unexpected unaligned relocation", result.stderr)
+        self.assertEqual(edited, image)
 
     def test_no_unaligned_relocations_leaves_the_file_unchanged(self):
         image, _, _ = build_elf([rel(0, R_ARM_ABS32), rel(4, R_ARM_ABS32)], [rel(2, R_ARM_ABS32)])
         result, edited = self.run_script(image)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("dropped 0 unaligned relocations", result.stdout)
+        self.assertIn("removed 0 resolved Thumb call relocations", result.stdout)
         self.assertEqual(edited, image)
 
     def test_thumb_only_accepts_halfword_calls_and_rejects_unaligned_pointers(self):

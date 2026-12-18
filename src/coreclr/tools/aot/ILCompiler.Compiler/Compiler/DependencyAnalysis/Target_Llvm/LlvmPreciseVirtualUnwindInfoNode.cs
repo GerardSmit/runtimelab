@@ -91,7 +91,8 @@ namespace ILCompiler.DependencyAnalysis
             const uint AllExtendedFlags = IsHiddenExtendedFlag | HasCallSitesExtendedFlag;
             const uint SmallEHInfoSizeLimit = byte.MaxValue & ~AllExtendedFlags;
 
-            if (factory.TypeSystemContext.LlvmAlignOutlinedEH && _ehInfo != null)
+            bool alignPointers = factory.TypeSystemContext.LlvmAlignUnwindPointers;
+            if (alignPointers && !_hasStackTraceIp && _ehInfo != null)
             {
                 // Outlined records are addressed by symbol, so pad before the
                 // symbol to preserve the runtime layout. Both headers occupy
@@ -140,7 +141,12 @@ namespace ILCompiler.DependencyAnalysis
             {
                 smallShadowFrameSizeAndFlags |= HasExtendedInfoFlag;
             }
-            if (shadowFrameSizeInSlots < SmallShadowFrameSizeInSlotsLimit)
+            // Inline stack trace records are consumed sequentially. Signal internal padding
+            // with a bit that cannot occur in a 32-bit frame's pointer slot count.
+            // Keep the compact encoding when the only pointer already falls on a word.
+            bool padded = alignPointers && _hasStackTraceIp &&
+                (hasExtendedInfo || ((builder.CountBytes + 1 + (gcMap?.Length ?? 0)) & 3) != 0);
+            if (!padded && shadowFrameSizeInSlots < SmallShadowFrameSizeInSlotsLimit)
             {
                 smallShadowFrameSizeAndFlags |= shadowFrameSizeInSlots;
             }
@@ -150,15 +156,18 @@ namespace ILCompiler.DependencyAnalysis
             }
             Debug.Assert(smallShadowFrameSizeAndFlags == (byte)smallShadowFrameSizeAndFlags);
             builder.EmitByte((byte)smallShadowFrameSizeAndFlags);
-            if (shadowFrameSizeInSlots >= SmallShadowFrameSizeInSlotsLimit)
+            if (padded || shadowFrameSizeInSlots >= SmallShadowFrameSizeInSlotsLimit)
             {
-                // Only a very small proportion (< 1%) of methods need to use this 'large' format.
-                builder.EmitUInt(shadowFrameSizeInSlots);
+                builder.EmitUInt(padded ? shadowFrameSizeInSlots | 0x80000000u : shadowFrameSizeInSlots);
             }
             if (gcMap != null)
             {
                 Debug.Assert(!factory.Target.IsWasm && gcMap.Length == (shadowFrameSizeInSlots + 7) / 8);
                 builder.EmitBytes(gcMap);
+            }
+            if (padded)
+            {
+                builder.PadAlignment(4);
             }
             if (hasFunctionPointer)
             {
@@ -202,6 +211,11 @@ namespace ILCompiler.DependencyAnalysis
                 if (ehInfoSize >= SmallEHInfoSizeLimit)
                 {
                     builder.EmitUInt(ehInfoSize);
+                }
+                if (padded)
+                {
+                    // Inline clauses use the wide format so a following call site pointer stays aligned.
+                    builder.PadAlignment(4);
                 }
                 if (ehInfoSize != 0)
                 {

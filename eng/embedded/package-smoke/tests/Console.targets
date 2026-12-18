@@ -12,8 +12,8 @@
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'UnitTests' or '$(MSBuildProjectName)' == 'DynamicGenerics'">
     <DefineConstants>$(DefineConstants);EMBEDDED_LLVM</DefineConstants>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'UnitTests'">
-    <!-- The cross-host compiler needs the sequence points for the #line tests. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'UnitTests' or '$(MSBuildProjectName)' == 'StackTraceMetadata'">
+    <!-- Keep sequence points available to cross-host ILC for line and call site tests. -->
     <DebugType>embedded</DebugType>
     <EmbedAllSources>false</EmbedAllSources>
     <EmbedUntrackedSources>false</EmbedUntrackedSources>

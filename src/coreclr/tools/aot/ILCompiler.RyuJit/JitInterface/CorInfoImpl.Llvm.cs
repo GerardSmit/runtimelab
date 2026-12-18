@@ -373,7 +373,8 @@ namespace Internal.JitInterface
             // The 3DS loader can only relocate words. A five-byte stride
             // would misalign the next clause even with an aligned first pointer.
             bool isLargeFormat = maxEclosingIndex > (byte.MaxValue >> MetadataShift) ||
-                                 (factory.TypeSystemContext.LlvmAlignOutlinedEH && count > 1);
+                                 (factory.TypeSystemContext.LlvmAlignUnwindPointers && (count > 1 ||
+                                  factory.MetadataManager.HasStackTraceIpWithPreciseVirtualUnwind((ILlvmMethodCodeNode)_methodCodeNode)));
 
             if (factory.TypeSystemContext.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Native &&
                 factory.Target.OperatingSystem == TargetOS.Browser)
