@@ -7,8 +7,6 @@ namespace System.Runtime.Intrinsics.Llvm
 {
     internal static class Crc32
     {
-        internal static bool IsSupported { get; } = IsSupportedCore();
-
         internal static class Arm64
         {
             internal static uint ComputeCrc32(uint crc, ulong data) => Compute(crc, data, sizeof(ulong), false);
@@ -26,10 +24,6 @@ namespace System.Runtime.Intrinsics.Llvm
 
         private static uint Compute(uint crc, ulong data, int size, bool castagnoli)
             => ComputeCore(crc, data, size, castagnoli ? 1 : 0);
-
-        [MethodImpl(MethodImplOptions.InternalCall)]
-        [RuntimeImport(RuntimeImports.RuntimeLibrary, "RhpIsArmCrc32Supported")]
-        private static extern bool IsSupportedCore();
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeImports.RuntimeLibrary, "RhpArmCrc32")]

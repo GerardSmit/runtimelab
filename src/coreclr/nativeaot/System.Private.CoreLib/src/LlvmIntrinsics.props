@@ -1,8 +1,6 @@
 <Project>
   <ItemGroup Condition="'$(Platform)' == 'x64' or '$(Platform)' == 'x86'">
     <Compile Include="System\Runtime\Intrinsics\X86\X86Base.Llvm.cs" />
-    <Compile Include="System\Runtime\Intrinsics\X86\X86Serialize.Llvm.cs" />
-    <Compile Include="System\Runtime\Intrinsics\X86\BitCounts.Llvm.cs" />
     <Compile Include="System\Runtime\Intrinsics\X86\Sse42.Llvm.cs" />
     <Compile Include="System\Runtime\Intrinsics\X86\Crypto.Llvm.cs" />
   </ItemGroup>

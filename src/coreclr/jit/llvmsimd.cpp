@@ -177,6 +177,11 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             result = lowerAdvSimd(_builder, name, storage);
         else if (triple.isX86() && (name.consume_front("Bmi1_") || name.consume_front("Bmi2_")))
             result = lowerBmi(_builder, name, storage);
+        else if (triple.isX86() && name == "X86Serialize_Serialize")
+        {
+            _builder.GetInsertBlock()->getParent()->addFnAttr("target-features", "+serialize");
+            result = _builder.CreateIntrinsic(llvm::Intrinsic::x86_serialize, ArrayRef<Type*>(), {});
+        }
         else if (triple.isX86() && name.starts_with("S"))
             result = lowerSse(_builder, name, storage);
         else if (triple.isX86() && (name.starts_with("Avx_") || name.starts_with("Avx2_")))

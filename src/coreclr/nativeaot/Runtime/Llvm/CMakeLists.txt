@@ -18,9 +18,6 @@ add_subdirectory(datadescriptor)
 # The JIT polls for suspension at loop back edges, so threads (including the regular
 # finalizer thread) can cooperate with the GC without a hijack mechanism.
 set(LLVM_RUNTIME_SOURCES ${COMMON_RUNTIME_SOURCES})
-if(CLR_CMAKE_TARGET_ARCH_AMD64 OR CLR_CMAKE_TARGET_ARCH_I386)
-  list(APPEND LLVM_RUNTIME_SOURCES X86Serialize.cpp)
-endif()
 if(CLR_CMAKE_TARGET_ARCH_AMD64 OR CLR_CMAKE_TARGET_ARCH_I386 OR CLR_CMAKE_TARGET_ARCH_ARM64)
   list(APPEND LLVM_RUNTIME_SOURCES PlatformIntrinsics.cpp)
 endif()

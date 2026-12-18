@@ -8,8 +8,6 @@ namespace System.Runtime.Intrinsics.Llvm
 {
     internal static class Aes
     {
-        internal static bool IsSupported { get; } = (X86Base.CpuId(1, 0).Ecx & (1 << 25)) != 0;
-
         internal static Vector128<byte> Encrypt(Vector128<byte> value, Vector128<byte> roundKey)
             => Round(value, roundKey, Operation.Encrypt);
 
@@ -52,8 +50,6 @@ namespace System.Runtime.Intrinsics.Llvm
 
     internal static class Pclmulqdq
     {
-        internal static bool IsSupported { get; } = (X86Base.CpuId(1, 0).Ecx & (1 << 1)) != 0;
-
         internal static Vector128<long> CarrylessMultiply(Vector128<long> left, Vector128<long> right, [ConstantExpected] byte control)
             => Multiply(left.AsUInt64(), right.AsUInt64(), control).AsInt64();
 

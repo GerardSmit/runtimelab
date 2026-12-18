@@ -7,8 +7,6 @@ namespace System.Runtime.Intrinsics.Llvm
 {
     internal static class Sha256
     {
-        internal static bool IsSupported { get; } = IsSupportedCore();
-
         internal static Vector128<uint> HashUpdate1(Vector128<uint> hash_abcd, Vector128<uint> hash_efgh, Vector128<uint> wk)
             => Update(hash_abcd, hash_efgh, wk, Operation.HashUpdate1);
 
@@ -35,10 +33,6 @@ namespace System.Runtime.Intrinsics.Llvm
             UpdateCore(ref a, in b, in c, operation);
             return a;
         }
-
-        [MethodImpl(MethodImplOptions.InternalCall)]
-        [RuntimeImport(RuntimeImports.RuntimeLibrary, "RhpIsArmSha256Supported")]
-        private static extern bool IsSupportedCore();
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeImports.RuntimeLibrary, "RhpArmSha256")]

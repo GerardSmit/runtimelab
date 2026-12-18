@@ -6,7 +6,7 @@
 #include "CommonMacros.h"
 
 // Keep optional instructions confined to these helpers. The managed entry
-// points always test the cached support flag before calling them.
+// points use the startup feature mask when support is optional.
 #if defined(__clang__) || defined(__GNUC__)
 #define CPU_FEATURE(name) __attribute__((target(name)))
 #else
@@ -102,7 +102,6 @@ FCIMPLEND
 
 #elif defined(HOST_ARM64)
 
-#include <minipal/cpufeatures.h>
 #ifdef _MSC_VER
 #include <intrin.h>
 #include <arm64intr.h>
@@ -113,12 +112,6 @@ FCIMPLEND
 #include <arm_acle.h>
 #include <arm_neon.h>
 #endif
-
-FCIMPL0(FC_BOOL_RET, RhpIsArmCrc32Supported)
-{
-    FC_RETURN_BOOL((minipal_getcpufeatures() & ARM64IntrinsicConstants_Crc32) != 0);
-}
-FCIMPLEND
 
 FCIMPL4(CPU_FEATURE("+crc") uint32_t, RhpArmCrc32, uint32_t crc, uint64_t data, int size, int castagnoli)
 {
@@ -133,12 +126,6 @@ FCIMPL4(CPU_FEATURE("+crc") uint32_t, RhpArmCrc32, uint32_t crc, uint64_t data, 
         default:
             return castagnoli ? __crc32cd(crc, data) : __crc32d(crc, data);
     }
-}
-FCIMPLEND
-
-FCIMPL0(FC_BOOL_RET, RhpIsArmSha256Supported)
-{
-    FC_RETURN_BOOL((minipal_getcpufeatures() & ARM64IntrinsicConstants_Sha256) != 0);
 }
 FCIMPLEND
 

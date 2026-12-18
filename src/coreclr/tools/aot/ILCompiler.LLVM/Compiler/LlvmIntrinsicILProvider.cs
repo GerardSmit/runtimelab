@@ -125,7 +125,7 @@ namespace ILCompiler
 
             bool direct = family.Name == "Avx"u8 || family.Name == "Avx2"u8 || family.Name == "AdvSimd"u8 ||
                 family.Name == "Sse"u8 || family.Name == "Sse2"u8 || family.Name == "Sse3"u8 || family.Name == "Ssse3"u8 ||
-                family.Name == "Sse41"u8 || family.Name == "Bmi1"u8 || family.Name == "Bmi2"u8;
+                family.Name == "Sse41"u8 || family.Name == "X86Serialize"u8 || family.Name == "Bmi1"u8 || family.Name == "Bmi2"u8;
             bool popcnt = family.Name == "Popcnt"u8;
             MetadataType helper = family.Module.GetType("System.Runtime.Intrinsics.Llvm"u8, family.Name, false);
             if (!direct && !popcnt && family.Name != "Lzcnt"u8 && helper == null)
