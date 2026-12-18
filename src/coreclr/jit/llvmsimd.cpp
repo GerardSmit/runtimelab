@@ -963,10 +963,10 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
                     result = _builder.CreateInsertElement(result, word, i);
                 }
             }
-            else if ((cpu == ConsoleCpu::PowerPC750 || cpu == ConsoleCpu::Allegrex) && simdBaseType == TYP_FLOAT)
+            else if (simdBaseType == TYP_FLOAT &&
+                     (cpu == ConsoleCpu::Allegrex || (cpu == ConsoleCpu::PowerPC750 && JitConfig.LlvmConsoleOz())))
             {
-                // LLVM has no paired-single or VFPU register class. Only these
-                // operations need the SDK assembly helpers. Allocate once per frame.
+                // Keep the shared helpers for size builds and Allegrex VFPU.
                 llvm::IRBuilder<> prolog(m_context->Context);
                 prolog.restoreIP(getOrCreateEarlyPrologForFunction(getCurrentLlvmFunctionIndex()));
                 auto* a = prolog.CreateAlloca(vectorType);
@@ -984,6 +984,13 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
                 result = isFloating ? _builder.CreateFSub(left, right) : _builder.CreateSub(left, right);
             else
                 result = isFloating ? _builder.CreateFMul(left, right) : _builder.CreateMul(left, right);
+
+            // Only explicit SIMD operations may use paired singles after LLVM optimization.
+            if (cpu == ConsoleCpu::PowerPC750 && simdBaseType == TYP_FLOAT)
+            {
+                if (auto* op = llvm::dyn_cast<llvm::BinaryOperator>(result))
+                    op->setMetadata("naot.paired", llvm::MDNode::get(op->getContext(), {}));
+            }
             break;
         }
         case NI_PackedSimd_Divide:

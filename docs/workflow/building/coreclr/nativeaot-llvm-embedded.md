@@ -119,7 +119,9 @@ PowerPC native entry points and P/Invokes returning 3-, 5-, 6- or 7-byte structs
 
 ## SIMD
 
-The LLVM JIT imports selected `Vector128<T>` and 16-byte `Vector<T>` operators. ARM11 uses LLVM packed arithmetic intrinsics and Vita uses LLVM vectors. PowerPC and PSP call minipal helpers by address for instructions unavailable in the stock LLVM backends. Other operations retain their managed implementations.
+The LLVM JIT imports selected `Vector128<T>` and 16-byte `Vector<T>` operators. ARM11 uses LLVM packed arithmetic intrinsics and Vita uses LLVM vectors. PSP calls minipal helpers for VFPU arithmetic.
+
+On PowerPC, optimized native builds can combine two vector loads, up to five float add, subtract or multiply operations, and a store into one paired-single sequence. Both input vectors are read before either half of the result is written, so buffers may overlap. The generated code checks for four-byte alignment and uses ordinary LLVM arithmetic for unaligned addresses and unmatched expressions. Size-optimized `LlvmConsoleOz` builds keep the shared minipal helpers.
 
 | Target | Instructions | Operations |
 | --- | --- | --- |
