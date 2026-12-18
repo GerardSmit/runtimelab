@@ -147,8 +147,8 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
     const llvm::Triple& triple = m_context->Module.getTargetTriple();
     if (name.consume_front("__naot_llvm_"))
     {
-        // Optional target features must never apply to the caller containing the CPU check.
-        // Keep the instructions in a local leaf function with its own target features.
+        // LLVM can inline a leaf when the caller already enables its features.
+        // A baseline caller must keep the feature boundary around the guarded code.
         if (name.consume_front("Optional_"))
         {
             llvm::Module* module = _builder.GetInsertBlock()->getModule();
@@ -161,7 +161,7 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
                     types.push_back(arg->getType());
                 auto* signature = llvm::FunctionType::get(_builder.getVoidTy(), types, false);
                 leaf = Function::Create(signature, Function::InternalLinkage, symbol, module);
-                leaf->addFnAttr(llvm::Attribute::NoInline);
+                leaf->addFnAttr(llvm::Attribute::InlineHint);
                 llvm::IRBuilderBase::InsertPointGuard guard(_builder);
                 _builder.SetInsertPoint(llvm::BasicBlock::Create(module->getContext(), "entry", leaf));
                 llvm::SmallVector<Value*, 6> parameters;
@@ -296,7 +296,7 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
         }
         else if (triple.isX86() && name == "X86Serialize_Serialize")
         {
-            _builder.GetInsertBlock()->getParent()->addFnAttr("target-features", "+serialize");
+            addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+serialize");
             result = _builder.CreateIntrinsic(llvm::Intrinsic::x86_serialize, ArrayRef<Type*>(), {});
         }
         else if (triple.isX86() && name.consume_front("Sse42_"))

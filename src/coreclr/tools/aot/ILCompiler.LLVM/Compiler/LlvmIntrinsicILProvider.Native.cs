@@ -31,7 +31,7 @@ namespace ILCompiler
                 MetadataType family = type;
                 while (family.ContainingType is MetadataType parent)
                     family = parent;
-                if (family.Name == "X86Serialize"u8 || (optional && family.Name != "Bmi1"u8 && family.Name != "Bmi2"u8))
+                if (optional && family.Name != "Bmi1"u8 && family.Name != "Bmi2"u8)
                     name.Append("Optional_");
                 if (type.ContainingType is MetadataType container)
                 {
