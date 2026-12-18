@@ -19,13 +19,15 @@ OUTPUT = Path(__file__).resolve().parents[4] / "artifacts/tests/llvm-intrinsics/
 
 # 0x12 and 0x30 mix two inputs but keep each half in its original lane.
 LOCAL_LOOPS = {"MixLocal": "vpaddd", "Lanes18": "vpsubq", "Lanes48": "vpsubq"}
-LOOPS = {"Mix", "MixWide", *LOCAL_LOOPS}
+STREAMS = {"ByteMax", "ByteSad", "FloatScale", "Saturate", "SseSum", "FmaDot"}
+LOOPS = {"Mix", "MixWide", "MixNegative", *LOCAL_LOOPS, *STREAMS}
 
 
 def disassemble(name):
     # LINK /OPT:ICF can assign the same address to multiple overloads.
     link_map = (OUTPUT / f"{name}.map").read_text(encoding="utf-8", errors="replace")
     symbols = dict(re.findall(r" Fuzz_Fuzz__(Op\d+|Mix\w*|Lanes\d+) +([a-fA-F0-9]{16}) ", link_map))
+    symbols.update(re.findall(r" Fuzz_SimdWorkloads__(\w+) +([a-fA-F0-9]{16}) ", link_map))
     if not LOOPS <= symbols.keys():
         raise RuntimeError(f"Missing loop symbols in {name}.map, rerun run-windows.ps1")
     listing = subprocess.check_output(
@@ -61,10 +63,13 @@ def check_loop(symbol, link_map, lines):
         raise RuntimeError("Cross-lane recurrence still permutes 256-bit values inside Mix")
     if symbol in LOCAL_LOOPS and not any(line.startswith(LOCAL_LOOPS[symbol]) and "%ymm" in line for line in lines):
         raise RuntimeError(f"Lane-local arithmetic should remain 256 bits wide in {symbol}")
-    if symbol == "MixWide":
+    if symbol == "MixNegative":
+        if not any("$0x8000" in line or "$0x7fff" in line for line in lines):
+            raise RuntimeError("Lost the null region check for a negative displacement")
+    elif symbol == "MixWide":
         if polls != 1 or traps != 1:
             raise RuntimeError(f"Expected one back-edge poll in {symbol}, got {polls} calls and {traps} trap loads")
-    elif polls or traps or not lines[0].startswith("vmov") or any("%rsp" in line or "%gs:" in line for line in lines):
+    elif polls or traps or not lines[0].startswith(("vmov", "movdqu")) or any("%rsp" in line or "%gs:" in line for line in lines):
         raise RuntimeError(f"Expected a frameless vector load and no polling in {symbol}")
 
 

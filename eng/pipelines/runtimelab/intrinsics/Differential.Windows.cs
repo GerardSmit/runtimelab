@@ -92,6 +92,15 @@ internal static unsafe partial class Differential
                 // A wider limit must keep the back-edge poll even after
                 // all of the calls in the loop become instructions.
                 [MethodImpl(MethodImplOptions.NoInlining)]
+                static void MixNegative(byte* p)
+                {
+                    var x = Unsafe.ReadUnaligned<Vector256<int>>(p);
+                    for (int i = 0; i < p[128]; i++)
+                        x = Avx2.Add(x, Unsafe.ReadUnaligned<Vector256<int>>(p + i * 32 - 32));
+                    Unsafe.WriteUnaligned(p + 320, x);
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
                 static void MixWide(byte* p)
                 {
                     var x = Unsafe.ReadUnaligned<Vector256<int>>(p);
@@ -129,6 +138,7 @@ internal static unsafe partial class Differential
         foreach (int control in LaneControls())
             w.WriteLine($"case {-4 - control}: Lanes{control}(p);return 0;");
         w.WriteLine("""
+            case -150: MixNegative(p); return 0;
             case -1: Mix(p); return 0;
             case -3: MixLocal(p); return 0;
             case -2: MixWide(p); return 0;
@@ -249,6 +259,8 @@ internal static unsafe partial class Differential
             {
                 string name = s_workloads[i];
                 int id = WorkloadId(i);
+                if (!benchmark && (stock(id, null) != 5 || llvm(id, null) != 5))
+                    throw new Exception($"Expected NullReferenceException from {name}");
                 for (int n = 0; n < (benchmark ? 1 : 256); n++)
                 {
                     int offset = benchmark ? 0 : random.Next(32);
@@ -329,6 +341,13 @@ internal static unsafe partial class Differential
         int seed = int.Parse(args[0]), count = int.Parse(args[1]), checks = 0, differences = 0, failed = 0, nan = 0;
         checks += RunWorkloads(stock, llvm, seed, false);
         var mixInputs = new Random(seed);
+        mixInputs.NextBytes(data);
+        data[32 + 128] = 8;
+        data.CopyTo(other);
+        if (stock(-150, a + 32) != 0 || llvm(-150, b + 32) != 0 || !data.SequenceEqual(other))
+            throw new Exception($"Negative displacement failed at seed {seed}");
+        checks++;
+
         foreach (int limit in new[] { -1, 0, 1, 255, 256, 65537 })
         {
             mixInputs.NextBytes(data);

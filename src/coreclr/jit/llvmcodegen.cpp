@@ -70,11 +70,44 @@ struct FunctionInfo
 #include "llvmfaults.inl"
 #include "llvmvectorloop.inl"
 
-// A single-block loop with a zero-based induction variable and a byte
+// A successful faulting read of base on Windows x64 puts it outside the
+// low 64 KiB and below the high reserved address range. Adding a small
+// nonnegative byte offset cannot wrap it back into the null region.
+static bool boundedAddressCheck(llvm::BranchInst* branch, Value* base, Value* counter)
+{
+    using namespace llvm::PatternMatch;
+    auto* test = llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
+    if (!test || test->getPredicate() != llvm::ICmpInst::ICMP_ULT ||
+        !match(test->getOperand(1), m_IntToPtr(m_SpecificInt(32768))))
+        return false;
+
+    Value* address = test->getOperand(0);
+    uint64_t offset = 0;
+    // The importer emits either a byte GEP or a native integer addition.
+    if (auto* gep = llvm::dyn_cast<llvm::GetElementPtrInst>(address);
+        gep && gep->getNumIndices() == 1 && gep->getSourceElementType()->isIntegerTy(8) &&
+        gep->getOperand(1)->getType()->isIntegerTy(64) && match(gep->getOperand(1), m_ConstantInt(offset)))
+        address = gep->getPointerOperand();
+    else if (auto* cast = llvm::dyn_cast<llvm::IntToPtrInst>(address))
+    {
+        if (!match(cast->getOperand(0), m_Add(m_PtrToInt(m_Value(address)), m_ConstantInt(offset))))
+            return false;
+    }
+
+    auto* indexed = llvm::dyn_cast<llvm::GetElementPtrInst>(address);
+    uint64_t shift;
+    return indexed && indexed->getNumIndices() == 1 && indexed->getSourceElementType()->isIntegerTy(8) &&
+           indexed->getPointerOperand() == base &&
+           match(indexed->getOperand(1), m_SExt(m_Shl(m_Specific(counter), m_ConstantInt(shift)))) &&
+           shift <= 7 && offset <= 32767 - (255ULL << shift);
+}
+
+// A straight-line loop with a zero-based induction variable and a byte
 // bound runs at most 255 times, even when the bound changes. Recognize
 // the poll diamond inserted between the increment and the latch test.
 // Only discard it after checking that the whole fast path is a leaf.
-static llvm::LoadInst* boundedLoopPoll(llvm::CallInst* poll)
+static llvm::LoadInst* boundedLoopPoll(llvm::CallInst* poll, Value* base,
+                                       llvm::ArrayRef<llvm::BranchInst*> guards)
 {
     auto* slow = poll->getParent();
     auto* body = slow->getSinglePredecessor();
@@ -85,7 +118,7 @@ static llvm::LoadInst* boundedLoopPoll(llvm::CallInst* poll)
     auto* check = llvm::dyn_cast<llvm::BranchInst>(body->getTerminator());
     auto* back = llvm::dyn_cast<llvm::BranchInst>(latch->getTerminator());
     if (!check || !check->isConditional() || (check->getSuccessor(0) != latch) ||
-        !back || !back->isConditional() || (back->getSuccessor(0) != body))
+        !back || !back->isConditional())
         return nullptr;
 
     using namespace llvm::PatternMatch;
@@ -98,7 +131,8 @@ static llvm::LoadInst* boundedLoopPoll(llvm::CallInst* poll)
 
     // Limit this to small bodies. Large bounded loops still need regular
     // opportunities to suspend, even when they contain no managed calls.
-    if (body->size() + latch->size() > 256)
+    size_t size = body->size() + latch->size();
+    if (size > 256)
         return nullptr;
 
     auto* load = llvm::dyn_cast<llvm::LoadInst>(trap->getOperand(0));
@@ -111,6 +145,19 @@ static llvm::LoadInst* boundedLoopPoll(llvm::CallInst* poll)
     Value* counter;
     if (!match(cmp->getOperand(1), m_ZExt(m_Value(bound))) || !bound->getType()->isIntegerTy(8) ||
         !match(cmp->getOperand(0), m_Add(m_Value(counter), m_One())) || !counter->getType()->isIntegerTy(32))
+        return nullptr;
+
+    // Every extra edge to the shared throw block must be accounted for
+    // on the straight path from the induction phi to the poll.
+    for (auto* guard : llvm::reverse(guards))
+    {
+        size += guard->getParent()->size();
+        if (size > 256 || body->getSinglePredecessor() != guard->getParent() ||
+            guard->getSuccessor(1) != body || !boundedAddressCheck(guard, base, counter))
+            return nullptr;
+        body = guard->getParent();
+    }
+    if (back->getSuccessor(0) != body)
         return nullptr;
 
     auto* phi = llvm::dyn_cast<llvm::PHINode>(counter);
@@ -160,6 +207,7 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
     if (!guarded && !llvm::isa<llvm::ReturnInst>(prolog->getTerminator()))
         return;
 
+    llvm::SmallVector<llvm::BranchInst*, 2> guards;
     llvm::CallInst* entryPoll = nullptr;
     llvm::CallInst* loopPoll = nullptr;
     llvm::SmallVector<llvm::BasicBlock*, 8> blocks{prolog};
@@ -217,6 +265,16 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
         }
         for (auto* succ : llvm::successors(block))
         {
+            if (guarded && succ == branch->getSuccessor(0))
+            {
+                auto* guard = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
+                auto& triple = info.LlvmFunction->getParent()->getTargetTriple();
+                if (!implicitChecks || !triple.isOSWindows() || triple.getArch() != llvm::Triple::x86_64 ||
+                    !guard || !guard->isConditional() || guard->getSuccessor(0) != succ || !succ->phis().empty())
+                    return;
+                guards.push_back(guard);
+                continue;
+            }
             if (succ == entry || succ == prolog)
                 return;
             if (!llvm::is_contained(blocks, succ))
@@ -224,16 +282,19 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
         }
     }
 
+    if (!guards.empty() && !loopPoll)
+        return;
     if (entryPoll)
         entryPoll->eraseFromParent();
     if (loopPoll)
     {
         // There is no recursive call left, so the entry poll is redundant
         // even when we still need the back-edge poll and its frame.
-        auto* trap = boundedLoopPoll(loopPoll);
+        auto* trap = boundedLoopPoll(loopPoll, test->getOperand(0), guards);
         if (!trap)
             return;
-        info.BoundedLoopBody = trap->getParent();
+        if (guards.empty())
+            info.BoundedLoopBody = trap->getParent();
         trap->replaceAllUsesWith(llvm::ConstantInt::get(trap->getType(), 0));
         trap->eraseFromParent();
         loopPoll->eraseFromParent();
@@ -250,11 +311,18 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
     llvm::BranchInst::Create(branch->getSuccessor(0), branch->getIterator());
     if (implicitChecks && foldVectorNullCheck(entry, branch->getSuccessor(1), check, test->getOperand(0)))
     {
+        for (auto* guard : guards)
+        {
+            llvm::BranchInst::Create(guard->getSuccessor(1), guard->getIterator());
+            guard->eraseFromParent();
+        }
         branch->eraseFromParent();
         test->eraseFromParent();
         outlineNullThrow(check, shadow);
         return;
     }
+    for (auto* guard : guards)
+        guard->setSuccessor(0, check);
     branch->setSuccessor(0, check);
     test->moveBefore(*entry, entry->end());
     branch->moveBefore(*entry, entry->end());
