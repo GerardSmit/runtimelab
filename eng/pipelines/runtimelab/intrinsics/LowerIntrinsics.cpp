@@ -6,23 +6,29 @@
 #include "llvm/IR/Verifier.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvmavx2.h"
+#include "llvmavx10.h"
+#include "llvmx86extensions.h"
 #include "llvmavx512.h"
 #include "llvmavx512bmm.h"
 #include "llvmfma.h"
 #include "llvmbmi.h"
 #include "llvmsse.h"
+#include "llvmsve.h"
+#include "llvmadvsimd.h"
+#include "llvmarmcrypto.h"
 
 #include <iostream>
 #include <string>
 
-int main()
+int main(int argc, char** argv)
 {
     using namespace llvm;
 
     LLVMContext context;
     IRBuilder<> builder(context);
     Module module("intrinsics", context);
-    module.setTargetTriple(Triple("x86_64-pc-linux-gnu"));
+    bool arm64 = argc == 2 && StringRef(argv[1]) == "--arm64";
+    module.setTargetTriple(Triple(arm64 ? "aarch64-linux-gnu" : "x86_64-pc-linux-gnu"));
 
     std::string name;
     unsigned arity;
@@ -40,16 +46,37 @@ int main()
         {
             storage.push_back(&parameter);
         }
-        if (resultBytes == 0)
+        if (!arm64 && resultBytes == 0)
         {
             storage[0] = ConstantPointerNull::get(builder.getPtrTy());
         }
 
         StringRef operation(name);
         Value* result;
-        if (operation.starts_with("Bmi1_") || operation.starts_with("Bmi2_"))
+        if (arm64 && operation.starts_with("Sve"))
+        {
+            function->addFnAttr("target-features", "+sve2,+sve2-sha3,+sve2-sm4");
+            result = lowerSve(builder, operation, storage);
+        }
+        else if (arm64)
+        {
+            function->addFnAttr("target-features", "+neon,+aes,+crc,+sha2,+sha3,+sm4,+rdm,+dotprod,+fullfp16");
+            result = operation.starts_with("AdvSimd_") ? lowerAdvSimd(builder, operation, storage)
+                                                      : lowerArmCrypto(builder, operation, storage);
+        }
+        else if (operation.starts_with("Bmi1_") || operation.starts_with("Bmi2_"))
         {
             result = lowerBmi(builder, operation, storage);
+        }
+        else if (operation.starts_with("Avx10"))
+        {
+            function->addFnAttr("target-features", operation.starts_with("Avx10v1_") ? "+avx10.1" : "+avx10.2");
+            result = lowerAvx10(builder, operation, storage);
+        }
+        else if (operation.starts_with("Gfni_") || operation.starts_with("AvxVnni") ||
+                 operation.starts_with("Aes_") || operation.starts_with("Pclmulqdq_"))
+        {
+            result = lowerX86Extension(builder, operation, storage);
         }
         else if (operation.consume_front("Avx512Bmm_"))
         {

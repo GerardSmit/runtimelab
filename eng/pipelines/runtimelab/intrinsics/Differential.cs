@@ -39,18 +39,22 @@ internal static unsafe partial class Differential
     private static IEnumerable<MethodInfo> GetMethods()
     {
         const BindingFlags Flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly;
-        foreach (Type family in s_families)
+        Type[] extensions = { typeof(Avx10v1), typeof(Avx10v2), typeof(Gfni), typeof(AvxVnni),
+            typeof(AvxVnniInt8), typeof(AvxVnniInt16), typeof(Aes), typeof(Pclmulqdq) };
+        foreach (Type family in s_families.Concat(extensions))
         {
-            Type x64 = family.GetNestedType("X64")!;
-            Type? vl = family.GetNestedType("VL");
-            foreach (MethodInfo method in family.GetMethods(Flags).Concat(x64.GetMethods(Flags)).Concat(vl?.GetMethods(Flags) ?? []))
+            foreach (Type type in Types(family))
             {
-                if (!method.IsSpecialName)
+                foreach (MethodInfo method in type.GetMethods(Flags))
                 {
-                    yield return method;
+                    if (!method.IsSpecialName)
+                        yield return method;
                 }
             }
         }
+
+        static IEnumerable<Type> Types(Type family) =>
+            family.GetNestedTypes().SelectMany(Types).Prepend(family);
     }
 
     private static string EncodeType(Type type)
@@ -69,7 +73,7 @@ internal static unsafe partial class Differential
     private static string EncodeName(MethodInfo method)
     {
         Type type = method.DeclaringType!;
-        string prefix = type.IsNested ? type.DeclaringType!.Name + "_" + type.Name : type.Name;
+        string prefix = type.FullName![(type.Namespace!.Length + 1)..].Replace('+', '_');
         return prefix + "_" + method.Name + string.Concat(method.GetParameters().Select(p => "_" + EncodeType(p.ParameterType)));
     }
 
@@ -115,8 +119,10 @@ internal static unsafe partial class Differential
         int checks = 0;
         int failures = 0;
         int methods = 0;
+        int total = 0;
         foreach (MethodInfo method in GetMethods())
         {
+            total++;
             // BMM uses portable operations, so it can also run against a scalar reference.
             if (method.DeclaringType != typeof(Avx512Bmm) &&
                 !(bool)method.DeclaringType!.GetProperty("IsSupported", BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)!.GetValue(null)!)
@@ -127,7 +133,9 @@ internal static unsafe partial class Differential
             methods++;
         }
 
-        Console.WriteLine($"{methods} overloads, {checks} comparisons, {failures} failures");
+        Console.WriteLine($"{methods}/{total} overloads, {checks} comparisons, {failures} failures");
+        if (methods != total && Environment.GetEnvironmentVariable("REQUIRE_ALL_INTRINSICS") == "1")
+            return 1;
         return failures == 0 ? 0 : 1;
     }
 
@@ -292,6 +300,8 @@ internal static unsafe partial class Differential
             *slot = gather ? (byte)(1 << (iteration % 4)) : (byte)iteration;
             if (parameter.Member.Name is "Range" or "RangeScalar" or "GetMantissa" or "GetMantissaScalar")
                 *slot &= 15;
+            if (parameter.Member.Name is "MinMax" or "MinMaxScalar")
+                *slot &= 31;
         }
         else if (type == typeof(FloatRoundingMode))
         {
@@ -338,6 +348,9 @@ internal static unsafe partial class Differential
                 break;
             case 3:
                 ((delegate* unmanaged<void*, void*, void*, void*, void>)native)(result, a, b, c);
+                break;
+            case 4:
+                ((delegate* unmanaged<void*, void*, void*, void*, void*, void>)native)(result, a, b, c, d);
                 break;
             case 5:
                 ((delegate* unmanaged<void*, void*, void*, void*, void*, void*, void>)native)(result, a, b, c, d, e);

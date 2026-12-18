@@ -7,8 +7,18 @@
 # Set DOTNET_RUNTIME if the .NET 11 runtime lives under a different host.
 set -euo pipefail
 
-if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
-    echo "The x86 intrinsic differential test requires a Linux x64 host." >&2
+# Cross-run the ARM64 suite with an Arm64 .NET 11 runtime, for example
+# ARM64_DOTNET=/path/to/arm64/dotnet ./run-differential.sh --arm64 \
+#     qemu-aarch64 -L /usr/aarch64-linux-gnu -cpu max,sve-default-vector-length=16
+lower_args=()
+linker=${CXX:-clang++}
+if [[ ${1:-} == --arm64 ]]; then
+    lower_args+=(--arm64)
+    linker=${ARM64_CC:-aarch64-linux-gnu-gcc}
+    shift
+fi
+if [[ $(uname -s) != Linux || ($(uname -m) != x86_64 && ${#lower_args[@]} == 0) ]]; then
+    echo "The differential test requires Linux and the x86 suite requires an x64 host." >&2
     exit 1
 fi
 
@@ -57,6 +67,10 @@ if [[ -z $runtime_dir ]]; then
 fi
 
 references=()
+if (( ${#lower_args[@]} )); then
+    references+=(-main:ArmTest -nowarn:SYSLIB5003 "$script_dir/ArmDifferential.cs"
+        "$repo_dir/src/coreclr/tools/aot/ILCompiler.LLVM/Compiler/LlvmIntrinsicILProvider."{Sve,AdvSimd}.cs)
+fi
 for assembly in "$runtime_dir"/*.dll; do
     references+=("-r:$assembly")
 done
@@ -74,13 +88,19 @@ llvm_libdir=$("$llvm_config" --libdir)
 "${CXX:-clang++}" "${llvm_cxxflags[@]}" -I "$repo_dir/src/coreclr/jit" "$script_dir/LowerIntrinsics.cpp" \
     -L "$llvm_libdir" "-Wl,-rpath,$llvm_libdir" "${llvm_libraries[@]}" "${llvm_system_libraries[@]}" \
     -o "$build_dir/lower"
-"$build_dir/lower" < "$build_dir/signatures.txt" > "$build_dir/intrinsics.ll"
+"$build_dir/lower" "${lower_args[@]}" < "$build_dir/signatures.txt" > "$build_dir/intrinsics.ll"
 # Exercise the IR optimizer as well as instruction selection. llc -O2 alone
 # does not run the inliner, SROA or the rest of the middle-end pipeline.
 llvm_bin=$("$llvm_config" --bindir)
 "$llvm_bin/opt" -passes='default<O2>,verify' "$build_dir/intrinsics.ll" -o "$build_dir/optimized.bc"
 "$llvm_bin/llc" -O2 -relocation-model=pic -filetype=obj \
     "$build_dir/optimized.bc" -o "$build_dir/intrinsics.o"
-"${CXX:-clang++}" -shared "$build_dir/intrinsics.o" -o "$build_dir/intrinsics.so"
+"$linker" -shared "$build_dir/intrinsics.o" -o "$build_dir/intrinsics.so"
 
-DOTNET_TieredCompilation=0 "${runtime_host[@]}" "$build_dir/Differential.dll" "$build_dir/intrinsics.so"
+if (( ${#lower_args[@]} )); then
+    runtime_host=("${ARM64_DOTNET:?Set ARM64_DOTNET to the Arm64 .NET 11 host}")
+fi
+
+# Pass an emulator and its arguments before the reference host, for example
+# REQUIRE_ALL_INTRINSICS=1 DOTNET_EnableAVX10v2=1 DOTNET_EnableDiagnostics=0 ./run-differential.sh sde64 -dmr --
+DOTNET_TieredCompilation=0 "$@" "${runtime_host[@]}" "$build_dir/Differential.dll" "$build_dir/intrinsics.so"
