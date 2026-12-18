@@ -254,6 +254,8 @@
     <Compile Include="System\EETypePtr.cs" />
     <Compile Include="System\Runtime\RuntimeImports.cs" />
     <Compile Include="System\Runtime\RuntimeImports.Llvm.cs" Condition="'$(TargetsLlvm)' == 'true'" />
+    <!-- NAOT-LLVM: Only the browser runtime provides JavaScript stack capture. -->
+    <Compile Include="System\Runtime\RuntimeImports.Browser.cs" Condition="'$(TargetsBrowser)' == 'true'" />
     <Compile Include="System\ModuleHandle.cs" />
     <Compile Include="System\RuntimeFieldHandle.cs" />
     <Compile Include="System\Text\StringBuilder.NativeAot.cs" />
