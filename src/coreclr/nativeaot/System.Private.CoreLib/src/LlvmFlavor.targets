@@ -1,12 +1,4 @@
 <Project>
-  <!-- Embedded SDKs supply offsets from the target runtime instead of the host Linux build. -->
-  <PropertyGroup>
-    <NativeAotLlvmAsmOffsets Condition="'$(NativeAotLlvmAsmOffsets)' == ''">$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Llvm\AsmOffsets.cs</NativeAotLlvmAsmOffsets>
-  </PropertyGroup>
-  <ItemGroup>
-    <Compile Include="$(NativeAotLlvmAsmOffsets)" />
-  </ItemGroup>
-
   <!-- Records what this build of CoreLib is, next to it in the output directory (aotsdk/llvm), for the SDK scripts
        of the embedded platforms (eng/embedded/build-embedded-sdk.sh): the managed libraries of a little-endian and a
        big-endian build land in the same place, and neither the file names nor the offsets (which do not encode the

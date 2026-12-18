@@ -580,14 +580,12 @@
       <Link>Common\TransitionBlock.cs</Link>
     </Compile>
   </ItemGroup>
-  <ItemGroup Condition="'$(InPlaceRuntime)' == 'true'">
-    <Compile Include="$(IntermediatesDir)\nativeaot\Runtime\Full\AsmOffsets.cs" Condition="'$(TargetsLlvm)' != 'true'" />
-    <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Portable\AsmOffsetsPortable.cs" Condition="'$(TargetsWasm)' == 'true'" /> <!-- its never in \ide\ -->
-  </ItemGroup>
+  <!-- NAOT-LLVM: Use the same runtime layout in both CoreLib projects. -->
+  <Import Project="..\..\NativeAotAsmOffsets.targets" Condition="'$(InPlaceRuntime)' == 'true'" />
 
   <Import Project="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System.Private.CoreLib.Shared.projitems" Label="Shared" />
 
-  <!-- NAOT-LLVM: Select native LLVM offsets and record their hash for the embedded SDK. -->
+  <!-- NAOT-LLVM: Record the native LLVM offsets hash for the embedded SDK. -->
   <Import Project="LlvmFlavor.targets" Condition="'$(InPlaceRuntime)' == 'true' and '$(NativeAotLlvm)' == 'true' and '$(TargetsWasm)' != 'true'" />
 
   <ItemGroup>

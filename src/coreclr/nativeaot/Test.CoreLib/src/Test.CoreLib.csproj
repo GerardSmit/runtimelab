@@ -90,13 +90,8 @@
     <Compile Include="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\Diagnostics\CodeAnalysis\FeatureSwitchDefinitionAttribute.cs" />
     <Compile Include="$(LibrariesProjectRoot)\System.Private.CoreLib\src\System\ThreadStaticAttribute.cs" />
   </ItemGroup>
-  <ItemGroup Condition="'$(InPlaceRuntime)' == 'true'">
-    <!-- NAOT-LLVM: each runtime generates offsets for its own stack and thread layout. -->
-    <Compile Include="$(IntermediatesDir)\nativeaot\Runtime\Full\AsmOffsets.cs" Condition="'$(TargetsLlvm)' != 'true'"/>
-    <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Llvm\AsmOffsets.cs" Condition="'$(NativeAotLlvm)' == 'true' and '$(NativeAotLlvmAsmOffsets)' == ''"/>
-    <Compile Include="$(NativeAotLlvmAsmOffsets)" Condition="'$(NativeAotLlvm)' == 'true' and '$(NativeAotLlvmAsmOffsets)' != ''"/>
-    <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Portable\AsmOffsetsPortable.cs" Condition="'$(TargetsWasm)' == 'true'"/> <!-- its never in \ide\ -->
-  </ItemGroup>
+  <!-- NAOT-LLVM: Use the same runtime layout in both CoreLib projects. -->
+  <Import Project="..\..\NativeAotAsmOffsets.targets" Condition="'$(InPlaceRuntime)' == 'true'" />
   <ItemGroup>
     <Compile Include="$(CompilerCommonPath)\Internal\NativeFormat\NativeFormatReader.Primitives.cs">
       <Link>Internal\NativeFormat\NativeFormatReader.Primitives.cs</Link>
