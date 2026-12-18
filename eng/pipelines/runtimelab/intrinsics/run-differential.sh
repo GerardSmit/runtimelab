@@ -75,8 +75,12 @@ llvm_libdir=$("$llvm_config" --libdir)
     -L "$llvm_libdir" "-Wl,-rpath,$llvm_libdir" "${llvm_libraries[@]}" "${llvm_system_libraries[@]}" \
     -o "$build_dir/lower"
 "$build_dir/lower" < "$build_dir/signatures.txt" > "$build_dir/intrinsics.ll"
-"$("$llvm_config" --bindir)/llc" -O2 -relocation-model=pic -filetype=obj \
-    "$build_dir/intrinsics.ll" -o "$build_dir/intrinsics.o"
+# Exercise the IR optimizer as well as instruction selection. llc -O2 alone
+# does not run the inliner, SROA or the rest of the middle-end pipeline.
+llvm_bin=$("$llvm_config" --bindir)
+"$llvm_bin/opt" -passes='default<O2>,verify' "$build_dir/intrinsics.ll" -o "$build_dir/optimized.bc"
+"$llvm_bin/llc" -O2 -relocation-model=pic -filetype=obj \
+    "$build_dir/optimized.bc" -o "$build_dir/intrinsics.o"
 "${CXX:-clang++}" -shared "$build_dir/intrinsics.o" -o "$build_dir/intrinsics.so"
 
 DOTNET_TieredCompilation=0 "${runtime_host[@]}" "$build_dir/Differential.dll" "$build_dir/intrinsics.so"
