@@ -37,7 +37,7 @@ bash "$smoke/link.sh" "$target"
 ```
 
 Use nds, horizon, gamecube, wii, wiiu, psp or vita. The compile and link
-steps may run on separate hosts. Transfer the object files, app.profile and app.results.txt
+steps may run on separate hosts. Transfer the object files and app.results.txt
 together. For a runtime-only SDK supply both reference sets explicitly after
 the managed DLL, e.g. `"-r:$private/*.dll" "-r:$framework/*.dll"`.
 Use target-endian CoreLib, TypeLoader, Reflection.Execution and StackTraceMetadata

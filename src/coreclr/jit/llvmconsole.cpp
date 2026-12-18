@@ -7,6 +7,10 @@
 #ifdef FEATURE_LLVM_CONSOLE_OBJECTS
 #include "llvmppc.h"
 #include "llvm/Analysis/LoopInfo.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/Passes.h"
+#include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Verifier.h"
@@ -148,6 +152,29 @@ static bool CanUseHorizonThumb(const llvm::Function& function)
     }
     return true;
 }
+
+// ARM BLX can change instruction sets, but a predicated BL cannot. Keep the
+// ARM backend's if-conversion for leaf functions only in mixed ARM/Thumb
+// images. As in LLVM's ARM pass pipeline, exclude Thumb-1 functions.
+class ConsoleCodegenPassManager final : public llvm::legacy::PassManager
+{
+    bool mixedArmThumb;
+
+public:
+    explicit ConsoleCodegenPassManager(bool mixed) : mixedArmThumb(mixed) {}
+
+    void add(llvm::Pass* pass) override
+    {
+        if (mixedArmThumb && pass->getPassID() == &llvm::IfConverterID)
+        {
+            delete pass;
+            pass = llvm::createIfConverter([](const llvm::MachineFunction& function) {
+                return !function.getFrameInfo().hasCalls() && !function.getSubtarget().checkFeatures("+thumb-mode");
+            });
+        }
+        llvm::legacy::PassManager::add(pass);
+    }
+};
 
 static void InitializeConsoleTargets()
 {
@@ -316,18 +343,25 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
         SpecializeWordComparisons(module, functions);
     if (profile == ConsoleCpu::PowerPC750 && !optimizeSize)
         LowerPairedSingles(module);
-    if (profile == ConsoleCpu::Arm11 && horizonThumb)
+    const bool mixedArmThumb = profile == ConsoleCpu::Arm11 && horizonThumb;
+    if (mixedArmThumb)
     {
         for (auto& function : module)
         {
+            // 3dsxtool requires word-aligned relocations even for resolved BLs.
+            // Thumb-1 long calls use aligned literal pools and BLX through a register.
+            // ARM callers can use direct BLX, but a tail branch would need an
+            // interworking veneer whose literal 3dsxtool locates incorrectly.
             if (CanUseHorizonThumb(function))
-                function.addFnAttr("target-features", "+thumb-mode,+vfp2,+strict-align,-neon");
+                function.addFnAttr("target-features", "+thumb-mode,+long-calls,+vfp2,+strict-align,-neon");
+            else if (!function.isDeclaration())
+                function.addFnAttr("disable-tail-calls", "true");
         }
     }
     if (llvm::verifyModule(module, &llvm::errs()))
         return "Invalid optimized console module: " + module.getName().str();
 
-    llvm::legacy::PassManager codegen;
+    ConsoleCodegenPassManager codegen(mixedArmThumb);
     if (machine->addPassesToEmitFile(codegen, output, nullptr, llvm::CodeGenFileType::ObjectFile))
         return "LLVM cannot emit an object for " + triple.str();
     codegen.run(module);

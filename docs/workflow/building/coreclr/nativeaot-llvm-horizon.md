@@ -45,7 +45,6 @@ Everything is in `artifacts/bin/coreclr/horizon.arm.Release/aotsdk`.
 | `libSystem.Native.a` | The part of System.Native that the managed libraries need on Horizon. |
 | `libaotminipal.a` | Platform helpers used by the runtime and System.Native. |
 | `libbootstrapperdll.Llvm.o` | Startup code for a library that the host calls into. |
-| `strip-unaligned-relocs.py` | Removes resolved Thumb calls for Minimal builds only. |
 | `llvm/` | System.Private.CoreLib and the other private managed libraries. |
 | `framework/` | The framework assemblies. |
 
@@ -87,9 +86,9 @@ arm-none-eabi-g++ -specs=3dsx.specs -march=armv6k -mtune=mpcore -mfloat-abi=hard
 
 clang uses 32-bit enums and devkitARM uses short enums. No structure that crosses between the two has an enum field, so the linker warning about it is turned off.
 
-3DSX can only relocate aligned words. With stack traces disabled, ILC pads the start of each outlined exception record as needed and uses the wide encoding for multiple clauses. Full and Compact libraries and stack-trace-enabled ARM executables go straight to `3dsxtool`.
+3DSX can only relocate aligned words. With stack traces disabled, ILC pads the start of each outlined exception record as needed and uses the wide encoding for multiple clauses. All profiles use the same direct `3dsxtool` command.
 
-For Minimal, run `python3 $SDK/strip-unaligned-relocs.py --thumb-only app.elf` before packaging. This removes relocation entries for halfword-aligned Thumb calls whose PC-relative displacements are already resolved. It rejects unaligned pointers. See the [package script](../../../../eng/embedded/package-smoke/link.sh) for the additional veneer handling.
+Minimal uses Thumb-1 for eligible methods. Thumb callers load the target from an aligned literal pool and use a register branch. ARM callers retain direct calls that the linker can convert to BLX. This costs some code space but avoids rewriting the linked ELF or stripping veneer symbols.
 
 With stack trace data enabled, ILC pads inline records after the GC map and after the extended header where needed. Bit 31 of the extended frame slot count identifies this encoding. The managed exception reader and the native stack walker both understand it. Rebuild the 3DS SDK and CoreLib together with ILC before using this format. Older SDKs cannot read the new records.
 
