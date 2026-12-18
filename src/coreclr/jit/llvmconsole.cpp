@@ -199,6 +199,8 @@ static bool CanUseHorizonThumb(const llvm::Function& function)
     return true;
 }
 
+// TODO-LLVM: aligns Thumb calls for 3dsxtool; remove once 3dsxtool accepts relocations at halfword offsets.
+// See issue #460.
 // 3DSX represents relocations at word offsets, even for direct calls that
 // the linker has already resolved. Give each Thumb BL a word-aligned block
 // before LLVM lays out constant islands and fixes branch displacements.
@@ -453,6 +455,8 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
         OutlineShadowLimit(module);
         for (auto& function : module)
         {
+            // TODO-LLVM: disables tail calls from ARM code for 3dsxtool; remove once 3dsxtool relocates
+            // interworking veneers correctly. See issue #460.
             // ARM callers can use direct BLX, but a tail branch would need an
             // interworking veneer whose literal 3dsxtool locates incorrectly.
             if (CanUseHorizonThumb(function))
