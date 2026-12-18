@@ -665,10 +665,24 @@ void Llvm::lowerCall(GenTreeCall* callNode)
         m_info->compCompHnd->getFunctionEntryPoint(callNode->gtCallMethHnd, &callNode->gtEntryPoint);
     }
 
+    // Leaf RuntimeImports already have a direct entry point. Use the native ABI without
+    // building a P/Invoke cell or passing the managed shadow stack.
+    CorInfoCallConvExtension convention;
+    bool nativeLeaf = (callNode->gtCallType == CT_USER_FUNC) && !callNode->IsUnmanaged() &&
+                      (callNode->gtControlExpr == nullptr) && (callNode->gtEntryPoint.accessType == IAT_VALUE) &&
+                      (callNode->gtEntryPoint.handle != nullptr) &&
+                      GetSignatureForMethodSymbol(callNode->gtEntryPoint.handle, nullptr, &convention);
+    if (nativeLeaf)
+    {
+        callNode->gtFlags |= GTF_CALL_UNMANAGED;
+        callNode->gtCallMoreFlags |= GTF_CALL_M_SUPPRESS_GC_TRANSITION;
+        callNode->unmgdCallConv = convention;
+    }
+
     lowerCallReturn(callNode);
     lowerCallToShadowStack(callNode);
 
-    if (callNode->IsUnmanaged())
+    if (callNode->IsUnmanaged() && !nativeLeaf)
     {
         lowerUnmanagedCall(callNode);
     }

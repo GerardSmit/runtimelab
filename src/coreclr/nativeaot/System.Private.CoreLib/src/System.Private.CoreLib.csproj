@@ -254,8 +254,6 @@
     <Compile Include="System\EETypePtr.cs" />
     <Compile Include="System\Runtime\RuntimeImports.cs" />
     <Compile Include="System\Runtime\RuntimeImports.Llvm.cs" Condition="'$(TargetsLlvm)' == 'true'" />
-    <!-- NAOT-LLVM: Call the native thunk allocator's leaf helpers without the managed shadow stack argument. -->
-    <Compile Include="System\Runtime\RuntimeImports.Llvm.Native.cs" Condition="'$(TargetsLlvm)' == 'true' and '$(TargetsWasm)' != 'true'" />
     <Compile Include="System\ModuleHandle.cs" />
     <Compile Include="System\RuntimeFieldHandle.cs" />
     <Compile Include="System\Text\StringBuilder.NativeAot.cs" />

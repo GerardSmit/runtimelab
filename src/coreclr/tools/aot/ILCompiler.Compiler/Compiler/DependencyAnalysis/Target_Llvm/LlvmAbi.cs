@@ -220,11 +220,42 @@ namespace ILCompiler.DependencyAnalysis.Llvm
         public static LlvmValueType GetNaturalIntType(TargetDetails target) =>
             target.PointerSize == 4 ? LlvmValueType.I32 : LlvmValueType.I64;
 
+        // These RuntimeImports are native leaf functions. Other runtime helpers take the managed shadow stack.
+        public static UnmanagedCallingConventions? GetLeafImportConvention(MethodDesc method)
+        {
+            if (!method.IsInternalCall || method.OwningType is not MetadataType type ||
+                type.Module != method.Context.SystemModule || type.Name != "RuntimeImports"u8 || type.Namespace != "System.Runtime"u8)
+                return null;
+
+            switch (method.GetName())
+            {
+                case "RhpGetNumThunkBlocksPerMapping" or "RhpGetNumThunksPerBlock" or "RhpGetThunkSize" or
+                     "RhpGetThunkDataBlockAddress" or "RhpGetThunkStubsBlockAddress" or "RhpGetThunkBlockSize":
+                    TargetDetails target = method.Context.Target;
+                    if (target.IsWasm)
+                        return null;
+                    return target.IsWindows && target.Architecture == TargetArchitecture.X86
+                        ? UnmanagedCallingConventions.Fastcall : UnmanagedCallingConventions.Cdecl;
+
+                case "acos" or "acosf" or "acosh" or "acoshf" or "asin" or "asinf" or "asinh" or "asinhf" or
+                     "atan" or "atanf" or "atan2" or "atan2f" or "atanh" or "atanhf" or "cbrt" or "cbrtf" or
+                     "ceil" or "ceilf" or "cos" or "cosf" or "cosh" or "coshf" or "exp" or "expf" or
+                     "floor" or "floorf" or "log" or "logf" or "log2" or "log2f" or "log10" or "log10f" or
+                     "pow" or "powf" or "sin" or "sinf" or "sinh" or "sinhf" or "sqrt" or "sqrtf" or
+                     "tan" or "tanf" or "tanh" or "tanhf" or "fmod" or "fmodf" or "fma" or "fmaf" or "modf" or "modff":
+                    return UnmanagedCallingConventions.Cdecl;
+
+                default:
+                    return null;
+            }
+        }
+
         public static LlvmFunctionType GetFunctionType(NodeFactory factory, MethodDesc method)
         {
             MethodSignature signature = method.Signature;
             TargetDetails target = method.Context.Target;
-            bool isNative = method.IsUnmanagedCallersOnly;
+            UnmanagedCallingConventions? leafConvention = GetLeafImportConvention(method);
+            bool isNative = leafConvention.HasValue || method.IsUnmanagedCallersOnly;
             bool nativeAbi = isNative && !target.IsWasm;
             ILlvmStructClassifier classifier = nativeAbi ? ((CompilerTypeSystemContext)method.Context).LlvmStructClassifier : null;
             bool vectorCall = nativeAbi && signature.IsLlvmVectorCall(method);
@@ -245,7 +276,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                     UnmanagedCallingConventions convention =
                         (signature.Flags & MethodSignatureFlags.UnmanagedCallingConventionMask) != 0
                             ? signature.GetStandaloneMethodSignatureCallingConventions()
-                            : method.GetUnmanagedCallersOnlyMethodCallingConventions();
+                            : leafConvention ?? method.GetUnmanagedCallersOnlyMethodCallingConventions();
                     switch (convention & UnmanagedCallingConventions.CallingConventionMask)
                     {
                         case UnmanagedCallingConventions.Stdcall:

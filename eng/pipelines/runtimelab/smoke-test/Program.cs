@@ -58,10 +58,22 @@ internal static class Program
     }
 #endif
 
+    // Keep arguments unknown to the compiler so the tests exercise the runtime import ABI.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CheckMathImports(double x, float y)
+    {
+        Check(Math.Acosh(x) > 2 && Math.Acosh(x) < 3, "double math import");
+        Check(MathF.Asinh(y) < -1 && MathF.Asinh(y) > -2, "float math import");
+        Check(x % y == 2 && y % 2f == -1, "floating-point remainder");
+        Check(double.IsNegative(Math.Atan2(-0.0, x)), "Atan2 negative zero");
+        Check(float.IsNaN(MathF.Acos(y)), "Acos domain error");
+    }
+
     private static async Task<int> Main(string[] args)
     {
         Console.WriteLine($"Hello from NativeAOT-LLVM on {Environment.Version} ({RuntimeInformationText()})");
 
+        CheckMathImports(8, -3);
         Check(!RuntimeFeature.IsDynamicCodeSupported, "dynamic code must not be supported");
         if (IsNative)
         {
