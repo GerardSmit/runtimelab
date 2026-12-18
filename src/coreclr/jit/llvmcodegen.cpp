@@ -60,6 +60,8 @@ struct FunctionInfo
     llvm::BasicBlock* ExceptionThrownReturnLlvmBlock;
 };
 
+#include "llvmfaults.inl"
+
 // A single-block loop with a zero-based induction variable and a byte
 // bound runs at most 255 times, even when the bound changes. Recognize
 // the poll diamond inserted between the increment and the latch test.
@@ -114,7 +116,7 @@ static llvm::LoadInst* boundedLoopPoll(llvm::CallInst* poll)
 
 // Lowering the last managed calls to instructions can leave an entry
 // poll and an empty unwind frame. Keep the frame on the throwing edge.
-static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow)
+static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool implicitChecks)
 {
     auto* entry = &info.LlvmFunction->getEntryBlock();
     auto* limit = info.ShadowLimitLoad;
@@ -237,6 +239,13 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow)
     auto* check = entry->splitBasicBlock(limit);
     entry->getTerminator()->eraseFromParent();
     llvm::BranchInst::Create(branch->getSuccessor(0), branch->getIterator());
+    if (implicitChecks && foldVectorNullCheck(entry, branch->getSuccessor(1), check, test->getOperand(0)))
+    {
+        branch->eraseFromParent();
+        test->eraseFromParent();
+        outlineNullThrow(check, shadow);
+        return;
+    }
     branch->setSuccessor(0, check);
     test->moveBefore(*entry, entry->end());
     branch->moveBefore(*entry, entry->end());
@@ -262,7 +271,7 @@ void Llvm::Compile()
         (m_virtualUnwindModel == CILVUM_Precise) && (getShadowFrameSize(ROOT_FUNC_IDX) == TARGET_POINTER_SIZE) &&
         (root.ShadowLimitLoad != nullptr))
     {
-        optimizeIntrinsicFrame(root, root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX));
+        optimizeIntrinsicFrame(root, root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX), m_context->ImplicitChecks);
     }
     emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
@@ -1871,8 +1880,6 @@ void Llvm::buildAddrMode(GenTreeAddrMode* addrMode)
 
     mapGenTreeToValue(addrMode, addrModeValue);
 }
-
-#include "llvmfaults.inl"
 
 void Llvm::buildDivMod(GenTree* node)
 {
