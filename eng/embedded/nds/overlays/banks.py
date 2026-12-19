@@ -359,7 +359,7 @@ def verify(graph, colors, n):
                 f'NDS170 invalid capacity certificate for {bank}')
 
 
-def group(entries, limit, weights, hot_limit=0):
+def group(entries, limit, weights, hot_limit=0, page=0, threshold=0):
     """Pack optional candidates together, keeping frequently visited methods adjacent."""
     automatic = [e for e in entries if e['bank'] is None]
     sizes = {}
@@ -378,14 +378,23 @@ def group(entries, limit, weights, hot_limit=0):
         if used:
             sizes['@0'] = used
             automatic = [e for e in automatic if e['bank'] is None]
+    pages = {}
     for e in sorted(automatic, key=lambda e: (-weights.get(e['name'], 0), -e['size'], e['name'])):
+        # Give less frequent profiled methods a smaller transfer unit. Keep
+        # unprofiled filler out of these banks even when space remains.
+        weight = weights.get(e['name'], 0)
+        compact = page and 0 < weight <= threshold
+        capacity = page if compact else limit
         related = {owners[c] for c in e['calls'] if c in owners}
-        choices = [b for b in sizes if sizes[b] + e['size'] + 4 <= limit]
+        choices = [b for b in (pages if compact else sizes)
+                   if sizes[b] + e['size'] + 4 <= capacity and (compact or b not in pages)]
         if choices:
             bank = max(choices, key=lambda b: (b in related, sizes[b]))
         else:
             bank = f'@{len(sizes)}'
             sizes[bank] = 0
+            if compact:
+                pages[bank] = None
         sizes[bank] += e['size'] + 4
         owners[e['name']] = e['bank'] = bank
     return sizes
@@ -394,6 +403,7 @@ def group(entries, limit, weights, hot_limit=0):
 def plan(args):
     config = json.loads(args.rules.read_text())
     optional = {'auto', 'weights', 'preload', 'noIo', 'closedCalls', 'restoreOnReturn', 'smallSlots', 'smallBytes', 'packHot'}
+    optional.update({'pagesPerSlot', 'pageWeight'})
     require(set(config) - optional == {'slots', 'bytes', 'depth', 'banks', 'reserve'},
             'Expected slots, bytes per slot, depth, reserve and banks')
     slots, limit, depth, reserve = (config[k] for k in ('slots', 'bytes', 'depth', 'reserve'))
@@ -414,6 +424,13 @@ def plan(args):
     auto = config.get('auto')
     weights = config.get('weights', {})
     pack_hot = config.get('packHot', False)
+    pages = config.get('pagesPerSlot', 1)
+    threshold = config.get('pageWeight', 0)
+    require(type(pages) is int and type(threshold) is int and
+            ((pages == 1 and threshold == 0) or
+             (2 <= pages <= 16 and threshold > 0 and small >= 2 and
+              unit >= 32*pages and slots + small*pages <= 255)),
+            'NDS110 invalid DS overlay page configuration')
     require(type(pack_hot) is bool and (not pack_hot or small), 'NDS110 packHot requires mixed-size slots')
     preload = config.get('preload', [])
     for key in ('preload', 'noIo'):
@@ -486,7 +503,8 @@ def plan(args):
     require(entries and len({e['name'] for e in entries}) == len(entries),
             'NDS130 no movable entries or duplicate gate')
     banks = {b: {} for b in rules}
-    banks.update({b: {} for b in group(entries, unit or limit, weights, limit if pack_hot else 0)})
+    banks.update({b: {} for b in group(entries, unit or limit, weights, limit if pack_hot else 0,
+                                       (unit//pages & ~31) if pages > 1 else 0, threshold)})
     bank_ids = {b: i for i, b in enumerate(banks)}
     for i, e in enumerate(entries):
         e['section'] = i
@@ -501,7 +519,7 @@ def plan(args):
         sizes[b] += 4 * len(banks[b])
     routes, exposed = flow.summarize({e['name'] for e in entries})
     graph = conflicts(banks, preload, routes, config.get('noIo', []))
-    report = dict(config=config, order=list(banks), sizes=sizes, objects=objects, entries=entries, resident=resident,
+    report = dict(config=config, wordChecksum=True, order=list(banks), sizes=sizes, objects=objects, entries=entries, resident=resident,
                   routes=routes, conflicts={b: sorted(c) for b, c in graph.items()})
     report['summary'] = dict(input_text=sum(e['original'] for e in entries),
                              methods=len(flow.edges), addressable=exposed, indirect_callers=flow.indirect,
@@ -563,6 +581,7 @@ def plan(args):
     header = [f'#define RESTORE_ON_RETURN {int(restore)}', f'#define LAYOUT_ID 0x{report["layout_id"]:08x}u',
               f'#define SLOT_COUNT {slots}', f'#define SLOT_BYTES {limit}',
               f'#define SMALL_COUNT {small}', f'#define SMALL_BYTES {unit}',
+              f'#define PAGES_PER_SLOT {pages}', '#define NDS_WORD_CHECKSUM 1',
               f'#define MAX_DEPTH {depth}', f'#define BANK_COUNT {len(banks)}',
               f'#define ENTRY_COUNT {len(entries)}', f'static const {boundary} first[BANK_COUNT+1] = {{0,']
     end_index = 0
@@ -639,8 +658,12 @@ def pack(args):
         body.extend(offsets[b])
         require(len(body) == report['sizes'][b] <= cfg['bytes'], 'NDS140 size mismatch')
         checksum = 2166136261
-        for byte in body:
-            checksum = ((checksum ^ byte)*16777619) & 0xffffffff
+        if report.get('wordChecksum'):
+            for word, in struct.iter_unpack('<I', body):
+                checksum = ((checksum ^ word)*16777619) & 0xffffffff
+        else:
+            for byte in body:
+                checksum = ((checksum ^ byte)*16777619) & 0xffffffff
         directory.extend(struct.pack('<III', len(packed), len(body), checksum))
         packed.extend(body)
     base = symbols['nds_directory']

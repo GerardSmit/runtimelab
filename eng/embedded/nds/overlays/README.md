@@ -107,6 +107,24 @@ the cache can hold. Measure both startup and play. A cold large method can
 evict the whole hot bank in a single-slot configuration. The loader indexes
 the first 512 gates directly where possible, using at most 512 extra bytes.
 
+When small routines repeatedly displace each other during loading, try
+`"pagesPerSlot": 4, "pageWeight": 100` with at least two small slots.
+The planner groups automatic methods with weights from 1 through 100 into
+page-sized banks after filling the large hot bank. Larger methods in this
+range get their own bank. Zero-weight code cannot fill unused page space.
+Choose a page count from 2 through 16. The page size rounds down to a
+multiple of 32 bytes. Whole banks can use the remaining tail space.
+Count each page against the 255-location limit.
+
+The loader uses the first small slot for whole banks to preserve a spill
+path. Other small slots hold one bank or several independently pinned pages.
+Loading a whole bank requires all pages in its slot to be idle. Measure the
+extra directory and slot metadata in the linked image. On ARM9 a paged
+layout also places gate entry and return code in ITCM. Rebuild the loader,
+ELF and NitroFS together. The packer and loader now checksum code banks
+one little-endian 32-bit word at a time. Literal records retain their byte
+checksum.
+
 Set `NDS_WINDOW_KB` at link time to override the DS host's GC window in
 4 KiB increments. Reducing the window by 96 KiB can fund twelve additional
 8 KiB slots plus a small increase in bookkeeping from the remaining budget.
@@ -183,6 +201,8 @@ because selected sections are retained. The plan considers candidates before lin
 | auto | Optional full-match expression for other candidates. Ineligible bodies stay resident and appear in the report. |
 | weights | Optional map from full method names to nonnegative counts for packing priority. |
 | packHot | Optional boolean for mixed-size slots. Use the first automatic bank for weighted methods. |
+| pagesPerSlot | Optional page count per small slot. Defaults to 1. |
+| pageWeight | Maximum profile weight to pack into pages. Required when paging is enabled. |
 | preload | Optional list of named banks loaded before managed startup and locked until shutdown. Each consumes a permanent slot. |
 | noIo | Optional list of named phase roots. Each root and every bank it can call must be in preload. Opaque calls can require all banks. This covers overlay reads only, not game or host I/O. |
 | closedCalls | Optional audited host contract for narrowing indirect edges. Defaults to false. |

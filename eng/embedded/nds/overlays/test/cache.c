@@ -30,6 +30,7 @@ static bool read_bank(Bank b, unsigned char* dest)
         memcpy(dest, literal_rom + b.offset, b.size);
         return !missing;
     }
+    memset(dest, 0, b.size);
     dest[0] = b.offset + corrupt;
     return !missing;
 }
@@ -74,10 +75,36 @@ int main(void)
     for (unsigned i = 0; i < BANK_COUNT; i++)
     {
         uint32_t hash = (2166136261u ^ i) * 16777619u;
+#if NDS_WORD_CHECKSUM
+        hash *= 16777619u;
+#else
         for (unsigned j = 1; j < 8; j++)
             hash *= 16777619u;
+#endif
         nds_directory[i] = (Bank){i, 8, hash};
     }
+#if PAGES_PER_SLOT > 1
+    // Pin the spill lane, then both pages in the other slot. A fourth
+    // nested call must borrow the spill lane and restore its exact address.
+    uintptr_t root = nds_enter(0, 40);
+    uintptr_t left = nds_enter(1, 41);
+    uintptr_t right = nds_enter(2, 42);
+    assert(right == left + PAGE_BYTES);
+    assert(nds_enter(3, 43) == root);
+    assert(nds_leave() == 43 && *(unsigned char*)(root-1) == 0);
+    assert(*(unsigned char*)(left-1) == 1 && *(unsigned char*)(right-1) == 2);
+    assert(nds_leave() == 42 && nds_leave() == 41);
+    // A whole bank displaces both idle pages. No stale mapping may survive.
+    nds_directory[3].size = SMALL_BYTES;
+    for (unsigned j = 8; j < SMALL_BYTES; j += 4)
+        nds_directory[3].checksum *= 16777619u;
+    assert(nds_enter(3, 44) == left);
+    assert(!location[1] && !location[2]);
+    assert(nds_leave() == 44 && nds_leave() == 40);
+    corrupt = true;
+    EXPECT_FAULT(3, nds_enter(2, 0));
+    return 0;
+#endif
     uintptr_t parent = nds_enter(0, 123);
     for (unsigned i = 0; i < 10000; i++)
     {

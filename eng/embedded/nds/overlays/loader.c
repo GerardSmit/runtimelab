@@ -11,16 +11,27 @@
 #endif
 
 typedef struct { uint32_t offset, size, checksum; } Bank;
-typedef struct { uint32_t bank, pins; unsigned recent; } Slot;
-
 #include "layout.h"
+
+#if BANK_COUNT <= UINT16_MAX && MAX_DEPTH <= UINT16_MAX
+typedef struct { uint16_t bank, pins; unsigned recent; } Slot;
+#else
+typedef struct { uint32_t bank, pins; unsigned recent; } Slot;
+#endif
+
+#if defined(ARM9) && !defined(NDS_OVERLAY_TEST) && PAGES_PER_SLOT > 1
+#define GATE_CODE __attribute__((section(".itcm.nds_overlay")))
+#else
+#define GATE_CODE
+#endif
 
 typedef struct
 {
     uintptr_t caller;
-    unsigned slot;
+    uint16_t slot;
 #if RESTORE_ON_RETURN
-    unsigned suspended, pins;
+    uint16_t pins;
+    unsigned suspended;
 #endif
 } Activation;
 
@@ -39,20 +50,31 @@ static _Alignas(32) unsigned char code[SLOT_COUNT][SLOT_BYTES];
 #if SMALL_COUNT
 static _Alignas(32) unsigned char smallCode[SMALL_COUNT][SMALL_BYTES];
 #endif
-#define TOTAL_SLOTS (SLOT_COUNT + SMALL_COUNT)
+#ifndef PAGES_PER_SLOT
+#define PAGES_PER_SLOT 1
+#endif
+#define TOTAL_SLOTS (SLOT_COUNT + SMALL_COUNT * PAGES_PER_SLOT)
+#define PAGE_BYTES ((SMALL_BYTES / PAGES_PER_SLOT) & ~31u)
+#if SMALL_COUNT
+#define IS_LOCKED(id) false /* Mixed layouts prohibit preloading. */
+#else
+#define IS_LOCKED(id) locked[id]
+#endif
 
 static unsigned char* address(unsigned slot)
 {
 #if SMALL_COUNT
     if (slot >= SLOT_COUNT)
-        return smallCode[slot - SLOT_COUNT];
+        return smallCode[(slot - SLOT_COUNT) / PAGES_PER_SLOT] +
+               ((slot - SLOT_COUNT) % PAGES_PER_SLOT) * PAGE_BYTES;
 #endif
     return code[slot];
 }
 
 static Activation stack[MAX_DEPTH];
 static Slot slots[TOTAL_SLOTS];
-static unsigned location[BANK_COUNT]; // 1-based, zero means absent
+static uint8_t location[BANK_COUNT]; // 1-based, zero means absent
+_Static_assert(TOTAL_SLOTS <= UINT8_MAX, "overlay location overflow");
 static unsigned depth, clockTick;
 static bool loading;
 volatile unsigned nds_loads, nds_hits, nds_peak, nds_fault;
@@ -172,14 +194,66 @@ void* nds_literal(uintptr_t token)
 }
 #endif
 
-static unsigned victim(unsigned size)
+#if PAGES_PER_SLOT > 1
+// A slot holds one whole bank or independent pages. Keep the first
+// small slot whole so saturation can always spill one caller in LIFO
+// order, even if every other slot contains several active methods.
+static unsigned page_victim(unsigned size)
+{
+    unsigned best = SLOT_COUNT, oldest = 0;
+    bool found = false;
+    for (unsigned base = SLOT_COUNT; base < TOTAL_SLOTS; base += PAGES_PER_SLOT)
+    {
+        bool whole = base == SLOT_COUNT ||
+            (slots[base].bank && nds_directory[slots[base].bank - 1].size > PAGE_BYTES);
+        unsigned count = whole ? 1 : PAGES_PER_SLOT;
+        bool individual = size <= PAGE_BYTES && !whole;
+        unsigned youngest = UINT32_MAX;
+        for (unsigned j = 0; j < count; j++)
+        {
+            unsigned i = base + j;
+            if (slots[i].pins)
+            {
+                if (!individual)
+                    break;
+                continue;
+            }
+            unsigned age = slots[i].bank ? clockTick - slots[i].recent : UINT32_MAX;
+            if (!individual)
+            {
+                if (age < youngest)
+                    youngest = age;
+                if (j + 1 != count)
+                    continue;
+                i = base;
+                age = youngest;
+            }
+            if (!found || age > oldest)
+            {
+                best = i;
+                oldest = age;
+                found = true;
+                if (age == UINT32_MAX)
+                    return best;
+            }
+        }
+    }
+    return best;
+}
+#endif
+
+static __attribute__((noinline)) unsigned victim(unsigned size)
 {
     unsigned begin = 0, count = SLOT_COUNT;
 #if SMALL_COUNT
     if (size <= SMALL_BYTES)
     {
+#if PAGES_PER_SLOT > 1
+        return page_victim(size);
+#else
         begin = SLOT_COUNT;
         count = SMALL_COUNT;
+#endif
     }
 #else
     (void)size;
@@ -191,7 +265,7 @@ static unsigned victim(unsigned size)
     {
         if (!slots[i].bank)
             return i;
-        if (slots[i].pins || locked[slots[i].bank - 1])
+        if (slots[i].pins || IS_LOCKED(slots[i].bank - 1))
             continue;
         unsigned age = clockTick - slots[i].recent;
         if (best == TOTAL_SLOTS || age > oldest)
@@ -206,7 +280,7 @@ static unsigned victim(unsigned size)
     // At saturation every unlocked slot has live callers. Use the same
     // lane until the nested chain unwinds. Other pinned slots stay intact.
     for (unsigned s = begin; s < begin + count; s++)
-        if (!locked[slots[s].bank - 1])
+        if (!IS_LOCKED(slots[s].bank - 1))
             return s;
 #endif
     fail(1);
@@ -220,6 +294,21 @@ static void install(unsigned s, unsigned id, Bank b)
 #if SMALL_COUNT
     if ((s >= SLOT_COUNT) != (b.size <= SMALL_BYTES))
         fail(12);
+#if PAGES_PER_SLOT > 1
+    if (s >= SLOT_COUNT && b.size > PAGE_BYTES)
+    {
+        if ((s - SLOT_COUNT) % PAGES_PER_SLOT)
+            fail(12);
+        for (unsigned i = s + 1; i < s + PAGES_PER_SLOT; i++)
+        {
+            if (slots[i].pins)
+                fail(12);
+            if (slots[i].bank)
+                location[slots[i].bank - 1] = 0;
+            slots[i].bank = 0;
+        }
+    }
+#endif
 #endif
     if (slots[s].bank)
         location[slots[s].bank - 1] = 0;
@@ -229,6 +318,17 @@ static void install(unsigned s, unsigned id, Bank b)
         fail(2);
     uint32_t hash = 2166136261u;
     unsigned i = 0;
+#if NDS_WORD_CHECKSUM
+    // Bank code and entry offsets are both little-endian, word aligned.
+    if (b.size & 3)
+        fail(12);
+    for (; i < b.size; i += 4)
+    {
+        uint32_t word;
+        memcpy(&word, __builtin_assume_aligned(dest + i, 4), sizeof(word));
+        hash = (hash ^ word) * 16777619u;
+    }
+#else
     // The ARM9 size-optimized build otherwise branches for every byte.
     // Keep the byte order and the tail identical to the packer.
     for (; b.size - i >= 8; i += 8)
@@ -244,6 +344,7 @@ static void install(unsigned s, unsigned id, Bank b)
     }
     for (; i < b.size; i++)
         hash = (hash ^ dest[i]) * 16777619u;
+#endif
     if (hash != b.checksum)
         fail(3);
     unsigned span = (b.size + 31u) & ~31u;
@@ -261,7 +362,7 @@ void nds_preload(void)
         fail(11);
     for (unsigned id = 0; id < BANK_COUNT; id++)
     {
-        if (!locked[id] || location[id])
+        if (!IS_LOCKED(id) || location[id])
             continue;
         Bank b = nds_directory[id];
         if (!b.size || b.size > SLOT_BYTES)
@@ -274,7 +375,7 @@ void nds_preload(void)
     }
 }
 
-uintptr_t nds_enter(unsigned index, uintptr_t caller)
+GATE_CODE uintptr_t nds_enter(unsigned index, uintptr_t caller)
 {
 #ifndef NDS_OVERLAY_TEST
     unsigned mode;
@@ -346,7 +447,7 @@ uintptr_t nds_enter(unsigned index, uintptr_t caller)
     return (uintptr_t)(address(s) + offset) | 1;
 }
 
-uintptr_t nds_leave(void)
+GATE_CODE uintptr_t nds_leave(void)
 {
     if (loading || !depth)
         fail(9);

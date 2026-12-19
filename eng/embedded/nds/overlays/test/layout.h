@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 #define SLOT_COUNT 2
-#define SLOT_BYTES 64
+#define SLOT_BYTES 128
 #define MAX_DEPTH 8
 #define BANK_COUNT 4
 #define ENTRY_COUNT 4

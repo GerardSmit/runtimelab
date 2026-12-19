@@ -77,11 +77,40 @@ class TestPlanner(unittest.TestCase):
         self.assertEqual(sizes['@0'], 44)
         self.assertEqual([e['bank'] for e in entries], ['@0', '@0', '@2', '@1', 'named'])
 
+    def test_profile_pages_keep_cold_filler_separate(self):
+        entries = [dict(name=n, size=s, bank=None, calls=[]) for n,s in
+                   [('hot', 32), ('p1', 12), ('p2', 8), ('wide', 44), ('cold', 4)]]
+        sizes = banks.group(entries, 64, {'hot': 100, 'p1': 3, 'p2': 2, 'wide': 1},
+                            page=32, threshold=3)
+        hot, one, two, wide, cold = (e['bank'] for e in entries)
+        self.assertEqual(one, two)
+        self.assertEqual(sizes[one], 28)
+        self.assertEqual(sizes[wide], 48)
+        self.assertEqual(hot, cold)
+        self.assertNotEqual(cold, one)
+
+    def test_page_config(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            args = SimpleNamespace(out=path, rules=path/'rules.json', objects=[])
+            cfg = dict(slots=1, bytes=512, depth=4, banks={}, reserve=2048,
+                       smallSlots=2, smallBytes=256, restoreOnReturn=True, auto='.*',
+                       pagesPerSlot=4, pageWeight=5)
+            for change in (dict(pagesPerSlot=9), dict(pageWeight=0), dict(smallSlots=1),
+                           dict(pagesPerSlot=True), dict(smallSlots=64), dict(pageWeight=-1)):
+                args.rules.write_text(json.dumps({**cfg, **change}))
+                with self.assertRaisesRegex(ValueError, 'NDS110 invalid DS overlay page'):
+                    banks.plan(args)
+
     def test_native_loader(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/'cache'
             for mode, extra in ((0, []), (1, []), (1, ['-DSMALL_COUNT=2', '-DSMALL_BYTES=32']),
-                                (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=2', '-DSMALL_BYTES=32'])):
+                                (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=2', '-DSMALL_BYTES=32']),
+                                (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=2', '-DSMALL_BYTES=64',
+                                     '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1']),
+                                (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=2', '-DSMALL_BYTES=96',
+                                     '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1'])):
                 subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
                                 f'-DRESTORE_ON_RETURN={mode}', *extra, '-I', HERE, HERE/'cache.c',
                                 '-o', path], check=True)
