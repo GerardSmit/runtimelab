@@ -794,6 +794,13 @@ void Llvm::lowerRethrow(GenTreeCall* callNode)
 
 void Llvm::lowerIndir(GenTreeIndir* indirNode)
 {
+    if (indirNode->OperIs(GT_IND, GT_STOREIND))
+    {
+        // Indirections that exist at this point were written in terms of pointers. Those that the shadow stack
+        // allocator creates for locals do not get here.
+        m_indirRegions.Set(indirNode, LlvmMemoryRegion::Heap);
+    }
+
     lowerIndirAlignment(indirNode);
     lowerAddressToAddressMode(indirNode);
 }
