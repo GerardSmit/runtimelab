@@ -21,6 +21,7 @@
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/Transforms/InstCombine/InstCombine.h"
 #pragma pop_macro("__valid")
+#include "llvm/IR/Dominators.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/InlineAsm.h"
@@ -384,6 +385,17 @@ void Llvm::Compile()
         (root.ShadowLimitLoad != nullptr))
     {
         optimizeIntrinsicFrame(root, root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX), m_context->ImplicitChecks);
+    }
+    if (m_context->ImplicitChecks && _compiler->opts.OptimizationEnabled())
+    {
+        for (unsigned funcIdx = 0; funcIdx < _compiler->compFuncCount(); funcIdx++)
+        {
+            if (Function* llvmFunc = getLlvmFunctionInfoForIndex(funcIdx).LlvmFunction)
+            {
+                if (!llvmFunc->isDeclaration())
+                    removeRedundantFaultingAccesses(llvmFunc);
+            }
+        }
     }
     emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
