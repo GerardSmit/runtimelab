@@ -323,6 +323,11 @@ public:
     llvm::DenseMap<llvm::Value*, unsigned> CompactAllocationSizes;
     TypeDebugInfoModule* DebugTypes = nullptr;
     bool ImplicitChecks = false;
+    // The CPU and the features that all of the functions are compiled for. Empty for the target's default.
+    std::string TargetCpu;
+    std::string TargetFeatures;
+    // The module is linked into an executable, together with the runtime that defines the thread locals it uses.
+    bool Executable = false;
 
     SingleThreadedCompilationContext(CorInfoLlvmSingleThreadedCompilationContextFlags flags, StringRef name)
         : Flags(flags)
@@ -390,6 +395,7 @@ private:
     JitHashTable<SSAName, SSAName, Value*> _localsMap;
     JitHashTable<ThrowHelperKey, ThrowHelperKey, ThrowHelperCode> m_throwHelperBlocksMap;
     JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_hostImportCalls; // Calls to imports the host may not provide.
+    JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_arrayLengthLoads; // Loads of an array or string length.
     jitstd::vector<PhiPair> m_phiPairs;
     jitstd::vector<std::pair<llvm::CallInst*, llvm::BasicBlock*>> m_tailCalls;
     FunctionInfo* m_functions;
@@ -725,6 +731,8 @@ private:
     void buildAsyncContinuation(GenTree* node);
     void buildAsyncResumeInfo(GenTreeVal* node);
     void buildJTrue(GenTree* node);
+    llvm::MDNode* getCondBranchWeights(BasicBlock* block);
+    llvm::MDNode* getSwitchWeights(BBswtDesc* switchDesc);
     void buildSwitch(GenTreeUnOp* switchNode);
     void buildNullCheck(GenTreeIndir* nullCheckNode);
     void buildBoundsCheck(GenTreeBoundsChk* boundsCheck);
@@ -740,6 +748,7 @@ private:
     Instruction* emitIndirLoadOrStore(
         GenTreeIndir* indir, Type* llvmType, Value* addrValue, Value* dataValue, bool isUnaligned, bool isAtomic);
     bool isIndirAddressAligned(GenTreeIndir* indir);
+    void annotateIndirLoad(GenTreeIndir* indir, Instruction* load);
     bool isGcPollTrapLoad(GenTreeIndir* indir);
     void emitVolatileBlockFence(bool isLoad);
     bool orderedVolatileAccesses() const;
@@ -837,6 +846,7 @@ private:
     CallSiteFacts getCallSiteFactsForCall(GenTreeCall* call);
     CallSiteFacts getCallSiteFactsForHelper(CorInfoHelpFunc helperFunc);
     void annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc);
+    void annotateHelperCallSite(CorInfoHelpFunc helperFunc, llvm::CallBase* callValue);
     Function* getOrCreateKnownLlvmFunction(StringRef name,
         std::function<FunctionType* ()> createFunctionType,
         std::function<void(Function*)> annotateFunction = [](Function*) {},
