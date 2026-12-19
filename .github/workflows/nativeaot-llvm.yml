@@ -486,14 +486,22 @@ jobs:
 
       # Every push saves a new entry of about 1 GB and the older ones are never read again: they would fill the
       # repository's cache storage and push the LLVM builds out of it, which costs an hour on the next run.
+      # The job runs in a build container without the gh CLI, so this uses the API from the runner's Node.js.
+      # Housekeeping only: a failure here must not fail the build.
       - name: Delete the older compiler caches
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/feature/NativeAOT-LLVM'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=sccache-linux-x64-&ref=$GITHUB_REF&per_page=100" \
-            --jq ".actions_caches[] | select(.key != \"sccache-linux-x64-$GITHUB_RUN_ID\") | .id" |
-            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" --silent || true; done
+        continue-on-error: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const current = `sccache-linux-x64-${context.runId}`;
+            const { data } = await github.rest.actions.getActionsCacheList({
+              ...context.repo, key: 'sccache-linux-x64-', ref: context.ref, per_page: 100 });
+            for (const cache of data.actions_caches) {
+              if (cache.key === current) continue;
+              await github.rest.actions.deleteActionsCacheById({ ...context.repo, cache_id: cache.id })
+                .catch(e => core.warning(`Could not delete ${cache.key}: ${e.message}`));
+            }
 
       # The build integration package is included for the Linux test jobs; the publish job takes the
       # one of the Windows host job.
