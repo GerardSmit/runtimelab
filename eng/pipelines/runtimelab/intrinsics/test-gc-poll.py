@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+# Licensed to the .NET Foundation under one or more agreements.
+# The .NET Foundation licenses this file to you under the MIT license.
+
+"""Check that a small loop bounded by a byte needs no GC poll, and a loop bounded by an int does."""
+
+import argparse
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+
+FIXTURE = """
+using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+
+unsafe class PollCheck
+{
+    static int Main() { byte* p = stackalloc byte[512]; Bounded(p); Unbounded(p, Environment.TickCount); return p[320]; }
+
+    // At most 255 iterations of a leaf body: the trap flag probe is redundant.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void Bounded(byte* p)
+    {
+        var x = Unsafe.ReadUnaligned<Vector128<byte>>(p);
+        for (int i = 0; i < p[128]; i++)
+            x = Sse2.Max(x, Unsafe.ReadUnaligned<Vector128<byte>>(p + 144 + i * 16));
+        Unsafe.WriteUnaligned(p + 320, x);
+    }
+
+    // The same loop with an int bound can run for a long time and must stay interruptible.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void Unbounded(byte* p, int n)
+    {
+        var x = Unsafe.ReadUnaligned<Vector128<byte>>(p);
+        for (int i = 0; i < n; i++)
+            x = Sse2.Max(x, Unsafe.ReadUnaligned<Vector128<byte>>(p + 144 + (i & 7) * 16));
+        Unsafe.WriteUnaligned(p + 320, x);
+    }
+}
+"""
+
+
+def body(ir, name):
+    match = re.search(rf"^define [^\n]*PollCheck_PollCheck__{name}\b[^\n]*\{{\n(.*?)^\}}", ir, re.MULTILINE | re.DOTALL)
+    if not match:
+        raise RuntimeError(f"{name} is missing from the LLVM output")
+    return match.group(1)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ilc", required=True, type=Path)
+    parser.add_argument("--corelib", required=True, type=Path)
+    parser.add_argument("--dotnet", default="dotnet")
+    parser.add_argument("--clang", default="clang")
+    parser.add_argument("--dump", type=Path, help="write the LLVM IR here")
+    args = parser.parse_args()
+    ilc = [str(args.ilc.resolve())]
+    if args.ilc.suffix == ".dll":
+        ilc.insert(0, args.dotnet)
+    sdk = subprocess.check_output([args.dotnet, "--list-sdks"], text=True).splitlines()[-1]
+    version, location = sdk.split(" [")
+    csc = Path(location.rstrip("]")) / version / "Roslyn/bincore/csc.dll"
+    with tempfile.TemporaryDirectory() as temp:
+        directory = Path(temp)
+        corelib = directory / "System.Private.CoreLib.dll"
+        shutil.copyfile(args.corelib, corelib)
+        (directory / "PollCheck.cs").write_text(FIXTURE)
+        subprocess.run([args.dotnet, str(csc), "/nologo", "/nostdlib", "/optimize", "/unsafe", f"/r:{corelib}",
+                        "/out:PollCheck.exe", "PollCheck.cs"], cwd=temp, check=True)
+        subprocess.run([*ilc, "PollCheck.exe", "-r", str(corelib), "--targetos:windows", "--targetarch:x64",
+                        "--codegen:llvm", "--codegenopt:MaxLlvmModuleCount=1", "-O", "--reflectiondata:none",
+                        "--instruction-set:x86-64-v3", "-o", "output.o"], cwd=temp, check=True)
+        ir = ""
+        for module in sorted(directory.glob("output.*.bc")):
+            subprocess.run([args.clang, "--target=x86_64-pc-windows-msvc", "-Wno-override-module", "-S", "-emit-llvm",
+                            module.name, "-o", "output.ll"], cwd=temp, check=True)
+            ir += (directory / "output.ll").read_text(encoding="utf-8")
+        if args.dump:
+            args.dump.write_text(ir, encoding="utf-8")
+        bounded = body(ir, "Bounded")
+        unbounded = body(ir, "Unbounded")
+        if "RhpGcPoll" in bounded or "RhpTrapThreads" in bounded:
+            raise RuntimeError("The loop bounded by a byte still polls for GC suspension:\n" + bounded)
+        if "RhpGcPoll" not in unbounded or "RhpTrapThreads" not in unbounded:
+            raise RuntimeError("The loop bounded by an int lost its GC poll:\n" + unbounded)
+    print("Verified the GC poll of bounded and unbounded loops")
+
+
+if __name__ == "__main__":
+    main()
