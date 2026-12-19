@@ -837,6 +837,7 @@ private:
     CallSiteFacts getCallSiteFactsForCall(GenTreeCall* call);
     CallSiteFacts getCallSiteFactsForHelper(CorInfoHelpFunc helperFunc);
     void annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc);
+    void annotateHelperCallSite(CorInfoHelpFunc helperFunc, llvm::CallBase* callValue);
     Function* getOrCreateKnownLlvmFunction(StringRef name,
         std::function<FunctionType* ()> createFunctionType,
         std::function<void(Function*)> annotateFunction = [](Function*) {},

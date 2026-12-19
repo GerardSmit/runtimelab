@@ -2954,6 +2954,10 @@ void Llvm::buildCall(GenTreeCall* call)
         _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), ffr), sveFfrTransfer(_builder));
     }
     llvm::CallBase* callValue = emitCallOrInvoke(llvmFuncCallee, AsRef(argVec), callSiteFacts);
+    if (call->IsHelperCall())
+    {
+        annotateHelperCallSite(call->GetHelperNum(), callValue);
+    }
     if (ffr != nullptr)
         _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), sveFfrTransfer(_builder)), ffr);
     if (((call->gtCallMoreFlags & GTF_CALL_M_LLVM_TAILCALL) != 0) &&
@@ -4859,6 +4863,12 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
     {
         llvmFunc->setDoesNotReturn();
     }
+    if (properties.AlwaysThrow(helperFunc) || (helperFunc == CORINFO_HELP_THROWMISALIGN))
+    {
+        // The code that raises an exception is the unlikely path of a method, which also tells LLVM to place it
+        // out of line.
+        llvmFunc->addFnAttr(llvm::Attribute::Cold);
+    }
     if (properties.NonNullReturn(helperFunc) && llvmFunc->getReturnType()->isPointerTy())
     {
         // In the emulated EH model, "exceptional" returns may return zero.
@@ -4885,6 +4895,38 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
                 llvmFunc->addRetAttr(llvm::Attribute::NoAlias);
                 break;
         }
+    }
+}
+
+//------------------------------------------------------------------------
+// annotateHelperCallSite: Tell LLVM which helpers only read memory.
+//
+// Arguments:
+//    helperFunc - The helper function
+//    callValue  - The call of the helper
+//
+// Notes:
+//    The attributes are claims about the runtime implementation of the helper, so each case below says
+//    which code it is. They go on the call, not the declaration: the managed helper may be compiled into the
+//    same module, where it keeps stores to its own shadow frame that "memory(read)" would allow LLVM to delete.
+//    A helper that can throw is left out: with emulated exception handling it writes the exception state.
+//    One that can run managed code or allocate can move objects.
+//
+void Llvm::annotateHelperCallSite(CorInfoHelpFunc helperFunc, llvm::CallBase* callValue)
+{
+    switch (helperFunc)
+    {
+        // "TypeCast.IsInstanceOfClass" (Runtime.Base\src\System\Runtime\TypeCast.cs) walks the base types of the
+        // object and the target type. It does not write, allocate, throw or take locks.
+        case CORINFO_HELP_ISINSTANCEOFCLASS:
+            callValue->setOnlyReadsMemory();
+            callValue->addFnAttr(llvm::Attribute::WillReturn);
+            callValue->addFnAttr(llvm::Attribute::NoSync);
+            callValue->addFnAttr(llvm::Attribute::NoFree);
+            break;
+
+        default:
+            break;
     }
 }
 
