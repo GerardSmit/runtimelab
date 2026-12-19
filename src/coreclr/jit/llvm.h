@@ -726,6 +726,8 @@ private:
     void buildAsyncContinuation(GenTree* node);
     void buildAsyncResumeInfo(GenTreeVal* node);
     void buildJTrue(GenTree* node);
+    llvm::MDNode* getCondBranchWeights(BasicBlock* block);
+    llvm::MDNode* getSwitchWeights(BBswtDesc* switchDesc);
     void buildSwitch(GenTreeUnOp* switchNode);
     void buildNullCheck(GenTreeIndir* nullCheckNode);
     void buildBoundsCheck(GenTreeBoundsChk* boundsCheck);
@@ -839,6 +841,7 @@ private:
     CallSiteFacts getCallSiteFactsForCall(GenTreeCall* call);
     CallSiteFacts getCallSiteFactsForHelper(CorInfoHelpFunc helperFunc);
     void annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc);
+    void annotateHelperCallSite(CorInfoHelpFunc helperFunc, llvm::CallBase* callValue);
     Function* getOrCreateKnownLlvmFunction(StringRef name,
         std::function<FunctionType* ()> createFunctionType,
         std::function<void(Function*)> annotateFunction = [](Function*) {},
