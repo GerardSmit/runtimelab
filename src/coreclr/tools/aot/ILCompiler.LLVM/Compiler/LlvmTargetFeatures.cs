@@ -32,6 +32,10 @@ namespace ILCompiler
         {
             // The runtime requires SSE4.2 (with CRC32) and POPCNT, which is the baseline of the instruction sets.
             var features = new List<string> { "+sse4.2", "+popcnt", "+crc32" };
+            // A tuning, not a capability. The generic x86-64 tuning rotates with "shld", which takes four cycles on AMD
+            // processors and puts a chain of rotations like that of Marvin (the hash of strings) three times longer.
+            // "rol" is as fast on all processors.
+            features.Add("-fast-shld-rotate");
             string cpu = architecture == TargetArchitecture.X64 ? "x86-64-v2" : null;
 
             foreach (string name in GetSupportedNames(architecture, support))
