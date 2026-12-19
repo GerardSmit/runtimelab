@@ -34,6 +34,11 @@ void PalEmbeddedThreadStarted(size_t stackSize)
     t_stackSize = stackSize;
 }
 
+void PalEmbeddedThreadCreated(pthread_t thread)
+{
+    (void)thread;
+}
+
 void PalEmbeddedDetachCurrentThread(void)
 {
     pthread_mutex_lock(&s_lock);

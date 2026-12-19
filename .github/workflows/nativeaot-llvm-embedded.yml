@@ -12,18 +12,15 @@ name: NativeAOT-LLVM embedded
 
 on:
   pull_request:
+    # NAOT-LLVM: a pull request builds the SDKs only for changes of the embedded platforms, their tests and this
+    # workflow. Changes of the shared runtime are built by pushes.
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - feature/NativeAOT-LLVM
     paths:
       - '.github/workflows/nativeaot-llvm-embedded.yml'
       - 'eng/embedded/**'
-      - 'eng/native/**'
-      - 'src/coreclr/CMakeLists.txt'
-      - 'src/coreclr/gc/**'
-      - 'src/coreclr/nativeaot/Runtime/**'
-      - 'src/coreclr/nativeaot/System.Private.CoreLib/**'
       - 'src/coreclr/nativeaot/Test.CoreLib/**'
-      - 'src/native/minipal/**'
       - 'src/native/libs/System.Native/embedded/**'
       - 'src/tests/nativeaot/Embedded/**'
   push:
@@ -57,6 +54,8 @@ env:
 
 jobs:
   host-tests:
+    # NAOT-LLVM: draft pull requests do not run.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,6 +65,7 @@ jobs:
         run: eng/embedded/run-host-tests.sh
 
   platforms:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.list.outputs.matrix }}

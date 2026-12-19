@@ -920,8 +920,14 @@ void Llvm::lowerArrLength(GenTreeArrCommon* node)
     }
 
     // Change to a GT_IND.
+    bool isLength = node->OperIs(GT_ARR_LENGTH, GT_MDARR_LENGTH);
     node->ChangeOper(GT_IND);
     GenTreeIndir* indirNode = node->AsIndir();
+    if (isLength)
+    {
+        // Codegen annotates the load with the range of an array length.
+        m_arrayLengthLoads.Set(indirNode, true);
+    }
     indirNode->Addr()       = addr;
     lowerIndir(indirNode);
 }

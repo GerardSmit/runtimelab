@@ -43,6 +43,13 @@ namespace ILCompiler
                 {
                     if (method.Name == "get_IsHardwareAccelerated"u8)
                         return EmitBoolean(method, true);
+                    // The count is a constant. As a call it stays one in the loops over the lanes of Vector<T>, which the
+                    // libraries use when Vector<T> is accelerated, and each call also costs a "vzeroupper".
+                    if (type.HasInstantiation && method.Name == "get_Count"u8 && type.Instantiation[0] is { IsPrimitive: true } lane)
+                    {
+                        int vectorSize = instructionSets.GetVectorTSimdVector() switch { SimdVectorLength.Vector512Bit => 64, SimdVectorLength.Vector256Bit => 32, _ => 16 };
+                        return EmitInt32(method, vectorSize / lane.GetElementSize().AsInt);
+                    }
                     if (type.HasInstantiation && IsVectorOperator(method, type))
                         return EmitIntrinsic(method, null);
                 }
@@ -108,6 +115,9 @@ namespace ILCompiler
 
         private static ILStubMethodIL EmitBoolean(MethodDesc method, bool value) =>
             new ILStubMethodIL(method, [(byte)(value ? ILOpcode.ldc_i4_1 : ILOpcode.ldc_i4_0), (byte)ILOpcode.ret], [], null);
+
+        private static ILStubMethodIL EmitInt32(MethodDesc method, int value) =>
+            new ILStubMethodIL(method, [(byte)ILOpcode.ldc_i4, (byte)value, (byte)(value >> 8), (byte)(value >> 16), (byte)(value >> 24), (byte)ILOpcode.ret], [], null);
 
         private static MethodIL EmitUnsupported(MethodDesc method)
         {
