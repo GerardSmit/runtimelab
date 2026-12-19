@@ -3529,8 +3529,19 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
     // NAOT-LLVM: Strict alignment can turn a packed bitmap into thousands
     // of byte accesses. Preserve overlap semantics and leave GC barriers,
     // small scalarizable copies and volatile access ordering alone.
-    if (!isVolatile && layout->GetSize() >= 64 && !layout->HasGCPtr() && dataValue == previous &&
-        GetConsoleCpu(m_context->Module.getTargetTriple()) != ConsoleCpu::None)
+    unsigned memmoveMinSize = JitConfig.JitMemmoveCopyMinSize();
+    if (GetConsoleCpu(m_context->Module.getTargetTriple()) != ConsoleCpu::None)
+    {
+        memmoveMinSize = (memmoveMinSize == 0) ? 64 : memmoveMinSize;
+    }
+    // The address computation may sit between the load and the store, but nothing that touches memory.
+    while ((previous != nullptr) && (previous != dataValue) && !previous->mayReadOrWriteMemory() &&
+           !previous->isTerminator())
+    {
+        previous = previous->getPrevNode();
+    }
+    if (!isVolatile && (memmoveMinSize != 0) && layout->GetSize() >= memmoveMinSize && !layout->HasGCPtr() &&
+        dataValue == previous)
     {
         auto* load = llvm::dyn_cast<llvm::LoadInst>(dataValue);
         if (load != nullptr && load->isSimple() && load->use_empty() &&
