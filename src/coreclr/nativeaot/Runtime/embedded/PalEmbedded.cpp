@@ -62,10 +62,16 @@ int32_t PalEmbeddedGetModuleFileName(const char** moduleName)
 }
 
 // The defaults of the optional per-embedded platform hooks, for the embedded platforms whose system knows the stacks of
-// its threads and frees their thread-locals. An embedded platform that needs them defines them in embedded/<os>.
+// its threads, honors their detach state and frees their thread-locals. An embedded platform that needs them defines
+// them in embedded/<os>.
 __attribute__((weak)) void PalEmbeddedThreadStarted(size_t stackSize)
 {
     (void)stackSize;
+}
+
+__attribute__((weak)) void PalEmbeddedThreadCreated(pthread_t thread)
+{
+    (void)thread;
 }
 
 __attribute__((weak)) void PalEmbeddedThreadExit()

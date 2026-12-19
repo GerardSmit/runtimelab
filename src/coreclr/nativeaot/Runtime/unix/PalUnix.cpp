@@ -905,8 +905,8 @@ bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCa
     {
         stacksize = EMBEDDED_DEFAULT_STACK_SIZE;
     }
-    // Some of the embedded platforms' pthreads only take stacks whose size is a multiple of 8 bytes.
-    stacksize = (stacksize + 15) & ~(size_t)15;
+    // See EMBEDDED_STACK_SIZE_GRANULARITY.
+    stacksize = ALIGN_UP(stacksize, EMBEDDED_STACK_SIZE_GRANULARITY);
 #endif
     if (stacksize != 0)
     {
@@ -949,6 +949,10 @@ bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCa
     if (st != 0)
     {
         free(start);
+    }
+    else
+    {
+        PalEmbeddedThreadCreated(threadId);
     }
 #else
     st = pthread_create(&threadId, &attrs, (void *(*)(void*))callback, pCallbackContext);

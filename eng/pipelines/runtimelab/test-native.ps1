@@ -83,6 +83,21 @@ try
     {
         Test-NativeProject $Project @('-p:IlcLlvmExceptionHandlingModel=emulated', '-p:NativeDebugSymbols=false')
     }
+
+    # The release builds above have no native debug info. Build one app with it and check that the PDB lists managed sources.
+    if ($IsWindows)
+    {
+        Test-NativeProject 'UnitTests' @('-p:NativeDebugSymbols=true')
+        $Pdb = "$TestDir/UnitTests/UnitTests/native/UnitTests.pdb"
+        $PdbUtil = "$env:ProgramFiles/LLVM/bin/llvm-pdbutil.exe"
+        if (!(Test-Path $PdbUtil)) { $PdbUtil = 'llvm-pdbutil.exe' }
+        $Files = & $PdbUtil dump -files $Pdb | Out-String
+        if ($LASTEXITCODE) { throw 'Reading the PDB failed' }
+        if ($Files -notmatch 'UnitTests.BasicThreading\.cs' -or $Files -notmatch 'System\.Private\.CoreLib.+System.Object\.cs')
+        {
+            throw 'Expected the PDB of the debug build to list the managed sources'
+        }
+    }
 }
 finally
 {

@@ -710,13 +710,15 @@ namespace Internal.JitInterface
         }
 
         internal void JitStartSingleThreadedCompilation(
-            CorInfoLlvmSingleThreadedCompilationContextFlags flags, string outputFileName, string triple, string dataLayout)
+            CorInfoLlvmSingleThreadedCompilationContextFlags flags, string outputFileName, string triple, string dataLayout,
+            string targetCpu, string targetFeatures)
         {
-            fixed (byte* pOutputFileName = StringToUTF8(outputFileName), pTriple = StringToUTF8(triple), pDataLayout = StringToUTF8(dataLayout))
+            fixed (byte* pOutputFileName = StringToUTF8(outputFileName), pTriple = StringToUTF8(triple), pDataLayout = StringToUTF8(dataLayout),
+                   pTargetCpu = targetCpu == null ? null : StringToUTF8(targetCpu), pTargetFeatures = targetFeatures == null ? null : StringToUTF8(targetFeatures))
             {
-                var pExport = (delegate* unmanaged<CorInfoLlvmSingleThreadedCompilationContextFlags, byte*, byte*, byte*, void*>)
+                var pExport = (delegate* unmanaged<CorInfoLlvmSingleThreadedCompilationContextFlags, byte*, byte*, byte*, byte*, byte*, void*>)
                     GetJitExport(CorJitApiId.CJAI_StartSingleThreadedCompilation);
-                _pNativeContext = pExport(flags, pOutputFileName, pTriple, pDataLayout);
+                _pNativeContext = pExport(flags, pOutputFileName, pTriple, pDataLayout, pTargetCpu, pTargetFeatures);
             }
         }
 
