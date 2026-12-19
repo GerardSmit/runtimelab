@@ -226,7 +226,11 @@ def run_batch(args, builder, batch_name, programs):
     # The LLVM variants are compared with NativeAOT when it ran: both compile ahead of time, so they share
     # differences from CoreCLR such as which vector APIs are supported. CoreCLR is compared with NativeAOT
     # too, which tells whether NativeAOT itself is right; those differences are reported but not counted.
+    # Where NativeAOT differs from CoreCLR, an LLVM variant that gets CoreCLR's result isn't counted either.
+    # For example, NativeAOT throws PlatformNotSupportedException from RuntimeHelpers.InitializeArray when
+    # the JIT doesn't expand it, which depends on the IL that Debug and Release builds of a program have.
     reference = "ryujit" if "ryujit" in results else args.variants[0]
+    coreclr = next((v for v in args.variants if VARIANTS[v]["codegen"] == "jit" and v in results), None)
     mismatches, oracle = [], []
     if reference in results:
         for variant in args.variants:
@@ -236,7 +240,12 @@ def run_batch(args, builder, batch_name, programs):
                 expected, actual = results[reference].get(i), results[variant].get(i)
                 if expected != actual:
                     entry = {"seed": seed, "variant": variant, "expected": expected, "actual": actual}
-                    (oracle if VARIANTS[variant]["codegen"] == "jit" else mismatches).append(entry)
+                    if VARIANTS[variant]["codegen"] == "jit":
+                        oracle.append(entry)
+                    elif coreclr is None or reference == coreclr or results[coreclr].get(i) != actual:
+                        mismatches.append(entry)
+                    else:
+                        log(f"  {variant} matches CoreCLR where NativeAOT differs: {seed}")
     for m in oracle:
         log(f"  NativeAOT differs from CoreCLR {m['seed']}: NativeAOT '{m['expected']}', CoreCLR '{m['actual']}'")
 
