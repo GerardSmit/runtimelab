@@ -13,9 +13,3 @@ export DEVKITPRO DEVKITARM="${DEVKITARM:-$DEVKITPRO/devkitARM}"
 EMBEDDED_ARCH=arm
 MANAGED_ARCH=arm
 MANAGED_RID=linux-arm
-
-# Prepares the linked ELF for 3dsxtool; see docs/workflow/building/coreclr/nativeaot-llvm-horizon.md.
-embedded_post_install()
-{
-  cp "$(dirname "${BASH_SOURCE[0]}")/strip-unaligned-relocs.py" "$1/"
-}

@@ -50,6 +50,9 @@ namespace ILCompiler
             {
                 if (option.Equals("LlvmInt128ByValue=1", System.StringComparison.OrdinalIgnoreCase))
                     int128ByValue = true;
+                if (option.Equals("LlvmConsole=horizon", System.StringComparison.OrdinalIgnoreCase))
+                    context.LlvmAlignUnwindPointers = context.Target.Architecture == TargetArchitecture.ARM &&
+                        context.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise;
                 if (option.StartsWith("LlvmConsole=", System.StringComparison.OrdinalIgnoreCase))
                     console = true;
                 if (option.Equals("EnableHWIntrinsic=0", System.StringComparison.OrdinalIgnoreCase))

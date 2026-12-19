@@ -88,6 +88,29 @@ if [[ $arch == powerpc ]]; then
     grep -qw fmadds "$work/estimate.asm"
 fi
 
+# Stock 3dsxtool requires word-aligned call relocations. Check both direct
+# Thumb BL and ARM calls that the linker can convert to BLX without a veneer.
+if [[ $os == horizon ]]; then
+    for caller in ThumbCaller ArmCaller; do
+        "${compiler[@]}" "${flags[@]}" --Os --singlemethodtypename:"EmbeddedSmoke.Motion, $assembly" \
+            --singlemethodname:"$caller" --codegenopt:ObjectWriter=native --codegenopt:LlvmHorizonThumb=1 \
+            --codegenopt:LlvmConsoleOz=1 -o:"$work/$caller.o"
+        while IFS= read -r file; do
+            [[ "$file" == *.data.* ]] || llvm-readobj --relocations "$file"
+        done < "$work/$caller.results.txt" > "$work/$caller.relocs"
+    done
+    grep -Eq 'R_ARM_THM_CALL .*__Advance' "$work/ThumbCaller.relocs"
+    if grep -E '0x[[:xdigit:]]*[1235679aAbBdDeEfF] R_ARM_THM_CALL' "$work/"*Caller.relocs; then
+        echo "Unaligned 3DS Thumb call" >&2
+        exit 1
+    fi
+    grep -Eq 'R_ARM_CALL .*__ThumbCaller' "$work/ArmCaller.relocs"
+    if grep -w R_ARM_JUMP24 "$work/"*Caller.relocs; then
+        echo "Unexpected 3DS interworking relocation" >&2
+        exit 1
+    fi
+fi
+
 # Check an integer loop in the size-oriented configuration used by games.
 # Its only volatile access is the runtime's GC trap probe.
 if [[ $os == nds ]]; then

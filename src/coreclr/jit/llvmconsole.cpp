@@ -16,10 +16,16 @@
 #pragma warning(disable : 4702)
 #include "llvmppc.h"
 #include "llvm/Analysis/LoopInfo.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/MachineFunctionPass.h"
+#include "llvm/CodeGen/Passes.h"
+#include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/PassInfo.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/TargetSelect.h"
@@ -57,13 +63,13 @@ static void UseLibcMemmove(llvm::Module& module)
 // ARM11 lowers each unaligned word load to four byte loads and three ORs.
 // Keep the original path for arbitrary spans, but compare aligned words
 // directly in loops. Only duplicate adjacent, single-use, simple loads.
-static void SpecializeWordComparisons(llvm::Module& module, llvm::FunctionAnalysisManager& functions)
+static void SpecializeWordComparisons(llvm::Module& module, llvm::FunctionAnalysisManager& functions, bool includeMinSize)
 {
     using namespace llvm;
     SmallVector<ICmpInst*> comparisons;
     for (auto& function : module)
     {
-        if (function.isDeclaration() || function.hasMinSize() || function.hasOptNone())
+        if (function.isDeclaration() || (!includeMinSize && function.hasMinSize()) || function.hasOptNone())
             continue;
         auto& loops = functions.getResult<LoopAnalysis>(function);
         for (auto& block : function)
@@ -119,6 +125,38 @@ static void SpecializeWordComparisons(llvm::Module& module, llvm::FunctionAnalys
     }
 }
 
+// Local-exec TLS on 3DS needs a thread-pointer call, an offset literal and
+// an indexed load. Share that sequence in size-optimized methods, leaving
+// every bounds check and every per-thread read at its original site.
+static void OutlineShadowLimit(llvm::Module& module)
+{
+    using namespace llvm;
+    auto* limit = module.getGlobalVariable("RhpShadowStackLimit");
+    if (!limit || !limit->isThreadLocal())
+        return;
+    SmallVector<LoadInst*> loads;
+    for (auto* u : limit->users())
+    {
+        auto* load = dyn_cast<LoadInst>(u);
+        if (load && load->isSimple() && load->getType() == limit->getValueType() &&
+            load->getFunction()->hasMinSize())
+            loads.push_back(load);
+    }
+    if (loads.size() < 4)
+        return;
+    auto* helper = Function::Create(FunctionType::get(limit->getValueType(), false),
+                                    GlobalValue::InternalLinkage, "read_shadow_limit", module);
+    helper->addFnAttr(Attribute::NoInline);
+    helper->setDoesNotThrow();
+    IRBuilder<> b(BasicBlock::Create(module.getContext(), "entry", helper));
+    b.CreateRet(b.CreateLoad(limit->getValueType(), limit));
+    for (auto* load : loads)
+    {
+        load->replaceAllUsesWith(IRBuilder<>(load).CreateCall(helper));
+        load->eraseFromParent();
+    }
+}
+
 // Thumb-1 on ARM11 lacks the ARM DSP, exclusive and VFP instructions.
 // Decide after inlining so a Thumb caller cannot acquire an ARM-only intrinsic.
 // Keep aggregate arguments in ARM mode too, since they can contain FP lanes.
@@ -160,6 +198,87 @@ static bool CanUseHorizonThumb(const llvm::Function& function)
     }
     return true;
 }
+
+// TODO-LLVM: aligns Thumb calls for 3dsxtool; remove once 3dsxtool accepts relocations at halfword offsets.
+// See issue #460.
+// 3DSX represents relocations at word offsets, even for direct calls that
+// the linker has already resolved. Give each Thumb BL a word-aligned block
+// before LLVM lays out constant islands and fixes branch displacements.
+class AlignThumbCalls final : public llvm::MachineFunctionPass
+{
+    static inline char ID;
+
+public:
+    AlignThumbCalls() : MachineFunctionPass(ID) {}
+    llvm::StringRef getPassName() const override { return "Align 3DS Thumb calls"; }
+
+    bool runOnMachineFunction(llvm::MachineFunction& function) override
+    {
+        if (!function.getSubtarget().checkFeatures("+thumb-mode"))
+            return false;
+
+        llvm::SmallVector<llvm::MachineInstr*> calls;
+        for (auto& block : function)
+        {
+            for (auto& inst : block)
+            {
+                if (inst.isCall() && llvm::any_of(inst.operands(), [](const llvm::MachineOperand& operand) {
+                        return operand.isGlobal() || operand.isSymbol();
+                    }))
+                    calls.push_back(&inst);
+            }
+        }
+
+        if (calls.empty())
+            return false;
+
+        function.ensureAlignment(llvm::Align(4));
+        for (auto* call : calls)
+        {
+            auto* block = call->getParent();
+            auto it = call->getIterator();
+            if (it != block->instr_begin())
+                block = block->splitAt(*std::prev(it));
+            block->setAlignment(std::max(block->getAlignment(), llvm::Align(4)), 0);
+        }
+        return true;
+    }
+};
+
+// ARM BLX can change instruction sets, but a predicated BL cannot. Keep the
+// ARM backend's if-conversion for leaf functions only in mixed ARM/Thumb
+// images. As in LLVM's ARM pass pipeline, exclude Thumb-1 functions.
+class ConsoleCodegenPassManager final : public llvm::legacy::PassManager
+{
+    bool mixedArmThumb;
+    const llvm::PassInfo* islands;
+    bool aligned = false;
+
+public:
+    explicit ConsoleCodegenPassManager(bool mixed)
+        : mixedArmThumb(mixed), islands(mixed ? llvm::Pass::lookupPassInfo(llvm::StringRef("arm-cp-islands")) : nullptr)
+    {
+    }
+
+    bool hasThumbAlignment() const { return aligned; }
+
+    void add(llvm::Pass* pass) override
+    {
+        if (islands && pass->getPassID() == islands->getTypeInfo())
+        {
+            llvm::legacy::PassManager::add(new AlignThumbCalls());
+            aligned = true;
+        }
+        if (mixedArmThumb && pass->getPassID() == &llvm::IfConverterID)
+        {
+            delete pass;
+            pass = llvm::createIfConverter([](const llvm::MachineFunction& function) {
+                return !function.getFrameInfo().hasCalls() && !function.getSubtarget().checkFeatures("+thumb-mode");
+            });
+        }
+        llvm::legacy::PassManager::add(pass);
+    }
+};
 
 static void InitializeConsoleTargets()
 {
@@ -326,24 +445,34 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
     pipeline.run(module, modules);
     if (profile == ConsoleCpu::Arm11 || profile == ConsoleCpu::Arm9 || profile == ConsoleCpu::CortexA9)
         UseLibcMemmove(module);
-    if (profile == ConsoleCpu::Arm11 && !optimizeSize)
-        SpecializeWordComparisons(module, functions);
+    if (profile == ConsoleCpu::Arm11 && (!optimizeSize || horizonThumb))
+        SpecializeWordComparisons(module, functions, horizonThumb);
     if (profile == ConsoleCpu::PowerPC750 && !optimizeSize)
         LowerPairedSingles(module);
-    if (profile == ConsoleCpu::Arm11 && horizonThumb)
+    const bool mixedArmThumb = profile == ConsoleCpu::Arm11 && horizonThumb;
+    if (mixedArmThumb)
     {
+        OutlineShadowLimit(module);
         for (auto& function : module)
         {
+            // TODO-LLVM: disables tail calls from ARM code for 3dsxtool; remove once 3dsxtool relocates
+            // interworking veneers correctly. See issue #460.
+            // ARM callers can use direct BLX, but a tail branch would need an
+            // interworking veneer whose literal 3dsxtool locates incorrectly.
             if (CanUseHorizonThumb(function))
                 function.addFnAttr("target-features", "+thumb-mode,+vfp2,+strict-align,-neon");
+            else if (!function.isDeclaration())
+                function.addFnAttr("disable-tail-calls", "true");
         }
     }
     if (llvm::verifyModule(module, &llvm::errs()))
         return "Invalid optimized console module: " + module.getName().str();
 
-    llvm::legacy::PassManager codegen;
+    ConsoleCodegenPassManager codegen(mixedArmThumb);
     if (machine->addPassesToEmitFile(codegen, output, nullptr, llvm::CodeGenFileType::ObjectFile))
         return "LLVM cannot emit an object for " + triple.str();
+    if (mixedArmThumb && !codegen.hasThumbAlignment())
+        return "Cannot align 3DS Thumb calls without the ARM constant island pass";
     codegen.run(module);
     return {};
 #endif

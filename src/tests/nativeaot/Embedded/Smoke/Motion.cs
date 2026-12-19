@@ -25,6 +25,12 @@ internal static class Motion
         return seed;
     }
 
+    // Cross the ARM/Thumb boundary in both directions in the 3DS Minimal profile.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static int ThumbCaller(int seed) => Advance(seed, 1);
+
+    internal static int ArmCaller(float seed) => ThumbCaller((int)seed);
+
     // Ordinary managed volatile reads still require acquire semantics.
     internal static int ReadPublished(ref int value) => System.Threading.Volatile.Read(ref value);
 }

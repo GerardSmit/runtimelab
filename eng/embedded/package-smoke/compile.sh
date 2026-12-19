@@ -104,4 +104,3 @@ esac
     --feature:System.Reflection.Metadata.MetadataUpdater.IsSupported=false --feature:System.StartupHookProvider.IsSupported=false \
     --feature:System.Runtime.InteropServices.BuiltInComInterop.IsSupported=false \
     --feature:System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization=false -o:"$out/app.o"
-printf '%s\n' "$profile" > "$out/app.profile"

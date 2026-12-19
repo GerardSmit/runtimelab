@@ -18,9 +18,9 @@ Neither smaller profile changes the object layout or the GC configuration.
 Test deep recursion and worker stack use before adopting smaller stacks.
 
 Minimal selects Thumb after LLVM optimization. Hot-marked methods and operations
-requiring ARM features such as VFP, SIMD and atomics stay in ARM mode. Keep
-the profile sidecars when moving files between machines. The linker needs
-position-independent ARM/Thumb veneers for Minimal.
+requiring ARM features such as VFP, SIMD and atomics stay in ARM mode.
+Recompile older Minimal objects with the updated LLVM JIT before packaging.
+All profiles now use the same linker flags and go directly to `3dsxtool`.
 
 ## Build and compare
 
@@ -40,7 +40,7 @@ NativeAotEmbeddedProfile=Minimal LLVM_OPTIMIZATION=O2 OUT="$OUT/fast" bash "$ben
 
 Alternatively set `-p:NativeAotEmbeddedProfile=Minimal` on the managed build.
 Transfer the .profile beside the DLL to compile.sh. The environment variable
-overrides this file. Transfer app.profile with app.results.txt and the objects
+overrides this file. Transfer app.results.txt and the objects
 to link.sh. For individual Footprint builds set FOOTPRINT=ON when linking and
 pair `-p:Measure=true` with MEASURE=ON. Use LLVM_MODULES=1 to compare against
 four modules and DEPENDENCY_GRAPH=ON to emit scan.dgml and compile.dgml.

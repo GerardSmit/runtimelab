@@ -37,7 +37,7 @@ bash "$smoke/link.sh" "$target"
 ```
 
 Use nds, horizon, gamecube, wii, wiiu, psp or vita. The compile and link
-steps may run on separate hosts. Transfer the object files, app.profile and app.results.txt
+steps may run on separate hosts. Transfer the object files and app.results.txt
 together. For a runtime-only SDK supply both reference sets explicitly after
 the managed DLL, e.g. `"-r:$private/*.dll" "-r:$framework/*.dll"`.
 Use target-endian CoreLib, TypeLoader, Reflection.Execution and StackTraceMetadata
@@ -151,6 +151,11 @@ DynamicGenerics, Preinitialization, Reflection and UnitTests use New 3DS mode.
 Preinitialization intentionally loops more than a billion times. Allow at
 least several minutes for it and the thread stress tests. Check the managed
 result on screen or the emulator log before declaring a timeout.
+
+Run StackTraceMetadata to check the inline unwind records. Link its ELF
+directly with `3dsxtool` through the usual `link.sh` step. A successful run
+prints the source line for `Program.Main` in `sdmc:/smoke.log` and returns
+100 after checking method names and generic frames.
 
 For Determinism use the following in place of the ordinary compilation step.
 
