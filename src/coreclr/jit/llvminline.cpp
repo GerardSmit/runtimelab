@@ -2,10 +2,20 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 #include "llvm.h"
-#include "llvm/IR/MDBuilder.h"
 
+// TODO-LLVM-Upstream: figure out how to fix these warnings in LLVM headers.
+#pragma warning(push)
+#pragma warning(disable : 4242)
+#pragma warning(disable : 4244)
+#pragma warning(disable : 4267)
+// PAL annotations collide with identifiers in the standard library.
+#pragma push_macro("__valid")
+#undef __valid
 #include "llvm/ADT/MapVector.h"
 #include "llvm/IR/Dominators.h"
+#pragma pop_macro("__valid")
+#include "llvm/IR/MDBuilder.h"
+#pragma warning(pop)
 
 // Use the offsets checked by the target runtime's AsmOffsetsVerify.cpp. The compiler
 // process and the target may have different pointer widths.
@@ -58,7 +68,7 @@ class RuntimeHelpers
     Value* thread()
     {
         Function* fn = ir.GetInsertBlock()->getParent();
-        return fn->getArg(fn->arg_size() - 1);
+        return fn->getArg(static_cast<unsigned>(fn->arg_size() - 1));
     }
 
     Function* redirect(Function* helper, bool takesThread = false, bool redirectAll = true)
