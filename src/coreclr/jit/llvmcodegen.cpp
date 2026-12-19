@@ -515,6 +515,17 @@ void Llvm::annotateFunctions()
             llvmFunc->addFnAttr(llvm::Attribute::StackProtectStrong);
         }
 
+        // Without these, only the functions that use hardware intrinsics would know the instruction sets that the
+        // application requires, and the rest would be compiled for the baseline of the target.
+        if (!m_context->TargetCpu.empty())
+        {
+            llvmFunc->addFnAttr("target-cpu", m_context->TargetCpu);
+        }
+        if (!m_context->TargetFeatures.empty())
+        {
+            llvmFunc->addFnAttr("target-features", m_context->TargetFeatures);
+        }
+
         // Emulated exceptions propagate by normal returns, including from funclets.
         // NAOT-LLVM: WASM keeps its existing attributes.
         if ((m_ehModel == CORINFO_LLVM_EH_EMULATED) && !isWasm())
