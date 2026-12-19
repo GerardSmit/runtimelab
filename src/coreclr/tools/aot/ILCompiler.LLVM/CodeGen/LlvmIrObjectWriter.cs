@@ -428,7 +428,10 @@ namespace ILCompiler.ObjectWriter
 
             bool isReadOnly = section.Type == SectionType.ReadOnly;
             bool isZeroInit = relocs.Length == 0 && Array.TrueForAll(bytes, b => b == 0);
-            string sectionAttribute = GetSectionAttribute(section);
+            // Thread-local data, e. g. the root of the inlined thread statics, is a "thread_local" global: LLVM places
+            // it into the target's TLS section and emits the target's TLS access sequence for it.
+            bool isThreadLocal = section == ObjectNodeSection.TLSSection;
+            string sectionAttribute = isThreadLocal ? null : GetSectionAttribute(section);
 
             bool named = data.DefinedSymbols.Length == 1 && globalName == GetSymbolName(data.DefinedSymbols[0]);
             bool comdat = named && section == ObjectNodeSection.FoldableReadOnlyDataSection && !_factory.Target.IsApplePlatform;
@@ -440,6 +443,8 @@ namespace ILCompiler.ObjectWriter
             if (comdat)
                 _body.Append("weak_odr ");
             _body.Append(named ? "hidden " : "private ");
+            if (isThreadLocal)
+                _body.Append("thread_local ");
             _body.Append(isReadOnly ? "constant " : "global ");
             if (isZeroInit)
             {
