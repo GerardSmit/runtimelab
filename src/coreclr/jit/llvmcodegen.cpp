@@ -597,6 +597,14 @@ void Llvm::annotateFunctions()
                 }
             }
 
+            // Callers pass the shadow stack at the end of their frame, which is aligned to the pointer size.
+            if ((funcIdx != ROOT_FUNC_IDX) || _compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
+            {
+                llvmFunc->addParamAttr(SHADOW_STACK_ARG_INDEX,
+                                       llvm::Attribute::getWithAlignment(m_context->Context,
+                                                                         llvm::Align(TARGET_POINTER_SIZE)));
+            }
+
             if (funcIdx == ROOT_FUNC_IDX)
             {
                 // Mark the return buffer dereferenceable.
@@ -605,6 +613,29 @@ void Llvm::annotateFunctions()
                     unsigned argNum = _compiler->lvaGetDesc(m_info->compRetBuffArg)->lvLlvmArgNum;
                     unsigned derefSize = m_info->compCompHnd->getClassSize(m_info->compMethodInfo->args.retTypeClass);
                     addDerefAttr(llvmFunc, argNum, derefSize, /* mayBeNull */ true);
+                }
+
+                // Objects are aligned to the pointer size. The "this" object of a method is not null: managed code
+                // null-checks the receiver (callvirt) unless it is known to be non-null. This is not the case for
+                // the byref "this" of a struct, which is skipped here.
+                if (!_compiler->opts.IsReversePInvoke())
+                {
+                    for (unsigned lclNum = 0; lclNum < m_info->compArgsCount; lclNum++)
+                    {
+                        LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
+                        if (!varDsc->lvIsParam || (varDsc->TypeGet() != TYP_REF))
+                        {
+                            continue;
+                        }
+
+                        llvmFunc->addParamAttr(varDsc->lvLlvmArgNum,
+                                               llvm::Attribute::getWithAlignment(m_context->Context,
+                                                                                 llvm::Align(TARGET_POINTER_SIZE)));
+                        if (lclNum == m_info->compThisArg)
+                        {
+                            addDerefAttr(llvmFunc, varDsc->lvLlvmArgNum, TARGET_POINTER_SIZE);
+                        }
+                    }
                 }
 
                 // Mark implicit byrefs dereferenceable.
