@@ -14,13 +14,27 @@
 #include <coreinit/thread.h>
 #include "PalEmbedded.h"
 
-// The shared process-wide barrier assumes that all managed threads run on one core.
 void PalEmbeddedAttachThread()
 {
+#ifdef NAOT_EMBEDDED_MULTICORE
+    // Distribute attached threads across the three application cores. Keep
+    // each thread on the same core across waits and GC rendezvous.
+    // Start on CPU 1, the usual application core. Priority 0 is reserved
+    // for the process-wide barrier workers.
+    static unsigned nextCore;
+    unsigned core = __atomic_add_fetch(&nextCore, 1, __ATOMIC_RELAXED) % 3;
+    if (OSGetThreadPriority(OSGetCurrentThread()) <= 0 ||
+        !OSSetThreadAffinity(OSGetCurrentThread(), 1u << core))
+#else
     if (!OSSetThreadAffinity(OSGetCurrentThread(), OS_THREAD_ATTRIB_AFFINITY_CPU1))
+#endif
     {
         RhFailFast();
     }
+#ifdef NAOT_EMBEDDED_MULTICORE
+    // Changing the running thread's affinity need not reschedule it immediately.
+    OSYieldThread();
+#endif
 }
 
 bool PalEmbeddedGetStackBounds(void** stackLow, void** stackHigh)

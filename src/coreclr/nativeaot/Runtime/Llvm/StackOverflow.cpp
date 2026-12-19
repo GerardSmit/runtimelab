@@ -50,12 +50,23 @@ static size_t GetShadowStackMappingSize(size_t stackSize)
 }
 #endif
 
-// Match the shadow stack to the current thread's stack size. Native targets also
+static size_t GetShadowStackSize(size_t nativeSize)
+{
+#ifdef NAOT_EMBEDDED_SHADOW_STACK_SIZE_KB
+    constexpr size_t cap = NAOT_EMBEDDED_SHADOW_STACK_SIZE_KB * 1024;
+    return nativeSize < cap ? nativeSize : cap;
+#else
+    return nativeSize;
+#endif
+}
+
+// By default match the shadow stack to the native stack size. Native targets also
 // reserve a guard page. Both m_pStackLow and m_pStackHigh must already be set.
 //
 void Thread::InitializeShadowStack()
 {
-    size_t stackSize = (uint8_t*)m_pStackHigh - (uint8_t*)m_pStackLow;
+    size_t nativeSize = (uint8_t*)m_pStackHigh - (uint8_t*)m_pStackLow;
+    size_t stackSize = GetShadowStackSize(nativeSize);
 
 #ifdef HOST_WASM
     m_pShadowStackBottom = new (nothrow) uint8_t[stackSize];
@@ -74,7 +85,7 @@ void Thread::InitializeShadowStack()
     // Keep most of a small stack usable, even if that makes the guard and reserve too small to be fully safe.
     size_t maxReservedSize = stackSize / 4;
     size_t shadowStackGuardSize = SHADOW_STACK_GUARD_SIZE < maxReservedSize ? SHADOW_STACK_GUARD_SIZE : maxReservedSize;
-    size_t nativeStackReserveSize = NATIVE_STACK_RESERVE_SIZE < maxReservedSize ? NATIVE_STACK_RESERVE_SIZE : maxReservedSize;
+    size_t nativeStackReserveSize = NATIVE_STACK_RESERVE_SIZE < nativeSize / 4 ? NATIVE_STACK_RESERVE_SIZE : nativeSize / 4;
     RhpShadowStackLimit = m_pShadowStackBottom + stackSize - shadowStackGuardSize;
     RhpNativeStackLimit = (uint8_t*)m_pStackLow + nativeStackReserveSize;
 }
@@ -84,7 +95,8 @@ void Thread::InitializeShadowStack()
 void Thread::DestroyShadowStack()
 {
     DestroyLlvmExceptionStack();
-    size_t stackSize = (uint8_t*)m_pStackHigh - (uint8_t*)m_pStackLow;
+    size_t nativeSize = (uint8_t*)m_pStackHigh - (uint8_t*)m_pStackLow;
+    size_t stackSize = GetShadowStackSize(nativeSize);
     PalVirtualFree(m_pShadowStackBottom, GetShadowStackMappingSize(stackSize));
     m_pShadowStackBottom = nullptr;
 }

@@ -13,11 +13,17 @@
 #include "pal_threading.h"
 #include "pal_time.h"
 
+#ifdef TARGET_WIIU
+#include <coreinit/event.h>
+#endif
 #include <errno.h>
 #include <pthread.h>
 #ifdef TARGET_HORIZON
 #include <3ds/thread.h>
 #include <3ds/synchronization.h>
+#ifdef NAOT_EMBEDDED_MULTICORE
+#include <minipal/embedded/horizon/horizonbarrier.h>
+#endif
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -222,8 +228,76 @@ int32_t SystemNative_MProtect(void* address, uint64_t length, int32_t protection
     return 0;
 }
 
+// Calico immediately expires finite pthread waits. WUT arms an alarm before
+// entering OSWaitCond, so a short deadline can fire before the thread queues.
+// Register a stack waiter under the caller's lock to retain even a short pulse.
+// TODO-LLVM: emulates timed condition waits with a registered waiter; remove once Calico and WUT timed
+// condition waits work. See issue #461.
+#if defined(TARGET_NDS) || defined(TARGET_WIIU)
+#define EMBEDDED_TIMED_WAIT
+
+typedef struct TimedWaiter
+{
+    struct TimedWaiter* Next;
+    const void* Key;
+#ifdef TARGET_WIIU
+    OSEvent Event;
+#endif
+} TimedWaiter;
+
+static int EmbeddedTimedWait(TimedWaiter** head, const void* key, pthread_mutex_t* mutex, int32_t milliseconds)
+{
+    if (milliseconds <= 0)
+        return 0;
+    int64_t end = minipal_lowres_ticks() + milliseconds;
+    TimedWaiter waiter = { .Next = *head, .Key = key };
+#ifdef TARGET_WIIU
+    OSInitEvent(&waiter.Event, false, OS_EVENT_MODE_AUTO);
+#endif
+    *head = &waiter;
+    while (waiter.Key != NULL)
+    {
+        int64_t remaining = end - minipal_lowres_ticks();
+        if (remaining <= 0)
+            break;
+        pthread_mutex_unlock(mutex);
+#ifdef TARGET_WIIU
+        // The event retains signals between unlocking and waiting. Recheck
+        // the deadline under the lock since the OS may wake us early.
+        OSWaitEventWithTimeout(&waiter.Event, remaining * 1000000);
+#else
+        EmbeddedPlatformSleep(1);
+#endif
+        pthread_mutex_lock(mutex);
+    }
+    while (*head != &waiter)
+        head = &(*head)->Next;
+    *head = waiter.Next;
+    return waiter.Key == NULL;
+}
+
+static bool WakeTimedWaiter(TimedWaiter* waiter, const void* key)
+{
+    for (; waiter; waiter = waiter->Next)
+    {
+        if (waiter->Key == key)
+        {
+            waiter->Key = NULL;
+#ifdef TARGET_WIIU
+            OSSignalEvent(&waiter->Event);
+#endif
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
 struct LowLevelMonitor
 {
+#ifdef EMBEDDED_TIMED_WAIT
+    TimedWaiter* Timed;
+#endif
     pthread_mutex_t Mutex;
     pthread_cond_t Condition;
 };
@@ -233,7 +307,7 @@ struct LowLevelMonitor
 // (see PalUnix.cpp), and CMake passes HAVE_PTHREAD_CONDATTR_SETCLOCK.
 #if HAVE_PTHREAD_CONDATTR_SETCLOCK
 static const clockid_t MonitorClock = CLOCK_MONOTONIC;
-#else
+#elif !defined(EMBEDDED_TIMED_WAIT)
 static const clockid_t MonitorClock = CLOCK_REALTIME;
 #endif
 
@@ -245,6 +319,9 @@ LowLevelMonitor* SystemNative_LowLevelMonitor_Create(void)
         return NULL;
     }
 
+#ifdef EMBEDDED_TIMED_WAIT
+    monitor->Timed = NULL;
+#endif
     pthread_condattr_t conditionAttributes;
     if (pthread_mutex_init(&monitor->Mutex, NULL) != 0)
     {
@@ -294,6 +371,7 @@ void SystemNative_LowLevelMonitor_Wait(LowLevelMonitor* monitor)
     pthread_cond_wait(&monitor->Condition, &monitor->Mutex);
 }
 
+#ifndef EMBEDDED_TIMED_WAIT
 // pthread_cond_timedwait takes an absolute time on the clock of the condition.
 static struct timespec Deadline(clockid_t clock, int32_t timeoutMilliseconds)
 {
@@ -304,27 +382,24 @@ static struct timespec Deadline(clockid_t clock, int32_t timeoutMilliseconds)
     deadline.tv_nsec = nanoseconds % (1000 * 1000 * 1000);
     return deadline;
 }
+#endif
 
 int32_t SystemNative_LowLevelMonitor_TimedWait(LowLevelMonitor* monitor, int32_t timeoutMilliseconds)
 {
+#ifdef EMBEDDED_TIMED_WAIT
+    return EmbeddedTimedWait(&monitor->Timed, monitor, &monitor->Mutex, timeoutMilliseconds);
+#else
     struct timespec deadline = Deadline(MonitorClock, timeoutMilliseconds);
-    int error = pthread_cond_timedwait(&monitor->Condition, &monitor->Mutex, &deadline);
-#ifdef TARGET_NDS
-    // A timed-out gate thread must give the timer and worker threads a turn.
-    // Yield without the monitor held, then restore the caller's lock.
-    if (error == ETIMEDOUT && timeoutMilliseconds > 0)
-    {
-        pthread_mutex_unlock(&monitor->Mutex);
-        EmbeddedPlatformYield();
-        pthread_mutex_lock(&monitor->Mutex);
-    }
+    return pthread_cond_timedwait(&monitor->Condition, &monitor->Mutex, &deadline) == 0;
 #endif
-    return error == 0;
 }
 
 void SystemNative_LowLevelMonitor_Signal_Release(LowLevelMonitor* monitor)
 {
-    pthread_cond_signal(&monitor->Condition);
+#ifdef EMBEDDED_TIMED_WAIT
+    if (!WakeTimedWaiter(monitor->Timed, monitor))
+#endif
+        pthread_cond_signal(&monitor->Condition);
     pthread_mutex_unlock(&monitor->Mutex);
 }
 
@@ -396,6 +471,9 @@ void SystemNative_LowLevelFutex_WakeByAddressSingle(int32_t* address)
 // under the same lock as the waker. Callers handle spurious wakes.
 static pthread_mutex_t s_futexLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t s_futexCondition = PTHREAD_COND_INITIALIZER;
+#ifdef EMBEDDED_TIMED_WAIT
+static TimedWaiter* s_timedFutexes;
+#endif
 
 void SystemNative_LowLevelFutex_WaitOnAddress(int32_t* address, int32_t comparand)
 {
@@ -409,6 +487,13 @@ void SystemNative_LowLevelFutex_WaitOnAddress(int32_t* address, int32_t comparan
 
 int32_t SystemNative_LowLevelFutex_WaitOnAddressTimeout(int32_t* address, int32_t comparand, int32_t timeoutMilliseconds)
 {
+#ifdef EMBEDDED_TIMED_WAIT
+    pthread_mutex_lock(&s_futexLock);
+    int woke = __atomic_load_n(address, __ATOMIC_SEQ_CST) != comparand ||
+        EmbeddedTimedWait(&s_timedFutexes, address, &s_futexLock, timeoutMilliseconds);
+    pthread_mutex_unlock(&s_futexLock);
+    return woke;
+#else
     // PTHREAD_COND_INITIALIZER waits on CLOCK_REALTIME.
     struct timespec deadline = Deadline(CLOCK_REALTIME, timeoutMilliseconds);
     int error = 0;
@@ -418,21 +503,19 @@ int32_t SystemNative_LowLevelFutex_WaitOnAddressTimeout(int32_t* address, int32_
         error = pthread_cond_timedwait(&s_futexCondition, &s_futexLock, &deadline);
     }
     pthread_mutex_unlock(&s_futexLock);
-#ifdef TARGET_NDS
-    // Calico can return an expired deadline without scheduling an equal-priority
-    // timer thread. Yield after releasing the shared futex lock.
-    if (error == ETIMEDOUT && timeoutMilliseconds > 0)
-        EmbeddedPlatformYield();
-#endif
     // Like the Linux one, only a timeout is not a wake.
     return error != ETIMEDOUT;
+#endif
 }
 
 void SystemNative_LowLevelFutex_WakeByAddressSingle(int32_t* address)
 {
     (void)address;
     pthread_mutex_lock(&s_futexLock);
-    pthread_cond_broadcast(&s_futexCondition);
+#ifdef EMBEDDED_TIMED_WAIT
+    if (!WakeTimedWaiter(s_timedFutexes, address))
+#endif
+        pthread_cond_broadcast(&s_futexCondition);
     pthread_mutex_unlock(&s_futexLock);
 }
 
@@ -477,10 +560,9 @@ int32_t SystemNative_CreateThread(uintptr_t stackSize, void* (*startAddress)(voi
     {
         return 0;
     }
-#ifdef TARGET_NDS
-    // Calico's managed workers also reserve a shadow stack of the same size.
+#ifdef NAOT_EMBEDDED_THREAD_STACK_SIZE_KB
     if (stackSize == 0)
-        stackSize = 16 * 1024;
+        stackSize = NAOT_EMBEDDED_THREAD_STACK_SIZE_KB * 1024;
 #endif
     // Some of the embedded platforms' pthreads only take stacks whose size is a multiple of 8 bytes.
     stackSize = ((stackSize != 0 ? stackSize : EMBEDDED_DEFAULT_STACK_SIZE) + 15) & ~(uintptr_t)15;
@@ -497,9 +579,15 @@ int32_t SystemNative_CreateThread(uintptr_t stackSize, void* (*startAddress)(voi
     int32_t priority;
     if (R_FAILED(svcGetThreadPriority(&priority, CUR_THREAD_HANDLE)))
         priority = 0x3f;
+    int cpu = 0;
+#ifdef NAOT_EMBEDDED_MULTICORE
+    static unsigned nextCpu;
+    if (minipal_horizon_multicore())
+        cpu = (__atomic_add_fetch(&nextCpu, 1, __ATOMIC_RELAXED) & 1) * 2;
+#endif
     for (int attempt = 0; attempt < 32; attempt++)
     {
-        if (threadCreate(StartHorizonThread, start, stackSize, priority, 0, true))
+        if (threadCreate(StartHorizonThread, start, stackSize, priority, cpu, true))
             return 1;
         EmbeddedPlatformYield();
     }

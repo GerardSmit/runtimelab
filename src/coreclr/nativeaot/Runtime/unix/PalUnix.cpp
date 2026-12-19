@@ -88,6 +88,9 @@
 // NAOT-LLVM: the embedded platforms' hooks, see embedded/PalEmbedded.h.
 #ifdef TARGET_EMBEDDED
 #include "PalEmbedded.h"
+#if defined(TARGET_NDS) || defined(TARGET_WIIU)
+#include <minipal/time.h>
+#endif
 #endif
 
 using std::nullptr_t;
@@ -224,7 +227,8 @@ static void UnmaskActivationSignal()
 #endif
 }
 
-static void TimeSpecAdd(timespec* time, uint32_t milliseconds)
+// NAOT-LLVM: Unused on the DS and Wii U, which poll timed waits.
+[[maybe_unused]] static void TimeSpecAdd(timespec* time, uint32_t milliseconds)
 {
     uint64_t nsec = time->tv_nsec + (uint64_t)milliseconds * tccMilliSecondsToNanoSeconds;
     if (nsec >= tccSecondsToNanoSeconds)
@@ -342,6 +346,12 @@ public:
 
     uint32_t Wait(uint32_t milliseconds)
     {
+#if defined(TARGET_NDS) || defined(TARGET_WIIU)
+        // TODO-LLVM: polls the deadline instead of a timed wait; remove once Calico and WUT timed condition
+        //   waits work. See issue #461.
+        // NAOT-LLVM: Calico expires finite waits immediately and WUT can miss its timeout alarm.
+        int64_t deadline = minipal_lowres_ticks() + milliseconds;
+#else
         timespec endTime;
 #if HAVE_CLOCK_GETTIME_NSEC_NP
         uint64_t endNanoseconds;
@@ -364,6 +374,7 @@ public:
         }
 #else
 #error "Don't know how to perform timed wait on this platform"
+#endif
 #endif
 
         int st = 0;
@@ -399,7 +410,19 @@ public:
                     }
                 }
 #else // HAVE_CLOCK_GETTIME_NSEC_NP
+                // NAOT-LLVM: See the deadline above.
+#if defined(TARGET_NDS) || defined(TARGET_WIIU)
+                if (minipal_lowres_ticks() >= deadline)
+                    st = ETIMEDOUT;
+                else
+                {
+                    pthread_mutex_unlock(&m_mutex);
+                    EmbeddedPlatformSleep(1);
+                    pthread_mutex_lock(&m_mutex);
+                }
+#else
                 st = pthread_cond_timedwait(&m_condition, &m_mutex, &endTime);
+#endif
 #endif // HAVE_CLOCK_GETTIME_NSEC_NP
             }
 

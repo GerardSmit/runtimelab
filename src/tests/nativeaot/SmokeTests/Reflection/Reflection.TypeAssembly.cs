@@ -29,12 +29,12 @@ static class TestTypeAssembly
         Check(coreLib, typeof(List<>).Assembly);
         Check(coreLib, typeof(System.Runtime.CompilerServices.Unsafe).Assembly);
 
-        Assembly console = typeof(Console).Assembly;
+        Assembly console = typeof(System.Console).Assembly;
         if (console == coreLib || console == executing)
             throw new Exception("System.Console has the assembly of another type");
         if (console.GetName().Name != "System.Console")
             throw new Exception($"System.Console is in {console.GetName().Name}");
-        Check(console, typeof(Console).Assembly);
+        Check(console, typeof(System.Console).Assembly);
         if (coreLib.GetName().Name != "System.Private.CoreLib")
             throw new Exception($"object is in {coreLib.GetName().Name}");
     }

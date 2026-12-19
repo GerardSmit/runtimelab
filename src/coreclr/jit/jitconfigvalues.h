@@ -912,6 +912,8 @@ CONFIG_INTEGER(JitDispIns, "JitDispIns", 0)
 // NAOT-LLVM: console code generation knobs, see llvmconsole.cpp.
 RELEASE_CONFIG_INTEGER(LlvmConsoleOz, "LlvmConsoleOz", 0)
 RELEASE_CONFIG_INTEGER(LlvmPpcDisableCrBits, "LlvmPpcDisableCrBits", 0)
+RELEASE_CONFIG_INTEGER(LlvmHorizonThumb, "LlvmHorizonThumb", 0)
+RELEASE_CONFIG_INTEGER(LlvmConsoleMergeFunctions, "LlvmConsoleMergeFunctions", 0)
 RELEASE_CONFIG_INTEGER(LlvmNdsThumb, "LlvmNdsThumb", 0)
 RELEASE_CONFIG_INTEGER(JitVerifyLlvmIR, "JitVerifyLlvmIR", 0)
 RELEASE_CONFIG_INTEGER(JitCheckLlvmIR, "JitCheckLlvmIR", 0)
