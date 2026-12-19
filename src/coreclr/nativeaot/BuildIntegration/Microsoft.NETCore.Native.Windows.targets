@@ -140,8 +140,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     <ItemGroup Condition="'$(Configuration)' != 'Debug'">
       <LinkerArg Include="/OPT:REF" Shim="true" />
       <!-- NAOT-LLVM: link-time optimization puts each function in a section of its own, which the linker could then fold into
-           another one, so that two methods have one address. That is what "IlcFoldIdenticalMethodBodies" asks for. -->
+           another one, so that two methods have one address (lld-link folds by default). That is what "IlcFoldIdenticalMethodBodies" asks for. -->
       <LinkerArg Include="/OPT:ICF" Shim="true" Condition="'$(_IlcNativeLlvmLto)' != 'true' or '$(IlcFoldIdenticalMethodBodies)' == 'true'" />
+      <LinkerArg Include="/OPT:NOICF" Shim="true" Condition="'$(_IlcNativeLlvmLto)' == 'true' and '$(IlcFoldIdenticalMethodBodies)' != 'true'" />
     </ItemGroup>
 
     <PropertyGroup Condition="'$(IlcUseEnvironmentalTools)' != 'true'">
