@@ -4279,9 +4279,34 @@ void Llvm::storeObjAtAddress(
         if (dataLayout != nullptr)
         {
             unsigned llvmFieldIndex = dataLayout->getElementContainingOffset(fieldOffset);
+            if (llvmFieldIndex < nextLlvmFieldIndex)
+            {
+                // Stored as part of a larger LLVM field, see below.
+                continue;
+            }
             copyPaddingFields(llvmFieldIndex);
 
             fieldData = _builder.CreateExtractValue(data, llvmFieldIndex);
+
+            // One LLVM field can hold several fields, e. g. both halves of a "Vector256<T>" are one LLVM vector.
+            // Store it as a whole, once; the loop at the end stores any references in it with a write barrier.
+            unsigned llvmFieldOffset =
+                static_cast<unsigned>(dataLayout->getElementOffset(llvmFieldIndex).getFixedValue());
+            uint64_t llvmFieldEnd =
+                llvmFieldOffset + m_context->Module.getDataLayout().getTypeStoreSize(fieldData->getType());
+            if ((llvmFieldOffset != fieldOffset) ||
+                ((i + 1 < fieldCount) && (structDesc->getFieldDesc(i + 1).getFieldOffset() < llvmFieldEnd)))
+            {
+                Value* llvmFieldAddress = gepOrAddr(baseAddress, llvmFieldOffset);
+                _builder.CreateAlignedStore(fieldData, llvmFieldAddress,
+                                            llvm::commonAlignment(alignment, llvmFieldOffset), isVolatile);
+                continue;
+            }
+        }
+        else if (i != 0)
+        {
+            // The value that is not an LLVM struct was stored as a whole with the first field.
+            continue;
         }
         else
         {
