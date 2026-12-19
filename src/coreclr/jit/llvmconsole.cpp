@@ -18,6 +18,7 @@
 #include "llvm/IR/Verifier.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Passes/PassBuilder.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Target/TargetMachine.h"
 #include "../../../eng/embedded/psp/ExpandI64Shifts.h"
@@ -34,6 +35,10 @@ static void InitializeConsoleTargets()
     LLVMInitializeMipsTarget();
     LLVMInitializeMipsTargetMC();
     LLVMInitializeMipsAsmPrinter();
+    // Allegrex has no TEQ. Managed code checks the divisor before DIV/DIVU,
+    // just as the PSP sysroot builds with -mno-check-zero-division.
+    if (auto* option = llvm::cl::getRegisteredOptions().lookup("mno-check-zero-division"))
+        option->addOccurrence(0, "mno-check-zero-division", "true");
     LLVMInitializeARMTargetInfo();
     LLVMInitializeARMTarget();
     LLVMInitializeARMTargetMC();
@@ -41,7 +46,7 @@ static void InitializeConsoleTargets()
 }
 #endif
 
-std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& output)
+std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& output, bool optimizeSize, bool ndsThumb, bool disableCrBits)
 {
 #ifndef FEATURE_LLVM_CONSOLE_OBJECTS
     return "Native console output requires an LLVM32 JIT built with the ARM, PowerPC and Mips backends";
@@ -54,7 +59,7 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
     llvm::TargetOptions options;
     options.FunctionSections = true;
     options.DataSections = true;
-    options.EmulatedTLS = profile != ConsoleCpu::Arm11;
+    options.EmulatedTLS = profile != ConsoleCpu::Arm11 && profile != ConsoleCpu::Arm9;
     options.UseInitArray = profile != ConsoleCpu::PowerPC750;
     options.FloatABIType = llvm::FloatABI::Hard;
     const char* cpu;
@@ -63,12 +68,19 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
     {
         case ConsoleCpu::PowerPC750:
             cpu = "750";
-            features = "+hard-float";
+            // TODO-LLVM: LlvmPpcDisableCrBits avoids CR bits because Cemu stalls on the condition-register
+            // sequence in HasWaitersToWake; remove once Cemu runs it. See issue #460.
+            features = disableCrBits ? "+hard-float,-crbits" : "+hard-float";
             break;
         case ConsoleCpu::Allegrex:
             cpu = "mips2";
             features = "+single-float,-fp64,+noabicalls";
             options.MCOptions.ABIName = "o32";
+            break;
+        case ConsoleCpu::Arm9:
+            cpu = "arm946e-s";
+            features = ndsThumb ? "+thumb-mode,+soft-float,+strict-align,-neon" : "+soft-float,+strict-align,-neon";
+            options.FloatABIType = llvm::FloatABI::Soft;
             break;
         case ConsoleCpu::Arm11:
             cpu = "mpcore";
@@ -94,6 +106,37 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
     if (!machine || machine->createDataLayout() != module.getDataLayout())
         return "Incompatible console data layout for " + triple.str();
 
+    // NAOT-LLVM: DS and 3DS link the runtime and managed objects into a
+    // single static executable. Use a link-time TLS offset instead of a GOT
+    // lookup. The other console targets use emulated TLS.
+    if (!options.EmulatedTLS)
+    {
+        for (auto& global : module.globals())
+        {
+            if (global.isThreadLocal())
+                global.setThreadLocalMode(llvm::GlobalVariable::LocalExecTLSModel);
+        }
+    }
+
+    // NAOT-LLVM: fgCreateGCPoll marks the trap flag volatile to keep it in
+    // the loop. Like ThreadStore::IsTrapThreadsRequested, this probe does
+    // not publish data. The slow path still calls RhpGcPoll. Keep the load
+    // volatile and naturally aligned. ARM9 lacks native LLVM atomics, so
+    // even a monotonic load there would call __atomic_load_4.
+    if (auto* trap = module.getGlobalVariable("RhpTrapThreads"))
+    {
+        for (auto* user : trap->users())
+        {
+            auto* load = llvm::dyn_cast<llvm::LoadInst>(user);
+            if (load && load->isVolatile() && load->getOrdering() == llvm::AtomicOrdering::Acquire &&
+                load->getType()->isIntegerTy(32) && load->getAlign() >= llvm::Align(4))
+            {
+                load->setOrdering(profile == ConsoleCpu::Arm9 ? llvm::AtomicOrdering::NotAtomic
+                                                             : llvm::AtomicOrdering::Monotonic);
+            }
+        }
+    }
+
     llvm::LoopAnalysisManager loops;
     llvm::FunctionAnalysisManager functions;
     llvm::CGSCCAnalysisManager sccs;
@@ -104,7 +147,33 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
     builder.registerFunctionAnalyses(functions);
     builder.registerLoopAnalyses(loops);
     builder.crossRegisterProxies(loops, functions, sccs, modules);
-    auto pipeline = builder.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O2);
+    // The pipeline controls IR transforms. The backend also consults each
+    // function's size attributes for instruction selection and outlining.
+    if (optimizeSize || (profile == ConsoleCpu::Arm9 && ndsThumb))
+    {
+        for (auto& function : module)
+        {
+            if (function.isDeclaration() || function.hasFnAttribute(llvm::Attribute::OptimizeNone))
+                continue;
+
+            if (function.hasFnAttribute(llvm::Attribute::Hot))
+            {
+                // Thumb-1 has few registers. Allow ARM instructions in explicitly
+                // hot ARM9 methods, keeping the soft-float ABI and strict alignment.
+                if (profile == ConsoleCpu::Arm9 && ndsThumb)
+                    function.addFnAttr("target-features", "-thumb-mode,+soft-float,+strict-align,-neon");
+                continue;
+            }
+
+            if (optimizeSize)
+            {
+                function.addFnAttr(llvm::Attribute::OptimizeForSize);
+                function.addFnAttr(llvm::Attribute::MinSize);
+            }
+        }
+    }
+    auto level = optimizeSize ? llvm::OptimizationLevel::Oz : llvm::OptimizationLevel::O2;
+    auto pipeline = builder.buildPerModuleDefaultPipeline(level);
     // TODO-LLVM: Mask variable i64 shifts after optimization. Remove once MIPS
     // legalization masks the component shifts itself. See issue #404.
     if (profile == ConsoleCpu::Allegrex)

@@ -177,7 +177,10 @@ inline void FATAL_GC_ERROR()
 // and FEATURE_STRUCTALIGN are mutually exclusive. It shouldn't be much
 // work to make FEATURE_STRUCTALIGN not apply to LOH so they can be both
 // turned on.
+// NAOT-LLVM: The minimal DS profile uses a sweep-only large object heap.
+#ifndef NAOT_NDS_SWEEP_LOH
 #define FEATURE_LOH_COMPACTION
+#endif
 
 #ifdef FEATURE_64BIT_ALIGNMENT
 // We need the following feature as part of keeping 64-bit types aligned in the GC heap.
@@ -194,7 +197,7 @@ inline void FATAL_GC_ERROR()
 #define GC_HISTORY
 
 // NAOT-LLVM: Compact objects use the second EEType bit for STW pinning.
-#if !defined(FEATURE_COMPACT_OBJECT_HEADERS) && (!defined(TARGET_WASM) || defined(FEATURE_WASM_MANAGED_THREADS))
+#if !defined(NAOT_NDS_STW_GC) && !defined(FEATURE_COMPACT_OBJECT_HEADERS) && (!defined(TARGET_WASM) || defined(FEATURE_WASM_MANAGED_THREADS))
 #define BACKGROUND_GC   //concurrent background GC (requires WRITE_WATCH)
 #endif
 

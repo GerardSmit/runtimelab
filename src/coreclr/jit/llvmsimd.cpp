@@ -85,7 +85,7 @@ void Llvm::buildCnsVec(GenTreeVecCon* node)
 bool Llvm::SupportsNativeVector128() const
 {
     const llvm::Triple& triple = m_context->Module.getTargetTriple();
-    return (JitConfig.EnableHWIntrinsic() != 0) &&
+    return (JitConfig.EnableHWIntrinsic() != 0) && GetConsoleCpu(triple) != ConsoleCpu::Arm9 &&
            (triple.isX86() || triple.getArch() == llvm::Triple::aarch64 || GetConsoleCpu(triple) != ConsoleCpu::None);
 }
 
@@ -362,6 +362,9 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
     // Console CPUs support a subset of the portable API. Keep other calls
     // intact, especially shuffles which otherwise use Wasm-only intrinsics.
     ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
+    // ARM946E-S has no vector unit. Leave portable operations in CoreLib.
+    if (cpu == ConsoleCpu::Arm9)
+        return false;
     if (cpu != ConsoleCpu::None)
     {
         switch (intrinsic)

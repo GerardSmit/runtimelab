@@ -122,8 +122,14 @@ bool InitializeGC()
     {
 #ifdef TARGET_LLVM
         // NAOT-LLVM: say why the app is about to exit.
+#ifdef NAOT_NDS_INTEGER_IO
+        // NAOT-LLVM: Avoid linking the floating-point formatter on DS.
+        fiprintf(stderr, "GC heap initialization failed with HRESULT 0x%08X%s.\n", (unsigned int)hr,
+            (hr == E_OUTOFMEMORY) ? " (out of memory)" : "");
+#else
         fprintf(stderr, "GC heap initialization failed with HRESULT 0x%08X%s.\n", (unsigned int)hr,
             (hr == E_OUTOFMEMORY) ? " (out of memory)" : "");
+#endif
 #endif // TARGET_LLVM
         return false;
     }
@@ -179,6 +185,13 @@ EXTERN_C void QCALLTYPE RhCollect(uint32_t uGeneration, uint32_t uMode, UInt32_B
 // TODO-LLVM: single-threaded WebAssembly finalizes inline instead of on a finalizer thread; remove once NativeAOT supports single-threaded finalization natively. See issue #417.
 #if defined(TARGET_LLVM) && !defined(FEATURE_LLVM_MANAGED_THREADS)
     FinalizeFinalizableObjects();
+#elif defined(TARGET_HORIZON)
+    // TODO-LLVM: yields to the finalizer after an explicit collection because the scheduler does not time-slice;
+    //   remove once the finalizer wait escalates like YieldThread should. See issue #434.
+    // NAOT-LLVM: Horizon does not time-slice. A loop of explicit collections
+    // can starve the finalizer thread. Yield only after leaving cooperative mode.
+    if (GCHeapUtilities::GetGCHeap()->GetNumberOfFinalizable() != 0)
+        PalSwitchToThread();
 #endif
 }
 

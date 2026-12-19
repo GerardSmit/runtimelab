@@ -34,3 +34,7 @@ Each node has one reference followed by zero or more scalar fields. A strong han
 | `churn_ns` | Time per node to build a million nodes, dropping the root every 512 nodes, including automatic collections |
 
 Compare distributions across the 20 processes for each configuration. Do not equate committed bytes with physical RAM. The test window (default 32 MiB) keeps touched pages resident after logical decommit. A flat console window may require the full capacity at startup. The sample does not execute CoreLib, use monitors or compute identity hashes. Measure those separately when sizing an application.
+
+## DS and DS Lite
+
+Pass `-DEMBEDDED_NDS_GC_TEST=ON` to CMake for the ARM9 toolchain's 1,536 KiB window and initial segment sizes. This overrides `HEADER_WINDOW_MIB`. The normal stress test covers oversized pinned and large arrays. With `-DEMBEDDED_HEADER_BENCHMARK=ON`, CTest uses 38,000 nodes with 12 bytes of fields so that even the compact list outgrows its initial segment. Configure the benchmark once for each value of `NAOT_EMBEDDED_COMPACT_OBJECT_HEADERS`. The driver above uses its own default memory policy.
