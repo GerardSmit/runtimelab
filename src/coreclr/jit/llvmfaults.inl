@@ -211,6 +211,10 @@ bool Llvm::tryEmitFaultingLoad(GenTreeIndir* indir)
         StringRef instruction = indir->TypeIs(TYP_LONG) ? "0: movq ($1), $0" : "0: movl ($1), $0";
         Value* value = emitFaultingInstruction(indir, type, {address}, instruction, "=r,r,!i",
                                                CORINFO_HELP_THROWNULLREF);
+        if (indir->OperIs(GT_IND))
+        {
+            annotateIndirLoad(indir, llvm::cast<Instruction>(value));
+        }
         mapGenTreeToValue(indir, value);
     }
     return true;
