@@ -14,6 +14,8 @@
 #                                    window is a few MB of memory taken at startup.
 #   NAOT_EMBEDDED_PLATFORM_DIR     source folder for platforms sharing the same PAL (defaults to the target OS).
 #   NAOT_EMBEDDED_GC_DIR           GC source folder when only the GC layer is shared.
+#   NAOT_EMBEDDED_STACK_SIZE_GRANULARITY  the thread stacks that the runtime and System.Native create are a multiple of
+#                                         this size, for platforms whose pthreads only take whole pages.
 #   NAOT_EMBEDDED_TRYRUN             the platform's answers to the checks that cannot run when cross compiling (see
 #                                    tryrun.embedded.cmake).
 
@@ -103,6 +105,9 @@ macro(naot_embedded_add_compile_definitions)
             if(COMMAND naot_embedded_configure_gc)
                 naot_embedded_configure_gc()
             endif()
+        endif()
+        if(NAOT_EMBEDDED_STACK_SIZE_GRANULARITY)
+            add_compile_definitions(EMBEDDED_STACK_SIZE_GRANULARITY=${NAOT_EMBEDDED_STACK_SIZE_GRANULARITY})
         endif()
     endif()
 endmacro()
