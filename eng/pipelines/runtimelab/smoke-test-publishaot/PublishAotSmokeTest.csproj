@@ -27,8 +27,8 @@
                          ILCompilerPackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler.LLVM"
                          ILCompilerRuntimePackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler.LLVM"
                          ILCompilerPackVersion="$(IlcLlvmPackageVersion)"
-                         ILCompilerPortableRuntimeIdentifiers="win-x64;linux-x64;browser-wasm;wasi-wasm"
-                         ILCompilerRuntimeIdentifiers="win-x64;linux-x64;browser-wasm;wasi-wasm" />
+                         ILCompilerPortableRuntimeIdentifiers="win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64;browser-wasm;wasi-wasm"
+                         ILCompilerRuntimeIdentifiers="win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64;browser-wasm;wasi-wasm" />
   </ItemGroup>
 
 </Project>
