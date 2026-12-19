@@ -3417,7 +3417,7 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
         if (load != nullptr && load->isSimple() && load->use_empty() &&
             m_context->Module.getDataLayout().getTypeStoreSize(load->getType()) == layout->GetSize())
         {
-            _builder.CreateMemMove(addrValue, getBlockAccessAlignment(), load->getPointerOperand(), load->getAlign(),
+            _builder.CreateMemMove(addrValue, alignment, load->getPointerOperand(), load->getAlign(),
                                    layout->GetSize());
             return;
         }
