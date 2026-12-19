@@ -347,9 +347,12 @@ class RuntimeHelpers
         ir.CreateRet(ir.CreateCall(helper, args));
     }
 
+    // Like the native barriers, which read the bounds and tables without any ordering, these are plain
+    // loads: the GC changes them only while the managed threads are suspended, and LLVM can then reuse
+    // them within a method between safe points.
     Value* loadTable(StringRef name)
     {
-        return ir.CreateLoad(ptr, module.getOrInsertGlobal(name, ptr), true);
+        return ir.CreateLoad(ptr, module.getOrInsertGlobal(name, ptr));
     }
 
     Value* inRange(Value* address, StringRef low, StringRef high)
@@ -398,9 +401,9 @@ class RuntimeHelpers
         ir.CreateCondBr(ir.CreateIsNotNull(table), watch, check);
         ir.SetInsertPoint(watch);
         Value* entry = tableByte(table, dst, 12);
-        ir.CreateCondBr(ir.CreateIsNull(ir.CreateLoad(ir.getInt8Ty(), entry, true)), mark, check);
+        ir.CreateCondBr(ir.CreateIsNull(ir.CreateLoad(ir.getInt8Ty(), entry)), mark, check);
         ir.SetInsertPoint(mark);
-        ir.CreateStore(ir.getInt8(0xff), entry, true);
+        ir.CreateStore(ir.getInt8(0xff), entry);
         ir.CreateBr(check);
         ir.SetInsertPoint(check);
 #endif
@@ -418,12 +421,12 @@ class RuntimeHelpers
             cardByte = ir.CreateXor(cardByte, sizeof(uint32_t) - 1);
         }
         Value* address = ir.CreateGEP(ir.getInt8Ty(), loadTable("g_card_table"), cardByte);
-        ir.CreateCondBr(ir.CreateICmpEQ(ir.CreateLoad(ir.getInt8Ty(), address, true), ir.getInt8(0xff)), done, dirty);
+        ir.CreateCondBr(ir.CreateICmpEQ(ir.CreateLoad(ir.getInt8Ty(), address), ir.getInt8(0xff)), done, dirty);
         ir.SetInsertPoint(dirty);
-        ir.CreateStore(ir.getInt8(0xff), address, true);
+        ir.CreateStore(ir.getInt8(0xff), address);
 #ifdef TARGET_64BIT
         Value* bundle = tableByte(loadTable("g_card_bundle_table"), dst, 21);
-        ir.CreateStore(ir.getInt8(0xff), bundle, true);
+        ir.CreateStore(ir.getInt8(0xff), bundle);
 #endif
         ir.CreateBr(done);
         ir.SetInsertPoint(done);
