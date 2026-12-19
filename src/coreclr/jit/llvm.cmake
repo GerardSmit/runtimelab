@@ -52,7 +52,7 @@ function(create_llvm_jits)
     # Both JITs support vector IR. The target triple or WebAssembly simd128 option enables it.
     target_compile_definitions(${jit} PRIVATE ${LLVM_DEFINITIONS} FEATURE_SIMD FEATURE_HW_INTRINSICS)
     if(width EQUAL 32 AND "PowerPC" IN_LIST LLVM_TARGETS_TO_BUILD AND "Mips" IN_LIST LLVM_TARGETS_TO_BUILD AND "ARM" IN_LIST LLVM_TARGETS_TO_BUILD)
-      llvm_map_components_to_libnames(console_libs passes ARMCodeGen PowerPCCodeGen MipsCodeGen)
+      llvm_map_components_to_libnames(console_libs passes ARMCodeGen PowerPCCodeGen PowerPCAsmParser MipsCodeGen)
       target_compile_definitions(${jit} PRIVATE FEATURE_LLVM_CONSOLE_OBJECTS)
       target_link_libraries(${jit} PRIVATE ${console_libs})
     endif()

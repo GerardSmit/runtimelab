@@ -30,6 +30,14 @@ namespace ILCompiler
                 }
 
                 TargetArchitecture arch = method.Context.Target.Architecture;
+                // A paired single holds two floats. Keep the general Vector64
+                // acceleration flag false for integer and double algorithms.
+                if (arch == TargetArchitecture.PowerPC && type.Name == "Vector64`1"u8 &&
+                    type.Namespace == "System.Runtime.Intrinsics"u8 && type.HasInstantiation &&
+                    type.Instantiation[0].Category == TypeFlags.Single &&
+                    method.Context is CompilerTypeSystemContext { LlvmPairedSingles: true } && IsVectorOperator(method, type))
+                    return EmitIntrinsic(method, null);
+
                 if (method.Context.Target.MaximumSimdVectorLength > SimdVectorLength.Vector128Bit &&
                     type.Namespace == "System.Numerics"u8 && (type.Name == "Vector"u8 || type.Name == "Vector`1"u8))
                 {

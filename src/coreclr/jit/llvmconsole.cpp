@@ -14,6 +14,9 @@
 #pragma warning(disable : 4267)
 #pragma warning(disable : 4459)
 #pragma warning(disable : 4702)
+#include "llvmppc.h"
+#include "llvm/Analysis/LoopInfo.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/MC/TargetRegistry.h"
@@ -24,6 +27,97 @@
 #include "../../../eng/embedded/psp/ExpandI64Shifts.h"
 #pragma warning(pop)
 #include <mutex>
+
+// TODO-LLVM: sends variable-sized moves to libc memmove; remove once the ARM SDKs implement __aeabi_memmove
+// with word copies. See issue #460.
+// Some ARM SDKs implement __aeabi_memmove as a byte loop. Once LLVM has
+// optimized small constant copies, send variable-sized moves to libc.
+static void UseLibcMemmove(llvm::Module& module)
+{
+    using namespace llvm;
+    auto* ptr = PointerType::getUnqual(module.getContext());
+    auto* size = Type::getInt32Ty(module.getContext());
+    auto* move = Intrinsic::getDeclarationIfExists(&module, Intrinsic::memmove, {ptr, ptr, size});
+    if (!move)
+        return;
+
+    for (auto* user : make_early_inc_range(move->users()))
+    {
+        auto* call = dyn_cast<MemMoveInst>(user);
+        if (!call || call->isVolatile() || isa<ConstantInt>(call->getLength()))
+            continue;
+        auto libc = module.getOrInsertFunction("memmove", ptr, ptr, ptr, size);
+        IRBuilder<> builder(call);
+        auto* replacement = builder.CreateCall(libc, {call->getRawDest(), call->getRawSource(), call->getLength()});
+        replacement->addFnAttr(Attribute::NoBuiltin);
+        call->eraseFromParent();
+    }
+}
+
+// ARM11 lowers each unaligned word load to four byte loads and three ORs.
+// Keep the original path for arbitrary spans, but compare aligned words
+// directly in loops. Only duplicate adjacent, single-use, simple loads.
+static void SpecializeWordComparisons(llvm::Module& module, llvm::FunctionAnalysisManager& functions)
+{
+    using namespace llvm;
+    SmallVector<ICmpInst*> comparisons;
+    for (auto& function : module)
+    {
+        if (function.isDeclaration() || function.hasMinSize() || function.hasOptNone())
+            continue;
+        auto& loops = functions.getResult<LoopAnalysis>(function);
+        for (auto& block : function)
+        {
+            if (!loops.getLoopFor(&block))
+                continue;
+            auto* branch = dyn_cast<BranchInst>(block.getTerminator());
+            if (!branch || !branch->isConditional())
+                continue;
+            auto* cmp = dyn_cast<ICmpInst>(branch->getCondition());
+            if (!cmp || !cmp->isEquality() || cmp->getNextNode() != branch || !cmp->hasOneUse())
+                continue;
+            auto* a = dyn_cast<LoadInst>(cmp->getOperand(0));
+            auto* b = dyn_cast<LoadInst>(cmp->getOperand(1));
+            if (a && b && a->getType()->isIntegerTy(32) && a->getNextNode() == b && b->getNextNode() == cmp &&
+                a->isSimple() && b->isSimple() && a->hasOneUse() && b->hasOneUse() &&
+                a->getPointerAddressSpace() == 0 && b->getPointerAddressSpace() == 0 &&
+                a->getAlign() < Align(4) && b->getAlign() < Align(4))
+                comparisons.push_back(cmp);
+        }
+    }
+
+    for (auto* cmp : comparisons)
+    {
+        auto* a = cast<LoadInst>(cmp->getOperand(0));
+        auto* b = cast<LoadInst>(cmp->getOperand(1));
+        Value* x = a->getPointerOperand();
+        Value* y = b->getPointerOperand();
+        IRBuilder<> builder(a);
+        auto* word = builder.getInt32Ty();
+        auto* bits = builder.CreateOr(builder.CreatePtrToInt(x, word), builder.CreatePtrToInt(y, word));
+        auto* aligned = builder.CreateIsNull(builder.CreateAnd(bits, 3));
+        auto* entry = a->getParent();
+        auto* slow = entry->splitBasicBlock(a);
+        auto* join = slow->splitBasicBlock(cmp);
+        auto* fast = BasicBlock::Create(module.getContext(), "aligned", entry->getParent(), slow);
+        entry->getTerminator()->eraseFromParent();
+        builder.SetInsertPoint(entry);
+        builder.CreateCondBr(aligned, fast, slow);
+        builder.SetInsertPoint(fast);
+        auto* left = builder.CreateAlignedLoad(word, x, Align(4));
+        auto* right = builder.CreateAlignedLoad(word, y, Align(4));
+        builder.CreateBr(join);
+        builder.SetInsertPoint(cmp);
+        auto merge = [&](LoadInst* original, LoadInst* alignedLoad) {
+            auto* phi = builder.CreatePHI(word, 2);
+            phi->addIncoming(original, slow);
+            phi->addIncoming(alignedLoad, fast);
+            return phi;
+        };
+        cmp->setOperand(0, merge(a, left));
+        cmp->setOperand(1, merge(b, right));
+    }
+}
 
 // Thumb-1 on ARM11 lacks the ARM DSP, exclusive and VFP instructions.
 // Decide after inlining so a Thumb caller cannot acquire an ARM-only intrinsic.
@@ -73,6 +167,11 @@ static void InitializeConsoleTargets()
     LLVMInitializePowerPCTarget();
     LLVMInitializePowerPCTargetMC();
     LLVMInitializePowerPCAsmPrinter();
+    LLVMInitializePowerPCAsmParser();
+    // TODO-LLVM: turns off PowerPC branch hints because the console SDK assemblers reject the hinted bclr
+    // encodings; remove once the pinned devkitPPC accepts them. See issue #460.
+    if (auto* option = llvm::cl::getRegisteredOptions().lookup("ppc-use-branch-hint"))
+        option->addOccurrence(0, "ppc-use-branch-hint", "false");
     LLVMInitializeMipsTargetInfo();
     LLVMInitializeMipsTarget();
     LLVMInitializeMipsTargetMC();
@@ -225,6 +324,12 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
     if (profile == ConsoleCpu::Allegrex)
         pipeline.addPass(llvm::createModuleToFunctionPassAdaptor(ExpandI64Shifts()));
     pipeline.run(module, modules);
+    if (profile == ConsoleCpu::Arm11 || profile == ConsoleCpu::Arm9 || profile == ConsoleCpu::CortexA9)
+        UseLibcMemmove(module);
+    if (profile == ConsoleCpu::Arm11 && !optimizeSize)
+        SpecializeWordComparisons(module, functions);
+    if (profile == ConsoleCpu::PowerPC750 && !optimizeSize)
+        LowerPairedSingles(module);
     if (profile == ConsoleCpu::Arm11 && horizonThumb)
     {
         for (auto& function : module)

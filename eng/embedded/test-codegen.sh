@@ -20,10 +20,17 @@ flags=("$smoke" "$@" --targetos:linux --targetarch:"$arch" --codegen:llvm
     --codegenopt:LlvmConsole="$os" --codegenopt:JitVerifyLlvmIR=1
     --nativelib)
 assembly=$(basename "$smoke" .dll)
+method=Check
+case "$os" in
+    gamecube|wii|wiiu) method=Transform ;;
+esac
+if [[ $os == wiiu ]]; then
+    flags+=(--codegenopt:LlvmPpcDisableCrBits=1)
+fi
 
 for mode in native bitcode; do
     "${compiler[@]}" "${flags[@]}" -O --singlemethodtypename:"EmbeddedSmoke.Simd, $assembly" \
-        --singlemethodname:Check --codegenopt:ObjectWriter="$mode" -o:"$work/$mode.o"
+        --singlemethodname:"$method" --codegenopt:ObjectWriter="$mode" -o:"$work/$mode.o"
     methods=0
     data=0
     while IFS= read -r file; do
@@ -51,7 +58,16 @@ for mode in native bitcode; do
                 vita)
                     llvm-objdump -d --triple=thumbv7-none-eabihf --mcpu=cortex-a9 "$file" > "$work/asm"
                     for op in vadd vsub vmul; do grep -Fq "$op.f32" "$work/asm"; done ;;
-                *)
+                gamecube|wii|wiiu)
+                    # LLVM disassembles Gekko words as AltiVec. Match the primary
+                    # and extended opcodes for both halves of ps_mul/add/sub.
+                    llvm-objdump -dr "$file" > "$work/asm"
+                    for op in '[37bf]2' '2a' '28'; do
+                        [[ $(grep -Ec "^[[:space:]]*[0-9a-f]+: 1[0-3] .. .. $op " "$work/asm") -eq 2 ]]
+                    done
+                    grep -qw fadds "$work/asm" # unaligned fallback
+                    if grep -q RhpSimd "$work/asm"; then exit 1; fi ;;
+                psp)
                     llvm-nm -u "$file" > "$work/symbols"
                     for op in Add Subtract Multiply; do grep -qw "RhpSimd${op}Single" "$work/symbols"; done ;;
             esac
@@ -60,12 +76,22 @@ for mode in native bitcode; do
     (( methods && data ))
 done
 
+if [[ $arch == powerpc ]]; then
+    # Only the estimate API permits fusing the multiply and add. Expect
+    # ps_madd on both pairs, with scalar fmadds on the unaligned path.
+    "${compiler[@]}" "${flags[@]}" -O --singlemethodtypename:"EmbeddedSmoke.Simd, $assembly" \
+        --singlemethodname:MultiplyAdd --codegenopt:ObjectWriter=native -o:"$work/estimate.o"
+    while IFS= read -r file; do
+        [[ "$file" == *.data.* ]] || llvm-objdump -dr "$file"
+    done < "$work/estimate.results.txt" > "$work/estimate.asm"
+    [[ $(grep -Ec '^[[:space:]]*[0-9a-f]+: 1[0-3] .. .. [37bf]a ' "$work/estimate.asm") -eq 2 ]]
+    grep -qw fmadds "$work/estimate.asm"
+fi
+
 # Check an integer loop in the size-oriented configuration used by games.
 # Its only volatile access is the runtime's GC trap probe.
 if [[ $os == nds ]]; then
     flags+=(--codegenopt:LlvmNdsThumb=1 --codegenopt:LlvmConsoleOz=1)
-elif [[ $os == wiiu ]]; then
-    flags+=(--codegenopt:LlvmPpcDisableCrBits=1)
 fi
 "${compiler[@]}" "${flags[@]}" --Os --singlemethodtypename:"EmbeddedSmoke.Motion, $assembly" \
     --singlemethodname:Advance --codegenopt:ObjectWriter=native -o:"$work/motion.o"

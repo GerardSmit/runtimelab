@@ -192,12 +192,13 @@ namespace ILCompiler.Compiler.Tests
         }
 
         [Fact]
-        public void PowerPcDoesNotPadAggregateReturnsOnTheWrongSide()
+        public void PowerPcReturnsSmallAggregatesInOneOrTwoRegisters()
         {
             ModuleDesc module = GetTypes(TargetArchitecture.PowerPC, TargetOS.Linux);
-            TypeDesc type = module.GetType("ILCompiler.Compiler.Tests.Assets.LlvmTypes"u8, "ByteTriple"u8);
-            Assert.Equal(Void, LlvmNativeAbi.ClassifyStruct(type, isReturn: false));
-            Assert.Throws<System.NotSupportedException>(() => LlvmNativeAbi.ClassifyStruct(type, isReturn: true));
+            Check(module, "ByteTriple"u8, Void, I32);
+            Check(module, "ByteFive"u8, Void, I64);
+            Check(module, "ByteSix"u8, Void, I64);
+            Check(module, "ByteSeven"u8, Void, I64);
         }
 
         // Data layouts that LLVM reports for the triples below.
