@@ -146,7 +146,7 @@ jobs:
           windows_tests=true
           if [ "${{ github.event_name }}" = pull_request ]; then
             files=$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
-            native_paths='llvm|^src/coreclr/nativeaot/(Runtime|BuildIntegration|System\.Private\.CoreLib)/|^src/tests/nativeaot/|^eng/pipelines/runtimelab/(test-(native|packages)\.ps1$|smoke-test|runtime-async-test)|^\.github/workflows/nativeaot-llvm\.yml$'
+            native_paths='llvm|^src/coreclr/nativeaot/(Runtime|BuildIntegration|System\.Private\.CoreLib)/|^src/tests/nativeaot/|^eng/pipelines/runtimelab/(test-(native|packages)\.ps1$|smoke-test|runtime-async-test|fuzz/)|^\.github/workflows/nativeaot-llvm\.yml$'
             wasm_paths='wasm|wasi|browser|jspi|dotnetjs|/smoke-test-(blazor|js|jspi|workers)/'
             native_files=$(grep -iE "$native_paths" <<< "$files" | grep -viE "$wasm_paths" || true)
             if [ -z "$native_files" ]; then
@@ -623,6 +623,18 @@ jobs:
         run: |
           ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS win -Config $env:BUILD_CONFIG -Test runtime-async-test -AppConfig Debug
           ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS win -Config $env:BUILD_CONFIG -Test runtime-async-test -AppConfig Release -GcStress
+
+      # A fixed set of 100 generated programs, compiled with RyuJIT and with LLVM: their results must agree.
+      # Longer campaigns run locally (see the header of fuzz.py).
+      - name: Fuzz the LLVM code generator against RyuJIT
+        run: |
+          $Fuzzlyn = "$env:RUNNER_TEMP/fuzzlyn"
+          git clone --quiet https://github.com/jakobbotsch/Fuzzlyn $Fuzzlyn
+          git -C $Fuzzlyn checkout --quiet f3fe424e2b22cedee07b7b0088f6991ce16b96f3
+          ./dotnet.cmd build "$Fuzzlyn/Fuzzlyn/Fuzzlyn.csproj" -c Release -o "$Fuzzlyn/bin" -nologo -clp:ErrorsOnly
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python eng/pipelines/runtimelab/fuzz/fuzz.py --fuzzlyn "$Fuzzlyn/bin/Fuzzlyn.exe" --config $env:BUILD_CONFIG `
+            --variants ryujit,llvm --batches 1 --batch-size 100 --seed 1
 
       - name: Run the native LLVM smoke tests
         run: ./eng/pipelines/runtimelab/test-native.ps1 -Config $env:BUILD_CONFIG
