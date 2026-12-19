@@ -7,6 +7,10 @@ sdk=${SDK:-$repo/artifacts/bin/coreclr/$os.arm.Release/aotsdk}
 out=${OUT:-$repo/artifacts/package-smoke/$os}
 sdk=$(realpath "$sdk")
 out=$(realpath "$out")
+if [[ $os == nds ]]; then
+    if [[ -n ${NDS_DRIVER:-} ]]; then NDS_DRIVER=$(realpath "$NDS_DRIVER"); fi
+    if [[ -n ${NDS_NITROFS:-} ]]; then NDS_NITROFS=$(realpath "$NDS_NITROFS"); fi
+fi
 if [[ $os == nds && ${NDS_CODE_MODE:-Static} != Static && -n ${NDS_OVERLAY_RULES:-} ]]; then
     NDS_OVERLAY_RULES=$(realpath "$NDS_OVERLAY_RULES")
 fi
@@ -79,6 +83,14 @@ case $os in
     nds|horizon)
         export PATH="$DEVKITPRO/devkitARM/bin:$DEVKITPRO/tools/bin:$PATH"
         if [[ $os == nds ]]; then
+            # A native driver can implement package_smoke_run for a library
+            # with its own exported entry points. Keep it outside ILC planning.
+            if [[ -n ${NDS_DRIVER:-} ]]; then libs+=("$NDS_DRIVER" -lfat); fi
+            if [[ -n ${NDS_WINDOW_KB:-} ]]; then
+                [[ $NDS_WINDOW_KB =~ ^[1-9][0-9]{0,3}$ ]] && (( NDS_WINDOW_KB % 4 == 0 )) ||
+                    { echo "NDS110 NDS_WINDOW_KB must be a positive multiple of 4 below 10000" >&2; exit 1; }
+                defines+=("-DNDS_WINDOW_KB=$NDS_WINDOW_KB")
+            fi
             if [[ ${CONCURRENCY:-OFF} == ON ]]; then libs+=(-Wl,--wrap=RhpGcPoll); fi
             # Keep the ARM9 load image below 0x022c0000 for this package heap profile.
             sed 's/LENGTH = 0x27c000/LENGTH = 0x2bc000/' "$DEVKITPRO/calico/lib/ds9.ld" > ds9-smoke.ld
@@ -132,7 +144,18 @@ case $os in
             python3 "${host%/*}/specialize-arm-unwind.py" "$os" app.elf
             validate_instructions
             stage=$(mktemp -d .nds-publish.XXXXXX)
-            trap 'rm -f -- "$stage/app.nds"; rmdir -- "$stage"' EXIT
+            trap 'rm -rf -- "${stage:?}"' EXIT
+            if [[ -n ${NDS_NITROFS:-} ]]; then
+                [[ -d $NDS_NITROFS && ! -e $NDS_NITROFS/banks.bin && ! -L $NDS_NITROFS/banks.bin ]] || { echo "NDS140 invalid asset directory or reserved banks.bin" >&2; exit 1; }
+                if [[ $mode == Overlay ]]; then
+                    mkdir "$stage/rom"
+                    cp -R -- "$NDS_NITROFS/." "$stage/rom/"
+                    cp -- banks/rom/banks.bin "$stage/rom/"
+                    rom=(-d "$stage/rom")
+                else
+                    rom=(-d "$NDS_NITROFS")
+                fi
+            fi
             verify=(--static)
             if [[ $mode == Overlay ]]; then verify=(--out banks); fi
             "${NDSTOOL:-ndstool}" -c "$stage/app.nds" -9 app.elf -7 "$DEVKITPRO/calico/bin/ds7_maine.elf" "${rom[@]}"

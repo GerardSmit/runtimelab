@@ -1,9 +1,13 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 #define SLOT_COUNT 2
-#define SLOT_BYTES 32
+#define SLOT_BYTES 64
 #define MAX_DEPTH 8
 #define BANK_COUNT 4
 #define ENTRY_COUNT 4
+#ifdef TEST_PREFIX
+#define PREFIX_COUNT 2
+static const uint8_t prefix_bank[PREFIX_COUNT] = {0, 1};
+#endif
 static const bool locked[BANK_COUNT] = {false};
 static const unsigned first[BANK_COUNT+1] = {0, 1, 2, 3, 4};

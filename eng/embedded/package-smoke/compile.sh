@@ -87,6 +87,9 @@ case $os in
     nds)
         arch=arm
         thumb=1
+        if [[ ${NDS_SMALL_STREAMS:-OFF} == ON ]]; then
+            opts+=("--substitution:$repo/eng/embedded/nds/stream-buffers.xml")
+        fi
         if [[ ${NDS_MOVABLE_CODE:-OFF} == ON ]]; then thumb=2; fi
         if [[ ${NDS_ROM_STRINGS:-OFF} == ON ]]; then thumb=3; fi
         if [[ ${NDS_INLINE_TYPE_CACHE:-OFF} == ON ]]; then

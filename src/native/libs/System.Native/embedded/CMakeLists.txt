@@ -1,5 +1,8 @@
 # NAOT-LLVM: built by src/coreclr for the embedded platforms, where the full System.Native does not build.
 add_library(System.Native STATIC pal_embedded.c)
+if(CLR_CMAKE_TARGET_NDS)
+  target_sources(System.Native PRIVATE pal_nds.c)
+endif()
 target_include_directories(System.Native PRIVATE
   ${CLR_SRC_NATIVE_DIR}/libs/Common
   ${CLR_SRC_NATIVE_DIR}/libs/System.Native

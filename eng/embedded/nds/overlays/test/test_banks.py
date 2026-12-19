@@ -69,12 +69,21 @@ class TestPlanner(unittest.TestCase):
         self.assertEqual(banks.fingerprint(b'abcd1234', [4]), banks.fingerprint(b'abcd4321', [4]))
         self.assertNotEqual(banks.fingerprint(b'abcd1234', [4]), banks.fingerprint(b'xbcd1234', [4]))
 
+    def test_mixed_hot_group(self):
+        entries = [dict(name=n, size=size, bank=None, calls=[])
+                   for n, size in [('tiny', 8), ('wide', 28), ('cold', 8), ('other', 20)]]
+        entries.append(dict(name='manual', size=8, bank='named', calls=[]))
+        sizes = banks.group(entries, 16, {'tiny': 99, 'wide': 3, 'other': 1, 'manual': 4}, 44)
+        self.assertEqual(sizes['@0'], 44)
+        self.assertEqual([e['bank'] for e in entries], ['@0', '@0', '@2', '@1', 'named'])
+
     def test_native_loader(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/'cache'
-            for mode in (0, 1):
+            for mode, extra in ((0, []), (1, []), (1, ['-DSMALL_COUNT=2', '-DSMALL_BYTES=32']),
+                                (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=2', '-DSMALL_BYTES=32'])):
                 subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
-                                f'-DRESTORE_ON_RETURN={mode}', '-I', HERE, HERE/'cache.c',
+                                f'-DRESTORE_ON_RETURN={mode}', *extra, '-I', HERE, HERE/'cache.c',
                                 '-o', path], check=True)
                 subprocess.run([path], check=True)
 

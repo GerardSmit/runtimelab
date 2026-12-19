@@ -100,6 +100,26 @@ int main(void)
     assert(nds_events[0] == 0x80000000 && nds_events[1] == 0x80000001 && nds_events[2] == 1);
     assert(nds_events[3] == 0x40000000);
     assert(nds_leave() == 123 && !depth);
+#if SMALL_COUNT
+    // Keep a full-size caller resident while small banks evict each other.
+    assert(!location[3]);
+    Bank saved = nds_directory[3];
+    nds_directory[3].size = SLOT_BYTES;
+    for (unsigned j = saved.size; j < SLOT_BYTES; j++)
+        nds_directory[3].checksum *= 16777619u;
+    uintptr_t large = nds_enter(3, 42);
+    assert(location[3] && location[3] <= SLOT_COUNT);
+    for (unsigned j = 0; j < 3; j++)
+    {
+        nds_enter(j, j);
+        assert(location[j] > SLOT_COUNT && nds_leave() == j);
+        assert(*(unsigned char*)(large - 1) == 3);
+    }
+    assert(nds_leave() == 42);
+    memset(slots, 0, sizeof slots);
+    memset(location, 0, sizeof location);
+    nds_directory[3] = saved;
+#endif
     assert(nds_literal(4) == literal && nds_literal_count == 1);
     EXPECT_FAULT(9, nds_leave());
     for (unsigned i = 0; i < MAX_DEPTH; i++)

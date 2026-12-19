@@ -359,11 +359,25 @@ def verify(graph, colors, n):
                 f'NDS170 invalid capacity certificate for {bank}')
 
 
-def group(entries, limit, weights):
+def group(entries, limit, weights, hot_limit=0):
     """Pack optional candidates together, keeping frequently visited methods adjacent."""
     automatic = [e for e in entries if e['bank'] is None]
     sizes = {}
     owners = {}
+    if hot_limit:
+        # A rare oversized method dictates the large slot size. Use its spare
+        # space for the frequent callees of the measured workload. Prioritize
+        # methods that cannot run in small slots, then fill the remaining gap.
+        hot = [e for e in automatic if weights.get(e['name'], 0)]
+        hot.sort(key=lambda e: (e['size'] + 4 <= limit, -weights[e['name']], -e['size'], e['name']))
+        used = 0
+        for e in hot:
+            if used + e['size'] + 4 <= hot_limit:
+                used += e['size'] + 4
+                owners[e['name']] = e['bank'] = '@0'
+        if used:
+            sizes['@0'] = used
+            automatic = [e for e in automatic if e['bank'] is None]
     for e in sorted(automatic, key=lambda e: (-weights.get(e['name'], 0), -e['size'], e['name'])):
         related = {owners[c] for c in e['calls'] if c in owners}
         choices = [b for b in sizes if sizes[b] + e['size'] + 4 <= limit]
@@ -379,7 +393,7 @@ def group(entries, limit, weights):
 
 def plan(args):
     config = json.loads(args.rules.read_text())
-    optional = {'auto', 'weights', 'preload', 'noIo', 'closedCalls', 'restoreOnReturn'}
+    optional = {'auto', 'weights', 'preload', 'noIo', 'closedCalls', 'restoreOnReturn', 'smallSlots', 'smallBytes', 'packHot'}
     require(set(config) - optional == {'slots', 'bytes', 'depth', 'banks', 'reserve'},
             'Expected slots, bytes per slot, depth, reserve and banks')
     slots, limit, depth, reserve = (config[k] for k in ('slots', 'bytes', 'depth', 'reserve'))
@@ -389,10 +403,18 @@ def plan(args):
     rules = config['banks']
     flow = Calls(config.get('closedCalls', False))
     restore = config.get('restoreOnReturn', False)
+    small, unit = config.get('smallSlots', 0), config.get('smallBytes', 0)
+    require(type(small) is int and type(unit) is int and
+            ((small == unit == 0) or (0 < small <= 255-slots and 0 < unit < limit and unit % 32 == 0 and
+                                      restore and not config.get('preload'))) and
+            small*unit + slots*limit + reserve < 0x380000,
+            'NDS110 small slots require aligned sizes, restoration, no preloads and sufficient space')
     require(type(restore) is bool, 'Expected boolean restoreOnReturn')
     require(type(config.get('closedCalls', False)) is bool, 'Expected boolean closedCalls')
     auto = config.get('auto')
     weights = config.get('weights', {})
+    pack_hot = config.get('packHot', False)
+    require(type(pack_hot) is bool and (not pack_hot or small), 'NDS110 packHot requires mixed-size slots')
     preload = config.get('preload', [])
     for key in ('preload', 'noIo'):
         names = config.get(key, [])
@@ -464,7 +486,7 @@ def plan(args):
     require(entries and len({e['name'] for e in entries}) == len(entries),
             'NDS130 no movable entries or duplicate gate')
     banks = {b: {} for b in rules}
-    banks.update({b: {} for b in group(entries, limit, weights)})
+    banks.update({b: {} for b in group(entries, unit or limit, weights, limit if pack_hot else 0)})
     bank_ids = {b: i for i, b in enumerate(banks)}
     for i, e in enumerate(entries):
         e['section'] = i
@@ -484,10 +506,10 @@ def plan(args):
     report['summary'] = dict(input_text=sum(e['original'] for e in entries),
                              methods=len(flow.edges), addressable=exposed, indirect_callers=flow.indirect,
                              resolved_routes=sum('?' not in targets for targets in routes.values()),
-                             packed_text=sum(sizes.values()), cache=slots*limit,
+                             packed_text=sum(sizes.values()), cache=slots*limit+small*unit,
                              gates=4*len(entries)+8*((len(entries)+509)//510), directory=12*len(banks),
                              entry_table=4*(len(banks)+1))
-    print(f"{len(entries)} gates, {len(banks)} banks, {slots*limit} bytes cache, "
+    print(f"{len(entries)} gates, {len(banks)} banks, {slots*limit+small*unit} bytes cache, "
           f"{len(resident)} excluded candidates")
     output = args.out/'plan.json'
     output.write_text(json.dumps(report, indent=2))
@@ -537,14 +559,25 @@ def plan(args):
         if (i+1) % 510 == 0 or i+1 == len(entries):
             gates.extend(['1: bx pc', 'nop', '.arm', 'b nds_gate', '.thumb'])
     (args.out/'entries.S').write_text('\n'.join(gates)+'\n')
+    boundary = 'uint16_t' if len(entries) <= 65535 else 'unsigned'
     header = [f'#define RESTORE_ON_RETURN {int(restore)}', f'#define LAYOUT_ID 0x{report["layout_id"]:08x}u',
               f'#define SLOT_COUNT {slots}', f'#define SLOT_BYTES {limit}',
+              f'#define SMALL_COUNT {small}', f'#define SMALL_BYTES {unit}',
               f'#define MAX_DEPTH {depth}', f'#define BANK_COUNT {len(banks)}',
-              f'#define ENTRY_COUNT {len(entries)}', 'static const unsigned first[BANK_COUNT+1] = {0,']
+              f'#define ENTRY_COUNT {len(entries)}', f'static const {boundary} first[BANK_COUNT+1] = {{0,']
     end_index = 0
     for members in banks.values():
         end_index += len(members)
         header.append(f'    {end_index},')
+    if pack_hot:
+        # Bound the resident cost even when a game has thousands of banks.
+        prefix = []
+        for i, members in enumerate(banks.values()):
+            if i >= 256 or len(prefix) == 512:
+                break
+            prefix.extend([str(i)] * min(len(members), 512 - len(prefix)))
+        header.extend(['};', f'#define PREFIX_COUNT {len(prefix)}',
+                       'static const uint8_t prefix_bank[PREFIX_COUNT] = {', ','.join(prefix)])
     header.extend(['};', 'static const bool locked[BANK_COUNT] = {'])
     header.extend('    true,' if b in preload else '    false,' for b in banks)
     (args.out/'layout.h').write_text('\n'.join(header)+'\n};\n' +
@@ -587,6 +620,12 @@ def pack(args):
         body = data[pos:pos+e['size']]
         require(fingerprint(body, e['literals']) == e['signature'],
                 f'NDS140 unexpected instruction change in {e["name"]}')
+        # The input objects are disassembled separately. The only appended
+        # instructions are fixed Thumb-to-ARM veneers followed by data.
+        start = (e['original'] + 3) & ~3
+        require(start <= len(body) and (len(body)-start) % 12 == 0 and
+                all(body[i:i+8] == b'\x78\x47\xc0\x46\x04\xf0\x1f\xe5'
+                    for i in range(start, len(body), 12)), 'NDS140 malformed call veneer')
         bank.extend(body)
         pos += e['size']
     require(pos == len(data), 'NDS140 payload padding or link-time veneers')
@@ -608,6 +647,10 @@ def pack(args):
     offset = elf.address(base, len(directory))
     require(elf.raw[offset:offset+4] == b'BANK', 'NDS140 missing resident directory')
     elf.raw[offset:offset+len(directory)] = directory
+    # The raw bank archive has no executable VMA. Its original mapping
+    # symbols cannot describe the interleaved veneer words and pointers.
+    # Keep it for inspection as data after verifying each linked body.
+    struct.pack_into('<I', elf.raw, elf.start + 40*index + 8, elf.headers[index][2] & ~4)
     args.image.write_bytes(elf.raw)
     if 'nds_events' in symbols:
         report['trace'] = {k: symbols[k] for k in ('nds_events', 'nds_count', 'nds_dropped', 'nds_layout')}
@@ -677,8 +720,31 @@ def verify_rom(args):
         return
     payload = (args.out/'rom'/'banks.bin').read_bytes()
     fat, size = struct.unpack_from('<II', rom, 0x48)
-    require(size == 8 and arm7 + size7 <= fat and fat + size <= len(rom), 'NDS140 expected one NitroFS file')
-    a, b = struct.unpack_from('<II', rom, fat)
+    require(size >= 8 and size % 8 == 0 and arm7 + size7 <= fat and fat + size <= len(rom),
+            'NDS140 invalid NitroFS allocation table')
+    names, length = struct.unpack_from('<II', rom, 0x40)
+    end = names + length
+    require(arm7 + size7 <= names and length >= 9 and end <= fat, 'NDS140 invalid NitroFS names')
+    offset, index, directories = struct.unpack_from('<IHH', rom, names)
+    require(0 < directories <= 4096 and 8*directories <= offset < length, 'NDS140 invalid NitroFS root')
+    pos = names + offset
+    bank = None
+    while pos < end and rom[pos]:
+        tag = rom[pos]
+        pos += 1
+        n = tag & 127
+        require(n and pos+n <= end, 'NDS140 malformed NitroFS name')
+        if tag & 128:
+            pos += 2
+        else:
+            require(index < size//8, 'NDS140 invalid NitroFS index')
+            if rom[pos:pos+n] == b'banks.bin':
+                require(bank is None, 'NDS140 duplicate bank file')
+                bank = index
+            index += 1
+        pos += n
+    require(pos < end and bank is not None, 'NDS140 missing bank file')
+    a, b = struct.unpack_from('<II', rom, fat + 8*bank)
     require(fat + size <= a < b <= len(rom) and rom[a:b] == payload,
             'NDS140 invalid packaged bank extent or content')
 

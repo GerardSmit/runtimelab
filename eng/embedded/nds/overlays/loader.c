@@ -33,8 +33,26 @@ static bool read_bank(Bank b, unsigned char* dest);
 static _Noreturn void fail(unsigned reason);
 #endif
 static _Alignas(32) unsigned char code[SLOT_COUNT][SLOT_BYTES];
+#ifndef SMALL_COUNT
+#define SMALL_COUNT 0
+#endif
+#if SMALL_COUNT
+static _Alignas(32) unsigned char smallCode[SMALL_COUNT][SMALL_BYTES];
+static unsigned smallHand;
+#endif
+#define TOTAL_SLOTS (SLOT_COUNT + SMALL_COUNT)
+
+static unsigned char* address(unsigned slot)
+{
+#if SMALL_COUNT
+    if (slot >= SLOT_COUNT)
+        return smallCode[slot - SLOT_COUNT];
+#endif
+    return code[slot];
+}
+
 static Activation stack[MAX_DEPTH];
-static Slot slots[SLOT_COUNT];
+static Slot slots[TOTAL_SLOTS];
 static unsigned location[BANK_COUNT]; // 1-based, zero means absent
 static unsigned depth, hand;
 static bool loading;
@@ -155,15 +173,27 @@ void* nds_literal(uintptr_t token)
 }
 #endif
 
-static unsigned victim(void)
+static unsigned victim(unsigned size)
 {
-    for (unsigned i = 0; i < SLOT_COUNT; i++)
+    unsigned begin = 0, count = SLOT_COUNT;
+    unsigned* cursor = &hand;
+#if SMALL_COUNT
+    if (size <= SMALL_BYTES)
+    {
+        begin = SLOT_COUNT;
+        count = SMALL_COUNT;
+        cursor = &smallHand;
+    }
+#else
+    (void)size;
+#endif
+    for (unsigned i = begin; i < begin + count; i++)
         if (!slots[i].bank)
             return i;
-    for (unsigned i = 0; i < 2 * SLOT_COUNT; i++)
+    for (unsigned i = 0; i < 2 * count; i++)
     {
-        unsigned s = hand;
-        hand = (hand + 1 == SLOT_COUNT) ? 0 : hand + 1;
+        unsigned s = begin + *cursor;
+        *cursor = (*cursor + 1 == count) ? 0 : *cursor + 1;
         if (slots[s].pins || locked[slots[s].bank - 1])
             continue;
         if (!slots[s].used)
@@ -173,7 +203,7 @@ static unsigned victim(void)
 #if RESTORE_ON_RETURN
     // At saturation every unlocked slot has live callers. Use the same
     // lane until the nested chain unwinds. Other pinned slots stay intact.
-    for (unsigned s = 0; s < SLOT_COUNT; s++)
+    for (unsigned s = begin; s < begin + count; s++)
         if (!locked[slots[s].bank - 1])
             return s;
 #endif
@@ -183,13 +213,16 @@ static unsigned victim(void)
 static void install(unsigned s, unsigned id, Bank b)
 {
     loading = true;
-    if (!b.size || b.size > SLOT_BYTES || location[id])
+    if (!b.size || b.size > SLOT_BYTES || location[id] || s >= TOTAL_SLOTS)
         fail(12);
+#if SMALL_COUNT
+    if ((s >= SLOT_COUNT) != (b.size <= SMALL_BYTES))
+        fail(12);
+#endif
     if (slots[s].bank)
         location[slots[s].bank - 1] = 0;
     slots[s].bank = 0;
-    unsigned char* dest = code[s];
-    memset(dest, 0, SLOT_BYTES);
+    unsigned char* dest = address(s);
     if (!read_bank(b, dest))
         fail(2);
     uint32_t hash = 2166136261u;
@@ -197,8 +230,10 @@ static void install(unsigned s, unsigned id, Bank b)
         hash = (hash ^ dest[i]) * 16777619u;
     if (hash != b.checksum)
         fail(3);
-    armDCacheFlush(dest, SLOT_BYTES);
-    armICacheInvalidate(dest, SLOT_BYTES);
+    unsigned span = (b.size + 31u) & ~31u;
+    armDCacheFlush(dest, span);
+    armICacheInvalidate(dest, span);
+    (void)span;
     slots[s].bank = id + 1;
     location[id] = s + 1;
     nds_loads++;
@@ -215,7 +250,7 @@ void nds_preload(void)
         Bank b = nds_directory[id];
         if (!b.size || b.size > SLOT_BYTES)
             fail(7);
-        unsigned s = victim();
+        unsigned s = victim(b.size);
         if (slots[s].pins)
             fail(11);
         install(s, id, b);
@@ -234,8 +269,15 @@ uintptr_t nds_enter(unsigned index, uintptr_t caller)
 #endif
     if (loading || depth >= MAX_DEPTH || index >= ENTRY_COUNT)
         fail(5);
-    // Gates are sorted by bank. Only the range boundaries stay resident.
+    // Profile-packed gates start with a short, directly indexed hot prefix.
     unsigned id = 0, end = BANK_COUNT;
+#ifdef PREFIX_COUNT
+    if (index < PREFIX_COUNT)
+    {
+        id = prefix_bank[index];
+        end = id + 1;
+    }
+#endif
     while (id + 1 < end)
     {
         unsigned mid = id + (end - id) / 2;
@@ -256,13 +298,13 @@ uintptr_t nds_enter(unsigned index, uintptr_t caller)
     if (location[id])
     {
         s = location[id] - 1;
-        if (s >= SLOT_COUNT || slots[s].bank != id + 1u)
+        if (s >= TOTAL_SLOTS || slots[s].bank != id + 1u)
             fail(8);
         nds_hits++;
     }
     else
     {
-        s = victim();
+        s = victim(b.size);
 #if RESTORE_ON_RETURN
         if (slots[s].pins)
         {
@@ -275,7 +317,7 @@ uintptr_t nds_enter(unsigned index, uintptr_t caller)
     }
     unsigned limit = b.size - 4u * count;
     uint32_t offset;
-    memcpy(&offset, &code[s][limit + 4u * (index - first[id])], sizeof(offset));
+    memcpy(&offset, address(s) + limit + 4u * (index - first[id]), sizeof(offset));
     if ((offset & 3) || offset >= limit)
         fail(7);
     slots[s].pins++;
@@ -285,7 +327,7 @@ uintptr_t nds_enter(unsigned index, uintptr_t caller)
     if (depth > nds_peak)
         nds_peak = depth;
     loading = false;
-    return (uintptr_t)&code[s][offset] | 1;
+    return (uintptr_t)(address(s) + offset) | 1;
 }
 
 uintptr_t nds_leave(void)
@@ -293,7 +335,7 @@ uintptr_t nds_leave(void)
     if (loading || !depth)
         fail(9);
     Activation a = stack[--depth];
-    if (a.slot >= SLOT_COUNT || !slots[a.slot].pins)
+    if (a.slot >= TOTAL_SLOTS || !slots[a.slot].pins)
         fail(10);
     slots[a.slot].pins--;
 #if RESTORE_ON_RETURN

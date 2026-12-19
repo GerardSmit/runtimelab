@@ -35,6 +35,7 @@ class Publish(unittest.TestCase):
     def publish(self, mode, error=None, **options):
         before = self.rom.read_bytes() if self.rom.exists() else None
         env = dict(os.environ, OUT=str(self.out), NDS_CODE_MODE=mode, ISA_STRICT='ON',
+                   NDS_DRIVER='', NDS_NITROFS='', NDS_WINDOW_KB='',
                    NDS_OVERLAY_RULES=str(self.rules), CONCURRENCY='OFF', SMOKE_THREAD_STRESS='OFF',
                    NDS_RUNTIME_RESERVE='16384', NDSTOOL='ndstool')
         env.update(options)
@@ -87,6 +88,8 @@ class Publish(unittest.TestCase):
         tool.chmod(0o755)
         self.publish('Static', 'NDS100', NDSTOOL=str(tool))
         self.publish('Static')
+        self.publish('Static', 'NDS110', NDS_WINDOW_KB='865')
+        self.publish('Static', 'NDS110', NDS_WINDOW_KB='4096')
         self.publish('Static', 'NDS110', NDS_RUNTIME_RESERVE='4000000')
         tool.write_text(tool.read_text() + 'echo interrupted >&2\nexit 1\n')
         self.publish('Static', 'interrupted', NDSTOOL=str(tool))
@@ -129,6 +132,18 @@ PY
 """)
         tool.chmod(0o755)
         self.publish('Overlay', 'NDS140', NDSTOOL=str(tool))
+
+    def test_assets_and_small_slots(self):
+        assets = self.out/'assets'
+        (assets/'sub').mkdir(parents=True)
+        (assets/'aaa').write_bytes(b'first')
+        (assets/'sub'/'asset').write_bytes(b'second')
+        self.config.update(slots=1, restoreOnReturn=True, smallSlots=2, smallBytes=64)
+        self.rules.write_text(json.dumps(self.config))
+        self.publish('Overlay', NDS_NITROFS=str(assets), NDS_WINDOW_KB='864')
+        self.assertIn(b'second', self.rom.read_bytes())
+        (assets/'banks.bin').write_bytes(b'bad')
+        self.publish('Overlay', 'NDS140', NDS_NITROFS=str(assets))
 
 
 if __name__ == '__main__':

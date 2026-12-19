@@ -68,6 +68,52 @@ number of live objects. Load counts are workload and compiler dependent.
 Use `generate.py --wide` with the same hundred.json rules to test 600 implementations
 and dispatch to the final ten. This exercises the second group of resident Thumb gates.
 
+## Package a native host and data
+
+Set `NDS_DRIVER` to an ARM9 archive providing `package_smoke_run` and any native
+callbacks required by your assembly. Set `NDS_NITROFS` to a directory of assets.
+Keep it separate from OUT. The root name `banks.bin` is reserved for the loader.
+Mount the cartridge with `nitroFSMount(nitroromGetSelf())` before using `nitro:/`.
+The code loader reads the cartridge independently of the filesystem mount.
+
+Rebuild System.Native for DS. File reads, positional reads, seeks, metadata and
+directory enumeration use newlib. Positional reads save and restore the cursor,
+so keep descriptor access single-threaded. Writes require a writable device.
+File locking, preallocation, symlinks and dynamic loading are unsupported.
+A native host can override the weak loader functions with a static registry.
+
+Run the filesystem checks from the repository root with
+
+```bash
+t=$(mktemp -d)
+cc -Wall -Wextra -Werror eng/embedded/nds/test-pal.c -o "$t/check"
+(cd "$t" && ./check)
+```
+
+For ARM9, build the same source with the DS toolchain and libfat. Put a file
+named file.txt containing exactly `abcdef` in the NitroFS root. Expect
+`DS PAL result 0` on the console. Other values identify the failing source line.
+
+For mixed bank sizes, set `restoreOnReturn` to true, omit preloads and add
+`"smallSlots": 4, "smallBytes": 8192` to the rules. These four extra slots
+cost 32 KiB plus bookkeeping. Small banks use their own replacement queue.
+Use a multiple of 32 below the normal slot size and at most 255 slots in total.
+
+Set `"packHot": true` to fill the first large bank from weighted automatic
+methods. Methods too large for a small slot go first, then the remaining
+methods in descending weight order. Explicit bank assignments stay intact.
+This helps when a workload otherwise cycles through more small banks than
+the cache can hold. Measure both startup and play. A cold large method can
+evict the whole hot bank in a single-slot configuration. The loader indexes
+the first 512 gates directly where possible, using at most 512 extra bytes.
+
+Set `NDS_WINDOW_KB` at link time to override the DS host's GC window in
+4 KiB increments. Reducing the window by 96 KiB can fund twelve additional
+8 KiB slots plus a small increase in bookkeeping from the remaining budget.
+Adjust the rules' runtime reserve to include the new window, stack and native
+allocations. Check the GC segment sizes and retest startup and peak workloads.
+The link checks cannot prove the game has enough space for live objects.
+
 ## Reduce DS memory at compile time
 
 Rebuild ILC and its LLVM32 JIT together. The switches below are optional. Set them
@@ -78,6 +124,9 @@ NDS_STATIC_TYPES=ON NDS_MOVABLE_CODE=ON bash "$smoke/compile.sh" nds \
   "$OUT/src/bin/Release/net11.0/Entities.dll"
 ```
 
+* NDS_SMALL_STREAMS=ON sets the implicit Stream.CopyTo buffer to 8 KiB,
+  even for short seekable streams. Explicit buffer sizes are unchanged.
+  This reduces shared pool allocations for large copies at the cost of more reads.
 * NDS_STATIC_TYPES selects `--feature:Internal.Runtime.NdsStaticTypes=true` with
   `--reflectiondata:none`. Use it only when the program needs neither runtime type
   construction nor reflection execution. Omit System.Private.TypeLoader and
@@ -133,6 +182,7 @@ because selected sections are retained. The plan considers candidates before lin
 | banks | Required groups of methods selected by full-match Python regular expressions. Ambiguous or unmatched rules fail. An empty object allows automatic grouping only. |
 | auto | Optional full-match expression for other candidates. Ineligible bodies stay resident and appear in the report. |
 | weights | Optional map from full method names to nonnegative counts for packing priority. |
+| packHot | Optional boolean for mixed-size slots. Use the first automatic bank for weighted methods. |
 | preload | Optional list of named banks loaded before managed startup and locked until shutdown. Each consumes a permanent slot. |
 | noIo | Optional list of named phase roots. Each root and every bank it can call must be in preload. Opaque calls can require all banks. This covers overlay reads only, not game or host I/O. |
 | closedCalls | Optional audited host contract for narrowing indirect edges. Defaults to false. |
