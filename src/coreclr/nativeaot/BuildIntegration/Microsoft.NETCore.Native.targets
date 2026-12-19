@@ -204,9 +204,17 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- The native LLVM toolchain (clang) used to compile the bitcode/IR produced by ILC. -->
     <IlcLlvmClang Condition="'$(IlcLlvmClang)' == '' and '$(_targetOS)' == 'win' and Exists('$(ProgramFiles)\LLVM\bin\clang.exe')">$(ProgramFiles)\LLVM\bin\clang.exe</IlcLlvmClang>
     <IlcLlvmClang Condition="'$(IlcLlvmClang)' == ''">clang</IlcLlvmClang>
+    <!-- NAOT-LLVM: the linker for link-time optimization on Windows. The MSVC linker cannot read bitcode. -->
+    <IlcLlvmLldLink Condition="'$(IlcLlvmLldLink)' == '' and '$([System.IO.Path]::GetDirectoryName(`$(IlcLlvmClang)`))' != ''">$([System.IO.Path]::GetDirectoryName(`$(IlcLlvmClang)`))\lld-link.exe</IlcLlvmLldLink>
+    <IlcLlvmLldLink Condition="'$(IlcLlvmLldLink)' == ''">lld-link</IlcLlvmLldLink>
     <IlcLlvmClangOptimization Condition="'$(IlcLlvmClangOptimization)' == '' and '$(Optimize)' == 'true' and '$(OptimizationPreference)' == 'Size'">-Oz</IlcLlvmClangOptimization>
     <IlcLlvmClangOptimization Condition="'$(IlcLlvmClangOptimization)' == '' and '$(Optimize)' == 'true'">-O2</IlcLlvmClangOptimization>
     <IlcLlvmClangOptimization Condition="'$(IlcLlvmClangOptimization)' == ''">-O0</IlcLlvmClangOptimization>
+    <!-- NAOT-LLVM: Link-time optimization of the modules of native LLVM applications (IlcLlvmLto, "thin" or "full") lets LLVM
+         inline and optimize across them. clang writes bitcode objects, and the linker of LLVM generates the code. It is on by
+         default for optimized Windows x64 applications, whose linker comes with clang. A static library has no link step. -->
+    <IlcLlvmLto Condition="'$(IlcLlvmLto)' == '' and '$(_targetOS)' == 'win' and '$(_targetArchitecture)' == 'x64' and '$(Optimize)' == 'true' and '$(NativeLib)' != 'Static' and Exists('$(IlcLlvmLldLink)')">thin</IlcLlvmLto>
+    <_IlcNativeLlvmLto Condition="'$(IlcLlvmLto)' != '' and '$(NativeLib)' != 'Static'">true</_IlcNativeLlvmLto>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(IlcCompileDependsOn)'=='' and '$(NativeCompilationDuringPublish)' != 'false'">
@@ -235,7 +243,7 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- NAOT-LLVM: Link-time optimization of WASI applications (IlcLlvmLto). -->
     <Error Condition="'$(IlcLlvmLto)' != '' and '$(IlcLlvmLto)' != 'full' and '$(IlcLlvmLto)' != 'thin'"
       Text="IlcLlvmLto must be 'full' or 'thin', or empty to compile without link-time optimization." />
-    <Error Condition="'$(IlcLlvmLto)' != '' and '$(_targetOS)' != 'wasi'" Text="IlcLlvmLto is only supported when targeting WASI." />
+    <Error Condition="'$(IlcLlvmLto)' != '' and '$(_targetOS)' != 'wasi' and '$(_IlcNativeLlvm)' != 'true'" Text="IlcLlvmLto is only supported when targeting WASI or native LLVM." />
     <!-- NAOT-LLVM: JSPI is for the browser, see "WasmEnableJspi" in the documentation. -->
     <Error Condition="'$(WasmEnableJspi)' == 'true' and '$(_targetOS)' != 'browser'"
            Text="WasmEnableJspi is only supported for browser applications." />
@@ -639,9 +647,11 @@ The .NET Foundation licenses this file to you under the MIT license.
       <_CompileLlvmArgs Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -g</_CompileLlvmArgs>
       <!-- ILC leaves unchanged modules alone, so a change of the compiler or its arguments has to be an input too. -->
       <_CompileLlvmArgsFile>$(NativeIntermediateOutputPath)$(TargetName).clang.txt</_CompileLlvmArgsFile>
+      <!-- NAOT-LLVM: link-time optimization of the modules of the methods, see "IlcLlvmLto". -->
+      <_CompileLlvmLtoArgs Condition="'$(_IlcNativeLlvmLto)' == 'true'">-flto=$(IlcLlvmLto)</_CompileLlvmLtoArgs>
     </PropertyGroup>
 
-    <WriteLinesToFile File="$(_CompileLlvmArgsFile)" Lines="$(IlcLlvmClang) $(_CompileLlvmArgs)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <WriteLinesToFile File="$(_CompileLlvmArgsFile)" Lines="$(IlcLlvmClang) $(_CompileLlvmArgs) $(_CompileLlvmLtoArgs)" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
 
   <!-- Only the modules which are newer than their object are compiled: MSBuild reduces "LlvmObjects" to those. -->
@@ -652,13 +662,34 @@ The .NET Foundation licenses this file to you under the MIT license.
       Condition="'$(_IlcNativeLlvm)' == 'true'">
 
     <!-- Invoke the compiler on all of the modules in parallel. -->
-    <CompileLlvmModules Modules="@(LlvmObjects)" Compiler="$(IlcLlvmClang)" Arguments="$(_CompileLlvmArgs)" />
+    <!-- NAOT-LLVM: The data and the debug information are compiled to native objects. Dehydrated data is written as a sequence
+         of objects whose layout the runtime relies on, which link-time optimization may change by removing or reordering objects. -->
+    <ItemGroup Condition="'$(_IlcNativeLlvmLto)' == 'true'">
+      <_LlvmNativeObjects Include="@(LlvmObjects)" Condition="$([System.String]::Copy('%(Filename)').EndsWith('.data')) or $([System.String]::Copy('%(Filename)').EndsWith('.debug'))" />
+      <_LlvmLtoObjects Include="@(LlvmObjects)" Exclude="@(_LlvmNativeObjects)" />
+    </ItemGroup>
+    <CompileLlvmModules Condition="'$(_IlcNativeLlvmLto)' != 'true'" Modules="@(LlvmObjects)" Compiler="$(IlcLlvmClang)" Arguments="$(_CompileLlvmArgs)" />
+    <CompileLlvmModules Condition="'$(_IlcNativeLlvmLto)' == 'true'" Modules="@(_LlvmLtoObjects)" Compiler="$(IlcLlvmClang)" Arguments="$(_CompileLlvmArgs) $(_CompileLlvmLtoArgs)" />
+    <CompileLlvmModules Condition="'$(_IlcNativeLlvmLto)' == 'true'" Modules="@(_LlvmNativeObjects)" Compiler="$(IlcLlvmClang)" Arguments="$(_CompileLlvmArgs)" />
   </Target>
 
   <Target Name="LinkNativeSingle" Condition="'$(_targetOS)' != 'browser' and '$(_targetOS)' != 'wasi'"
       Inputs="$(NativeObject);@(NativeLibrary);@(LlvmObjects->'%(NativeObject)')"
       Outputs="$(_LinkNativeOutputs)"
       DependsOnTargets="$(LinkNativeDependsOn)">
+
+    <!-- NAOT-LLVM: the bitcode objects need the linker of LLVM, which also keeps the results of the optimization of unchanged
+         modules in a cache. -->
+    <PropertyGroup Condition="'$(_IlcNativeLlvmLto)' == 'true'">
+      <CppLinker Condition="'$(_targetOS)' == 'win'">$(IlcLlvmLldLink)</CppLinker>
+      <_IlcLtoCache>$([System.IO.Path]::GetFullPath('$(NativeIntermediateOutputPath)lto-cache'))</_IlcLtoCache>
+    </PropertyGroup>
+    <MakeDir Directories="$(_IlcLtoCache)" Condition="'$(_IlcNativeLlvmLto)' == 'true'" />
+    <ItemGroup Condition="'$(_IlcNativeLlvmLto)' == 'true'">
+      <CustomLinkerArg Include="/lldltocache:&quot;$(_IlcLtoCache)&quot;" Condition="'$(_targetOS)' == 'win'" />
+      <CustomLinkerArg Include="-flto=$(IlcLlvmLto)" Condition="'$(_targetOS)' != 'win'" />
+      <CustomLinkerArg Include="-Wl,--thinlto-cache-dir=&quot;$(_IlcLtoCache)&quot;" Condition="'$(_targetOS)' != 'win' and '$(_IsApplePlatform)' != 'true' and '$(IlcLlvmLto)' == 'thin'" />
+    </ItemGroup>
 
     <ItemGroup>
       <!-- NAOT-LLVM: the object written by ILC is empty for native LLVM, the code is in the clang-compiled objects. -->

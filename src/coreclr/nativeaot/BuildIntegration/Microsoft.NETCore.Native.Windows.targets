@@ -106,7 +106,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     </ItemGroup>
 
     <ItemGroup>
-      <LinkerArg Condition="$(IlcMultiModule) != 'true' and $(EnableSourceLink) == 'true' and $(NativeDebugSymbols) == 'true'" Include="/SOURCELINK:&quot;$(NativeIntermediateOutputPath)%(ManagedBinary.Filename).sourcelink&quot;" />
+      <!-- NAOT-LLVM: lld-link has no source link support. -->
+      <LinkerArg Condition="$(IlcMultiModule) != 'true' and $(EnableSourceLink) == 'true' and $(NativeDebugSymbols) == 'true' and '$(_IlcNativeLlvmLto)' != 'true'" Include="/SOURCELINK:&quot;$(NativeIntermediateOutputPath)%(ManagedBinary.Filename).sourcelink&quot;" />
       <LinkerArg Condition="'$(NativeLib)' == 'Shared'" Include="/DLL" />
       <LinkerArg Include="@(NativeLibrary->'&quot;%(Identity)&quot;')" />
       <LinkerArg Include="@(SdkNativeLibrary->'&quot;%(Identity)&quot;')" />
@@ -138,7 +139,9 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <ItemGroup Condition="'$(Configuration)' != 'Debug'">
       <LinkerArg Include="/OPT:REF" Shim="true" />
-      <LinkerArg Include="/OPT:ICF" Shim="true" />
+      <!-- NAOT-LLVM: link-time optimization puts each function in a section of its own, which the linker could then fold into
+           another one, so that two methods have one address. That is what "IlcFoldIdenticalMethodBodies" asks for. -->
+      <LinkerArg Include="/OPT:ICF" Shim="true" Condition="'$(_IlcNativeLlvmLto)' != 'true' or '$(IlcFoldIdenticalMethodBodies)' == 'true'" />
     </ItemGroup>
 
     <PropertyGroup Condition="'$(IlcUseEnvironmentalTools)' != 'true'">
