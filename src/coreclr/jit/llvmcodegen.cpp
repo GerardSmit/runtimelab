@@ -3084,7 +3084,7 @@ Value* Llvm::emitIndirAccess(GenTreeIndir* indir, Type* llvmType, Value* addrVal
     bool isUnaligned = indir->IsUnaligned();
     bool isOrdered = indir->IsVolatile() && orderedVolatileAccesses() &&
                      (varTypeIsIntegralOrI(indir) || varTypeIsFloating(indir) || varTypeIsGC(indir)) &&
-                     (genTypeSize(indir) <= TARGET_POINTER_SIZE * 2);
+                     (genTypeSize(indir) <= TARGET_POINTER_SIZE * 2) && !isGcPollTrapLoad(indir);
 
     if (!isOrdered || (!isUnaligned && isIndirAddressAligned(indir)))
     {
@@ -3232,6 +3232,27 @@ bool Llvm::isIndirAddressAligned(GenTreeIndir* indir)
     _compiler->gtPeelOffsets(&base, &offset);
 
     return base->TypeIs(TYP_REF) || base->OperIs(GT_LCL_ADDR) || base->IsCnsIntOrI();
+}
+
+//------------------------------------------------------------------------
+// isGcPollTrapLoad: Is this the load of the trap flag in an inline GC poll?
+//
+// Notes:
+//    "fgCreateGCPoll" makes the load volatile so that LLVM cannot hoist it
+//    out of a loop. Like the poll in the runtime's "RhpGcPoll" and those of
+//    the native JITs, it needs no acquire semantics: a thread that misses the
+//    flag stays in cooperative mode, which the suspending thread waits out,
+//    and one that sees it synchronizes with the GC in "RhpGcPoll2". The
+//    suspending thread's process-wide barriers order the thread's other
+//    accesses.
+//
+bool Llvm::isGcPollTrapLoad(GenTreeIndir* indir)
+{
+    GenTree* addr = indir->Addr();
+    void* indirection;
+    return indir->OperIs(GT_IND) && addr->IsIconHandle(GTF_ICON_GLOBAL_PTR) &&
+           (addr->AsIntCon()->IconValue() ==
+            reinterpret_cast<ssize_t>(m_info->compCompHnd->getAddrOfCaptureThreadGlobal(&indirection)));
 }
 
 //------------------------------------------------------------------------
