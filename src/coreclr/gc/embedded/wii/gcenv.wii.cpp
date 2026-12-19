@@ -13,7 +13,10 @@
 #include <time.h>
 
 #ifdef TARGET_WIIU
+#include <coreinit/core.h>
 #include <coreinit/debug.h>
+#include <coreinit/thread.h>
+#include <coreinit/time.h>
 #else
 #include <ogc/system.h>
 #endif
@@ -24,15 +27,12 @@ static const size_t PageSize = 0x1000;
 
 #if defined(TARGET_WIIU)
 // WUT allocates the window from the application heap.
-static const size_t DefaultWindowSize = 128 * 1024 * 1024;
 static const size_t MaxWindowSize = 1024 * 1024 * 1024;
 #elif defined(TARGET_GAMECUBE)
 // There is no MEM2 on the GameCube.
-static const size_t DefaultWindowSize = 6 * 1024 * 1024;
 static const size_t MaxWindowSize = 24 * 1024 * 1024;
 #else
 // The Wii has 24 MB of MEM1 and 64 MB of MEM2, shared with the code, the stacks and the libraries.
-static const size_t DefaultWindowSize = 16 * 1024 * 1024;
 
 // The largest window that the host can ask for through _nativeaot_memory_size. This is a guess that only has to be
 // larger than what the Wii has to give.
@@ -46,7 +46,7 @@ extern "C" __attribute__((weak)) void* _nativeaot_memory_reserve(size_t size, si
 
 bool EmbeddedPlatformInitializeWindow(uintptr_t* base, size_t* pageCount)
 {
-    size_t size = EmbeddedGetFlatWindowSize(DefaultWindowSize);
+    size_t size = EmbeddedGetFlatWindowSize((size_t)NAOT_EMBEDDED_GC_WINDOW_SIZE_KB * 1024);
     if (size > MaxWindowSize)
     {
         return false;
@@ -80,8 +80,13 @@ void EmbeddedPlatformGetCommitValues(uint64_t* limit, uint64_t* used)
 
 void EmbeddedPlatformSleep(uint32_t milliseconds)
 {
+#ifdef TARGET_WIIU
+    // Use the scheduler directly, including when a managed thread yields.
+    OSSleepTicks(OSMillisecondsToTicks((uint64_t)milliseconds));
+#else
     timespec duration = { (time_t)(milliseconds / 1000), (long)(milliseconds % 1000) * 1000000 };
     nanosleep(&duration, nullptr);
+#endif
 }
 
 // TODO-LLVM: Sleep on each yield so lower-priority threads run. Remove once YieldThread
@@ -91,15 +96,23 @@ void EmbeddedPlatformYield(void)
     EmbeddedPlatformSleep(1);
 }
 
-// Wii and GameCube have one core. The Wii U PAL pins managed threads to CPU 1.
+// Wii and GameCube have one core. The default Wii U PAL pins managed threads to CPU 1.
 uint32_t EmbeddedPlatformProcessorCount(void)
 {
+#ifdef NAOT_EMBEDDED_MULTICORE
+    return OSGetCoreCount();
+#else
     return 1;
+#endif
 }
 
 uint32_t EmbeddedPlatformCurrentProcessor(void)
 {
+#ifdef NAOT_EMBEDDED_MULTICORE
+    return OSGetCoreId();
+#else
     return 0;
+#endif
 }
 
 // Each port runs one application process.

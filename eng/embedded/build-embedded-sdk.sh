@@ -81,9 +81,27 @@ crypto="$repo/artifacts/bin/System.Security.Cryptography/Release/net11.0-browser
 if [[ "$mode" != "--managed-only" ]]; then
   mkdir -p "$repo/artifacts/obj"
   "$repo/eng/native/version/copy_version_files.sh"
-  "$repo/eng/native/gen-buildsys.sh" "$repo/src/coreclr" "$obj" "$EMBEDDED_ARCH" "$os" default Release ninja -DCLR_CMAKE_BUILD_LLVM_RUNTIME=1 -DNAOT_EMBEDDED_COMPACT_OBJECT_HEADERS="$compact"
+  embedded_options=()
+  for setting in THREAD_STACK_SIZE_KB SHADOW_STACK_SIZE_KB THREADPOOL_MIN THREADPOOL_MAX MULTICORE; do
+    option=NAOT_EMBEDDED_$setting
+    if [[ -n ${!option:-} ]]; then
+      embedded_options+=("-D$option=${!option}")
+    else
+      embedded_options+=("-U$option")
+    fi
+  done
+  if [[ "$os" == nds ]]; then
+    embedded_options+=("-DNAOT_EMBEDDED_GC_SOH_SIZE_KB=${NAOT_EMBEDDED_GC_SOH_SIZE_KB:-512}")
+    for option in NAOT_NDS_STW_GC NAOT_NDS_SWEEP_LOH NAOT_NDS_INTEGER_IO NAOT_NDS_LTO NAOT_NDS_RUNTIME_OZ NAOT_NDS_RUNTIME_THUMB; do
+      embedded_options+=("-D$option=${!option:-OFF}")
+    done
+  fi
+  "$repo/eng/native/gen-buildsys.sh" "$repo/src/coreclr" "$obj" "$EMBEDDED_ARCH" "$os" default Release ninja -DCLR_CMAKE_BUILD_LLVM_RUNTIME=1 -DNAOT_EMBEDDED_COMPACT_OBJECT_HEADERS="$compact" "${embedded_options[@]}"
   ninja -C "$obj" -j "$JOBS" nativeaot
   cmake --install "$obj" --component nativeaot
+  if [[ "$os" == nds ]]; then
+    cp "$obj/embedded-threads.txt" "$sdk/"
+  fi
   if declare -F embedded_post_install >/dev/null; then
     embedded_post_install "$sdk"
   fi

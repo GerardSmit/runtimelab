@@ -177,7 +177,12 @@ typedef DWORD (WINAPI *PTHREAD_START_ROUTINE)(void* lpThreadParameter);
 #endif // defined(__i386__) || defined(__x86_64__)
 
 #if defined(__arm__) || defined(__aarch64__)
- #define YieldProcessor() asm volatile ("yield")
+ // NAOT-LLVM: ARM946E-S lacks the ARMv6K yield instruction.
+ #ifdef TARGET_NDS
+  #define YieldProcessor() asm volatile ("" ::: "memory")
+ #else
+  #define YieldProcessor() asm volatile ("yield")
+ #endif
  #define MemoryBarrier __sync_synchronize
 #endif // __arm__ || __aarch64__
 

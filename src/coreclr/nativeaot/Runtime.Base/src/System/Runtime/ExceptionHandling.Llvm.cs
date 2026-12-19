@@ -933,6 +933,11 @@ namespace System.Runtime
                 shadowFrameSizeInSlots = Unsafe.ReadUnaligned<uint>(pCurrent);
                 pCurrent += sizeof(uint);
             }
+#if TARGET_ARM
+            // NAOT-LLVM: 3DS inline unwind records can carry word-aligned pointers.
+            bool padded = (shadowFrameSizeInSlots & 0x80000000u) != 0;
+            shadowFrameSizeInSlots &= 0x7fffffffu;
+#endif
             if (pShadowFrameSize != null)
             {
                 *pShadowFrameSize = shadowFrameSizeInSlots * (uint)sizeof(void*);
@@ -943,6 +948,10 @@ namespace System.Runtime
             pCurrent += (shadowFrameSizeInSlots + 7) / 8;
 #endif
 
+#if TARGET_ARM
+            if (padded)
+                pCurrent = (byte*)(((nuint)pCurrent + 3) & ~(nuint)3);
+#endif
             void* functionPointer = null;
             if ((smallShadowFrameSizeAndFlags & HasFunctionPointerFlag) != 0)
             {
@@ -966,6 +975,10 @@ namespace System.Runtime
                     ehInfoSize = Unsafe.ReadUnaligned<uint>(pCurrent);
                     pCurrent += sizeof(uint);
                 }
+#if TARGET_ARM
+                if (padded)
+                    pCurrent = (byte*)(((nuint)pCurrent + 3) & ~(nuint)3);
+#endif
                 if (ehInfoSize != 0)
                 {
                     pEHInfo = pCurrent;

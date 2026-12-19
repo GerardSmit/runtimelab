@@ -153,6 +153,7 @@ namespace ILCompiler.Compiler.Tests
         [InlineData("gamecube", TargetArchitecture.PowerPC, "powerpc-unknown-unknown-eabi", false)]
         [InlineData("wiiu", TargetArchitecture.PowerPC, "powerpc-unknown-unknown-eabi", false)]
         [InlineData("psp", TargetArchitecture.Mipsel, "mipsel-unknown-unknown-elf", true)]
+        [InlineData("nds", TargetArchitecture.ARM, "armv5te-unknown-none-eabi", true)]
         [InlineData("horizon", TargetArchitecture.ARM, "armv6k-unknown-none-eabihf", true)]
         [InlineData("vita", TargetArchitecture.ARM, "thumbv7-unknown-none-eabihf", true)]
         public void ConsoleModulesUseTheNativeTriple(string console, TargetArchitecture arch, string triple, bool littleEndian)
@@ -191,12 +192,13 @@ namespace ILCompiler.Compiler.Tests
         }
 
         [Fact]
-        public void PowerPcDoesNotPadAggregateReturnsOnTheWrongSide()
+        public void PowerPcReturnsSmallAggregatesInOneOrTwoRegisters()
         {
             ModuleDesc module = GetTypes(TargetArchitecture.PowerPC, TargetOS.Linux);
-            TypeDesc type = module.GetType("ILCompiler.Compiler.Tests.Assets.LlvmTypes"u8, "ByteTriple"u8);
-            Assert.Equal(Void, LlvmNativeAbi.ClassifyStruct(type, isReturn: false));
-            Assert.Throws<System.NotSupportedException>(() => LlvmNativeAbi.ClassifyStruct(type, isReturn: true));
+            Check(module, "ByteTriple"u8, Void, I32);
+            Check(module, "ByteFive"u8, Void, I64);
+            Check(module, "ByteSix"u8, Void, I64);
+            Check(module, "ByteSeven"u8, Void, I64);
         }
 
         // Data layouts that LLVM reports for the triples below.

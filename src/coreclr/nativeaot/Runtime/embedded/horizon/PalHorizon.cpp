@@ -14,6 +14,7 @@
 #include "gcenv.ee.h"
 
 #include "PalEmbedded.h"
+#include <minipal/embedded/horizon/horizonbarrier.h>
 
 // libctru's headers clash with the runtime's names (its "Thread" type), so declare what is used here.
 // HorizonThread mirrors libctru's thread control block ("struct Thread_tag" in its internal.h), which
@@ -35,21 +36,15 @@ extern "C" uint32_t __ctru_heap;
 extern "C" uint32_t __stacksize__;
 extern "C" const size_t __tdata_align;
 
-// svcGetProcessorID. Azahar does not implement it and leaves r0 as it was, which then reads as core 0.
-static int32_t HorizonGetProcessorId()
-{
-    register int32_t processorId asm("r0") = 0;
-    __asm__ volatile("svc 0x11" : "+r"(processorId) : : "r1", "r2", "r3", "r12", "memory");
-    return processorId;
-}
-
 void PalEmbeddedAttachThread()
 {
-    // The process-wide memory barrier only orders the accesses of the current core (see
-    // minipal_memory_barrier_process_wide), so all managed code must run on the application core.
-    if (HorizonGetProcessorId() != 0)
+#ifdef NAOT_EMBEDDED_MULTICORE
+    if (!minipal_horizon_can_attach())
+#else
+    if (minipal_horizon_cpu() != 0)
+#endif
     {
-        PalPrintFatalError("Managed code can only run on threads of core 0.\n");
+        PalPrintFatalError("Managed thread outside the 3DS barrier's CPU or priority range.\n");
         RhFailFast();
     }
 }

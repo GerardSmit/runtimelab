@@ -740,13 +740,14 @@ private:
     Instruction* emitIndirLoadOrStore(
         GenTreeIndir* indir, Type* llvmType, Value* addrValue, Value* dataValue, bool isUnaligned, bool isAtomic);
     bool isIndirAddressAligned(GenTreeIndir* indir);
+    bool isGcPollTrapLoad(GenTreeIndir* indir);
     void emitVolatileBlockFence(bool isLoad);
     bool orderedVolatileAccesses() const;
     bool isWasm() const
     {
         return m_context->Module.getTargetTriple().isWasm();
     }
-    llvm::MaybeAlign getBlockAccessAlignment() const;
+    llvm::Align getAddressAlignment(GenTree* addr);
     void setLocalFieldAccessAlignment(Value* lclAddrValue, unsigned lclOffs, Instruction* loadOrStore);
 #ifdef FEATURE_SIMD
     void buildCnsVec(GenTreeVecCon* node);
@@ -789,6 +790,9 @@ public:
                (strcmp(name, (size == 32) ? "Vector256`1" : "Vector512`1") == 0);
     }
     bool SupportsNativeVector128() const;
+    bool SupportsVectorFmaEstimate() const;
+    bool UsesConsoleWordShuffle() const;
+    bool PrefersScalarVectorFallback() const;
     bool IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const;
 
 private:
@@ -806,9 +810,11 @@ private:
     bool isAddressAligned(GenTree* addr, unsigned alignment);
 
     Value* consumeInitVal(GenTree* initVal, uint8_t* pValue);
-    void consumeInitValAndEmitInitBlk(GenTree* initVal, Value* addrValue, ClassLayout* layout, bool isVolatile = false);
-    void storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layout, bool isVolatile = false);
-    void emitMemSet(Value* addr, uint8_t value, unsigned size, bool isVolatile = false);
+    void consumeInitValAndEmitInitBlk(
+        GenTree* initVal, Value* addrValue, ClassLayout* layout, llvm::Align alignment, bool isVolatile = false);
+    void storeObjAtAddress(
+        Value* baseAddress, Value* data, ClassLayout* layout, llvm::Align alignment, bool isVolatile = false);
+    void emitMemSet(Value* addr, uint8_t value, unsigned size, llvm::Align alignment, bool isVolatile = false);
 
     void emitJumpToThrowHelper(Value* jumpCondValue, CorInfoHelpFunc helperFunc DEBUGARG(GenTree* nodeThrowing));
     bool tryEmitFaultingLoad(GenTreeIndir* indir);

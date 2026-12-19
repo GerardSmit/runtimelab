@@ -70,10 +70,8 @@ namespace Internal.JitInterface
 
                 case TargetArchitecture.PowerPC:
                     // PowerPC EABI passes aggregates by address and returns up to two words in r3:r4.
-                    // Rounding i24/i40/i48/i56 up would put the padding in the low bits on big endian.
-                    if (isReturn && size is 3 or 5 or 6 or 7)
-                        throw new System.NotSupportedException($"PowerPC EABI requires an exact i{size * 8} return for '{type}'.");
-                    return isReturn ? Integer(size) : LlvmValueType.Void;
+                    // reinterpretStructValue right-justifies odd sizes in the return registers.
+                    return isReturn ? Integer(size, pad: true) : LlvmValueType.Void;
 
                 case TargetArchitecture.Mipsel:
                     // LLVM's MIPS byval lowering splits o32 arguments between a0-a3 and the stack.

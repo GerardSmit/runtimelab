@@ -4,6 +4,7 @@ Managed tests of the parts of the runtime where the embedded platforms differ fr
 
 | File | What it checks |
 | --- | --- |
+| `Motion.cs` | Compiler-only checks for hot loops, GC polls and ordinary managed volatile reads. |
 | `ObjectHeaders.cs` | Identity hashes, recursive monitors and payloads across a compacting GC. |
 | `Simd.cs` | Float lane ordering, integer wraparound, and fallback arithmetic on `Vector128<T>` and `Vector<T>`. |
 | `Threads.cs` | Threads start, allocate and return, while the main thread collects the GC heap. A thread that returns must be detached, or the next GC reads a thread that is gone. |
@@ -18,7 +19,7 @@ Build the files as `Smoke.dll`. Set `ILC` to the path of the matching `ilc` exec
 bash eng/embedded/test-codegen.sh wiiu Smoke.dll @references.rsp
 ```
 
-The test compiles `Simd.Check` in both output modes, checks the ELF format and verifies the SIMD instructions or helper symbols. It needs no device.
+The test compiles `Simd.Check` in both output modes, checks the ELF format and verifies the SIMD instructions or helper symbols. It also compiles `Motion.Advance` and `Motion.ReadPublished` to native objects. The loop must retain both the trap check and the slow call without an acquire barrier on the probe. The managed volatile read must retain its target-specific acquire sequence. DS checks ARM calls in the hot method with Thumb enabled. 3DS checks calls in both directions between ARM and Thumb code for the Minimal profile. These tests need no device.
 
 ## Run
 

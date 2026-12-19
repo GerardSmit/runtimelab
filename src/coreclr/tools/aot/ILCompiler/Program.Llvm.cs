@@ -45,12 +45,21 @@ namespace ILCompiler
                 Get(_command.WasmGlobalBase));
             // TODO-LLVM: pass Int128 by value by default once the whole test matrix passes with it.
             bool int128ByValue = false;
+            bool console = false, hardwareIntrinsics = true;
             foreach (string option in Get(_command.CodegenOptions))
             {
                 if (option.Equals("LlvmInt128ByValue=1", System.StringComparison.OrdinalIgnoreCase))
                     int128ByValue = true;
+                if (option.Equals("LlvmConsole=horizon", System.StringComparison.OrdinalIgnoreCase))
+                    context.LlvmAlignUnwindPointers = context.Target.Architecture == TargetArchitecture.ARM &&
+                        context.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise;
+                if (option.StartsWith("LlvmConsole=", System.StringComparison.OrdinalIgnoreCase))
+                    console = true;
+                if (option.Equals("EnableHWIntrinsic=0", System.StringComparison.OrdinalIgnoreCase))
+                    hardwareIntrinsics = false;
             }
             context.LlvmInt128ByValue = int128ByValue;
+            context.LlvmPairedSingles = context.Target.Architecture == TargetArchitecture.PowerPC && console && hardwareIntrinsics;
             context.LlvmStructClassifier = LlvmStructClassifiers.Create(context.Target, int128ByValue);
         }
 

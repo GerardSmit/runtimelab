@@ -20,6 +20,7 @@ enum class ConsoleCpu
     None,
     PowerPC750,
     Allegrex,
+    Arm9,
     Arm11,
     CortexA9
 };
@@ -33,6 +34,8 @@ inline ConsoleCpu GetConsoleCpu(const llvm::Triple& triple)
         return ConsoleCpu::PowerPC750;
     if (name == "mipsel-unknown-unknown-elf")
         return ConsoleCpu::Allegrex;
+    if (name == "armv5te-unknown-none-eabi")
+        return ConsoleCpu::Arm9;
     if (name == "armv6k-unknown-none-eabihf")
         return ConsoleCpu::Arm11;
     if (name == "thumbv7-unknown-none-eabihf")
@@ -40,4 +43,5 @@ inline ConsoleCpu GetConsoleCpu(const llvm::Triple& triple)
     return ConsoleCpu::None;
 }
 
-std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& output);
+std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& output, bool optimizeSize,
+                              bool ndsThumb, bool disableCrBits, bool horizonThumb, bool mergeFunctions);

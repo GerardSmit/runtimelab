@@ -1056,7 +1056,9 @@ static std::string WriteModuleOutput(Module& module, StringRef path)
     llvm::raw_svector_ostream bitCodeStream(bitCode);
     if (path.ends_with(".o"))
     {
-        std::string error = EmitConsoleObject(module, bitCodeStream);
+        std::string error = EmitConsoleObject(module, bitCodeStream, JitConfig.LlvmConsoleOz() != 0,
+                                              JitConfig.LlvmNdsThumb() != 0, JitConfig.LlvmPpcDisableCrBits() != 0,
+                                              JitConfig.LlvmHorizonThumb() != 0, JitConfig.LlvmConsoleMergeFunctions() != 0);
         if (!error.empty())
             return error;
     }

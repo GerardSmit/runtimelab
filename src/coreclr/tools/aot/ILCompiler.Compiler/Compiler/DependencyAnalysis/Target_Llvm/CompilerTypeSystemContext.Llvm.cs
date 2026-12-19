@@ -26,6 +26,8 @@ namespace ILCompiler
         /// TODO-LLVM: make it the default once the whole test matrix passes with it.
         /// </summary>
         public bool LlvmInt128ByValue { get; set; }
+        public bool LlvmPairedSingles { get; set; }
+        public bool LlvmAlignUnwindPointers { get; set; }
 
         /// <summary>
         /// The struct classifier of the target. It is set by the host (ILCompiler.RyuJit's "LlvmStructClassifiers"),

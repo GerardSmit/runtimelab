@@ -10,7 +10,12 @@
 
 // The stack size of the threads that the runtime and System.Native create when no size is given. The default
 // stack of the embedded platforms' pthreads (32 KB on newlib) is too small for the GC and for managed code.
+#ifdef TARGET_NDS
+// Native and shadow stacks both consume main memory on the 4 MiB DS.
+#define EMBEDDED_DEFAULT_STACK_SIZE (32 * 1024)
+#else
 #define EMBEDDED_DEFAULT_STACK_SIZE (256 * 1024)
+#endif
 
 #ifdef __cplusplus
 extern "C"

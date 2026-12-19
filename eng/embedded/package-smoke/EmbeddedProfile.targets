@@ -1,0 +1,10 @@
+<Project>
+  <!-- ILC runs separately, possibly on a different host. Carry the profile with the DLL. -->
+  <Target Name="WriteEmbeddedProfile" AfterTargets="Build">
+    <PropertyGroup>
+      <NativeAotEmbeddedProfile Condition="'$(NativeAotEmbeddedProfile)' == ''">Full</NativeAotEmbeddedProfile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(TargetDir)$(TargetName).profile" Lines="$(NativeAotEmbeddedProfile)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

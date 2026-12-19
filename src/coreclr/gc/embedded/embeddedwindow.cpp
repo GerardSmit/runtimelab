@@ -287,5 +287,11 @@ extern "C" __attribute__((weak)) uint32_t _nativeaot_memory_size;
 extern "C" size_t EmbeddedGetFlatWindowSize(size_t defaultSize)
 {
     size_t size = &_nativeaot_memory_size != nullptr && _nativeaot_memory_size != 0 ? _nativeaot_memory_size : defaultSize;
+#ifdef TARGET_NDS
+    // NAOT-LLVM: Only the bitmaps need whole words. Rounding the backing
+    // allocation to 32 pages wastes up to 124 KiB of a DS's 4 MiB.
+    return AlignUp(size, PageSize);
+#else
     return AlignUp(size, PageSize * BitsPerWord);
+#endif
 }

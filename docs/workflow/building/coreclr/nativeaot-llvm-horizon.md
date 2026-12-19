@@ -45,7 +45,6 @@ Everything is in `artifacts/bin/coreclr/horizon.arm.Release/aotsdk`.
 | `libSystem.Native.a` | The part of System.Native that the managed libraries need on Horizon. |
 | `libaotminipal.a` | Platform helpers used by the runtime and System.Native. |
 | `libbootstrapperdll.Llvm.o` | Startup code for a library that the host calls into. |
-| `strip-unaligned-relocs.py` | Prepares the linked ELF for 3dsxtool (see below). |
 | `llvm/` | System.Private.CoreLib and the other private managed libraries. |
 | `framework/` | The framework assemblies. |
 
@@ -63,6 +62,7 @@ Pass ILC the usual arguments for a native library, with these target arguments:
 --codegenopt:ObjectWriter=native
 --codegenopt:LlvmExceptionHandlingModel=emulated
 --nativelib
+--stacktracedata:none
 --export-unmanaged-entrypoints
 --generateunmanagedentrypoints:System.Private.CoreLib,HIDDEN
 --directpinvoke:libSystem.Native
@@ -81,13 +81,16 @@ arm-none-eabi-g++ -specs=3dsx.specs -march=armv6k -mtune=mpcore -mfloat-abi=hard
   $SDK/libbootstrapperdll.Llvm.o $SDK/libRuntime.Llvm.a $SDK/libEmulatedExceptionHandling.a \
   $SDK/libstandalonegc-disabled.Llvm.a $SDK/libSystem.Native.a $SDK/libaotminipal.a \
   -L$DEVKITPRO/libctru/lib -lctru -lm
-python3 $SDK/strip-unaligned-relocs.py app.elf
 3dsxtool app.elf app.3dsx
 ```
 
 clang uses 32-bit enums and devkitARM uses short enums. No structure that crosses between the two has an enum field, so the linker warning about it is turned off.
 
-The unwind and EH data that ILC emits is byte packed, so some of its pointers are not 4-byte aligned, and the 3dsx format cannot relocate them. The loaders map the image at the address it was linked for, so the linked values are already right. `strip-unaligned-relocs.py` drops these relocations so that 3dsxtool accepts the ELF.
+3DSX can only relocate aligned words. With stack traces disabled, ILC pads the start of each outlined exception record as needed and uses the wide encoding for multiple clauses. All profiles use the same direct `3dsxtool` command.
+
+Minimal uses Thumb-1 for eligible methods. LLVM aligns direct Thumb calls before placing literal pools and resolving branch distances. ARM callers retain direct calls that the linker can convert to BLX. The linked ELF needs no relocation filtering or veneer stripping.
+
+With stack trace data enabled, ILC pads inline records after the GC map and after the extended header where needed. Bit 31 of the extended frame slot count identifies this encoding. The managed exception reader and the native stack walker both understand it. Rebuild the 3DS SDK and CoreLib together with ILC before using this format. Older SDKs cannot read the new records.
 
 ## Host requirements
 
