@@ -323,6 +323,9 @@ public:
     llvm::DenseMap<llvm::Value*, unsigned> CompactAllocationSizes;
     TypeDebugInfoModule* DebugTypes = nullptr;
     bool ImplicitChecks = false;
+    // The CPU and the features that all of the functions are compiled for. Empty for the target's default.
+    std::string TargetCpu;
+    std::string TargetFeatures;
 
     SingleThreadedCompilationContext(CorInfoLlvmSingleThreadedCompilationContextFlags flags, StringRef name)
         : Flags(flags)

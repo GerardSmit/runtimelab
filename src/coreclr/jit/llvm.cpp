@@ -967,9 +967,19 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     CorInfoLlvmSingleThreadedCompilationContextFlags flags,
     const char* path,
     const char* triple,
-    const char* dataLayout)
+    const char* dataLayout,
+    const char* targetCpu,
+    const char* targetFeatures)
 {
     SingleThreadedCompilationContext* context = new SingleThreadedCompilationContext(flags, path);
+    if (targetCpu != nullptr)
+    {
+        context->TargetCpu = targetCpu;
+    }
+    if (targetFeatures != nullptr)
+    {
+        context->TargetFeatures = targetFeatures;
+    }
     // The module is named after its output path, which LLVM also records in the bitcode by default. Record just the
     // file name so that the output does not depend on the directory the compilation happens in.
     context->Module.setSourceFileName(llvm::sys::path::filename(path));

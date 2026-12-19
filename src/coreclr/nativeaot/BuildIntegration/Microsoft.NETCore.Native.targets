@@ -625,8 +625,12 @@ The .NET Foundation licenses this file to you under the MIT license.
     <ReadLinesFromFile File="$(NativeIntermediateOutputPath)$(TargetName).target.txt">
       <Output TaskParameter="Lines" PropertyName="_IlcCompiledTarget" />
     </ReadLinesFromFile>
+    <!-- NAOT-LLVM: the CPU and the features of the instruction sets of the compilation (IlcInstructionSet). -->
+    <ReadLinesFromFile File="$(NativeIntermediateOutputPath)$(TargetName).cpu.txt" Condition="Exists('$(NativeIntermediateOutputPath)$(TargetName).cpu.txt')">
+      <Output TaskParameter="Lines" PropertyName="_IlcCompiledCpuArgs" />
+    </ReadLinesFromFile>
     <PropertyGroup>
-      <_CompileLlvmArgs>--target=$(_IlcCompiledTarget) -c $(IlcLlvmClangOptimization) -Wno-override-module</_CompileLlvmArgs>
+      <_CompileLlvmArgs>--target=$(_IlcCompiledTarget) -c $(IlcLlvmClangOptimization) -Wno-override-module $(_IlcCompiledCpuArgs)</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -fPIC</_CompileLlvmArgs>
       <!-- NAOT-LLVM: the runtime verifies SSE4.2 (including CRC32) and POPCNT at startup. LLVM needs the CRC32
            feature explicitly to select the crc32 intrinsics. Added to, rather than replacing, the target's features. -->
