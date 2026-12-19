@@ -167,7 +167,7 @@ static llvm::LoadInst* boundedLoopPoll(llvm::CallInst* poll, Value* base,
         return nullptr;
 
     auto* load = llvm::dyn_cast<llvm::LoadInst>(trap->getOperand(0));
-    if (!load || !load->hasOneUse() || (load->getParent() != body) || !load->isVolatile() || !load->isAtomic() ||
+    if (!load || !load->hasOneUse() || (load->getParent() != body) || !load->isVolatile() ||
         !llvm::isa<llvm::GlobalVariable>(load->getPointerOperand()) ||
         (load->getPointerOperand()->getName() != "RhpTrapThreads"))
         return nullptr;
