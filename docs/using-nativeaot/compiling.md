@@ -47,11 +47,11 @@ Set up the project as follows for WebAssembly. `PublishAot` needs the extra `Kno
                        ILCompilerPackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler.LLVM"
                        ILCompilerRuntimePackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler.LLVM"
                        ILCompilerPackVersion="$(IlcLlvmPackageVersion)"
-                       ILCompilerPortableRuntimeIdentifiers="win-x64;linux-x64;browser-wasm;wasi-wasm"
-                       ILCompilerRuntimeIdentifiers="win-x64;linux-x64;browser-wasm;wasi-wasm" />
+                       ILCompilerPortableRuntimeIdentifiers="win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64;browser-wasm;wasi-wasm"
+                       ILCompilerRuntimeIdentifiers="win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64;browser-wasm;wasi-wasm" />
 </ItemGroup>
 ```
-The runtime identifiers of the machine that compiles (`win-x64`, `linux-x64`, and so on) must be in both lists. See the [smoke test project](../../eng/pipelines/runtimelab/smoke-test-publishaot/PublishAotSmokeTest.csproj).
+The runtime identifiers of the machine that compiles (`win-x64`, `linux-arm64`, and so on) must be in both lists. See the [smoke test project](../../eng/pipelines/runtimelab/smoke-test-publishaot/PublishAotSmokeTest.csproj).
 
 Without `PublishAot`, the packages compile the application when it is published for a WebAssembly runtime identifier. In that case leave the item out and add
 ```xml

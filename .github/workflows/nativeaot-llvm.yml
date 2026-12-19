@@ -112,6 +112,9 @@ jobs:
       host-linux-run: ${{ steps.plan.outputs.host-linux-run }}
       # Whether to build and test the native (non-WASM) LLVM targets.
       native: ${{ steps.native.outputs.native }}
+      # Whether to build and test the threaded runtimes, and to run the runtime tests on the win-x64 host.
+      threads: ${{ steps.native.outputs.threads }}
+      windows-tests: ${{ steps.native.outputs.windows-tests }}
     permissions:
       contents: read
       actions: read
@@ -139,6 +142,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           native=true
+          threads=true
+          windows_tests=true
           if [ "${{ github.event_name }}" = pull_request ]; then
             files=$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
             native_paths='llvm|^src/coreclr/nativeaot/(Runtime|BuildIntegration|System\.Private\.CoreLib)/|^src/tests/nativeaot/|^eng/pipelines/runtimelab/(test-(native|packages)\.ps1$|smoke-test|runtime-async-test)|^\.github/workflows/nativeaot-llvm\.yml$'
@@ -147,8 +152,16 @@ jobs:
             if [ -z "$native_files" ]; then
               native=false
             fi
+            # NAOT-LLVM: the threaded runtimes and the runtime tests on the win-x64 host are among the slowest legs and
+            # rarely what a change breaks. Pull requests run them only for changes that can affect them; pushes always do.
+            threads_paths='thread|atomic|^src/coreclr/(gc|nativeaot/Runtime|nativeaot/System\.Private\.CoreLib)/|^src/native/|^\.github/(workflows/nativeaot-llvm\.yml|actions/)|^eng/pipelines/runtimelab/'
+            windows_paths='windows|/win|\.(cmd|ps1)$|^\.github/(workflows/nativeaot-llvm\.yml|actions/)|^eng/pipelines/runtimelab/'
+            grep -qiE "$threads_paths" <<< "$files" || threads=false
+            grep -qiE "$windows_paths" <<< "$files" || windows_tests=false
           fi
           echo "native=$native" >> "$GITHUB_OUTPUT"
+          echo "threads=$threads" >> "$GITHUB_OUTPUT"
+          echo "windows-tests=$windows_tests" >> "$GITHUB_OUTPUT"
 
       # For the NativeAOT-LLVM macOS workflow, which builds the osx-arm64 host package after this run.
       - name: Write the build ID and the version argument
@@ -265,6 +278,11 @@ jobs:
       run:
         shell: pwsh
     steps:
+      # NAOT-LLVM: Defender scanning slows down the checkout and the builds on the Windows runners.
+      - name: Exclude the workspace from Defender scanning
+        run: |
+          try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP -ErrorAction Stop } catch { Write-Warning $_ }
+
       - name: Enable long paths
         run: git config --system core.longpaths true
 
@@ -368,6 +386,10 @@ jobs:
     needs: build-id
     if: (github.event_name != 'workflow_dispatch' || inputs.linux_host) && needs.build-id.outputs.host-linux-run == ''
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # For deleting the older compiler caches.
+      actions: write
     timeout-minutes: 300
     # The same image the upstream builds use: it comes with the cross-compilation rootfs that keeps
     # the produced binaries compatible with old glibc versions.
@@ -462,6 +484,17 @@ jobs:
           path: ${{ env.SCCACHE_DIR }}
           key: sccache-linux-x64-${{ github.run_id }}
 
+      # Every push saves a new entry of about 1 GB and the older ones are never read again: they would fill the
+      # repository's cache storage and push the LLVM builds out of it, which costs an hour on the next run.
+      - name: Delete the older compiler caches
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/feature/NativeAOT-LLVM'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=sccache-linux-x64-&ref=$GITHUB_REF&per_page=100" \
+            --jq ".actions_caches[] | select(.key != \"sccache-linux-x64-$GITHUB_RUN_ID\") | .id" |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" --silent || true; done
+
       # The build integration package is included for the Linux test jobs; the publish job takes the
       # one of the Windows host job.
       - name: Upload the host packages
@@ -520,6 +553,11 @@ jobs:
       OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
       VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
     steps:
+      # NAOT-LLVM: Defender scanning slows down the checkout and the builds on the Windows runners.
+      - name: Exclude the workspace from Defender scanning
+        run: |
+          try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP -ErrorAction Stop } catch { Write-Warning $_ }
+
       - name: Enable long paths
         run: git config --system core.longpaths true
 
@@ -689,6 +727,11 @@ jobs:
       run:
         shell: pwsh
     steps:
+      # NAOT-LLVM: Defender scanning slows down the checkout and the builds on the Windows runners.
+      - name: Exclude the workspace from Defender scanning
+        run: |
+          try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP -ErrorAction Stop } catch { Write-Warning $_ }
+
       - name: Enable long paths
         run: git config --system core.longpaths true
 
@@ -804,7 +847,7 @@ jobs:
     name: ${{ matrix.target_os }}-wasm runtime tests (win-x64 host)
     needs: [build-id, target, host-windows]
     if: >-
-      !cancelled() && github.event_name != 'schedule' &&
+      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.windows-tests == 'true' &&
       (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
       (needs.host-windows.result == 'success' || needs.build-id.outputs.host-windows-run != '')
     runs-on: windows-2025
@@ -819,6 +862,11 @@ jobs:
       run:
         shell: pwsh
     steps:
+      # NAOT-LLVM: Defender scanning slows down the checkout and the builds on the Windows runners.
+      - name: Exclude the workspace from Defender scanning
+        run: |
+          try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP -ErrorAction Stop } catch { Write-Warning $_ }
+
       - name: Enable long paths
         run: git config --system core.longpaths true
 
@@ -1270,7 +1318,7 @@ jobs:
   target-wasi-threads:
     name: wasi-wasm target (threads)
     needs: build-id
-    if: needs.build-id.outputs.target-wasi-threads-run == ''
+    if: needs.build-id.outputs.threads == 'true' && needs.build-id.outputs.target-wasi-threads-run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -1349,7 +1397,7 @@ jobs:
     name: wasi-wasm threads tests (linux-x64 host)
     needs: [build-id, target-wasi-threads, host-linux]
     if: >-
-      !cancelled() && github.event_name != 'schedule' &&
+      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.threads == 'true' &&
       (needs.target-wasi-threads.result == 'success' || needs.build-id.outputs.target-wasi-threads-run != '') &&
       (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
@@ -1432,7 +1480,7 @@ jobs:
   target-browser-threads:
     name: browser-wasm target (threads)
     needs: build-id
-    if: github.event_name != 'schedule' && needs.build-id.outputs.target-browser-threads-run == ''
+    if: github.event_name != 'schedule' && needs.build-id.outputs.threads == 'true' && needs.build-id.outputs.target-browser-threads-run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -1507,7 +1555,7 @@ jobs:
     name: browser-wasm threads tests on Chrome (linux-x64 host)
     needs: [build-id, target-browser-threads, host-linux]
     if: >-
-      !cancelled() && github.event_name != 'schedule' &&
+      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.threads == 'true' &&
       (needs.target-browser-threads.result == 'success' || needs.build-id.outputs.target-browser-threads-run != '') &&
       (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
@@ -1614,7 +1662,7 @@ jobs:
     name: System.Threading.Tests on wasmtime, threads (linux-x64 host)
     needs: [build-id, target-wasi-threads, host-linux]
     if: >-
-      !cancelled() && github.event_name != 'schedule' &&
+      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.threads == 'true' &&
       (needs.target-wasi-threads.result == 'success' || needs.build-id.outputs.target-wasi-threads-run != '') &&
       (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
