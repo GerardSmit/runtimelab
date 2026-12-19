@@ -36,6 +36,12 @@
 # need the in-tree layout instead, which they get from the target job (artifacts/bin) and the host
 # job (the compiler).
 #
+# A pull request runs a small fast tier: the host builds, the WebAssembly target builds, one smoke test and the runtime
+# tests per target on the Linux host, and the native LLVM legs when the native code changed. The full set (GC stress
+# and heap verification, threads, the Windows host smoke and runtime tests, the library tests, the extra smoke variants)
+# runs on pushes and the nightly schedule, and on a pull request which has the label full-ci or changes the workflows or
+# eng/pipelines/runtimelab (see the "full" output of build-id). Draft pull requests do not run.
+#
 # Pull request runs skip a build job when an earlier run already built the same sources, and take its
 # artifacts instead (eng/pipelines/runtimelab/find-build-outputs.sh).
 #
@@ -57,6 +63,8 @@ on:
     tags:
       - 'v*-llvm.*'
   pull_request:
+    # NAOT-LLVM: labeled starts the full set when the label full-ci is added; ready_for_review starts the run of a draft.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     branches:
       - feature/NativeAOT-LLVM
     paths-ignore:
@@ -83,7 +91,8 @@ permissions:
 
 concurrency:
   # The nightly run does not cancel the push run of the same branch, nor the other way around.
-  group: nativeaot-llvm-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
+  # Adding another label than full-ci runs nothing, so it must not cancel the run of the pull request.
+  group: nativeaot-llvm-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -97,6 +106,11 @@ jobs:
   # the outputs of an earlier run takes over its build ID.
   build-id:
     name: Compute build ID
+    # Draft pull requests do not run, and neither does the labeling of a pull request with a label other than full-ci.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.draft == false &&
+       (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
     outputs:
       id: ${{ steps.plan.outputs.id }}
@@ -112,7 +126,10 @@ jobs:
       host-linux-run: ${{ steps.plan.outputs.host-linux-run }}
       # Whether to build and test the native (non-WASM) LLVM targets.
       native: ${{ steps.native.outputs.native }}
-      # Whether to build and test the threaded runtimes, and to run the runtime tests on the win-x64 host.
+      # Whether to run the full set: always, except for a pull request without the label full-ci that leaves the
+      # workflows alone. The threaded runtimes, the runtime tests on the win-x64 host, the library tests and the extra
+      # smoke variants belong to it.
+      full: ${{ steps.native.outputs.full }}
       threads: ${{ steps.native.outputs.threads }}
       windows-tests: ${{ steps.native.outputs.windows-tests }}
     permissions:
@@ -140,10 +157,10 @@ jobs:
       - id: native
         env:
           GH_TOKEN: ${{ github.token }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           native=true
-          threads=true
-          windows_tests=true
+          full=true
           if [ "${{ github.event_name }}" = pull_request ]; then
             files=$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
             native_paths='llvm|^src/coreclr/nativeaot/(Runtime|BuildIntegration|System\.Private\.CoreLib)/|^src/tests/nativeaot/|^eng/pipelines/runtimelab/(test-(native|packages)\.ps1$|smoke-test|runtime-async-test)|^\.github/workflows/nativeaot-llvm\.yml$'
@@ -152,16 +169,18 @@ jobs:
             if [ -z "$native_files" ]; then
               native=false
             fi
-            # NAOT-LLVM: the threaded runtimes and the runtime tests on the win-x64 host are among the slowest legs and
-            # rarely what a change breaks. Pull requests run them only for changes that can affect them; pushes always do.
-            threads_paths='thread|atomic|^src/coreclr/(gc|nativeaot/Runtime|nativeaot/System\.Private\.CoreLib)/|^src/native/|^\.github/(workflows/nativeaot-llvm\.yml|actions/)|^eng/pipelines/runtimelab/'
-            windows_paths='windows|/win|\.(cmd|ps1)$|^\.github/(workflows/nativeaot-llvm\.yml|actions/)|^eng/pipelines/runtimelab/'
-            grep -qiE "$threads_paths" <<< "$files" || threads=false
-            grep -qiE "$windows_paths" <<< "$files" || windows_tests=false
+            # NAOT-LLVM: a pull request runs the fast tier. The full set is for pushes, the nightly run, the label full-ci
+            # and changes of the workflows or the pipeline scripts.
+            full=false
+            if grep -qF '"full-ci"' <<< "$LABELS" || grep -qE '^(\.github/workflows/|eng/pipelines/runtimelab/)' <<< "$files"; then
+              full=true
+              native=true
+            fi
           fi
           echo "native=$native" >> "$GITHUB_OUTPUT"
-          echo "threads=$threads" >> "$GITHUB_OUTPUT"
-          echo "windows-tests=$windows_tests" >> "$GITHUB_OUTPUT"
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "threads=$full" >> "$GITHUB_OUTPUT"
+          echo "windows-tests=$full" >> "$GITHUB_OUTPUT"
 
       # For the NativeAOT-LLVM macOS workflow, which builds the osx-arm64 host package after this run.
       - name: Write the build ID and the version argument
@@ -720,7 +739,7 @@ jobs:
     name: ${{ matrix.target_os }}-wasm smoke test (win-x64 host)
     needs: [build-id, target, host-windows]
     if: >-
-      !cancelled() && github.event_name != 'schedule' &&
+      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.full == 'true' &&
       (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
       (needs.host-windows.result == 'success' || needs.build-id.outputs.host-windows-run != '')
     runs-on: windows-2025
@@ -834,11 +853,14 @@ jobs:
       - name: Smoke test the packages
         run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages
 
+      # NAOT-LLVM: a pull request runs the Release variant only; the Debug and GC stress variants belong to the full set.
       - name: Test runtime async
         run: |
-          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Debug
           ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release
-          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release -GcStress
+          if ('${{ needs.build-id.outputs.full }}' -eq 'true') {
+            ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Debug
+            ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release -GcStress
+          }
 
       - name: Upload the logs
         if: failure()
@@ -1053,7 +1075,8 @@ jobs:
       !cancelled() &&
       (github.event_name == 'schedule' ||
        (github.event_name == 'push' && github.ref == 'refs/heads/feature/NativeAOT-LLVM') ||
-       (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/feature/NativeAOT-LLVM')) &&
+       (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/feature/NativeAOT-LLVM') ||
+       (github.event_name == 'pull_request' && needs.build-id.outputs.full == 'true')) &&
       (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
       (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
@@ -1153,7 +1176,8 @@ jobs:
       !cancelled() &&
       (github.event_name == 'schedule' ||
        (github.event_name == 'push' && github.ref == 'refs/heads/feature/NativeAOT-LLVM') ||
-       (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/feature/NativeAOT-LLVM')) &&
+       (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/feature/NativeAOT-LLVM') ||
+       (github.event_name == 'pull_request' && needs.build-id.outputs.full == 'true')) &&
       (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
       (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
@@ -1254,7 +1278,8 @@ jobs:
       !cancelled() &&
       (github.event_name == 'schedule' ||
        (github.event_name == 'push' && github.ref == 'refs/heads/feature/NativeAOT-LLVM') ||
-       (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/feature/NativeAOT-LLVM')) &&
+       (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/feature/NativeAOT-LLVM') ||
+       (github.event_name == 'pull_request' && needs.build-id.outputs.full == 'true')) &&
       (needs.target-wasi-threads.result == 'success' || needs.build-id.outputs.target-wasi-threads-run != '') &&
       (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
@@ -1744,7 +1769,7 @@ jobs:
     name: ${{ matrix.name }} on ${{ matrix.engine }} (linux-x64 host)
     needs: [build-id, target, host-linux]
     if: >-
-      !cancelled() && github.event_name != 'schedule' &&
+      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.full == 'true' &&
       (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
       (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
