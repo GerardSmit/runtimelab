@@ -390,6 +390,7 @@ private:
     JitHashTable<SSAName, SSAName, Value*> _localsMap;
     JitHashTable<ThrowHelperKey, ThrowHelperKey, ThrowHelperCode> m_throwHelperBlocksMap;
     JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_hostImportCalls; // Calls to imports the host may not provide.
+    JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_arrayLengthLoads; // Loads of an array or string length.
     jitstd::vector<PhiPair> m_phiPairs;
     jitstd::vector<std::pair<llvm::CallInst*, llvm::BasicBlock*>> m_tailCalls;
     FunctionInfo* m_functions;
@@ -740,6 +741,7 @@ private:
     Instruction* emitIndirLoadOrStore(
         GenTreeIndir* indir, Type* llvmType, Value* addrValue, Value* dataValue, bool isUnaligned, bool isAtomic);
     bool isIndirAddressAligned(GenTreeIndir* indir);
+    void annotateIndirLoad(GenTreeIndir* indir, Instruction* load);
     bool isGcPollTrapLoad(GenTreeIndir* indir);
     void emitVolatileBlockFence(bool isLoad);
     bool orderedVolatileAccesses() const;
