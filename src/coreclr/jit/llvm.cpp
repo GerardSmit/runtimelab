@@ -996,6 +996,9 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
         context->ImplicitChecks = g_jitHost->getIntConfigValue("JitLlvmImplicitChecks", 1) != 0;
     }
 
+    extern ICorJitHost* g_jitHost;
+    context->Executable = g_jitHost->getIntConfigValue("JitLlvmExecutable", 0) != 0;
+
     return context;
 }
 
@@ -1241,6 +1244,20 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     }
 
     SetDebugFormat(module);
+
+    // The thread locals of an executable are at a fixed offset from the thread pointer. With the default model of
+    // position independent code, each access calls the runtime to find its thread local, which also takes the
+    // registers that are live across the call. The linker only rewrites that sequence afterwards.
+    if (context->Executable && module.getTargetTriple().isOSBinFormatELF())
+    {
+        for (llvm::GlobalVariable& global : module.globals())
+        {
+            if (global.isThreadLocal() && (global.getThreadLocalMode() == llvm::GlobalValue::GeneralDynamicTLSModel))
+            {
+                global.setThreadLocalMode(llvm::GlobalValue::LocalExecTLSModel);
+            }
+        }
+    }
 
     // Reserve the fat pointer tag in native code addresses, including ARM Thumb pointers.
     if (!module.getTargetTriple().isWasm())

@@ -326,6 +326,8 @@ public:
     // The CPU and the features that all of the functions are compiled for. Empty for the target's default.
     std::string TargetCpu;
     std::string TargetFeatures;
+    // The module is linked into an executable, together with the runtime that defines the thread locals it uses.
+    bool Executable = false;
 
     SingleThreadedCompilationContext(CorInfoLlvmSingleThreadedCompilationContextFlags flags, StringRef name)
         : Flags(flags)
