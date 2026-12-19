@@ -115,6 +115,8 @@ jobs:
       # Whether to build and test the threaded runtimes, and to run the runtime tests on the win-x64 host.
       threads: ${{ steps.native.outputs.threads }}
       windows-tests: ${{ steps.native.outputs.windows-tests }}
+      # NAOT-LLVM: the win-x86 native job builds the 32-bit libraries, which takes about an hour.
+      native-x86: ${{ steps.native.outputs.native-x86 }}
     permissions:
       contents: read
       actions: read
@@ -144,6 +146,10 @@ jobs:
           native=true
           threads=true
           windows_tests=true
+          native_x86=false
+          if [ "${{ github.event_name }}" = schedule ]; then
+            native_x86=true
+          fi
           if [ "${{ github.event_name }}" = pull_request ]; then
             files=$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
             native_paths='llvm|^src/coreclr/nativeaot/(Runtime|BuildIntegration|System\.Private\.CoreLib)/|^src/tests/nativeaot/|^eng/pipelines/runtimelab/(test-(native|packages)\.ps1$|smoke-test|runtime-async-test)|^\.github/workflows/nativeaot-llvm\.yml$'
@@ -158,7 +164,11 @@ jobs:
             windows_paths='windows|/win|\.(cmd|ps1)$|^\.github/(workflows/nativeaot-llvm\.yml|actions/)|^eng/pipelines/runtimelab/'
             grep -qiE "$threads_paths" <<< "$files" || threads=false
             grep -qiE "$windows_paths" <<< "$files" || windows_tests=false
+            # The win-x86 native job runs nightly, and in pull requests that change what is specific to x86.
+            x86_paths='x86|llvmabi|llvmtypes|^src/coreclr/nativeaot/Runtime/Llvm/|^src/tests/nativeaot/SmokeTests/PInvoke/|^eng/pipelines/runtimelab/test-native\.ps1$|^\.github/workflows/nativeaot-llvm\.yml$'
+            if grep -qiE "$x86_paths" <<< "$native_files"; then native_x86=true; fi
           fi
+          echo "native-x86=$native_x86" >> "$GITHUB_OUTPUT"
           echo "native=$native" >> "$GITHUB_OUTPUT"
           echo "threads=$threads" >> "$GITHUB_OUTPUT"
           echo "windows-tests=$windows_tests" >> "$GITHUB_OUTPUT"
@@ -642,6 +652,87 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: logs-native-windows
+          path: |
+            artifacts/log/**
+            artifacts/naot-llvm-*/**/*.binlog
+          retention-days: 7
+
+  # NAOT-LLVM: the win-x86 target. The x64 compiler targets x86 with --targetarch:x86 --codegen:llvm.
+  native-windows-x86:
+    name: win-x86 native LLVM
+    needs: [build-id, host-windows]
+    if: >-
+      !cancelled() && needs.build-id.outputs.native == 'true' && needs.build-id.outputs.native-x86 == 'true' &&
+      (needs.host-windows.result == 'success' || needs.build-id.outputs.host-windows-run != '')
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
+    steps:
+      # NAOT-LLVM: Defender scanning slows down the checkout and the builds on the Windows runners.
+      - name: Exclude the workspace from Defender scanning
+        run: |
+          try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP -ErrorAction Stop } catch { Write-Warning $_ }
+
+      - name: Enable long paths
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ilc-win-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-windows-run || github.run_id }}
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the compiler
+        run: tar -xf "$env:RUNNER_TEMP/ilc/ilc.tar"
+
+      # The installer of clang matching the JIT's LLVM bitcode version (eng/pipelines/runtimelab/install-llvm.ps1).
+      - name: Restore the LLVM installer
+        id: llvm-installer
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/llvm-installer
+          key: llvm-installer-win64-22.1.8
+
+      - name: Download the LLVM installer
+        if: steps.llvm-installer.outputs.cache-hit != 'true'
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/llvm-installer" | Out-Null
+          . ./eng/pipelines/runtimelab/ci-variables.ps1
+          Save-VerifiedDownload -Uri https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe -OutFile "$env:RUNNER_TEMP/llvm-installer/LLVM-22.1.8-win64.exe"
+
+      - name: Install clang matching the JIT's LLVM bitcode version
+        run: |
+          $installer = "$env:RUNNER_TEMP/llvm-installer/LLVM-22.1.8-win64.exe"
+          $expected = (Get-Content eng/pipelines/runtimelab/tools.json -Raw | ConvertFrom-Json).sha256.'LLVM-22.1.8-win64.exe'
+          if ((Get-FileHash $installer).Hash -ne $expected) { throw 'Unexpected LLVM installer hash' }
+          $result = Start-Process -FilePath $installer -ArgumentList /S -WindowStyle Hidden -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw 'LLVM installation failed' }
+
+      - name: Build and pack the LLVM runtime
+        run: |
+          $versionArgs = @($env:VERSION_ARG | Where-Object { $_ })
+          foreach ($subset in 'libs', 'clr.nativeaotruntime+clr.nativeaotlibs+nativeaot.build') {
+            $properties = @("/p:OfficialBuildId=$env:OFFICIAL_BUILD_ID")
+            if ($subset -ne 'libs') { $properties += '/p:NativeAotLlvm=true' }
+            ./build.cmd $subset -a x86 -c $env:BUILD_CONFIG @properties @versionArgs
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Run the native LLVM smoke tests
+        run: ./eng/pipelines/runtimelab/test-native.ps1 -Config $env:BUILD_CONFIG -Arch x86
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-native-windows-x86
           path: |
             artifacts/log/**
             artifacts/naot-llvm-*/**/*.binlog
