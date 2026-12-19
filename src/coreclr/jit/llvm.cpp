@@ -988,9 +988,19 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     CorInfoLlvmSingleThreadedCompilationContextFlags flags,
     const char* path,
     const char* triple,
-    const char* dataLayout)
+    const char* dataLayout,
+    const char* targetCpu,
+    const char* targetFeatures)
 {
     SingleThreadedCompilationContext* context = new SingleThreadedCompilationContext(flags, path);
+    if (targetCpu != nullptr)
+    {
+        context->TargetCpu = targetCpu;
+    }
+    if (targetFeatures != nullptr)
+    {
+        context->TargetFeatures = targetFeatures;
+    }
     // The module is named after its output path, which LLVM also records in the bitcode by default. Record just the
     // file name so that the output does not depend on the directory the compilation happens in.
     context->Module.setSourceFileName(llvm::sys::path::filename(path));
@@ -1006,6 +1016,9 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
         extern ICorJitHost* g_jitHost;
         context->ImplicitChecks = g_jitHost->getIntConfigValue("JitLlvmImplicitChecks", 1) != 0;
     }
+
+    extern ICorJitHost* g_jitHost;
+    context->Executable = g_jitHost->getIntConfigValue("JitLlvmExecutable", 0) != 0;
 
     return context;
 }
@@ -1252,6 +1265,20 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     }
 
     SetDebugFormat(module);
+
+    // The thread locals of an executable are at a fixed offset from the thread pointer. With the default model of
+    // position independent code, each access calls the runtime to find its thread local, which also takes the
+    // registers that are live across the call. The linker only rewrites that sequence afterwards.
+    if (context->Executable && module.getTargetTriple().isOSBinFormatELF())
+    {
+        for (llvm::GlobalVariable& global : module.globals())
+        {
+            if (global.isThreadLocal() && (global.getThreadLocalMode() == llvm::GlobalValue::GeneralDynamicTLSModel))
+            {
+                global.setThreadLocalMode(llvm::GlobalValue::LocalExecTLSModel);
+            }
+        }
+    }
 
     // Reserve the fat pointer tag in native code addresses, including ARM Thumb pointers.
     if (!module.getTargetTriple().isWasm())

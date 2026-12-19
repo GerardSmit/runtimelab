@@ -2,7 +2,20 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 #include "llvm.h"
+
+// TODO-LLVM-Upstream: figure out how to fix these warnings in LLVM headers.
+#pragma warning(push)
+#pragma warning(disable : 4242)
+#pragma warning(disable : 4244)
+#pragma warning(disable : 4267)
+// PAL annotations collide with identifiers in the standard library.
+#pragma push_macro("__valid")
+#undef __valid
+#include "llvm/ADT/MapVector.h"
+#include "llvm/IR/Dominators.h"
+#pragma pop_macro("__valid")
 #include "llvm/IR/MDBuilder.h"
+#pragma warning(pop)
 
 // Use the offsets checked by the target runtime's AsmOffsetsVerify.cpp. The compiler
 // process and the target may have different pointer widths.
@@ -31,6 +44,7 @@ class RuntimeHelpers
     llvm::IRBuilder<> ir;
     Type* ptr;
     llvm::IntegerType* sizeType;
+    llvm::SmallVector<std::pair<llvm::CallBase*, Function*>, 0> threadCalls;
 
     llvm::BasicBlock* block(Function* fn, const char* name)
     {
@@ -42,7 +56,7 @@ class RuntimeHelpers
         return ir.CreateConstGEP1_64(ir.getInt8Ty(), base, bytes);
     }
 
-    Value* thread()
+    Value* threadStorage()
     {
         auto* storage = llvm::cast<llvm::GlobalVariable>(
             module.getOrInsertGlobal("tls_CurrentThread", llvm::ArrayType::get(ir.getInt8Ty(), 0)));
@@ -50,20 +64,114 @@ class RuntimeHelpers
         return storage;
     }
 
-    Function* redirect(Function* helper, bool redirectAll = true)
+    // The current thread, passed by "passThread" as the last argument of the helper being emitted.
+    Value* thread()
     {
-        Function* fn = Function::Create(helper->getFunctionType(), Function::InternalLinkage,
-                                        helper->getName() + ".inline", &module);
-        fn->addFnAttr(llvm::Attribute::AlwaysInline);
-        if (redirectAll)
+        Function* fn = ir.GetInsertBlock()->getParent();
+        return fn->getArg(static_cast<unsigned>(fn->arg_size() - 1));
+    }
+
+    Function* redirect(Function* helper, bool takesThread = false, bool redirectAll = true)
+    {
+        FunctionType* type = helper->getFunctionType();
+        if (takesThread)
         {
-            helper->replaceUsesWithIf(fn, [helper](llvm::Use& use) {
-                auto* call = llvm::dyn_cast<llvm::CallBase>(use.getUser());
-                return (call != nullptr) && call->isCallee(&use) && (call->getCalledFunction() == helper);
-            });
+            llvm::SmallVector<Type*, 4> params(type->params());
+            params.push_back(ptr);
+            type = FunctionType::get(type->getReturnType(), params, false);
+        }
+        Function* fn = Function::Create(type, Function::InternalLinkage, helper->getName() + ".inline", &module);
+        fn->addFnAttr(llvm::Attribute::AlwaysInline);
+        auto isCall = [helper](llvm::Use& use) {
+            auto* call = llvm::dyn_cast<llvm::CallBase>(use.getUser());
+            return (call != nullptr) && call->isCallee(&use) && (call->getCalledFunction() == helper);
+        };
+        if (redirectAll && takesThread)
+        {
+            for (llvm::Use& use : helper->uses())
+            {
+                if (isCall(use))
+                {
+                    threadCalls.push_back({llvm::cast<llvm::CallBase>(use.getUser()), fn});
+                }
+            }
+        }
+        else if (redirectAll)
+        {
+            helper->replaceUsesWithIf(fn, isCall);
         }
         ir.SetInsertPoint(block(fn, "entry"));
         return fn;
+    }
+
+    // A backend materializes a thread-local address in every block that names the variable, which with
+    // "-mtp=soft" is a call to __aeabi_read_tp each time. Compute it once per caller instead, in the nearest
+    // block that dominates all of the caller's helper calls: a method that allocates only on a rare path
+    // does not pay on its common one, and LLVM still hoists it out of a loop.
+    void passThread()
+    {
+        if (threadCalls.empty())
+        {
+            return;
+        }
+        Value* storage = threadStorage();
+
+        llvm::MapVector<Function*, llvm::SmallVector<std::pair<llvm::CallBase*, Function*>, 4>> callers;
+        for (auto& threadCall : threadCalls)
+        {
+            callers[threadCall.first->getFunction()].push_back(threadCall);
+        }
+        for (auto& [caller, calls] : callers)
+        {
+            llvm::DominatorTree dominators(*caller);
+            llvm::BasicBlock* home = nullptr;
+            for (auto& [call, fn] : calls)
+            {
+                llvm::BasicBlock* site = call->getParent();
+                if (dominators.isReachableFromEntry(site))
+                {
+                    home = (home == nullptr) ? site : dominators.findNearestCommonDominator(home, site);
+                }
+            }
+            if (home == nullptr)
+            {
+                home = &caller->getEntryBlock();
+            }
+            // An EH pad has to stay first in its block and a catchswitch block takes no other instruction, so move
+            // up to the nearest dominator that is not a pad. This leaves only the pad's block, not its funclet.
+            while (home->isEHPad())
+            {
+                home = dominators.getNode(home)->getIDom()->getBlock();
+            }
+            ir.SetInsertPoint(home, home->getFirstInsertionPt());
+            Value* currentThread = ir.CreateThreadLocalAddress(storage);
+
+            for (auto& [call, fn] : calls)
+            {
+                llvm::SmallVector<Value*, 4> args(call->args());
+                args.push_back(currentThread);
+                llvm::SmallVector<llvm::OperandBundleDef, 1> bundles;
+                call->getOperandBundlesAsDefs(bundles);
+                llvm::CallBase* replacement;
+                if (auto* invoke = llvm::dyn_cast<llvm::InvokeInst>(call))
+                {
+                    replacement = llvm::InvokeInst::Create(fn, invoke->getNormalDest(), invoke->getUnwindDest(), args,
+                                                           bundles, "", call->getIterator());
+                }
+                else
+                {
+                    auto* plainCall = llvm::CallInst::Create(fn, args, bundles, "", call->getIterator());
+                    plainCall->setTailCallKind(llvm::cast<llvm::CallInst>(call)->getTailCallKind());
+                    replacement = plainCall;
+                }
+                replacement->setCallingConv(call->getCallingConv());
+                replacement->setAttributes(call->getAttributes());
+                replacement->copyMetadata(*call);
+                replacement->takeName(call);
+                call->replaceAllUsesWith(replacement);
+                call->eraseFromParent();
+            }
+        }
     }
 
     // Fuse resolution and the following indirect call only when the two calls
@@ -181,7 +289,7 @@ class RuntimeHelpers
         auto* slow = block(fn, "slow");
         auto* done = block(fn, "done");
         auto* likely = llvm::MDBuilder(module.getContext()).createBranchWeights(1024, 1);
-        Value* current = ir.CreateThreadLocalAddress(thread());
+        Value* current = ir.CreateThreadLocalAddress(threadStorage());
         Value* slot = offset(current, Thread_m_pTransitionFrame);
         Value* previous = ir.CreateLoad(ptr, slot, true);
         Value* noAlignment = ir.CreateIsNull(fn->getArg(0));
@@ -219,7 +327,7 @@ class RuntimeHelpers
 
         Function* fn = redirect(helper);
         Value* saved = offset(fn->getArg(0), ReversePInvokeFrame_m_savedPInvokeTransitionFrame);
-        Value* current = ir.CreateThreadLocalAddress(thread());
+        Value* current = ir.CreateThreadLocalAddress(threadStorage());
         auto* leave = ir.CreateStore(ir.CreateLoad(ptr, saved), offset(current, Thread_m_pTransitionFrame), true);
         leave->setAtomic(llvm::AtomicOrdering::Release);
         ir.CreateRetVoid();
@@ -236,7 +344,7 @@ class RuntimeHelpers
         {
             return;
         }
-        Function* fn = redirect(helper);
+        Function* fn = redirect(helper, /* takesThread */ true);
         Value* frame = fn->getArg(0);
         Value* value = returning ? llvm::Constant::getNullValue(ptr) : frame;
         ir.CreateStore(value, offset(thread(), Thread_m_pTransitionFrame), true);
@@ -271,24 +379,23 @@ class RuntimeHelpers
         }
         // Group direct EEType references by physical size. Retarget only the
         // original sites so the specialized slow paths still call the runtime.
-        Function* fn = redirect(helper);
+        Function* fn = redirect(helper, /* takesThread */ true);
         if (!array && !compactSizes.empty())
         {
             llvm::DenseMap<unsigned, Function*> stubs;
-            for (auto it = fn->use_begin(); it != fn->use_end();)
+            for (auto& [call, target] : threadCalls)
             {
-                auto* call = llvm::cast<llvm::CallBase>((it++)->getUser());
-                unsigned bytes = compactSizes.lookup(call->getArgOperand(1));
+                unsigned bytes = (target == fn) ? compactSizes.lookup(call->getArgOperand(1)) : 0;
                 if (bytes == 0)
                     continue;
                 Function*& stub = stubs[bytes];
                 if (stub == nullptr)
                 {
                     llvm::IRBuilderBase::InsertPointGuard guard(ir);
-                    stub = redirect(helper, false);
+                    stub = redirect(helper, /* takesThread */ true, /* redirectAll */ false);
                     allocationBody(helper, stub, false, bytes);
                 }
-                call->setCalledFunction(stub);
+                target = stub;
             }
         }
         allocationBody(helper, fn, array, 0);
@@ -340,9 +447,9 @@ class RuntimeHelpers
 
         ir.SetInsertPoint(slow);
         llvm::SmallVector<Value*, 3> args;
-        for (auto& arg : fn->args())
+        for (auto& arg : helper->args())
         {
-            args.push_back(&arg);
+            args.push_back(fn->getArg(arg.getArgNo()));
         }
         ir.CreateRet(ir.CreateCall(helper, args));
     }
@@ -355,9 +462,12 @@ class RuntimeHelpers
         return access;
     }
 
+    // Like the native barriers, which read the bounds and tables without any ordering, these are plain
+    // loads: the GC changes them only while the managed threads are suspended, and LLVM can then reuse
+    // them within a method between safe points.
     Value* loadTable(StringRef name)
     {
-        return inRegion(ir.CreateLoad(ptr, module.getOrInsertGlobal(name, ptr), true), LlvmMemoryRegion::GcTable);
+        return inRegion(ir.CreateLoad(ptr, module.getOrInsertGlobal(name, ptr)), LlvmMemoryRegion::GcTable);
     }
 
     Value* inRange(Value* address, StringRef low, StringRef high)
@@ -407,10 +517,10 @@ class RuntimeHelpers
         ir.CreateCondBr(ir.CreateIsNotNull(table), watch, check);
         ir.SetInsertPoint(watch);
         Value* entry = tableByte(table, dst, 12);
-        ir.CreateCondBr(ir.CreateIsNull(inRegion(ir.CreateLoad(ir.getInt8Ty(), entry, true), LlvmMemoryRegion::GcCard)),
-                        mark, check);
+        ir.CreateCondBr(ir.CreateIsNull(inRegion(ir.CreateLoad(ir.getInt8Ty(), entry), LlvmMemoryRegion::GcCard)), mark,
+                        check);
         ir.SetInsertPoint(mark);
-        inRegion(ir.CreateStore(ir.getInt8(0xff), entry, true), LlvmMemoryRegion::GcCard);
+        inRegion(ir.CreateStore(ir.getInt8(0xff), entry), LlvmMemoryRegion::GcCard);
         ir.CreateBr(check);
         ir.SetInsertPoint(check);
 #endif
@@ -428,14 +538,14 @@ class RuntimeHelpers
             cardByte = ir.CreateXor(cardByte, sizeof(uint32_t) - 1);
         }
         Value* address = ir.CreateGEP(ir.getInt8Ty(), loadTable("g_card_table"), cardByte);
-        ir.CreateCondBr(ir.CreateICmpEQ(inRegion(ir.CreateLoad(ir.getInt8Ty(), address, true), LlvmMemoryRegion::GcCard),
+        ir.CreateCondBr(ir.CreateICmpEQ(inRegion(ir.CreateLoad(ir.getInt8Ty(), address), LlvmMemoryRegion::GcCard),
                                         ir.getInt8(0xff)),
                         done, dirty);
         ir.SetInsertPoint(dirty);
-        inRegion(ir.CreateStore(ir.getInt8(0xff), address, true), LlvmMemoryRegion::GcCard);
+        inRegion(ir.CreateStore(ir.getInt8(0xff), address), LlvmMemoryRegion::GcCard);
 #ifdef TARGET_64BIT
         Value* bundle = tableByte(loadTable("g_card_bundle_table"), dst, 21);
-        inRegion(ir.CreateStore(ir.getInt8(0xff), bundle, true), LlvmMemoryRegion::GcCard);
+        inRegion(ir.CreateStore(ir.getInt8(0xff), bundle), LlvmMemoryRegion::GcCard);
 #endif
         ir.CreateBr(done);
         ir.SetInsertPoint(done);
@@ -471,6 +581,7 @@ public:
         allocation("RhpNewArrayFast", true);
         allocation("RhpNewPtrArrayFast", true);
         allocation("RhNewString", true);
+        passThread();
     }
 };
 }
