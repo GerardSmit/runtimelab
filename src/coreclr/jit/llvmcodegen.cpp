@@ -1841,7 +1841,7 @@ void Llvm::buildStoreLocalField(GenTreeLclFld* lclFld)
 
     if (lclFld->TypeIs(TYP_STRUCT) && genActualTypeIsInt(data))
     {
-        consumeInitValAndEmitInitBlk(data, addrValue, layout);
+        consumeInitValAndEmitInitBlk(data, addrValue, layout, llvm::Align(1));
     }
     else
     {
@@ -3008,8 +3008,7 @@ void Llvm::buildBlk(GenTreeBlk* blkNode)
 {
     Type* blkLlvmType = getLlvmTypeForStruct(blkNode->GetLayout());
     Value* addrValue = consumeAddressAndEmitNullCheck(blkNode);
-    // Blocks can be packed, even when represented as a single scalar in LLVM.
-    llvm::LoadInst* blkValue = _builder.CreateAlignedLoad(blkLlvmType, addrValue, getBlockAccessAlignment());
+    llvm::LoadInst* blkValue = _builder.CreateAlignedLoad(blkLlvmType, addrValue, getAddressAlignment(blkNode->Addr()));
     if (blkNode->IsVolatile())
     {
         blkValue->setVolatile(true);
@@ -3255,16 +3254,96 @@ void Llvm::emitVolatileBlockFence(bool isLoad)
     }
 }
 
+static unsigned getConstantAlignment(target_size_t value)
+{
+    return (value == 0) ? TARGET_POINTER_SIZE
+                        : static_cast<unsigned>(min<target_size_t>(TARGET_POINTER_SIZE, value & (0 - value)));
+}
+
+// The largest power of two, up to the pointer size, known to divide the value of an address or offset.
+static unsigned getKnownAlignment(GenTree* node)
+{
+    if (node->TypeIs(TYP_REF))
+    {
+        // All heap objects are aligned to at least the pointer size.
+        return TARGET_POINTER_SIZE;
+    }
+
+    switch (node->OperGet())
+    {
+        case GT_CNS_INT:
+            // Handles are symbol addresses the linker places.
+            return node->IsIconHandle()
+                       ? 1
+                       : getConstantAlignment(static_cast<target_size_t>(node->AsIntCon()->IconValue()));
+
+        case GT_ADD:
+        case GT_SUB:
+            return min(getKnownAlignment(node->gtGetOp1()), getKnownAlignment(node->gtGetOp2()));
+
+        case GT_MUL:
+            return min<unsigned>(TARGET_POINTER_SIZE,
+                                 getKnownAlignment(node->gtGetOp1()) * getKnownAlignment(node->gtGetOp2()));
+
+        case GT_LSH:
+        {
+            // A shift by the width or more is not a multiplication.
+            GenTree* shiftNode = node->gtGetOp2();
+            if (!shiftNode->IsCnsIntOrI() ||
+                (static_cast<size_t>(shiftNode->AsIntCon()->IconValue()) >= genTypeSize(node) * BITS_PER_BYTE))
+            {
+                return 1;
+            }
+            unsigned shift = static_cast<unsigned>(shiftNode->AsIntCon()->IconValue());
+            return (shift >= BITS_PER_BYTE)
+                       ? TARGET_POINTER_SIZE
+                       : min<unsigned>(TARGET_POINTER_SIZE, getKnownAlignment(node->gtGetOp1()) << shift);
+        }
+
+        case GT_CAST:
+            // Integer casts keep the low bits, e. g. of a widened array index.
+            return (varTypeIsIntegral(node) && varTypeIsIntegral(node->AsCast()->CastOp()))
+                       ? getKnownAlignment(node->AsCast()->CastOp())
+                       : 1;
+
+        case GT_LEA:
+            // Lowering forms address modes without an index.
+            assert(!node->AsAddrMode()->HasIndex());
+            return min(getKnownAlignment(node->AsAddrMode()->Base()),
+                       getConstantAlignment(node->AsAddrMode()->Offset()));
+
+        default:
+            return 1;
+    }
+}
+
 //------------------------------------------------------------------------
-// getBlockAccessAlignment: The alignment of a struct (block) load or store.
+// getAddressAlignment: The alignment an address is known to have.
+//
+// Arguments:
+//    addr - The address
 //
 // Return Value:
-//    One: blocks can be packed, even when represented as a single scalar in
-//    LLVM, so the ABI alignment of the LLVM type does not hold.
+//    The alignment, up to the pointer size, that follows from the address
+//    computation: an object reference plus offsets is aligned like the
+//    offsets, e. g. a field of a "Pack=1" struct like its field offset and
+//    an array element like the data offset and the scaled index. A byref
+//    or native pointer can point anywhere, so it is aligned to one byte.
 //
-llvm::MaybeAlign Llvm::getBlockAccessAlignment() const
+// Notes:
+//    The alignment of the accessed type does not hold for a block: the
+//    struct can be a field of a "Pack=1" struct.
+//    TODO-LLVM-CQ: support static fields (using field sequences). Likewise with larger than pointer size fields.
+//
+llvm::Align Llvm::getAddressAlignment(GenTree* addr)
 {
-    return llvm::MaybeAlign(1);
+    if (_compiler->opts.OptimizationDisabled())
+    {
+        // Don't try to be smart in MinOpts.
+        return llvm::Align(1);
+    }
+
+    return llvm::Align(getKnownAlignment(addr));
 }
 
 //------------------------------------------------------------------------
@@ -3293,6 +3372,7 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
     Value* addrValue = consumeAddressAndEmitNullCheck(blockOp);
 
     bool isVolatile = blockOp->IsVolatile();
+    llvm::Align alignment = getAddressAlignment(addrNode);
 
     // Check for the "initblk" operation ("dataNode" is either INIT_VAL or constant zero).
     if (blockOp->OperIsInitBlkOp())
@@ -3301,7 +3381,7 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
         {
             emitVolatileBlockFence(/* isLoad */ false);
         }
-        consumeInitValAndEmitInitBlk(dataNode, addrValue, layout, isVolatile);
+        consumeInitValAndEmitInitBlk(dataNode, addrValue, layout, alignment, isVolatile);
         return;
     }
 
@@ -3328,11 +3408,11 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
     }
     if (layout->HasGCPtr() && ((blockOp->gtFlags & GTF_IND_TGT_NOT_HEAP) == 0) && !addrNode->OperIs(GT_LCL_ADDR))
     {
-        storeObjAtAddress(addrValue, dataValue, layout, isVolatile);
+        storeObjAtAddress(addrValue, dataValue, layout, alignment, isVolatile);
     }
     else
     {
-        _builder.CreateAlignedStore(dataValue, addrValue, getBlockAccessAlignment(), isVolatile);
+        _builder.CreateAlignedStore(dataValue, addrValue, alignment, isVolatile);
     }
 }
 
@@ -4106,29 +4186,7 @@ bool Llvm::atomicsAcceptMisalignedAddresses() const
 bool Llvm::isAddressAligned(GenTree* addr, unsigned alignment)
 {
     assert(isPow2(alignment));
-
-    if (_compiler->opts.OptimizationDisabled())
-    {
-        // Don't try to be smart in MinOpts.
-        return false;
-    }
-
-    target_ssize_t offset;
-    _compiler->gtPeelOffsets(&addr, &offset);
-    if ((offset & (alignment - 1)) != 0)
-    {
-        return false;
-    }
-
-    if (addr->TypeIs(TYP_REF))
-    {
-        // All heap objects are aligned to at least the pointer size.
-        return alignment <= TARGET_POINTER_SIZE;
-    }
-
-    // TODO-LLVM-CQ: support array elements here using ARR_ADDR.
-    // TODO-LLVM-CQ: support static fields (using field sequences). Likewise with larger than pointer size fields.
-    return alignment == 1; // Any address is aligned to one byte.
+    return getAddressAlignment(addr) >= llvm::Align(alignment);
 }
 
 Value* Llvm::consumeInitVal(GenTree* initVal, uint8_t* pValue)
@@ -4145,20 +4203,22 @@ Value* Llvm::consumeInitVal(GenTree* initVal, uint8_t* pValue)
     return consumeValue(initVal->gtGetOp1(), Type::getInt8Ty(m_context->Context));
 }
 
-void Llvm::consumeInitValAndEmitInitBlk(GenTree* initVal, Value* addrValue, ClassLayout* layout, bool isVolatile)
+void Llvm::consumeInitValAndEmitInitBlk(
+    GenTree* initVal, Value* addrValue, ClassLayout* layout, llvm::Align alignment, bool isVolatile)
 {
     uint8_t constInitValue;
     Value* initValue = consumeInitVal(initVal, &constInitValue);
     if (initValue != nullptr)
     {
-        _builder.CreateMemSet(addrValue, initValue, layout->GetSize(), getBlockAccessAlignment(), isVolatile);
+        _builder.CreateMemSet(addrValue, initValue, layout->GetSize(), alignment, isVolatile);
         return;
     }
 
-    emitMemSet(addrValue, constInitValue, layout->GetSize(), isVolatile);
+    emitMemSet(addrValue, constInitValue, layout->GetSize(), alignment, isVolatile);
 }
 
-void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layout, bool isVolatile)
+void Llvm::storeObjAtAddress(
+    Value* baseAddress, Value* data, ClassLayout* layout, llvm::Align alignment, bool isVolatile)
 {
     StructDesc* structDesc = getStructDesc(layout->GetClassHandle());
     size_t fieldCount = structDesc->getFieldCount();
@@ -4182,7 +4242,7 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
                 unsigned offset = static_cast<unsigned>(dataLayout->getElementOffset(llvmFieldIndex).getFixedValue());
                 Value* fieldValue = _builder.CreateExtractValue(data, llvmFieldIndex);
                 Value* address = gepOrAddr(baseAddress, offset);
-                _builder.CreateAlignedStore(fieldValue, address, getBlockAccessAlignment(), isVolatile);
+                _builder.CreateAlignedStore(fieldValue, address, llvm::commonAlignment(alignment, offset), isVolatile);
             }
         }
         // The field at "endLlvmFieldIndex" is stored by the caller.
@@ -4215,7 +4275,8 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
 
             // recurse into struct, which stores the GC slots in it with a write barrier
             ClassLayout* fieldLayout = _compiler->typGetObjLayout(fieldDesc.getClassHandle());
-            storeObjAtAddress(address, fieldData, fieldLayout, isVolatile);
+            storeObjAtAddress(address, fieldData, fieldLayout, llvm::commonAlignment(alignment, fieldOffset),
+                              isVolatile);
 
             unsigned fieldEndSlot = min(slotCount, (fieldOffset + fieldLayout->GetSize()) / TARGET_POINTER_SIZE);
             for (unsigned slot = fieldOffset / TARGET_POINTER_SIZE; slot < fieldEndSlot; slot++)
@@ -4233,7 +4294,8 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
             }
             else
             {
-                _builder.CreateAlignedStore(fieldData, address, getBlockAccessAlignment(), isVolatile);
+                _builder.CreateAlignedStore(fieldData, address, llvm::commonAlignment(alignment, fieldOffset),
+                                            isVolatile);
             }
         }
     }
@@ -4257,9 +4319,9 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
     }
 }
 
-void Llvm::emitMemSet(Value* addr, uint8_t value, unsigned size, bool isVolatile)
+void Llvm::emitMemSet(Value* addr, uint8_t value, unsigned size, llvm::Align alignment, bool isVolatile)
 {
-    _builder.CreateMemSet(addr, _builder.getInt8(value), size, llvm::Align(1), isVolatile);
+    _builder.CreateMemSet(addr, _builder.getInt8(value), size, alignment, isVolatile);
 }
 
 void Llvm::emitJumpToThrowHelper(Value* jumpCondValue, CorInfoHelpFunc helperFunc DEBUGARG(GenTree* nodeThrowing))
