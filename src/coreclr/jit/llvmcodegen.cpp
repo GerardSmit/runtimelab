@@ -215,6 +215,10 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
     {
         if (llvm::isa<llvm::AllocaInst, llvm::FreezeInst>(*it))
             continue;
+        // The thread local addresses of the runtime flags are computed once, in the entry block.
+        if (auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(&*it);
+            intrinsic && (intrinsic->getIntrinsicID() == llvm::Intrinsic::threadlocal_address))
+            continue;
         auto* init = llvm::dyn_cast<llvm::StoreInst>(&*it);
         if (!init || !init->isSimple() || !llvm::isa<llvm::AllocaInst>(init->getPointerOperand()) ||
             (init->getValueOperand() == shadow))
