@@ -61,6 +61,15 @@ static void* test_literal(void)
 
 int main(void)
 {
+    // Both timestamps precede the current tick, one across wraparound.
+    clockTick = 3;
+    slots[0] = (Slot){1, 0, 1};
+    slots[1] = (Slot){2, 0, UINT32_MAX};
+    assert(victim(SLOT_BYTES) == 1);
+    slots[1].pins = 1;
+    assert(victim(SLOT_BYTES) == 0);
+    memset(slots, 0, sizeof slots);
+    clockTick = 0;
     void* literal = test_literal();
     for (unsigned i = 0; i < BANK_COUNT; i++)
     {

@@ -256,7 +256,9 @@ External Thumb calls use PC-relative calls to local absolute-address veneers, so
 can occupy any aligned slot. The linker resolves resident addresses and TLS offsets.
 The packer checks gate identity, payload sizes and instruction bytes outside literal relocations.
 The loader checks payload bounds and checksums, flushes data cache, invalidates instruction
-cache and selects unpinned victims with a bounded clock scan.
+cache and selects the least recently used unpinned, unlocked slot in the
+requested size class. It checks at most one pass over the class before
+falling back to nested restoration when enabled.
 
 Use trusted compiler-generated ARMv5TE Thumb objects, soft float, emulated exceptions and
 one ARM9 execution context. Keep storage, interrupts, GC, scheduling, constructors needed

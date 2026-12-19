@@ -11,7 +11,7 @@
 #endif
 
 typedef struct { uint32_t offset, size, checksum; } Bank;
-typedef struct { uint32_t bank, pins; bool used; } Slot;
+typedef struct { uint32_t bank, pins; unsigned recent; } Slot;
 
 #include "layout.h"
 
@@ -38,7 +38,6 @@ static _Alignas(32) unsigned char code[SLOT_COUNT][SLOT_BYTES];
 #endif
 #if SMALL_COUNT
 static _Alignas(32) unsigned char smallCode[SMALL_COUNT][SMALL_BYTES];
-static unsigned smallHand;
 #endif
 #define TOTAL_SLOTS (SLOT_COUNT + SMALL_COUNT)
 
@@ -54,7 +53,7 @@ static unsigned char* address(unsigned slot)
 static Activation stack[MAX_DEPTH];
 static Slot slots[TOTAL_SLOTS];
 static unsigned location[BANK_COUNT]; // 1-based, zero means absent
-static unsigned depth, hand;
+static unsigned depth, clockTick;
 static bool loading;
 volatile unsigned nds_loads, nds_hits, nds_peak, nds_fault;
 #if RESTORE_ON_RETURN
@@ -176,30 +175,33 @@ void* nds_literal(uintptr_t token)
 static unsigned victim(unsigned size)
 {
     unsigned begin = 0, count = SLOT_COUNT;
-    unsigned* cursor = &hand;
 #if SMALL_COUNT
     if (size <= SMALL_BYTES)
     {
         begin = SLOT_COUNT;
         count = SMALL_COUNT;
-        cursor = &smallHand;
     }
 #else
     (void)size;
 #endif
+    // Scan only this size class. Unsigned subtraction tolerates tick wrap.
+    // Age affects eviction order only, never pin or lock eligibility.
+    unsigned best = TOTAL_SLOTS, oldest = 0;
     for (unsigned i = begin; i < begin + count; i++)
+    {
         if (!slots[i].bank)
             return i;
-    for (unsigned i = 0; i < 2 * count; i++)
-    {
-        unsigned s = begin + *cursor;
-        *cursor = (*cursor + 1 == count) ? 0 : *cursor + 1;
-        if (slots[s].pins || locked[slots[s].bank - 1])
+        if (slots[i].pins || locked[slots[i].bank - 1])
             continue;
-        if (!slots[s].used)
-            return s;
-        slots[s].used = false;
+        unsigned age = clockTick - slots[i].recent;
+        if (best == TOTAL_SLOTS || age > oldest)
+        {
+            best = i;
+            oldest = age;
+        }
     }
+    if (best != TOTAL_SLOTS)
+        return best;
 #if RESTORE_ON_RETURN
     // At saturation every unlocked slot has live callers. Use the same
     // lane until the nested chain unwinds. Other pinned slots stay intact.
@@ -226,7 +228,21 @@ static void install(unsigned s, unsigned id, Bank b)
     if (!read_bank(b, dest))
         fail(2);
     uint32_t hash = 2166136261u;
-    for (unsigned i = 0; i < b.size; i++)
+    unsigned i = 0;
+    // The ARM9 size-optimized build otherwise branches for every byte.
+    // Keep the byte order and the tail identical to the packer.
+    for (; b.size - i >= 8; i += 8)
+    {
+        hash = (hash ^ dest[i + 0]) * 16777619u;
+        hash = (hash ^ dest[i + 1]) * 16777619u;
+        hash = (hash ^ dest[i + 2]) * 16777619u;
+        hash = (hash ^ dest[i + 3]) * 16777619u;
+        hash = (hash ^ dest[i + 4]) * 16777619u;
+        hash = (hash ^ dest[i + 5]) * 16777619u;
+        hash = (hash ^ dest[i + 6]) * 16777619u;
+        hash = (hash ^ dest[i + 7]) * 16777619u;
+    }
+    for (; i < b.size; i++)
         hash = (hash ^ dest[i]) * 16777619u;
     if (hash != b.checksum)
         fail(3);
@@ -321,7 +337,7 @@ uintptr_t nds_enter(unsigned index, uintptr_t caller)
     if ((offset & 3) || offset >= limit)
         fail(7);
     slots[s].pins++;
-    slots[s].used = true;
+    slots[s].recent = ++clockTick;
     frame.slot = s;
     stack[depth++] = frame;
     if (depth > nds_peak)
@@ -346,7 +362,7 @@ uintptr_t nds_leave(void)
             fail(13);
         install(a.slot, id, nds_directory[id]);
         slots[a.slot].pins = a.pins;
-        slots[a.slot].used = true;
+        slots[a.slot].recent = ++clockTick;
         nds_restores++;
         loading = false;
     }

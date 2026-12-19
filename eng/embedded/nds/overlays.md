@@ -142,7 +142,7 @@ Partition slots into disjoint pools. Within one pool all slots have equal size a
 
 For a pool of K slots, require a proper coloring of its conflict graph with at most K colors. The verifier checks the supplied assignment one edge at a time. Colors certify capacity, they do not prescribe runtime positions. Simultaneously live distinct banks, including phase locks, are pairwise conflicting and therefore have distinct colors. On a miss the new bank needs a different color from every live bank in its pool, so at most K minus one slots can be protected. This proves an eligible slot exists for every legal miss regardless of history. A coloring failure can be conservative. Reject this placement or try another grouping.
 
-Maintain one loaded copy per bank. Choose an empty slot first, then an unlocked zero-depth victim using a bounded clock scan. Set a reference bit on gate hits. Clear only usage bits while scanning and try at most two passes. Do not count direct calls within a pinned bank. Verify the bank-to-slot reverse map on every hit and invalidate the old mapping before overwrite. Treat a full scan without a victim as an invariant violation. No elapsed frame counter or per-method frequency table is needed. Budget the directory, gates, activation records and alignment in addition to the slot records.
+Maintain one loaded copy per bank. Within the requested size class, choose an empty slot first, then the least recently used unlocked slot with no live callers. Stamp a slot on entry and restoration. Unsigned age comparisons can wrap without affecting lock or pin safety. Verify the bank-to-slot reverse map on every hit and invalidate the old mapping before overwrite. If every unlocked slot has live callers, use nested restoration when enabled or report a fault. Budget the directory, gates, activation records and alignment in addition to the slot records.
 
 ## Runtime protocol
 
@@ -225,7 +225,7 @@ Run each applicable fixture with optimization, function merging and trimming ena
 
 | Fixture | Pass condition |
 | --- | --- |
-| Custom collection with 100 implementations, ten cyclic targets and a type missing from the profile | First-use dispatch is correct. The isolated one-slot, nine-slot LRU reference and ten-slot traces match the predicted counts. Verify clock eviction separately. |
+| Custom collection with 100 implementations, ten cyclic targets and a type missing from the profile | First-use dispatch is correct. The isolated one-slot, nine-slot LRU reference and ten-slot traces match the predicted counts. Verify eviction with pinned slots separately. |
 | Add one recursive interface edge through a resident visitor | Recompute conflicts. Reject a forced shared slot with a witness. Verify same-bank recursion does not consume another slot. |
 | All slot histories for small pools, including idle permutations, phase locks and repeated calls | Exhaustively check no legal miss lacks a victim. An invalid color certificate, missing variant or forced conflicting lock fails verification. |
 | Outer filter invokes a third bank before inner unwind, finally throws, native callback reenters | Preserve all still-live callers, release each pin exactly once or reject the unsupported path before publishing. |
