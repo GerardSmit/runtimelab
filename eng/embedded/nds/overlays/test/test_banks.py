@@ -89,6 +89,18 @@ class TestPlanner(unittest.TestCase):
         self.assertEqual(hot, cold)
         self.assertNotEqual(cold, one)
 
+    def test_cluster_hints(self):
+        def layout(order):
+            entries = [dict(name=name, size=size, calls=[], bank=None) for name, size in order]
+            sizes = banks.group(entries, 64, {}, clusters={'a': 1, 'b': 1, 'c': 1, 'd': 2})
+            self.assertLessEqual(max(sizes.values()), 64)
+            return {e['name']: e['bank'] for e in entries}
+        methods = [('a', 36), ('b', 20), ('c', 12), ('d', 8), ('cold', 4)]
+        ids = layout(methods)
+        self.assertEqual(ids, layout(reversed(methods)))
+        self.assertEqual(ids['a'], ids['b'])
+        self.assertEqual(len(set(ids.values())), 4)
+
     def test_page_config(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)
@@ -144,7 +156,8 @@ class TestPlanner(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)
             args = SimpleNamespace(out=path, image=path/'test.ram')
-            report = dict(layout_id=42, config={}, entries=[dict(name='Visit', bank='visitor')],
+            report = dict(layout_id=42, config={}, sizes={'visitor': 64}, summary={'cache': 96},
+                          entries=[dict(name='Visit', bank='visitor')],
                           trace=dict(nds_layout=0x2000000, nds_count=0x2000004, nds_dropped=0x2000008,
                                      nds_events=0x200000c, capacity=2))
             (path/'plan.json').write_text(json.dumps(report))
@@ -153,6 +166,9 @@ class TestPlanner(unittest.TestCase):
             args.image.write_bytes(ram)
             banks.profile(args)
             self.assertEqual(json.loads((path/'profile.json').read_text())['weights'], {'Visit': 1})
+            info = json.loads((path/'working-set.json').read_text())
+            self.assertEqual(info, dict(working_set_bytes=64, distinct_banks=1,
+                                        gate_misses=1, gate_load_bytes=64, cache_bytes=96))
             ram[8] = 1
             args.image.write_bytes(ram)
             with self.assertRaisesRegex(ValueError, 'truncated'):

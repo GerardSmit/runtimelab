@@ -200,6 +200,7 @@ because selected sections are retained. The plan considers candidates before lin
 | banks | Required groups of methods selected by full-match Python regular expressions. Ambiguous or unmatched rules fail. An empty object allows automatic grouping only. |
 | auto | Optional full-match expression for other candidates. Ineligible bodies stay resident and appear in the report. |
 | weights | Optional map from full method names to nonnegative counts for packing priority. |
+| clusters | Optional map from method names to positive integer group IDs. Methods in a group share automatic banks until the size limit requires a split. |
 | packHot | Optional boolean for mixed-size slots. Use the first automatic bank for weighted methods. |
 | pagesPerSlot | Optional page count per small slot. Defaults to 1. |
 | pageWeight | Maximum profile weight to pack into pages. Required when paging is enabled. |
@@ -270,15 +271,34 @@ The packager redirects global Thumb function symbols to four-byte resident Thumb
 Every 510 gates share a bridge to the ARM wrapper. The wrapper computes the ordinal from
 the gate PC. Only bank boundaries stay resident. The per-method offsets travel in the
 checksummed bank and the runtime checks them before branching.
+Use the profile command on a complete trace of a representative action.
+Compare the distinct bank size in `working-set.json` with cache capacity.
+The report counts gate misses. Use differences in `overlay_bytes` and
+`overlay_restore_bytes` for actual transfer sizes, including nested returns.
+`overlay_install_ticks` includes `overlay_read_ticks` and `overlay_verify_ticks`.
+All counters are unsigned and wrap. Subtract before converting ticks to seconds.
+
+Use the same cluster ID for methods that execute together. Named rules and
+the large hot bank take precedence. Unrelated methods cannot fill a cluster's
+unused space. Missing names are ignored, so check the new plan after a rebuild.
+Keep the rules only if both transitions and steady workloads improve.
+
 A gate saves the caller's return address in a bounded activation stack. It restores the
 original stack arguments, calls the pinned Thumb body and returns through resident cleanup.
 External Thumb calls use PC-relative calls to local absolute-address veneers, so a body
 can occupy any aligned slot. The linker resolves resident addresses and TLS offsets.
 The packer checks gate identity, payload sizes and instruction bytes outside literal relocations.
 The loader checks payload bounds and checksums, flushes data cache, invalidates instruction
-cache and selects the least recently used unpinned, unlocked slot in the
-requested size class. It checks at most one pass over the class before
-falling back to nested restoration when enabled.
+cache and selects an unpinned, unlocked slot in the requested size class.
+In paged caches, the loader biases age toward pages and smaller banks to
+avoid expensive reloads during bursts of calls. It checks at most one pass
+over the class before falling back to nested restoration when enabled.
+When a paged layout has at most 65,535 banks and entries, a 128-entry
+DTCM cache remembers gate targets. Hits require both an exact entry match
+and the original bank in that slot. Replacements return to normal lookup.
+Nested calls track how much of a suspended bank they overwrite, including
+deeper calls. On return the loader reads that prefix and validates the
+checksum of the complete bank before resuming execution.
 
 Use trusted compiler-generated ARMv5TE Thumb objects, soft float, emulated exceptions and
 one ARM9 execution context. Keep storage, interrupts, GC, scheduling, constructors needed

@@ -16,6 +16,7 @@ static unsigned char literal_rom[NDS_LITERAL_BYTES];
 static jmp_buf fault;
 static bool corrupt;
 static bool missing;
+static unsigned last_read;
 
 static _Noreturn void fail(unsigned reason)
 {
@@ -24,6 +25,7 @@ static _Noreturn void fail(unsigned reason)
 
 static bool read_bank(Bank b, unsigned char* dest)
 {
+    last_read = b.size;
     if (b.offset >= 4)
     {
         assert(b.offset + b.size <= NDS_LITERAL_BYTES);
@@ -84,9 +86,25 @@ int main(void)
         nds_directory[i] = (Bank){i, 8, hash};
     }
 #if PAGES_PER_SLOT > 1
+    // At similar ages prefer cheap pages over a full spill lane.
+    nds_directory[0].size = SMALL_BYTES;
+    clockTick = 10;
+    slots[SLOT_COUNT] = (Slot){1, 0, 1};
+    slots[SLOT_COUNT + PAGES_PER_SLOT] = (Slot){2, 0, 2};
+    slots[SLOT_COUNT + PAGES_PER_SLOT + 1] = (Slot){3, 0, 3};
+    assert(page_victim(PAGE_BYTES) == SLOT_COUNT + PAGES_PER_SLOT);
+    slots[SLOT_COUNT].recent = UINT32_MAX - SMALL_BYTES;
+    assert(page_victim(PAGE_BYTES) == SLOT_COUNT);
+    memset(slots, 0, sizeof slots);
+    clockTick = 0;
+    nds_directory[0].size = 8;
     // Pin the spill lane, then both pages in the other slot. A fourth
     // nested call must borrow the spill lane and restore its exact address.
     uintptr_t root = nds_enter(0, 40);
+    unsigned loads = nds_loads, hits = nds_hits;
+    assert(nds_enter(0, 49) == root);
+    assert(nds_hits == hits + 1 && nds_loads == loads && slots[location[0]-1].pins == 2);
+    assert(nds_leave() == 49 && slots[location[0]-1].pins == 1);
     uintptr_t left = nds_enter(1, 41);
     uintptr_t right = nds_enter(2, 42);
     assert(right == left + PAGE_BYTES);
@@ -136,6 +154,33 @@ int main(void)
     assert(nds_events[0] == 0x80000000 && nds_events[1] == 0x80000001 && nds_events[2] == 1);
     assert(nds_events[3] == 0x40000000);
     assert(nds_leave() == 123 && !depth);
+#if RESTORE_ON_RETURN && !SMALL_COUNT
+    // The grandchild writes farther than the child. Both restorations
+    // should read exactly the overwritten portion of their own bank.
+    memset(slots, 0, sizeof slots);
+    memset(location, 0, sizeof location);
+    Bank initial[BANK_COUNT];
+    memcpy(initial, nds_directory, sizeof initial);
+    for (unsigned id = 0; id < BANK_COUNT; id++)
+    {
+        unsigned size = id == 0 ? 128 : id == 3 ? 64 : 8;
+        nds_directory[id].size = size;
+        for (unsigned j = 8; j < size; j++)
+            nds_directory[id].checksum *= 16777619u;
+    }
+    nds_enter(0, 1);
+    nds_enter(1, 2);
+    nds_enter(2, 3);
+    nds_enter(1, 4);
+    nds_enter(3, 5);
+    assert(nds_leave() == 5 && last_read == 8);
+    assert(nds_leave() == 4);
+    assert(nds_leave() == 3 && last_read == 64);
+    assert(nds_leave() == 2 && nds_leave() == 1);
+    memcpy(nds_directory, initial, sizeof initial);
+    memset(slots, 0, sizeof slots);
+    memset(location, 0, sizeof location);
+#endif
 #if SMALL_COUNT
     // Keep a full-size caller resident while small banks evict each other.
     assert(!location[3]);

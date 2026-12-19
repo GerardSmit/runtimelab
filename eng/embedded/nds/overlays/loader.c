@@ -6,8 +6,12 @@
 #include <string.h>
 #ifndef NDS_OVERLAY_TEST
 #include <nds.h>
+#include <calico/system/tick.h>
 #include <calico/nds/nitrorom.h>
 #include <calico/arm/cache.h>
+#define PROFILE_CLOCK() ((unsigned)tickGetCount())
+#else
+#define PROFILE_CLOCK() 0u
 #endif
 
 typedef struct { uint32_t offset, size, checksum; } Bank;
@@ -21,8 +25,10 @@ typedef struct { uint32_t bank, pins; unsigned recent; } Slot;
 
 #if defined(ARM9) && !defined(NDS_OVERLAY_TEST) && PAGES_PER_SLOT > 1
 #define GATE_CODE __attribute__((section(".itcm.nds_overlay")))
+#define GATE_DATA __attribute__((section(".sbss.nds_overlay")))
 #else
 #define GATE_CODE
+#define GATE_DATA
 #endif
 
 typedef struct
@@ -31,7 +37,13 @@ typedef struct
     uint16_t slot;
 #if RESTORE_ON_RETURN
     uint16_t pins;
-    unsigned suspended;
+#if BANK_COUNT <= UINT16_MAX && SLOT_BYTES <= 262140 && NDS_WORD_CHECKSUM
+    uint16_t suspended, overwritten;
+#define EXTENT_UNIT 4u
+#else
+    unsigned suspended, overwritten;
+#define EXTENT_UNIT 1u
+#endif
 #endif
 } Activation;
 
@@ -71,12 +83,25 @@ static unsigned char* address(unsigned slot)
     return code[slot];
 }
 
+#if MAX_DEPTH <= 128
+static Activation stack[MAX_DEPTH] GATE_DATA;
+#else
 static Activation stack[MAX_DEPTH];
-static Slot slots[TOTAL_SLOTS];
-static uint8_t location[BANK_COUNT]; // 1-based, zero means absent
+#endif
+// Bounded by the 8-bit slot index. Only the CPU reads these records.
+static Slot slots[TOTAL_SLOTS] GATE_DATA;
+// One-based slot indices, zero means absent. Bound DTCM usage on large builds.
+#if BANK_COUNT <= 1280
+static uint8_t location[BANK_COUNT] GATE_DATA;
+#else
+static uint8_t location[BANK_COUNT];
+#endif
 _Static_assert(TOTAL_SLOTS <= UINT8_MAX, "overlay location overflow");
-static unsigned depth, clockTick;
-static bool loading;
+static unsigned depth GATE_DATA, clockTick GATE_DATA;
+static bool loading GATE_DATA;
+// Cumulative ARM9 ticks. Install time includes the read and verification.
+volatile unsigned overlay_install_ticks, overlay_read_ticks, overlay_verify_ticks;
+volatile unsigned overlay_bytes, overlay_restore_bytes;
 volatile unsigned nds_loads, nds_hits, nds_peak, nds_fault;
 #if RESTORE_ON_RETURN
 volatile unsigned nds_restores;
@@ -101,7 +126,7 @@ static void record(unsigned event)
 
 #ifndef NDS_OVERLAY_TEST
 static NitroRom* rom;
-static Thread* owner;
+static Thread* owner GATE_DATA;
 static int file;
 static unsigned length;
 
@@ -198,7 +223,7 @@ void* nds_literal(uintptr_t token)
 // A slot holds one whole bank or independent pages. Keep the first
 // small slot whole so saturation can always spill one caller in LIFO
 // order, even if every other slot contains several active methods.
-static unsigned page_victim(unsigned size)
+static GATE_CODE unsigned page_victim(unsigned size)
 {
     unsigned best = SLOT_COUNT, oldest = 0;
     bool found = false;
@@ -227,6 +252,15 @@ static unsigned page_victim(unsigned size)
                     continue;
                 i = base;
                 age = youngest;
+            }
+            // Among the unpinned candidates prefer cheap refills during
+            // bursts of cold calls. One tick per 16 bytes keeps the bias
+            // bounded: an unused full slot will still age out.
+            if (age != UINT32_MAX && age < UINT32_MAX - SMALL_BYTES)
+            {
+                unsigned cost = whole && slots[base].bank ? nds_directory[slots[base].bank - 1].size : 0;
+                if (cost < SMALL_BYTES)
+                    age += (SMALL_BYTES - cost) >> 4;
             }
             if (!found || age > oldest)
             {
@@ -286,10 +320,10 @@ static __attribute__((noinline)) unsigned victim(unsigned size)
     fail(1);
 }
 
-static void install(unsigned s, unsigned id, Bank b)
+static void install(unsigned s, unsigned id, Bank b, unsigned bytes)
 {
     loading = true;
-    if (!b.size || b.size > SLOT_BYTES || location[id] || s >= TOTAL_SLOTS)
+    if (!bytes || bytes > b.size || b.size > SLOT_BYTES || location[id] || s >= TOTAL_SLOTS)
         fail(12);
 #if SMALL_COUNT
     if ((s >= SLOT_COUNT) != (b.size <= SMALL_BYTES))
@@ -314,14 +348,32 @@ static void install(unsigned s, unsigned id, Bank b)
         location[slots[s].bank - 1] = 0;
     slots[s].bank = 0;
     unsigned char* dest = address(s);
-    if (!read_bank(b, dest))
+    // A suspended bank's untouched suffix remains in the same slot. Read
+    // only the overwritten prefix, but verify the entire restored bank.
+    unsigned started = PROFILE_CLOCK();
+    Bank transfer = b;
+    transfer.size = bytes;
+    if (!read_bank(transfer, dest))
         fail(2);
+    unsigned loaded = PROFILE_CLOCK();
+    overlay_read_ticks += loaded - started;
+    overlay_bytes += bytes;
     uint32_t hash = 2166136261u;
     unsigned i = 0;
 #if NDS_WORD_CHECKSUM
     // Bank code and entry offsets are both little-endian, word aligned.
     if (b.size & 3)
         fail(12);
+    const uint32_t prime = 16777619u;
+    for (; b.size - i >= 16; i += 16)
+    {
+        uint32_t words[4];
+        memcpy(words, __builtin_assume_aligned(dest + i, 4), sizeof(words));
+        hash = (hash ^ words[0]) * prime;
+        hash = (hash ^ words[1]) * prime;
+        hash = (hash ^ words[2]) * prime;
+        hash = (hash ^ words[3]) * prime;
+    }
     for (; i < b.size; i += 4)
     {
         uint32_t word;
@@ -347,13 +399,15 @@ static void install(unsigned s, unsigned id, Bank b)
 #endif
     if (hash != b.checksum)
         fail(3);
-    unsigned span = (b.size + 31u) & ~31u;
+    overlay_verify_ticks += PROFILE_CLOCK() - loaded;
+    unsigned span = (bytes + 31u) & ~31u;
     armDCacheFlush(dest, span);
     armICacheInvalidate(dest, span);
     (void)span;
     slots[s].bank = id + 1;
     location[id] = s + 1;
     nds_loads++;
+    overlay_install_ticks += PROFILE_CLOCK() - started;
 }
 
 void nds_preload(void)
@@ -370,22 +424,48 @@ void nds_preload(void)
         unsigned s = victim(b.size);
         if (slots[s].pins)
             fail(11);
-        install(s, id, b);
+        install(s, id, b, b.size);
         loading = false;
     }
 }
+
+// A gate target is immutable for a given bank and slot. Cache the
+// resolved address, but check the current slot owner on every hit. A
+// replacement (including a whole-bank spill over small pages) must go
+// through the ordinary loader and checksum path before reuse.
+#if PAGES_PER_SLOT > 1 && ENTRY_COUNT <= UINT16_MAX && BANK_COUNT <= UINT16_MAX
+#define NDS_GATE_CACHE 1
+typedef struct { uintptr_t target; uint16_t index, bank; uint8_t slot; } GateTarget;
+static GateTarget targets[128] GATE_DATA;
+#endif
 
 GATE_CODE uintptr_t nds_enter(unsigned index, uintptr_t caller)
 {
 #ifndef NDS_OVERLAY_TEST
     unsigned mode;
     __asm__ volatile ("mrs %0, cpsr" : "=r"(mode));
-    if (((mode & 31) != 31 && (mode & 31) != 16) || (owner && owner != threadGetSelf()))
+    Thread* current = threadGetSelf();
+    if (((mode & 31) != 31 && (mode & 31) != 16) || (owner && owner != current))
         fail(4);
-    owner = threadGetSelf();
+    owner = current;
 #endif
     if (loading || depth >= MAX_DEPTH || index >= ENTRY_COUNT)
         fail(5);
+#ifdef NDS_GATE_CACHE
+    GateTarget* cached = &targets[(index ^ (index >> 7)) & 127];
+    if (cached->bank && cached->index == index && slots[cached->slot].bank == cached->bank)
+    {
+        unsigned slot = cached->slot;
+        slots[slot].pins++;
+        slots[slot].recent = ++clockTick;
+        stack[depth++] = (Activation){.caller = caller, .slot = slot};
+        if (depth > nds_peak)
+            nds_peak = depth;
+        nds_hits++;
+        record(index);
+        return cached->target;
+    }
+#endif
     // Profile-packed gates start with a short, directly indexed hot prefix.
     unsigned id = 0, end = BANK_COUNT;
 #ifdef PREFIX_COUNT
@@ -427,10 +507,11 @@ GATE_CODE uintptr_t nds_enter(unsigned index, uintptr_t caller)
         {
             frame.suspended = slots[s].bank;
             frame.pins = slots[s].pins;
+            frame.overwritten = b.size / EXTENT_UNIT;
             slots[s].pins = 0;
         }
 #endif
-        install(s, id, b);
+        install(s, id, b, b.size);
     }
     unsigned limit = b.size - 4u * count;
     uint32_t offset;
@@ -444,7 +525,11 @@ GATE_CODE uintptr_t nds_enter(unsigned index, uintptr_t caller)
     if (depth > nds_peak)
         nds_peak = depth;
     loading = false;
-    return (uintptr_t)(address(s) + offset) | 1;
+    uintptr_t target = (uintptr_t)(address(s) + offset) | 1;
+#ifdef NDS_GATE_CACHE
+    *cached = (GateTarget){target, index, id + 1, s};
+#endif
+    return target;
 }
 
 GATE_CODE uintptr_t nds_leave(void)
@@ -461,7 +546,24 @@ GATE_CODE uintptr_t nds_leave(void)
         unsigned id = a.suspended - 1;
         if (slots[a.slot].pins || id >= BANK_COUNT || !a.pins)
             fail(13);
-        install(a.slot, id, nds_directory[id]);
+        // A deeper call may have written past its immediate caller's end.
+        // Carry the largest extent up the chain for this slot, even across
+        // intervening hits and calls using other slots.
+        for (unsigned i = depth; i; i--)
+        {
+            Activation* outer = &stack[i - 1];
+            if (outer->slot == a.slot && outer->suspended)
+            {
+                if (outer->overwritten < a.overwritten)
+                    outer->overwritten = a.overwritten;
+                break;
+            }
+        }
+        Bank b = nds_directory[id];
+        unsigned overwritten = a.overwritten * EXTENT_UNIT;
+        unsigned bytes = overwritten < b.size ? overwritten : b.size;
+        install(a.slot, id, b, bytes);
+        overlay_restore_bytes += bytes;
         slots[a.slot].pins = a.pins;
         slots[a.slot].recent = ++clockTick;
         nds_restores++;

@@ -359,7 +359,7 @@ def verify(graph, colors, n):
                 f'NDS170 invalid capacity certificate for {bank}')
 
 
-def group(entries, limit, weights, hot_limit=0, page=0, threshold=0):
+def group(entries, limit, weights, hot_limit=0, page=0, threshold=0, clusters=None):
     """Pack optional candidates together, keeping frequently visited methods adjacent."""
     automatic = [e for e in entries if e['bank'] is None]
     sizes = {}
@@ -378,6 +378,25 @@ def group(entries, limit, weights, hot_limit=0, page=0, threshold=0):
         if used:
             sizes['@0'] = used
             automatic = [e for e in automatic if e['bank'] is None]
+    # Cluster hints describe methods executed together in a recorded phase.
+    # Split growing clusters at the slot limit. Keep the spare space private
+    # so unrelated cold calls cannot evict other phases by accident.
+    if clusters:
+        groups = {}
+        for e in automatic:
+            label = clusters.get(e['name'])
+            if label and e['size'] + 4 <= limit:
+                groups.setdefault(label, []).append(e)
+        for label in sorted(groups):
+            bank = None
+            for e in sorted(groups[label], key=lambda x: (-x['size'], x['name'])):
+                if bank is None or sizes[bank] + e['size'] + 4 > limit:
+                    bank = f'@{len(sizes)}'
+                    sizes[bank] = 0
+                e['bank'] = bank
+                sizes[bank] += e['size'] + 4
+        automatic = [e for e in automatic if e['bank'] is None]
+    private = set(sizes) if clusters else set()
     pages = {}
     for e in sorted(automatic, key=lambda e: (-weights.get(e['name'], 0), -e['size'], e['name'])):
         # Give less frequent profiled methods a smaller transfer unit. Keep
@@ -387,7 +406,7 @@ def group(entries, limit, weights, hot_limit=0, page=0, threshold=0):
         capacity = page if compact else limit
         related = {owners[c] for c in e['calls'] if c in owners}
         choices = [b for b in (pages if compact else sizes)
-                   if sizes[b] + e['size'] + 4 <= capacity and (compact or b not in pages)]
+                   if b not in private and sizes[b] + e['size'] + 4 <= capacity and (compact or b not in pages)]
         if choices:
             bank = max(choices, key=lambda b: (b in related, sizes[b]))
         else:
@@ -403,7 +422,7 @@ def group(entries, limit, weights, hot_limit=0, page=0, threshold=0):
 def plan(args):
     config = json.loads(args.rules.read_text())
     optional = {'auto', 'weights', 'preload', 'noIo', 'closedCalls', 'restoreOnReturn', 'smallSlots', 'smallBytes', 'packHot'}
-    optional.update({'pagesPerSlot', 'pageWeight'})
+    optional.update({'pagesPerSlot', 'pageWeight', 'clusters'})
     require(set(config) - optional == {'slots', 'bytes', 'depth', 'banks', 'reserve'},
             'Expected slots, bytes per slot, depth, reserve and banks')
     slots, limit, depth, reserve = (config[k] for k in ('slots', 'bytes', 'depth', 'reserve'))
@@ -423,6 +442,9 @@ def plan(args):
     require(type(config.get('closedCalls', False)) is bool, 'Expected boolean closedCalls')
     auto = config.get('auto')
     weights = config.get('weights', {})
+    clusters = config.get('clusters', {})
+    require(isinstance(clusters, dict) and all(type(x) is int and x > 0 for x in clusters.values()),
+            'NDS110 clusters must map method names to positive integers')
     pack_hot = config.get('packHot', False)
     pages = config.get('pagesPerSlot', 1)
     threshold = config.get('pageWeight', 0)
@@ -504,7 +526,7 @@ def plan(args):
             'NDS130 no movable entries or duplicate gate')
     banks = {b: {} for b in rules}
     banks.update({b: {} for b in group(entries, unit or limit, weights, limit if pack_hot else 0,
-                                       (unit//pages & ~31) if pages > 1 else 0, threshold)})
+                                       (unit//pages & ~31) if pages > 1 else 0, threshold, clusters)})
     bank_ids = {b: i for i, b in enumerate(banks)}
     for i, e in enumerate(entries):
         e['section'] = i
@@ -713,6 +735,16 @@ def profile(args):
             events.append(dict(enter=e['name'], bank=e['bank'], miss=bool(event >> 31)))
     require(not stack, 'Capture at a quiescent boundary')
     config = report['config']
+    used = {e['bank'] for e in events if 'enter' in e}
+    loads = [e['bank'] for e in events if e.get('miss')]
+    sizes = report['sizes']
+    # Gate misses do not include synchronous caller restoration. Use the
+    # device byte counter for total I/O, including partial restores.
+    summary = dict(working_set_bytes=sum(sizes[b] for b in used),
+                   distinct_banks=len(used), gate_misses=len(loads),
+                   gate_load_bytes=sum(sizes[b] for b in loads),
+                   cache_bytes=report['summary']['cache'])
+    (args.out/'working-set.json').write_text(json.dumps(summary, indent=2))
     config['weights'] = dict(weights)
     (args.out/'profile.json').write_text(json.dumps(config, indent=2))
     (args.out/'events.json').write_text(json.dumps(events, indent=2))
