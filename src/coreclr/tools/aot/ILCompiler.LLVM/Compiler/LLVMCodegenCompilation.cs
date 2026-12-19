@@ -32,6 +32,8 @@ namespace ILCompiler
         private readonly HashSet<Utf8String> _orderedMethods;
         private readonly string _methodOrder;
         private string _outputFile;
+        private readonly string _targetCpu;
+        private readonly string _targetFeatures;
 
         internal LLVMCodegenConfigProvider Options { get; }
         internal new LLVMCodegenNodeFactory NodeFactory { get; }
@@ -59,6 +61,9 @@ namespace ILCompiler
             _parallelOptions = new() { MaxDegreeOfParallelism = parallelism };
             NodeFactory = nodeFactory;
             Options = options;
+            (_targetCpu, _targetFeatures) = nodeFactory.Target.IsWasm
+                ? (null, null)
+                : LlvmTargetFeatures.Get(nodeFactory.Target.Architecture, instructionSetSupport);
 
             if (!nodeFactory.Target.IsWasm && orderFile != null)
             {
@@ -94,6 +99,8 @@ namespace ILCompiler
                 EmitObject(dumper);
                 FinishModules();
                 File.WriteAllText(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "target.txt"), Options.Target);
+                // The arguments of clang which select the CPU and the features of the compilation.
+                File.WriteAllText(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "cpu.txt"), GetClangCpuArguments());
             }
 
             // The list is complete only now: the module of the debug info is added after the others are finished,
@@ -414,13 +421,23 @@ namespace ILCompiler
             }
         }
 
+        private string GetClangCpuArguments()
+        {
+            var arguments = new List<string>();
+            if (_targetCpu != null)
+                arguments.Add($"-Xclang -target-cpu -Xclang {_targetCpu}");
+            if (_targetFeatures != null)
+                arguments.AddRange(_targetFeatures.Split(',').Select(feature => $"-Xclang -target-feature -Xclang {feature}"));
+            return string.Join(' ', arguments);
+        }
+
         private CorInfoImpl CreateModuleCompilationContext(string kind, CorInfoLlvmSingleThreadedCompilationContextFlags flags = 0)
         {
             CorInfoImpl corInfo = new CorInfoImpl(this);
             // Remove .tmp, then remove .o
             string outputFilePath = Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), $".{kind}{Options.ModuleExtension}");
 
-            corInfo.JitStartSingleThreadedCompilation(flags, outputFilePath, Options.Target, Options.DataLayout);
+            corInfo.JitStartSingleThreadedCompilation(flags, outputFilePath, Options.Target, Options.DataLayout, _targetCpu, _targetFeatures);
             _compilationResults.Add(outputFilePath);
             return corInfo;
         }

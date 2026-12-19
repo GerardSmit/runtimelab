@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The microbenchmarks. run-bench.py publishes this project once per compiler and sets Codegen to "ryujit"
+       (NativeAOT) or "llvm" (NativeAOT-LLVM). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+    <PublishAot>true</PublishAot>
+    <SelfContained>true</SelfContained>
+    <OptimizationPreference>Speed</OptimizationPreference>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Codegen)' == 'llvm'">
+    <NativeCodeGen>llvm</NativeCodeGen>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(BenchSourceDir)/*.cs" />
+  </ItemGroup>
+
+  <!-- Extra compiler arguments for experiments, separated by semicolons, e.g. a codegenopt option. -->
+  <ItemGroup>
+    <IlcArg Include="$(ExtraIlcArgs)" Condition="'$(ExtraIlcArgs)' != ''" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Codegen)' == 'llvm'">
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+  </ItemGroup>
+
+</Project>
