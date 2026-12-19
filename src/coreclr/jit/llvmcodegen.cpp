@@ -597,6 +597,14 @@ void Llvm::annotateFunctions()
                 }
             }
 
+            // Callers pass the shadow stack at the end of their frame, which is aligned to the pointer size.
+            if ((funcIdx != ROOT_FUNC_IDX) || _compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
+            {
+                llvmFunc->addParamAttr(SHADOW_STACK_ARG_INDEX,
+                                       llvm::Attribute::getWithAlignment(m_context->Context,
+                                                                         llvm::Align(TARGET_POINTER_SIZE)));
+            }
+
             if (funcIdx == ROOT_FUNC_IDX)
             {
                 // Mark the return buffer dereferenceable.
@@ -605,6 +613,22 @@ void Llvm::annotateFunctions()
                     unsigned argNum = _compiler->lvaGetDesc(m_info->compRetBuffArg)->lvLlvmArgNum;
                     unsigned derefSize = m_info->compCompHnd->getClassSize(m_info->compMethodInfo->args.retTypeClass);
                     addDerefAttr(llvmFunc, argNum, derefSize, /* mayBeNull */ true);
+                }
+
+                // Objects are aligned to the pointer size. The "this" object is not marked non-null: a call (not
+                // callvirt) on a null receiver, or a delegate closed over null, is valid in .NET.
+                if (!_compiler->opts.IsReversePInvoke())
+                {
+                    for (unsigned lclNum = 0; lclNum < m_info->compArgsCount; lclNum++)
+                    {
+                        LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
+                        if (varDsc->lvIsParam && (varDsc->TypeGet() == TYP_REF))
+                        {
+                            llvmFunc->addParamAttr(varDsc->lvLlvmArgNum,
+                                                   llvm::Attribute::getWithAlignment(m_context->Context,
+                                                                                     llvm::Align(TARGET_POINTER_SIZE)));
+                        }
+                    }
                 }
 
                 // Mark implicit byrefs dereferenceable.
