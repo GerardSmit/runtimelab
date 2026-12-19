@@ -3176,6 +3176,10 @@ Instruction* Llvm::emitIndirLoadOrStore(
         {
             load->setAtomic(llvm::AtomicOrdering::Acquire);
         }
+        else if (!isVolatile)
+        {
+            annotateIndirLoad(indir, load);
+        }
         return load;
     }
 
@@ -3191,6 +3195,54 @@ Instruction* Llvm::emitIndirLoadOrStore(
         store->setAtomic(llvm::AtomicOrdering::Release);
     }
     return store;
+}
+
+//------------------------------------------------------------------------
+// annotateIndirLoad: Describe what the JIT knows about the loaded value.
+//
+// Arguments:
+//    indir - The "GT_IND" node
+//    load  - The (non-volatile) load emitted for it, or the faulting
+//            instruction that stands in for it
+//
+// Notes:
+//    "GTF_IND_INVARIANT" marks loads of memory that never changes once it is
+//    initialized (method tables, vtable slots, dispatch cells, read-only data),
+//    which LLVM can then keep across calls and stores: "!invariant.load".
+//    "GTF_IND_NONNULL" becomes "!nonnull" (only valid for a pointer-typed
+//    load). Array and string lengths are never negative: "!range".
+//
+void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
+{
+    if (!indir->OperIs(GT_IND))
+    {
+        return;
+    }
+
+    llvm::LLVMContext& context = m_context->Context;
+    bool isLoadInst = llvm::isa<llvm::LoadInst>(load);
+    if (isLoadInst && indir->IsInvariantLoad())
+    {
+        load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(context, {}));
+    }
+    if (isLoadInst && ((indir->gtFlags & GTF_IND_NONNULL) != 0) && load->getType()->isPointerTy())
+    {
+        load->setMetadata(llvm::LLVMContext::MD_nonnull, llvm::MDNode::get(context, {}));
+    }
+    if (load->getType()->isIntegerTy(32) && m_arrayLengthLoads.Lookup(indir))
+    {
+        llvm::APInt zero(32, 0);
+        llvm::APInt limit = llvm::APInt::getSignedMinValue(32);
+        if (auto* call = llvm::dyn_cast<llvm::CallBase>(load))
+        {
+            // "callbr" cannot carry range metadata.
+            call->addRetAttr(llvm::Attribute::get(context, llvm::Attribute::Range, llvm::ConstantRange(zero, limit)));
+        }
+        else
+        {
+            load->setMetadata(llvm::LLVMContext::MD_range, llvm::MDBuilder(context).createRange(zero, limit));
+        }
+    }
 }
 
 //------------------------------------------------------------------------
