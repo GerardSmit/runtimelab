@@ -132,6 +132,14 @@ A console app with n-body, source-generated JSON and a dictionary and strings lo
 
 The differences between the rows of the time columns are within the noise of the machine. In headless Chrome, the first load of the same app until `Main` returned took at least 134 ms with `-O3` and 84 ms with `-O2` (18 loads each, most of them slower because of other builds). The Package smoke test of issue #343 gave 3,483,986 bytes at `-O3` and 3,426,564 at `-O2` (-1.6%), the Blazor template 12,433,197 and 12,283,629 (-1.2%).
 
+### WebAssembly SIMD
+
+```xml
+<WasmEnableSIMD>false</WasmEnableSIMD>
+```
+
+Browser and WASI builds use WebAssembly SIMD by default. It adds 35-41 KB to `dotnet.native.wasm` (0.6-1.4% of the brotli download). In return, span and vector paths run 2 to 10 times faster (`Span.IndexOf` on 16 MiB: 1.7 ms against 17.8 ms), and a Workers request that searches and compares 1 MiB buffers uses 5-6 ms of CPU instead of 44-47 ms. Set the property to `false` only for a runtime without SIMD or when every byte counts and the app does not process much data.
+
 ### Native debug symbols
 
 ```xml
