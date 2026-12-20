@@ -546,6 +546,14 @@ void Llvm::annotateFunctions()
         if (!m_context->TargetCpu.empty())
         {
             llvmFunc->addFnAttr("target-cpu", m_context->TargetCpu);
+
+            // Without a tuning CPU, "x86-64-v2" and the other levels take the tuning of the Intel CPUs
+            // that LLVM models, which spells a rotate as a funnel shift ("shld") that has a higher
+            // latency than "rol", for instance.
+            if (m_context->Module.getTargetTriple().isX86())
+            {
+                llvmFunc->addFnAttr("tune-cpu", "generic");
+            }
         }
         if (!m_context->TargetFeatures.empty())
         {
