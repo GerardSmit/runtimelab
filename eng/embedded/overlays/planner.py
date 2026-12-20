@@ -2,17 +2,35 @@
 # Licensed to the .NET Foundation under one or more agreements.
 # The .NET Foundation licenses this file to you under the MIT license.
 
-"""Plan and package position-independent ARMv5TE Thumb banks from ILC objects."""
+"""Plan and package movable code banks from ILC objects for the embedded code overlay cache.
+
+The console backend, eng/embedded/<target>/overlays/backend.py, supplies the CPU-specific call
+relocation and gate, the linker script, the storage layout and its defaults (see README.md).
+"""
 
 import argparse
 from collections import defaultdict
 import hashlib
+import importlib.util
 import json
-import mmap
 from pathlib import Path
 import re
 import struct
 import sys
+
+ENGINEERING = Path(__file__).resolve().parents[1]
+
+
+def load_backend(target):
+    """Load eng/embedded/<target>/overlays/backend.py."""
+    require(re.fullmatch(r'[a-z0-9]+', target or ''), f'OVL100 invalid overlay target {target}')
+    path = ENGINEERING/target/'overlays'/'backend.py'
+    require(path.is_file(), f'OVL100 {target} has no code overlay backend')
+    spec = importlib.util.spec_from_file_location(f'overlay_backend_{target}', path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def require(condition, message):
@@ -25,13 +43,13 @@ def string(data, index):
 
 
 class Elf:
-    """Little-endian ARM ELF32, normal section numbering, a single symbol table."""
+    """Little-endian ELF32 of the backend's machine, normal section numbering, a single symbol table."""
 
-    def __init__(self, path, kind):
+    def __init__(self, path, kind, backend):
         self.path = path
         self.raw = bytearray(path.read_bytes())
-        require(self.raw[:6] == b'\x7fELF\x01\x01' and self.read('HH', 16) == (kind, 40),
-                f'NDS130 expected ARM ELF32 {path}')
+        require(self.raw[:6] == b'\x7fELF\x01\x01' and self.read('HH', 16) == (kind, backend.MACHINE),
+                f'OVL130 expected {backend.MACHINE_NAME} ELF32 {path}')
         self.start, = self.read('I', 32)
         size, count, self.strings = self.read('HHH', 46)
         require(size == 40 and count > 0, 'Unsupported ELF sections')
@@ -57,7 +75,7 @@ class Elf:
             for _, r in struct.iter_unpack('<II', self.data(i)):
                 _, _, _, info, dest = self.symbols[r >> 8]
                 # Local section references can bypass a permanent entry point.
-                if info >> 4 == 0 and h[7] != dest and self.headers[h[7]][1] != 0x70000001:
+                if info >> 4 == 0 and h[7] != dest and self.headers[h[7]][1] != backend.UNWIND_SECTION:
                     self.blocked.add(dest)
 
     def read(self, fmt, offset):
@@ -93,101 +111,10 @@ class Elf:
         out.write_bytes(self.raw)
 
 
-# Only helpers known to have no managed callbacks. Other targets are
-# conservatively assumed capable of reaching every exported gate.
-HELPER = re.compile(r'__aeabi_(read_tp|[fd](cmp(eq|lt|gt|le|ge|un)|add|sub|mul|div)|'
-                    r'[iu]2[fd]|mem(clr|set|cpy|move)(4|8)?)|'
-                    r'__atomic_(load|store)_4|__sync_synchronize|RhpFailFastForStackOverflow|'
-                    r'Rhp(GcPoll|WaitForGC2)')
-
-
-def relocate(elf, i, restore=False, local=None):
-    """Resolve Thumb calls to the same bank directly, and all others via veneers."""
-    body = elf.data(i)
-    body.extend(bytes(-len(body) % 4))
-    relocations = bytearray()
-    targets = {}
-    calls = set()
-    patched = set()
-    for pos, ref in struct.iter_unpack('<II', elf.data(elf.rels[i]) if i in elf.rels else b''):
-        name, _, _, info, section = elf.symbols[ref >> 8]
-        kind = ref & 255
-        # A materialized address of the body would bypass the gate after
-        # an eviction. Only relative calls can use a bank-local address.
-        require(pos + 4 <= elf.headers[i][5] and (section != i or kind == 10) and kind in (2, 10, 108),
-                f'NDS130 unsafe relocation {kind} in {elf.names[i]}')
-        if kind != 10:
-            relocations.extend(struct.pack('<II', pos, ref))
-            continue
-        require(body[pos:pos+4] == b'\xff\xf7\xfe\xff' and info >> 4 and name,
-                f'NDS130 unsupported Thumb call to {name}')
-        if not HELPER.fullmatch(name):
-            calls.add(name)
-        if local is not None and name in local:
-            # The caller pins the entire bank, including the target. A
-            # suspended bank is restored at the same address before return.
-            delta = local[name] - pos - 4
-            require(delta % 2 == 0 and -(1 << 22) <= delta < (1 << 22),
-                    'NDS140 local call out of range')
-            struct.pack_into('<HH', body, pos, 0xf000 | ((delta >> 12) & 2047), 0xf800 | ((delta >> 1) & 2047))
-            patched.add(pos)
-            continue
-        if name not in targets:
-            targets[name] = len(body)
-            # bx pc / nop / ldr pc,[pc,#-4] / .word target
-            # ARMv5 interworking without clobbering an argument register.
-            relocations.extend(struct.pack('<II', len(body)+8, (ref & ~255) | 2))
-            body.extend(struct.pack('<HHII', 0x4778, 0x46c0, 0xe51ff004, 0))
-        delta = targets[name] - pos - 4
-        patched.add(pos)
-        require(0 <= delta < 1 << 22, 'NDS140 veneer out of range')
-        struct.pack_into('<HH', body, pos, 0xf000 | (delta >> 12), 0xf800 | ((delta >> 1) & 2047))
-
-    # Scan only instruction ranges (LLVM marks literal pools with $d).
-    marks = sorted((elf.symbols[j][1], elf.symbols[j][0][:2]) for j in elf.owners[i]
-                   if elf.symbols[j][0].startswith('$'))
-    require(marks and marks[0] == (0, '$t'), 'NDS130 expected Thumb mapping symbols')
-    marks.append((elf.headers[i][5], ''))
-    local_calls = set()
-    starts = set()
-    for (pos, mode), (end, _) in zip(marks, marks[1:]):
-        if mode == '$d':
-            continue
-        require(mode == '$t', 'NDS130 mixed ARM/Thumb body')
-        while pos < end:
-            starts.add(pos)
-            op, = struct.unpack_from('<H', body, pos)
-            if restore:
-                # Literal loads copy values. ADR or a high-register operation
-                # reading PC can expose an address into the suspended body.
-                reads_pc = (op & 0xf800 == 0xa000 or
-                            (op & 0xfc00 == 0x4400 and (op >> 3) & 15 == 15))
-                require(not reads_pc, f'NDS130 code address materialized by {elf.names[i]}')
-            if op & 0xf800 == 0xf000:
-                require(pos+4 <= end and body[pos+3] >= 0xf8, 'NDS130 unsupported BLX')
-                if pos not in patched:
-                    # LLVM also emits Thumb BL for long branches within a
-                    # large function. The displacement is position independent.
-                    low, = struct.unpack_from('<H', body, pos+2)
-                    delta = ((op & 2047) << 12) | ((low & 2047) << 1)
-                    if delta & 0x400000:
-                        delta -= 0x800000
-                    local_calls.add(pos + 4 + delta)
-                pos += 4
-                continue
-            # BLX calls dispatch to addressable entries. Computed jumps
-            # can also be tail branches or switch tables. Keep those opaque.
-            if (op & 0xff00 == 0x4700 and op != 0x4770) or op & 0xff87 in (0x4487, 0x4687):
-                calls.add('*' if op & 0xff87 == 0x4780 else '?')
-            pos += 2
-    require(local_calls <= starts and patched <= starts, 'NDS130 call outside Thumb instructions')
-    return body, relocations, calls
-
-
 def fingerprint(body, offsets):
     normalized = bytearray(body)
     for pos in offsets:
-        require(0 <= pos <= len(body)-4 and pos % 4 == 0, 'NDS140 malformed literal relocation')
+        require(0 <= pos <= len(body)-4 and pos % 4 == 0, 'OVL140 malformed literal relocation')
         normalized[pos:pos+4] = bytes(4)
     return hashlib.sha256(normalized).hexdigest()
 
@@ -195,7 +122,8 @@ def fingerprint(body, offsets):
 class Calls:
     """Summarize resident code as well as payloads. Unknown native edges stay open."""
 
-    def __init__(self, closed=False):
+    def __init__(self, backend, closed=False):
+        self.backend = backend
         self.closed = closed
         self.edges = {}
         self.addresses = set()
@@ -206,16 +134,16 @@ class Calls:
         # Record address use across partitions before deciding which methods
         # can be indirect targets. Include aliases and section+addend references.
         for src, ri in elf.rels.items():
-            if elf.headers[src][1] == 0x70000001:  # unwind index, not a callable pointer
+            if elf.headers[src][1] == self.backend.UNWIND_SECTION:  # unwind index, not a callable pointer
                 continue
             for _, ref in struct.iter_unpack('<II', elf.data(ri)):
                 name, _, _, _, dest = elf.symbols[ref >> 8]
-                if ref & 255 in (10, 28, 29, 30):
+                if ref & 255 in self.backend.CALL_RELOCATIONS:
                     if elf.names[src].startswith('.text.'):
                         origin = elf.names[src][6:]
                         if dest and dest < len(elf.names) and elf.names[dest].startswith('.text.'):
                             self.extra[origin].add(elf.names[dest][6:])
-                        elif not HELPER.fullmatch(name):
+                        elif not self.backend.HELPER.fullmatch(name):
                             self.extra[origin].add(name)
                     continue
                 self.addresses.add(name)
@@ -287,7 +215,7 @@ def capacity_graph(graph, config):
 def conflicts(banks, preload=(), routes=None, no_io=()):
     graph = {b: set() for b in banks}
     for root in no_io:
-        require(root in banks and root in preload, f'NDS160 noIo root {root} must be preloaded')
+        require(root in banks and root in preload, f'OVL160 noIo root {root} must be preloaded')
     owner = {name: b for b, members in banks.items() for name in members}
     for b, members in banks.items():
         pending = list(members)
@@ -307,12 +235,12 @@ def conflicts(banks, preload=(), routes=None, no_io=()):
         reached = {owner[n] for n in seen if n in owner}
         if b in no_io:
             missing = sorted(reached.difference(preload))
-            require(not missing, f'NDS160 noIo root {b} can reach unlocked banks {missing}')
+            require(not missing, f'OVL160 noIo root {b} can reach unlocked banks {missing}')
         for c in reached - {b}:
             graph[b].add(c)
             graph[c].add(b)
     for b in preload:
-        require(b in banks, f'NDS160 unknown preloaded bank {b}')
+        require(b in banks, f'OVL160 unknown preloaded bank {b}')
         for c in banks.keys() - {b}:
             graph[b].add(c)
             graph[c].add(b)
@@ -324,7 +252,7 @@ def color(graph, sizes, capacity):
     for bank in sorted(graph, key=lambda b: (-len(graph[b]), -sizes[b], b)):
         used = {colors[c] for c in graph[bank] if c in colors}
         slot = next((s for s in range(capacity) if s not in used), None)
-        require(slot is not None, f'NDS122 no assignment for {bank} with {capacity} slots, '
+        require(slot is not None, f'OVL122 no assignment for {bank} with {capacity} slots, '
                 f'{len(graph[bank])} conflicts including {sorted(graph[bank])[:6]}. See plan.json')
         colors[bank] = slot
     return colors
@@ -334,14 +262,14 @@ def check_slots(banks, graph, cfg):
     slots = cfg['slots']
     locked = set(cfg.get('preload', []))
     minimum = len(locked) + int(bool(banks.keys() - locked))
-    require(minimum <= slots, f"NDS121 locked banks and working space require {minimum * cfg['bytes']} B, "
+    require(minimum <= slots, f"OVL121 locked banks and working space require {minimum * cfg['bytes']} B, "
             f"budget {slots * cfg['bytes']} B")
     if cfg.get('restoreOnReturn') or len(banks) <= slots:
         return
     if slots == len(locked) + 1:
         for bank in sorted(banks.keys() - locked):
             targets = graph[bank] - locked
-            require(not targets, f'NDS120 {bank} and {sorted(targets)[:1]} may overlap in the only unlocked slot')
+            require(not targets, f'OVL120 {bank} and {sorted(targets)[:1]} may overlap in the only unlocked slot')
         return
     # Look for a concrete chain of direct calls. Limit this diagnostic search.
     # The capacity certificate still covers every conservative edge.
@@ -356,17 +284,17 @@ def check_slots(banks, graph, cfg):
             continue
         path += (bank,)
         count = len(locked.union(path))
-        require(count <= slots, f"NDS121 direct chain {path} plus locked banks needs {count * cfg['bytes']} B, "
+        require(count <= slots, f"OVL121 direct chain {path} plus locked banks needs {count * cfg['bytes']} B, "
                 f"budget {slots * cfg['bytes']} B")
         pending.extend((target, path) for target in banks[bank][name] if target in owner)
 
 
 def verify(graph, colors, n):
     require(isinstance(colors, dict) and colors.keys() == graph.keys() and
-            all(type(slot) is int for slot in colors.values()), 'NDS170 incomplete capacity certificate')
+            all(type(slot) is int for slot in colors.values()), 'OVL170 incomplete capacity certificate')
     for bank, edges in graph.items():
         require(0 <= colors[bank] < n and all(colors[bank] != colors[b] for b in edges),
-                f'NDS170 invalid capacity certificate for {bank}')
+                f'OVL170 invalid capacity certificate for {bank}')
 
 
 def profile_aliases(recorded, current):
@@ -397,7 +325,7 @@ def validate_prefetch(hints):
     require(isinstance(hints, dict) and all(
         isinstance(key, str) and key and isinstance(names, list) and
         all(isinstance(name, str) and name for name in names) for key, names in hints.items()),
-        'NDS110 prefetch must map method names to lists of method names')
+        'OVL110 prefetch must map method names to lists of method names')
 
 
 def prefetch_layout(hints, entries, bank_ids):
@@ -420,7 +348,7 @@ def prefetch_layout(hints, entries, bank_ids):
             rules.append((anchor, len(targets), len(targets) + len(group)))
             targets.extend(group)
     require(not rules or (len(bank_ids) <= 65535 and len(targets) <= 65535),
-            'NDS110 prefetch table exceeds 16-bit indices')
+            'OVL110 prefetch table exceeds 16-bit indices')
     return rules, targets
 
 
@@ -484,8 +412,11 @@ def group(entries, limit, weights, hot_limit=0, page=0, threshold=0, clusters=No
     return sizes
 
 
-def plan(args):
-    config = json.loads(args.rules.read_text())
+def plan(args, backend):
+    rules_file = json.loads(args.rules.read_text())
+    require(isinstance(rules_file, dict), 'Expected a JSON object of rules')
+    # The console's defaults fill in the cache geometry the rules leave out.
+    config = dict(backend.DEFAULTS, **rules_file)
     optional = {'auto', 'weights', 'preload', 'noIo', 'closedCalls', 'restoreOnReturn', 'smallSlots', 'smallBytes', 'packHot'}
     optional.update({'pagesPerSlot', 'pageWeight', 'clusters', 'prefetch', 'literalOrder'})
     require(set(config) - optional == {'slots', 'bytes', 'depth', 'banks', 'reserve'},
@@ -493,26 +424,26 @@ def plan(args):
     slots, limit, depth, reserve = (config[k] for k in ('slots', 'bytes', 'depth', 'reserve'))
     require(all(type(x) is int and x > 0 for x in (slots, limit, depth, reserve)) and
             limit % 32 == 0 and slots <= 255 and depth <= 65535 and
-            slots*limit + reserve < 0x380000, 'NDS110 invalid DS memory reservation')
+            slots*limit + reserve < backend.MEMORY_LIMIT, f'OVL110 invalid {backend.NAME} memory reservation')
     rules = config['banks']
-    flow = Calls(config.get('closedCalls', False))
+    flow = Calls(backend, config.get('closedCalls', False))
     restore = config.get('restoreOnReturn', False)
     small, unit = config.get('smallSlots', 0), config.get('smallBytes', 0)
     require(type(small) is int and type(unit) is int and
             ((small == unit == 0) or (0 < small <= 255-slots and 0 < unit < limit and unit % 32 == 0 and
                                       restore and not config.get('preload'))) and
-            small*unit + slots*limit + reserve < 0x380000,
-            'NDS110 small slots require aligned sizes, restoration, no preloads and sufficient space')
+            small*unit + slots*limit + reserve < backend.MEMORY_LIMIT,
+            'OVL110 small slots require aligned sizes, restoration, no preloads and sufficient space')
     require(type(restore) is bool, 'Expected boolean restoreOnReturn')
     require(type(config.get('closedCalls', False)) is bool, 'Expected boolean closedCalls')
     auto = config.get('auto')
     literal_order = config.get('literalOrder', [])
     require(isinstance(literal_order, list) and all(type(v) is int and 0 <= v < 1 << 32 for v in literal_order),
-            'NDS110 invalid DS literal order')
+            'OVL110 invalid literal order')
     weights = config.get('weights', {})
     clusters = config.get('clusters', {})
     require(isinstance(clusters, dict) and all(type(x) is int and x > 0 for x in clusters.values()),
-            'NDS110 clusters must map method names to positive integers')
+            'OVL110 clusters must map method names to positive integers')
     pack_hot = config.get('packHot', False)
     pages = config.get('pagesPerSlot', 1)
     threshold = config.get('pageWeight', 0)
@@ -520,13 +451,13 @@ def plan(args):
             ((pages == 1 and threshold == 0) or
              (2 <= pages <= 16 and threshold > 0 and small >= 2 and
               unit >= 32*pages and slots + small*pages <= 255)),
-            'NDS110 invalid DS overlay page configuration')
-    require(type(pack_hot) is bool and (not pack_hot or small), 'NDS110 packHot requires mixed-size slots')
+            'OVL110 invalid overlay page configuration')
+    require(type(pack_hot) is bool and (not pack_hot or small), 'OVL110 packHot requires mixed-size slots')
     preload = config.get('preload', [])
     for key in ('preload', 'noIo'):
         names = config.get(key, [])
         require(isinstance(names, list) and all(isinstance(b, str) and b in rules for b in names),
-                f'NDS160 {key} requires named banks')
+                f'OVL160 {key} requires named banks')
     require(isinstance(rules, dict) and (rules or auto) and
             all(b and not b.startswith('@') and isinstance(v, list) and v for b, v in rules.items()),
             'Empty or reserved bank name')
@@ -544,7 +475,7 @@ def plan(args):
         require(not args.emit or path.resolve() != (args.out/path.name).resolve(),
                 'Do not overwrite original compiler output')
         objects.append(path.name)
-        elf = Elf(path, 1)
+        elf = Elf(path, 1, backend)
         has_tokens |= any(n.startswith('__Rom_') for n, *_ in elf.symbols)
         flow.scan(elf)
         changes = {}
@@ -554,13 +485,13 @@ def plan(args):
             name = section[6:]
             selected = [(b, p) for b in rules for p in rules[b] if re.fullmatch(p, name)]
             candidate = selected or (auto and re.fullmatch(auto, name))
-            require(len(selected) <= 1, f'NDS130 ambiguous entry {name}')
+            require(len(selected) <= 1, f'OVL130 ambiguous entry {name}')
             bank = selected[0][0] if selected else None
             matches.update(selected)
             ids = [j for j in elf.owners[i] if elf.symbols[j][3] >> 4]
             h = elf.headers[i]
             try:
-                body, relocations, calls = relocate(elf, i, restore and bool(candidate))
+                body, relocations, calls = backend.relocate(elf, i, restore and bool(candidate))
             except ValueError as error:
                 flow.add(name, {'?'})
                 if selected:
@@ -575,10 +506,10 @@ def plan(args):
                 require(re.fullmatch(r'[\w.<>]+', name, re.ASCII) and i not in elf.blocked and
                         len(ids) == 1 and h[2] == 6 and h[8] <= 4 and
                         elf.symbols[ids[0]][:2] == (name, 1) and elf.symbols[ids[0]][3] == 0x12,
-                        f'NDS130 {name} has aliases, escaped local addresses or unsupported ABI')
+                        f'OVL130 {name} has aliases, escaped local addresses or unsupported ABI')
                 literals = [pos for pos, ref in struct.iter_unpack('<II', relocations)]
                 signature = fingerprint(body, literals)
-                require(len(body)+4 <= limit, f'NDS140 {name} needs {len(body)+4} bytes, slot {limit}')
+                require(len(body)+4 <= limit, f'OVL140 {name} needs {len(body)+4} bytes, slot {limit}')
             except ValueError as error:
                 if selected:
                     raise
@@ -589,9 +520,9 @@ def plan(args):
                                 calls=sorted(calls), original=h[5]))
         pending.append((elf, changes))
     missing = [(b, p) for b in rules for p in rules[b] if (b, p) not in matches]
-    require(not missing, f'NDS130 unmatched rules {missing}')
+    require(not missing, f'OVL130 unmatched rules {missing}')
     require(entries and len({e['name'] for e in entries}) == len(entries),
-            'NDS130 no movable entries or duplicate gate')
+            'OVL130 no movable entries or duplicate gate')
     # Profile hints cannot alter explicit selection, residency or no-I/O rules.
     prefetch = config.get('prefetch', {})
     validate_prefetch(prefetch)
@@ -609,7 +540,7 @@ def plan(args):
                                        (unit//pages & ~31) if pages > 1 else 0, threshold, clusters)})
     bank_ids = {b: i for i, b in enumerate(banks)}
     hints, targets = prefetch_layout(prefetch, entries, bank_ids)
-    require(not hints or pages > 1, 'NDS110 prefetch requires a paged cache')
+    require(not hints or pages > 1, 'OVL110 prefetch requires a paged cache')
     for i, e in enumerate(entries):
         e['section'] = i
     by_name = {e['name']: e for e in entries}
@@ -622,7 +553,7 @@ def plan(args):
         neighbors = [t for t in e['calls'] if t in by_name and by_name[t]['bank'] == b]
         if neighbors:
             direct[e['section']] = neighbors
-            e['size'] -= 12 * len(neighbors)
+            e['size'] -= backend.VENEER_BYTES * len(neighbors)
         e['offset'] = sizes[b]
         sizes[b] += e['size']
         banks[b][e['name']] = e['calls']
@@ -632,8 +563,8 @@ def plan(args):
                 continue
             e = entries[entry]
             local = {target: by_name[target]['offset'] - e['offset'] for target in direct[entry]}
-            body, relocations, _ = relocate(elf, i, restore, local)
-            require(len(body) == e['size'], 'NDS140 inconsistent local call layout')
+            body, relocations, _ = backend.relocate(elf, i, restore, local)
+            require(len(body) == e['size'], 'OVL140 inconsistent local call layout')
             e['literals'] = [pos for pos, ref in struct.iter_unpack('<II', relocations)]
             e['signature'] = fingerprint(body, e['literals'])
             changes[i] = entry, symbol, body, relocations
@@ -651,14 +582,14 @@ def plan(args):
                              methods=len(flow.edges), addressable=exposed, indirect_callers=flow.indirect,
                              resolved_routes=sum('?' not in targets for targets in routes.values()),
                              packed_text=sum(sizes.values()), cache=slots*limit+small*unit,
-                             gates=4*len(entries)+8*((len(entries)+509)//510), directory=12*len(banks),
+                             gates=backend.gate_bytes(len(entries)), directory=12*len(banks),
                              entry_table=4*(len(banks)+1))
     print(f"{len(entries)} gates, {len(banks)} banks, {slots*limit+small*unit} bytes cache, "
           f"{len(resident)} excluded candidates")
     output = args.out/'plan.json'
     output.write_text(json.dumps(report, indent=2))
     for bank, size in sizes.items():
-        require(size <= limit, f'NDS140 bank {bank} requires {size} bytes, capacity {limit}')
+        require(size <= limit, f'OVL140 bank {bank} requires {size} bytes, capacity {limit}')
     capacity = capacity_graph(graph, config)
     try:
         colors = color(capacity, sizes, slots)
@@ -668,10 +599,11 @@ def plan(args):
     verify(capacity, colors, slots)
     report['colors'] = colors
     assignments = ''
-    require(not (has_tokens and config.get('noIo')), 'NDS160 noIo cannot guarantee lazy literal availability')
+    require(not (has_tokens and config.get('noIo')), 'OVL160 noIo cannot guarantee lazy literal availability')
     if args.emit and has_tokens:
         from literals import split_literals
-        info, assignments = split_literals([args.out/name for name in objects], args.out, Elf, require, literal_order)
+        info, assignments = split_literals([args.out/name for name in objects], args.out,
+                                           lambda path, kind: Elf(path, kind, backend), require, literal_order)
         if info:
             info['sha256'] = hashlib.sha256((args.out/'literals.bin').read_bytes()).hexdigest()
             report['literals'] = info
@@ -683,31 +615,15 @@ def plan(args):
 
     # ld resolves resident addresses, including TLS offsets. No payload is
     # mapped into a PT_LOAD. The ELF retains the section for inspection.
-    script = args.script.read_text()
-    require('LENGTH = 0x27c000' in script, 'Unexpected Calico linker script')
-    script = script.replace('LENGTH = 0x27c000', 'LENGTH = 0x2bc000')
-    end = script.rindex('}')
     payloads = '\n'.join(f'KEEP(*(.bank{e["section"]}))' for e in entries)
-    script = script[:end] + f'''
-    ASSERT(__heap_start_ntr + {reserve} <= 0x02380000, "NDS110 insufficient runtime reserve")
-    .ovpayload 0x08000000 : {{ {payloads} }} :NONE
-}}
-'''
+    script = backend.link_script(args.script.read_text(), payloads, reserve)
     (args.out/'bank.ld').write_text(script + '\n' + assignments + '\n')
-    gates = ['.syntax unified', '.thumb', '.section .text.nds_gates,"ax"', '.balign 4',
-             '.global nds_entries', 'nds_entries:']
-    for i, e in enumerate(entries):
-        name = '"' + e['name'] + '"'
-        gates.extend([f'.global {name}', f'.type {name}, %function', '.thumb_func', f'{name}:',
-                      'mov ip, pc', 'b 1f', f'.size {name}, .-{name}'])
-        if (i+1) % 510 == 0 or i+1 == len(entries):
-            gates.extend(['1: bx pc', 'nop', '.arm', 'b nds_gate', '.thumb'])
-    (args.out/'entries.S').write_text('\n'.join(gates)+'\n')
+    (args.out/'entries.S').write_text(backend.gate_source([e['name'] for e in entries]))
     boundary = 'uint16_t' if len(entries) <= 65535 else 'unsigned'
     header = [f'#define RESTORE_ON_RETURN {int(restore)}', f'#define LAYOUT_ID 0x{report["layout_id"]:08x}u',
               f'#define SLOT_COUNT {slots}', f'#define SLOT_BYTES {limit}',
               f'#define SMALL_COUNT {small}', f'#define SMALL_BYTES {unit}',
-              f'#define PAGES_PER_SLOT {pages}', '#define NDS_WORD_CHECKSUM 1',
+              f'#define PAGES_PER_SLOT {pages}', '#define OVERLAY_WORD_CHECKSUM 1',
               f'#define MAX_DEPTH {depth}', f'#define BANK_COUNT {len(banks)}',
               f'#define ENTRY_COUNT {len(entries)}', f'static const {boundary} first[BANK_COUNT+1] = {{0,']
     end_index = 0
@@ -731,10 +647,10 @@ def plan(args):
         header.extend(f'    {{{anchor}, {start}, {end}}},' for anchor, start, end in hints)
         header.extend(['};', 'static const uint16_t prefetch_banks[] = {', ','.join(map(str, targets))])
     (args.out/'layout.h').write_text('\n'.join(header)+'\n};\n' +
-                                    f"#define NDS_LITERAL_BYTES {report.get('literals', {}).get('bytes', 0)}\n")
+                                    f"#define OVERLAY_LITERAL_BYTES {report.get('literals', {}).get('bytes', 0)}\n")
 
 
-def pack(args):
+def pack(args, backend):
     report = json.loads((args.out/'plan.json').read_text())
     cfg = report['config']
     members = {b: {} for b in report['order']}
@@ -744,50 +660,38 @@ def pack(args):
     verify(capacity_graph(graph, cfg), report.get('colors'), cfg['slots'])
     layout = {k: v for k, v in report.items() if k not in ('layout_id', 'trace')}
     require(report.get('layout_id') == int(hashlib.sha256(json.dumps(layout, sort_keys=True).encode()).hexdigest()[:8], 16),
-            'NDS170 stale layout certificate')
-    elf = Elf(args.image, 2)
+            'OVL170 stale layout certificate')
+    elf = Elf(args.image, 2, backend)
     symbols = {name: value for name, value, *_ in elf.symbols if name}
     index = elf.names.index('.ovpayload')
     data = elf.data(index)
-    require(elf.headers[index][3] == 0x08000000, 'NDS140 payload VMA')
+    require(elf.headers[index][3] == backend.PAYLOAD_ADDRESS, 'OVL140 payload VMA')
     pos = 0
     banks = {b: bytearray() for b in members}
     offsets = {b: bytearray() for b in members}
     for entry, e in enumerate(report['entries']):
         bank = banks[e['bank']]
-        require(len(bank) == e['offset'] and e['size'] % 4 == 0, 'NDS140 entry alignment')
-        addr = symbols[e['name']] & ~1
-        require(0x02001000 <= addr < 0x02380000, 'NDS140 gate outside main RAM')
-        capture, branch = elf.read('HH', elf.address(addr, 4))
-        end = addr + 4 * min(510-entry%510, len(report['entries'])-entry)
-        switch, jump = elf.read('II', elf.address(end, 8))
-        target = 0xea000000 | (((symbols['nds_gate'] - end - 12) >> 2) & 0xffffff)
-        require(capture == 0x46fc and branch == (0xe000 | (((end-addr-6) >> 1) & 2047)) and
-                addr == symbols['nds_entries'] + 4*entry + 8*(entry//510) and
-                symbols[e['name']] & 1 and switch == 0x46c04778 and jump == target,
-                f'NDS140 gate identity mismatch for {e["name"]}')
+        require(len(bank) == e['offset'] and e['size'] % 4 == 0, 'OVL140 entry alignment')
+        backend.check_gate(elf, symbols, entry, len(report['entries']), e['name'])
         offsets[e['bank']].extend(struct.pack('<I', len(bank)))
         body = data[pos:pos+e['size']]
         require(fingerprint(body, e['literals']) == e['signature'],
-                f'NDS140 unexpected instruction change in {e["name"]}')
+                f'OVL140 unexpected instruction change in {e["name"]}')
         # The input objects are disassembled separately. The only appended
-        # instructions are fixed Thumb-to-ARM veneers followed by data.
-        start = (e['original'] + 3) & ~3
-        require(start <= len(body) and (len(body)-start) % 12 == 0 and
-                all(body[i:i+8] == b'\x78\x47\xc0\x46\x04\xf0\x1f\xe5'
-                    for i in range(start, len(body), 12)), 'NDS140 malformed call veneer')
+        # instructions are the backend's fixed call veneers followed by data.
+        backend.check_veneers(body, (e['original'] + 3) & ~3)
         bank.extend(body)
         pos += e['size']
-    require(pos == len(data), 'NDS140 payload padding or link-time veneers')
+    require(pos == len(data), 'OVL140 payload padding or link-time veneers')
     packed = bytearray()
     if 'literals' in report:
         packed.extend((args.out/'literals.bin').read_bytes())
         require(hashlib.sha256(packed).hexdigest() == report['literals']['sha256'],
-                'NDS140 changed ROM literals')
+                'OVL140 changed ROM literals')
     directory = bytearray()
     for b, body in banks.items():
         body.extend(offsets[b])
-        require(len(body) == report['sizes'][b] <= cfg['bytes'], 'NDS140 size mismatch')
+        require(len(body) == report['sizes'][b] <= cfg['bytes'], 'OVL140 size mismatch')
         checksum = 2166136261
         if report.get('wordChecksum'):
             for word, in struct.iter_unpack('<I', body):
@@ -795,48 +699,49 @@ def pack(args):
         else:
             for byte in body:
                 checksum = ((checksum ^ byte)*16777619) & 0xffffffff
-        # A cartridge transfers complete sectors. Align each bank so a
-        # refill never needs an extra sector for an unaligned first byte.
-        packed.extend(bytes((-len(packed)) % 512))
+        # Storage transfers complete sectors. Align each bank so a refill
+        # never needs an extra sector for an unaligned first byte.
+        packed.extend(bytes((-len(packed)) % backend.SECTOR_BYTES))
         directory.extend(struct.pack('<III', len(packed), len(body), checksum))
         packed.extend(body)
-    base = symbols['nds_directory']
+    base = symbols['overlay_directory']
     offset = elf.address(base, len(directory))
-    require(elf.raw[offset:offset+4] == b'BANK', 'NDS140 missing resident directory')
+    require(elf.raw[offset:offset+4] == b'BANK', 'OVL140 missing resident directory')
     elf.raw[offset:offset+len(directory)] = directory
     # The raw bank archive has no executable VMA. Its original mapping
     # symbols cannot describe the interleaved veneer words and pointers.
     # Keep it for inspection as data after verifying each linked body.
     struct.pack_into('<I', elf.raw, elf.start + 40*index + 8, elf.headers[index][2] & ~4)
     args.image.write_bytes(elf.raw)
-    if 'nds_events' in symbols:
-        report['trace'] = {k: symbols[k] for k in ('nds_events', 'nds_count', 'nds_dropped', 'nds_layout')}
-        report['trace']['capacity'] = next(s[2] // 4 for s in elf.symbols if s[0] == 'nds_events')
+    if 'overlay_events' in symbols:
+        names = ('overlay_events', 'overlay_count', 'overlay_dropped', 'overlay_layout')
+        report['trace'] = {k: symbols[k] for k in names}
+        report['trace']['capacity'] = next(s[2] // 4 for s in elf.symbols if s[0] == 'overlay_events')
         (args.out/'plan.json').write_text(json.dumps(report, indent=2))
     (args.out/'rom').mkdir(exist_ok=True)
-    (args.out/'rom'/'banks.bin').write_bytes(packed)
-    print(f'{len(packed)} bytes in NitroFS, {len(directory)} directory bytes')
+    (args.out/'rom'/backend.STORAGE_FILE).write_bytes(packed)
+    print(f'{len(packed)} bytes in {backend.STORAGE}, {len(directory)} directory bytes')
 
 
-def profile(args):
+def profile(args, backend):
     report = json.loads((args.out/'plan.json').read_text())
     layout = report['trace']
     ram = args.image.read_bytes()
-    require(len(ram) == 4194304, 'Expected a raw 4 MiB DS main RAM dump')
+    require(len(ram) == backend.RAM_SIZE, f'Expected a raw {backend.RAM_SIZE} byte {backend.NAME} RAM dump')
 
     def read(name, index=0):
-        offset = layout[name] - 0x02000000 + 4 * index
+        offset = layout[name] - backend.RAM_BASE + 4 * index
         require(0 <= offset <= len(ram)-4, 'Trace outside RAM')
         return struct.unpack_from('<I', ram, offset)[0]
 
-    require(read('nds_layout') == report['layout_id'], 'Trace layout mismatch')
-    count = read('nds_count')
-    require(0 < count <= layout['capacity'] and not read('nds_dropped'), 'Empty or truncated trace')
+    require(read('overlay_layout') == report['layout_id'], 'Trace layout mismatch')
+    count = read('overlay_count')
+    require(0 < count <= layout['capacity'] and not read('overlay_dropped'), 'Empty or truncated trace')
     weights = defaultdict(int)
     stack = []
     events = []
     for i in range(count):
-        event = read('nds_events', i)
+        event = read('overlay_events', i)
         if event == 0x40000000:
             require(stack, 'Unmatched return')
             events.append(dict(exit=stack.pop()))
@@ -862,101 +767,11 @@ def profile(args):
     (args.out/'events.json').write_text(json.dumps(events, indent=2))
 
 
-def verify_rom(args):
-    # A cartridge can be hundreds of MiB. Only the executable, directory
-    # and bank ranges are needed for validation, even on a full image.
-    with args.image.open('rb') as image:
-        require(image.seek(0, 2) >= 0x200, 'NDS100 truncated ROM header')
-        with mmap.mmap(image.fileno(), 0, access=mmap.ACCESS_READ) as rom:
-            verify_image(args, rom)
-
-
-def verify_image(args, rom):
-    start, entry, dest, length = struct.unpack_from('<4I', rom, 0x20)
-    require(start >= 0x200 and dest == 0x02004000 and dest <= entry < dest + length and
-            0 < length <= 0x2bc000 and start + length <= len(rom),
-            'NDS100 invalid packaged ARM9 range')
-    arm7, pc, base, size7 = struct.unpack_from('<4I', rom, 0x30)
-    require(start + length <= arm7 and arm7 + size7 <= len(rom) and
-            0x02380000 <= base <= pc < base + size7 <= 0x02400000,
-            'NDS180 invalid packaged ARM7 range')
-    if args.elf:
-        elf = Elf(args.elf, 2)
-        end = 0
-        for offset, load, size, _, _ in segments(elf):
-            if size and dest <= load < 0x02400000:
-                pos = start + load - dest
-                require(pos + size <= start + length and rom[pos:pos+size] == elf.raw[offset:offset+size],
-                        f'NDS100 packaged ARM9 differs from ELF at {load:#x}')
-                end = max(end, load + size)
-        require(end == dest + length, 'NDS100 packaged ARM9 length differs from ELF')
-    if args.static:
-        return
-    payload = (args.out/'rom'/'banks.bin').read_bytes()
-    fat, size = struct.unpack_from('<II', rom, 0x48)
-    require(size >= 8 and size % 8 == 0 and arm7 + size7 <= fat and fat + size <= len(rom),
-            'NDS140 invalid NitroFS allocation table')
-    names, length = struct.unpack_from('<II', rom, 0x40)
-    end = names + length
-    require(arm7 + size7 <= names and length >= 9 and end <= fat, 'NDS140 invalid NitroFS names')
-    offset, index, directories = struct.unpack_from('<IHH', rom, names)
-    require(0 < directories <= 4096 and 8*directories <= offset < length, 'NDS140 invalid NitroFS root')
-    pos = names + offset
-    bank = None
-    while pos < end and rom[pos]:
-        tag = rom[pos]
-        pos += 1
-        n = tag & 127
-        require(n and pos+n <= end, 'NDS140 malformed NitroFS name')
-        if tag & 128:
-            pos += 2
-        else:
-            require(index < size//8, 'NDS140 invalid NitroFS index')
-            if rom[pos:pos+n] == b'banks.bin':
-                require(bank is None, 'NDS140 duplicate bank file')
-                bank = index
-            index += 1
-        pos += n
-    require(pos < end and bank is not None, 'NDS140 missing bank file')
-    a, b = struct.unpack_from('<II', rom, fat + 8*bank)
-    require(fat + size <= a < b <= len(rom) and b-a == len(payload) and rom[a:b] == payload,
-            'NDS140 invalid packaged bank extent or content')
-
-
-def segments(elf):
-    ph, = elf.read('I', 28)
-    stride, count = elf.read('HH', 42)
-    for i in range(count):
-        kind, offset, addr, load, size, memory, flags, _ = elf.read('8I', ph+i*stride)
-        if kind == 1 and not flags & 0x100000:
-            yield offset, load, size, addr, memory
-
-
-def budget(args):
-    elf = Elf(args.image, 2)
-    boot = high = 0
-    for _, load, size, addr, memory in segments(elf):
-        if size and 0x02004000 <= load < 0x02400000:
-            boot = max(boot, load+size-0x02004000)
-        if 0x02000000 <= addr < 0x02400000:
-            high = max(high, addr+memory)
-    require(boot and high, 'NDS100 unknown ARM9 layout')
-    remaining = 0x02380000-high
-    print(f'ARM9 boot {boot} B, main RAM available below 0x02380000: {remaining} B')
-    require(boot <= 0x2bc000, f'NDS100 boot overflow by {boot-0x2bc000} B')
-    symbols = {name: value for name, value, *_ in elf.symbols if name}
-    reserve = args.reserve
-    for name in ('_nativeaot_memory_size', '__stacksize__'):
-        require(name in symbols, f'NDS180 missing host reservation {name}')
-        value = elf.read('I', elf.address(symbols[name], 4))[0]
-        require(value > 0, f'NDS180 empty host reservation {name}')
-        reserve += value
-    require(args.reserve > 0 and reserve <= remaining,
-            f'NDS110 runtime reserve {reserve} B, available {remaining} B')
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--target', required=True, help='Console with a backend in eng/embedded/<target>/overlays')
+    target, rest = parser.parse_known_args()
+    backend = load_backend(target.target)
     sub = parser.add_subparsers(required=True)
     p = sub.add_parser('plan')
     p.add_argument('--rules', type=Path, required=True)
@@ -964,27 +779,25 @@ def main():
     p.add_argument('--emit', action='store_true')
     p.add_argument('objects', nargs='+', type=Path)
     p.set_defaults(run=plan)
-    for name, run in [('pack', pack), ('budget', budget), ('verify-rom', verify_rom), ('profile', profile)]:
+    p.add_argument('--out', type=Path, required=True)
+    for name, run in [('pack', pack), ('profile', profile)]:
         cmd = sub.add_parser(name)
         cmd.add_argument('image', type=Path)
+        cmd.add_argument('--out', type=Path, required=True)
         cmd.set_defaults(run=run)
-        if name == 'budget':
-            cmd.add_argument('--reserve', type=int, required=True)
-        elif name == 'verify-rom':
-            mode = cmd.add_mutually_exclusive_group(required=True)
-            mode.add_argument('--out', type=Path)
-            mode.add_argument('--static', action='store_true')
-            cmd.add_argument('--elf', type=Path)
-        else:
-            cmd.add_argument('--out', type=Path, required=True)
-    p.add_argument('--out', type=Path, required=True)
+    # Image checks of the console's package format.
+    for name, (configure, run) in backend.COMMANDS.items():
+        cmd = sub.add_parser(name)
+        cmd.add_argument('image', type=Path)
+        configure(cmd)
+        cmd.set_defaults(run=run)
     args = parser.parse_args()
     require(not getattr(args, 'emit', False) or args.script, '--emit requires --script')
-    args.run(args)
+    args.run(args, backend)
 
 
 if __name__ == '__main__':
     try:
         main()
     except (ValueError, KeyError, OSError, struct.error, IndexError, re.error) as error:
-        sys.exit(f'ARM9 overlay error: {error}')
+        sys.exit(f'Code overlay error: {error}')

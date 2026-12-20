@@ -3,33 +3,33 @@
 
 #include <assert.h>
 #include <setjmp.h>
-#define NDS_OVERLAY_TEST
-#define NDS_LITERAL_BYTES 4128
+#define OVERLAY_LITERAL_BYTES 4128
 const unsigned char __MethodTable_String = 0;
-static unsigned char literal_rom[NDS_LITERAL_BYTES];
-#define NDS_TRACE_ENTRIES 8
+static unsigned char literal_rom[OVERLAY_LITERAL_BYTES];
+#define OVERLAY_TRACE_ENTRIES 8
 #define LAYOUT_ID 123
-#define armDCacheFlush(dest, size) ((void)0)
-#define armICacheInvalidate(dest, size) ((void)0)
-#include "../loader.c"
+// The test backend (overlay-backend.h in this directory) leaves storage to this file.
+#include "../overlays.c"
 
 static jmp_buf fault;
 static bool corrupt;
 static bool missing;
 static unsigned last_read, literal_reads;
 
-static _Noreturn void fail(unsigned reason)
+static _Noreturn void overlay_fail(unsigned reason)
 {
     longjmp(fault, reason);
 }
 
-static bool read_bank(Bank b, unsigned char* dest)
+static bool overlay_read(uint32_t offset, uint32_t size, void* buffer)
 {
+    Bank b = {offset, size, 0};
+    unsigned char* dest = buffer;
     last_read = b.size;
     if (b.offset >= 4 || b.size == SECTOR_BYTES)
     {
         literal_reads++;
-        assert(b.offset + b.size <= NDS_LITERAL_BYTES);
+        assert(b.offset + b.size <= OVERLAY_LITERAL_BYTES);
         memcpy(dest, literal_rom + b.offset, b.size);
         return !missing;
     }
@@ -54,32 +54,32 @@ static void* test_literal(void)
     for (unsigned i = 12; i < 18; i++)
         header[1] = (header[1] ^ literal_rom[i]) * 16777619u;
     memcpy(literal_rom + 4, header, 8);
-    void* literal = nds_literal(4);
+    void* literal = overlay_literal(4);
     assert(*(const void**)literal == &__MethodTable_String);
-    assert(nds_literal_count == 1 && literals[1]->length == 2 && literals[1]->chars[1] == 'S');
+    assert(overlay_literal_count == 1 && literals[1]->length == 2 && literals[1]->chars[1] == 'S');
     assert(literal_reads == 1); // Header and payload shared a sector.
     unsigned char buf[12];
     assert(literal_read(508, sizeof(buf), buf) && literal_reads == 2);
     assert(!memcmp(buf, literal_rom + 508, sizeof(buf)));
     assert(literal_read(4096, 12, buf) && last_read == 32 && literal_reads == 3);
-    assert(!literal_read(NDS_LITERAL_BYTES-1, 2, buf));
+    assert(!literal_read(OVERLAY_LITERAL_BYTES-1, 2, buf));
     assert(!literal_read(UINT32_MAX, 1, buf));
     missing = true;
     assert(!literal_read(4, 8, buf));
     missing = false;
     assert(literal_read(4096, 8, buf) && literal_reads == 5);
-    assert(nds_literal(4) == literal && literal_reads == 5);
+    assert(overlay_literal(4) == literal && literal_reads == 5);
     for (unsigned n = 0; n < 128; n++)
     {
         Literal* tmp = reserve_literal(sizeof(Literal) + 2*(n+1));
         assert(tmp && !((uintptr_t)tmp % _Alignof(Literal)));
         memset(tmp, 0x7f, sizeof(Literal) + 2*(n+1));
     }
-    assert(nds_literal(4) == literal && literals[1]->chars[1] == 'S');
-    assert(nds_literal(0x02004000) == (void*)0x02004000);
-    EXPECT_FAULT(13, nds_literal(5));
-    EXPECT_FAULT(13, nds_literal(0xfffffffc));
-    EXPECT_FAULT(3, nds_literal(20));
+    assert(overlay_literal(4) == literal && literals[1]->chars[1] == 'S');
+    assert(overlay_literal(0x02004000) == (void*)0x02004000);
+    EXPECT_FAULT(13, overlay_literal(5));
+    EXPECT_FAULT(13, overlay_literal(0xfffffffc));
+    EXPECT_FAULT(3, overlay_literal(20));
     loading = false;
     return literal;
 }
@@ -107,13 +107,13 @@ int main(void)
     for (unsigned i = 0; i < BANK_COUNT; i++)
     {
         uint32_t hash = (2166136261u ^ i) * 16777619u;
-#if NDS_WORD_CHECKSUM
+#if OVERLAY_WORD_CHECKSUM
         hash *= 16777619u;
 #else
         for (unsigned j = 1; j < 8; j++)
             hash *= 16777619u;
 #endif
-        nds_directory[i] = (Bank){i, 8, hash};
+        overlay_directory[i] = (Bank){i, 8, hash};
     }
 #ifdef TEST_PREFETCH
     // A speculative load must skip a young page anywhere in a run. At
@@ -131,49 +131,49 @@ int main(void)
     assert(select_pages(SMALL_BYTES, TOTAL_SLOTS, 8) == TOTAL_SLOTS);
     memset(slots, 0, sizeof slots);
     clockTick = 0;
-    uintptr_t entry = nds_enter(0, 1);
-    nds_prefetch(4096);
-    assert(!nds_prefetched && nds_leave() == 1);
-    nds_prefetch(1);
-    assert(!nds_prefetched && !location[1]);
+    uintptr_t entry = overlay_enter(0, 1);
+    overlay_prefetch(4096);
+    assert(!overlay_prefetched && overlay_leave() == 1);
+    overlay_prefetch(1);
+    assert(!overlay_prefetched && !location[1]);
     // No new hit on the anchor, no speculative I/O.
-    nds_prefetch(4096);
-    assert(!nds_prefetched);
-    assert(nds_enter(0, 2) == entry && nds_leave() == 2);
+    overlay_prefetch(4096);
+    assert(!overlay_prefetched);
+    assert(overlay_enter(0, 2) == entry && overlay_leave() == 2);
     missing = true;
-    nds_prefetch(4096);
-    assert(!location[1] && !loading && !nds_prefetched);
+    overlay_prefetch(4096);
+    assert(!location[1] && !loading && !overlay_prefetched);
     missing = false;
-    assert(nds_enter(0, 3) == entry && nds_leave() == 3);
+    assert(overlay_enter(0, 3) == entry && overlay_leave() == 3);
     corrupt = true;
-    nds_prefetch(4096);
-    assert(!location[2] && !loading && !nds_prefetched);
+    overlay_prefetch(4096);
+    assert(!location[2] && !loading && !overlay_prefetched);
     corrupt = false;
-    nds_prefetch(0);
-    assert(nds_enter(0, 4) == entry && nds_leave() == 4);
-    nds_prefetch(4096);
-    assert(nds_prefetched == 3 && nds_prefetch_bytes == 24);
-    unsigned installed = nds_loads;
+    overlay_prefetch(0);
+    assert(overlay_enter(0, 4) == entry && overlay_leave() == 4);
+    overlay_prefetch(4096);
+    assert(overlay_prefetched == 3 && overlay_prefetch_bytes == 24);
+    unsigned installed = overlay_loads;
     for (unsigned i = 0; i < BANK_COUNT; i++)
     {
-        uintptr_t target = nds_enter(i, i);
-        assert(*(unsigned char*)(target - 1) == i && nds_leave() == i);
+        uintptr_t target = overlay_enter(i, i);
+        assert(*(unsigned char*)(target - 1) == i && overlay_leave() == i);
     }
-    nds_prefetch(4096);
-    assert(nds_loads == installed && !loading && !depth);
+    overlay_prefetch(4096);
+    assert(overlay_loads == installed && !loading && !depth);
 
     // Revisit a completed plan after demand I/O, even if its anchor
     // remains the same. A tight budget can leave the prefix resident.
     slots[location[2] - 1].bank = 0;
     slots[location[3] - 1].bank = 0;
     location[2] = location[3] = 0;
-    assert(nds_enter(3, 5) && nds_leave() == 5);
-    assert(nds_enter(0, 6) == entry && nds_leave() == 6);
-    nds_prefetch(1);
+    assert(overlay_enter(3, 5) && overlay_leave() == 5);
+    assert(overlay_enter(0, 6) == entry && overlay_leave() == 6);
+    overlay_prefetch(1);
     assert(!location[2] && slots[location[1] - 1].recent == clockTick);
-    assert(nds_enter(0, 7) == entry && nds_leave() == 7);
-    nds_prefetch(4096);
-    assert(location[2] && nds_prefetched == 4 && nds_loads == installed + 2);
+    assert(overlay_enter(0, 7) == entry && overlay_leave() == 7);
+    overlay_prefetch(4096);
+    assert(location[2] && overlay_prefetched == 4 && overlay_loads == installed + 2);
 
     // In a repeating phase even a bank touched just once per step is
     // protected. Age across a counter wrap and check release on expiry.
@@ -200,16 +200,16 @@ int main(void)
     for (unsigned i = SLOT_COUNT; i < firstPage; i++)
         slots[i].pins = 1;
     clockTick = 80;
-    install(firstPage, 1, nds_directory[1], 8);
+    install(firstPage, 1, overlay_directory[1], 8);
     loading = false;
-    install(firstPage + 2, 0, nds_directory[0], 8);
+    install(firstPage + 2, 0, overlay_directory[0], 8);
     loading = false;
-    install(firstPage + 3, 3, nds_directory[3], 8);
+    install(firstPage + 3, 3, overlay_directory[3], 8);
     loading = false;
     slots[firstPage + 3].recent = 10;
-    uintptr_t original = nds_enter(1, 12);
-    assert(nds_leave() == 12);
-    assert(nds_enter(0, 13) && nds_leave() == 13);
+    uintptr_t original = overlay_enter(1, 12);
+    assert(overlay_leave() == 12);
+    assert(overlay_enter(0, 13) && overlay_leave() == 13);
     assert(select_pages(SMALL_BYTES, TOTAL_SLOTS, 8) == TOTAL_SLOTS);
     slots[firstPage].pins = slots[firstPage + 2].pins = 1;
     assert(make_run(SMALL_BYTES, 8) == TOTAL_SLOTS);
@@ -218,53 +218,53 @@ int main(void)
     assert(!slots[firstPage].bank && !location[3] && location[1] == firstPage + 4);
     assert(location[0] == firstPage + 3);
     memset(address(firstPage), 0xff, PAGE_BYTES);
-    installed = nds_loads;
-    uintptr_t moved = nds_enter(1, 14);
+    installed = overlay_loads;
+    uintptr_t moved = overlay_enter(1, 14);
     assert(moved == (uintptr_t)address(firstPage + 3) + 1 && moved != original);
-    assert(*(unsigned char*)(moved - 1) == 1 && nds_leave() == 14 && nds_loads == installed);
+    assert(*(unsigned char*)(moved - 1) == 1 && overlay_leave() == 14 && overlay_loads == installed);
     return 0;
 #elif PAGES_PER_SLOT > 1 && SMALL_COUNT == 3
     // A two-page run can start on the last page of one slot and end
     // on the first page of the next. Neither neighbor may be overwritten.
     unsigned start = SLOT_COUNT;
-    nds_directory[2].size = SMALL_BYTES;
+    overlay_directory[2].size = SMALL_BYTES;
     for (unsigned j = 8; j < SMALL_BYTES; j += 4)
-        nds_directory[2].checksum *= 16777619u;
+        overlay_directory[2].checksum *= 16777619u;
     // Fill the two trailing pages to exercise the exact four-page boundary.
     slots[start + 4].pins = slots[start + 5].pins = 1;
-    uintptr_t firstPage = nds_enter(1, 41);
-    uintptr_t pair = nds_enter(2, 42);
-    uintptr_t lastPage = nds_enter(3, 43);
+    uintptr_t firstPage = overlay_enter(1, 41);
+    uintptr_t pair = overlay_enter(2, 42);
+    uintptr_t lastPage = overlay_enter(3, 43);
     assert(firstPage == (uintptr_t)address(start) + 1);
     assert(pair == firstPage + PAGE_BYTES && lastPage == pair + SMALL_BYTES);
     assert(page_victim(PAGE_BYTES) == 0);
-    assert(nds_leave() == 43 && nds_leave() == 42);
+    assert(overlay_leave() == 43 && overlay_leave() == 42);
     slots[start + 3].pins++;
     assert(page_victim(SMALL_BYTES) == start + 1);
     assert(select_pages(SLOT_BYTES, TOTAL_SLOTS, 0) == TOTAL_SLOTS);
     slots[start + 3].pins--;
-    assert(nds_leave() == 41);
+    assert(overlay_leave() == 41);
     // When the large slots have callers, try a run before suspending one.
     slots[0].pins = slots[1].pins = 1;
     slots[0].bank = slots[1].bank = 1;
     assert(victim(SLOT_BYTES) == start);
     slots[0] = slots[1] = (Slot){0};
     // Replacing multiple owners must also invalidate cached entry points.
-    nds_directory[0].size = SLOT_BYTES;
+    overlay_directory[0].size = SLOT_BYTES;
     for (unsigned j = 8; j < SLOT_BYTES; j += 4)
-        nds_directory[0].checksum *= 16777619u;
-    install(start, 0, nds_directory[0], SLOT_BYTES);
+        overlay_directory[0].checksum *= 16777619u;
+    install(start, 0, overlay_directory[0], SLOT_BYTES);
     loading = false;
     assert(!location[1] && !location[2] && !location[3]);
     assert(!slots[start + 1].bank && !extraPages[start + 1]);
-    assert(nds_enter(0, 50) == firstPage);
-    unsigned reads = nds_loads;
-    assert(nds_enter(2, 51) == (uintptr_t)address(0) + 1 && nds_loads == reads + 1);
-    assert(nds_leave() == 51 && nds_leave() == 50);
+    assert(overlay_enter(0, 50) == firstPage);
+    unsigned reads = overlay_loads;
+    assert(overlay_enter(2, 51) == (uintptr_t)address(0) + 1 && overlay_loads == reads + 1);
+    assert(overlay_leave() == 51 && overlay_leave() == 50);
     return 0;
 #elif PAGES_PER_SLOT > 1
     // At similar ages prefer cheap pages over a full small bank.
-    nds_directory[0].size = SMALL_BYTES;
+    overlay_directory[0].size = SMALL_BYTES;
     clockTick = 10;
     extraPages[SLOT_COUNT] = 1;
     slots[SLOT_COUNT] = (Slot){1, 0, 1};
@@ -276,150 +276,150 @@ int main(void)
     memset(slots, 0, sizeof slots);
     clockTick = 0;
     memset(extraPages, 0, sizeof extraPages);
-    nds_directory[0].size = 8;
+    overlay_directory[0].size = 8;
     // Force a small bank into the first fixed slot, leaving exactly
     // two available pages for subsequent callers.
     for (unsigned i = SLOT_COUNT; i < TOTAL_SLOTS; i++)
         slots[i].pins = 1;
     slots[1].pins = 1;
-    uintptr_t root = nds_enter(0, 40);
+    uintptr_t root = overlay_enter(0, 40);
     assert(root == (uintptr_t)address(0) + 1);
     slots[SLOT_COUNT].pins = slots[SLOT_COUNT + 1].pins = 0;
-    unsigned loads = nds_loads, hits = nds_hits;
-    assert(nds_enter(0, 49) == root);
-    assert(nds_hits == hits + 1 && nds_loads == loads && slots[location[0]-1].pins == 2);
-    assert(nds_leave() == 49 && slots[location[0]-1].pins == 1);
-    uintptr_t left = nds_enter(1, 41);
-    uintptr_t right = nds_enter(2, 42);
+    unsigned loads = overlay_loads, hits = overlay_hits;
+    assert(overlay_enter(0, 49) == root);
+    assert(overlay_hits == hits + 1 && overlay_loads == loads && slots[location[0]-1].pins == 2);
+    assert(overlay_leave() == 49 && slots[location[0]-1].pins == 1);
+    uintptr_t left = overlay_enter(1, 41);
+    uintptr_t right = overlay_enter(2, 42);
     assert(right == left + PAGE_BYTES);
-    assert(nds_enter(3, 43) == root);
-    assert(nds_leave() == 43 && *(unsigned char*)(root-1) == 0);
+    assert(overlay_enter(3, 43) == root);
+    assert(overlay_leave() == 43 && *(unsigned char*)(root-1) == 0);
     assert(*(unsigned char*)(left-1) == 1 && *(unsigned char*)(right-1) == 2);
-    assert(nds_leave() == 42 && nds_leave() == 41);
+    assert(overlay_leave() == 42 && overlay_leave() == 41);
     // A whole bank displaces both idle pages. No stale mapping may survive.
-    nds_directory[3].size = SMALL_BYTES;
+    overlay_directory[3].size = SMALL_BYTES;
     for (unsigned j = 8; j < SMALL_BYTES; j += 4)
-        nds_directory[3].checksum *= 16777619u;
-    assert(nds_enter(3, 44) == left);
+        overlay_directory[3].checksum *= 16777619u;
+    assert(overlay_enter(3, 44) == left);
     assert(!location[1] && !location[2]);
-    assert(nds_leave() == 44 && nds_leave() == 40);
+    assert(overlay_leave() == 44 && overlay_leave() == 40);
 
     // Re-enter a cached small caller, then suspend it under an oversized
     // child. A recursive call fits in the page arena. On return the old
     // code must be back at the fixed address with no second mapping.
-    nds_directory[1].size = SLOT_BYTES;
+    overlay_directory[1].size = SLOT_BYTES;
     for (unsigned j = 8; j < SLOT_BYTES; j += 4)
-        nds_directory[1].checksum *= 16777619u;
+        overlay_directory[1].checksum *= 16777619u;
     slots[1].pins = 0;
-    install(1, 2, nds_directory[2], 8);
+    install(1, 2, overlay_directory[2], 8);
     loading = false;
-    assert(nds_enter(2, 49) == (uintptr_t)address(1) + 1);
-    assert(nds_enter(0, 50) == root);
-    assert(nds_enter(1, 51) == root);
-    assert(nds_enter(0, 52) == left);
-    assert(nds_leave() == 52 && location[0] == SLOT_COUNT + 1);
-    assert(nds_leave() == 51 && location[0] == 1 && !slots[SLOT_COUNT].bank);
+    assert(overlay_enter(2, 49) == (uintptr_t)address(1) + 1);
+    assert(overlay_enter(0, 50) == root);
+    assert(overlay_enter(1, 51) == root);
+    assert(overlay_enter(0, 52) == left);
+    assert(overlay_leave() == 52 && location[0] == SLOT_COUNT + 1);
+    assert(overlay_leave() == 51 && location[0] == 1 && !slots[SLOT_COUNT].bank);
     assert(*(unsigned char*)(root - 1) == 0);
-    assert(nds_enter(0, 53) == root && nds_leave() == 53);
-    assert(nds_leave() == 50 && nds_leave() == 49 && !depth);
+    assert(overlay_enter(0, 53) == root && overlay_leave() == 53);
+    assert(overlay_leave() == 50 && overlay_leave() == 49 && !depth);
     location[2] = slots[1].bank = 0;
     corrupt = true;
-    EXPECT_FAULT(3, nds_enter(2, 0));
+    EXPECT_FAULT(3, overlay_enter(2, 0));
     return 0;
 #endif
-    uintptr_t parent = nds_enter(0, 123);
+    uintptr_t parent = overlay_enter(0, 123);
     for (unsigned i = 0; i < 10000; i++)
     {
         unsigned id = 1 + i % 3;
-        uintptr_t entry = nds_enter(id, i);
+        uintptr_t entry = overlay_enter(id, i);
         assert(*(unsigned char*)(entry - 1) == id);
-        assert(entry == nds_enter(id, 77));
-        assert(nds_leave() == 77);
+        assert(entry == overlay_enter(id, 77));
+        assert(overlay_leave() == 77);
 #if RESTORE_ON_RETURN
         unsigned other = id == 1 ? 2 : 1;
-        assert(nds_enter(other, 10) == parent);
+        assert(overlay_enter(other, 10) == parent);
         assert(*(unsigned char*)(parent - 1) == other);
-        assert(nds_enter(0, 20) == parent);
+        assert(overlay_enter(0, 20) == parent);
         assert(*(unsigned char*)(parent - 1) == 0);
-        assert(nds_leave() == 20 && *(unsigned char*)(parent - 1) == other);
-        assert(nds_leave() == 10 && *(unsigned char*)(parent - 1) == 0);
+        assert(overlay_leave() == 20 && *(unsigned char*)(parent - 1) == other);
+        assert(overlay_leave() == 10 && *(unsigned char*)(parent - 1) == 0);
 #else
-        EXPECT_FAULT(1, nds_enter(id == 1 ? 2 : 1, 10));
+        EXPECT_FAULT(1, overlay_enter(id == 1 ? 2 : 1, 10));
 #endif
-        assert(nds_leave() == i);
+        assert(overlay_leave() == i);
         assert(location[0] && *(unsigned char*)(parent - 1) == 0);
     }
 #if RESTORE_ON_RETURN
-    assert(nds_restores == 20000 && nds_loads == 50001 && nds_peak == 4);
+    assert(overlay_restores == 20000 && overlay_loads == 50001 && overlay_peak == 4);
 #else
-    assert(nds_loads == 10001 && nds_hits == 10000 && nds_peak == 3);
+    assert(overlay_loads == 10001 && overlay_hits == 10000 && overlay_peak == 3);
 #endif
-    assert(nds_layout == LAYOUT_ID && nds_count == 8 && nds_dropped);
-    assert(nds_events[0] == 0x80000000 && nds_events[1] == 0x80000001 && nds_events[2] == 1);
-    assert(nds_events[3] == 0x40000000);
-    assert(nds_leave() == 123 && !depth);
+    assert(overlay_layout == LAYOUT_ID && overlay_count == 8 && overlay_dropped);
+    assert(overlay_events[0] == 0x80000000 && overlay_events[1] == 0x80000001 && overlay_events[2] == 1);
+    assert(overlay_events[3] == 0x40000000);
+    assert(overlay_leave() == 123 && !depth);
 #if RESTORE_ON_RETURN && !SMALL_COUNT
     // The grandchild writes farther than the child. Both restorations
     // should read exactly the overwritten portion of their own bank.
     memset(slots, 0, sizeof slots);
     memset(location, 0, sizeof location);
     Bank initial[BANK_COUNT];
-    memcpy(initial, nds_directory, sizeof initial);
+    memcpy(initial, overlay_directory, sizeof initial);
     for (unsigned id = 0; id < BANK_COUNT; id++)
     {
         unsigned size = id == 0 ? 128 : id == 3 ? 64 : 8;
-        nds_directory[id].size = size;
+        overlay_directory[id].size = size;
         for (unsigned j = 8; j < size; j++)
-            nds_directory[id].checksum *= 16777619u;
+            overlay_directory[id].checksum *= 16777619u;
     }
-    nds_enter(0, 1);
-    nds_enter(1, 2);
-    nds_enter(2, 3);
-    nds_enter(1, 4);
-    nds_enter(3, 5);
-    assert(nds_leave() == 5 && last_read == 8);
-    assert(nds_leave() == 4);
-    assert(nds_leave() == 3 && last_read == 64);
-    assert(nds_leave() == 2 && nds_leave() == 1);
-    memcpy(nds_directory, initial, sizeof initial);
+    overlay_enter(0, 1);
+    overlay_enter(1, 2);
+    overlay_enter(2, 3);
+    overlay_enter(1, 4);
+    overlay_enter(3, 5);
+    assert(overlay_leave() == 5 && last_read == 8);
+    assert(overlay_leave() == 4);
+    assert(overlay_leave() == 3 && last_read == 64);
+    assert(overlay_leave() == 2 && overlay_leave() == 1);
+    memcpy(overlay_directory, initial, sizeof initial);
     memset(slots, 0, sizeof slots);
     memset(location, 0, sizeof location);
 #endif
 #if SMALL_COUNT
     // Keep a full-size caller resident while small banks evict each other.
     assert(!location[3]);
-    Bank saved = nds_directory[3];
-    nds_directory[3].size = SLOT_BYTES;
+    Bank saved = overlay_directory[3];
+    overlay_directory[3].size = SLOT_BYTES;
     for (unsigned j = saved.size; j < SLOT_BYTES; j++)
-        nds_directory[3].checksum *= 16777619u;
-    uintptr_t large = nds_enter(3, 42);
+        overlay_directory[3].checksum *= 16777619u;
+    uintptr_t large = overlay_enter(3, 42);
     assert(location[3] && location[3] <= SLOT_COUNT);
     for (unsigned j = 0; j < 3; j++)
     {
-        nds_enter(j, j);
-        assert(location[j] > SLOT_COUNT && nds_leave() == j);
+        overlay_enter(j, j);
+        assert(location[j] > SLOT_COUNT && overlay_leave() == j);
         assert(*(unsigned char*)(large - 1) == 3);
     }
-    assert(nds_leave() == 42);
+    assert(overlay_leave() == 42);
     memset(slots, 0, sizeof slots);
     memset(location, 0, sizeof location);
-    nds_directory[3] = saved;
+    overlay_directory[3] = saved;
 #endif
-    assert(nds_literal(4) == literal && nds_literal_count == 1);
-    EXPECT_FAULT(9, nds_leave());
+    assert(overlay_literal(4) == literal && overlay_literal_count == 1);
+    EXPECT_FAULT(9, overlay_leave());
     for (unsigned i = 0; i < MAX_DEPTH; i++)
-        nds_enter(0, i);
-    EXPECT_FAULT(5, nds_enter(0, 0));
+        overlay_enter(0, i);
+    EXPECT_FAULT(5, overlay_enter(0, 0));
     while (depth)
-        nds_leave();
-    nds_directory[3].size = SLOT_BYTES + 1;
-    EXPECT_FAULT(7, nds_enter(3, 0));
+        overlay_leave();
+    overlay_directory[3].size = SLOT_BYTES + 1;
+    EXPECT_FAULT(7, overlay_enter(3, 0));
     corrupt = true;
-    EXPECT_FAULT(3, nds_enter(2, 0));
+    EXPECT_FAULT(3, overlay_enter(2, 0));
     assert(!location[2]);
-    EXPECT_FAULT(5, nds_enter(0, 0));
+    EXPECT_FAULT(5, overlay_enter(0, 0));
     loading = false;
     missing = true;
-    EXPECT_FAULT(2, nds_enter(2, 0));
+    EXPECT_FAULT(2, overlay_enter(2, 0));
     assert(!location[2]);
 }

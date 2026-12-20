@@ -13,8 +13,10 @@ import unittest
 
 HERE = Path(__file__).parent.resolve()
 sys.path.insert(0, str(HERE.parent))
-import banks
+import planner
 from literals import pack_records
+
+NDS = planner.load_backend('nds')
 
 
 class TestPlanner(unittest.TestCase):
@@ -33,70 +35,70 @@ class TestPlanner(unittest.TestCase):
             self.assertEqual(records[at+8:at+12], text)
 
     def test_siblings(self):
-        graph = banks.conflicts({'a': {'root': ['left', 'right']},
+        graph = planner.conflicts({'a': {'root': ['left', 'right']},
                                  'b': {'left': []}, 'c': {'right': []}})
-        colors = banks.color(graph, dict.fromkeys(graph, 1), 2)
-        banks.verify(graph, colors, 2)
+        colors = planner.color(graph, dict.fromkeys(graph, 1), 2)
+        planner.verify(graph, colors, 2)
         self.assertEqual(colors['b'], colors['c'])
-        with self.assertRaisesRegex(ValueError, 'NDS122'):
-            banks.color(graph, dict.fromkeys(graph, 1), 1)
-        with self.assertRaisesRegex(ValueError, 'NDS170'):
-            banks.verify(graph, dict.fromkeys(graph, 0), 2)
+        with self.assertRaisesRegex(ValueError, 'OVL122'):
+            planner.color(graph, dict.fromkeys(graph, 1), 1)
+        with self.assertRaisesRegex(ValueError, 'OVL170'):
+            planner.verify(graph, dict.fromkeys(graph, 0), 2)
 
     def test_indirect_reentry_and_recursion(self):
-        graph = banks.conflicts({'a': {'root': ['root', 'visit']},
+        graph = planner.conflicts({'a': {'root': ['root', 'visit']},
                                  'b': {'visit': ['*']}, 'c': {'child': []}})
         self.assertEqual(graph['a'], {'b', 'c'})
         self.assertEqual(graph['b'], {'a', 'c'})
         self.assertEqual(graph['c'], {'a', 'b'})
 
     def test_lock(self):
-        graph = banks.conflicts({'a': {'a': []}, 'b': {'b': []}, 'c': {'c': []}}, ['a'])
+        graph = planner.conflicts({'a': {'a': []}, 'b': {'b': []}, 'c': {'c': []}}, ['a'])
         self.assertEqual(graph['a'], {'b', 'c'})
-        with self.assertRaisesRegex(ValueError, 'NDS160'):
-            banks.conflicts({}, ['bad'])
+        with self.assertRaisesRegex(ValueError, 'OVL160'):
+            planner.conflicts({}, ['bad'])
 
     def test_no_io_closure(self):
         groups = {'a': {'outer': ['resident']}, 'b': {'inner': []}, 'c': {'other': ['outer']}}
         routes = {'resident': ['inner']}
-        banks.conflicts(groups, ['a', 'b'], routes, ['a'])
+        planner.conflicts(groups, ['a', 'b'], routes, ['a'])
         for locked, calls in [(['a'], routes), (['a', 'b'], {}), (['b'], routes)]:
-            with self.assertRaisesRegex(ValueError, 'NDS160'):
-                banks.conflicts(groups, locked, calls, ['a'])
+            with self.assertRaisesRegex(ValueError, 'OVL160'):
+                planner.conflicts(groups, locked, calls, ['a'])
 
     def test_direct_chain(self):
         groups = {'a': {'a': ['b']}, 'b': {'b': ['c']}, 'c': {'c': ['a']}}
-        graph = banks.conflicts(groups)
+        graph = planner.conflicts(groups)
         cfg = dict(slots=2, bytes=512)
-        with self.assertRaisesRegex(ValueError, 'NDS121.*1536 B.*1024 B'):
-            banks.check_slots(groups, graph, cfg)
-        banks.check_slots(groups, graph, dict(cfg, restoreOnReturn=True))
-        banks.check_slots(groups, graph, dict(cfg, slots=3))
+        with self.assertRaisesRegex(ValueError, 'OVL121.*1536 B.*1024 B'):
+            planner.check_slots(groups, graph, cfg)
+        planner.check_slots(groups, graph, dict(cfg, restoreOnReturn=True))
+        planner.check_slots(groups, graph, dict(cfg, slots=3))
 
     def test_bad_certificate(self):
         for colors in [None, {}, {'a': True}, {'a': 1}, {'a': 0, 'extra': 0}]:
-            with self.assertRaisesRegex(ValueError, 'NDS170'):
-                banks.verify({'a': set()}, colors, 1)
+            with self.assertRaisesRegex(ValueError, 'OVL170'):
+                planner.verify({'a': set()}, colors, 1)
 
     def test_order_and_relocation(self):
         entries = [dict(name=n, size=8, bank=None, calls=[]) for n in 'abcd']
-        self.assertEqual(banks.group(entries, 24, {'c': 20, 'a': 10}), {'@0': 24, '@1': 24})
+        self.assertEqual(planner.group(entries, 24, {'c': 20, 'a': 10}), {'@0': 24, '@1': 24})
         self.assertEqual(entries[0]['bank'], entries[2]['bank'])
-        self.assertEqual(banks.fingerprint(b'abcd1234', [4]), banks.fingerprint(b'abcd4321', [4]))
-        self.assertNotEqual(banks.fingerprint(b'abcd1234', [4]), banks.fingerprint(b'xbcd1234', [4]))
+        self.assertEqual(planner.fingerprint(b'abcd1234', [4]), planner.fingerprint(b'abcd4321', [4]))
+        self.assertNotEqual(planner.fingerprint(b'abcd1234', [4]), planner.fingerprint(b'xbcd1234', [4]))
 
     def test_mixed_hot_group(self):
         entries = [dict(name=n, size=size, bank=None, calls=[])
                    for n, size in [('tiny', 8), ('wide', 28), ('cold', 8), ('other', 20)]]
         entries.append(dict(name='manual', size=8, bank='named', calls=[]))
-        sizes = banks.group(entries, 16, {'tiny': 99, 'wide': 3, 'other': 1, 'manual': 4}, 44)
+        sizes = planner.group(entries, 16, {'tiny': 99, 'wide': 3, 'other': 1, 'manual': 4}, 44)
         self.assertEqual(sizes['@0'], 44)
         self.assertEqual([e['bank'] for e in entries], ['@0', '@0', '@2', '@1', 'named'])
 
     def test_profile_pages_keep_cold_filler_separate(self):
         entries = [dict(name=n, size=s, bank=None, calls=[]) for n,s in
                    [('hot', 32), ('p1', 12), ('p2', 8), ('wide', 44), ('cold', 4)]]
-        sizes = banks.group(entries, 64, {'hot': 100, 'p1': 3, 'p2': 2, 'wide': 1},
+        sizes = planner.group(entries, 64, {'hot': 100, 'p1': 3, 'p2': 2, 'wide': 1},
                             page=32, threshold=3)
         hot, one, two, wide, cold = (e['bank'] for e in entries)
         self.assertEqual(one, two)
@@ -108,7 +110,7 @@ class TestPlanner(unittest.TestCase):
     def test_cluster_hints(self):
         def layout(order):
             entries = [dict(name=name, size=size, calls=[], bank=None) for name, size in order]
-            sizes = banks.group(entries, 64, {}, clusters={'a': 1, 'b': 1, 'c': 1, 'd': 2})
+            sizes = planner.group(entries, 64, {}, clusters={'a': 1, 'b': 1, 'c': 1, 'd': 2})
             self.assertLessEqual(max(sizes.values()), 64)
             return {e['name']: e['bank'] for e in entries}
         methods = [('a', 36), ('b', 20), ('c', 12), ('d', 8), ('cold', 4)]
@@ -126,13 +128,28 @@ class TestPlanner(unittest.TestCase):
                        pagesPerSlot=4, pageWeight=5)
             for invalid in ("45", [True], [-1], [1 << 32]):
                 args.rules.write_text(json.dumps({**cfg, "literalOrder": invalid}))
-                with self.assertRaisesRegex(ValueError, 'NDS110 invalid DS literal order'):
-                    banks.plan(args)
+                with self.assertRaisesRegex(ValueError, 'OVL110 invalid literal order'):
+                    planner.plan(args, NDS)
             for change in (dict(pagesPerSlot=9), dict(pageWeight=0), dict(smallSlots=1),
                            dict(pagesPerSlot=True), dict(smallSlots=64), dict(pageWeight=-1)):
                 args.rules.write_text(json.dumps({**cfg, **change}))
-                with self.assertRaisesRegex(ValueError, 'NDS110 invalid DS overlay page'):
-                    banks.plan(args)
+                with self.assertRaisesRegex(ValueError, 'OVL110 invalid overlay page'):
+                    planner.plan(args, NDS)
+
+    def test_console_defaults(self):
+        # Rules can leave the cache geometry to the console backend.
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            args = SimpleNamespace(out=path, rules=path/'rules.json', objects=[], emit=False)
+            args.rules.write_text(json.dumps(dict(auto='.*', banks={})))
+            with self.assertRaisesRegex(ValueError, 'OVL130 no movable entries'):
+                planner.plan(args, NDS)
+            args.rules.write_text(json.dumps(dict(auto='.*', banks={}, slots=4, bytes=8192, depth=64,
+                                                  reserve=NDS.MEMORY_LIMIT)))
+            with self.assertRaisesRegex(ValueError, 'OVL110 invalid DS memory reservation'):
+                planner.plan(args, NDS)
+        with self.assertRaisesRegex(ValueError, 'OVL100'):
+            planner.load_backend('none')
 
     def test_local_calls(self):
         # Two calls to the same neighbor, a call through a gate, and a
@@ -145,9 +162,9 @@ class TestPlanner(unittest.TestCase):
             headers=[[0] * 5 + [16]], owners={0: [0, 3]},
             symbols=[('$t', 0, 0, 0, 0), ('other', 0, 0, 0x12, 2),
                      ('outside', 0, 0, 0x12, 3), ('$d', 12, 0, 0, 0)])
-        normal, _, _ = banks.relocate(elf, 0)
+        normal, _, _ = NDS.relocate(elf, 0)
         for offset in (-48, 0, 80):
-            code, refs, calls = banks.relocate(elf, 0, True, {'other': offset})
+            code, refs, calls = NDS.relocate(elf, 0, True, {'other': offset})
             self.assertEqual(len(normal) - len(code), 12)
             self.assertEqual(calls, {'other', 'outside'})
             self.assertEqual(list(struct.iter_unpack('<II', refs)), [(24, 514), (12, 258)])
@@ -156,32 +173,32 @@ class TestPlanner(unittest.TestCase):
                 delta = ((hi & 2047) << 12) | ((lo & 2047) << 1)
                 self.assertEqual(pos + 4 + ((delta ^ 0x400000) - 0x400000), destination)
         for bad in (1, -0x400000, 0x400004):
-            with self.assertRaisesRegex(ValueError, 'NDS140'):
-                banks.relocate(elf, 0, True, {'other': bad})
+            with self.assertRaisesRegex(ValueError, 'OVL140'):
+                NDS.relocate(elf, 0, True, {'other': bad})
 
     def test_profile_aliases(self):
         before = ('Type___Step_g__Draw_93_0', 'Type___c__DisplayClass93_0___Step_b__1',
                   'Type___Step_d__93__MoveNext', 'Type___c___Step_b__93_2')
         after = [name.replace('93', '105') for name in before]
-        self.assertEqual(banks.profile_aliases(before, after), dict(zip(before, after)))
+        self.assertEqual(planner.profile_aliases(before, after), dict(zip(before, after)))
         # Preserve lambda ordinals and ordinary numeric suffixes. Never pick
         # an overload when the recorded or the current profile is ambiguous.
-        self.assertFalse(banks.profile_aliases(before, before))
-        self.assertFalse(banks.profile_aliases(before, [name.replace('_0', '_4').replace('_2', '_3')
+        self.assertFalse(planner.profile_aliases(before, before))
+        self.assertFalse(planner.profile_aliases(before, [name.replace('_0', '_4').replace('_2', '_3')
                                                        for name in after if 'MoveNext' not in name]))
-        self.assertFalse(banks.profile_aliases(['Type__Step_93_0'], ['Type__Step_105_0']))
-        self.assertFalse(banks.profile_aliases([before[0]], [before[0], after[0]]))
-        self.assertFalse(banks.profile_aliases([before[0], after[0]], ['Type___Step_g__Draw_99_0']))
+        self.assertFalse(planner.profile_aliases(['Type__Step_93_0'], ['Type__Step_105_0']))
+        self.assertFalse(planner.profile_aliases([before[0]], [before[0], after[0]]))
+        self.assertFalse(planner.profile_aliases([before[0], after[0]], ['Type___Step_g__Draw_99_0']))
 
     def test_prefetch_layout(self):
         names = {name: i for i, name in enumerate('abc')}
         entries = [dict(name=x, bank=x[0]) for x in ('a', 'a2', 'b', 'c', 'c2')]
-        self.assertEqual(banks.prefetch_layout({
+        self.assertEqual(planner.prefetch_layout({
             'gone': ['a'], 'a': ['a2', 'c', 'gone', 'c2'], 'a2': ['b', 'c'], 'b': ['a']
         }, entries, names), ([(0, 0, 2), (1, 2, 3)], [2, 1, 0]))
         for hints in ([], {'a': 'b'}, {'a': [1]}, {'a': ['']}):
-            with self.assertRaisesRegex(ValueError, 'NDS110'):
-                banks.prefetch_layout(hints, entries, names)
+            with self.assertRaisesRegex(ValueError, 'OVL110'):
+                planner.prefetch_layout(hints, entries, names)
 
     def test_native_loader(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -190,17 +207,17 @@ class TestPlanner(unittest.TestCase):
             for mode, extra in ((0, []), (1, []), (1, ['-DSMALL_COUNT=2', '-DSMALL_BYTES=32']),
                                 (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=2', '-DSMALL_BYTES=32']),
                                 (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=2', '-DSMALL_BYTES=64',
-                                     '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1']),
+                                     '-DPAGES_PER_SLOT=2', '-DOVERLAY_WORD_CHECKSUM=1']),
                                 (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=2', '-DSMALL_BYTES=96',
-                                     '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1']),
+                                     '-DPAGES_PER_SLOT=2', '-DOVERLAY_WORD_CHECKSUM=1']),
                                 (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=3', '-DSMALL_BYTES=64',
-                                     '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1']),
+                                     '-DPAGES_PER_SLOT=2', '-DOVERLAY_WORD_CHECKSUM=1']),
                                 (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=3', '-DSMALL_BYTES=96',
-                                     '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1']),
+                                     '-DPAGES_PER_SLOT=2', '-DOVERLAY_WORD_CHECKSUM=1']),
                                 (1, ['-DTEST_PREFETCH', '-DSMALL_COUNT=3', '-DSMALL_BYTES=96',
-                                     '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1']),
+                                     '-DPAGES_PER_SLOT=2', '-DOVERLAY_WORD_CHECKSUM=1']),
                                 (1, ['-DTEST_PREFETCH', '-DSMALL_COUNT=3', '-DSMALL_BYTES=64',
-                                     '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1'])):
+                                     '-DPAGES_PER_SLOT=2', '-DOVERLAY_WORD_CHECKSUM=1'])):
                 subprocess.run([cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
                                 f'-DRESTORE_ON_RETURN={mode}', *extra, '-I', HERE, HERE/'cache.c',
                                 '-o', path], check=True)
@@ -208,7 +225,7 @@ class TestPlanner(unittest.TestCase):
 
     def test_resident_callback(self):
         graph = {'a': {'outer': ['resident']}, 'b': {'inner': []}, 'c': {'other': []}}
-        calls = banks.Calls(closed=True)
+        calls = planner.Calls(NDS, closed=True)
         for entries in graph.values():
             for name, edges in entries.items():
                 calls.add(name, edges)
@@ -218,17 +235,17 @@ class TestPlanner(unittest.TestCase):
         selected = {'outer', 'inner', 'other'}
         routes, exposed = calls.summarize(selected)
         self.assertEqual(exposed, 1)
-        self.assertEqual(banks.conflicts(graph, routes=routes)['a'], {'b'})
+        self.assertEqual(planner.conflicts(graph, routes=routes)['a'], {'b'})
         calls.closed = False
         routes, _ = calls.summarize(selected)
-        self.assertEqual(banks.conflicts(graph, routes=routes)['a'], {'b', 'c'})
+        self.assertEqual(planner.conflicts(graph, routes=routes)['a'], {'b', 'c'})
 
     def test_restore_with_preload(self):
         graph = {'a': {'b', 'c'}, 'b': {'a', 'c'}, 'c': {'a', 'b'}}
-        capacity = banks.capacity_graph(graph, dict(restoreOnReturn=True, preload=['a']))
+        capacity = planner.capacity_graph(graph, dict(restoreOnReturn=True, preload=['a']))
         self.assertEqual(capacity, {'a': {'b', 'c'}, 'b': {'a'}, 'c': {'a'}})
-        with self.assertRaisesRegex(ValueError, 'NDS122'):
-            banks.color(capacity, dict.fromkeys(capacity, 1), 1)
+        with self.assertRaisesRegex(ValueError, 'OVL122'):
+            planner.color(capacity, dict.fromkeys(capacity, 1), 1)
 
     def test_packaged_cartridge(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -236,8 +253,8 @@ class TestPlanner(unittest.TestCase):
             image = path/'game.nds'
             args = SimpleNamespace(image=image, out=path, static=False, elf=None)
             image.touch()
-            with self.assertRaisesRegex(ValueError, 'NDS100'):
-                banks.verify_rom(args)
+            with self.assertRaisesRegex(ValueError, 'OVL100'):
+                NDS.verify_rom(args)
             data = bytearray(0x600)
             struct.pack_into('<4I', data, 0x20, 0x200, 0x02004000, 0x02004000, 0x100)
             struct.pack_into('<4I', data, 0x30, 0x300, 0x02380000, 0x02380000, 0x100)
@@ -249,13 +266,13 @@ class TestPlanner(unittest.TestCase):
             (path/'rom').mkdir()
             (path/'rom'/'banks.bin').write_bytes(b'bank')
             image.write_bytes(data)
-            banks.verify_rom(args)
+            NDS.verify_rom(args)
             for address in (0x501, 0x424):
                 broken = bytearray(data)
                 broken[address] ^= 1
                 image.write_bytes(broken)
-                with self.assertRaisesRegex(ValueError, 'NDS140'):
-                    banks.verify_rom(args)
+                with self.assertRaisesRegex(ValueError, 'OVL140'):
+                    NDS.verify_rom(args)
 
     def test_trace(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -263,13 +280,13 @@ class TestPlanner(unittest.TestCase):
             args = SimpleNamespace(out=path, image=path/'test.ram')
             report = dict(layout_id=42, config={}, sizes={'visitor': 64}, summary={'cache': 96},
                           entries=[dict(name='Visit', bank='visitor')],
-                          trace=dict(nds_layout=0x2000000, nds_count=0x2000004, nds_dropped=0x2000008,
-                                     nds_events=0x200000c, capacity=2))
+                          trace=dict(overlay_layout=0x2000000, overlay_count=0x2000004, overlay_dropped=0x2000008,
+                                     overlay_events=0x200000c, capacity=2))
             (path/'plan.json').write_text(json.dumps(report))
             ram = bytearray(4194304)
             struct.pack_into('<5I', ram, 0, 42, 2, 0, 0x80000000, 0x40000000)
             args.image.write_bytes(ram)
-            banks.profile(args)
+            planner.profile(args, NDS)
             self.assertEqual(json.loads((path/'profile.json').read_text())['weights'], {'Visit': 1})
             info = json.loads((path/'working-set.json').read_text())
             self.assertEqual(info, dict(working_set_bytes=64, distinct_banks=1,
@@ -277,7 +294,7 @@ class TestPlanner(unittest.TestCase):
             ram[8] = 1
             args.image.write_bytes(ram)
             with self.assertRaisesRegex(ValueError, 'truncated'):
-                banks.profile(args)
+                planner.profile(args, NDS)
 
 
 if __name__ == '__main__':

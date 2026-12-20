@@ -1,30 +1,72 @@
-# Build and test ARM9 overlays
+# Build and test code overlays
 
-Use this experimental DS packaging path for a single-threaded game built with NativeAOT-LLVM.
-It operates on the Thumb objects emitted by [compile.sh](../../package-smoke/compile.sh).
-No modifications to collections or entity classes are required. The loader reads code from
-the game's own NitroFS image. The [design](../overlays.md) describes the longer-term safety goals.
+Code overlays let a single-threaded game built with NativeAOT-LLVM run more managed code
+than fits in RAM. The planner moves the bodies of selected methods into banks kept in
+storage. Every call reaches them through a resident gate, which loads the bank into one of
+a fixed number of interchangeable RAM slots on demand. Frozen string literals can stay in
+storage too. No modifications to collections or entity classes are required. The
+[design](design.md) describes the longer-term safety goals.
+
+The mechanism is shared by the embedded targets. A console plugs in a backend; the
+Nintendo DS (ARM9) is the first one. The examples below use it.
+
+| Part | Shared, in eng/embedded/overlays | Per console, in eng/embedded/<os>/overlays |
+| --- | --- | --- |
+| Planner | planner.py: selection, grouping, capacity proof, packing, profiles; literals.py | backend.py: call relocation and veneers, gates, linker script, storage layout, image checks, defaults |
+| Runtime | overlays.c, overlays.h: the slot cache, restoration, prefetch, literal cache | overlay-backend.h: clock, CPU mode, thread, cache maintenance, address ranges, settings; the storage reader; the gate stub |
+| Compiler | `--codegenopt:LlvmMovableCode=1`, `--codegenopt:LlvmLazyLiterals=1` | |
+
+The DS backend operates on the ARMv5TE Thumb objects emitted by
+[compile.sh](../package-smoke/compile.sh). It reads banks.bin from the game's own NitroFS
+image (nds/overlays/storage.c) and enters bodies through ARM9 Thumb gates (nds/overlays/gate.S).
+
+### Add a console
+
+Write eng/embedded/<os>/overlays/backend.py with the names that planner.py uses from the DS
+backend: the ELF machine, call relocations, `relocate`, `gate_bytes`, `gate_source`,
+`link_script`, `check_gate`, `check_veneers`, the storage and RAM layout, `DEFAULTS` and
+`COMMANDS` for the image checks. Write overlay-backend.h with the macros listed in
+[overlays.h](overlays.h), a storage reader implementing `overlay_read` and `overlay_fail`,
+and a gate stub that calls `overlay_enter` and `overlay_leave` around the body. Then link
+them in the console's branch of [link.sh](../package-smoke/link.sh) like the DS does.
+
+### Per-console settings
+
+The rules file can set every size. The ones it leaves out come from the console's defaults.
+
+| Setting | Where | DS default |
+| --- | --- | --- |
+| slots, bytes, depth, reserve | `DEFAULTS` in backend.py, or the rules | 4 slots of 8192 B, depth 64, reserve 1,114,112 B |
+| Total memory for slots and reserve | `MEMORY_LIMIT` in backend.py | 0x380000 (main RAM below the ARM7 area) |
+| Storage sector size | `SECTOR_BYTES` in backend.py, `OVERLAY_SECTOR_BYTES` in overlay-backend.h | 512 |
+| Prefetch budget of `overlay_prefetch_default` | `OVERLAY_PREFETCH_BUDGET` | 2048 Calico ticks, about a quarter of a frame |
+| Literal sectors cached in RAM | `OVERLAY_LITERAL_PAGES` | 8 |
+| Allocation block for short literals | `OVERLAY_LITERAL_SLAB` | 2048 B |
+| Read cost estimate for prefetch | `OVERLAY_READ_COST`, `OVERLAY_COMPACT_COST` | 180 + bytes/7 and 600 + bytes/7 ticks |
+
+Set the variables of the same name for link.sh to override `OVERLAY_PREFETCH_BUDGET`,
+`OVERLAY_LITERAL_PAGES` and `OVERLAY_LITERAL_SLAB` for one build.
 
 ## Run the custom collection test
 
-Use the [console test prerequisites](../../package-smoke/README.md#build), Python 3.10 or later,
+Use the [console test prerequisites](../package-smoke/README.md#build), Python 3.10 or later,
 a host C compiler and Bash. Set DEVKITPRO, SDK and ILC as for the other DS package tests.
 Use an output directory dedicated to this test. From the repository root run
 
 ```bash
-ov="$PWD/eng/embedded/nds/overlays"
+ov="$PWD/eng/embedded/overlays"
 smoke="$PWD/eng/embedded/package-smoke"
-python3 -B "$ov/test/test_banks.py"
+python3 -B "$ov/test/test_planner.py"
 export OUT="$PWD/artifacts/package-smoke/nds-entities"
 mkdir -p "$OUT/src"
 cp "$ov/test/Entities.csproj" "$ov/test/Entities.cs" "$OUT/src/"
 dotnet build "$OUT/src/Entities.csproj" -c Release \
   -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false
 bash "$smoke/compile.sh" nds "$OUT/src/bin/Release/net11.0/Entities.dll"
-python3 -B "$ov/test/publish.py" "$OUT" -v
-export NDS_OVERLAY_RULES="$ov/test/entities.json"
-NDS_CODE_MODE=Plan bash "$smoke/link.sh" nds
-NDS_CODE_MODE=Overlay bash "$smoke/link.sh" nds
+python3 -B "$PWD/eng/embedded/nds/overlays/test/publish.py" "$OUT" -v
+export OVERLAY_RULES="$ov/test/entities.json"
+OVERLAY_MODE=Plan bash "$smoke/link.sh" nds
+OVERLAY_MODE=Overlay bash "$smoke/link.sh" nds
 ```
 
 With a runtime-only SDK supply the two reference sets as described in the package guide.
@@ -37,7 +79,7 @@ replaces app.nds. Always check the exit status because a previous ROM survives
 failure and intermediate files such as app.elf may already have changed.
 
 The publish test uses temporary copies of the compiled Entities objects. It exercises
-all [publish diagnostics](../overlays.md#publish-failures), including a linker overflow,
+all [publish diagnostics](design.md#publish-failures), including a linker overflow,
 a failed packager and corrupt output. It does not need an emulator.
 
 Run app.nds in DS mode. In melonDS DS disable the homebrew SD card and use the interpreter
@@ -61,7 +103,7 @@ python3 "$ov/test/generate.py" > "$OUT/src/Entities.cs"
 ```
 
 After a source change rebuild the DLL and rerun compile.sh. For a rules-only change rerun
-link.sh with the new NDS_OVERLAY_RULES. The large fixture uses ten consecutive types, which
+link.sh with the new OVERLAY_RULES. The large fixture uses ten consecutive types, which
 pack together in the tested build. Other orderings can miss repeatedly even with the same
 number of live objects. Load counts are workload and compiler dependent.
 
@@ -86,7 +128,7 @@ Run the filesystem checks from the repository root with
 
 ```bash
 t=$(mktemp -d)
-cc -Wall -Wextra -Werror eng/embedded/nds/test-pal.c -o "$t/check"
+cc -Wall -Wextra -Werror -Isrc/native -Isrc/native/libs/Common eng/embedded/nds/test-pal.c -o "$t/check"
 (cd "$t" && ./check)
 ```
 
@@ -122,7 +164,7 @@ cannot overwrite any part of a pinned page run. Large banks can also
 use runs of idle pages. If the arena cannot fit a demand load, a fixed
 large slot can hold a bank of either size. At saturation the loader
 temporarily suspends a caller there and restores it at its original
-address before returning. Watch `nds_restores` for repeated spills.
+address before returning. Watch `overlay_restores` for repeated spills.
 
 ARM9 paged builds use ITCM for gate entry and return and a 256-entry
 target cache in DTCM. Check both sections in the link map. The packer
@@ -137,7 +179,8 @@ needed in the next scene in order of importance. Use full ILC symbol
 names. The planner resolves names to banks, drops missing entries and
 duplicates, and merges lists that share an anchor bank.
 
-Call `nds_prefetch(remaining_ticks)` once per frame on the owning thread,
+Call `overlay_prefetch(remaining_ticks)` once per frame on the owning thread,
+or `overlay_prefetch_default()` to use the console's budget,
 after returning from managed code. Pass the time left in Calico system
 ticks, including zero on a late frame. Use a weak import in a host that
 also runs without hints. The latest anchor bank used that frame selects
@@ -147,8 +190,8 @@ If a larger bank cannot fit in a contiguous run, the loader can move up to
 two single-page banks into cold gaps. This only happens between frames
 with an empty call stack. Demand loads can still replace any unpinned bank.
 The budget accounts for elapsed time and estimates the next read. A card
-read already in progress can still overrun. Measure `nds_prefetched` and
-`nds_prefetch_bytes` alongside demand loads and presentation intervals.
+read already in progress can still overrun. Measure `overlay_prefetched` and
+`overlay_prefetch_bytes` alongside demand loads and presentation intervals.
 An unavailable or incomplete hint never changes call eligibility.
 
 Set `NDS_WINDOW_KB` at link time to override the DS host's GC window in
@@ -158,20 +201,24 @@ Adjust the rules' runtime reserve to include the new window, stack and native
 allocations. Check the GC segment sizes and retest startup and peak workloads.
 The link checks cannot prove the game has enough space for live objects.
 
-## Reduce DS memory at compile time
+## Reduce memory at compile time
 
 Rebuild ILC and its LLVM32 JIT together. The switches below are optional. Set them
 when running compile.sh, then link the resulting objects with the same SDK.
 
 ```bash
-NDS_STATIC_TYPES=ON NDS_MOVABLE_CODE=ON bash "$smoke/compile.sh" nds \
+EMBEDDED_STATIC_TYPES=ON OVERLAY_CODE=ON bash "$smoke/compile.sh" nds \
   "$OUT/src/bin/Release/net11.0/Entities.dll"
 ```
 
-* NDS_SMALL_STREAMS=ON sets the implicit Stream.CopyTo buffer to 8 KiB,
-  even for short seekable streams. Explicit buffer sizes are unchanged.
-  This reduces shared pool allocations for large copies at the cost of more reads.
-* NDS_STATIC_TYPES selects `--feature:Internal.Runtime.NdsStaticTypes=true` with
+* The implicit Stream.CopyTo buffer is a per-console setting,
+  `NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE` in the console's toolchain file. The DS
+  uses 8 KiB, even for short seekable streams; the other consoles keep the library's
+  default. The SDK carries it as stream-buffers.xml. Set EMBEDDED_STREAM_COPY_BUFFER_SIZE
+  for compile.sh to use another size, or 0 for the default, in one build. Explicit buffer
+  sizes are unchanged. A small buffer reduces shared pool allocations for large copies at
+  the cost of more reads.
+* EMBEDDED_STATIC_TYPES selects `--feature:Internal.Runtime.EmbeddedStaticTypes=true` with
   `--reflectiondata:none`. Use it only when the program needs neither runtime type
   construction nor reflection execution. Omit System.Private.TypeLoader and
   System.Private.Reflection.Execution from any explicit references as well as root
@@ -179,15 +226,16 @@ NDS_STATIC_TYPES=ON NDS_MOVABLE_CODE=ON bash "$smoke/compile.sh" nds \
   set separately. The compiler rejects the incompatible assemblies. It omits the
   reverse lookup tables for constructed types, methods and statics while preserving
   dispatch cells, native references, method tables and live generic dictionaries.
-* NDS_MOVABLE_CODE selects `--codegenopt:LlvmNdsThumb=2`. This disables switch
+* OVERLAY_CODE selects `--codegenopt:LlvmMovableCode=1`. This disables switch
   jump tables and shares allocation helpers under size optimization. More bodies
   can move without embedding code addresses. Check the linked result, since a
   chain of comparisons can increase code size and execution time.
 
-* NDS_INLINE_TYPE_CACHE requires NDS_STATIC_TYPES. It stores the cached RuntimeType
+* EMBEDDED_INLINE_TYPE_CACHE requires EMBEDDED_STATIC_TYPES and a console whose type data
+  is writable, which is only the DS so far. It stores the cached RuntimeType
   reference directly in each writable method table. The compiler changes the CoreLib
   accessor and table initializer together. Recompile all managed code as one image.
-* NDS_ROM_STRINGS selects `--codegenopt:LlvmNdsThumb=3`, including the movable code
+* OVERLAY_LITERALS selects `--codegenopt:LlvmLazyLiterals=1`, including the movable code
   settings. Use Overlay with the single-threaded, GC-disabled package host. The
   packer keeps statically referenced strings resident and moves other literals to
   checksummed UTF-16 records in banks.bin. The first use reads the record and
@@ -198,15 +246,15 @@ To test both features, rebuild the Entities project above with
 `-p:DefineConstants=OVERLAY_LITERALS` and use a separate output directory. Run
 
 ```bash
-NDS_STATIC_TYPES=ON NDS_INLINE_TYPE_CACHE=ON NDS_ROM_STRINGS=ON \
+EMBEDDED_STATIC_TYPES=ON EMBEDDED_INLINE_TYPE_CACHE=ON OVERLAY_LITERALS=ON \
   bash "$smoke/compile.sh" nds "$OUT/src/bin/Release/net11.0/Entities.dll"
-NDS_CODE_MODE=Overlay NDS_OVERLAY_RULES="$ov/test/entities.json" bash "$smoke/link.sh" nds
+OVERLAY_MODE=Overlay OVERLAY_RULES="$ov/test/entities.json" bash "$smoke/link.sh" nds
 ```
 
 Expect result 100 after Unicode, embedded null, type and string identity checks.
 The plan's literals.saved field measures frozen bytes removed at startup. Budget
-separately for the literals touched during play. Watch nds_literal_count and
-nds_literal_bytes in the debugger. The byte counter excludes allocator overhead.
+separately for the literals touched during play. Watch overlay_literal_count and
+overlay_literal_bytes in the debugger. The byte counter excludes allocator overhead.
 The cache grows for the program lifetime. A program that touches every literal can
 consume more RAM than a resident string table. Fault 13 indicates an invalid
 literal record or reentry and fault 14 indicates allocation failure.
@@ -282,17 +330,17 @@ to a suspended return address. Only gate addresses may escape. The packer exclud
 methods that materialize the PC using Thumb ADR or high-register PC operations. It
 cannot prove these conditions for arbitrary native code. Restoring a caller can cause
 two storage reads per nested call. Measure worst-frame time before using this mode.
-The nds_restores counter counts the extra reads, which also contribute to nds_loads.
+The overlay_restores counter counts the extra reads, which also contribute to overlay_loads.
 
 ## Record a development trace
 
-Set NDS_TRACE_ENTRIES=8192 during an Overlay link to reserve 32 KiB of event storage.
+Set OVERLAY_TRACE_ENTRIES=8192 during an Overlay link to reserve 32 KiB of event storage.
 Leave it unset for production. Capture a raw 4 MiB main RAM dump after a completed set of
 calls using an emulator and retain the matching banks directory. Then run
 
 ```bash
-python3 "$ov/banks.py" profile --out "$OUT/banks" capture.ram
-NDS_OVERLAY_RULES="$OUT/banks/profile.json" NDS_CODE_MODE=Overlay bash "$smoke/link.sh" nds
+python3 "$ov/planner.py" --target nds profile --out "$OUT/banks" capture.ram
+OVERLAY_RULES="$OUT/banks/profile.json" OVERLAY_MODE=Overlay bash "$smoke/link.sh" nds
 ```
 
 The decoder checks layout identity and balanced returns. A truncated trace is rejected.
@@ -342,7 +390,7 @@ The tool cannot prove arbitrary native callback contracts, inline assembly, esca
 hidden suspended stacks or every indirect target. Native unwinding, longjmp over a gate,
 concurrent bank access and overlay calls inside IRQs are unsupported. The runtime checks
 the CPU mode and owning thread and rejects loader reentry. A stopped loader leaves
-nds_fault in RAM.
+overlay_fault in RAM.
 
 | Fault | Cause |
 | --- | --- |

@@ -13,6 +13,6 @@ cmake -G Ninja -S "$repo/src/tests/nativeaot/Embedded/HostTests" -B "$build" -DC
 cmake --build "$build"
 ctest --test-dir "$build" --output-on-failure
 
-for test in "$repo"/eng/embedded/*/test_*.py; do
+for test in "$repo"/eng/embedded/*/test_*.py "$repo"/eng/embedded/*/test/test_*.py; do
   python3 -I "$test"
 done

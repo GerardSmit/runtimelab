@@ -156,9 +156,9 @@ int main(void)
 #if defined(DS)
     consoleDemoInit();
     tickInit();
-#ifdef NDS_OVERLAYS
-    extern void nds_preload(void);
-    nds_preload();
+#ifdef OVERLAYS
+    extern void overlay_preload(void);
+    overlay_preload();
 #endif
 #elif defined(WUT) && !defined(WIIU_HEADLESS)
     WHBProcInit();
@@ -208,9 +208,9 @@ int main(void)
 #endif
     smoke_report(smoke_result, 0);
 #if defined(DS)
-#ifdef NDS_OVERLAYS
-    extern volatile unsigned nds_loads, nds_hits, nds_peak;
-    printf("Loads %u hits %u peak %u\n", nds_loads, nds_hits, nds_peak);
+#ifdef OVERLAYS
+    extern volatile unsigned overlay_loads, overlay_hits, overlay_peak;
+    printf("Loads %u hits %u peak %u\n", overlay_loads, overlay_hits, overlay_peak);
 #endif
     for (;;) swiWaitForVBlank();
 #elif defined(CTR)

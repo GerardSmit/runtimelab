@@ -1,18 +1,18 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+// The code overlay cache. The planner (planner.py) moves the bodies of selected
+// managed methods into banks kept in storage. Calls reach them through resident
+// gates, which load a bank into one of the interchangeable RAM slots on demand.
+// See README.md and design.md. A console backend supplies storage access, the
+// CPU gate, cache maintenance and the execution context checks through
+// overlay-backend.h, found in eng/embedded/<os>/overlays.
+
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
-#ifndef NDS_OVERLAY_TEST
-#include <nds.h>
-#include <calico/system/tick.h>
-#include <calico/nds/nitrorom.h>
-#include <calico/arm/cache.h>
-#define PROFILE_CLOCK() ((unsigned)tickGetCount())
-#else
-#define PROFILE_CLOCK() 0u
-#endif
+#include "overlay-backend.h"
+#include "overlays.h"
 
 typedef struct { uint32_t offset, size, checksum; } Bank;
 #include "layout.h"
@@ -23,9 +23,10 @@ typedef struct { uint16_t bank, pins; unsigned recent; } Slot;
 typedef struct { uint32_t bank, pins; unsigned recent; } Slot;
 #endif
 
-#if defined(ARM9) && !defined(NDS_OVERLAY_TEST) && PAGES_PER_SLOT > 1
-#define GATE_CODE __attribute__((section(".itcm.nds_overlay")))
-#define GATE_DATA __attribute__((section(".sbss.nds_overlay")))
+// The backend can place the gate path in fast memory for paged layouts.
+#if PAGES_PER_SLOT > 1
+#define GATE_CODE OVERLAY_GATE_CODE
+#define GATE_DATA OVERLAY_GATE_DATA
 #else
 #define GATE_CODE
 #define GATE_DATA
@@ -37,7 +38,7 @@ typedef struct
     uint16_t slot;
 #if RESTORE_ON_RETURN
     uint16_t pins;
-#if BANK_COUNT <= UINT16_MAX && SLOT_BYTES <= 262140 && NDS_WORD_CHECKSUM
+#if BANK_COUNT <= UINT16_MAX && SLOT_BYTES <= 262140 && OVERLAY_WORD_CHECKSUM
     uint16_t suspended, overwritten;
 #define EXTENT_UNIT 4u
 #else
@@ -48,13 +49,16 @@ typedef struct
 } Activation;
 
 // Patched by the packer after resident addresses have been resolved.
-#ifndef NDS_OVERLAY_TEST
-const volatile Bank nds_directory[BANK_COUNT] = {{0x4b4e4142}};
+#ifndef OVERLAY_TEST
+const volatile Bank overlay_directory[BANK_COUNT] = {{0x4b4e4142}};
 #else
-static Bank nds_directory[BANK_COUNT];
-static bool read_bank(Bank b, unsigned char* dest);
-static _Noreturn void fail(unsigned reason);
+static Bank overlay_directory[BANK_COUNT];
 #endif
+
+static bool read_bank(Bank b, unsigned char* dest)
+{
+    return overlay_read(b.offset, b.size, dest);
+}
 static _Alignas(32) unsigned char code[SLOT_COUNT][SLOT_BYTES];
 #ifndef SMALL_COUNT
 #define SMALL_COUNT 0
@@ -99,62 +103,55 @@ static uint8_t location[BANK_COUNT];
 _Static_assert(TOTAL_SLOTS <= UINT8_MAX, "overlay location overflow");
 static unsigned depth GATE_DATA, clockTick GATE_DATA;
 static bool loading GATE_DATA;
-// Cumulative ARM9 ticks. Install time includes the read and verification.
+// Cumulative backend clock ticks. Install time includes the read and verification.
 volatile unsigned overlay_install_ticks, overlay_read_ticks, overlay_verify_ticks;
 volatile unsigned overlay_bytes, overlay_restore_bytes;
-volatile unsigned nds_loads, nds_hits, nds_peak, nds_fault;
+volatile unsigned overlay_loads, overlay_hits, overlay_peak, overlay_fault;
 #if RESTORE_ON_RETURN
-volatile unsigned nds_restores;
+volatile unsigned overlay_restores;
 #endif
 
-#if NDS_TRACE_ENTRIES
+#if OVERLAY_TRACE_ENTRIES
 // Keep the first events in order. Never silently lose a prefix or accept
 // a truncated trace as an exact replay. Bit 31 marks a miss, 30 a return.
-volatile unsigned nds_events[NDS_TRACE_ENTRIES], nds_count, nds_dropped;
-volatile unsigned nds_layout;
+volatile unsigned overlay_events[OVERLAY_TRACE_ENTRIES], overlay_count, overlay_dropped;
+volatile unsigned overlay_layout;
 static void record(unsigned event)
 {
-    nds_layout = LAYOUT_ID;
-    if (nds_count < NDS_TRACE_ENTRIES)
-        nds_events[nds_count++] = event;
+    overlay_layout = LAYOUT_ID;
+    if (overlay_count < OVERLAY_TRACE_ENTRIES)
+        overlay_events[overlay_count++] = event;
     else
-        nds_dropped = 1;
+        overlay_dropped = 1;
 }
 #else
 #define record(event) ((void)0)
 #endif
 
-#ifndef NDS_OVERLAY_TEST
-static NitroRom* rom;
-static Thread* owner GATE_DATA;
-static int file;
-static unsigned length;
+// The cache has a single owner thread, and it must not be entered from an
+// interrupt or exception mode. The backend identifies both.
+#ifndef OVERLAY_TEST
+static OVERLAY_THREAD owner GATE_DATA;
 
-static bool read_bank(Bank b, unsigned char* dest)
+static bool claim_context(void)
 {
-    if (!rom)
-    {
-        rom = nitroromGetSelf();
-        if (!rom)
-            return false;
-        file = nitroromResolvePath(rom, NITROROM_ROOT_DIR, "banks.bin");
-        if (file < 0 || file >= rom->num_files)
-            return false;
-        length = nitroromGetFileSize(rom, file);
-    }
-    return b.offset <= length && b.size <= length - b.offset &&
-           nitroromReadFile(rom, file, b.offset, dest, b.size);
+    OVERLAY_THREAD current = overlay_current_thread();
+    if (!overlay_thread_mode() || (owner && owner != current))
+        return false;
+    owner = current;
+    return true;
 }
 
-static _Noreturn void fail(unsigned reason)
+static bool owns_context(void)
 {
-    nds_fault = reason;
-    for (;;)
-        __asm__ volatile ("nop");
+    return overlay_thread_mode() && owner == overlay_current_thread();
 }
+#else
+#define claim_context() true
+#define owns_context() true
 #endif
 
-#if NDS_LITERAL_BYTES
+#if OVERLAY_LITERAL_BYTES
 #include <stdlib.h>
 
 // Frozen strings contain no managed references. Their backing storage never
@@ -170,17 +167,21 @@ typedef struct Literal
 } Literal;
 extern const unsigned char __MethodTable_String;
 static Literal* literals[128];
-volatile unsigned nds_literal_count, nds_literal_bytes;
+volatile unsigned overlay_literal_count, overlay_literal_bytes;
 
 // Cache the sectors covering recently requested literals, including the
 // often shared header and text sector. The final sector may be partial.
-enum { LITERAL_PAGES = NDS_LITERAL_BYTES < 4096 ? 1 : 8, SECTOR_BYTES = 512 };
+enum
+{
+    SECTOR_BYTES = OVERLAY_SECTOR_BYTES,
+    LITERAL_PAGES = OVERLAY_LITERAL_BYTES < OVERLAY_LITERAL_PAGES * OVERLAY_SECTOR_BYTES ? 1 : OVERLAY_LITERAL_PAGES,
+};
 static _Alignas(32) unsigned char literal_pages[LITERAL_PAGES][SECTOR_BYTES];
 static uint32_t literal_tags[LITERAL_PAGES];
 
 static bool literal_read(unsigned offset, unsigned bytes, void* dest)
 {
-    if (offset > NDS_LITERAL_BYTES || bytes > NDS_LITERAL_BYTES - offset)
+    if (offset > OVERLAY_LITERAL_BYTES || bytes > OVERLAY_LITERAL_BYTES - offset)
         return false;
     unsigned char* text = dest;
     while (bytes)
@@ -188,7 +189,7 @@ static bool literal_read(unsigned offset, unsigned bytes, void* dest)
         unsigned base = offset - offset % SECTOR_BYTES;
         unsigned index = (base / SECTOR_BYTES) % LITERAL_PAGES;
         unsigned char* page = literal_pages[index];
-        unsigned available = NDS_LITERAL_BYTES - base;
+        unsigned available = OVERLAY_LITERAL_BYTES - base;
         if (available > sizeof(literal_pages[0]))
             available = sizeof(literal_pages[0]);
         if (literal_tags[index] != base + 1)
@@ -219,13 +220,13 @@ static Literal* reserve_literal(unsigned bytes)
     unsigned rounded = (bytes + align - 1) & ~(align - 1);
     if (rounded > left)
     {
-        if (rounded > 512 || NDS_LITERAL_BYTES < 2048)
+        if (rounded > OVERLAY_LITERAL_SLAB / 4 || OVERLAY_LITERAL_BYTES < OVERLAY_LITERAL_SLAB)
             return malloc(bytes);
-        unsigned char* block = malloc(2048);
+        unsigned char* block = malloc(OVERLAY_LITERAL_SLAB);
         if (!block)
             return malloc(bytes);
         next = block;
-        left = 2048;
+        left = OVERLAY_LITERAL_SLAB;
     }
     Literal* value = (Literal*)next;
     next += rounded;
@@ -233,19 +234,14 @@ static Literal* reserve_literal(unsigned bytes)
     return value;
 }
 
-void* nds_literal(uintptr_t token)
+void* overlay_literal(uintptr_t token)
 {
-    if (token >= 0x02000000 && token < 0x02380000)
+    if (OVERLAY_RESIDENT_ADDRESS(token))
         return (void*)token; // Also referenced from resident data.
-#ifndef NDS_OVERLAY_TEST
-    unsigned mode;
-    __asm__ volatile ("mrs %0, cpsr" : "=r"(mode));
-    if (((mode & 31) != 31 && (mode & 31) != 16) || (owner && owner != threadGetSelf()))
-        fail(4);
-    owner = threadGetSelf();
-#endif
-    if (loading || token < 4 || (token & 3) || token > NDS_LITERAL_BYTES - 8)
-        fail(13);
+    if (!claim_context())
+        overlay_fail(4);
+    if (loading || token < 4 || (token & 3) || token > OVERLAY_LITERAL_BYTES - 8)
+        overlay_fail(13);
     Literal** bucket = &literals[(token >> 2) % 128];
     for (Literal* p = *bucket; p; p = p->next)
         if (p->token == token)
@@ -253,28 +249,28 @@ void* nds_literal(uintptr_t token)
     loading = true;
     uint32_t header[2];
     if (!literal_read(token, 8, header) ||
-        header[0] >= (NDS_LITERAL_BYTES - token - 8) / 2)
-        fail(13);
+        header[0] >= (OVERLAY_LITERAL_BYTES - token - 8) / 2)
+        overlay_fail(13);
     unsigned bytes = (header[0] + 1) * 2;
     Literal* p = reserve_literal(sizeof(Literal) + bytes);
     if (!p)
-        fail(14);
+        overlay_fail(14);
     unsigned char* text = (unsigned char*)p->chars;
     if (!literal_read(token + 8, bytes, text))
-        fail(2);
+        overlay_fail(2);
     uint32_t hash = 2166136261u;
     for (unsigned i = 0; i < bytes; i++)
         hash = (hash ^ text[i]) * 16777619u;
     if (hash != header[1] || p->chars[header[0]])
-        fail(3);
+        overlay_fail(3);
     p->token = token;
     p->sync = 0;
     p->type = &__MethodTable_String;
     p->length = header[0];
     p->next = *bucket;
     *bucket = p;
-    nds_literal_count++;
-    nds_literal_bytes += sizeof(Literal) + bytes;
+    overlay_literal_count++;
+    overlay_literal_bytes += sizeof(Literal) + bytes;
     loading = false;
     return &p->type;
 }
@@ -401,25 +397,25 @@ static __attribute__((noinline)) unsigned victim(unsigned size)
         if (!IS_LOCKED(slots[s].bank - 1))
             return s;
 #endif
-    fail(1);
+    overlay_fail(1);
 }
 
 static bool try_install(unsigned s, unsigned id, Bank b, unsigned bytes, bool speculative)
 {
     loading = true;
     if (!bytes || bytes > b.size || b.size > SLOT_BYTES || location[id] || s >= TOTAL_SLOTS)
-        fail(12);
+        overlay_fail(12);
 #if SMALL_COUNT
 #if PAGES_PER_SLOT > 1
     if (s >= SLOT_COUNT)
     {
         unsigned count = page_count(b.size);
         if (s + count > TOTAL_SLOTS)
-            fail(12);
+            overlay_fail(12);
         for (unsigned i = s; i < s + count; )
         {
             if (slots[i].pins)
-                fail(12);
+                overlay_fail(12);
             unsigned next = i + 1 + extraPages[i];
             if (slots[i].bank)
                 location[slots[i].bank - 1] = 0;
@@ -431,7 +427,7 @@ static bool try_install(unsigned s, unsigned id, Bank b, unsigned bytes, bool sp
     }
 #else
     if ((s >= SLOT_COUNT) != (b.size <= SMALL_BYTES))
-        fail(12);
+        overlay_fail(12);
 #endif
 #endif
     if (slots[s].bank)
@@ -440,24 +436,24 @@ static bool try_install(unsigned s, unsigned id, Bank b, unsigned bytes, bool sp
     unsigned char* dest = address(s);
     // A suspended bank's untouched suffix remains in the same slot. Read
     // only the overwritten prefix, but verify the entire restored bank.
-    unsigned started = PROFILE_CLOCK();
+    unsigned started = OVERLAY_CLOCK();
     Bank transfer = b;
     transfer.size = bytes;
     if (!read_bank(transfer, dest))
     {
         if (speculative)
             goto discard;
-        fail(2);
+        overlay_fail(2);
     }
-    unsigned loaded = PROFILE_CLOCK();
+    unsigned loaded = OVERLAY_CLOCK();
     overlay_read_ticks += loaded - started;
     overlay_bytes += bytes;
     uint32_t hash = 2166136261u;
     unsigned i = 0;
-#if NDS_WORD_CHECKSUM
+#if OVERLAY_WORD_CHECKSUM
     // Bank code and entry offsets are both little-endian, word aligned.
     if (b.size & 3)
-        fail(12);
+        overlay_fail(12);
     const uint32_t prime = 16777619u;
     for (; b.size - i >= 16; i += 16)
     {
@@ -475,7 +471,7 @@ static bool try_install(unsigned s, unsigned id, Bank b, unsigned bytes, bool sp
         hash = (hash ^ word) * 16777619u;
     }
 #else
-    // The ARM9 size-optimized build otherwise branches for every byte.
+    // A size-optimized build otherwise branches for every byte.
     // Keep the byte order and the tail identical to the packer.
     for (; b.size - i >= 8; i += 8)
     {
@@ -495,17 +491,14 @@ static bool try_install(unsigned s, unsigned id, Bank b, unsigned bytes, bool sp
     {
         if (speculative)
             goto discard;
-        fail(3);
+        overlay_fail(3);
     }
-    overlay_verify_ticks += PROFILE_CLOCK() - loaded;
-    unsigned span = (bytes + 31u) & ~31u;
-    armDCacheFlush(dest, span);
-    armICacheInvalidate(dest, span);
-    (void)span;
+    overlay_verify_ticks += OVERLAY_CLOCK() - loaded;
+    overlay_sync_code(dest, (bytes + 31u) & ~31u);
     slots[s].bank = id + 1;
     location[id] = s + 1;
-    nds_loads++;
-    overlay_install_ticks += PROFILE_CLOCK() - started;
+    overlay_loads++;
+    overlay_install_ticks += OVERLAY_CLOCK() - started;
     return true;
 
 discard:
@@ -523,20 +516,20 @@ static void install(unsigned s, unsigned id, Bank b, unsigned bytes)
     try_install(s, id, b, bytes, false);
 }
 
-void nds_preload(void)
+void overlay_preload(void)
 {
     if (depth || loading)
-        fail(11);
+        overlay_fail(11);
     for (unsigned id = 0; id < BANK_COUNT; id++)
     {
         if (!IS_LOCKED(id) || location[id])
             continue;
-        Bank b = nds_directory[id];
+        Bank b = overlay_directory[id];
         if (!b.size || b.size > SLOT_BYTES)
-            fail(7);
+            overlay_fail(7);
         unsigned s = victim(b.size);
         if (slots[s].pins)
-            fail(11);
+            overlay_fail(11);
         install(s, id, b, b.size);
         loading = false;
     }
@@ -546,7 +539,7 @@ void nds_preload(void)
 // Read only the small table of phase anchors at a frame boundary. No
 // additional per-call profiling is needed. A hit on an anchor in the
 // current frame is the only signal that permits new speculative reads.
-volatile unsigned nds_prefetched, nds_prefetch_bytes;
+volatile unsigned overlay_prefetched, overlay_prefetch_bytes;
 static unsigned previousTick, olderTick, phase, cursor, scanned;
 
 // Some loops touch their movement or animation code just once per step.
@@ -619,8 +612,7 @@ static unsigned make_run(unsigned size, unsigned retain)
                 location[slots[dst].bank - 1] = 0;
             unsigned char* dest = address(dst);
             memcpy(dest, address(src), PAGE_BYTES);
-            armDCacheFlush(dest, PAGE_BYTES);
-            armICacheInvalidate(dest, PAGE_BYTES);
+            overlay_sync_code(dest, PAGE_BYTES);
             slots[dst] = slots[src];
             slots[src].bank = 0;
             location[slots[dst].bank - 1] = dst + 1;
@@ -630,20 +622,16 @@ static unsigned make_run(unsigned size, unsigned retain)
     return TOTAL_SLOTS;
 }
 
-// The host supplies the remaining work budget in system ticks. Only the
+// The host supplies the remaining work budget in backend clock ticks. Only the
 // owning application thread may run this hook, outside any managed gate.
-void nds_prefetch(unsigned budget)
+void overlay_prefetch(unsigned budget)
 {
-#ifndef NDS_OVERLAY_TEST
-    unsigned mode;
-    __asm__ volatile ("mrs %0, cpsr" : "=r"(mode));
-    if (((mode & 31) != 31 && (mode & 31) != 16) || owner != threadGetSelf())
+    if (!owns_context())
         return;
-#endif
     if (loading || depth)
         return;
 
-    unsigned started = PROFILE_CLOCK();
+    unsigned started = OVERLAY_CLOCK();
     unsigned active = clockTick - olderTick;
     unsigned newest = clockTick - previousTick;
     olderTick = previousTick;
@@ -672,11 +660,11 @@ void nds_prefetch(unsigned budget)
     // Demand loads can evict part of a plan that was already visited.
     // Revisit it in priority order, without rescanning a completed phase
     // on every idle frame.
-    if (next != phase || scanned != nds_loads)
+    if (next != phase || scanned != overlay_loads)
     {
         phase = next;
         cursor = begin;
-        scanned = nds_loads;
+        scanned = overlay_loads;
     }
     else if (cursor == end)
         return;
@@ -698,13 +686,13 @@ void nds_prefetch(unsigned budget)
             cursor++;
             continue;
         }
-        Bank b = nds_directory[id];
+        Bank b = overlay_directory[id];
         if (!b.size || b.size > SLOT_BYTES)
             return;
         // Allow for selection, card startup and verification. Recheck
         // elapsed time after every read, including the checksum and flush.
-        unsigned elapsed = PROFILE_CLOCK() - started;
-        if (elapsed >= budget || 180 + b.size / 7 > budget - elapsed)
+        unsigned elapsed = OVERLAY_CLOCK() - started;
+        if (elapsed >= budget || OVERLAY_READ_COST(b.size) > budget - elapsed)
             return;
         unsigned s = TOTAL_SLOTS;
         if (b.size > SMALL_BYTES)
@@ -723,7 +711,7 @@ void nds_prefetch(unsigned budget)
         }
         if (s == TOTAL_SLOTS)
             s = select_pages(b.size, TOTAL_SLOTS, active);
-        if (s == TOTAL_SLOTS && budget - elapsed > 600 + b.size / 7)
+        if (s == TOTAL_SLOTS && budget - elapsed > OVERLAY_COMPACT_COST(b.size))
             s = make_run(b.size, active);
         cursor++;
         if (s == TOTAL_SLOTS)
@@ -732,19 +720,30 @@ void nds_prefetch(unsigned budget)
             return;
         slots[s].recent = clockTick;
         loading = false;
-        scanned = nds_loads;
-        nds_prefetched++;
-        nds_prefetch_bytes += b.size;
+        scanned = overlay_loads;
+        overlay_prefetched++;
+        overlay_prefetch_bytes += b.size;
     }
 }
+#else
+void overlay_prefetch(unsigned budget)
+{
+    (void)budget;
+}
 #endif
+
+// Prefetch with the console's default budget (OVERLAY_PREFETCH_BUDGET).
+void overlay_prefetch_default(void)
+{
+    overlay_prefetch(OVERLAY_PREFETCH_BUDGET);
+}
 
 // A gate target is immutable for a given bank and slot. Cache the
 // resolved address, but check the current slot owner on every hit. A
 // replacement (including a whole-bank spill over small pages) must go
 // through the ordinary loader and checksum path before reuse.
 #if PAGES_PER_SLOT > 1 && ENTRY_COUNT <= UINT16_MAX && BANK_COUNT <= UINT16_MAX
-#define NDS_GATE_CACHE 1
+#define OVERLAY_GATE_CACHE 1
 // XOR is reversible given the upper byte, so the low byte of
 // the index is implicit in the cache address.
 typedef struct { uintptr_t target; uint16_t bank; uint8_t slot, tag; } GateTarget;
@@ -771,11 +770,11 @@ static __attribute__((noinline)) GATE_CODE uintptr_t resolve(unsigned index, uin
             end = mid;
     }
     if (index < first[id] || index >= first[id+1])
-        fail(6);
-    Bank b = nds_directory[id];
+        overlay_fail(6);
+    Bank b = overlay_directory[id];
     unsigned count = first[id+1] - first[id];
     if (b.size > SLOT_BYTES || count >= b.size / 4u)
-        fail(7);
+        overlay_fail(7);
     unsigned s;
     Activation frame = {.caller = caller};
     record(index | (location[id] ? 0u : 0x80000000u));
@@ -783,8 +782,8 @@ static __attribute__((noinline)) GATE_CODE uintptr_t resolve(unsigned index, uin
     {
         s = location[id] - 1;
         if (s >= TOTAL_SLOTS || slots[s].bank != id + 1u)
-            fail(8);
-        nds_hits++;
+            overlay_fail(8);
+        overlay_hits++;
     }
     else
     {
@@ -804,34 +803,28 @@ static __attribute__((noinline)) GATE_CODE uintptr_t resolve(unsigned index, uin
     uint32_t offset;
     memcpy(&offset, address(s) + limit + 4u * (index - first[id]), sizeof(offset));
     if ((offset & 3) || offset >= limit)
-        fail(7);
+        overlay_fail(7);
     slots[s].pins++;
     slots[s].recent = ++clockTick;
     frame.slot = s;
     stack[depth++] = frame;
-    if (depth > nds_peak)
-        nds_peak = depth;
+    if (depth > overlay_peak)
+        overlay_peak = depth;
     loading = false;
-    uintptr_t target = (uintptr_t)(address(s) + offset) | 1;
-#ifdef NDS_GATE_CACHE
+    uintptr_t target = OVERLAY_CODE_POINTER(address(s) + offset);
+#ifdef OVERLAY_GATE_CACHE
     targets[(index ^ (index >> 8)) & 255] = (GateTarget){target, id + 1, s, index >> 8};
 #endif
     return target;
 }
 
-GATE_CODE uintptr_t nds_enter(unsigned index, uintptr_t caller)
+GATE_CODE uintptr_t overlay_enter(unsigned index, uintptr_t caller)
 {
-#ifndef NDS_OVERLAY_TEST
-    unsigned mode;
-    __asm__ volatile ("mrs %0, cpsr" : "=r"(mode));
-    Thread* current = threadGetSelf();
-    if (((mode & 31) != 31 && (mode & 31) != 16) || (owner && owner != current))
-        fail(4);
-    owner = current;
-#endif
+    if (!claim_context())
+        overlay_fail(4);
     if (loading || depth >= MAX_DEPTH || index >= ENTRY_COUNT)
-        fail(5);
-#ifdef NDS_GATE_CACHE
+        overlay_fail(5);
+#ifdef OVERLAY_GATE_CACHE
     GateTarget* cached = &targets[(index ^ (index >> 8)) & 255];
     if (cached->bank && cached->tag == (index >> 8) && slots[cached->slot].bank == cached->bank)
     {
@@ -839,9 +832,9 @@ GATE_CODE uintptr_t nds_enter(unsigned index, uintptr_t caller)
         slots[slot].pins++;
         slots[slot].recent = ++clockTick;
         stack[depth++] = (Activation){.caller = caller, .slot = slot};
-        if (depth > nds_peak)
-            nds_peak = depth;
-        nds_hits++;
+        if (depth > overlay_peak)
+            overlay_peak = depth;
+        overlay_hits++;
         record(index);
         return cached->target;
     }
@@ -854,7 +847,7 @@ static __attribute__((noinline)) void resume_caller(Activation a)
 {
     unsigned id = a.suspended - 1;
     if (slots[a.slot].pins || id >= BANK_COUNT || !a.pins)
-        fail(13);
+        overlay_fail(13);
     // A deeper call may have written past its immediate caller's end.
     // Carry the largest extent up the chain for this slot, even across
     // intervening hits and calls using other slots.
@@ -868,7 +861,7 @@ static __attribute__((noinline)) void resume_caller(Activation a)
             break;
         }
     }
-    Bank b = nds_directory[id];
+    Bank b = overlay_directory[id];
     unsigned overwritten = a.overwritten * EXTENT_UNIT;
     unsigned bytes = overwritten < b.size ? overwritten : b.size;
 #if PAGES_PER_SLOT > 1
@@ -879,7 +872,7 @@ static __attribute__((noinline)) void resume_caller(Activation a)
     {
         unsigned other = location[id] - 1;
         if (other >= TOTAL_SLOTS || slots[other].bank != id + 1 || slots[other].pins)
-            fail(13);
+            overlay_fail(13);
         slots[other].bank = 0;
         extraPages[other] = 0;
         location[id] = 0;
@@ -889,18 +882,18 @@ static __attribute__((noinline)) void resume_caller(Activation a)
     overlay_restore_bytes += bytes;
     slots[a.slot].pins = a.pins;
     slots[a.slot].recent = ++clockTick;
-    nds_restores++;
+    overlay_restores++;
     loading = false;
 }
 #endif
 
-GATE_CODE uintptr_t nds_leave(void)
+GATE_CODE uintptr_t overlay_leave(void)
 {
     if (loading || !depth)
-        fail(9);
+        overlay_fail(9);
     Activation a = stack[--depth];
     if (a.slot >= TOTAL_SLOTS || !slots[a.slot].pins)
-        fail(10);
+        overlay_fail(10);
     slots[a.slot].pins--;
 #if RESTORE_ON_RETURN
     if (a.suspended)
