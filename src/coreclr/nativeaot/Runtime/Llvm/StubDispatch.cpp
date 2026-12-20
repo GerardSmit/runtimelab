@@ -25,6 +25,75 @@ struct DispatchCell
 // Looks up the dispatch cache and, on a miss, resolves the target and updates the cell / cache.
 extern "C" PCODE F_CALL_CONV RhpResolveInterfaceMethod(void* pShadowStack, Object* pObject, DispatchCell* pCell);
 
+#ifdef HOST_64BIT
+// The cache of "System.Runtime.CachedInterfaceDispatch": a "GenericCache<Key, nint>" registered by
+// "RhpRegisterDispatchCache". Probing it here, as the assembly stubs of the other platforms do, spares sites that
+// see several types the cost of the managed resolver. Keep in sync with the managed "GenericCache.TryGet".
+struct DispatchCacheEntry
+{
+    uint32_t m_version;
+    uint32_t m_padding;
+    DispatchCell* m_pCell;
+    MethodTable* m_pMethodTable;
+    PCODE m_pCode;
+};
+
+struct DispatchCacheTable
+{
+    MethodTable* m_pArrayType;
+    uint32_t m_length;
+    uint32_t m_padding;
+    DispatchCacheEntry m_entries[1]; // The first entry only holds the hash shift in its first byte.
+};
+
+extern "C" DispatchCacheTable** g_pDispatchCache;
+
+static PCODE ProbeDispatchCache(Object* pObject, DispatchCell* pCell)
+{
+    DispatchCacheTable** ppCache = g_pDispatchCache;
+    if (ppCache == nullptr)
+    {
+        return NULL;
+    }
+
+    DispatchCacheTable* pTable = *ppCache;
+    MethodTable* pType = pObject->GetMethodTable();
+
+    uint64_t context = ((uint64_t)pCell << 16) | ((uint64_t)pCell >> 48);
+    uint64_t key = context ^ (uint64_t)pType;
+    int32_t hash = (int32_t)key ^ (int32_t)(key >> 32);
+    uint8_t hashShift = *(uint8_t*)&pTable->m_entries[0];
+    uint32_t index = (uint32_t)(((uint64_t)(int64_t)hash * 11400714819323198485ull) >> hashShift);
+    uint32_t mask = pTable->m_length - 2;
+
+    for (uint32_t i = 0; i < 8;)
+    {
+        DispatchCacheEntry* pEntry = &pTable->m_entries[index + 1];
+
+        // The version is odd while the entry is being written. Zero marks the end of a probe sequence.
+        uint32_t version = VolatileLoad(&pEntry->m_version);
+        if ((version & 1) == 0)
+        {
+            if ((pEntry->m_pCell == pCell) && (pEntry->m_pMethodTable == pType))
+            {
+                PCODE pCode = VolatileLoad(&pEntry->m_pCode);
+                return (pEntry->m_version == version) ? pCode : NULL;
+            }
+        }
+
+        if (version == 0)
+        {
+            break;
+        }
+
+        i++;
+        index = (index + i) & mask;
+    }
+
+    return NULL;
+}
+#endif // HOST_64BIT
+
 FCIMPL2(PCODE, RhpResolveInterfaceDispatch, Object* pObject, DispatchCell* pCell)
 {
     ASSERT(pObject != nullptr);
@@ -36,6 +105,14 @@ FCIMPL2(PCODE, RhpResolveInterfaceDispatch, Object* pObject, DispatchCell* pCell
     {
         return pCell->m_pCode;
     }
+
+#ifdef HOST_64BIT
+    PCODE pCachedCode = ProbeDispatchCache(pObject, pCell);
+    if (pCachedCode != NULL)
+    {
+        return pCachedCode;
+    }
+#endif
 
     return RhpResolveInterfaceMethod(pShadowStack, pObject, pCell);
 }

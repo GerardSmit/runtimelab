@@ -21,6 +21,7 @@
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/Transforms/InstCombine/InstCombine.h"
 #pragma pop_macro("__valid")
+#include "llvm/IR/Dominators.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/InlineAsm.h"
@@ -167,7 +168,7 @@ static llvm::LoadInst* boundedLoopPoll(llvm::CallInst* poll, Value* base,
         return nullptr;
 
     auto* load = llvm::dyn_cast<llvm::LoadInst>(trap->getOperand(0));
-    if (!load || !load->hasOneUse() || (load->getParent() != body) || !load->isVolatile() || !load->isAtomic() ||
+    if (!load || !load->hasOneUse() || (load->getParent() != body) || !load->isVolatile() ||
         !llvm::isa<llvm::GlobalVariable>(load->getPointerOperand()) ||
         (load->getPointerOperand()->getName() != "RhpTrapThreads"))
         return nullptr;
@@ -214,6 +215,10 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
     for (auto it = entry->begin(); it != limit->getIterator(); ++it)
     {
         if (llvm::isa<llvm::AllocaInst, llvm::FreezeInst>(*it))
+            continue;
+        // The thread local addresses of the runtime flags are computed once, in the entry block.
+        if (auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(&*it);
+            intrinsic && (intrinsic->getIntrinsicID() == llvm::Intrinsic::threadlocal_address))
             continue;
         auto* init = llvm::dyn_cast<llvm::StoreInst>(&*it);
         if (!init || !init->isSimple() || !llvm::isa<llvm::AllocaInst>(init->getPointerOperand()) ||
@@ -381,6 +386,17 @@ void Llvm::Compile()
     {
         optimizeIntrinsicFrame(root, root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX), m_context->ImplicitChecks);
     }
+    if (m_context->ImplicitChecks && _compiler->opts.OptimizationEnabled())
+    {
+        for (unsigned funcIdx = 0; funcIdx < _compiler->compFuncCount(); funcIdx++)
+        {
+            if (Function* llvmFunc = getLlvmFunctionInfoForIndex(funcIdx).LlvmFunction)
+            {
+                if (!llvmFunc->isDeclaration())
+                    removeRedundantFaultingAccesses(llvmFunc);
+            }
+        }
+    }
     emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
     generateAuxiliaryArtifacts();
@@ -515,6 +531,17 @@ void Llvm::annotateFunctions()
             llvmFunc->addFnAttr(llvm::Attribute::StackProtectStrong);
         }
 
+        // Without these, only the functions that use hardware intrinsics would know the instruction sets that the
+        // application requires, and the rest would be compiled for the baseline of the target.
+        if (!m_context->TargetCpu.empty())
+        {
+            llvmFunc->addFnAttr("target-cpu", m_context->TargetCpu);
+        }
+        if (!m_context->TargetFeatures.empty())
+        {
+            llvmFunc->addFnAttr("target-features", m_context->TargetFeatures);
+        }
+
         // Emulated exceptions propagate by normal returns, including from funclets.
         // NAOT-LLVM: WASM keeps its existing attributes.
         if ((m_ehModel == CORINFO_LLVM_EH_EMULATED) && !isWasm())
@@ -597,6 +624,14 @@ void Llvm::annotateFunctions()
                 }
             }
 
+            // Callers pass the shadow stack at the end of their frame, which is aligned to the pointer size.
+            if ((funcIdx != ROOT_FUNC_IDX) || _compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
+            {
+                llvmFunc->addParamAttr(SHADOW_STACK_ARG_INDEX,
+                                       llvm::Attribute::getWithAlignment(m_context->Context,
+                                                                         llvm::Align(TARGET_POINTER_SIZE)));
+            }
+
             if (funcIdx == ROOT_FUNC_IDX)
             {
                 // Mark the return buffer dereferenceable.
@@ -605,6 +640,22 @@ void Llvm::annotateFunctions()
                     unsigned argNum = _compiler->lvaGetDesc(m_info->compRetBuffArg)->lvLlvmArgNum;
                     unsigned derefSize = m_info->compCompHnd->getClassSize(m_info->compMethodInfo->args.retTypeClass);
                     addDerefAttr(llvmFunc, argNum, derefSize, /* mayBeNull */ true);
+                }
+
+                // Objects are aligned to the pointer size. The "this" object is not marked non-null: a call (not
+                // callvirt) on a null receiver, or a delegate closed over null, is valid in .NET.
+                if (!_compiler->opts.IsReversePInvoke())
+                {
+                    for (unsigned lclNum = 0; lclNum < m_info->compArgsCount; lclNum++)
+                    {
+                        LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
+                        if (varDsc->lvIsParam && (varDsc->TypeGet() == TYP_REF))
+                        {
+                            llvmFunc->addParamAttr(varDsc->lvLlvmArgNum,
+                                                   llvm::Attribute::getWithAlignment(m_context->Context,
+                                                                                     llvm::Align(TARGET_POINTER_SIZE)));
+                        }
+                    }
                 }
 
                 // Mark implicit byrefs dereferenceable.
@@ -981,7 +1032,8 @@ void Llvm::generateUnwindBlocks()
             }
             else
             {
-                _builder.CreateStore(_builder.getInt32(1), getOrCreateExceptionThrownAddressValue());
+                setRegion(_builder.CreateStore(_builder.getInt32(1), getOrCreateExceptionThrownAddressValue()),
+                          LlvmMemoryRegion::RuntimeData);
 
                 llvm::BasicBlock* exceptionReturnLlvmBlock = getOrCreateExceptionThrownReturnBlock();
                 exceptionReturnLlvmBlock->moveAfter(resumeLlvmBlock);
@@ -1042,7 +1094,8 @@ void Llvm::generateUnwindBlocks()
             }
             else
             {
-                _builder.CreateStore(_builder.getInt32(0), getOrCreateExceptionThrownAddressValue());
+                setRegion(_builder.CreateStore(_builder.getInt32(0), getOrCreateExceptionThrownAddressValue()),
+                          LlvmMemoryRegion::RuntimeData);
             }
 
             // The "local" unwind block. Nested dispatches (if any) will branch to it.
@@ -2381,6 +2434,7 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, 
         m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86_64)
         limitAddrValue = callbackTlsAddress(_builder.GetInsertBlock()->getParent(), limitAddrValue);
     auto* limit = _builder.CreateLoad(getPtrLlvmType(), limitAddrValue);
+    setRegion(limit, LlvmMemoryRegion::RuntimeData);
     if (!mayStartAboveLimit)
         getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).ShadowLimitLoad = limit;
     Value* limitValue = _builder.CreatePtrToInt(limit, intPtrLlvmType);
@@ -2429,7 +2483,9 @@ void Llvm::emitNativeStackOverflowCheck(Value* sizeValue)
     Type* intPtrLlvmType = getIntPtrLlvmType();
     // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
     Value* limitAddrValue = getOrCreateDataSymbol("RhpNativeStackLimit", /* isThreadLocal */ true);
-    Value* limitValue = _builder.CreatePtrToInt(_builder.CreateLoad(ptrLlvmType, limitAddrValue), intPtrLlvmType);
+    llvm::LoadInst* limitLoad = _builder.CreateLoad(ptrLlvmType, limitAddrValue);
+    setRegion(limitLoad, LlvmMemoryRegion::RuntimeData);
+    Value* limitValue = _builder.CreatePtrToInt(limitLoad, intPtrLlvmType);
     Value* stackPointerValue = _builder.CreatePtrToInt(_builder.CreateStackSave(), intPtrLlvmType);
     Value* sizeIntPtrValue = _builder.CreateZExtOrTrunc(sizeValue, intPtrLlvmType);
 
@@ -2954,6 +3010,10 @@ void Llvm::buildCall(GenTreeCall* call)
         _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), ffr), sveFfrTransfer(_builder));
     }
     llvm::CallBase* callValue = emitCallOrInvoke(llvmFuncCallee, AsRef(argVec), callSiteFacts);
+    if (call->IsHelperCall())
+    {
+        annotateHelperCallSite(call->GetHelperNum(), callValue);
+    }
     if (ffr != nullptr)
         _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), sveFfrTransfer(_builder)), ffr);
     if (((call->gtCallMoreFlags & GTF_CALL_M_LLVM_TAILCALL) != 0) &&
@@ -3180,6 +3240,7 @@ Instruction* Llvm::emitIndirLoadOrStore(
         {
             annotateIndirLoad(indir, load);
         }
+        setIndirRegion(indir, load);
         return load;
     }
 
@@ -3194,7 +3255,44 @@ Instruction* Llvm::emitIndirLoadOrStore(
     {
         store->setAtomic(llvm::AtomicOrdering::Release);
     }
+    setIndirRegion(indir, store);
     return store;
+}
+
+//------------------------------------------------------------------------
+// setIndirRegion: Tell LLVM which region of memory an indirection accesses.
+//
+// Arguments:
+//    indir  - The "GT_IND" or "GT_STOREIND" node
+//    access - The load or store emitted for it
+//
+// Notes:
+//    Lowering tagged the indirections that managed code wrote in terms of pointers. The trap flag read by the
+//    inline GC poll is runtime state instead. Constant addresses of other runtime globals are left untagged.
+//
+void Llvm::setIndirRegion(GenTreeIndir* indir, Instruction* access)
+{
+    LlvmMemoryRegion region;
+    if (!m_indirRegions.Lookup(indir, &region))
+    {
+        return;
+    }
+
+    if (isGcPollTrapLoad(indir))
+    {
+        region = LlvmMemoryRegion::RuntimeData;
+    }
+    else if (indir->Addr()->IsIconHandle(GTF_ICON_GLOBAL_PTR))
+    {
+        return;
+    }
+
+    setRegion(access, region);
+}
+
+void Llvm::setRegion(Instruction* access, LlvmMemoryRegion region)
+{
+    access->setMetadata(llvm::LLVMContext::MD_tbaa, GetMemoryRegionTag(m_context->Context, region));
 }
 
 //------------------------------------------------------------------------
@@ -3462,8 +3560,19 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
     // NAOT-LLVM: Strict alignment can turn a packed bitmap into thousands
     // of byte accesses. Preserve overlap semantics and leave GC barriers,
     // small scalarizable copies and volatile access ordering alone.
-    if (!isVolatile && layout->GetSize() >= 64 && !layout->HasGCPtr() && dataValue == previous &&
-        GetConsoleCpu(m_context->Module.getTargetTriple()) != ConsoleCpu::None)
+    unsigned memmoveMinSize = JitConfig.JitMemmoveCopyMinSize();
+    if (GetConsoleCpu(m_context->Module.getTargetTriple()) != ConsoleCpu::None)
+    {
+        memmoveMinSize = (memmoveMinSize == 0) ? 64 : memmoveMinSize;
+    }
+    // The address computation may sit between the load and the store, but nothing that touches memory.
+    while ((previous != nullptr) && (previous != dataValue) && !previous->mayReadOrWriteMemory() &&
+           !previous->isTerminator())
+    {
+        previous = previous->getPrevNode();
+    }
+    if (!isVolatile && (memmoveMinSize != 0) && layout->GetSize() >= memmoveMinSize && !layout->HasGCPtr() &&
+        dataValue == previous)
     {
         auto* load = llvm::dyn_cast<llvm::LoadInst>(dataValue);
         if (load != nullptr && load->isSimple() && load->use_empty() &&
@@ -3951,8 +4060,90 @@ void Llvm::buildJTrue(GenTree* node)
     }
     else
     {
-        _builder.CreateCondBr(condValue, trueLlvmBlock, falseLlvmBlock);
+        _builder.CreateCondBr(condValue, trueLlvmBlock, falseLlvmBlock, getCondBranchWeights(srcBlock));
     }
+}
+
+//------------------------------------------------------------------------
+// isUnlikelyBlock: Is this block (almost) never executed?
+//
+// Arguments:
+//    block - The block
+//
+// Return Value:
+//    True if the block throws or RyuJit considers it to be run rarely, e. g. a slow path of a GC poll.
+//
+static bool isUnlikelyBlock(BasicBlock* block)
+{
+    return block->KindIs(BBJ_THROW) || block->isRunRarely();
+}
+
+//------------------------------------------------------------------------
+// getCondBranchWeights: Get the branch weights of a conditional block.
+//
+// Arguments:
+//    block - The block ending in a "JTRUE"
+//
+// Return Value:
+//    The weights, or null if RyuJit has no information beyond "50/50". LLVM then makes up its own: weights
+//    that merely restate a default would replace the better loop and call heuristics it has.
+//
+llvm::MDNode* Llvm::getCondBranchWeights(BasicBlock* block)
+{
+    assert(block->KindIs(BBJ_COND));
+
+    bool isTrueUnlikely = isUnlikelyBlock(block->GetTrueTarget());
+    bool isFalseUnlikely = isUnlikelyBlock(block->GetFalseTarget());
+    llvm::MDBuilder builder(m_context->Context);
+    if (isTrueUnlikely != isFalseUnlikely)
+    {
+        return isTrueUnlikely ? builder.createUnlikelyBranchWeights() : builder.createLikelyBranchWeights();
+    }
+
+    weight_t trueLikelihood = block->GetTrueEdge()->getLikelihood();
+    if (fabs(trueLikelihood - 0.5) < 0.05)
+    {
+        return nullptr;
+    }
+
+    const uint32_t scale = 1u << 12;
+    uint32_t trueWeight = static_cast<uint32_t>(trueLikelihood * scale + 0.5);
+    return builder.createBranchWeights(max(trueWeight, 1u), max(scale - min(trueWeight, scale), 1u));
+}
+
+//------------------------------------------------------------------------
+// getSwitchWeights: Get the branch weights of a switch.
+//
+// Arguments:
+//    switchDesc - The switch targets, with the default case last
+//
+// Return Value:
+//    The weights (default case first, as LLVM wants them), or null if all the cases are as likely or unlikely
+//    as each other.
+//
+llvm::MDNode* Llvm::getSwitchWeights(BBswtDesc* switchDesc)
+{
+    unsigned caseCount = switchDesc->GetCaseCount();
+    unsigned unlikelyCount = 0;
+    for (unsigned i = 0; i < caseCount; i++)
+    {
+        unlikelyCount += isUnlikelyBlock(switchDesc->GetCase(i)->getDestinationBlock()) ? 1 : 0;
+    }
+    if ((unlikelyCount == 0) || (unlikelyCount == caseCount))
+    {
+        return nullptr;
+    }
+
+    auto weightOf = [switchDesc](unsigned i) -> uint32_t {
+        return isUnlikelyBlock(switchDesc->GetCase(i)->getDestinationBlock()) ? 1 : (1u << 12);
+    };
+    llvm::SmallVector<uint32_t, 8> weights;
+    weights.push_back(weightOf(caseCount - 1));
+    for (unsigned i = 0; i < caseCount - 1; i++)
+    {
+        weights.push_back(weightOf(i));
+    }
+    return llvm::MDBuilder(m_context->Context).createBranchWeights(weights);
 }
 
 void Llvm::buildSwitch(GenTreeUnOp* switchNode)
@@ -3972,7 +4163,8 @@ void Llvm::buildSwitch(GenTreeUnOp* switchNode)
 
     BasicBlock* defaultDestBlock = switchDesc->GetDefaultCase()->getDestinationBlock();
     llvm::BasicBlock* defaultDestLlvmBlock = getFirstLlvmBlockForBlock(defaultDestBlock);
-    llvm::SwitchInst* switchInst = _builder.CreateSwitch(destValue, defaultDestLlvmBlock, casesCount);
+    llvm::SwitchInst* switchInst =
+        _builder.CreateSwitch(destValue, defaultDestLlvmBlock, casesCount, getSwitchWeights(switchDesc));
 
     for (unsigned destIndex = 0; destIndex < casesCount; destIndex++)
     {
@@ -4109,7 +4301,9 @@ Value* Llvm::consumeAddressAndEmitNullCheck(GenTreeIndir* indir)
     if ((indir->gtFlags & GTF_IND_NONFAULTING) == 0)
     {
         // Note how we emit the check **before** the inbounds GEP so as to avoid the latter producing poison.
-        emitNullCheckForAddress(addr, addrValue DEBUGARG(indir));
+        GenTree* checkAddr = getNullCheckBase(addr);
+        Value*   checkValue = (checkAddr == addr) ? addrValue : consumeValue(checkAddr, getPtrLlvmType());
+        emitNullCheckForAddress(checkAddr, checkValue DEBUGARG(indir));
     }
 
     addrValue = gepOrAddrInBounds(addrValue, offset);
@@ -4149,6 +4343,43 @@ void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenT
     if (!root.FirstNullCheck)
         root.FirstNullCheck = isNullValue;
     emitJumpToThrowHelper(isNullValue, CORINFO_HELP_THROWNULLREF DEBUGARG(indir));
+}
+
+//------------------------------------------------------------------------
+// getNullCheckBase: The part of an address that its null check tests.
+//
+// Arguments:
+//    addr - The address of an indirection
+//
+// Return Value:
+//    The object or byref an index or offset is added to, or "addr" itself.
+//
+// Notes:
+//    An access through "base + offset" faults in the null page only when
+//    "base" is null or in it: a valid object or byref plus an offset never
+//    lands there, and an offset never turns a null base into valid memory.
+//    Testing the base keeps the check invariant in a loop over an array or
+//    span, where LLVM can hoist it out, instead of testing every element's
+//    address. A constant base, as in "Unsafe.Add(ref Unsafe.NullRef<T>(), n)",
+//    is left alone: code can use it to form a byref to an absolute address.
+//
+GenTree* Llvm::getNullCheckBase(GenTree* addr)
+{
+    while (addr->OperIs(GT_ADD) && addr->TypeIs(TYP_BYREF) && !addr->gtOverflow())
+    {
+        GenTree* base = addr->gtGetOp1();
+        if (!base->TypeIs(TYP_REF, TYP_BYREF))
+        {
+            base = addr->gtGetOp2();
+        }
+        if (!base->TypeIs(TYP_REF, TYP_BYREF) || base->isContained() || base->IsIntegralConst())
+        {
+            break;
+        }
+        addr = base;
+    }
+
+    return addr;
 }
 
 bool Llvm::isAddressNullOrValid(GenTree* addr)
@@ -4426,7 +4657,8 @@ void Llvm::emitJumpToThrowHelper(Value* jumpCondValue, CorInfoHelpFunc helperFun
 
         // Jump to the exception-throwing block on error.
         llvm::BasicBlock* nextLlvmBlock = createInlineLlvmBlock();
-        _builder.CreateCondBr(jumpCondValue, throwCode.LlvmBlock, nextLlvmBlock);
+        llvm::MDNode* branchWeights = llvm::MDBuilder(m_context->Context).createUnlikelyBranchWeights();
+        _builder.CreateCondBr(jumpCondValue, throwCode.LlvmBlock, nextLlvmBlock, branchWeights);
         _builder.SetInsertPoint(nextLlvmBlock);
     }
     else
@@ -4441,7 +4673,8 @@ void Llvm::emitJumpToThrowHelper(Value* jumpCondValue, CorInfoHelpFunc helperFun
 
         llvm::BasicBlock* nextLlvmBlock = createInlineLlvmBlock();
         _builder.SetInsertPoint(jumpCondLlvmBlock);
-        _builder.CreateCondBr(jumpCondValue, throwLlvmBlock, nextLlvmBlock);
+        llvm::MDNode* branchWeights = llvm::MDBuilder(m_context->Context).createUnlikelyBranchWeights();
+        _builder.CreateCondBr(jumpCondValue, throwLlvmBlock, nextLlvmBlock, branchWeights);
 
         _builder.SetInsertPoint(nextLlvmBlock);
     }
@@ -4603,9 +4836,11 @@ llvm::CallBase* Llvm::emitCallOrInvoke(llvm::FunctionCallee callee, ArrayRef<Val
 
         llvm::BasicBlock* nextLlvmBlock = createInlineLlvmBlock();
         Value* doUnwindValueAddr = getOrCreateExceptionThrownAddressValue();
-        Value* doUnwindValue = _builder.CreateLoad(Type::getInt32Ty(m_context->Context), doUnwindValueAddr);
+        llvm::LoadInst* doUnwindValue = _builder.CreateLoad(Type::getInt32Ty(m_context->Context), doUnwindValueAddr);
+        setRegion(doUnwindValue, LlvmMemoryRegion::RuntimeData);
         Value* doUnwindValueRelop = _builder.CreateICmpNE(doUnwindValue, _builder.getInt32(0));
-        _builder.CreateCondBr(doUnwindValueRelop, catchLlvmBlock, nextLlvmBlock);
+        llvm::MDNode* branchWeights = llvm::MDBuilder(m_context->Context).createUnlikelyBranchWeights();
+        _builder.CreateCondBr(doUnwindValueRelop, catchLlvmBlock, nextLlvmBlock, branchWeights);
         _builder.SetInsertPoint(nextLlvmBlock);
     }
 
@@ -4911,6 +5146,12 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
     {
         llvmFunc->setDoesNotReturn();
     }
+    if (properties.AlwaysThrow(helperFunc) || (helperFunc == CORINFO_HELP_THROWMISALIGN))
+    {
+        // The code that raises an exception is the unlikely path of a method, which also tells LLVM to place it
+        // out of line.
+        llvmFunc->addFnAttr(llvm::Attribute::Cold);
+    }
     if (properties.NonNullReturn(helperFunc) && llvmFunc->getReturnType()->isPointerTy())
     {
         // In the emulated EH model, "exceptional" returns may return zero.
@@ -4937,6 +5178,38 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
                 llvmFunc->addRetAttr(llvm::Attribute::NoAlias);
                 break;
         }
+    }
+}
+
+//------------------------------------------------------------------------
+// annotateHelperCallSite: Tell LLVM which helpers only read memory.
+//
+// Arguments:
+//    helperFunc - The helper function
+//    callValue  - The call of the helper
+//
+// Notes:
+//    The attributes are claims about the runtime implementation of the helper, so each case below says
+//    which code it is. They go on the call, not the declaration: the managed helper may be compiled into the
+//    same module, where it keeps stores to its own shadow frame that "memory(read)" would allow LLVM to delete.
+//    A helper that can throw is left out: with emulated exception handling it writes the exception state.
+//    One that can run managed code or allocate can move objects.
+//
+void Llvm::annotateHelperCallSite(CorInfoHelpFunc helperFunc, llvm::CallBase* callValue)
+{
+    switch (helperFunc)
+    {
+        // "TypeCast.IsInstanceOfClass" (Runtime.Base\src\System\Runtime\TypeCast.cs) walks the base types of the
+        // object and the target type. It does not write, allocate, throw or take locks.
+        case CORINFO_HELP_ISINSTANCEOFCLASS:
+            callValue->setOnlyReadsMemory();
+            callValue->addFnAttr(llvm::Attribute::WillReturn);
+            callValue->addFnAttr(llvm::Attribute::NoSync);
+            callValue->addFnAttr(llvm::Attribute::NoFree);
+            break;
+
+        default:
+            break;
     }
 }
 
@@ -5136,16 +5409,14 @@ Value* Llvm::getOrCreateExceptionThrownAddressValue()
         m_exceptionThrownAddressValue = getOrCreateSymbol(GetExceptionThrownVariable(), /* isThreadLocal */ true);
     }
 
-    if (_compiler->opts.IsReversePInvoke() && m_context->Module.getTargetTriple().isOSWindows() &&
-        m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86_64)
+    // Compute the address once per function, as a backend otherwise computes it again for each check, which is
+    // a call on targets with emulated TLS. Only the address is invariant: the flag itself needs a fresh load.
+    FunctionInfo& funcInfo = getLlvmFunctionInfoForIndex(getCurrentLlvmFunctionIndex());
+    if (_builder.GetInsertBlock()->getParent() == funcInfo.LlvmFunction)
     {
-        auto& root = getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX);
-        if (_builder.GetInsertBlock()->getParent() == root.LlvmFunction)
-        {
-            if (!root.ExceptionFlagAddress)
-                root.ExceptionFlagAddress = callbackTlsAddress(root.LlvmFunction, m_exceptionThrownAddressValue);
-            return root.ExceptionFlagAddress;
-        }
+        if (!funcInfo.ExceptionFlagAddress)
+            funcInfo.ExceptionFlagAddress = callbackTlsAddress(funcInfo.LlvmFunction, m_exceptionThrownAddressValue);
+        return funcInfo.ExceptionFlagAddress;
     }
     return m_exceptionThrownAddressValue;
 }

@@ -15,6 +15,7 @@
 #include "llvm/AsmParser/Parser.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/MDBuilder.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/IR/Verifier.h"
@@ -102,6 +103,24 @@ void Compiler::gtTargetToHostOrder(var_types type, uint8_t* value)
     }
 }
 
+//------------------------------------------------------------------------
+// GetMemoryRegionTag: Get the TBAA access tag of a region of memory.
+//
+// Notes:
+//    All regions are scalar types directly below one root, so different regions never alias and accesses
+//    without a tag (or of the same region) are not disambiguated.
+//
+llvm::MDNode* GetMemoryRegionTag(llvm::LLVMContext& context, LlvmMemoryRegion region)
+{
+    static const char* const regionNames[] = {"naot.heap", "naot.shadow", "naot.runtime", "naot.gctable", "naot.gccard"};
+    static_assert(ArrLen(regionNames) == static_cast<size_t>(LlvmMemoryRegion::Count), "Update the region names");
+
+    llvm::MDBuilder builder(context);
+    llvm::MDNode* root = builder.createTBAARoot("NAOT-LLVM memory regions");
+    llvm::MDNode* type = builder.createTBAANode(regionNames[static_cast<size_t>(region)], root);
+    return builder.createTBAAStructTagNode(type, type, 0);
+}
+
 Llvm::Llvm(Compiler* compiler)
     : m_pEECorInfo(*((void**)compiler->info.compCompHnd + 1)) // TODO-LLVM: hack. CorInfoImpl* is the first field of JitInterfaceWrapper. Remove once these are JIT-EE methods. See issue #397.
     , m_context(GetSingleThreadedCompilationContext())
@@ -114,6 +133,7 @@ Llvm::Llvm(Compiler* compiler)
     , m_throwHelperBlocksMap(compiler->getAllocator(CMK_Codegen))
     , m_hostImportCalls(compiler->getAllocator(CMK_Codegen))
     , m_arrayLengthLoads(compiler->getAllocator(CMK_Codegen))
+    , m_indirRegions(compiler->getAllocator(CMK_Codegen))
     , m_phiPairs(compiler->getAllocator(CMK_Codegen))
     , m_tailCalls(compiler->getAllocator(CMK_Codegen))
     , m_ehModel(GetExceptionHandlingModel())
@@ -968,9 +988,19 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     CorInfoLlvmSingleThreadedCompilationContextFlags flags,
     const char* path,
     const char* triple,
-    const char* dataLayout)
+    const char* dataLayout,
+    const char* targetCpu,
+    const char* targetFeatures)
 {
     SingleThreadedCompilationContext* context = new SingleThreadedCompilationContext(flags, path);
+    if (targetCpu != nullptr)
+    {
+        context->TargetCpu = targetCpu;
+    }
+    if (targetFeatures != nullptr)
+    {
+        context->TargetFeatures = targetFeatures;
+    }
     // The module is named after its output path, which LLVM also records in the bitcode by default. Record just the
     // file name so that the output does not depend on the directory the compilation happens in.
     context->Module.setSourceFileName(llvm::sys::path::filename(path));
@@ -986,6 +1016,9 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
         extern ICorJitHost* g_jitHost;
         context->ImplicitChecks = g_jitHost->getIntConfigValue("JitLlvmImplicitChecks", 1) != 0;
     }
+
+    extern ICorJitHost* g_jitHost;
+    context->Executable = g_jitHost->getIntConfigValue("JitLlvmExecutable", 0) != 0;
 
     return context;
 }
@@ -1232,6 +1265,20 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     }
 
     SetDebugFormat(module);
+
+    // The thread locals of an executable are at a fixed offset from the thread pointer. With the default model of
+    // position independent code, each access calls the runtime to find its thread local, which also takes the
+    // registers that are live across the call. The linker only rewrites that sequence afterwards.
+    if (context->Executable && module.getTargetTriple().isOSBinFormatELF())
+    {
+        for (llvm::GlobalVariable& global : module.globals())
+        {
+            if (global.isThreadLocal() && (global.getThreadLocalMode() == llvm::GlobalValue::GeneralDynamicTLSModel))
+            {
+                global.setThreadLocalMode(llvm::GlobalValue::LocalExecTLSModel);
+            }
+        }
+    }
 
     // Reserve the fat pointer tag in native code addresses, including ARM Thumb pointers.
     if (!module.getTargetTriple().isWasm())
