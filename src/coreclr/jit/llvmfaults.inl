@@ -218,8 +218,131 @@ bool Llvm::tryEmitFaultingLoad(GenTreeIndir* indir)
         if (indir->OperIs(GT_IND))
         {
             annotateIndirLoad(indir, llvm::cast<Instruction>(value));
+            if (indir->IsInvariantLoad())
+            {
+                // Becomes "!invariant.load" if the access is proved not to fault, see "removeRedundantFaultingAccesses".
+                llvm::cast<Instruction>(value)->setMetadata("naot.invariant", llvm::MDNode::get(m_context->Context, {}));
+            }
         }
         mapGenTreeToValue(indir, value);
     }
     return true;
+}
+
+// The base object of a faulting access: the pointer that is null or valid, before any constant offset.
+static Value* getFaultingBase(Value* address)
+{
+    while (auto* gep = llvm::dyn_cast<llvm::GetElementPtrInst>(address))
+    {
+        if (!gep->hasAllConstantIndices())
+            break;
+        address = gep->getPointerOperand();
+    }
+    return address;
+}
+
+// Whether a "callbr" is a faulting read or probe of an object (see "tryEmitFaultingLoad"), not a division.
+static bool isFaultingObjectAccess(llvm::CallBrInst* call)
+{
+    auto* operation = llvm::dyn_cast<llvm::InlineAsm>(call->getCalledOperand());
+    if (!operation || (call->arg_size() != 1) || (call->getNumIndirectDests() != 1))
+        return false;
+
+    StringRef text = operation->getAsmString();
+    return text.contains("llvmnull") && (text.starts_with("0: movl ") || text.starts_with("0: movq ") ||
+                                          text.starts_with("0: movb "));
+}
+
+// An access to an object that an earlier access or a test against null has proved valid cannot fault. Making it
+// a plain load, or dropping the probe, lets LLVM combine and move it like any other memory access. This is the
+// case for the method table load of a cast or call after the null test of the object, and for the repeated
+// probes of the same object.
+static void removeRedundantFaultingAccesses(llvm::Function* function)
+{
+    llvm::SmallVector<llvm::CallBrInst*, 16> accesses;
+    llvm::DenseMap<Value*, llvm::SmallVector<llvm::BasicBlockEdge, 2>> proofs;
+    for (llvm::BasicBlock& block : *function)
+    {
+        Instruction* terminator = block.getTerminator();
+        if (auto* call = llvm::dyn_cast<llvm::CallBrInst>(terminator))
+        {
+            if (isFaultingObjectAccess(call))
+            {
+                accesses.push_back(call);
+                proofs[getFaultingBase(call->getArgOperand(0))].push_back({&block, call->getDefaultDest()});
+            }
+        }
+        else if (auto* branch = llvm::dyn_cast<llvm::BranchInst>(terminator);
+                 branch && branch->isConditional() && (branch->getSuccessor(0) != branch->getSuccessor(1)))
+        {
+            auto* test = llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
+            if (test && test->isEquality() && llvm::isa<llvm::ConstantPointerNull>(test->getOperand(1)))
+            {
+                llvm::BasicBlock* notNull = branch->getSuccessor(test->getPredicate() == llvm::ICmpInst::ICMP_EQ);
+                proofs[test->getOperand(0)].push_back({&block, notNull});
+            }
+        }
+    }
+
+    if (accesses.empty())
+        return;
+
+    llvm::DominatorTree dominators(*function);
+    llvm::SmallVector<llvm::BasicBlock*, 8> dead;
+    for (llvm::CallBrInst* call : accesses)
+    {
+        llvm::BasicBlock* block = call->getParent();
+        bool proven = false;
+        for (const llvm::BasicBlockEdge& edge : proofs[getFaultingBase(call->getArgOperand(0))])
+        {
+            if ((edge.getStart() != block) && dominators.dominates(edge, block))
+            {
+                proven = true;
+                break;
+            }
+        }
+
+        bool isProbe = call->getType()->isIntegerTy(8);
+        if (!proven || (isProbe && !call->use_empty()))
+            continue;
+
+        llvm::IRBuilder<> builder(call);
+        if (!isProbe)
+        {
+            Type* type = call->getType();
+            auto* load = builder.CreateLoad(type, call->getArgOperand(0));
+            load->setAlignment(llvm::Align(type->getPrimitiveSizeInBits() / 8));
+            if (auto range = call->getRetAttr(llvm::Attribute::Range); range.isValid())
+            {
+                const llvm::ConstantRange& bounds = range.getRange();
+                load->setMetadata(llvm::LLVMContext::MD_range,
+                                  llvm::MDBuilder(function->getContext()).createRange(bounds.getLower(), bounds.getUpper()));
+            }
+            if (call->getMetadata("naot.invariant") != nullptr)
+            {
+                load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(function->getContext(), {}));
+            }
+            call->replaceAllUsesWith(load);
+        }
+        builder.CreateBr(call->getDefaultDest());
+        dead.push_back(call->getIndirectDest(0));
+        call->eraseFromParent();
+    }
+
+    // The recovery blocks of the removed accesses are unreachable now, and so is whatever only they reach.
+    llvm::SmallPtrSet<llvm::BasicBlock*, 8> erased;
+    while (!dead.empty())
+    {
+        llvm::BasicBlock* block = dead.pop_back_val();
+        if (erased.count(block) || !llvm::pred_empty(block) || (block == &function->getEntryBlock()))
+            continue;
+
+        llvm::SmallVector<llvm::BasicBlock*, 2> successors(llvm::successors(block));
+        for (llvm::BasicBlock* successor : successors)
+            successor->removePredecessor(block);
+        block->dropAllReferences();
+        erased.insert(block);
+        block->eraseFromParent();
+        dead.append(successors.begin(), successors.end());
+    }
 }

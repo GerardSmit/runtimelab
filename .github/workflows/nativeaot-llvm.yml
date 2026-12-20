@@ -93,7 +93,9 @@ concurrency:
   # The nightly run does not cancel the push run of the same branch, nor the other way around.
   # Adding another label than full-ci runs nothing, so it must not cancel the run of the pull request.
   group: nativeaot-llvm-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && format('-label-{0}', github.run_id) || '' }}
-  cancel-in-progress: true
+  # A push run finishes so the branch always gets a complete check; while it runs, later pushes wait as a
+  # single pending run that replaces older pending ones. Pull requests cancel their superseded runs.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
@@ -652,6 +654,13 @@ jobs:
       - name: Check trimming in the LLVM scanner and bitcode
         run: |
           python eng/pipelines/runtimelab/intrinsics/test-trimming.py `
+            --ilc "artifacts/bin/coreclr/windows.x64.$env:BUILD_CONFIG/ilc-published/ilc.exe" `
+            --corelib "artifacts/tests/llvm-intrinsics/$env:BUILD_CONFIG/x64.dll" `
+            --clang "$env:ProgramFiles/LLVM/bin/clang.exe"
+
+      - name: Check the GC polls of bounded loops
+        run: |
+          python eng/pipelines/runtimelab/intrinsics/test-gc-poll.py `
             --ilc "artifacts/bin/coreclr/windows.x64.$env:BUILD_CONFIG/ilc-published/ilc.exe" `
             --corelib "artifacts/tests/llvm-intrinsics/$env:BUILD_CONFIG/x64.dll" `
             --clang "$env:ProgramFiles/LLVM/bin/clang.exe"

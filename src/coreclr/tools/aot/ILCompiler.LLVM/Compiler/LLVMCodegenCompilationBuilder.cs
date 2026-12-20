@@ -51,6 +51,10 @@ namespace ILCompiler
             {
                 _ryujitOptions = [.. _ryujitOptions, new("JitGcPollLoops", "1"), new("JitOrderedVolatile", "1")];
             }
+            if (_config.IsExecutable)
+            {
+                _ryujitOptions = [.. _ryujitOptions, new("JitLlvmExecutable", "1")];
+            }
             _ryujitOptions = [.. _ryujitOptions, new("JitFatPointerMask", (_context.Target.Architecture == TargetArchitecture.Wasm32 ? 1 << 31 : 2).ToString("X"))];
             // TODO-LLVM: tells the JIT the byte order through a run-time switch; remove once the JIT supports a target
             // byte order that differs from the host. See issue #394.
@@ -230,6 +234,9 @@ namespace ILCompiler
                             _ => throw new ArgumentException("Invalid LlvmExceptionHandlingModel value")
                         };
                         break;
+                    case "LlvmExecutable":
+                        IsExecutable = value == "true";
+                        break;
                     case "LlvmModulePartition":
                         PartitionByMethod = value switch
                         {
@@ -279,6 +286,10 @@ namespace ILCompiler
         public CorInfoLlvmEHModel ExceptionHandlingModel { get; private set; }
 
         public bool PartitionByMethod { get; private set; }
+
+        // Whether the code is linked into an executable and not into a shared library, which lets the JIT pick the
+        // thread local storage model of an executable.
+        public bool IsExecutable { get; private set; }
 
         // The number of thunks in each thunk pool (one pool per thunk target). Pools cannot grow at run time.
         public int ThunkPoolSize { get; private set; } = LlvmThunkPoolNode.DefaultThunkCount;
