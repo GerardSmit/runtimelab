@@ -71,6 +71,16 @@ async function run(entry) {
         ok &&= result.status === 200 && summary.includes('"Length":1234');
         fetches.push(result.ms);
     }
+    // A timer that is due after its request has ended runs at the start of the next request (not after its delay again).
+    ok = (await request("/bg?ms=400")).text === "Started" && ok;
+    await new Promise(resolve => setTimeout(resolve, 800));
+    const hold = await request("/hold?ms=1000");
+    const offset = Number(hold.text.replace("fired=", ""));
+    console.log(`Overdue timer: ${hold.text} ms after the start of the request`);
+    if (hold.status !== 200 || !(offset < 150)) {
+        console.log(`Failed: the overdue timer did not run at the start of the next request: ${hold.text}`);
+        ok = false;
+    }
     // Concurrent requests that await timers: each waits for a timer that another request may have replaced (or that
     // belongs to a request that has ended), and Workers cancel a request whose timer never fires as hung.
     for (let round = 0; round < 5; round++) {
