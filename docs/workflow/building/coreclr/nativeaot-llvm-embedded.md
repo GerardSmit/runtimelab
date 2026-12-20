@@ -1,11 +1,12 @@
 # The NativeAOT-LLVM embedded platforms
 
-The embedded platform family is the systems that the NativeAOT-LLVM runtime supports without an operating system that the Unix code of the runtime can run on: no virtual memory, no signals, no dynamic linker and no procfs, on newlib or a similar C library. A single static image runs on one to a few cores. Today the family is the Nintendo DS and DS Lite, the Nintendo 3DS, the PS Vita, the PSP, the GameCube, the Wii and the Wii U. A bare-metal or RTOS board has the same profile and would join it.
+The embedded platform family is the systems that the NativeAOT-LLVM runtime supports without an operating system that the Unix code of the runtime can run on: no virtual memory, no signals, no dynamic linker and no procfs, on newlib or a similar C library. A single static image runs on one to a few cores. Today the family is the Nintendo DS and DS Lite, the Nintendo 3DS, the Nintendo Switch, the PS Vita, the PSP, the GameCube, the Wii and the Wii U. A bare-metal or RTOS board has the same profile and would join it.
 
 Each platform has a document that says how to build its SDK:
 
 - [Nintendo DS and DS Lite](nativeaot-llvm-nds.md)
 - [Horizon (Nintendo 3DS)](nativeaot-llvm-horizon.md)
+- [Nintendo Switch](nativeaot-llvm-switch.md)
 - [PS Vita](nativeaot-llvm-vita.md)
 - [PSP](nativeaot-llvm-psp.md)
 - [Wii and GameCube](nativeaot-llvm-wii.md)
@@ -15,15 +16,15 @@ This document is about what they share.
 
 ## Downloads
 
-A release has the SDK of each platform as `nativeaot-llvm-sdk-<os>-<version>.tar.gz`, with the runtime and the managed libraries. Use it with the compiler (ILC) of the packages of the same release, and follow "Compile and link an application" in the platform's document. The platform's own toolchain (devkitPro, VitaSDK or pspdev) is still needed, and the PSP also needs the [o32 sysroot](nativeaot-llvm-psp.md), which has the `ExpandI64Shifts` pass plugin.
+A release has the SDK of each platform that CI builds, which excludes the Switch, as `nativeaot-llvm-sdk-<os>-<version>.tar.gz`, with the runtime and the managed libraries. Use it with the compiler (ILC) of the packages of the same release, and follow "Compile and link an application" in the platform's document. The platform's own toolchain (devkitPro, VitaSDK or pspdev) is still needed, and the PSP also needs the [o32 sysroot](nativeaot-llvm-psp.md), which has the `ExpandI64Shifts` pass plugin.
 
 ## Layout
 
-The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in the way of `wasm`. What is specific to one platform is in a subfolder named after its OS (`nds`, `horizon`, `psp`, `vita`, `wii`, `wiiu`). The build uses `CLR_CMAKE_TARGET_OS` unless the toolchain selects a shared source folder through `NAOT_EMBEDDED_PLATFORM_DIR`. GameCube shares the Wii sources. Wii U shares the GC layer through `NAOT_EMBEDDED_GC_DIR`.
+The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in the way of `wasm`. What is specific to one platform is in a subfolder named after its OS (`nds`, `horizon`, `psp`, `switch`, `vita`, `wii`, `wiiu`). The build uses `CLR_CMAKE_TARGET_OS` unless the toolchain selects a shared source folder through `NAOT_EMBEDDED_PLATFORM_DIR`. GameCube shares the Wii sources. Wii U shares the GC layer through `NAOT_EMBEDDED_GC_DIR`.
 
 | Folder | What it holds |
 | --- | --- |
-| `src/coreclr/gc/embedded` | The GC OS interface (`gcenv.embedded.cpp`), the memory window (`embeddedwindow.cpp`) and the platform interface that each OS implements (`embeddedplatform.h`). `embeddedarch.h` gives the runtime the ARM model on a CPU that is not ARM. |
+| `src/coreclr/gc/embedded` | The GC OS interface (`gcenv.embedded.cpp`), the memory window (`embeddedwindow.cpp`) and the platform interface that each OS implements (`embeddedplatform.h`). `embeddedarch.h` gives the runtime the ARM model on a 32-bit CPU that is not ARM. |
 | `src/coreclr/nativeaot/Runtime/embedded` | The part of the PAL that replaces the mmap-based parts of `PalUnix.cpp` (`PalEmbedded.cpp`), and its hooks (`PalEmbedded.h`). |
 | `src/native/minipal/embedded` | The parts of minipal that differ: the process-wide memory barrier, thread identifiers and atomics. |
 | `src/native/libs/System.Native/embedded` | The part of System.Native that the managed libraries use. Everything else is missing, so that an unsupported API fails to link. |
@@ -31,7 +32,7 @@ The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in th
 | `eng/embedded` | The SDK script (`build-embedded-sdk.sh`), the `env.sh` of each platform, the host tests (`run-host-tests.sh`) and what a platform needs to build its SDK. |
 | `src/tests/nativeaot/Embedded` | The host tests of the OS layer and the smoke tests that run on a device or an emulator. |
 
-`eng/native/configureembedded.cmake` defines `CLR_CMAKE_TARGET_EMBEDDED` for an OS that has a toolchain file in `eng/native/embedded`, and `TARGET_EMBEDDED` and `TARGET_<OS>` for the compiler.
+`eng/native/configureembedded.cmake` defines `CLR_CMAKE_TARGET_EMBEDDED` for an OS that has a toolchain file in `eng/native/embedded`, and `TARGET_EMBEDDED` and `TARGET_<OS>` for the compiler. It builds the runtime with the ARM64 model where the toolchain file sets `CMAKE_SYSTEM_PROCESSOR` to `aarch64`, for managed code compiled for linux-arm64, and with the ARM model everywhere else, for linux-arm or armeb.
 
 ## What selects the code
 
@@ -39,7 +40,7 @@ The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in th
 - What the family lacks as a whole, such as signals, a GC window that is memory taken at startup, or the thread-local destructors, is `TARGET_EMBEDDED`. What one OS does is `TARGET_<OS>`, in its subfolder.
 - A policy that nothing can detect is a `FEATURE_*` define. The only one is `FEATURE_SMALL_GC_SEGMENTS`, which a toolchain file asks for with `NAOT_EMBEDDED_SMALL_GC_SEGMENTS`. The family does not set `FEATURE_PERFTRACING` and `FEATURE_EVENT_TRACE`.
 
-The compiler cannot run programs for the platform, and the SDKs declare functions that they do not implement. `eng/native/tryrun.embedded.cmake`, which `gen-buildsys.sh` passes to CMake, answers the checks for the whole family: no mmap, no dynamic linker, no resource limits, no process-wide barrier and no procfs. The toolchain file answers what differs per platform: `HAVE_PTHREAD_CONDATTR_SETCLOCK` is 1 where the pthreads wait on the clock that the condition was given (Horizon, Wii, GameCube and Wii U), and 0 where they always wait on `CLOCK_REALTIME` (pthread-embedded, which the Vita and the PSP use). Where it is 0, the runtime and System.Native measure the deadlines of their conditions on `CLOCK_REALTIME`.
+The compiler cannot run programs for the platform, and the SDKs declare functions that they do not implement. `eng/native/tryrun.embedded.cmake`, which `gen-buildsys.sh` passes to CMake, answers the checks for the whole family: no mmap, no dynamic linker, no resource limits, no process-wide barrier and no procfs. The toolchain file answers what differs per platform: `HAVE_PTHREAD_CONDATTR_SETCLOCK` is 1 where the pthreads wait on the clock that the condition was given (Horizon, the Switch, Wii, GameCube and Wii U), and 0 where they always wait on `CLOCK_REALTIME` (pthread-embedded, which the Vita and the PSP use). Where it is 0, the runtime and System.Native measure the deadlines of their conditions on `CLOCK_REALTIME`.
 
 ## Contract
 
@@ -47,7 +48,7 @@ The compiler cannot run programs for the platform, and the SDKs declare function
 
 - **The memory window.** The embedded platforms cannot reserve address space without backing it. The GC, the PAL and System.Native share a window where reserving only marks pages as taken. `EmbeddedPlatformInitializeWindow` finds the window, or allocates it at startup. `EmbeddedPlatformMapPages` maps and unmaps pages. A platform that cannot map memory at a chosen address allocates the whole window at startup (a flat window), sized with `EmbeddedGetFlatWindowSize`. Its `EmbeddedPlatformMapPages` does nothing, and it reports commit values with `EmbeddedGetWindowCommitValues`.
 - **Yielding.** The embedded platforms schedule strictly by priority, and a zero sleep or `sched_yield` only lets threads of the same priority run. `EmbeddedPlatformYield` must let every lower priority run, usually with a 1 ms sleep. The GC and `PalSwitchToThread` yield through it.
-- **Threads.** The embedded platforms do not run the destructors of thread locals. System.Native and the runtime detach the threads that they create when they return. A thread that the host creates must not exit after it has run managed code, except where the platform hooks its exit (Wii, GameCube and Wii U).
+- **Threads.** Most embedded platforms do not run the destructors of thread locals. System.Native and the runtime detach the threads that they create when they return. A thread that the host creates must not exit after it has run managed code, except where the platform hooks its exit (Wii, GameCube and Wii U) or the host makes the destructors run in the right order (the Switch).
 
 ## Compact object headers
 
@@ -138,6 +139,6 @@ Run the [managed smoke tests](../../../../src/tests/nativeaot/Embedded/Smoke/REA
 
 1. Add `eng/native/embedded/<os>.toolchain.cmake` with the compiler, the sysroot and the flags, and the answer for `HAVE_PTHREAD_CONDATTR_SETCLOCK`. Set `NAOT_EMBEDDED_SMALL_GC_SEGMENTS` if the memory of the GC is a few MB.
 2. Implement every function of `embeddedplatform.h` in `src/coreclr/gc/embedded/<os>`, the hooks of `PalEmbedded.h` in `src/coreclr/nativeaot/Runtime/embedded/<os>`, and the thread identifier of `minipalembedded.h` in `src/native/minipal/embedded/<os>`. A platform that runs managed code on several cores adds its own `barrier.c` there.
-3. Add `eng/embedded/<os>/env.sh`, which checks the SDK and sets `EMBEDDED_ARCH`, `MANAGED_ARCH` and `MANAGED_RID`. With an `EMBEDDED_CI_IMAGE` in it, the build-only CI job (`.github/workflows/nativeaot-llvm-embedded.yml`) builds the runtime in that container.
+3. Add `eng/embedded/<os>/env.sh`, which checks the SDK and sets `EMBEDDED_ARCH`, `MANAGED_ARCH` and `MANAGED_RID`. With an `EMBEDDED_CI_IMAGE` in it, the build-only CI job (`.github/workflows/nativeaot-llvm-embedded.yml`) builds the runtime in that container. Its SDK job builds the managed libraries for 32-bit ARM only.
 
 `eng/embedded/run-host-tests.sh` builds and runs the tests of the OS layer on the build machine. Nothing in CI runs on a device or an emulator.
