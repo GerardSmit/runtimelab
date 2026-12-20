@@ -320,6 +320,7 @@ if (CLR_CMAKE_TARGET_ARCH_WASM)
   endif()
   list(APPEND COMMON_RUNTIME_SOURCES
     ${ARCH_SOURCES_DIR}/PalWasm.cpp
+    ${ARCH_SOURCES_DIR}/ProcessWideBarrier.cpp
     ${LLVM_SHARED_SOURCES}
     ${ARCH_SOURCES_DIR}/StackTrace.cpp
   )

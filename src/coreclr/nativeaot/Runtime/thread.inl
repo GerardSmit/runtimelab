@@ -164,7 +164,13 @@ inline bool Thread::IsCurrentThreadInCooperativeMode()
 // define a specialized version locally so that we do not need to depend on entire gcenv.h
 inline void VolatileStoreWithoutBarrier(PInvokeTransitionFrame** frameRef, PInvokeTransitionFrame* val)
 {
+#ifdef FEATURE_WASM_MANAGED_THREADS
+    // NAOT-LLVM: a process-wide barrier counts a thread in preemptive mode as fenced, so the switch to preemptive
+    // mode releases the thread's earlier accesses (see wasm/ProcessWideBarrier.cpp).
+    __atomic_store_n(frameRef, val, __ATOMIC_RELEASE);
+#else
     *(PInvokeTransitionFrame* volatile*)frameRef = val;
+#endif
 }
 
 // NAOT-LLVM: enters cooperative mode before the caller checks the trap flag. Every path that does that
