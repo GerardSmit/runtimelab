@@ -19,7 +19,8 @@ add_subdirectory(datadescriptor)
 # finalizer thread) can cooperate with the GC without a hijack mechanism.
 set(LLVM_RUNTIME_SOURCES ${COMMON_RUNTIME_SOURCES})
 if(CLR_CMAKE_TARGET_EMBEDDED)
-  list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/embedded/HardwareExceptions.cpp)
+  list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/embedded/HardwareExceptions.cpp
+    ${NATIVEAOT_RUNTIME_DIR}/embedded/IdleCollection.cpp)
 else()
   if(CLR_CMAKE_TARGET_UNIX)
     list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/unix/cgroupcpu.cpp)
