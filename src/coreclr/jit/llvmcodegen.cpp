@@ -4223,7 +4223,9 @@ Value* Llvm::consumeAddressAndEmitNullCheck(GenTreeIndir* indir)
     if ((indir->gtFlags & GTF_IND_NONFAULTING) == 0)
     {
         // Note how we emit the check **before** the inbounds GEP so as to avoid the latter producing poison.
-        emitNullCheckForAddress(addr, addrValue DEBUGARG(indir));
+        GenTree* checkAddr = getNullCheckBase(addr);
+        Value*   checkValue = (checkAddr == addr) ? addrValue : consumeValue(checkAddr, getPtrLlvmType());
+        emitNullCheckForAddress(checkAddr, checkValue DEBUGARG(indir));
     }
 
     addrValue = gepOrAddrInBounds(addrValue, offset);
@@ -4263,6 +4265,43 @@ void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenT
     if (!root.FirstNullCheck)
         root.FirstNullCheck = isNullValue;
     emitJumpToThrowHelper(isNullValue, CORINFO_HELP_THROWNULLREF DEBUGARG(indir));
+}
+
+//------------------------------------------------------------------------
+// getNullCheckBase: The part of an address that its null check tests.
+//
+// Arguments:
+//    addr - The address of an indirection
+//
+// Return Value:
+//    The object or byref an index or offset is added to, or "addr" itself.
+//
+// Notes:
+//    An access through "base + offset" faults in the null page only when
+//    "base" is null or in it: a valid object or byref plus an offset never
+//    lands there, and an offset never turns a null base into valid memory.
+//    Testing the base keeps the check invariant in a loop over an array or
+//    span, where LLVM can hoist it out, instead of testing every element's
+//    address. A constant base, as in "Unsafe.Add(ref Unsafe.NullRef<T>(), n)",
+//    is left alone: code can use it to form a byref to an absolute address.
+//
+GenTree* Llvm::getNullCheckBase(GenTree* addr)
+{
+    while (addr->OperIs(GT_ADD) && addr->TypeIs(TYP_BYREF) && !addr->gtOverflow())
+    {
+        GenTree* base = addr->gtGetOp1();
+        if (!base->TypeIs(TYP_REF, TYP_BYREF))
+        {
+            base = addr->gtGetOp2();
+        }
+        if (!base->TypeIs(TYP_REF, TYP_BYREF) || base->isContained() || base->IsIntegralConst())
+        {
+            break;
+        }
+        addr = base;
+    }
+
+    return addr;
 }
 
 bool Llvm::isAddressNullOrValid(GenTree* addr)
