@@ -212,6 +212,7 @@ use, native callback behavior or storage progress.
 | OVL160 | No-I/O phase can reach a bank outside the reserved set | Expand the preloaded set or move dispatch beyond the phase |
 | OVL170 | Capacity certificate is incomplete, inconsistent or stale | Regenerate the plan and relink |
 | OVL180 | Missing or empty host stack or memory window, or invalid ARM7 range | Check the host symbols and ARM7 image |
+| OVL190 | Invalid console link setting, such as a DS fallback ROM name with a directory | Use a plain root filename |
 
 Recompute the proof on every publish. A new scene that fits an existing mutually exclusive slot may increase only ROM, directory, stubs and type data. A new virtual implementation, callback or static initializer can introduce a new conflict even when code size barely changes. A new effect can increase the largest bank. Check all three cases automatically.
 

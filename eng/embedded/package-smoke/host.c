@@ -157,7 +157,14 @@ int main(void)
     consoleDemoInit();
     tickInit();
 #ifdef OVERLAYS
+    // The DS storage backend opens the ROM before any bank is loaded.
+    extern int nds_prepare_storage(const char*);
     extern void overlay_preload(void);
+    if (!nds_prepare_storage(NDS_ROM_PATH))
+    {
+        smoke_result = -3;
+        for (;;) swiWaitForVBlank();
+    }
     overlay_preload();
 #endif
 #elif defined(WUT) && !defined(WIIU_HEADLESS)

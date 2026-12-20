@@ -1,13 +1,20 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// The storage of the DS code overlay backend: banks.bin in the game's own NitroFS image,
-// read independently of any filesystem mount.
+// The storage of the DS code overlay backend: banks.bin in the game's own NitroFS image.
+// The host calls nds_prepare_storage (storage.h) before the first bank is loaded.
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <nds.h>
+#include <dvm.h>
 #include <calico/nds/nitrorom.h>
 #include "overlays.h"
+#include "storage.h"
 
 static NitroRom* rom;
 static int file;

@@ -82,9 +82,16 @@ The publish test uses temporary copies of the compiled Entities objects. It exer
 all [publish diagnostics](design.md#publish-failures), including a linker overflow,
 a failed packager and corrupt output. It does not need an emulator.
 
-Run app.nds in DS mode. In melonDS DS disable the homebrew SD card and use the interpreter
-for the tested cartridge path. A flashcard or argv-based launch needs a working filesystem
-driver for Calico's nitroromGetSelf. The smoke host expects a single banks.bin in NitroFS.
+Run `app.nds` in DS mode. In melonDS DS use the interpreter and test both
+settings of **Homebrew SD card**. The disabled setting uses direct cartridge reads.
+The enabled setting exercises the DLDI driver and FAT filesystem used by flashcarts.
+
+The overlay host opens the ROM before preloading code. On a flashcart, launch it with
+a DLDI-capable menu. If the menu omits the filename, put `app.nds` in the microSD root.
+To use another name, set `NDS_ROM_FILENAME=Game.nds` before linking and copy the output
+to the card as `Game.nds`. This variable sets the fallback filename only. A matching
+launcher path takes priority. The console displays a storage error if the FAT volume,
+ROM header, NitroFS or `banks.bin` cannot be read. Use a fresh copy of the complete ROM.
 The linker warning about .ovpayload outside a load segment is expected. Keeping it outside
 the boot image separates the ROM payload from the resident image.
 
@@ -116,7 +123,7 @@ Set `NDS_DRIVER` to an ARM9 archive providing `package_smoke_run` and any native
 callbacks required by your assembly. Set `NDS_NITROFS` to a directory of assets.
 Keep it separate from OUT. The root name `banks.bin` is reserved for the loader.
 Mount the cartridge with `nitroFSMount(nitroromGetSelf())` before using `nitro:/`.
-The code loader reads the cartridge independently of the filesystem mount.
+The driver and code loader share the ROM handle opened before preload.
 
 Rebuild System.Native for DS. File reads, positional reads, seeks, metadata and
 directory enumeration use newlib. Positional reads save and restore the cursor,
