@@ -400,8 +400,7 @@ class RuntimeHelpers
         // original sites so the specialized slow paths still call the runtime.
         const auto& triple = module.getTargetTriple();
         bool share = (JitConfig.LlvmConsoleOz() != 0) &&
-                     (IsHorizonTarget(triple, true) ||
-                      (JitConfig.LlvmNdsThumb() >= 2 && GetConsoleCpu(triple) == ConsoleCpu::Arm9));
+                     (IsHorizonTarget(triple, true) || (JitConfig.LlvmMovableCode() != 0));
         Function* fn = redirect(helper, /* takesThread */ true, /* redirectAll */ true, share);
         if (!array && !compactSizes.empty())
         {

@@ -19,7 +19,7 @@ namespace ILCompiler
 
         public override MethodIL GetMethodIL(MethodDesc method)
         {
-            if (method.Context is CompilerTypeSystemContext { NdsInlineTypeCache: true } context &&
+            if (method.Context is CompilerTypeSystemContext { InlineTypeCache: true } context &&
                 method.Name == "get_WritableData"u8 && method.OwningType is MetadataType table &&
                 table.Module == context.SystemModule && table.Namespace == "Internal.Runtime"u8 && table.Name == "MethodTable"u8)
             {

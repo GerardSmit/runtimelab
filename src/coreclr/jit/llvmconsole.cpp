@@ -313,7 +313,8 @@ static void InitializeConsoleTargets()
 #endif
 
 std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& output, bool optimizeSize,
-                              int ndsThumb, bool disableCrBits, bool horizonThumb, bool mergeFunctions)
+                              bool ndsThumb, bool disableCrBits, bool horizonThumb, bool mergeFunctions,
+                              bool movableCode)
 {
 #ifndef FEATURE_LLVM_CONSOLE_OBJECTS
     return "Native console output requires an LLVM32 JIT built with the requested target backend";
@@ -426,9 +427,9 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
             if (function.isDeclaration() || function.hasFnAttribute(llvm::Attribute::OptimizeNone))
                 continue;
 
-            // A switch table can hold addresses inside its function. The DS
+            // A switch table can hold addresses inside its function. The code
             // overlay packer must be able to move a body between cache slots.
-            if (profile == ConsoleCpu::Arm9 && ndsThumb >= 2)
+            if (movableCode)
                 function.addFnAttr("no-jump-tables", "true");
 
             if (function.hasFnAttribute(llvm::Attribute::Hot))

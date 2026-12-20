@@ -63,24 +63,33 @@ namespace ILCompiler
             context.LlvmStructClassifier = LlvmStructClassifiers.Create(context.Target, int128ByValue);
         }
 
+        // A closed-world embedded image without the type loader ("Internal.Runtime.EmbeddedStaticTypes") omits the
+        // lookup tables that only the type loader reads. On a console whose type data is writable,
+        // "Internal.Runtime.EmbeddedInlineTypeCache" also keeps the RuntimeType cache in the MethodTable itself.
         private MetadataManagerOptions GetLlvmMetadataOptions(CompilerTypeSystemContext context, Dictionary<string, bool> switches)
         {
-            if (!switches.TryGetValue("Internal.Runtime.NdsStaticTypes", out bool enabled) || !enabled)
+            if (!switches.TryGetValue("Internal.Runtime.EmbeddedStaticTypes", out bool enabled) || !enabled)
                 return default;
 
-            if (!context.Target.IsLlvmCodegen || context.Target.Architecture != TargetArchitecture.ARM ||
-                !System.Array.Exists(Get(_command.CodegenOptions), o => o == "LlvmConsole=nds") ||
+            string[] codegenOptions = Get(_command.CodegenOptions);
+            if (!context.Target.IsLlvmCodegen || !System.Array.Exists(codegenOptions, o => o.StartsWith("LlvmConsole=", System.StringComparison.Ordinal)) ||
                 Get(_command.ReflectionData) != "none" || Get(_command.ScanReflection))
-                throw new CommandLineException("NdsStaticTypes requires the DS LLVM backend and --reflectiondata:none without --scanreflection.");
+                throw new CommandLineException("EmbeddedStaticTypes requires an LLVM console backend and --reflectiondata:none without --scanreflection.");
 
             foreach (string assembly in new[] { "System.Private.TypeLoader", "System.Private.Reflection.Execution" })
             {
                 if (context.InputFilePaths.ContainsKey(assembly) || context.ReferenceFilePaths.ContainsKey(assembly) ||
                     System.Array.Exists(Get(_command.InitAssemblies), a => assembly.Equals(a, System.StringComparison.OrdinalIgnoreCase)))
-                    throw new CommandLineException($"NdsStaticTypes cannot include {assembly}.");
+                    throw new CommandLineException($"EmbeddedStaticTypes cannot include {assembly}.");
             }
 
-            context.NdsInlineTypeCache = switches.GetValueOrDefault("Internal.Runtime.NdsInlineTypeCache");
+            if (switches.GetValueOrDefault("Internal.Runtime.EmbeddedInlineTypeCache"))
+            {
+                // Only the DS keeps its MethodTables in writable memory.
+                if (!System.Array.Exists(codegenOptions, o => o == "LlvmConsole=nds"))
+                    throw new CommandLineException("EmbeddedInlineTypeCache requires a console whose type data is writable (nds).");
+                context.InlineTypeCache = true;
+            }
             return MetadataManagerOptions.OmitTypeLoaderLookups;
         }
 

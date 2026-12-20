@@ -52,4 +52,5 @@ inline bool IsHorizonTarget(const llvm::Triple& triple, bool consoleSize)
 }
 
 std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& output, bool optimizeSize,
-                              int ndsThumb, bool disableCrBits, bool horizonThumb, bool mergeFunctions);
+                              bool ndsThumb, bool disableCrBits, bool horizonThumb, bool mergeFunctions,
+                              bool movableCode);

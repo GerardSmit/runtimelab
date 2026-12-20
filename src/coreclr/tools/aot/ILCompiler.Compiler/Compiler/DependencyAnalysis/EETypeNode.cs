@@ -1097,15 +1097,10 @@ namespace ILCompiler.DependencyAnalysis
 
         protected void OutputWritableData(NodeFactory factory, ref ObjectDataBuilder objData, bool relocsOnly) // NAOT-LLVM: inline cache initialization.
         {
-            // NAOT-LLVM: static DS tables are writable. Store the RuntimeType cache in the slot itself.
-            if (factory.TypeSystemContext.NdsInlineTypeCache)
-            {
-                if (!relocsOnly && _writableDataNode != null && GetFrozenRuntimeTypeNode(factory) is { Marked: true } cached)
-                    objData.EmitPointerReloc(cached);
-                else
-                    objData.EmitZeroPointer();
-            }
-            else if (_writableDataNode != null)
+            if (TryOutputInlineTypeCache(factory, ref objData, relocsOnly)) // NAOT-LLVM: writable type data.
+                return;
+
+            if (_writableDataNode != null)
             {
                 if (factory.Target.SupportsRelativePointers)
                     objData.EmitReloc(_writableDataNode, RelocType.IMAGE_REL_BASED_RELPTR32);

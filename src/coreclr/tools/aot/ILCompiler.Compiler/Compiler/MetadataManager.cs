@@ -1456,6 +1456,6 @@ namespace ILCompiler
         // NAOT-LLVM: leave the hash codes of composite types (generic instantiations, arrays, pointers, byrefs) out of
         // their MethodTables; the runtime computes them from the components.
         OmitCompositeTypeHashCodes = 0x100,
-        OmitTypeLoaderLookups = 0x200, // NAOT-LLVM: closed-world DS builds without System.Private.TypeLoader.
+        OmitTypeLoaderLookups = 0x200, // NAOT-LLVM: closed-world embedded builds without System.Private.TypeLoader.
     }
 }

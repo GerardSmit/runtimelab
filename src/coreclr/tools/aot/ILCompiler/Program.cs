@@ -508,7 +508,7 @@ namespace ILCompiler
             var flowAnnotations = new ILLink.Shared.TrimAnalysis.FlowAnnotations(logger, ilProvider, compilerGeneratedState);
 
             MetadataManagerOptions metadataOptions = default;
-            metadataOptions |= GetLlvmMetadataOptions(typeSystemContext, featureSwitches); // NAOT-LLVM: static DS images.
+            metadataOptions |= GetLlvmMetadataOptions(typeSystemContext, featureSwitches); // NAOT-LLVM: closed-world embedded images.
             if (Get(_command.Dehydrate))
             {
                 // TODO-LLVM: rejects dehydration on big-endian targets; remove once ILC and the type system support

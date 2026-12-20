@@ -2824,12 +2824,11 @@ void Llvm::buildIntegralConst(GenTreeIntConCommon* node)
         int symbolOffset = GetSymbolOffset(symbolHandle);
         // Resolve literals before LLVM folds their addresses into lookup tables.
         // A separate token lets the packer retain any statically referenced copy.
-        if (JitConfig.LlvmNdsThumb() == 3 && symbolValue->getName().starts_with("__Str_") &&
-            GetConsoleCpu(m_context->Module.getTargetTriple()) == ConsoleCpu::Arm9)
+        if ((JitConfig.LlvmLazyLiterals() != 0) && symbolValue->getName().starts_with("__Str_"))
         {
             auto* token = getOrCreateDataSymbol(("__Rom_" + symbolValue->getName().drop_front(6)).str());
             auto* ptr = token->getType();
-            auto resolve = m_context->Module.getOrInsertFunction("nds_literal", ptr, ptr);
+            auto resolve = m_context->Module.getOrInsertFunction("overlay_literal", ptr, ptr);
             Value* value = _builder.CreateCall(resolve, {token});
             mapGenTreeToValue(node, gepOrAddr(value, static_cast<target_size_t>(symbolOffset)));
             return;
