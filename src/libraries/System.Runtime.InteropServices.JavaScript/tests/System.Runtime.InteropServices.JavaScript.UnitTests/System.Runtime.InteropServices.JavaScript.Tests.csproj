@@ -65,4 +65,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)System\Runtime\InteropServices\JavaScript\TimerTests.cs" />
   </ItemGroup>
 
+  <!-- NAOT-LLVM: the tests of JSWebWorker, which upstream does not have anymore. -->
+  <ItemGroup Condition="'$(WasmEnableThreads)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)System\Runtime\InteropServices\JavaScript\JSWebWorkerTest.cs" />
+  </ItemGroup>
+
 </Project>
