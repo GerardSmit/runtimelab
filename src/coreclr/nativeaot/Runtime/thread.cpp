@@ -34,7 +34,7 @@
 #include "NativeContext.h"
 #include "minipal/time.h"
 #ifdef HOST_WASM
-#include "wasm/GcRootStats.h"
+#include "Llvm/GcRootStats.h"
 #endif
 
 #ifndef DACCESS_COMPILE
