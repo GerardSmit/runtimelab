@@ -113,6 +113,25 @@ For the Blazor template, the default list saves 11.5 KB of the brotli download (
 
 The compiler favors smaller code over faster code, for example by inlining less. The app can run slower.
 
+### Optimization level of the compiled code
+
+```xml
+<WasmClangOptimization>-O3</WasmClangOptimization>
+```
+
+Release builds compile the methods with clang at `-O2`, like WASI. `-O3` gives a module that is 1 to 2% larger and no faster. `WasmClangOptimization` picks another level (`-O1`, `-O3`, ...); without it, `OptimizationPreference=Size` selects `-Oz`. `-Os` and `-Oz` give almost the same code as `-O2` (the compiler adds the size attributes that tell it to optimize for size only when it compiles C code, and the bitcode from ILC has none), so use `OptimizationPreference=Size` for the ILC part of the saving, which is the part that differs.
+
+A console app with n-body, source-generated JSON and a dictionary and strings loop, in Node (minimum of 5 rounds of 9 runs, ms per iteration, the machine under other load):
+
+| Level | Raw | gzip | brotli | n-body | JSON | dictionary | start of the runtime |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `-O3` | 3,791,766 | 1,445,810 | 1,131,012 | 20.3 | 32.2 | 25.5 | 131 ms |
+| `-O2` | 3,749,628 (-1.1%) | 1,434,468 | 1,124,564 (-0.6%) | 20.0 | 31.6 | 25.0 | 110 ms |
+| `-Os` | 3,749,628 | 1,434,468 | 1,125,248 | 20.7 | 30.0 | 26.6 | 132 ms |
+| `-Oz` | 3,748,667 | 1,433,651 | 1,124,393 | 20.1 | 29.5 | 25.3 | 113 ms |
+
+The differences between the rows of the time columns are within the noise of the machine. In headless Chrome, the first load of the same app until `Main` returned took at least 134 ms with `-O3` and 84 ms with `-O2` (18 loads each, most of them slower because of other builds). The Package smoke test of issue #343 gave 3,483,986 bytes at `-O3` and 3,426,564 at `-O2` (-1.6%), the Blazor template 12,433,197 and 12,283,629 (-1.2%).
+
 ### WebAssembly SIMD
 
 ```xml
