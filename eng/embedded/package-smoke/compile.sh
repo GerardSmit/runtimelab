@@ -9,7 +9,11 @@ out=${OUT:-$repo/artifacts/package-smoke/$os}
 mkdir -p "$out"
 compiler=("${ILC:-ilc}")
 if [[ ${compiler[0]} == *.dll ]]; then compiler=(dotnet "${compiler[0]}"); fi
-if [[ $# -eq 0 ]]; then
+# A closed-world image without the type loader. See eng/embedded/overlays/README.md.
+static_types=${EMBEDDED_STATIC_TYPES:-OFF}
+if [[ $static_types == ON && $# -eq 0 ]]; then
+    set -- "-r:$sdk/llvm/System.Private.CoreLib.dll" "-r:$sdk/framework/*.dll"
+elif [[ $# -eq 0 ]]; then
     set -- "-r:$sdk/llvm/*.dll" "-r:$sdk/framework/*.dll"
 fi
 opts=()
@@ -81,20 +85,51 @@ if [[ ${DEPENDENCY_GRAPH:-OFF} == ON ]]; then
     opts+=("--dgmllog:$out/compile.dgml" "--scandgmllog:$out/scan.dgml")
 fi
 case $os in
-    nds) arch=arm; opts+=(--codegenopt:LlvmNdsThumb=1 --codegenopt:LlvmConsoleOz=1) ;;
+    nds)
+        arch=arm
+        if [[ ${EMBEDDED_INLINE_TYPE_CACHE:-OFF} == ON ]]; then
+            [[ $static_types == ON ]] || { echo "EMBEDDED_INLINE_TYPE_CACHE requires EMBEDDED_STATIC_TYPES=ON" >&2; exit 1; }
+            opts+=(--feature:Internal.Runtime.EmbeddedInlineTypeCache=true)
+        fi
+        opts+=(--codegenopt:LlvmNdsThumb=1 --codegenopt:LlvmConsoleOz=1)
+        ;;
     horizon|vita) arch=arm ;;
     wii|gamecube) arch=powerpc ;;
     wiiu) arch=powerpc; opts+=(--codegenopt:LlvmPpcDisableCrBits=1) ;;
     psp) arch=mipsel ;;
     *) exit 2 ;;
 esac
+# Code for the code overlay cache (eng/embedded/overlays): bodies that the packer can move
+# between cache slots, and string literals that stay in storage until their first use.
+if [[ ${OVERLAY_LITERALS:-OFF} == ON ]]; then
+    opts+=(--codegenopt:LlvmMovableCode=1 --codegenopt:LlvmLazyLiterals=1)
+elif [[ ${OVERLAY_CODE:-OFF} == ON ]]; then
+    opts+=(--codegenopt:LlvmMovableCode=1)
+fi
+# The console's Stream.CopyTo buffer (NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE in its toolchain file),
+# carried by the SDK, or EMBEDDED_STREAM_COPY_BUFFER_SIZE for this build.
+if [[ -n ${EMBEDDED_STREAM_COPY_BUFFER_SIZE:-} ]]; then
+    [[ $EMBEDDED_STREAM_COPY_BUFFER_SIZE =~ ^[0-9]{1,5}$ ]] && (( EMBEDDED_STREAM_COPY_BUFFER_SIZE <= 81920 )) ||
+        { echo "EMBEDDED_STREAM_COPY_BUFFER_SIZE must be 0..81920 bytes" >&2; exit 1; }
+    if (( EMBEDDED_STREAM_COPY_BUFFER_SIZE > 0 )); then
+        sed "s/@NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE@/$EMBEDDED_STREAM_COPY_BUFFER_SIZE/" \
+            "$repo/eng/embedded/stream-buffers.xml.in" > "$out/stream-buffers.xml"
+        opts+=("--substitution:$out/stream-buffers.xml")
+    fi
+elif [[ -f $sdk/stream-buffers.xml ]]; then
+    opts+=("--substitution:$sdk/stream-buffers.xml")
+fi
+reflection=(--initassembly:System.Private.TypeLoader --initassembly:System.Private.Reflection.Execution --scanreflection)
+if [[ $static_types == ON ]]; then
+    reflection=(--reflectiondata:none --feature:Internal.Runtime.EmbeddedStaticTypes=true)
+fi
 "${compiler[@]}" "$app" "$@" "${opts[@]}" --targetos:linux --targetarch:"$arch" --codegen:llvm \
     --codegenopt:LlvmConsole="$os" --codegenopt:ObjectWriter=native --codegenopt:JitVerifyLlvmIR=1 \
     --feature:System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault=false \
     --codegenopt:MaxLlvmModuleCount="$modules" --codegenopt:LlvmExceptionHandlingModel=emulated \
     --export-unmanaged-entrypoints --generateunmanagedentrypoints:System.Private.CoreLib,HIDDEN \
     --directpinvoke:__Internal --directpinvoke:libSystem.Native --initassembly:System.Private.CoreLib --Os \
-    --initassembly:System.Private.TypeLoader --initassembly:System.Private.Reflection.Execution --scanreflection --resilient \
+    "${reflection[@]}" --resilient \
     --feature:System.Globalization.Invariant=true --feature:System.Resources.UseSystemResourceKeys=true \
     --feature:System.Diagnostics.Tracing.EventSource.IsSupported=false \
     --feature:System.Diagnostics.Tracing.EventSource.EnableActivityTracking=false \

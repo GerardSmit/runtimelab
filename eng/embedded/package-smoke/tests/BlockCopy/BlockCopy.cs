@@ -14,6 +14,24 @@ internal static class BlockCopy
         private uint _first;
     }
 
+    private struct Words
+    {
+        public int A, B, C, D;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private struct Packed
+    {
+        public byte Tag;
+        public Words Value;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Store(ref Words destination, Words value) => destination = value;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Forward(ref Words destination, Packed source) => Store(ref destination, source.Value);
+
     [DllImport("__Internal", EntryPoint = "smoke_report")]
     private static extern void Report(int milliseconds, int iteration);
 
@@ -23,6 +41,14 @@ internal static class BlockCopy
     [UnmanagedCallersOnly(EntryPoint = "package_smoke_run")]
     public static int Run()
     {
+        // The last use of a by-value argument can normally be forwarded. Its nested
+        // field starts at offset one and needs an aligned copy for the next callee.
+        Packed packed = new Packed { Tag = 1, Value = new Words { A = 17, B = 33, C = 65, D = 129 } };
+        Words result = default;
+        Forward(ref result, packed);
+        if (result.A != 17 || result.B != 33 || result.C != 65 || result.D != 129)
+            return 4;
+
         int size = Unsafe.SizeOf<Bitmap>();
         byte[] bytes = new byte[2 * size + 2];
         ref Bitmap left = ref Unsafe.As<byte, Bitmap>(ref bytes[1]);

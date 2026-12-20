@@ -5,7 +5,9 @@
 #if defined(DS)
 #include <nds.h>
 unsigned int __stacksize__ = 16 * 1024;
-#ifdef GAME_LOOP
+#if defined(NDS_WINDOW_KB)
+unsigned int _nativeaot_memory_size = NDS_WINDOW_KB * 1024;
+#elif defined(GAME_LOOP)
 unsigned int _nativeaot_memory_size = GAME_WINDOW_KB * 1024;
 #elif defined(CONCURRENCY)
 unsigned int _nativeaot_memory_size = 1536 * 1024;
@@ -154,6 +156,17 @@ int main(void)
 #if defined(DS)
     consoleDemoInit();
     tickInit();
+#ifdef OVERLAYS
+    // The DS storage backend opens the ROM before any bank is loaded.
+    extern int nds_prepare_storage(const char*);
+    extern void overlay_preload(void);
+    if (!nds_prepare_storage(NDS_ROM_PATH))
+    {
+        smoke_result = -3;
+        for (;;) swiWaitForVBlank();
+    }
+    overlay_preload();
+#endif
 #elif defined(WUT) && !defined(WIIU_HEADLESS)
     WHBProcInit();
     WHBLogConsoleInit();
@@ -202,6 +215,10 @@ int main(void)
 #endif
     smoke_report(smoke_result, 0);
 #if defined(DS)
+#ifdef OVERLAYS
+    extern volatile unsigned overlay_loads, overlay_hits, overlay_peak;
+    printf("Loads %u hits %u peak %u\n", overlay_loads, overlay_hits, overlay_peak);
+#endif
     for (;;) swiWaitForVBlank();
 #elif defined(CTR)
     while (aptMainLoop()) gspWaitForVBlank();

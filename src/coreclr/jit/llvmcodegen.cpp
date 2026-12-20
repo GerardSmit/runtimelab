@@ -34,6 +34,30 @@
 
 #define BBNAME(prefix, index) Twine(prefix) + ((index < 10) ? "0" : "") + Twine(index)
 
+bool Llvm::IsHorizon() const
+{
+    return IsHorizonTarget(m_context->Module.getTargetTriple(), JitConfig.LlvmConsoleOz() != 0);
+}
+
+//------------------------------------------------------------------------
+// MustCopyForwardedStructArg: Must the last use of a local passed by implicit
+// reference still be copied before the call?
+//
+// Horizon marks by-value arguments as word aligned. A whole aligned local can
+// be forwarded as it is, but a field of a packed struct or an under-aligned
+// local needs a fresh, aligned copy.
+//
+bool Llvm::MustCopyForwardedStructArg(GenTreeCall* call, LclVarDsc* varDsc, bool implicitByRef, target_ssize_t offset)
+{
+    if (!IsHorizon() || call->IsUnmanaged())
+    {
+        return false;
+    }
+
+    return (offset != 0) || (!implicitByRef && !varTypeIsStruct(varDsc->TypeGet())) ||
+           (varDsc->GetLayout()->GetAlignmentRequirement(_compiler) < TARGET_POINTER_SIZE);
+}
+
 using AllocaMap = JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, llvm::AllocaInst*>;
 using InsertPoint = llvm::IRBuilderBase::InsertPoint;
 
@@ -684,7 +708,16 @@ void Llvm::annotateFunctions()
                     {
                         LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
                         assert(varDsc->lvIsParam);
-                        addDerefAttr(llvmFunc, varDsc->lvLlvmArgNum, varDsc->GetLayout()->GetSize());
+                        ClassLayout* layout = varDsc->GetLayout();
+                        addDerefAttr(llvmFunc, varDsc->lvLlvmArgNum, layout->GetSize());
+                        // A managed by-value copy retains the local's alignment even when its LLVM
+                        // aggregate type is packed. Explicit byrefs can point into arbitrary storage.
+                        if (IsHorizon() && !_compiler->opts.IsReversePInvoke() &&
+                            (layout->GetAlignmentRequirement(_compiler) >= TARGET_POINTER_SIZE))
+                        {
+                            llvmFunc->addParamAttr(varDsc->lvLlvmArgNum, llvm::Attribute::getWithAlignment(
+                                m_context->Context, llvm::Align(TARGET_POINTER_SIZE)));
+                        }
                     }
                 }
             }
@@ -2809,6 +2842,17 @@ void Llvm::buildIntegralConst(GenTreeIntConCommon* node)
         }
         llvm::Constant* symbolValue = symbol;
         int symbolOffset = GetSymbolOffset(symbolHandle);
+        // Resolve literals before LLVM folds their addresses into lookup tables.
+        // A separate token lets the packer retain any statically referenced copy.
+        if ((JitConfig.LlvmLazyLiterals() != 0) && symbolValue->getName().starts_with("__Str_"))
+        {
+            auto* token = getOrCreateDataSymbol(("__Rom_" + symbolValue->getName().drop_front(6)).str());
+            auto* ptr = token->getType();
+            auto resolve = m_context->Module.getOrInsertFunction("overlay_literal", ptr, ptr);
+            Value* value = _builder.CreateCall(resolve, {token});
+            mapGenTreeToValue(node, gepOrAddr(value, static_cast<target_size_t>(symbolOffset)));
+            return;
+        }
         if (symbolOffset != 0)
         {
             symbolValue = llvm::ConstantExpr::getGetElementPtr(Type::getInt8Ty(m_context->Context), symbolValue,

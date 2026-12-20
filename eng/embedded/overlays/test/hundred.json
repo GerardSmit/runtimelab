@@ -1,0 +1,8 @@
+{
+  "slots": 2,
+  "bytes": 4096,
+  "depth": 8,
+  "reserve": 1114112,
+  "auto": "Entities_Entities_Actor[0-9]+__Update",
+  "banks": {}
+}
