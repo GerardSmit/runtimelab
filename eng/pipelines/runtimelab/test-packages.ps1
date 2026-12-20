@@ -124,7 +124,16 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
             {
                 Write-Error "Publishing '$ProjectName' did not produce LLVM bitcode"
             }
-            $Output = & (Join-Path $PublishDir "$ProjectName$($IsWindows ? '.exe' : '')") 2>&1 | ForEach-Object { "$_" }
+            $App = Join-Path $PublishDir "$ProjectName$($IsWindows ? '.exe' : '')"
+            if ($IsLinux)
+            {
+                # A hung application fails the step after ten minutes instead of stalling the job.
+                $Output = & timeout 600 $App 2>&1 | ForEach-Object { "$_" }
+            }
+            else
+            {
+                $Output = & $App 2>&1 | ForEach-Object { "$_" }
+            }
         }
         elseif ($TargetOS -eq "browser")
         {

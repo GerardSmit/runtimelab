@@ -1,0 +1,55 @@
+@page "/interop"
+@implements IDisposable
+@inject IJSRuntime JS
+
+<PageTitle>Interop</PageTitle>
+
+<h1>Interop</h1>
+
+<p id="add">@add</p>
+<p id="generic">@generic</p>
+<p id="from-js-static">@fromJsStatic</p>
+<p id="from-js-instance">@fromJsInstance</p>
+
+@code {
+    private string add = "";
+    private string generic = "";
+    private string fromJsStatic = "";
+    private string fromJsInstance = "";
+    private DotNetObjectReference<Interop>? self;
+    private int instanceCalls;
+
+    // A static method that JavaScript calls.
+    [JSInvokable]
+    public static int Double(int value) => value * 2;
+
+    // An instance method that JavaScript calls through the reference it was given.
+    [JSInvokable]
+    public string Describe(string name) => $"{name}:{++instanceCalls}";
+
+    // A generic method that JavaScript calls: the type argument is fixed by the invoker.
+    [JSInvokable]
+    public static string[] Repeat(string value, int count) => Enumerable.Repeat(value, count).ToArray();
+
+    protected override async Task OnInitializedAsync()
+    {
+        self = DotNetObjectReference.Create(this);
+
+        // .NET to JavaScript.
+        add = $"add={await JS.InvokeAsync<int>("blazorSmoke.add", 2, 3)}";
+        var items = await JS.InvokeAsync<List<Item>>("blazorSmoke.makeItems", 3);
+        generic = $"items={string.Join(",", items.Select(item => $"{item.Name}{item.Value}"))}";
+
+        // JavaScript to .NET: JavaScript calls the methods above and returns what they returned.
+        fromJsStatic = $"static={await JS.InvokeAsync<string>("blazorSmoke.callStatic")}";
+        fromJsInstance = $"instance={await JS.InvokeAsync<string>("blazorSmoke.callInstance", self)}";
+    }
+
+    public void Dispose() => self?.Dispose();
+
+    public class Item
+    {
+        public string Name { get; set; } = "";
+        public int Value { get; set; }
+    }
+}

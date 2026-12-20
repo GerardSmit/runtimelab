@@ -645,8 +645,7 @@ namespace ILCompiler
                 }
 
                 // If we have a scanner, we can inline threadstatics storage using the information we collected at scanning time.
-                // NAOT-LLVM: the LLVM code generator does not implement inlined thread static access.
-                if (!Get(_command.NoInlineTls) && !isLlvmCodegen &&
+                if (!Get(_command.NoInlineTls) &&
                     ((targetOS == TargetOS.Linux && targetArchitecture is TargetArchitecture.X64 or TargetArchitecture.ARM64) ||
                      (targetOS == TargetOS.Windows && targetArchitecture is TargetArchitecture.X64 or TargetArchitecture.ARM64)))
                 {
