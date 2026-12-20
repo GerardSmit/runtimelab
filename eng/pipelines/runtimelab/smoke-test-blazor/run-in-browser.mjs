@@ -166,6 +166,17 @@ try {
     await waitFor("the route, the query string, the cascading value and the generic components",
         "JSON.stringify([...document.querySelectorAll('p.box')].map(p => p.textContent)) === JSON.stringify(['7:Int32:dark', 'query:String:dark'])");
 
+    // Satellite assemblies.
+    await click('a[href="localized"]');
+    await waitFor("the satellite resources", `${textOf("#default-culture")} === 'en=Hello' && ${textOf("#french-culture")} === 'fr=Bonjour'`);
+
+    // The service worker of the PWA template is published with its assets manifest.
+    const manifest = await fetch(new URL("service-worker-assets.js", url));
+    if (!manifest.ok || !(await manifest.text()).includes("BlazorSmokeTest")) {
+        throw new Error("The assets manifest of the service worker is missing");
+    }
+    console.log("OK: the service worker assets manifest")
+
     // The JavaScript initializer of the application ran around the start.
     await waitFor("the JavaScript initializer", "JSON.stringify(window.initializerEvents) === JSON.stringify(['before', 'after'])");
 
