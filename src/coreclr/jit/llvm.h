@@ -30,6 +30,7 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #pragma warning(pop)
+#include "llvmjitassert.h"
 
 // Forward-declare some LLVM types to avoid including the corresponding header into each compilation unit.
 namespace llvm

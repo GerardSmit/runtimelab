@@ -20,6 +20,7 @@
 #include "llvm/Support/Signals.h"
 #include "llvm/IR/Verifier.h"
 #pragma warning(pop)
+#include "llvmjitassert.h"
 
 void* g_callbacks[EEAI_Count];
 

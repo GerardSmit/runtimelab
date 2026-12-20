@@ -16,6 +16,7 @@
 #pragma pop_macro("__valid")
 #include "llvm/IR/MDBuilder.h"
 #pragma warning(pop)
+#include "llvmjitassert.h"
 
 // Use the offsets checked by the target runtime's AsmOffsetsVerify.cpp. The compiler
 // process and the target may have different pointer widths.
