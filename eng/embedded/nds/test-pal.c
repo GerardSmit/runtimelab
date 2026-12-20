@@ -3,6 +3,7 @@
 
 // Run on the host in an empty temporary directory or on ARM9 with a NitroFS fixture.
 #include <stdio.h>
+#include "../../../src/native/libs/System.Native/embedded/pal_io.c"
 #include "../../../src/native/libs/System.Native/embedded/pal_nds.c"
 #ifdef __NDS__
 #include <nds.h>
@@ -20,6 +21,17 @@ static int test(void)
     CHECK(SystemNative_ConvertErrorPalToPlatform(0x1002d) == ENOENT);
     CHECK(!SystemNative_StrErrorR(ENOENT, bytes, 2) && !bytes[1]);
     CHECK(!SystemNative_LoadLibrary("unsupported") && SystemNative_GetLoadLibraryError());
+    // The console streams are no terminal.
+    CHECK(!SystemNative_IsATty(1) && SystemNative_InitializeTerminalAndSignalHandling() == 1);
+    uint8_t values[2] = {1, 1}, disable = 1;
+    int32_t names[2] = {0, 1};
+    SystemNative_GetControlCharacters(names, values, 2, &disable);
+    CHECK(!values[0] && !values[1] && !disable);
+    PollEvent poll = {1, 4, 0};
+    uint32_t triggered = 0;
+    CHECK(!SystemNative_Poll(&poll, 1, -1, &triggered) && triggered == 1 && poll.TriggeredEvents == 4);
+    Passwd passwd;
+    CHECK(SystemNative_GetPwUidR(0, &passwd, bytes, sizeof(bytes)) == -1 && !passwd.Name);
 #ifdef __NDS__
     CHECK(nitroFSMount(nitroromGetSelf()));
     const char* path = "nitro:/file.txt";

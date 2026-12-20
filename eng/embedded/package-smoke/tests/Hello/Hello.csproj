@@ -4,10 +4,5 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
-  <ItemGroup>
-    <!-- TODO-LLVM: System.Console does not link against the System.Native of the embedded platforms yet. See issue
-         #569. -->
-    <Compile Include="../Console.cs" />
-  </ItemGroup>
   <Import Project="../../EmbeddedProfile.targets" />
 </Project>

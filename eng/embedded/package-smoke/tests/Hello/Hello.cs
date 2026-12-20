@@ -9,8 +9,8 @@ using System.Text;
 
 // A small test of the basic runtime features on a console: console output, exceptions, the GC, generics, interface
 // dispatch, strings, 64-bit integer math and P/Invoke. The package smoke host calls Run and expects 100. Each check
-// prints PASS or FAIL through Console.WriteLine of ../Console.cs, which passes the text to the host (smoke_write); the
-// emulator tests read it from the emulator's debug output.
+// prints PASS or FAIL with System.Console, which writes to the standard output of the C library; the host passes it on
+// and the emulator tests read it from the emulator's debug output.
 internal static unsafe class Hello
 {
     private const int Pass = 100;
