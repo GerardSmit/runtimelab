@@ -2,7 +2,7 @@
 # against them, the same way a user's project consumes them, and runs the results.
 [CmdletBinding(PositionalBinding=$false)]
 param(
-    [ValidateSet("browser","wasi","win","linux")][string]$TargetOS = "browser",
+    [ValidateSet("browser","wasi","win","linux","osx")][string]$TargetOS = "browser",
     [string]$Config = "Release",
     # Defaults to the packages produced by this repository's build.
     [string]$PackagesPath = $null,
@@ -32,7 +32,7 @@ if (!$IlcPackage)
 $PackageVersion = $IlcPackage.BaseName.Substring("Microsoft.DotNet.ILCompiler.LLVM.".Length)
 # Native targets are tested on the host's own architecture.
 $HostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
-$IsNative = $TargetOS -in "win", "linux"
+$IsNative = $TargetOS -in "win", "linux", "osx"
 $TargetRid = $IsNative ? "$TargetOS-$HostArch" : "$TargetOS-wasm"
 Write-Host "Testing the $TargetRid packages of version $PackageVersion from '$PackagesPath'"
 
