@@ -20,6 +20,7 @@
 #include "llvm/Support/Signals.h"
 #include "llvm/IR/Verifier.h"
 #pragma warning(pop)
+#include "llvmjitassert.h"
 
 // PAL annotations collide with identifiers in the standard library.
 #pragma push_macro("__valid")
