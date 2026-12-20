@@ -14627,7 +14627,6 @@ void Compiler::fgMergeBlockReturn(BasicBlock* block)
     }
 }
 
-#ifndef TARGET_LLVM
 /*****************************************************************************
  *
  *  Make some decisions about the kind of code to generate.
@@ -14718,7 +14717,6 @@ void Compiler::fgSetOptions()
 
     // printf("method will %s be fully interruptible\n", GetInterruptible() ? "   " : "not");
 }
-#endif // !TARGET_LLVM
 
 /*****************************************************************************/
 

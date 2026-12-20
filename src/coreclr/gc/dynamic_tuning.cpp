@@ -1930,6 +1930,10 @@ size_t gc_heap::desired_new_allocation (dynamic_data* dd,
                 new_allocation = linear_allocation_model (allocation_fraction, new_allocation,
                                                           dd_desired_allocation (dd), time_since_previous_collection_secs);
 
+#ifdef WASM_UOH_MAX_BUDGET
+                // NAOT-LLVM: see WASM_UOH_MAX_BUDGET.
+                new_allocation = min (new_allocation, max (WASM_UOH_MAX_BUDGET, max (current_size / 4, min_gc_size)));
+#endif // WASM_UOH_MAX_BUDGET
             }
         }
         else

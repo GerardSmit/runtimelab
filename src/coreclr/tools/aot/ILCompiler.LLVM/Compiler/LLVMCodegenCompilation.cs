@@ -98,10 +98,12 @@ namespace ILCompiler
                 // convention only after the object writer has recorded those uses and before serializing any method.
                 EmitObject(dumper);
                 FinishModules();
-                File.WriteAllText(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "target.txt"), Options.Target);
                 // The arguments of clang which select the CPU and the features of the compilation.
                 File.WriteAllText(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "cpu.txt"), GetClangCpuArguments());
             }
+
+            // The triple which the build integration passes to clang, derived from the target of the compilation.
+            File.WriteAllText(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "target.txt"), Options.Target);
 
             // The list is complete only now: the module of the debug info is added after the others are finished,
             // and the object writer adds its files. Remove .tmp, then .o.

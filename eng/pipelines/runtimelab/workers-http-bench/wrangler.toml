@@ -1,0 +1,16 @@
+# Deploys the published app as a test Worker: "wrangler deploy --name naot-llvm-test-httpbench-<variant>" in the
+# publish directory (see README.md). The modules are uploaded as they are: no bundling, and the .wasm module as a
+# precompiled module (CompiledWasm).
+name = "naot-llvm-test-httpbench-app"
+main = "workers-entry.mjs"
+compatibility_date = "2026-12-01"
+no_bundle = true
+workers_dev = true
+
+[[rules]]
+type = "ESModule"
+globs = ["**/*.js", "**/*.mjs"]
+
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]

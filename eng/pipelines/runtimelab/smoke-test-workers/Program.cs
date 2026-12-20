@@ -14,11 +14,12 @@ using System.Threading.Tasks;
 
 namespace WorkersSmokeTest;
 
-// A request handler on Cloudflare Workers: a hello route, a route that awaits timers, and a route that fetches another resource with HttpClient
+// A request handler on Cloudflare Workers: a hello route, a route that awaits timers, routes that start a timer and wait for it in a later request, and a route that fetches another resource with HttpClient
 // (which uses the Workers' fetch) and returns a JSON summary of it. "workers-entry.mjs" is the JS side.
 internal static partial class Program
 {
     private static readonly HttpClient s_client = new();
+    private static long s_timerFiredAt;
 
     private static int Main()
     {
@@ -40,6 +41,25 @@ internal static partial class Program
             await Task.Delay(1);
             await Task.Delay(ms * 2);
             return "Delayed";
+        }
+
+        if (uri.AbsolutePath == "/bg")
+        {
+            // A timer that the request does not wait for: it is due after the request has ended.
+            int ms = int.Parse(uri.Query.TrimStart('?').Replace("ms=", ""), CultureInfo.InvariantCulture);
+            s_timerFiredAt = 0;
+            _ = Task.Delay(ms).ContinueWith(_ => s_timerFiredAt = Environment.TickCount64);
+            return "Started";
+        }
+
+        if (uri.AbsolutePath == "/hold")
+        {
+            // Waits inside the request; the result is when the timer of "/bg" ran, relative to the start of this request.
+            int ms = int.Parse(uri.Query.TrimStart('?').Replace("ms=", ""), CultureInfo.InvariantCulture);
+            long start = Environment.TickCount64;
+            await Task.Delay(ms);
+            long firedAt = s_timerFiredAt;
+            return firedAt == 0 ? "fired=null" : $"fired={firedAt - start}";
         }
 
         if (uri.AbsolutePath != "/fetch")
