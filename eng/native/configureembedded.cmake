@@ -19,6 +19,13 @@
 #                                         this size, for platforms whose pthreads only take whole pages.
 #   NAOT_EMBEDDED_TRYRUN             the platform's answers to the checks that cannot run when cross compiling (see
 #                                    tryrun.embedded.cmake).
+#   NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE  the buffer of Stream.CopyTo in bytes (0, the default, keeps the library's).
+#                                    The SDK carries it as an ILC substitution (stream-buffers.xml).
+#   naot_embedded_gc_defaults and naot_embedded_gc_tuning_defaults (embedded/gcsettings.cmake)  the GC window, its
+#                                    segments and the collector tuning for a small window.
+
+# The shared embedded scripts and templates (eng/embedded).
+set(NAOT_EMBEDDED_ENG_DIR "${CMAKE_CURRENT_LIST_DIR}/../embedded")
 
 if(DEFINED CLR_CMAKE_TARGET_OS AND NOT CLR_CMAKE_TARGET_OS STREQUAL "" AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/embedded/${CLR_CMAKE_TARGET_OS}.toolchain.cmake")
     string(TOUPPER "${CLR_CMAKE_TARGET_OS}" naot_embedded_os)
@@ -100,6 +107,15 @@ macro(naot_embedded_add_compile_definitions)
                     add_compile_definitions(NAOT_NDS_${option})
                 endif()
             endforeach()
+        endif()
+        set(NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE 0 CACHE STRING "Stream.CopyTo buffer in bytes, 0 for the default")
+        if(NOT NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE MATCHES "^[0-9]+$" OR NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE GREATER 81920)
+            message(FATAL_ERROR "NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE must be 0..81920 bytes")
+        endif()
+        if(NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE GREATER 0)
+            configure_file("${NAOT_EMBEDDED_ENG_DIR}/stream-buffers.xml.in" "${CMAKE_BINARY_DIR}/stream-buffers.xml" @ONLY)
+        else()
+            file(REMOVE "${CMAKE_BINARY_DIR}/stream-buffers.xml")
         endif()
         if(NAOT_EMBEDDED_SMALL_GC_SEGMENTS)
             add_compile_definitions(FEATURE_SMALL_GC_SEGMENTS)

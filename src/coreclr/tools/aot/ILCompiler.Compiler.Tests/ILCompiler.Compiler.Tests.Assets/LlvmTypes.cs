@@ -29,4 +29,7 @@ public static class NativeMethods
 
     [DllImport("Library", CallingConvention = CallingConvention.StdCall)]
     public static extern Mixed Std(FloatTriple x, byte y);
+
+    [UnmanagedCallersOnly]
+    public static System.Int128 Wide(int a, System.Int128 b, System.Int128 c, System.Int128 d, System.Int128 e) => default;
 }

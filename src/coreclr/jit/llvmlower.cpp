@@ -1187,7 +1187,7 @@ void Llvm::lowerCall(GenTreeCall* callNode)
         const llvm::Triple& triple = m_context->Module.getTargetTriple();
         if (((triple.getArch() != llvm::Triple::x86_64) && !triple.isAArch64()) ||
             ((m_ehModel != CORINFO_LLVM_EH_EMULATED) && (m_ehModel != CORINFO_LLVM_EH_NATIVE)) ||
-            JitConfig.JitGcStress() || _compiler->opts.compDbgCode)
+            _compiler->opts.compDbgCode)
         {
             callNode->gtCallMoreFlags &= ~GTF_CALL_M_LLVM_TAILCALL;
         }
@@ -3168,6 +3168,14 @@ bool Llvm::mayPhysicallyThrow(GenTree* node)
         {
             return m_hostImportCalls.Lookup(node);
         }
+    }
+
+    // Codegen checks the alignment of an atomic access it cannot prove aligned, and throws
+    // "DataMisalignedException" from the check (see "emitAtomicForAddress").
+    if (node->OperIs(GT_XADD, GT_XORR, GT_XAND, GT_XCHG, GT_CMPXCHG) && !atomicsAcceptMisalignedAddresses() &&
+        !isAddressAligned(node->AsIndir()->Addr(), genTypeSize(node)))
+    {
+        return true;
     }
 
     if (node->OperIs(GT_LCLHEAP))

@@ -274,6 +274,7 @@ void SsaBuilder::AddNewPhiArg(Compiler*   comp,
         LIR::Range& lirRange  = LIR::AsRange(block);
         GenTree*    firstNode = lirRange.FirstNode();
         lirRange.InsertBefore(firstNode, phiArg);
+        comp->lvaGetDesc(lclNum)->GetPerSsaData(ssaNum)->AddPhiUse(block); // NAOT-LLVM: count the use, like below.
         return;
     }
 #endif

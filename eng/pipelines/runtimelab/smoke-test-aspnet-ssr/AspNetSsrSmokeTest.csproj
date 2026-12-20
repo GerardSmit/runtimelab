@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <PublishTrimmed>true</PublishTrimmed>
+    <SelfContained>true</SelfContained>
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+    <UseAppHost>false</UseAppHost>
+    <AspNetCoreRuntimePackVersion>11.0.1</AspNetCoreRuntimePackVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != '' and !$(RuntimeIdentifier.EndsWith('-wasm'))">
+    <PublishAot>true</PublishAot>
+    <NativeCodeGen>llvm</NativeCodeGen>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <!-- TODO-LLVM: takes the portable implementation assemblies from the runtime pack of a host RID and references them (see the
+         target below); remove once the SDK has a runtime pack of the shared framework for these targets. See issue #536. -->
+    <PackageDownload Include="Microsoft.AspNetCore.App.Runtime.linux-x64" Version="[$(AspNetCoreRuntimePackVersion)]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The pages are found by reflection over the assembly, and a layout is created from its Type. -->
+    <TrimmerRootAssembly Include="AspNetSsrSmokeTest" />
+  </ItemGroup>
+
+  <Target Name="ReferenceAspNetCoreImplementation" BeforeTargets="ResolveAssemblyReferences">
+    <PropertyGroup>
+      <AspNetCoreImplementationDir>$([MSBuild]::EnsureTrailingSlash($(NuGetPackageRoot)))microsoft.aspnetcore.app.runtime.linux-x64/$(AspNetCoreRuntimePackVersion)/runtimes/linux-x64/lib/net11.0/</AspNetCoreImplementationDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <Reference Include="$(AspNetCoreImplementationDir)Microsoft.*.dll;$(AspNetCoreImplementationDir)System.Diagnostics.EventLog.dll;$(AspNetCoreImplementationDir)System.Threading.RateLimiting.dll;$(AspNetCoreImplementationDir)System.Formats.Cbor.dll;$(AspNetCoreImplementationDir)System.Security.Cryptography.Xml.dll;$(AspNetCoreImplementationDir)System.Security.Cryptography.Pkcs.dll" Private="true" />
+    </ItemGroup>
+  </Target>
+
+</Project>
