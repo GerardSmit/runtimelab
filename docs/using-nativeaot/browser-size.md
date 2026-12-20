@@ -82,7 +82,7 @@ Removes the data that maps code addresses to method names. Exception stack trace
 | `NullabilityInfoContextSupport=false` | `NullabilityInfoContext` | reflection-based nullability queries |
 | `XmlResolverIsNetworkingEnabledByDefault=false` | network access in the default XML resolver | XML documents that load external resources over the network |
 
-Blazor: .NET 11 turns diagnostics on by default. Set `BlazorWebAssemblyDiagnosticsEnabled=false` to turn them off.
+Blazor: the Blazor WebAssembly SDK of .NET 11 turns on `EventSourceSupport`, `MetricsSupport` and `HttpActivityPropagationSupport` for diagnostics through EventPipe. This runtime has no EventPipe on the browser, so nothing outside the app can read those events, and the build turns the diagnostics off (`BlazorWebAssemblyDiagnosticsEnabled=false`) unless the project sets the property itself. Set it to `true` to turn them on again. For the Blazor template, that makes the module 8.6% smaller raw (10,964,092 to 10,016,185 bytes) and 7.3% smaller with brotli (2,561,546 to 2,375,004 bytes). The first render in headless Chrome, 15 loads each on a busy machine, took a median of 348 ms instead of 365 ms and at least 294 ms instead of 320 ms.
 
 #### Resource keys of classes generated from .resx files
 
