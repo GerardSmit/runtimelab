@@ -1670,8 +1670,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The JS interop tests also build CoreLib, which compiles a file that the native build generates.
       - name: Archive the in-tree build
-        run: tar -cf artifacts/bin.tar artifacts/bin
+        run: >-
+          tar -cf artifacts/bin.tar artifacts/bin
+          artifacts/obj/coreclr/browser.wasm.$BUILD_CONFIG/nativeaot/Runtime/Portable/AsmOffsetsPortable.cs
 
       - name: Upload the in-tree build
         uses: actions/upload-artifact@v4
@@ -1783,6 +1786,15 @@ jobs:
           /p:RuntimeConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true /p:Scenario=WasmTestOnChrome
           /p:CoreCLRCrossILCompilerDir="$GITHUB_WORKSPACE/artifacts/bin/coreclr/linux.x64.$BUILD_CONFIG/ilc-published/"
 
+      - name: Build and run System.Runtime.InteropServices.JavaScript.Tests
+        if: ${{ !cancelled() && steps.chromedriver.outcome == 'success' }}
+        timeout-minutes: 45
+        run: >-
+          ./dotnet.sh build /t:Test src/libraries/System.Runtime.InteropServices.JavaScript/tests/System.Runtime.InteropServices.JavaScript.UnitTests/System.Runtime.InteropServices.JavaScript.Tests.csproj
+          -c $BUILD_CONFIG /p:TargetOS=browser /p:TargetArchitecture=wasm /p:TestNativeAot=true
+          /p:RuntimeConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true /p:Scenario=WasmTestOnChrome
+          /p:CoreCLRCrossILCompilerDir="$GITHUB_WORKSPACE/artifacts/bin/coreclr/linux.x64.$BUILD_CONFIG/ilc-published/"
+
       # The output of a test only goes to its own log, next to the test.
       - name: Show the output of the failed tests
         if: failure()
@@ -1803,6 +1815,7 @@ jobs:
             artifacts/log/**
             artifacts/tests/coreclr/browser.wasm.${{ env.BUILD_CONFIG }}/**/xharness-output/**
             artifacts/bin/System.Threading.Tests/**/xharness-output/**
+            artifacts/bin/System.Runtime.InteropServices.JavaScript.Tests/**/xharness-output/**
           retention-days: 7
 
   # System.Threading.Tests on the threaded WASI runtime, with wasi-threads and four processors.

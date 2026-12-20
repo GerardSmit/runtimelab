@@ -28,6 +28,9 @@ namespace System.Runtime.InteropServices.JavaScript
                 // objects to the thread which owns them (see "JSThreads.NativeAOT.cs"). Like the Mono runtime does
                 // with "InstallMainSynchronizationContext", the main thread gets the JS interop of its realm and a
                 // synchronization context, so that the continuations of the code which runs there run there too.
+
+                // Threads may block, like the main thread does. A contended lock of a JSWebWorker is no reason to warn about a deadlock.
+                JSProxyContext.ThreadBlockingMode = JSHostImplementation.JSThreadBlockingMode.DangerousAllowBlockingWait;
                 JSSynchronizationContext.InstallWebWorkerInterop(isMainThread: true, System.Threading.CancellationToken.None);
 #else
                 // Finalizers release JS objects, which must not happen while a call between JS and
