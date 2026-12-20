@@ -282,6 +282,7 @@ public:
 
 static void InitializeConsoleTargets()
 {
+#ifdef FEATURE_LLVM_CONSOLE_POWERPC
     LLVMInitializePowerPCTargetInfo();
     LLVMInitializePowerPCTarget();
     LLVMInitializePowerPCTargetMC();
@@ -291,6 +292,8 @@ static void InitializeConsoleTargets()
     // encodings; remove once the pinned devkitPPC accepts them. See issue #460.
     if (auto* option = llvm::cl::getRegisteredOptions().lookup("ppc-use-branch-hint"))
         option->addOccurrence(0, "ppc-use-branch-hint", "false");
+#endif
+#ifdef FEATURE_LLVM_CONSOLE_MIPS
     LLVMInitializeMipsTargetInfo();
     LLVMInitializeMipsTarget();
     LLVMInitializeMipsTargetMC();
@@ -299,10 +302,13 @@ static void InitializeConsoleTargets()
     // just as the PSP sysroot builds with -mno-check-zero-division.
     if (auto* option = llvm::cl::getRegisteredOptions().lookup("mno-check-zero-division"))
         option->addOccurrence(0, "mno-check-zero-division", "true");
+#endif
+#ifdef FEATURE_LLVM_CONSOLE_ARM
     LLVMInitializeARMTargetInfo();
     LLVMInitializeARMTarget();
     LLVMInitializeARMTargetMC();
     LLVMInitializeARMAsmPrinter();
+#endif
 }
 #endif
 
@@ -310,7 +316,7 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
                               int ndsThumb, bool disableCrBits, bool horizonThumb, bool mergeFunctions)
 {
 #ifndef FEATURE_LLVM_CONSOLE_OBJECTS
-    return "Native console output requires an LLVM32 JIT built with the ARM, PowerPC and Mips backends";
+    return "Native console output requires an LLVM32 JIT built with the requested target backend";
 #else
     static std::once_flag initialized;
     std::call_once(initialized, InitializeConsoleTargets);
