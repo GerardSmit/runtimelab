@@ -888,6 +888,11 @@ void Llvm::declareDebugVariables()
 // each funclet its own copies of the variables (scoped to its subprogram),
 // located via the shadow stack the funclet was called with.
 //
+// TODO-LLVM-DI: locals that live only in registers in the root method are not described in funclets, and the
+// filter shows no variables in optimized builds (its frame is the "original" shadow stack, which only holds the
+// locals that are always on the shadow frame). Describing them needs a location the funclet can compute from its
+// arguments.
+//
 void Llvm::declareDebugVariablesInFunclets()
 {
     for (unsigned funcIdx = 1; funcIdx < _compiler->compFuncCount(); funcIdx++)
@@ -1193,6 +1198,7 @@ DILocation* Llvm::getDebugLocation(const DebugInfo& debugInfo)
 
     // Note that we use the location of the statement containing the call; the "actual call offset" is not
     // reliably available in release builds of the Jit.
+    // TODO-LLVM-DI: locals of inlined methods are not described, only their code and line table are.
     DebugInfo callSiteDebugInfo;
     debugInfo.GetParent(&callSiteDebugInfo);
 
