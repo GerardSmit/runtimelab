@@ -1730,6 +1730,9 @@ void gc_heap::init_static_data()
         static_data_table[i][0].max_size = gen0_max_size;
         static_data_table[i][1].max_size = gen1_max_size;
 #if defined(FEATURE_EMBEDDED_GC_SINGLE_NURSERY) && !defined(SERVER_GC)
+        // TODO-LLVM: tunes the collector for a small, fixed embedded segment; remove once
+        //   upstream regions or segments support small heaps without reserved virtual
+        //   memory. See issue #430.
         // NAOT-LLVM: leave one nursery in the fixed segment. The desktop
         // promotion budget otherwise tenures the startup live set twice.
         if (!gen1_max_size_config && gen0_min_size < soh_segment_size)

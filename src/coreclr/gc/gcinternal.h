@@ -4633,6 +4633,9 @@ inline size_t embedded_soh_size()
 #define WASM_UOH_MAX_BUDGET ((size_t)(32*1024*1024))
 #endif // defined(HOST_WASM) || defined(__wasm__)
 
+// TODO-LLVM: tunes the collector for a small, fixed embedded segment; remove once
+//   upstream regions or segments support small heaps without reserved virtual
+//   memory. See issue #430.
 #if defined(FEATURE_EMBEDDED_GC_SINGLE_NURSERY) && !defined(SERVER_GC)
 // NAOT-LLVM: a small fixed embedded segment needs one free nursery. Requiring two
 // would collect the long-lived startup data with the nursery prematurely.
