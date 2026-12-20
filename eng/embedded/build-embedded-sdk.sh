@@ -91,7 +91,16 @@ if [[ "$mode" != "--managed-only" ]]; then
     fi
   done
   if [[ "$os" == nds ]]; then
-    embedded_options+=("-DNAOT_EMBEDDED_GC_SOH_SIZE_KB=${NAOT_EMBEDDED_GC_SOH_SIZE_KB:-512}")
+    # Keep the window and segment sizes in sync with the cartridge linker.
+    # Return to the toolchain defaults when reusing an output directory.
+    for kind in SOH LOH POH GROWTH WINDOW; do
+      option=NAOT_EMBEDDED_GC_${kind}_SIZE_KB
+      if [[ -n ${!option:-} ]]; then
+        embedded_options+=("-D$option=${!option}")
+      else
+        embedded_options+=("-U$option")
+      fi
+    done
     for option in NAOT_NDS_STW_GC NAOT_NDS_SWEEP_LOH NAOT_NDS_INTEGER_IO NAOT_NDS_LTO NAOT_NDS_RUNTIME_OZ NAOT_NDS_RUNTIME_THUMB; do
       embedded_options+=("-D$option=${!option:-OFF}")
     done

@@ -1311,8 +1311,13 @@ bool gc_heap::new_allocation_allowed (int gen_number)
         dprintf (3, ("evaluating, running amount %zd - new %zd = %zd",
             allocation_running_amount, dd_new_allocation (dd0),
             (allocation_running_amount - dd_new_allocation (dd0))));
-        if ((allocation_running_amount - dd_new_allocation (dd0)) >
-            dd_min_size (dd0))
+        size_t interval = dd_min_size (dd0);
+#if defined(NAOT_EMBEDDED_GC_WINDOW_SIZE_KB) && (NAOT_EMBEDDED_GC_WINDOW_SIZE_KB <= 1024)
+        // NAOT-LLVM: On a small fixed heap, let gen0 use its segment before the
+        // periodic check forces a collection. Space and allocation budgets still apply.
+        interval = max (interval, soh_segment_size);
+#endif
+        if ((allocation_running_amount - dd_new_allocation (dd0)) > interval)
         {
             int64_t ctime = minipal_lowres_ticks();
             if ((ctime - allocation_running_time) > 1000)

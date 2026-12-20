@@ -157,7 +157,15 @@ uint64_t minipal_get_system_time(void)
     struct timespec ts;
     if (clock_gettime(CLOCK_REALTIME, &ts) != 0)
     {
-        assert(!"clock_gettime(CLOCK_REALTIME) failed");
+        // NAOT-LLVM: Embedded libc can supply a clock_gettime stub and expose its RTC via gettimeofday.
+        struct timeval tv;
+        if (gettimeofday(&tv, NULL) != 0)
+        {
+            assert(!"clock_gettime(CLOCK_REALTIME) and gettimeofday failed");
+            return 0;
+        }
+        ts.tv_sec = tv.tv_sec;
+        ts.tv_nsec = tv.tv_usec * 1000;
     }
 
     const uint64_t SECS_BETWEEN_1601_AND_1970_EPOCHS = 11644473600LL;
