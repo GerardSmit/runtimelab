@@ -1729,6 +1729,13 @@ void gc_heap::init_static_data()
         static_data_table[i][0].min_size = gen0_min_size;
         static_data_table[i][0].max_size = gen0_max_size;
         static_data_table[i][1].max_size = gen1_max_size;
+#if defined(TARGET_NDS) && defined(NAOT_EMBEDDED_GC_WINDOW_SIZE_KB) && \
+    defined(NAOT_EMBEDDED_GC_SOH_SIZE_KB) && NAOT_EMBEDDED_GC_SOH_SIZE_KB < 2048 && !defined(SERVER_GC)
+        // NAOT-LLVM: leave one nursery in the fixed segment. The desktop
+        // promotion budget otherwise tenures the startup live set twice.
+        if (!gen1_max_size_config && gen0_min_size < soh_segment_size)
+            static_data_table[i][1].min_size = min (gen1_max_size, soh_segment_size - gen0_min_size);
+#endif
     }
 
 #ifdef DYNAMIC_HEAP_COUNT

@@ -11,6 +11,9 @@
 
 #include "embeddedmemory.h"
 #include "embeddedplatform.h"
+#ifdef TARGET_NDS
+#include "nds/idlecollection.h"
+#endif
 
 static int s_failures;
 
@@ -187,6 +190,41 @@ static void FlatWindowSizeIsPageAligned()
     CHECK(EmbeddedGetFlatWindowSize(64 * PageSize) == 64 * PageSize);
 }
 
+#ifdef TARGET_NDS
+static void IdleCollectionRespectsFrameBudget()
+{
+    const uint32_t nursery = 80 * 1024;
+    const uint64_t trigger = 68 * 1024;
+    NdsIdleCollection state = {};
+
+    CHECK(!state.Due(trigger - 1, 1, nursery, true));
+    CHECK(!state.Due(trigger, 1, nursery, false));
+    CHECK(state.Due(trigger, 1, nursery, true));
+    state.Collected(trigger, 2);
+    // Discarding an unused allocation context can decrease the total.
+    CHECK(!state.Due(trigger - 4096, 2, nursery, true));
+    CHECK(!state.Due(trigger * 2 - 1, 2, nursery, true));
+    CHECK(state.Due(trigger * 2, 2, nursery, true));
+
+    // A collection on a busy frame resets the interval. Use both sides of
+    // the 32-bit boundary to catch truncation on the ARM9.
+    const uint64_t beforeWrap = (uint64_t)UINT32_MAX - 100;
+    CHECK(!state.Due(beforeWrap, 3, nursery, false));
+    CHECK(!state.Due(beforeWrap + 1024, 3, nursery, true));
+    CHECK(state.Due(beforeWrap + trigger, 3, nursery, true));
+    CHECK(!state.Due(beforeWrap + trigger, 3, 0, true));
+
+    // Zero is a valid collection count, including after a wrap.
+    NdsIdleCollection fresh = {};
+    CHECK(!fresh.Due(trigger, 0, nursery, false));
+    CHECK(!fresh.Due(trigger + 1, 1, nursery, true));
+    CHECK(fresh.Due(trigger * 2 + 1, 1, nursery, true));
+    fresh.Collected(trigger, UINT32_MAX);
+    CHECK(!fresh.Due(trigger * 2, 0, nursery, true));
+    CHECK(!fresh.Due(trigger * 3, 1, nursery, true));
+}
+#endif
+
 int main()
 {
     CHECK(EmbeddedInitializeWindow());
@@ -198,6 +236,9 @@ int main()
     FailedCommitRollsBack();
     RecommittedPagesAreZero();
     FlatWindowSizeIsPageAligned();
+#ifdef TARGET_NDS
+    IdleCollectionRespectsFrameBudget();
+#endif
 
     if (s_failures != 0)
     {

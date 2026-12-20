@@ -887,3 +887,9 @@ FCIMPL0(void, RhpInitializeGcStress)
 }
 FCIMPLEND
 #endif // FEATURE_GC_STRESS
+
+#if defined(TARGET_NDS) && defined(NAOT_EMBEDDED_GC_WINDOW_SIZE_KB) && \
+    defined(NAOT_EMBEDDED_GC_SOH_SIZE_KB) && NAOT_EMBEDDED_GC_SOH_SIZE_KB < 2048 && !defined(SERVER_GC)
+// NAOT-LLVM: allow the DS host to offer idle time between managed frames.
+#include "embedded/nds/IdleGc.inl"
+#endif

@@ -4633,6 +4633,13 @@ inline size_t embedded_soh_size()
 #define WASM_UOH_MAX_BUDGET ((size_t)(32*1024*1024))
 #endif // defined(HOST_WASM) || defined(__wasm__)
 
+#if defined(TARGET_NDS) && defined(NAOT_EMBEDDED_GC_WINDOW_SIZE_KB) && \
+    defined(NAOT_EMBEDDED_GC_SOH_SIZE_KB) && NAOT_EMBEDDED_GC_SOH_SIZE_KB < 2048 && !defined(SERVER_GC)
+// NAOT-LLVM: a bounded DS segment needs one free nursery. Requiring two
+// would collect the long-lived startup data with the nursery prematurely.
+#define EPHEMERAL_SPACE_MIN_BUDGETS 1
+#endif
+
 // NAOT-LLVM: the upstream value; see the WASM definition above.
 #ifndef EPHEMERAL_SPACE_MIN_BUDGETS
 #define EPHEMERAL_SPACE_MIN_BUDGETS 2
