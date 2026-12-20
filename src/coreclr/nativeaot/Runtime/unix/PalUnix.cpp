@@ -706,7 +706,8 @@ void PalAttachThread(void* thread)
     UnmaskActivationSignal();
 }
 
-#if !defined(FEATURE_PORTABLE_HELPERS) && !defined(FEATURE_RX_THUNKS)
+// NAOT-LLVM: the LLVM runtime maps the thunk templates on Apple platforms (see Runtime/Llvm/Thunks).
+#if (!defined(FEATURE_PORTABLE_HELPERS) || (defined(TARGET_LLVM) && defined(TARGET_APPLE))) && !defined(FEATURE_RX_THUNKS)
 
 UInt32_BOOL PalAllocateThunksFromTemplate(HANDLE hTemplateModule, uint32_t templateRva, size_t templateSize, void** newThunksOut)
 {
@@ -781,7 +782,7 @@ UInt32_BOOL PalMarkThunksAsValidCallTargets(
         PROT_READ | PROT_WRITE);
     return ret == 0 ? UInt32_TRUE : UInt32_FALSE;
 }
-#endif // !FEATURE_PORTABLE_HELPERS && !FEATURE_RX_THUNKS
+#endif // thunk template mapping
 
 void PalSleep(uint32_t milliseconds)
 {
