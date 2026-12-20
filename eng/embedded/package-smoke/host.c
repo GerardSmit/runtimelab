@@ -234,14 +234,14 @@ int main(void)
     smoke_result = package_smoke_run();
 #endif
     smoke_report(smoke_result, 0);
+#if defined(DS) && defined(OVERLAYS)
+    extern volatile unsigned overlay_loads, overlay_hits, overlay_peak;
+    printf("Loads %u hits %u peak %u\n", overlay_loads, overlay_hits, overlay_peak);
+#endif
     // The last line of the output. eng/embedded/emulator/run.sh waits for it and takes the code as the exit code.
     printf("PackageSmoke exit %d\n", smoke_result);
     fflush(stdout);
 #if defined(DS)
-#ifdef OVERLAYS
-    extern volatile unsigned overlay_loads, overlay_hits, overlay_peak;
-    printf("Loads %u hits %u peak %u\n", overlay_loads, overlay_hits, overlay_peak);
-#endif
     for (;;) swiWaitForVBlank();
 #elif defined(CTR)
     while (aptMainLoop()) gspWaitForVBlank();
