@@ -28,6 +28,12 @@ if (await interop.SquareLater(7) !== 49) {
     result = 14;
 }
 
+// The finalizers of objects that are no longer used run, called back by the JS event loop.
+if (await interop.FinalizedObjects() !== 10) {
+    console.log("The finalizers did not run");
+    result = 19;
+}
+
 // The interop only adds performance.measure entries when asked for (DOTNET_WASM_PERFORMANCE_MEASURE=1).
 if (performance.getEntriesByType("measure").length !== 0) {
     result = 15;

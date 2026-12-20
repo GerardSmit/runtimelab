@@ -277,6 +277,29 @@ else
         if ($env:WORKERD -or (Get-Command workerd -ErrorAction SilentlyContinue))
         {
             Test-Application "smoke-test-workers" "WorkersSmokeTest" "run-in-workerd.mjs"
+            if ($AppConfig -eq "Release")
+            {
+                # A default publish of a Workers app optimizes the module with wasm-opt (the linker then keeps the relocations
+                # for it) and publishes no native debug info, which a Worker cannot use and must not upload.
+                $WorkersPublishDir = Join-Path $WorkDir "publish" "smoke-test-workers"
+                if (Test-Path (Join-Path $WorkersPublishDir "dotnet.native.debug.wasm"))
+                {
+                    Write-Error "A default publish of a Cloudflare Workers application published dotnet.native.debug.wasm"
+                }
+                $LinkResponseFile = Get-ChildItem (Join-Path $WorkDir "smoke-test-workers" "obj") -Recurse -Filter "link.rsp" -File | Select-Object -First 1
+                if (!$LinkResponseFile -or !($LinkResponseFile | Select-String -SimpleMatch -Quiet "-Wl,--emit-relocs"))
+                {
+                    Write-Error "A default publish of a Cloudflare Workers application did not run wasm-opt (WasmOptimizeModule)"
+                }
+                # The configuration the build writes for Wrangler and workerd, next to the published files.
+                foreach ($File in "wrangler.jsonc", "workerd.capnp")
+                {
+                    if (!(Test-Path (Join-Path $WorkersPublishDir $File)))
+                    {
+                        Write-Error "Publishing a Cloudflare Workers application did not produce $File"
+                    }
+                }
+            }
         }
         else
         {

@@ -160,7 +160,8 @@ if not "%__ConfigureOnly%" == "1" (
 )
 
 if /i "%CMakeToolPrefix%" == "emcmake" (
-    call "!EMSDK!/emsdk_env" > nul 2>&1
+    REM NAOT-LLVM: keep the errors of emsdk_env visible.
+    call "!EMSDK!/emsdk_env" > nul
 )
 echo %CMakeToolPrefix% "%CMakePath% %__ExtraCmakeParams% --no-warn-unused-cli -G %__CmakeGenerator% -B %__IntermediatesDir% -S %__SourceDir%"
 %CMakeToolPrefix% "%CMakePath%" %__ExtraCmakeParams% --no-warn-unused-cli -G "%__CmakeGenerator%" -B %__IntermediatesDir% -S %__SourceDir%

@@ -164,15 +164,16 @@ The .NET Foundation licenses this file to you under the MIT license.
     <WasmEnableExceptionHandling Condition="'$(WasmEnableExceptionHandling)' == '' and '$(_targetOS)' == 'browser'">true</WasmEnableExceptionHandling>
 
     <!-- These LLVM options are internal and not supported. -->
-    <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) != 'Size' and '$(_targetOS)' == 'browser'">-O3</WasmOptimizationSetting>
+    <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) != 'Size' and '$(_targetOS)' == 'browser'">-O2</WasmOptimizationSetting> <!-- NAOT-LLVM: smaller than -O3 and as fast, see browser-size.md -->
+    <!-- TODO-LLVM: -Os and -Oz give almost the same code as -O2, because the bitcode has no size attributes; mark methods with minsize under OptimizationPreference=Size. -->
+
     <!-- TODO-LLVM: test -O1/-O2/-O3 for size with Wasi SDK -->
     <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) != 'Size' and '$(_targetOS)' == 'wasi'">-O2</WasmOptimizationSetting>
     <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) == 'Size'">-Oz</WasmOptimizationSetting>
+    <!-- NAOT-LLVM: WasmClangOptimization (-O1, -O2, -O3, ...) picks the level clang compiles the method bitcode with. -->
+    <WasmOptimizationSetting Condition="$(Optimize) == 'true' and '$(WasmClangOptimization)' != ''">$(WasmClangOptimization)</WasmOptimizationSetting>
 
-    <IlcLlvmTarget Condition="'$(_targetOS)' == 'browser'">wasm32-unknown-emscripten</IlcLlvmTarget>
-    <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi'">wasm32-unknown-wasip2</IlcLlvmTarget>
     <!-- Threads on WASI use wasi-threads, which is only defined for WASI preview 1 and links with wasm-ld. -->
-    <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">wasm32-unknown-wasip1-threads</IlcLlvmTarget>
     <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">lld</LinkerFlavor>
     <!-- NAOT-LLVM: WASI has no API for the number of processors, so the runtime reports 1 unless the app sets it. A threaded
       app gets 4 by default, so the thread pool starts with workers to spare; DOTNET_PROCESSOR_COUNT still overrides it. -->
@@ -490,8 +491,9 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="$(IlcOrderFile) != ''" Include="--method-layout:explicit" />
 
       <IlcArg Condition="'$(NativeCodeGen)' == 'llvm'" Include="--codegenopt:LlvmExceptionHandlingModel=$(IlcLlvmExceptionHandlingModel)" />
-      <IlcArg Condition="'$(IlcLlvmTarget)' != ''" Include="--codegenopt:Target=$(IlcLlvmTarget)" />
-      <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(IlcLlvmTarget)' == '' and '$(TargetTriple)' != ''" Include="--codegenopt:Target=$(TargetTriple)" />
+      <!-- NAOT-LLVM: ILC derives the triple of WebAssembly from the target OS, the compile and link steps read it back from the target.txt it writes. -->
+      <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:WasmThreads=true" />
+      <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(TargetTriple)' != ''" Include="--codegenopt:Target=$(TargetTriple)" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_linuxLibcFlavor)' == 'musl'" Include="--codegenopt:Libc=musl" />
       <!-- NAOT-LLVM: an executable has the thread locals of its runtime at fixed offsets, see "JitLlvmExecutable". -->
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(NativeLib)' == '' and '$(_targetOS)' != 'win'" Include="--codegenopt:LlvmExecutable=true" />
@@ -612,9 +614,12 @@ The .NET Foundation licenses this file to you under the MIT license.
       DependsOnTargets="InitializeTheListOfLlvmObjects"
       Condition="'$(NativeCodeGen)' == 'llvm'">
 
+    <ReadLinesFromFile File="$(NativeIntermediateOutputPath)$(TargetName).target.txt">
+      <Output TaskParameter="Lines" PropertyName="_IlcCompiledTarget" />
+    </ReadLinesFromFile>
     <PropertyGroup>
       <CompileWasmArgs>-mllvm -combiner-global-alias-analysis=false -mllvm -disable-lsr</CompileWasmArgs> <!-- CQ workarounds. -->
-      <CompileWasmArgs>$(CompileWasmArgs) -target $(IlcLlvmTarget) -c $(WasmOptimizationSetting)</CompileWasmArgs>
+      <CompileWasmArgs>$(CompileWasmArgs) -target $(_IlcCompiledTarget) -c $(WasmOptimizationSetting)</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(NativeDebugSymbols)' == 'true'">$(CompileWasmArgs) -g3</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableNonTrappingFloatToIntConversions)' == 'true'">$(CompileWasmArgs) -mnontrapping-fptoint</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableSIMD)' == 'true'">$(CompileWasmArgs) -msimd128</CompileWasmArgs>
@@ -803,6 +808,10 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName($(NativeBinary)))" />
 
+    <ReadLinesFromFile File="$(NativeIntermediateOutputPath)$(TargetName).target.txt" Condition="'$(_targetArchitecture)' == 'wasm'">
+      <Output TaskParameter="Lines" PropertyName="_IlcCompiledTarget" />
+    </ReadLinesFromFile>
+
     <PropertyGroup>
       <_LinkExportsFile Condition="'$(_LinkExportsFile)' == ''">$(ExportsFile)</_LinkExportsFile>
       <!-- The steps that process the output after the link must not run again on the output of an earlier link that was skipped now. -->
@@ -854,7 +863,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true'" Include="-Wl,--strip-all" />
       <!-- NAOT-LLVM: not with the relocations kept for "OptimizeWasmModule", whose offsets it would break. -->
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true' and '$(_WasmOptimizeModuleWithStackTraces)' != 'true'" Include="-Wl,--compress-relocations" />
-      <CustomLinkerArg Condition="'$(IlcLlvmTarget)' != ''" Include="-target $(IlcLlvmTarget)" />
+      <CustomLinkerArg Condition="'$(_targetArchitecture)' == 'wasm'" Include="-target $(_IlcCompiledTarget)" />
       <CustomLinkerArg Condition="'$(LinkerFlavor)' != ''" Include="-fuse-ld=$(LinkerFlavor)" />
       <CustomLinkerArg Condition="'$(WasmEnableSIMD)' == 'true'" Include="-msimd128" />
     </ItemGroup>

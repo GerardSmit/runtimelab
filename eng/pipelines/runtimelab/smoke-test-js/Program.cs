@@ -3,8 +3,10 @@
 
 using System;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
+using System.Threading;
 using System.Threading.Tasks;
 
 [assembly: SupportedOSPlatform("browser")]
@@ -72,6 +74,37 @@ internal static partial class Program
         {
             await Task.Delay(10);
             return value * value;
+        }
+
+        // The finalizers run when the JS event loop calls back, not on a thread of their own: this waits for them.
+        [JSExport]
+        internal static async Task<int> FinalizedObjects()
+        {
+            const int Count = 10;
+            AllocateFinalizable(Count);
+            for (int attempt = 0; attempt < 100 && Volatile.Read(ref Finalizable.Finalized) < Count; attempt++)
+            {
+                GC.Collect();
+                await Task.Delay(20);
+            }
+
+            return Volatile.Read(ref Finalizable.Finalized);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void AllocateFinalizable(int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                _ = new Finalizable();
+            }
+        }
+
+        private sealed class Finalizable
+        {
+            internal static int Finalized;
+
+            ~Finalizable() => Interlocked.Increment(ref Finalized);
         }
     }
 }

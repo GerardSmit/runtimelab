@@ -28,12 +28,10 @@ if is_cygwin_or_mingw; then
   # pass control to batch build script.
   "$scriptroot/build.cmd" "$@"
 else
-  if [[ "$*" == *"wasm"* && "$*" == *"-ci"* ]]; then
-    # This is a bit of a workaround for the fact that the pipelines do not have a great
-    # way of preserving the environment between scripts. Set by install-emscripten.ps1.
-    if [[ -n $EMSDK ]]; then
-        source $EMSDK/emsdk_env.sh
-    fi
+  # NAOT-LLVM: pipelines cannot keep the environment between scripts; use the Emscripten SDK that install-emscripten.ps1
+  # recorded in EMSDK, whatever the arguments are.
+  if [[ -n $EMSDK && -f $EMSDK/emsdk_env.sh ]]; then
+      source $EMSDK/emsdk_env.sh
   fi
   "$scriptroot/eng/build.sh" "$@"
 fi

@@ -394,6 +394,13 @@ FCIMPL0(void, RhpGcPoll)
 #ifdef FEATURE_LLVM_MANAGED_THREADS
     // NAOT-LLVM: threads cannot be hijacked, so the compiler inserts polls into loops. The shadow stack
     // top is the transition frame used by the GC.
+#ifdef FEATURE_WASM_MANAGED_THREADS
+    // NAOT-LLVM: a process-wide barrier waits for this thread to fence here.
+    if ((RhpTrapThreads & (uint32_t)TrapThreadsFlags::ProcessWideBarrier) != 0)
+    {
+        ThreadStore::GetCurrentThread()->AcknowledgeProcessWideBarrier();
+    }
+#endif // FEATURE_WASM_MANAGED_THREADS
     if (ThreadStore::IsTrapThreadsRequested())
     {
         RhpGcPoll2((PInvokeTransitionFrame*)pShadowStack);
