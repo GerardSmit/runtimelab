@@ -32,6 +32,7 @@
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/ADT/PostOrderIterator.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Local.h"
@@ -409,14 +410,17 @@ static void guardGcPolls(FunctionInfo& info)
         return (load != nullptr) && load->isVolatile() && (load->getPointerOperand()->getName() == "RhpTrapThreads");
     };
 
+    // In the order of the code, so that the result does not depend on the order of the helper's uses.
     llvm::SmallVector<llvm::CallInst*, 4> polls;
-    for (llvm::User* user : info.GcPoll->users())
+    for (llvm::BasicBlock& block : *info.LlvmFunction)
     {
-        auto* call = llvm::dyn_cast<llvm::CallInst>(user);
-        if ((call != nullptr) && (call->getFunction() == info.LlvmFunction) &&
-            (call->getCalledFunction() == info.GcPoll) && !isGuarded(call))
+        for (Instruction& inst : block)
         {
-            polls.push_back(call);
+            auto* call = llvm::dyn_cast<llvm::CallInst>(&inst);
+            if ((call != nullptr) && (call->getCalledFunction() == info.GcPoll) && !isGuarded(call))
+            {
+                polls.push_back(call);
+            }
         }
     }
 
@@ -842,7 +846,9 @@ static bool sinkShadowStackOverflowCheck(
 
     // Find the blocks that pass the shadow stack on, or access it past the end of the frame.
     const llvm::DataLayout& dataLayout = function->getParent()->getDataLayout();
-    llvm::SmallPtrSet<llvm::BasicBlock*, 8> uses;
+    // Ordered by insertion, so that the copies of the check, and with them the code, do not depend on where
+    // the blocks were allocated.
+    llvm::SmallSetVector<llvm::BasicBlock*, 8> uses;
     for (llvm::User* user : shadow->users())
     {
         auto* inst = llvm::dyn_cast<Instruction>(user);
@@ -900,7 +906,7 @@ static bool sinkShadowStackOverflowCheck(
             }
         }
     }
-    uses.erase(overflowBlock);
+    uses.remove(overflowBlock);
 
     // The cold blocks that throw get their own check. The others share one.
     llvm::DominatorTree dominators(*function);
