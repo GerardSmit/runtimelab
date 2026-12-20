@@ -5010,7 +5010,7 @@ FunctionType* Llvm::createFunctionType()
 
     CORINFO_SIG_INFO* sig = &m_info->compMethodInfo->args;
     CorInfoType retType = getLlvmReturnType(sig->retType, sig->retTypeClass, nullptr, m_info->compCallConv);
-    Type* retLlvmType = getLlvmAbiType(retType, sig->retTypeClass, vectorCall);
+    Type* retLlvmType = getLlvmAbiType(retType, sig->retTypeClass, vectorCall, /* isReturn */ true);
 
     if (vectorCall)
     {
@@ -5112,7 +5112,7 @@ FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig, CorIn
 
     bool isReturnByRef;
     CorInfoType retType = getLlvmReturnType(pSig->retType, pSig->retTypeClass, &isReturnByRef, convention);
-    Type* retLlvmType = getLlvmAbiType(retType, pSig->retTypeClass, vectorCall);
+    Type* retLlvmType = getLlvmAbiType(retType, pSig->retTypeClass, vectorCall, /* isReturn */ true);
 
     ArrayStack<Type*> llvmParamTypes(_compiler->getAllocator(CMK_Codegen));
     if (isManagedCallConv)
@@ -5169,7 +5169,7 @@ FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig, CorIn
 FunctionType* Llvm::createFunctionTypeForCall(GenTreeCall* call, int fixedCount)
 {
     bool vectorCall = isVectorCall(call->GetUnmanagedCallConv());
-    llvm::Type* retLlvmType = getLlvmAbiType(call->gtCorInfoType, call->gtRetClsHnd, vectorCall);
+    llvm::Type* retLlvmType = getLlvmAbiType(call->gtCorInfoType, call->gtRetClsHnd, vectorCall, /* isReturn */ true);
 
     SysVArgumentRegisters registers(m_context->Module.getTargetTriple(), call->IsUnmanaged());
     ArrayStack<Type*> argVec(_compiler->getAllocator(CMK_Codegen));

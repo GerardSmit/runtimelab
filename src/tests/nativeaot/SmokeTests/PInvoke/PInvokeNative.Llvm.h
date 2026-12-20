@@ -127,4 +127,64 @@ DLL_EXPORT __int128 __cdecl CallInt128Callback(__int128 (__cdecl *callback)(int,
 {
     return callback(7, a, 2.5, (unsigned __int128)a << 1);
 }
+#elif defined(_M_X64) || defined(_M_IX86)
+// MSVC has no __int128. Clang passes it on Windows x64 by reference and returns it in XMM0, which is what MSVC does
+// for a __m128i. On x86 it is a 16-byte aggregate: on the stack, returned through a hidden pointer.
+#ifdef _M_X64
+#include <emmintrin.h>
+typedef __m128i Int128Value;
+#else
+typedef struct { uint32_t w[4]; } Int128Value;
+#endif
+
+static Int128Value Int128Value_Mul32Add(Int128Value a, int b, Int128Value c)
+{
+    uint32_t aw[4], cw[4], bw[4], r[4] = {};
+    memcpy(aw, &a, 16);
+    memcpy(cw, &c, 16);
+    for (int i = 0; i < 4; i++)
+        bw[i] = i == 0 ? (uint32_t)b : (b < 0 ? 0xFFFFFFFFu : 0);
+    for (int i = 0; i < 4; i++)
+    {
+        uint64_t carry = 0;
+        for (int j = 0; i + j < 4; j++)
+        {
+            uint64_t t = (uint64_t)aw[i] * bw[j] + r[i + j] + carry;
+            r[i + j] = (uint32_t)t;
+            carry = t >> 32;
+        }
+    }
+    uint64_t carry = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        uint64_t t = (uint64_t)r[i] + cw[i] + carry;
+        r[i] = (uint32_t)t;
+        carry = t >> 32;
+    }
+    Int128Value result;
+    memcpy(&result, r, 16);
+    return result;
+}
+
+static Int128Value Int128Value_Shl1(Int128Value a)
+{
+    uint32_t w[4];
+    memcpy(w, &a, 16);
+    for (int i = 3; i > 0; i--)
+        w[i] = (w[i] << 1) | (w[i - 1] >> 31);
+    w[0] <<= 1;
+    Int128Value result;
+    memcpy(&result, w, 16);
+    return result;
+}
+
+DLL_EXPORT Int128Value __cdecl Int128MulAdd(Int128Value a, int b, Int128Value c)
+{
+    return Int128Value_Mul32Add(a, b, c);
+}
+
+DLL_EXPORT Int128Value __cdecl CallInt128Callback(Int128Value (__cdecl *callback)(int, Int128Value, double, Int128Value), Int128Value a)
+{
+    return callback(7, a, 2.5, Int128Value_Shl1(a));
+}
 #endif
