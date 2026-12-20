@@ -128,8 +128,9 @@ endif ()
 
 add_subdirectory(System.IO.Compression.Native)
 
-# Only when Browser for CoreCLR, TODO: NAOT-LLVM but not for NativeAOT, but how to detect that?  Remove when it is ready to be used.
-if (CLR_CMAKE_TARGET_BROWSER AND BUILD_LIBS_NATIVE_BROWSER AND false)
+# NAOT-LLVM: NativeAOT does not use the CoreCLR browser shims, so they are off unless asked for.
+option(NAOT_LLVM_BUILD_BROWSER_SHIMS "Build the CoreCLR browser native shims" OFF)
+if (CLR_CMAKE_TARGET_BROWSER AND BUILD_LIBS_NATIVE_BROWSER AND NAOT_LLVM_BUILD_BROWSER_SHIMS)
     add_subdirectory(System.Native.Browser)
     if (NOT CORERUN_LIBS_ONLY)
         add_subdirectory(System.Runtime.InteropServices.JavaScript.Native)
