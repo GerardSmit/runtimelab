@@ -192,6 +192,10 @@ Start the runtime in the global scope of the Worker's module (a top-level `await
 
 Issue #241 has the measurements.
 
+Only call routes that do no I/O and set no timers in the global scope. Do not call a route that does I/O there and catch the refusal: the refused call is the timer of `HttpClient`'s timeout, and every later request to that route is then cancelled as hung. The first request to an I/O route in each isolate costs about 25 ms of CPU for compiling its code, and later ones about 2 ms. A Worker that keeps ICU (`InvariantGlobalization=false`) does not start yet (#538).
+
+[Cloudflare Workers HTTP benchmark](workers-benchmark.md) has the upload size, latency, CPU time and memory of the size options on Cloudflare and in workerd.
+
 ### GC segment layout
 
 ```xml
