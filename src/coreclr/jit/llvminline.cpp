@@ -12,8 +12,10 @@
 #pragma push_macro("__valid")
 #undef __valid
 #include "llvm/ADT/MapVector.h"
+#include "llvm/Analysis/LoopInfo.h"
 #include "llvm/IR/Dominators.h"
 #pragma pop_macro("__valid")
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/MDBuilder.h"
 #pragma warning(pop)
 
@@ -589,4 +591,99 @@ public:
 void SingleThreadedCompilationContext::InlineRuntimeHelpers()
 {
     RuntimeHelpers(*this).emit();
+}
+
+//------------------------------------------------------------------------
+// AlignTightLoops: Align the innermost loops that make no calls to 32 bytes.
+//
+// Notes:
+//    The speed of a loop that is a few instructions long depends on where it starts: the same loop can run 50%
+//    slower when it straddles the boundary of the instruction fetch window of the CPU. LLVM aligns loops to at
+//    most 16 bytes, and not always. The JIT of the CLR aligns hot loops to 32 bytes for the same reason. Loops
+//    with calls (such as those that poll for a GC) run for longer than the fetch of their instructions.
+//
+void SingleThreadedCompilationContext::AlignTightLoops()
+{
+    if (!Module.getTargetTriple().isX86())
+    {
+        return;
+    }
+
+    llvm::LLVMContext& context = Module.getContext();
+    llvm::Metadata* align[] = {llvm::MDString::get(context, "llvm.loop.align"),
+                               llvm::ConstantAsMetadata::get(
+                                   llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 32))};
+    llvm::MDNode* alignment = llvm::MDNode::get(context, align);
+
+    for (Function& function : Module)
+    {
+        if (function.isDeclaration())
+        {
+            continue;
+        }
+
+        llvm::DominatorTree domTree(function);
+        llvm::LoopInfo loops(domTree);
+        for (llvm::Loop* loop : loops.getLoopsInPreorder())
+        {
+            if (!loop->isInnermost() || (loop->getLoopID() != nullptr))
+            {
+                continue;
+            }
+
+            bool hasCalls = false;
+            for (llvm::BasicBlock* block : loop->blocks())
+            {
+                for (llvm::Instruction& inst : *block)
+                {
+                    hasCalls |= llvm::isa<llvm::CallBase>(inst) && !llvm::isa<llvm::IntrinsicInst>(inst);
+                }
+            }
+
+            llvm::BasicBlock* latch = loop->getLoopLatch();
+            if (hasCalls || (latch == nullptr))
+            {
+                continue;
+            }
+
+            llvm::MDNode* loopId = llvm::MDNode::getDistinct(context, {nullptr, alignment});
+            loopId->replaceOperandWith(0, loopId);
+            llvm::Instruction* branch = latch->getTerminator();
+            branch->setMetadata(llvm::LLVMContext::MD_loop, loopId);
+
+            // LLVM only pads the entry of a loop that it expects to run for some time, unlike the loop "align"
+            // metadata suggests. The static estimate of the JIT for a loop that tests for a value in memory is a
+            // few iterations, and it can even take the body for a block that never runs. Say that the branches
+            // of the loop go on with it, unless the JIT is certain that they do.
+            for (llvm::BasicBlock* block : loop->blocks())
+            {
+                auto* condBranch = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
+                if ((condBranch == nullptr) || !condBranch->isConditional() ||
+                    (loop->contains(condBranch->getSuccessor(0)) == loop->contains(condBranch->getSuccessor(1))))
+                {
+                    continue;
+                }
+
+                bool     continuesOnTrue = loop->contains(condBranch->getSuccessor(0));
+                uint64_t trueWeight      = 1;
+                uint64_t falseWeight     = 1;
+                if (llvm::MDNode* prof = condBranch->getMetadata(llvm::LLVMContext::MD_prof))
+                {
+                    if (prof->getNumOperands() == 3)
+                    {
+                        trueWeight  = llvm::mdconst::extract<llvm::ConstantInt>(prof->getOperand(1))->getZExtValue();
+                        falseWeight = llvm::mdconst::extract<llvm::ConstantInt>(prof->getOperand(2))->getZExtValue();
+                    }
+                }
+                uint64_t continueWeight = continuesOnTrue ? trueWeight : falseWeight;
+                uint64_t exitWeight     = continuesOnTrue ? falseWeight : trueWeight;
+                if (continueWeight < 15 * exitWeight)
+                {
+                    uint32_t weights[] = {continuesOnTrue ? 31u : 1u, continuesOnTrue ? 1u : 31u};
+                    condBranch->setMetadata(llvm::LLVMContext::MD_prof,
+                                            llvm::MDBuilder(context).createBranchWeights(weights));
+                }
+            }
+        }
+    }
 }

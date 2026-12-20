@@ -250,6 +250,38 @@ void Llvm::MarkLoopsForGcPolls()
 }
 
 //------------------------------------------------------------------------
+// collectLinearAddressLocals: Collect the locals that an address changes with in a linear way.
+//
+// Arguments:
+//    address - The address of an indirection
+//    locals  - Where to add the local numbers
+//
+// Notes:
+//    A local that steps by a constant moves a "base + local * scale" address by a constant too, but not
+//    "base + (local & mask)", which can stay in the same place.
+//
+static void collectLinearAddressLocals(GenTree* address, ArrayStack<unsigned>* locals)
+{
+    if (address->OperIs(GT_LCL_VAR))
+    {
+        locals->Push(address->AsLclVar()->GetLclNum());
+    }
+    else if (address->OperIs(GT_ADD, GT_SUB) && !address->gtOverflow())
+    {
+        collectLinearAddressLocals(address->gtGetOp1(), locals);
+        collectLinearAddressLocals(address->gtGetOp2(), locals);
+    }
+    else if (address->OperIs(GT_MUL, GT_LSH) && !address->gtOverflow() && address->gtGetOp2()->IsIntegralConst())
+    {
+        collectLinearAddressLocals(address->gtGetOp1(), locals);
+    }
+    else if (address->OperIs(GT_CAST) && !address->gtOverflow())
+    {
+        collectLinearAddressLocals(address->gtGetOp1(), locals);
+    }
+}
+
+//------------------------------------------------------------------------
 // isBoundedLoopWithoutCalls: Whether a loop needs no GC poll because it
 // makes no calls and runs at most 2^32 iterations.
 //
@@ -310,6 +342,8 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
         BasicBlock*    Block;
         bool           HasCall;
         bool           HasMemoryStore;
+        // The locals that the addresses of the indirections of the loop are linear in.
+        ArrayStack<unsigned>* AddressLocals = nullptr;
     };
 
     auto scan = [this, loop](LoopScan* data) {
@@ -330,6 +364,10 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
                     {
                         data->HasCall = true;
                         return Compiler::WALK_ABORT;
+                    }
+                    if (node->OperIsIndir() && (data->AddressLocals != nullptr))
+                    {
+                        collectLinearAddressLocals(node->AsIndir()->Addr(), data->AddressLocals);
                     }
                     if (node->OperIsLocalStore())
                     {
@@ -367,10 +405,102 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
         return result == BasicBlockVisit::Continue;
     };
 
-    LoopScan loopData{_compiler, BAD_VAR_NUM, 0, nullptr, nullptr, nullptr, false, false};
+    ArrayStack<unsigned> loopAddressLocals(_compiler->getAllocator(CMK_Codegen));
+    LoopScan loopData{_compiler, BAD_VAR_NUM, 0, nullptr, nullptr, nullptr, false, false, &loopAddressLocals};
     if (!scan(&loopData))
     {
         return false;
+    }
+
+    // An innermost loop without calls is the kind of loop that the speed of a function depends on.
+
+    // Follows the copies and additions that give a local its value in the next iteration, as in
+    // "t = i - 1; i = t". Each of them must have a single definition that runs on every iteration. The
+    // additions around the cycle that they form make up the step of the local.
+    auto traceStep = [&](unsigned start, unsigned* chain, int* chainLength, int64_t* step) {
+        int64_t deltas[4];
+        int     length     = 0;
+        int     cycleStart = -1;
+        for (unsigned current = start; (length < 4) && (cycleStart < 0);)
+        {
+            LclVarDsc* currentDsc = _compiler->lvaGetDesc(current);
+            if (currentDsc->IsAddressExposed() || currentDsc->lvPromoted ||
+                (currentDsc->TypeGet() != _compiler->lvaGetDesc(start)->TypeGet()))
+            {
+                break;
+            }
+
+            LoopScan currentData{_compiler, current, 0, nullptr, nullptr, nullptr, false, false};
+            scan(&currentData);
+            if ((currentData.CounterDefs != 1) || (currentData.CounterDef == nullptr) ||
+                !runsOnEveryIteration(currentData.CounterDefBlock))
+            {
+                break;
+            }
+
+            GenTree* value = currentData.CounterDef->Data();
+            int64_t  delta = 0;
+            if (value->OperIs(GT_ADD, GT_SUB) && !value->gtOverflow() &&
+                (value->TypeGet() == currentDsc->TypeGet()) && value->gtGetOp1()->OperIs(GT_LCL_VAR) &&
+                value->gtGetOp2()->IsIntegralConst())
+            {
+                delta = value->gtGetOp2()->AsIntConCommon()->IntegralValue();
+                delta = value->OperIs(GT_SUB) ? -delta : delta;
+                value = value->gtGetOp1();
+            }
+            else if (!value->OperIs(GT_LCL_VAR))
+            {
+                break;
+            }
+
+            chain[length]  = current;
+            deltas[length] = delta;
+            length++;
+
+            current = value->AsLclVar()->GetLclNum();
+            for (int i = 0; i < length; i++)
+            {
+                if (chain[i] == current)
+                {
+                    cycleStart = i;
+                }
+            }
+        }
+
+        *chainLength = length;
+        *step        = 0;
+        for (int i = cycleStart; (cycleStart >= 0) && (i < length); i++)
+        {
+            *step += deltas[i];
+        }
+        // TODO-LLVM: following a copy of the counter slowed down "String.IndexOf" by 15% on x86 with the
+        // unrolled span helpers, for a reason that is not understood (the code of the hot loop differs); look at
+        // this again once its cause is known.
+        if ((length > 1) && isI386())
+        {
+            return false;
+        }
+        return (cycleStart >= 0) && (*step != 0) && (*step >= INT32_MIN) && (*step <= INT32_MAX);
+    };
+
+    // A 64-bit counter can take too long to reach its limit to wait for a GC, but not while it moves
+    // through memory: the loop ends at the latest where the address space does, with a fault. (A "memmove" of
+    // the same memory does not poll either.) So a loop that steps the address of an access is bounded.
+    for (int i = 0; i < loopAddressLocals.Height(); i++)
+    {
+        unsigned   lclNum = loopAddressLocals.Bottom(i);
+        LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
+        unsigned   chain[4];
+        int        chainLength;
+        int64_t    step;
+        // A pointer-sized address local of a 32-bit target is an "int" counter: the rules for those apply.
+        if (varDsc->TypeIs(TYP_LONG, TYP_BYREF) && (genTypeSize(varDsc->TypeGet()) > 4) &&
+            traceStep(lclNum, chain, &chainLength, &step))
+        {
+            JITDUMP("Loop " FMT_LP " steps the address of an access through V%02u by %lld and makes no calls\n",
+                    loop->GetIndex(), lclNum, (long long)step);
+            return true;
+        }
     }
 
     // Whether nothing in the loop changes the value of a tree.
@@ -460,34 +590,23 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
                 continue;
             }
 
-            LoopScan data{_compiler, lclNum, 0, nullptr, nullptr, nullptr, false, false};
-            scan(&data);
-
-            // The counter changes by a constant on every iteration: "i = i + c" or "i = i - c".
-            GenTreeLclVar* def = data.CounterDef;
-            if ((data.CounterDefs != 1) || (def == nullptr) || !runsOnEveryIteration(data.CounterDefBlock))
-            {
-                continue;
-            }
-            GenTree* value = def->Data();
-            if (!value->OperIs(GT_ADD, GT_SUB) || value->gtOverflow() || !value->TypeIs(TYP_INT) ||
-                !value->gtGetOp1()->OperIs(GT_LCL_VAR) || (value->gtGetOp1()->AsLclVar()->GetLclNum() != lclNum) ||
-                !value->gtGetOp2()->IsIntegralConst())
-            {
-                continue;
-            }
-            int64_t step = value->gtGetOp2()->AsIntConCommon()->IntegralValue();
-            step         = value->OperIs(GT_SUB) ? -step : step;
-            if ((step == 0) || (step < INT32_MIN) || (step > INT32_MAX))
+            // The counter changes by a constant on every iteration: "i = i + c" or "i = i - c". The test may
+            // read a copy of it.
+            unsigned chain[4];
+            int      chainLength;
+            int64_t  step;
+            if (!traceStep(lclNum, chain, &chainLength, &step))
             {
                 continue;
             }
 
+            // The test sees the value of the counter from another point of the iteration.
+            bool    isCopy  = (chainLength > 1);
             bool    bounded = ((step == 1) || (step == -1)) && GenTree::StaticOperIs(oper, GT_LT, GT_GT, GT_NE);
             int64_t min;
             int64_t max;
             getLimitRange(limit, &min, &max);
-            if (!bounded && !relop->IsUnsigned())
+            if (!bounded && !isCopy && !relop->IsUnsigned())
             {
                 // The last value that continues the loop, plus the step, must not wrap around.
                 bounded = ((step > 0) && (oper == GT_LT) && (max - 1 + step <= INT32_MAX)) ||
@@ -949,6 +1068,11 @@ void Llvm::lowerCall(GenTreeCall* callNode)
     // Doing this early simplifies code below.
     callNode->gtArgs.MoveLateToEarly();
 
+    if (!_compiler->opts.IsReversePInvoke() && tryUnrollSpanHelper(callNode))
+    {
+        return;
+    }
+
     if (callNode->NeedsNullCheck() || callNode->IsVirtualStub() ||
         callNode->IsHelperCall(CORINFO_HELP_GVMLOOKUP_FOR_SLOT))
     {
@@ -1030,6 +1154,134 @@ void Llvm::lowerCall(GenTreeCall* callNode)
             _compiler->fgConvertBBToThrowBB(CurrentBlock());
         }
     }
+}
+
+//------------------------------------------------------------------------
+// tryUnrollSpanHelper: Expand a small copy or comparison of a known size in place.
+//
+// Arguments:
+//    callNode - The call to "SpanHelpers.Memmove" or "SpanHelpers.SequenceEqual"
+//
+// Return Value:
+//    Whether the call was replaced.
+//
+// Notes:
+//    The helpers are big functions that check the size and branch on it. With a constant size, a few loads and
+//    stores do the work, as they do for the JIT of the CLR (where "Lowering::LowerCallMemmove" and
+//    "LowerCallMemcmp" do the same). A copy loads all of the source before it stores: this is also correct when
+//    the memory overlaps.
+//
+bool Llvm::tryUnrollSpanHelper(GenTreeCall* callNode)
+{
+    // TODO-LLVM: the expansion slowed down "String.IndexOf" by 15% on x86, together with the bounded loops above,
+    // and did not speed up any of the span benchmarks there; look at this again once its cause is known.
+    if (isI386() || !_compiler->opts.OptimizationEnabled() || !callNode->IsSpecialIntrinsic() ||
+        (callNode->gtArgs.CountUserArgs() != 3))
+    {
+        return false;
+    }
+
+    NamedIntrinsic intrinsic = _compiler->lookupNamedIntrinsic(callNode->gtCallMethHnd);
+    bool           isCopy    = (intrinsic == NI_System_SpanHelpers_Memmove);
+    if (!isCopy && (intrinsic != NI_System_SpanHelpers_SequenceEqual))
+    {
+        return false;
+    }
+
+    GenTree* sizeNode = callNode->gtArgs.GetUserArgByIndex(2)->GetNode();
+    if (!sizeNode->IsIntegralConst())
+    {
+        return false;
+    }
+    ssize_t size = sizeNode->AsIntCon()->IconValue();
+    if ((size <= 0) || (size > (isCopy ? 64 : 32)))
+    {
+        return false;
+    }
+
+    GenTree* firstNode  = callNode->gtArgs.GetUserArgByIndex(0)->GetNode();
+    GenTree* secondNode = callNode->gtArgs.GetUserArgByIndex(1)->GetNode();
+
+    // Everything is inserted before the call, which stays in place as a NOP so that this lowering can go on.
+    auto insert = [this, callNode](GenTree* node) {
+        CurrentRange().InsertBefore(callNode, node);
+        lowerNode(node);
+        return node;
+    };
+
+    if (isCopy)
+    {
+        ClassLayout* layout = _compiler->typGetBlkLayout(static_cast<unsigned>(size));
+        GenTree*     load   = insert(_compiler->gtNewBlkIndir(layout, secondNode, GTF_IND_UNALIGNED));
+        insert(_compiler->gtNewStoreBlkNode(layout, firstNode, load, GTF_IND_UNALIGNED));
+        CurrentRange().Remove(sizeNode);
+        callNode->gtBashToNOP();
+        return true;
+    }
+
+    // Compare the memory in chunks, the last of them overlapping the one before when the size does not divide.
+    unsigned  chunkSize = (size >= 8) ? 8 : (size >= 4) ? 4 : (size >= 2) ? 2 : 1;
+    var_types chunkType = (chunkSize == 8) ? TYP_LONG : (chunkSize == 4) ? TYP_INT : (chunkSize == 2) ? TYP_USHORT : TYP_UBYTE;
+    var_types actualType = genActualType(chunkType);
+
+    unsigned offsets[5];
+    unsigned chunkCount = 0;
+    for (unsigned offset = 0; offset + chunkSize < static_cast<unsigned>(size); offset += chunkSize)
+    {
+        offsets[chunkCount++] = offset;
+    }
+    offsets[chunkCount++] = static_cast<unsigned>(size) - chunkSize;
+
+    // The addresses are used once per chunk.
+    GenTree* bases[2]         = {firstNode, secondNode};
+    unsigned addressLocals[2] = {BAD_VAR_NUM, BAD_VAR_NUM};
+    for (int i = 0; (i < 2) && (chunkCount > 1); i++)
+    {
+        LIR::Use use;
+        bool     found = CurrentRange().TryGetUse(bases[i], &use);
+        assert(found);
+        addressLocals[i] = representAsLclVar(use);
+        bases[i]         = use.Def();
+    }
+
+    auto address = [&](int i, unsigned offset, bool first) -> GenTree* {
+        GenTree* base = bases[i];
+        if (!first)
+        {
+            base = insert(_compiler->gtNewLclvNode(addressLocals[i], genActualType(bases[i])));
+        }
+        if (offset == 0)
+        {
+            return base;
+        }
+        GenTree* offsetNode = insert(_compiler->gtNewIconNode(offset, TYP_I_IMPL));
+        return insert(_compiler->gtNewOperNode(GT_ADD, base->TypeGet(), base, offsetNode));
+    };
+
+    GenTree* combined = nullptr;
+    for (unsigned i = 0; i < chunkCount; i++)
+    {
+        // The first chunk reads the original address nodes, the others read the locals that hold their values.
+        GenTree* left  = insert(_compiler->gtNewIndir(chunkType, address(0, offsets[i], i == 0), GTF_IND_UNALIGNED));
+        GenTree* right = insert(_compiler->gtNewIndir(chunkType, address(1, offsets[i], i == 0), GTF_IND_UNALIGNED));
+        GenTree* diff  = insert(_compiler->gtNewOperNode(GT_XOR, actualType, left, right));
+        combined       = (combined == nullptr) ? diff : insert(_compiler->gtNewOperNode(GT_OR, actualType, combined, diff));
+    }
+    GenTree* zero   = insert(_compiler->gtNewZeroConNode(actualType));
+    GenTree* result = insert(_compiler->gtNewOperNode(GT_EQ, TYP_INT, combined, zero));
+
+    LIR::Use callUse;
+    if (CurrentRange().TryGetUse(callNode, &callUse))
+    {
+        callUse.ReplaceWith(result);
+    }
+    else
+    {
+        result->SetUnusedValue();
+    }
+    CurrentRange().Remove(sizeNode);
+    callNode->gtBashToNOP();
+    return true;
 }
 
 void Llvm::lowerRethrow(GenTreeCall* callNode)

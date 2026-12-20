@@ -82,7 +82,7 @@ Removes the data that maps code addresses to method names. Exception stack trace
 | `NullabilityInfoContextSupport=false` | `NullabilityInfoContext` | reflection-based nullability queries |
 | `XmlResolverIsNetworkingEnabledByDefault=false` | network access in the default XML resolver | XML documents that load external resources over the network |
 
-Blazor: .NET 11 turns diagnostics on by default. Set `BlazorWebAssemblyDiagnosticsEnabled=false` to turn them off.
+Blazor: the Blazor WebAssembly SDK of .NET 11 turns on `EventSourceSupport`, `MetricsSupport` and `HttpActivityPropagationSupport` for diagnostics through EventPipe. This runtime has no EventPipe on the browser, so nothing outside the app can read those events, and the build turns the diagnostics off (`BlazorWebAssemblyDiagnosticsEnabled=false`) unless the project sets the property itself. Set it to `true` to turn them on again. For the Blazor template, that makes the module 8.6% smaller raw (10,964,092 to 10,016,185 bytes) and 7.3% smaller with brotli (2,561,546 to 2,375,004 bytes). The first render in headless Chrome, 15 loads each on a busy machine, took a median of 348 ms instead of 365 ms and at least 294 ms instead of 320 ms.
 
 #### Resource keys of classes generated from .resx files
 
@@ -112,6 +112,25 @@ For the Blazor template, the default list saves 11.5 KB of the brotli download (
 ```
 
 The compiler favors smaller code over faster code, for example by inlining less. The app can run slower.
+
+### Optimization level of the compiled code
+
+```xml
+<WasmClangOptimization>-O3</WasmClangOptimization>
+```
+
+Release builds compile the methods with clang at `-O2`, like WASI. `-O3` gives a module that is 1 to 2% larger and no faster. `WasmClangOptimization` picks another level (`-O1`, `-O3`, ...); without it, `OptimizationPreference=Size` selects `-Oz`. `-Os` and `-Oz` give almost the same code as `-O2` (the compiler adds the size attributes that tell it to optimize for size only when it compiles C code, and the bitcode from ILC has none), so use `OptimizationPreference=Size` for the ILC part of the saving, which is the part that differs.
+
+A console app with n-body, source-generated JSON and a dictionary and strings loop, in Node (minimum of 5 rounds of 9 runs, ms per iteration, the machine under other load):
+
+| Level | Raw | gzip | brotli | n-body | JSON | dictionary | start of the runtime |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `-O3` | 3,791,766 | 1,445,810 | 1,131,012 | 20.3 | 32.2 | 25.5 | 131 ms |
+| `-O2` | 3,749,628 (-1.1%) | 1,434,468 | 1,124,564 (-0.6%) | 20.0 | 31.6 | 25.0 | 110 ms |
+| `-Os` | 3,749,628 | 1,434,468 | 1,125,248 | 20.7 | 30.0 | 26.6 | 132 ms |
+| `-Oz` | 3,748,667 | 1,433,651 | 1,124,393 | 20.1 | 29.5 | 25.3 | 113 ms |
+
+The differences between the rows of the time columns are within the noise of the machine. In headless Chrome, the first load of the same app until `Main` returned took at least 134 ms with `-O3` and 84 ms with `-O2` (18 loads each, most of them slower because of other builds). The Package smoke test of issue #343 gave 3,483,986 bytes at `-O3` and 3,426,564 at `-O2` (-1.6%), the Blazor template 12,433,197 and 12,283,629 (-1.2%).
 
 ### WebAssembly SIMD
 
@@ -192,6 +211,8 @@ Cloudflare limits the gzip-compressed size of a Worker. wasm-opt makes the modul
 
 Start the runtime in the global scope of the Worker's module (a top-level `await startDotnetOnWorkers(...)`, see `dotnet.workers.js`) rather than in its first request. Cloudflare starts new isolates as the load grows, and each one starts the runtime. In the global scope, that work counts towards the Worker's startup time instead of the CPU time of the first request in the isolate. Call the request handler once there too, so that its code is compiled before the first request. Code that runs in the global scope cannot do I/O or wait on timers, and cannot get cryptographically secure random values.
 
+Workers run no code between requests, so .NET timers do not run in the background. A timer that is due after the request that set it has ended (a fire-and-forget `Task.Delay(...).ContinueWith(...)`, a `System.Threading.Timer`, a background loop) runs at the start of the next request, and only if one comes. Work that must run between requests needs `ctx.waitUntil` (for work that ends soon after the response) or a Durable Object alarm.
+
 | Where the runtime starts (benchmark app on Cloudflare, about 500 requests) | Worker startup time | requests over 10 ms CPU | highest request CPU |
 | --- | --- | --- | --- |
 | first request | 19 ms | 23% | 179 ms |
@@ -214,7 +235,7 @@ The GC of a WebAssembly app keeps small objects in one 4 MiB segment and large a
 
 More room for gen0 means fewer GCs, and fewer short-lived objects are promoted to gen1 and gen2. In a Worker that serves 10,000 requests in workerd, it lowers the GCs from 658/229/25 (gen0/gen1/gen2) to 382/70/19, the total GC pause from about 480 ms to about 425 ms, and the peak linear memory from 19.1 MiB to 17.1 MiB. Each GC is longer, though: the longest pause went from about 7 ms to about 10 ms.
 
-It does not suit every app. Apps that allocate many mid-sized objects that live a while can need more memory with it (in one such test, the peak grew from 120 MiB to 170 MiB), and apps with a large gen2 can spend longer in the GC. Measure before turning it on outside Workers. Set it to `small` to turn it off on Workers.
+It does not suit every app. Apps with a large gen2 can spend longer in the GC. Measure before turning it on outside Workers. Set it to `small` to turn it off on Workers.
 
 ## Reflection-based JSON
 

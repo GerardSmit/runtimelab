@@ -2015,6 +2015,12 @@ jobs:
           name: host-win-x64
           path: downloads/host-win-x64
 
+      # NAOT-LLVM: a nightly without the Linux host package would otherwise be indistinguishable from a complete one.
+      - name: Warn that the linux-x64 host packages are skipped
+        if: needs.smoke-linux.result != 'success'
+        run: |
+          echo "::warning::The linux-x64 host packages are not published: the Linux smoke test result is '${{ needs.smoke-linux.result }}'."
+
       - name: Download the linux-x64 host packages
         if: needs.smoke-linux.result == 'success'
         uses: actions/download-artifact@v4

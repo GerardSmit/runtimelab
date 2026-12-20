@@ -116,3 +116,15 @@ DLL_EXPORT LargeValue __stdcall TransformLarge(LargeValue value)
     *x = value.x + value.y + value.z;
     return value;
 }
+
+#ifdef __SIZEOF_INT128__
+DLL_EXPORT __int128 __cdecl Int128MulAdd(__int128 a, int b, __int128 c)
+{
+    return a * b + c;
+}
+
+DLL_EXPORT __int128 __cdecl CallInt128Callback(__int128 (__cdecl *callback)(int, __int128, double, unsigned __int128), __int128 a)
+{
+    return callback(7, a, 2.5, (unsigned __int128)a << 1);
+}
+#endif

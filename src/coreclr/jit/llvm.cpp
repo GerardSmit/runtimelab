@@ -121,6 +121,17 @@ llvm::MDNode* GetMemoryRegionTag(llvm::LLVMContext& context, LlvmMemoryRegion re
     return builder.createTBAAStructTagNode(type, type, 0);
 }
 
+CodeGenInterface::CodeGenInterface(Compiler* theCompiler)
+{
+    // Other backends initialize this in their CodeGen.
+    theCompiler->genCallSite2DebugInfoMap = nullptr;
+}
+
+CodeGenInterface* getCodeGenerator(Compiler* comp)
+{
+    return new (comp, CMK_Codegen) CodeGenInterface(comp);
+}
+
 Llvm::Llvm(Compiler* compiler)
     : m_pEECorInfo(*((void**)compiler->info.compCompHnd + 1)) // TODO-LLVM: hack. CorInfoImpl* is the first field of JitInterfaceWrapper. Remove once these are JIT-EE methods. See issue #397.
     , m_context(GetSingleThreadedCompilationContext())
@@ -1238,6 +1249,7 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     {
         context->InlineRuntimeHelpers();
     }
+    context->AlignTightLoops();
     if (methodOrder != nullptr)
     {
         // Move definitions to the start in --order sequence. Leave unlisted methods in

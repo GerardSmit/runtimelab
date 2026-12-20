@@ -4624,6 +4624,13 @@ inline size_t embedded_soh_size()
 // NAOT-LLVM: the UOH segments of "GCWasmSegmentLayout=1" are smaller than the 4 MiB minimum of a configured segment
 // size.
 #define WASM_UOH_SEGMENT_SIZE_VALID(size) (wasm_gc_large_soh_layout() && ((size) == LHEAP_ALLOC))
+
+// NAOT-LLVM: the most that the LOH and POH may allocate between two gen2 GCs, unless a quarter of their size is
+// more. The budget grows with the size of the heap, and on WASM that growth is memory that linear memory never
+// gives back. Garbage in the LOH is only reclaimed by a gen2 GC, and with the 8 MiB SOH segment of
+// "GCWasmSegmentLayout=1" the SOH rarely forces one, so an app that allocates mid-sized arrays that live a while
+// would otherwise grow the LOH far beyond its live size.
+#define WASM_UOH_MAX_BUDGET ((size_t)(32*1024*1024))
 #endif // defined(HOST_WASM) || defined(__wasm__)
 
 // NAOT-LLVM: the upstream value; see the WASM definition above.
