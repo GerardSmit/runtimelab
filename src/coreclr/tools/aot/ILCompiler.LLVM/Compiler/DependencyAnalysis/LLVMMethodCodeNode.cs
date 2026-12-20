@@ -72,6 +72,12 @@ namespace ILCompiler.DependencyAnalysis
                 AddDependency(target, "Stack trace metadata for unboxing thunk target");
             }
 
+            // The unwind info points at the table of call sites even when the code does not.
+            if (PreciseVirtualUnwindInfo?.CallSiteTable is { } callSiteTable)
+            {
+                AddDependency(callSiteTable, "Call site table of the unwind info");
+            }
+
             return _dependencies;
         }
 

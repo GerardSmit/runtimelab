@@ -2657,6 +2657,12 @@ void Compiler::fgMakeOutgoingStructArgCopy(GenTreeCall* call, CallArg* arg)
                            !varDsc->lvPromoted && !varDsc->lvIsStructField && ((lcl->gtFlags & GTF_VAR_DEATH) != 0);
             }
 
+#ifdef TARGET_LLVM
+            // NAOT-LLVM: a target can require an aligned copy of a forwarded argument.
+            omitCopy = omitCopy && !m_llvm->MustCopyForwardedStructArg(call, varDsc, implicitByRefLcl != nullptr,
+                                                                       implicitByRefLclOffs);
+#endif
+
             // Disallow the argument from potentially aliasing the return
             // buffer.
             if (omitCopy)
@@ -2863,7 +2869,9 @@ void Compiler::fgMoveOpsLeft(GenTree* tree)
         //
         if (varTypeIsGC(op1->TypeGet()) && op2->TypeIs(TYP_I_IMPL))
         {
-            assert(varTypeIsGC(tree->TypeGet()) && (oper == GT_ADD));
+            // NAOT-LLVM: morph turns the address of an implicit byref parameter taken as a native int (as in the
+            // software fallbacks of Vector128 on WASM) into the byref parameter under the native int ADD.
+            assert((varTypeIsGC(tree->TypeGet()) || tree->TypeIs(TYP_I_IMPL)) && (oper == GT_ADD));
             break;
         }
 

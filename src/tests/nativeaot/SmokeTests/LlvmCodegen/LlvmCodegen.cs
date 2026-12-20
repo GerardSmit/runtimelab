@@ -15,6 +15,7 @@ internal static class Program
     private static int Main()
     {
         WideVectorNextToReference();
+        FinallyAtEndOfLoop();
 
         Console.WriteLine(s_failures == 0 ? "PASSED" : $"{s_failures} checks FAILED");
         return s_failures == 0 ? 100 : 1;
@@ -60,5 +61,55 @@ internal static class Program
         Check(ReferenceEquals(array[0].Reference, "element"), "the reference of the stored element");
         Check(ReferenceEquals(array[1].Reference, sentinel), "the reference of the next element");
         Check(array[1].Vector == default, $"the vector of the next element: {array[1].Vector}");
+    }
+
+    // The loop polls for a GC on its back edge, which runs through the call of the finally. A poll that splits that
+    // block puts the new call of the finally behind a branch from outside the try. A Checked JIT asserts on it
+    // when the finally is not cloned: this one has more than the 15 statements that the JIT clones.
+    private static int s_touched;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Touch(int value) => s_touched += value;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool Continue(int value) => value < 3;
+
+    private static void FinallyAtEndOfLoop()
+    {
+        s_touched = 0;
+        int i = 0;
+        while (true)
+        {
+            try
+            {
+                if (!Continue(i))
+                {
+                    break;
+                }
+
+                Touch(i++);
+            }
+            finally
+            {
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+                Touch(0);
+            }
+        }
+
+        Check(s_touched == 3, $"sum of the touched values: {s_touched}");
     }
 }

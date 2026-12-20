@@ -178,7 +178,7 @@ Type* Llvm::getLlvmTypeForStruct(CORINFO_CLASS_HANDLE structHandle)
 
 // The JIT represents a direct aggregate as one value. LLVM assigns the individual
 // components to physical registers. Packed fields preserve a possible short last lane.
-Type* Llvm::getLlvmAbiType(CorInfoType type, CORINFO_CLASS_HANDLE cls, bool vectorCall)
+Type* Llvm::getLlvmAbiType(CorInfoType type, CORINFO_CLASS_HANDLE cls, bool vectorCall, bool isReturn)
 {
     if (type != CORINFO_TYPE_VALUECLASS)
     {
@@ -186,7 +186,10 @@ Type* Llvm::getLlvmAbiType(CorInfoType type, CORINFO_CLASS_HANDLE cls, bool vect
     }
 
     CorInfoType fields[4] = {};
-    CorInfoType aggregate = GetStructAbiType(cls, vectorCall ? CORINFO_LLVM_VECTORCALL_ARG : CORINFO_LLVM_NATIVE_ARG, fields);
+    // NAOT-LLVM: a result can be classified differently than an argument (Windows x64 returns Int128 in XMM0).
+    CorInfoLlvmStructUse use = isReturn ? (vectorCall ? CORINFO_LLVM_VECTORCALL_RETURN : CORINFO_LLVM_NATIVE_RETURN)
+                                        : (vectorCall ? CORINFO_LLVM_VECTORCALL_ARG : CORINFO_LLVM_NATIVE_ARG);
+    CorInfoType aggregate = GetStructAbiType(cls, use, fields);
     assert(aggregate == CORINFO_TYPE_VALUECLASS);
     if (fields[0] == static_cast<CorInfoType>(CORINFO_LLVM_FIELD_I128))
     {

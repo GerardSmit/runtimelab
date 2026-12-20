@@ -351,7 +351,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                 parameters[index] = GetAbiType(type, classifier, vectorCall, isReturn: false, out bool byRefStruct);
                 if (nativeAbi)
                 {
-                    if (vectorCall && parameters[index] > LlvmValueType.Ptr && parameters[index] != LlvmValueType.Vector128)
+                    if (vectorCall && parameters[index] > LlvmValueType.Ptr && parameters[index] is not (LlvmValueType.Vector128 or LlvmValueType.I128))
                     {
                         int count = GetStructFields(parameters[index]).Length;
                         if (count <= vectorRegisters)

@@ -30,6 +30,7 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #pragma warning(pop)
+#include "llvmjitassert.h"
 
 // Forward-declare some LLVM types to avoid including the corresponding header into each compilation unit.
 namespace llvm
@@ -519,7 +520,7 @@ private:
     NativeCallInfo getNativeCallInfo(GenTreeCall* call);
     CorInfoType GetStructAbiType(CORINFO_CLASS_HANDLE structHandle, CorInfoLlvmStructUse use,
                                   CorInfoType* fields = nullptr);
-    Type* getLlvmAbiType(CorInfoType type, CORINFO_CLASS_HANDLE cls, bool vectorCall = false);
+    Type* getLlvmAbiType(CorInfoType type, CORINFO_CLASS_HANDLE cls, bool vectorCall = false, bool isReturn = false);
     void GetTypeDescriptor(CORINFO_CLASS_HANDLE typeHandle, TypeDescriptor* pTypeDescriptor);
     const char* GetAlternativeFunctionName(int* isExported);
     bool GetExternalMethodAddress(CORINFO_METHOD_HANDLE methodHandle, CORINFO_CONST_LOOKUP* pLookup);
@@ -935,6 +936,8 @@ public:
     bool KeepIntrinsicCall(GenTreeCall* call);
     void* GetArrayInitializationData(CORINFO_FIELD_HANDLE field, unsigned size, unsigned elementSize);
     bool IsUnsupportedPInvokeCallConv(CorInfoCallConvExtension callConv) const;
+    bool IsHorizon() const;
+    bool MustCopyForwardedStructArg(GenTreeCall* call, LclVarDsc* varDsc, bool implicitByRef, target_ssize_t offset);
     bool IsMustTailCandidate(GenTreeCall* call);
     bool IsLlvmIntrinsic(NamedIntrinsic intrinsicName) const;
 

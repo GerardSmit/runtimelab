@@ -1326,6 +1326,14 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         internal static partial Task<string> TryGetAssemblyExports(string assemblyName);
 
         static JSObject _module;
+        // NAOT-LLVM: the tests of synchronous calls between JS and managed code don't run with the deputy thread of the Mono
+        // runtime. NativeAOT runs managed code on the thread which owns the JS interop, so they run on threaded builds too.
+        public static bool IsSynchronousInteropSupported => PlatformDetection.IsNotMultithreadingSupported || PlatformDetection.IsNativeAot;
+
+        // NAOT-LLVM: NativeAOT runs the tests on the main thread, which owns the JS interop of the main realm, so the stack
+        // trace of a JSException has the JavaScript frames, which another thread would omit.
+        public static bool IsJSStackTraceAvailable => !PlatformDetection.IsMultithreadingSupported || Environment.CurrentManagedThreadId == 1;
+
         public static async Task InitializeAsync()
         {
             if (_module == null)

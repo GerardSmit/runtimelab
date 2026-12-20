@@ -1469,8 +1469,6 @@ namespace System.Threading.Tests
         }
 
         [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsMultithreadingSupported))]
-        // TODO-LLVM: WebAssembly can't fence other threads, so the barrier only orders the calling thread.
-        [ActiveIssue("https://github.com/GerardSmit/runtimelab/issues/311", typeof(PlatformDetection), nameof(PlatformDetection.IsWasmThreadingSupported))]
         public void MemoryBarrierProcessWide()
         {
             // Stress MemoryBarrierProcessWide correctness using a simple AsymmetricLock

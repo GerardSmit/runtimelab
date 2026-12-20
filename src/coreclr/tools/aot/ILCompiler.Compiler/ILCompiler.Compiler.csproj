@@ -523,6 +523,7 @@
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\NodeFactory.Llvm.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\MetadataManager.Llvm.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\CompilerTypeSystemContext.Llvm.cs" />
+    <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\EETypeNode.Llvm.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmJumpStubNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmReadyToRunGenericHelperNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmReadyToRunHelperNode.cs" />

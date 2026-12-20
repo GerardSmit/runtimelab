@@ -30,8 +30,33 @@
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/MDBuilder.h"
 #pragma warning(pop)
+#include "llvmjitassert.h"
 
 #define BBNAME(prefix, index) Twine(prefix) + ((index < 10) ? "0" : "") + Twine(index)
+
+bool Llvm::IsHorizon() const
+{
+    return IsHorizonTarget(m_context->Module.getTargetTriple(), JitConfig.LlvmConsoleOz() != 0);
+}
+
+//------------------------------------------------------------------------
+// MustCopyForwardedStructArg: Must the last use of a local passed by implicit
+// reference still be copied before the call?
+//
+// Horizon marks by-value arguments as word aligned. A whole aligned local can
+// be forwarded as it is, but a field of a packed struct or an under-aligned
+// local needs a fresh, aligned copy.
+//
+bool Llvm::MustCopyForwardedStructArg(GenTreeCall* call, LclVarDsc* varDsc, bool implicitByRef, target_ssize_t offset)
+{
+    if (!IsHorizon() || call->IsUnmanaged())
+    {
+        return false;
+    }
+
+    return (offset != 0) || (!implicitByRef && !varTypeIsStruct(varDsc->TypeGet())) ||
+           (varDsc->GetLayout()->GetAlignmentRequirement(_compiler) < TARGET_POINTER_SIZE);
+}
 
 using AllocaMap = JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, llvm::AllocaInst*>;
 using InsertPoint = llvm::IRBuilderBase::InsertPoint;
@@ -683,7 +708,16 @@ void Llvm::annotateFunctions()
                     {
                         LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
                         assert(varDsc->lvIsParam);
-                        addDerefAttr(llvmFunc, varDsc->lvLlvmArgNum, varDsc->GetLayout()->GetSize());
+                        ClassLayout* layout = varDsc->GetLayout();
+                        addDerefAttr(llvmFunc, varDsc->lvLlvmArgNum, layout->GetSize());
+                        // A managed by-value copy retains the local's alignment even when its LLVM
+                        // aggregate type is packed. Explicit byrefs can point into arbitrary storage.
+                        if (IsHorizon() && !_compiler->opts.IsReversePInvoke() &&
+                            (layout->GetAlignmentRequirement(_compiler) >= TARGET_POINTER_SIZE))
+                        {
+                            llvmFunc->addParamAttr(varDsc->lvLlvmArgNum, llvm::Attribute::getWithAlignment(
+                                m_context->Context, llvm::Align(TARGET_POINTER_SIZE)));
+                        }
                     }
                 }
             }
@@ -2808,6 +2842,17 @@ void Llvm::buildIntegralConst(GenTreeIntConCommon* node)
         }
         llvm::Constant* symbolValue = symbol;
         int symbolOffset = GetSymbolOffset(symbolHandle);
+        // Resolve literals before LLVM folds their addresses into lookup tables.
+        // A separate token lets the packer retain any statically referenced copy.
+        if ((JitConfig.LlvmLazyLiterals() != 0) && symbolValue->getName().starts_with("__Str_"))
+        {
+            auto* token = getOrCreateDataSymbol(("__Rom_" + symbolValue->getName().drop_front(6)).str());
+            auto* ptr = token->getType();
+            auto resolve = m_context->Module.getOrInsertFunction("overlay_literal", ptr, ptr);
+            Value* value = _builder.CreateCall(resolve, {token});
+            mapGenTreeToValue(node, gepOrAddr(value, static_cast<target_size_t>(symbolOffset)));
+            return;
+        }
         if (symbolOffset != 0)
         {
             symbolValue = llvm::ConstantExpr::getGetElementPtr(Type::getInt8Ty(m_context->Context), symbolValue,
@@ -3086,17 +3131,21 @@ void Llvm::buildCall(GenTreeCall* call)
     }
     if (ffr != nullptr)
         _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), sveFfrTransfer(_builder)), ffr);
+    bool isTailCall = false;
     if (((call->gtCallMoreFlags & GTF_CALL_M_LLVM_TAILCALL) != 0) &&
         ffr == nullptr && canEmitMustTail(call, llvmFuncCallee.getFunctionType()) && llvm::isa<llvm::CallInst>(callValue))
     {
         m_tailCalls.push_back({llvm::cast<llvm::CallInst>(callValue), _builder.GetInsertBlock()});
+        isTailCall = true;
     }
     if (call->IsUnmanaged())
     {
         annotateNativeSignature(callValue, call);
     }
 
-    if (JitConfig.JitGcStress())
+    // A stress collection after an explicit tail call would take it out of the tail position, and recursion through
+    // such calls would then overflow the stack. The safe points of the callee are stressed instead.
+    if (JitConfig.JitGcStress() && !isTailCall)
     {
         // For async calls, this must come before the continuation is taken out of its slot below: the stress
         // helper protects the slot, while it can only keep alive one GC value passed to it (the return value).
@@ -4871,6 +4920,15 @@ llvm::CallBase* Llvm::emitGcStressCall(GenTreeCall* call, llvm::CallBase* callVa
         new llvm::GlobalVariable(m_context->Module, llvmType, false, linkage, initValue, "RhpGcStressOnceFlag");
 
     llvm::CallBase* helperCallValue = emitHelperCall(CORINFO_HELP_LLVM_STRESS_GC, {objValue, flagValue});
+
+    // The callee of a shadow tail call reuses this method's shadow frame and overwrites its header, so the frame is
+    // gone once the call returns. Collect with the shadow stack ending at the frame's start: a walk from the frame's
+    // end would read the callee's leftovers as this frame's unwind info and skip the frames of the callers.
+    if ((callValue->arg_size() > 0) && (callValue->getArgOperand(0) == getShadowStack()))
+    {
+        helperCallValue->setArgOperand(0, getShadowStackForCallee(/* isTailCall */ true));
+    }
+
     if (objValue == callValue)
     {
         callValue = helperCallValue;
@@ -4916,12 +4974,24 @@ llvm::CallBase* Llvm::emitHelperCall(
     return call;
 }
 
+//------------------------------------------------------------------------
+// helperCallAlwaysThrows: Does this helper always throw?
+//
+// Notes:
+//    Like "HelperCallProperties::AlwaysThrow", which leaves out the helper that
+//    throws "DataMisalignedException" because other Jits never call it.
+//
+static bool helperCallAlwaysThrows(CorInfoHelpFunc helperFunc)
+{
+    return Compiler::s_helperCallProperties.AlwaysThrow(helperFunc) || (helperFunc == CORINFO_HELP_THROWMISALIGN);
+}
+
 bool Llvm::canEmitHelperCallAsShadowTailCall(CorInfoHelpFunc helperFunc)
 {
     assert(helperCallHasShadowStackArg(helperFunc));
 
     // Right now the check on whether the call is in a "tail" position is simply that it won't return.
-    if (Compiler::s_helperCallProperties.AlwaysThrow(helperFunc) &&
+    if (helperCallAlwaysThrows(helperFunc) &&
         canEmitCallAsShadowTailCall(getCurrentProtectedRegionIndex() != EHblkDsc::NO_ENCLOSING_INDEX,
                                     isCurrentContextInFilter(), /* call */ nullptr))
     {
@@ -5010,7 +5080,7 @@ FunctionType* Llvm::createFunctionType()
 
     CORINFO_SIG_INFO* sig = &m_info->compMethodInfo->args;
     CorInfoType retType = getLlvmReturnType(sig->retType, sig->retTypeClass, nullptr, m_info->compCallConv);
-    Type* retLlvmType = getLlvmAbiType(retType, sig->retTypeClass, vectorCall);
+    Type* retLlvmType = getLlvmAbiType(retType, sig->retTypeClass, vectorCall, /* isReturn */ true);
 
     if (vectorCall)
     {
@@ -5112,7 +5182,7 @@ FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig, CorIn
 
     bool isReturnByRef;
     CorInfoType retType = getLlvmReturnType(pSig->retType, pSig->retTypeClass, &isReturnByRef, convention);
-    Type* retLlvmType = getLlvmAbiType(retType, pSig->retTypeClass, vectorCall);
+    Type* retLlvmType = getLlvmAbiType(retType, pSig->retTypeClass, vectorCall, /* isReturn */ true);
 
     ArrayStack<Type*> llvmParamTypes(_compiler->getAllocator(CMK_Codegen));
     if (isManagedCallConv)
@@ -5169,7 +5239,7 @@ FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig, CorIn
 FunctionType* Llvm::createFunctionTypeForCall(GenTreeCall* call, int fixedCount)
 {
     bool vectorCall = isVectorCall(call->GetUnmanagedCallConv());
-    llvm::Type* retLlvmType = getLlvmAbiType(call->gtCorInfoType, call->gtRetClsHnd, vectorCall);
+    llvm::Type* retLlvmType = getLlvmAbiType(call->gtCorInfoType, call->gtRetClsHnd, vectorCall, /* isReturn */ true);
 
     SysVArgumentRegisters registers(m_context->Module.getTargetTriple(), call->IsUnmanaged());
     ArrayStack<Type*> argVec(_compiler->getAllocator(CMK_Codegen));
@@ -5280,11 +5350,11 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
     {
         llvmFunc->setDoesNotThrow();
     }
-    if (properties.AlwaysThrow(helperFunc) && !isEmulatedEH)
+    if (helperCallAlwaysThrows(helperFunc) && !isEmulatedEH)
     {
         llvmFunc->setDoesNotReturn();
     }
-    if (properties.AlwaysThrow(helperFunc) || (helperFunc == CORINFO_HELP_THROWMISALIGN))
+    if (helperCallAlwaysThrows(helperFunc))
     {
         // The code that raises an exception is the unlikely path of a method, which also tells LLVM to place it
         // out of line.
