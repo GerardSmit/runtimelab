@@ -4,11 +4,14 @@
 Publishes the benchmarks once per compiler (the LLVM one from this repository's packages, as in
 test-packages.ps1; RyuJIT from the SDK's own packages), runs the executables in turns and prints a
 Markdown table with the best time per operation of each benchmark and the ratio to NativeAOT
-(below 1 means faster than NativeAOT).
+(below 1 means faster than NativeAOT). With a WebAssembly --rid (wasi-wasm, browser-wasm) there is no NativeAOT
+baseline: the first column is the LLVM build and the ratios are to it, so variants show the effect of a change.
 
 Examples:
   python run-bench.py --runs 3
   python run-bench.py --runs 5 --filter Dictionary --no-build
+  python run-bench.py --rid win-x86 --runs 5   # 32-bit native, with the x86 packages
+  python run-bench.py --rid wasi-wasm          # runs wasmtime
   # Also compare a build with the compiler of this checkout instead of the package's:
   python run-bench.py --llvm-variant "tree=-p:IlcToolsPath=<repo>/artifacts/bin/coreclr/windows.x64.Release/ilc-published/"
 """
@@ -24,6 +27,23 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", "..", ".."))
 IS_WINDOWS = os.name == "nt"
 EXE = ".exe" if IS_WINDOWS else ""
+
+
+def output_file(rid):
+    """The file the benchmarks run from."""
+    if rid == "wasi-wasm":
+        return "Bench.wasm"
+    if rid == "browser-wasm":
+        return "Bench.js"
+    return "Bench" + EXE
+
+
+def run_command(rid, exe, extra):
+    if rid == "wasi-wasm":
+        return ["wasmtime", "run", "-S", "http", exe] + extra
+    if rid == "browser-wasm":
+        return [os.environ.get("NODEJS_EXECUTABLE") or "node", exe] + extra
+    return [exe] + extra
 
 
 def find_package_version(packages):
@@ -57,7 +77,7 @@ def publish(args, env, package_version, name, codegen, extra):
     os.makedirs(project_dir, exist_ok=True)
     shutil.copy(os.path.join(SCRIPT_DIR, "Bench.csproj"), project_dir)
     out_dir = os.path.join(project_dir, "out")
-    exe = os.path.join(out_dir, "Bench" + EXE)
+    exe = os.path.join(out_dir, output_file(args.rid))
     if args.no_build and os.path.exists(exe):
         return exe
     if os.path.exists(out_dir):
@@ -95,7 +115,10 @@ def main():
                 "DOTNET_NOLOGO": "1", "MSBUILDDISABLENODEREUSE": "1", "DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER": "1",
                 "NUGET_PACKAGES": os.path.join(args.work, "packages")})
 
-    executables = {"ryujit": publish(args, env, package_version, "ryujit", "ryujit", [])}
+    # WebAssembly has no NativeAOT (RyuJIT) target.
+    executables = {}
+    if not args.rid.endswith("-wasm"):
+        executables["ryujit"] = publish(args, env, package_version, "ryujit", "ryujit", [])
     if not args.no_llvm:
         executables["llvm"] = publish(args, env, package_version, "llvm", "llvm", [])
     for variant in args.llvm_variant:
@@ -103,10 +126,11 @@ def main():
         executables[name] = publish(args, env, package_version, name, "llvm", props.split())
 
     best = {name: {} for name in executables}
+    reference_name = next(iter(executables))
     order = []
     for run in range(args.runs):
         for name, exe in executables.items():
-            command = [exe] + ([args.filter] if args.filter else [])
+            command = run_command(args.rid, exe, [args.filter] if args.filter else [])
             # Above other work on the machine, such as builds, which would otherwise add noise.
             flags = subprocess.HIGH_PRIORITY_CLASS if IS_WINDOWS else 0
             output = subprocess.run(command, capture_output=True, text=True, check=False, creationflags=flags).stdout
@@ -121,10 +145,12 @@ def main():
             print(f"run {run + 1}/{args.runs}: {name} done", file=sys.stderr, flush=True)
 
     names = list(executables)
-    lines = ["| Benchmark | NativeAOT (ns) | " + " | ".join(f"{n} (ns) | {n} / NativeAOT" for n in names[1:]) + " |",
+    reference_title = "NativeAOT" if reference_name == "ryujit" else reference_name
+    header = [f"{reference_title} (ns)"] + [c for n in names[1:] for c in (f"{n} (ns)", f"{n} / {reference_title}")]
+    lines = ["| Benchmark | " + " | ".join(header) + " |",
              "|---|---:|" + "---:|---:|" * (len(names) - 1)]
     for bench in order:
-        reference = best["ryujit"].get(bench)
+        reference = best[reference_name].get(bench)
         cells = [f"{reference:.3f}" if reference is not None else "n/a"]
         for name in names[1:]:
             value = best[name].get(bench)

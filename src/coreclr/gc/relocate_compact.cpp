@@ -25,10 +25,16 @@ void memcopy (uint8_t* dmem, uint8_t* smem, size_t size)
     {
         do
         {
-            ((PTR_PTR)dmem)[0] = ((PTR_PTR)smem)[0];
-            ((PTR_PTR)dmem)[1] = ((PTR_PTR)smem)[1];
-            ((PTR_PTR)dmem)[2] = ((PTR_PTR)smem)[2];
-            ((PTR_PTR)dmem)[3] = ((PTR_PTR)smem)[3];
+            // NAOT-LLVM: Load the group before storing it so LLVM can use
+            // block transfers even when the source and destination overlap.
+            const auto first  = ((PTR_PTR)smem)[0];
+            const auto second = ((PTR_PTR)smem)[1];
+            const auto third  = ((PTR_PTR)smem)[2];
+            const auto fourth = ((PTR_PTR)smem)[3];
+            ((PTR_PTR)dmem)[0] = first;
+            ((PTR_PTR)dmem)[1] = second;
+            ((PTR_PTR)dmem)[2] = third;
+            ((PTR_PTR)dmem)[3] = fourth;
             dmem += sz4ptr;
             smem += sz4ptr;
         }

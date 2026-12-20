@@ -28,6 +28,12 @@ namespace ILCompiler
         public bool LlvmInt128ByValue { get; set; }
         public bool LlvmPairedSingles { get; set; }
         public bool LlvmAlignUnwindPointers { get; set; }
+        /// <summary>
+        /// Whether the writable data slot of a MethodTable holds its RuntimeType cache directly
+        /// ("Internal.Runtime.EmbeddedInlineTypeCache"), for embedded targets whose type data is writable.
+        /// </summary>
+        public bool InlineTypeCache { get; set; }
+        public int WritableDataField => (int)Internal.Runtime.EETypeField.ETF_WritableData;
 
         /// <summary>
         /// The struct classifier of the target. It is set by the host (ILCompiler.RyuJit's "LlvmStructClassifiers"),

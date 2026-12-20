@@ -214,11 +214,15 @@ namespace ILCompiler
             var exactMethodInstantiations = new ExactMethodInstantiationsNode(nativeReferencesTableNode);
             header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.ExactMethodInstantiationsHashtable), exactMethodInstantiations);
 
-            var genericsTypesHashtableNode = new GenericTypesHashtableNode(nativeReferencesTableNode);
-            header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.GenericsHashtable), genericsTypesHashtableNode);
+            // NAOT-LLVM: Only the type loader queries these reverse maps. Dispatch cells still need NativeReferences.
+            if ((_options & MetadataManagerOptions.OmitTypeLoaderLookups) == 0)
+            {
+                var genericsTypesHashtableNode = new GenericTypesHashtableNode(nativeReferencesTableNode);
+                header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.GenericsHashtable), genericsTypesHashtableNode);
 
-            var genericMethodsHashtableNode = new GenericMethodsHashtableNode(nativeReferencesTableNode);
-            header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.GenericMethodsHashtable), genericMethodsHashtableNode);
+                var genericMethodsHashtableNode = new GenericMethodsHashtableNode(nativeReferencesTableNode);
+                header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.GenericMethodsHashtable), genericMethodsHashtableNode);
+            }
 
             var genericVirtualMethodTableNode = new GenericVirtualMethodTableNode(commonFixupsTableNode);
             header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.GenericVirtualMethodTable), genericVirtualMethodTableNode);
@@ -232,8 +236,11 @@ namespace ILCompiler
             var genericTypesTemplatesMapNode = new GenericTypesTemplateMap(commonFixupsTableNode);
             header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.TypeTemplateMap), genericTypesTemplatesMapNode);
 
-            var staticsInfoHashtableNode = new StaticsInfoHashtableNode(nativeReferencesTableNode, nativeStaticsTableNode);
-            header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.StaticsInfoHashtable), staticsInfoHashtableNode);
+            if ((_options & MetadataManagerOptions.OmitTypeLoaderLookups) == 0) // NAOT-LLVM: type loader lookup only.
+            {
+                var staticsInfoHashtableNode = new StaticsInfoHashtableNode(nativeReferencesTableNode, nativeStaticsTableNode);
+                header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.StaticsInfoHashtable), staticsInfoHashtableNode);
+            }
 
             var virtualInvokeMapNode = new ReflectionVirtualInvokeMapNode(commonFixupsTableNode);
             header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.VirtualInvokeMap), virtualInvokeMapNode);
@@ -1449,5 +1456,6 @@ namespace ILCompiler
         // NAOT-LLVM: leave the hash codes of composite types (generic instantiations, arrays, pointers, byrefs) out of
         // their MethodTables; the runtime computes them from the components.
         OmitCompositeTypeHashCodes = 0x100,
+        OmitTypeLoaderLookups = 0x200, // NAOT-LLVM: closed-world embedded builds without System.Private.TypeLoader.
     }
 }

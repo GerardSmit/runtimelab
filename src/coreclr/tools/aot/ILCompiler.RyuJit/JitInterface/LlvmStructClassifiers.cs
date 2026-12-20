@@ -28,12 +28,16 @@ namespace Internal.JitInterface
             public LlvmValueType ClassifyNativeStruct(TypeDesc type, bool isReturn, bool vectorCall)
             {
                 // "__int128" exists only on 64-bit targets. LLVM's i128 follows the C ABI there: an even register pair
-                // on ARM64, two registers or a 16-byte aligned stack slot on SysV x64, and on Windows x64 by reference,
-                // returned in XMM0.
-                if (int128ByValue && type.Context.Target.PointerSize == 8 && type is DefType defType &&
+                // on ARM64, two registers or a 16-byte aligned stack slot on SysV x64. LLVM splits an i128 into two
+                // registers on Windows x64, but the C ABI passes it by reference and returns it in XMM0 (a vector).
+                TargetDetails target = type.Context.Target;
+                if (int128ByValue && target.PointerSize == 8 && type is DefType defType &&
                     defType.GetTypeDefinition() is MetadataType { Module: var module } && module == type.Context.SystemModule &&
                     Int128FieldLayoutAlgorithm.IsIntegerType(defType))
                 {
+                    if (target.IsWindows)
+                        return isReturn ? LlvmValueType.Vector128 : LlvmValueType.Void;
+
                     return LlvmValueType.I128;
                 }
 

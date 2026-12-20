@@ -25,6 +25,9 @@ For DS source `eng/embedded/nds/profile.sh min` before building the SDK.
 The DS host uses a 960 KiB window, 16 KiB main stack and an expanded ARM9
 load region in a local copy of Calico's linker script.
 
+See [code overlays](../overlays/README.md) to check a DS memory budget,
+plan banks or stream selected methods from storage (NitroFS on the DS).
+
 ```bash
 smoke=eng/embedded/package-smoke
 dotnet build "$smoke/PackageSmoke.csproj" -c Release \
@@ -49,6 +52,29 @@ Stage -2 means startup. Stages 1-4 cover runtime checks, LINQ, exceptions and
 JSON. Stages 40 and 41 follow serialization and deserialization. Stages 5-9
 precede Yield, Delay, Run, cancellation and waiting for finalizers.
 For PSP and Vita read the emulator's stdout or ClibPrintf log.
+The host ends its output with `PackageSmoke exit <code>`.
+
+## Emulator tests
+
+[Hello](tests/Hello/Hello.cs) checks console output, exceptions, the GC,
+generics, interface dispatch, strings, Int64 math and P/Invoke. For consoles
+with an emulator runner in [eng/embedded/emulator](../emulator) (the DS, with
+melonDS), one command builds, links and runs the tests that the runner lists
+and checks for exit code 100. On the DS those are Hello, with the host's
+default window of 960 KiB, and PackageSmoke, with a 1024 KiB window
+(`emulator_link` in the runner). It needs the same ILC, SDK and console toolchain as above,
+Xvfb, and the system packages that `emulator_packages` in the runner lists.
+CI runs it after the SDK build.
+
+```bash
+export ILC=/path/to/ilc SDK=/path/to/aotsdk
+bash eng/embedded/emulator/test-smoke.sh nds
+```
+
+The DS host copies its standard output to the no$gba debug port, which melonDS
+prints on its own standard output. libnds already sends the standard error
+there. `run.sh` fails a test on another exit code, when the DS powers off, and
+after a timeout (`EMULATOR_TIMEOUT`, 300 seconds by default).
 
 ## Instruction validation
 
@@ -196,6 +222,29 @@ WasmSimd can pass via scalar fallback. Inspect the emitted instructions to
 check hardware SIMD use. The 3DS thunk pool contains four static blocks of
 63 entry points each. Exhaustion returns an allocation failure.
 
+## 3DS size builds
+
+Set `LLVM_OPTIMIZATION=Oz` when running `compile.sh horizon`. The Horizon
+backend preserves word alignment on naturally aligned managed struct
+arguments passed by value. For size builds it also shares the runtime
+allocation helper when a size-optimized method calls the same helper
+more than once. A single allocation site keeps its inline fast path.
+Methods marked `AggressiveOptimization` keep their fast paths too.
+
+For external Clang builds using `--codegenopt:Target=armv6k-unknown-linux-gnueabihf`,
+pass `--codegenopt:LlvmConsoleOz=1` to ILC as well as `-Oz` to Clang.
+The ILC switch opts this triple into the Horizon alignment and allocation
+rules. Use the same calling convention for every managed module.
+
+When linking externally with devkitARM, write a linker map alongside the
+ELF with the same base name (for example, `-Wl,-Map,app.map`). Run these
+steps before packaging, as in [link.sh](link.sh).
+
+```bash
+python3 eng/embedded/package-smoke/specialize-arm-unwind.py horizon app.elf
+python3 eng/embedded/validate-instructions.py horizon app.elf --strict
+```
+
 ## Console code generation
 
 These measurements use the same PackageSmoke input and SDK per target. The
@@ -248,7 +297,8 @@ bash "$smoke/link.sh" "$target"
 
 The check inspects managed object files for local-exec TLS relocations and
 a compact copy method. The ROM checks both directions of overlap and
-self-copy. Each timed sample copies 512 unaligned blocks of 8 KiB. The
+self-copy. It also forwards a struct from a packed field at offset one.
+Each timed sample copies 512 unaligned blocks of 8 KiB. The
 display shows elapsed milliseconds followed by the sample number. The
 last line should read `PackageSmoke 100 0`.
 

@@ -19,7 +19,8 @@ add_subdirectory(datadescriptor)
 # finalizer thread) can cooperate with the GC without a hijack mechanism.
 set(LLVM_RUNTIME_SOURCES ${COMMON_RUNTIME_SOURCES})
 if(CLR_CMAKE_TARGET_EMBEDDED)
-  list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/embedded/HardwareExceptions.cpp)
+  list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/embedded/HardwareExceptions.cpp
+    ${NATIVEAOT_RUNTIME_DIR}/embedded/IdleCollection.cpp)
 else()
   if(CLR_CMAKE_TARGET_UNIX)
     list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/unix/cgroupcpu.cpp)
@@ -115,18 +116,6 @@ add_custom_command(
           -I"${NATIVEAOT_RUNTIME_DIR}/Llvm" "${ASM_OFFSETS_CSPP}" >"${CMAKE_CURRENT_BINARY_DIR}/AsmOffsets.cs"
 )
 
-# NAOT-LLVM: Keep the native runtime and managed compiler experiments independent.
-if(CLR_CMAKE_TARGET_NDS)
-  foreach(target Runtime.Llvm Runtime.Llvm.GC.Workstation)
-    if(NAOT_NDS_RUNTIME_OZ)
-      target_compile_options(${target} PRIVATE -Oz)
-    endif()
-    if(NAOT_NDS_RUNTIME_THUMB)
-      target_compile_options(${target} PRIVATE -mthumb)
-    endif()
-  endforeach()
-endif()
-
 # NAOT-LLVM: Optimize the DS runtime across translation units, retaining a
 # native archive for devkitARM's GNU linker and its Calico linker script.
 if(CLR_CMAKE_TARGET_NDS AND NAOT_NDS_LTO)
@@ -157,3 +146,18 @@ install_bootstrapper_object(bootstrapper.Llvm aotsdk)
 add_library(bootstrapperdll.Llvm OBJECT ${NATIVEAOT_RUNTIME_DIR}/../Bootstrap/main.cpp)
 target_compile_definitions(bootstrapperdll.Llvm PRIVATE TARGET_LLVM NATIVEAOT_DLL)
 install_bootstrapper_object(bootstrapperdll.Llvm aotsdk)
+
+# NAOT-LLVM: Use the same code size options for the GC, startup objects and
+# libraries linked into a cartridge. Managed methods have their own options.
+if(CLR_CMAKE_TARGET_NDS)
+  foreach(target Runtime.Llvm Runtime.Llvm.GC.Workstation Runtime.Llvm.ServerGC Runtime.Llvm.GC.Server
+                 System.Native aotminipal EmulatedExceptionHandling NativeExceptionHandling
+                 standalonegc-disabled.Llvm bootstrapper.Llvm bootstrapperdll.Llvm)
+    if(NAOT_NDS_RUNTIME_OZ)
+      target_compile_options(${target} PRIVATE -Oz)
+    endif()
+    if(NAOT_NDS_RUNTIME_THUMB)
+      target_compile_options(${target} PRIVATE -mthumb)
+    endif()
+  endforeach()
+endif()

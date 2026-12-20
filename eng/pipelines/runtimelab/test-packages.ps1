@@ -93,7 +93,7 @@ function Get-NodeExecutable
 # "$EntryFile" is the JS file to run for an application which is started from JS.
 # "$Dehydrated" tells whether the compiler should dehydrate the data of the application (IlcDehydrate).
 # "$EhModel" is the exception handling model that the compiler must have been asked for, when it is not the default.
-function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @(), [string]$Variant = "", [string]$EhModel = "")
+function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @(), [string]$Variant = "", [string]$EhModel = "", [string[]]$WasiArgs = @())
 {
     # The project lives in a subdirectory so that the package cache (see NuGet.config above) is not
     # picked up by the default item globs of the project.
@@ -156,8 +156,8 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
         {
             # WebAssembly exceptions are off by default in wasmtime.
             $EngineArgs = $EhModel -eq "wasm" ? @("-W", "exceptions=y") : @()
-            Write-Host "Running: wasmtime run $EngineArgs -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 $(Join-Path $PublishDir "$ProjectName.wasm")"
-            $Output = & wasmtime run @EngineArgs -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 (Join-Path $PublishDir "$ProjectName.wasm") 2>&1 | ForEach-Object { "$_" }
+            Write-Host "Running: wasmtime run $EngineArgs -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 $WasiArgs $(Join-Path $PublishDir "$ProjectName.wasm")"
+            $Output = & wasmtime run @EngineArgs -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 @WasiArgs (Join-Path $PublishDir "$ProjectName.wasm") 2>&1 | ForEach-Object { "$_" }
         }
         $ExitCode = $LastExitCode
 
@@ -243,7 +243,7 @@ else
         # WASI emulates exceptions by default; WasmEnableExceptionHandling=true selects WebAssembly exceptions.
         Test-Application "smoke-test" "SmokeTest" -Variant "-wasm-eh" -PublishArgs "-p:WasmEnableExceptionHandling=true" -EhModel "wasm"
     }
-    if ($TargetOS -eq "wasi" -and $AppConfig -eq "Release")
+    if (!$IsNative -and $AppConfig -eq "Release")
     {
         # Publish each mode from scratch so the test exercises the linked runtime callback table.
         foreach ($Mode in "full", "thin")
@@ -255,6 +255,11 @@ else
     Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $DehydratesByDefault
     # Server-side rendering of Razor components to HTML (HtmlRenderer), without a web server.
     Test-Application "smoke-test-ssr" "SsrSmokeTest" -Dehydrated $DehydratesByDefault
+    if (!$IsNative)
+    {
+        # A WebApplication with MapRazorComponents on a server that takes the requests in process instead of listening.
+        Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" -WasiArgs @("--dir", "${WorkDir}::/")
+    }
     if ($IsNative)
     {
         # Optimizing for size turns on dehydration on Windows too.
@@ -295,6 +300,29 @@ else
         if ($env:WORKERD -or (Get-Command workerd -ErrorAction SilentlyContinue))
         {
             Test-Application "smoke-test-workers" "WorkersSmokeTest" "run-in-workerd.mjs"
+            if ($AppConfig -eq "Release")
+            {
+                # A default publish of a Workers app optimizes the module with wasm-opt (the linker then keeps the relocations
+                # for it) and publishes no native debug info, which a Worker cannot use and must not upload.
+                $WorkersPublishDir = Join-Path $WorkDir "publish" "smoke-test-workers"
+                if (Test-Path (Join-Path $WorkersPublishDir "dotnet.native.debug.wasm"))
+                {
+                    Write-Error "A default publish of a Cloudflare Workers application published dotnet.native.debug.wasm"
+                }
+                $LinkResponseFile = Get-ChildItem (Join-Path $WorkDir "smoke-test-workers" "obj") -Recurse -Filter "link.rsp" -File | Select-Object -First 1
+                if (!$LinkResponseFile -or !($LinkResponseFile | Select-String -SimpleMatch -Quiet "-Wl,--emit-relocs"))
+                {
+                    Write-Error "A default publish of a Cloudflare Workers application did not run wasm-opt (WasmOptimizeModule)"
+                }
+                # The configuration the build writes for Wrangler and workerd, next to the published files.
+                foreach ($File in "wrangler.jsonc", "workerd.capnp")
+                {
+                    if (!(Test-Path (Join-Path $WorkersPublishDir $File)))
+                    {
+                        Write-Error "Publishing a Cloudflare Workers application did not produce $File"
+                    }
+                }
+            }
         }
         else
         {

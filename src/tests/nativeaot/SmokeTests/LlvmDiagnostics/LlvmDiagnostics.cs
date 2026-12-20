@@ -42,6 +42,10 @@ internal static class Program
                     return ReadAddress((int*)1);
                 case "overflow":
                     return Recurse(0);
+                case "shadowoverflow":
+                    return RecurseOnShadowStack(0);
+                case "mixedoverflow":
+                    return RecurseWithLargeFrame(0);
                 case "tracer":
                     return TraceParent(int.Parse(args[1]));
                 default:
@@ -70,6 +74,8 @@ internal static class Program
         }
         RunChild("fault", null, "AccessViolationException");
         RunChild("overflow", null, "StackOverflowException");
+        RunChild("shadowoverflow", null, "StackOverflowException");
+        RunChild("mixedoverflow", null, "StackOverflowException");
         return 100;
     }
 
@@ -378,5 +384,50 @@ internal static class Program
         buffer[0] = (byte)depth;
         int next = Recurse(depth + 1);
         return buffer[next & 1023];
+    }
+
+    // References whose address is taken live on the shadow stack, so these frames use more of the shadow stack
+    // than of the native one. Small frames overflow into the guard page at the end of the shadow stack, while
+    // frames larger than a page check the limit, also when a small frame left the stack in the guard zone.
+    [InlineArray(16)]
+    private struct SmallShadowFrame
+    {
+        private object _element;
+    }
+
+    [InlineArray(1024)]
+    private struct LargeShadowFrame
+    {
+        private object _element;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Fill(Span<object> frame, int depth)
+    {
+        frame[depth % frame.Length] = frame.Length;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int RecurseOnShadowStack(int depth)
+    {
+        SmallShadowFrame frame = default;
+        Fill(frame, depth);
+        return RecurseOnShadowStack(depth + 1) + (frame[depth % 16] != null ? 1 : 0);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int RecurseWithLargeFrame(int depth)
+    {
+        LargeShadowFrame frame = default;
+        Fill(frame, depth);
+        return RecurseWithSmallFrame(depth + 1) + (frame[depth % 1024] != null ? 1 : 0);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int RecurseWithSmallFrame(int depth)
+    {
+        SmallShadowFrame frame = default;
+        Fill(frame, depth);
+        return RecurseWithLargeFrame(depth + 1) + (frame[depth % 16] != null ? 1 : 0);
     }
 }

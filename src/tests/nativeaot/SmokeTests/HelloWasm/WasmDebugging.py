@@ -3,11 +3,20 @@
 
 import os
 import sys
+import traceback
 import lldb
 
 # When set (e.g. to "connect://localhost:1234"), the tests attach to a "wasmtime run -g <port>" gdbstub
 # instead of launching wasmtime under LLDB (the latter does not work on Windows).
 gdb_remote_url = os.environ.get('WASM_DEBUGGING_GDB_REMOTE')
+
+# Set for the build with optimizations: methods are inlined there, and what is tied to unoptimized code (stepping) is not
+# checked.
+optimized_build = os.environ.get('WASM_DEBUGGING_OPTIMIZED') == '1'
+
+# When set to "stepping", only the stepping test runs: it is the one that needs a launched program, while the others need the
+# stub of the debugger of wasmtime (see "WasmDebuggingTestLauncher.sh").
+only_test = os.environ.get('WASM_DEBUGGING_ONLY')
 
 # This will be called by LLDB when the .py file is loaded.
 def __lldb_init_module(debugger, internal_dict):
@@ -21,7 +30,13 @@ def __lldb_init_module(debugger, internal_dict):
         debugger.HandleCommand('settings set target.disable-aslr false')
         debugger.HandleCommand('b Main')
         debugger.HandleCommand('r')
-    run_wasm_debugging_tests(debugger)
+    try:
+        run_wasm_debugging_tests(debugger)
+    except BaseException:
+        # An error in the script ends LLDB quietly, with the code of a success.
+        traceback.print_exc(file=sys.stdout)
+        print('==== WASM debugging tests crashed ====')
+        exit_with_code(3)
 
 def run_wasm_debugging_tests(debugger):
     print('==== Commencing WASM debugging testing ====')
@@ -32,27 +47,42 @@ def run_wasm_debugging_tests(debugger):
         print('==== WASM debugging tests setup failed ====')
         exit_with_code(2)
 
-    test_basic_types_display(target, process, thread)
-    test_enum_display(target, process, thread)
-    test_by_ref_display(target, process, thread)
-    test_pointer_display(target, process, thread)
-    test_string_display(target, process, thread)
-    test_basic_array_display(target, process, thread)
-    test_complex_array_display(target, process, thread)
-    test_basic_multi_dimensional_array_display(target, process, thread)
-    test_simple_struct_display(target, process, thread)
-    test_simple_class_display(target, process, thread)
-    test_derived_class_display(target, process, thread)
-    test_recursive_class_display(target, process, thread)
-    test_struct_instance_method(target, process, thread)
-    test_class_instance_method(target, process, thread)
-    test_variables(target, process, thread);
-    test_source_file_resolved(target, process, thread)
-    test_mapped_source_file_resolved(target, process, thread)
-    test_inlined_code(target, process, thread)
-    test_funclets(target, process, thread)
-    test_static_fields(target, process, thread)
-    test_multiple_documents(target, process, thread)
+    if only_test == 'stepping':
+        test_stepping(target, process, thread)
+    elif optimized_build:
+        # Optimized code does not keep the values of the parameters of the other tests, which are all inlined; what
+        # these check is what optimized code adds: inlined frames, funclets that LLVM can inline, several documents.
+        test_inlined_code(target, process, thread)
+        test_funclets(target, process, thread)
+        test_fault_funclet(target, process, thread)
+        test_call_lines(target, process, thread)
+        test_multiple_documents(target, process, thread)
+    else:
+        test_basic_types_display(target, process, thread)
+        test_enum_display(target, process, thread)
+        test_by_ref_display(target, process, thread)
+        test_pointer_display(target, process, thread)
+        test_string_display(target, process, thread)
+        test_basic_array_display(target, process, thread)
+        test_complex_array_display(target, process, thread)
+        test_basic_multi_dimensional_array_display(target, process, thread)
+        test_simple_struct_display(target, process, thread)
+        test_simple_class_display(target, process, thread)
+        test_derived_class_display(target, process, thread)
+        test_recursive_class_display(target, process, thread)
+        test_struct_instance_method(target, process, thread)
+        test_class_instance_method(target, process, thread)
+        test_variables(target, process, thread);
+        test_source_file_resolved(target, process, thread)
+        test_mapped_source_file_resolved(target, process, thread)
+        test_inlined_code(target, process, thread)
+        test_funclets(target, process, thread)
+        test_fault_funclet(target, process, thread)
+        test_call_lines(target, process, thread)
+        test_static_fields(target, process, thread)
+        test_multiple_documents(target, process, thread)
+        test_stepping(target, process, thread)
+
 
     if all_tests_passed:
         print('==== All WASM debugging tests passed ====')
@@ -97,6 +127,10 @@ def set_up_break_breakpoint(target):
 
     dbp = target.BreakpointCreateByName('Break')
     if dbp.num_locations == 0:
+        # Optimized code has no declaration of "Debugger.Break" to find it by; its symbol is there.
+        target.BreakpointDelete(dbp.GetID())
+        dbp = target.BreakpointCreateByRegex('Debugger__Break$')
+    if dbp.num_locations == 0:
         print(f'Failed to set up {dbp}')
         return False
     dbp.SetOneShot(bool(gdb_remote_url))
@@ -106,7 +140,18 @@ def set_up_break_breakpoint(target):
 def is_in_debugger_break(frame):
     return 'Debugger__Break' in (frame.GetFunctionName() or '')
 
-def continue_process(target, process):
+def continue_process(target, process, anchor=None):
+    # In optimized code (and when only one test runs) the tests that are not run still hit "Debugger.Break": "anchor" is the
+    # method that the test starts in, and the process continues to its first stop.
+    continue_process_once(target, process)
+    if (optimized_build or only_test) and anchor is not None:
+        thread = process.GetSelectedThread()
+        for _ in range(200):
+            if any(anchor in (thread.GetFrameAtIndex(i).GetFunctionName() or '') for i in range(thread.GetNumFrames())):
+                return
+            continue_process_once(target, process)
+
+def continue_process_once(target, process):
     thread = process.GetSelectedThread()
     if gdb_remote_url and is_in_debugger_break(thread.GetFrameAtIndex(0)):
         # Workaround: with wasmtime's gdbstub, breakpoints stop being reported after a single step, and LLDB
@@ -265,29 +310,123 @@ def test_mapped_source_file_resolved(target, process, thread):
 
 def test_inlined_code(target, process, thread):
     start_test('test_inlined_code')
-    continue_process(target, process)
+    continue_process(target, process, 'TestInlinedCode')
     # The callee is only inlined in optimized code; in both cases it should be the selected frame, followed by its caller.
-    if not check_frame(thread.GetFrameAtIndex(1), 'InlinedCallee', 55, [('value', '3')]):
+    callee_frame = thread.GetFrameAtIndex(1)
+    # The optimizer folds the parameter into the value of the local, which is all that is left of them.
+    if not check_frame(callee_frame, 'InlinedCallee', source_line('"doubled" should be "6"'),
+                       [('doubled', '6')] if optimized_build else [('value', '3'), ('doubled', '6')]):
         return
-    if not check_frame(thread.GetFrameAtIndex(2), 'TestInlinedCode', 47, []):
+    if optimized_build and not callee_frame.IsInlined():
+        fail_test('"InlinedCallee" is not an inlined frame')
+        return
+    if not check_frame(thread.GetFrameAtIndex(2), 'TestInlinedCode', source_line('InlinedCallee(p1 + '), []):
         return
 
     continue_process(target, process)
-    if not check_frame(thread.GetSelectedFrame(), 'TestInlinedCode', 48, [('result', '7')]):
+    if not check_frame(thread.GetSelectedFrame(), 'TestInlinedCode', source_line('"result" should be equal to "7"'),
+                       [] if optimized_build else [('result', '7')]):
         return
     pass_test()
 
 def test_funclets(target, process, thread):
     start_test('test_funclets')
     # There is no "Debugger.Break" in the filter, stop at its line instead.
-    filter_bp = target.BreakpointCreateByLocation('WasmDebugging.cs', 67)
+    filter_line = source_line('when (Filter(frameLocal))')
+    filter_bp = target.BreakpointCreateByLocation('WasmDebugging.cs', filter_line)
     filter_bp.SetOneShot(True)
+    continue_process(target, process, 'TestFunclets')
+    # In optimized code "p1" is dead in the funclets: it has no home on the shadow frame the funclets see, and is listed as
+    # optimized out. The finally of an optimized method is cloned for the normal path, which leaves a "fault" funclet.
+    filter_variables = [('frameLocal', '5')] if optimized_build else [('p1', '4'), ('frameLocal', '5')]
+    unavailable_variables = ['p1'] if optimized_build else []
+    if not check_frame(thread.GetSelectedFrame(), 'Filter', filter_line, filter_variables, unavailable_variables):
+        return
+
+    # The exception is caught inside of the try of the finally, so there is no exceptional path through it: the
+    # finally of optimized code runs in the method itself, from the copy that the normal path has.
     continue_process(target, process)
-    if not check_frame(thread.GetSelectedFrame(), 'Filter', 67, [('p1', '4'), ('frameLocal', '5')]):
+    if not check_frame(thread.GetSelectedFrame(), 'TestFunclets' if optimized_build else 'Finally',
+                       source_line('"TestFunclets$Finally"'), [('p1', '4')] if optimized_build else [('p1', '4'), ('frameLocal', '6')]):
+        return
+    pass_test()
+
+def test_fault_funclet(target, process, thread):
+    start_test('test_fault_funclet')
+    # An exception that leaves the try runs the finally from the unwind code of the method. Optimized code has a copy of
+    # the finally for the normal path, which leaves the handler of the exceptional path to be a "fault".
+    continue_process(target, process, 'TestFault')
+    handler_frame = thread.GetFrameAtIndex(1)
+    handler_name = handler_frame.GetFunctionName() or ''
+    kind = 'Fault' if optimized_build else 'Finally'
+    # LLVM can inline the funclet, in which case its frame is the one of the method (and of "kind", if it shows its own).
+    if ('TestFault' not in handler_name) or (not optimized_build and kind not in handler_name):
+        fail_test(f'"{handler_name}" is not the handler of "TestFault"')
+        return
+    if not check_frame(handler_frame, 'TestFault', source_line('"TestFault$Finally"'), []):
+        return
+
+    # The code that calls the funclet has the line of the handler, not line zero ("not user code"), up to the caller.
+    for index in range(2, thread.GetNumFrames()):
+        frame = thread.GetFrameAtIndex(index)
+        name = frame.GetFunctionName() or ''
+        print(f'Inspecting: {frame}')
+        if frame.line_entry.line == 0:
+            fail_test(f'unexpected line zero in "{name}"')
+            return
+        if 'Program__Main' in name:
+            break
+    pass_test()
+
+def test_stepping(target, process, thread):
+    start_test('test_stepping')
+    continue_process(target, process, 'TestStepping')
+    if optimized_build or gdb_remote_url:
+        # Stepping follows the lines of unoptimized code, and needs LLDB to launch the program: the stub of the debugger
+        # of wasmtime does not step the way LLDB asks it to.
+        print('Skipped')
+        pass_test()
+        return
+
+    first_line = source_line('The debugger steps over')
+    debugger = target.GetDebugger()
+    debugger.SetAsync(False)
+    # The stop is in "Debugger.Break", which has no line information: get back to the caller first.
+    thread.StepOut()
+    for line in [first_line + 1, first_line + 2]:
+        thread.StepOver()
+        if not check_frame(thread.GetFrameAtIndex(0), 'TestStepping', line, []):
+            return
+
+    thread.StepInto()
+    if not check_frame(thread.GetFrameAtIndex(0), 'SteppingCallee', source_line('int tripled = value * 3;'), [('value', '7')]):
+        return
+    thread.StepOver()
+    if not check_frame(thread.GetFrameAtIndex(0), 'SteppingCallee', source_line('return tripled;'), [('tripled', '21')]):
+        return
+    thread.StepOut()
+    if not check_frame(thread.GetFrameAtIndex(0), 'TestStepping', first_line + 2, []):
+        return
+    pass_test()
+
+def test_call_lines(target, process, thread):
+    start_test('test_call_lines')
+    # The line of a call is the one of the call instruction. C# has one sequence point for the statement, so these are
+    # within the multi-line statement (the compiler gives each call its own line when its IL has sequence points between).
+    first_line = source_line('CallLinesHolder holder = new()')
+    last_line = source_line('GC.KeepAlive(holder)')
+    continue_process(target, process, 'TestCallLines')
+    if not check_frame(thread.GetFrameAtIndex(1), 'CallLinesCallee', source_line('See "TestCallLines"'), [('value', '1')]):
+        return
+    caller = thread.GetFrameAtIndex(2)
+    if 'TestCallLines' not in (caller.GetFunctionName() or '') or not first_line <= caller.line_entry.line < last_line:
+        fail_test(f'unexpected caller: "{caller.GetFunctionName()}" at line {caller.line_entry.line} (expected the statement at lines {first_line}-{last_line - 1})')
         return
 
     continue_process(target, process)
-    if not check_frame(thread.GetSelectedFrame(), 'Finally', 73, [('p1', '4'), ('frameLocal', '6')]):
+    caller = thread.GetFrameAtIndex(2)
+    if 'TestCallLines' not in (caller.GetFunctionName() or '') or not first_line <= caller.line_entry.line < last_line:
+        fail_test(f'unexpected caller: "{caller.GetFunctionName()}" at line {caller.line_entry.line} (expected the statement at lines {first_line}-{last_line - 1})')
         return
     pass_test()
 
@@ -313,8 +452,9 @@ def test_static_fields(target, process, thread):
 def test_multiple_documents(target, process, thread):
     start_test('test_multiple_documents')
     # Code with "#line" directives is attributed to the document they name, including code inlined from another method.
-    continue_process(target, process)
-    if not check_frame(thread.GetFrameAtIndex(1), 'DocumentsCallee', 2001, [('value', '3'), ('tripled', '9')]):
+    continue_process(target, process, 'TestMultipleDocuments')
+    # The values are constants, which optimized code folds.
+    if not check_frame(thread.GetFrameAtIndex(1), 'DocumentsCallee', 2001, [] if optimized_build else [('value', '3'), ('tripled', '9')]):
         return
     if not check_file(thread.GetFrameAtIndex(1), 'WasmDebuggingRedirected.cs'):
         return
@@ -324,17 +464,26 @@ def test_multiple_documents(target, process, thread):
         return
 
     continue_process(target, process)
-    if not check_frame(thread.GetSelectedFrame(), 'TestMultipleDocuments', 16, [('result', '10')]):
+    if not check_frame(thread.GetSelectedFrame(), 'TestMultipleDocuments', 16, [] if optimized_build else [('result', '10')]):
         return
     if not check_file(thread.GetSelectedFrame(), 'WasmDebuggingDocuments.cs'):
         return
 
     continue_process(target, process)
-    if not check_frame(thread.GetSelectedFrame(), 'TestMultipleDocuments', 3001, [('result', '11')]):
+    if not check_frame(thread.GetSelectedFrame(), 'TestMultipleDocuments', 3001, [] if optimized_build else [('result', '11')]):
         return
     if not check_file(thread.GetSelectedFrame(), 'WasmDebuggingRedirected.cs'):
         return
     pass_test()
+
+def source_line(text):
+    # The line of the test source that contains "text"; the tests do not depend on the position of the lines.
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'WasmDebugging.cs')
+    with open(path, encoding='utf-8') as source:
+        for number, line in enumerate(source, 1):
+            if text in line:
+                return number
+    raise Exception(f'"{text}" is not in "{path}"')
 
 def check_file(frame, file_name):
     actual_file_name = frame.line_entry.file.basename
@@ -343,15 +492,24 @@ def check_file(frame, file_name):
         return False
     return True
 
-def check_frame(frame, function_name, line, expected_values):
+def check_frame(frame, function_name, line, expected_values, unavailable_values=()):
     print(f'Inspecting: {frame}')
-    if function_name not in (frame.GetFunctionName() or '') or frame.line_entry.line != line:
+    # The function name is one name or the names to choose from.
+    names = function_name if isinstance(function_name, tuple) else (function_name,)
+    actual_function_name = frame.GetFunctionName() or ''
+    if not any(name in actual_function_name for name in names) or frame.line_entry.line != line:
         fail_test(f'unexpected location: "{frame.GetFunctionName()}" at line {frame.line_entry.line} (expected "{function_name}" at line {line})')
         return False
+    visible_variables = [variable.GetName() for variable in frame.GetVariables(True, True, False, True)]
     for (name, value) in expected_values:
         actual_value_as_string = frame.GetValueForVariablePath(name).GetValue()
         if actual_value_as_string != value:
-            fail_test(f'unexpected "{name}": "{actual_value_as_string}" (expected "{value}")')
+            fail_test(f'unexpected "{name}": "{actual_value_as_string}" (expected "{value}"); the frame has {visible_variables}')
+            return False
+    for name in unavailable_values:
+        # Described, without a value.
+        if (name not in visible_variables) or (frame.GetValueForVariablePath(name).GetValue() is not None):
+            fail_test(f'"{name}" should be listed as optimized out; the frame has {visible_variables}')
             return False
     return True
 
@@ -362,6 +520,7 @@ def start_test(name):
     global current_test_name
     current_test_name = name
     print(f'== [{name}] started')
+    sys.stdout.flush()
 
 def end_test(success, details):
     global current_test_name

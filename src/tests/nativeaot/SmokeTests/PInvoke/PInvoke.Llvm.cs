@@ -80,11 +80,13 @@ namespace PInvokeTests
         private static IntPair Swap(IntPair value) => new IntPair { X = value.Y, Y = value.X };
 
         static partial void TestNativeCallingConventions();
+        static unsafe partial void TestInt128NativeAbi();
         static unsafe partial void TestWindowsCallingConventions();
 
         private static unsafe void TestStructAbi()
         {
             TestNativeCallingConventions();
+            TestInt128NativeAbi();
             TestWindowsCallingConventions();
 
             IntPair pair = new IntPair { X = 5, Y = 7 };
