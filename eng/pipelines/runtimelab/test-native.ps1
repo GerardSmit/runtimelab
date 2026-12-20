@@ -60,6 +60,12 @@ try
         Test-NativeProject $Project
     }
 
+    # TODO-LLVM: Link the C host of the static library test with the Unix linker too.
+    if ($IsWindows)
+    {
+        Test-NativeProject 'StaticLibrary'
+    }
+
     # Check the ordered COFF sections before the linker merges them into the final image.
     if ($IsWindows)
     {

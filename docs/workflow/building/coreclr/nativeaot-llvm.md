@@ -30,9 +30,10 @@ The native test script builds the P/Invoke and shared library dependencies, then
 | `IlcMaxLlvmModuleCount` | Limits compilation units. ILC partitions method and data bitcode separately. Ordered sections and image-relative references stay together. |
 | `NativeDebugSymbols` | Enables CodeView on Windows or DWARF on Unix. The platform linker produces the final debug artifacts. |
 | `IlcDehydrate` | Compresses initialization data with the same default as regular NativeAOT: on by default, but on Windows only when set to `true` or with `OptimizationPreference=Size`. Set to `false` to turn it off. Applies to x64 and Arm64 targets with relative pointers. Mach-O x64 requires absolute pointers for cross-module references, so it is never dehydrated. |
-| `NativeLib` | Use `Shared` for a library with unmanaged exports or `Static` for an archive of the generated objects and library bootstrapper. |
+| `NativeLib` | Use `Shared` for a library with unmanaged exports or `Static` for an archive of the generated objects and library bootstrapper. Both export the `UnmanagedCallersOnly` methods that have an entry point (`IlcExportUnmanagedEntrypoints` defaults to `true` for them; an executable has to ask for it). The runtime starts on the first call of an export. |
+| `WasmImportLinkage` | Only selects a host import on WebAssembly. A P/Invoke that has it is an ordinary P/Invoke on native targets. |
 
-For static linking, retain the archive's module registration data with `/WHOLEARCHIVE` on Windows or `--whole-archive` with an ELF linker. Link the matching runtime, exception, GC and platform libraries from the SDK. The archive alone does not include them.
+For static linking, retain the archive's module registration data with `/WHOLEARCHIVE` on Windows or `--whole-archive` with an ELF linker. Link the matching runtime, exception, GC and platform libraries from the SDK. The archive alone does not include them. The [StaticLibrary smoke test](../../../../src/tests/nativeaot/SmokeTests/StaticLibrary/StaticLibrary.csproj) links the archive into a C host this way on Windows and calls its exports.
 
 ## Runtime and platform coverage
 
