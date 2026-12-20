@@ -2830,6 +2830,14 @@ bool Llvm::mayPhysicallyThrow(GenTree* node)
         }
     }
 
+    // Codegen checks the alignment of an atomic access it cannot prove aligned, and throws
+    // "DataMisalignedException" from the check (see "emitAtomicForAddress").
+    if (node->OperIs(GT_XADD, GT_XORR, GT_XAND, GT_XCHG, GT_CMPXCHG) && !atomicsAcceptMisalignedAddresses() &&
+        !isAddressAligned(node->AsIndir()->Addr(), genTypeSize(node)))
+    {
+        return true;
+    }
+
     if (node->OperIs(GT_LCLHEAP))
     {
         // This is supposed to throw SO, but we don't implement that currently.

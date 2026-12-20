@@ -4883,12 +4883,24 @@ llvm::CallBase* Llvm::emitHelperCall(
     return call;
 }
 
+//------------------------------------------------------------------------
+// helperCallAlwaysThrows: Does this helper always throw?
+//
+// Notes:
+//    Like "HelperCallProperties::AlwaysThrow", which leaves out the helper that
+//    throws "DataMisalignedException" because other Jits never call it.
+//
+static bool helperCallAlwaysThrows(CorInfoHelpFunc helperFunc)
+{
+    return Compiler::s_helperCallProperties.AlwaysThrow(helperFunc) || (helperFunc == CORINFO_HELP_THROWMISALIGN);
+}
+
 bool Llvm::canEmitHelperCallAsShadowTailCall(CorInfoHelpFunc helperFunc)
 {
     assert(helperCallHasShadowStackArg(helperFunc));
 
     // Right now the check on whether the call is in a "tail" position is simply that it won't return.
-    if (Compiler::s_helperCallProperties.AlwaysThrow(helperFunc) &&
+    if (helperCallAlwaysThrows(helperFunc) &&
         canEmitCallAsShadowTailCall(getCurrentProtectedRegionIndex() != EHblkDsc::NO_ENCLOSING_INDEX,
                                     isCurrentContextInFilter(), /* call */ nullptr))
     {
@@ -5247,11 +5259,11 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
     {
         llvmFunc->setDoesNotThrow();
     }
-    if (properties.AlwaysThrow(helperFunc) && !isEmulatedEH)
+    if (helperCallAlwaysThrows(helperFunc) && !isEmulatedEH)
     {
         llvmFunc->setDoesNotReturn();
     }
-    if (properties.AlwaysThrow(helperFunc) || (helperFunc == CORINFO_HELP_THROWMISALIGN))
+    if (helperCallAlwaysThrows(helperFunc))
     {
         // The code that raises an exception is the unlikely path of a method, which also tells LLVM to place it
         // out of line.
