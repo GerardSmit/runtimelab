@@ -1,0 +1,5 @@
+# Deploys the JS baseline Worker: "wrangler deploy -c wrangler-js.toml" in this directory (see README.md).
+name = "naot-llvm-test-httpbench-js"
+main = "js-worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
