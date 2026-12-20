@@ -92,7 +92,7 @@ function Get-NodeExecutable
 # Publishes the application in the directory "$SourceName" next to this script and runs it.
 # "$EntryFile" is the JS file to run for an application which is started from JS.
 # "$Dehydrated" tells whether the compiler should dehydrate the data of the application (IlcDehydrate).
-function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @(), [string]$Variant = "")
+function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @(), [string]$Variant = "", [string[]]$WasiArgs = @())
 {
     # The project lives in a subdirectory so that the package cache (see NuGet.config above) is not
     # picked up by the default item globs of the project.
@@ -139,8 +139,8 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
         }
         else
         {
-            Write-Host "Running: wasmtime run -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 $(Join-Path $PublishDir "$ProjectName.wasm")"
-            $Output = & wasmtime run -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 (Join-Path $PublishDir "$ProjectName.wasm") 2>&1 | ForEach-Object { "$_" }
+            Write-Host "Running: wasmtime run -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 $WasiArgs $(Join-Path $PublishDir "$ProjectName.wasm")"
+            $Output = & wasmtime run -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 @WasiArgs (Join-Path $PublishDir "$ProjectName.wasm") 2>&1 | ForEach-Object { "$_" }
         }
         $ExitCode = $LastExitCode
 
@@ -228,6 +228,11 @@ else
     Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $DehydratesByDefault
     # Server-side rendering of Razor components to HTML (HtmlRenderer), without a web server.
     Test-Application "smoke-test-ssr" "SsrSmokeTest" -Dehydrated $DehydratesByDefault
+    if (!$IsNative)
+    {
+        # A WebApplication with MapRazorComponents on a server that takes the requests in process instead of listening.
+        Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" -WasiArgs @("--dir", "${WorkDir}::/")
+    }
     if ($IsNative)
     {
         # Optimizing for size turns on dehydration on Windows too.
