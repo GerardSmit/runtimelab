@@ -207,8 +207,8 @@ else()
     )
     list(APPEND COMMON_RUNTIME_SOURCES
       ${GC_DIR}/wasm/gcenv.wasm.cpp
-      wasm/PalCreateDump.cpp
-      wasm/cgroupcpu.cpp
+      Llvm/PalCreateDump.cpp
+      Llvm/cgroupcpu.cpp
     )
   endif()
 
@@ -231,8 +231,8 @@ else()
       ${GC_DIR}/embedded/embeddedwindow.cpp
       embedded/PalEmbedded.cpp
       ${EMBEDDED_PLATFORM_SOURCES}
-      wasm/PalCreateDump.cpp
-      wasm/cgroupcpu.cpp
+      Llvm/PalCreateDump.cpp
+      Llvm/cgroupcpu.cpp
     )
     include_directories(${GC_DIR}/embedded embedded)
   endif()
@@ -316,7 +316,7 @@ if (CLR_CMAKE_TARGET_ARCH_WASM)
   # NAOT-LLVM: a threaded build (WasmEnableThreads) runs finalizers on a finalizer thread, like other targets.
   if (NOT CMAKE_USE_PTHREADS)
     list(REMOVE_ITEM COMMON_RUNTIME_SOURCES FinalizerHelpers.cpp)
-    list(APPEND COMMON_RUNTIME_SOURCES ${ARCH_SOURCES_DIR}/FinalizerHelpers.SingleThreaded.cpp)
+    list(APPEND COMMON_RUNTIME_SOURCES Llvm/FinalizerHelpers.SingleThreaded.cpp)
   endif()
   list(APPEND COMMON_RUNTIME_SOURCES
     ${ARCH_SOURCES_DIR}/PalWasm.cpp
