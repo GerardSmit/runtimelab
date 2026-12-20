@@ -359,6 +359,7 @@ public:
     void FinishDebugInfo();
     static void EmitObjectDebugInfo(llvm::Module& module, StringRef fileName);
     void InlineRuntimeHelpers();
+    void AlignTightLoops();
 };
 
 class Llvm
@@ -585,6 +586,7 @@ private:
     void lowerStoreLcl(GenTreeLclVarCommon* storeLclNode);
     void lowerFieldOfDependentlyPromotedStruct(GenTree* node);
     void lowerCall(GenTreeCall* callNode);
+    bool tryUnrollSpanHelper(GenTreeCall* callNode);
     void lowerRethrow(GenTreeCall* callNode);
     void lowerIndir(GenTreeIndir* indirNode);
     void lowerIndirAlignment(GenTreeIndir* indir);
@@ -775,6 +777,10 @@ private:
     bool isWasm() const
     {
         return m_context->Module.getTargetTriple().isWasm();
+    }
+    bool isI386() const
+    {
+        return m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86;
     }
     llvm::Align getAddressAlignment(GenTree* addr);
     void setLocalFieldAccessAlignment(Value* lclAddrValue, unsigned lclOffs, Instruction* loadOrStore);

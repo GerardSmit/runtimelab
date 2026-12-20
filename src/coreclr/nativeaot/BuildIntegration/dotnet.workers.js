@@ -14,7 +14,9 @@
 //   time changes, whichever request that is in. With concurrent requests, the timer a request waits for can belong to a
 //   request that has ended (or that replaced it), so the request waits for a timer that never fires and Workers cancel it
 //   as hung. The timers of the runtime are therefore shared: "runWithRuntimeJobs" gives each request its own timers for
-//   them, and the first to fire runs the job.
+//   them, and the first to fire runs the job. A timer that is due when no request is in progress runs at the start of the
+//   next request; Workers run no code between requests, so work that must run then needs "ctx.waitUntil" or a Durable
+//   Object alarm.
 //
 // The runtime can start in the global scope, while Workers evaluate the module (a top-level await), or in the first
 // request. In the global scope, the CPU time of the start counts towards the Worker's startup and not towards the first
@@ -126,7 +128,7 @@ function shareTimers() {
 
     globalThis.setTimeout = function (callback, delay, ...args) {
         if (typeof callback !== "function") return setTimer.call(globalThis, callback, delay, ...args);
-        const timer = { callback, args, delay, fired: false };
+        const timer = { callback, args, due: Date.now() + (Number(delay) || 0), fired: false };
         // The id is the id of the timer of the request that set it.
         timer.id = setTimer.call(globalThis, () => fire(timer), delay);
         sharedTimers.set(timer.id, timer);
@@ -189,7 +191,8 @@ class RequestTimers {
             }
             for (const timer of sharedTimers.values()) {
                 if (!this.#timers.has(timer)) {
-                    this.#timers.set(timer, setTimer.call(globalThis, () => fire(timer), timer.delay));
+                    // The time that is left; a timer that became due between requests runs at the start of the next one.
+                    this.#timers.set(timer, setTimer.call(globalThis, () => fire(timer), Math.max(0, timer.due - Date.now())));
                 }
             }
             await new Promise(resolve => this.#resolve = resolve);

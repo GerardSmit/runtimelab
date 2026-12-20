@@ -411,6 +411,13 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                 return true;
             }
 
+            if (type == LlvmValueType.I128) // NAOT-LLVM: two general registers, or the stack as a whole.
+            {
+                if (gpLeft >= 2)
+                    gpLeft -= 2;
+                return true;
+            }
+
             int gp = 0, sse = 0;
             foreach (LlvmValueType field in GetStructFields(type))
             {
