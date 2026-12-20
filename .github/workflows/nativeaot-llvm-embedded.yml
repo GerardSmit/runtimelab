@@ -46,7 +46,8 @@ permissions:
 
 concurrency:
   group: nativeaot-llvm-embedded-${{ github.ref }}
-  cancel-in-progress: true
+  # Push runs finish; later pushes wait as a single pending run. Pull requests cancel superseded runs.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 # The LLVM version of the clang that compiles the runtime, the one that the LLVM JIT is built with.
 env:

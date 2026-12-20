@@ -454,12 +454,20 @@ class RuntimeHelpers
         ir.CreateRet(ir.CreateCall(helper, args));
     }
 
+    // Tell LLVM that the access is to a known region of memory (see "LlvmMemoryRegion").
+    template <typename T>
+    T* inRegion(T* access, LlvmMemoryRegion region)
+    {
+        access->setMetadata(llvm::LLVMContext::MD_tbaa, GetMemoryRegionTag(module.getContext(), region));
+        return access;
+    }
+
     // Like the native barriers, which read the bounds and tables without any ordering, these are plain
     // loads: the GC changes them only while the managed threads are suspended, and LLVM can then reuse
     // them within a method between safe points.
     Value* loadTable(StringRef name)
     {
-        return ir.CreateLoad(ptr, module.getOrInsertGlobal(name, ptr));
+        return inRegion(ir.CreateLoad(ptr, module.getOrInsertGlobal(name, ptr)), LlvmMemoryRegion::GcTable);
     }
 
     Value* inRange(Value* address, StringRef low, StringRef high)
@@ -492,7 +500,8 @@ class RuntimeHelpers
         auto* done = block(fn, "done");
         // Publish the object: on weakly ordered targets, its initialization must be visible to
         // any thread that observes the reference. GC references are always pointer-aligned.
-        llvm::StoreInst* store = ir.CreateAlignedStore(ref, dst, llvm::Align(TARGET_POINTER_SIZE));
+        llvm::StoreInst* store = inRegion(ir.CreateAlignedStore(ref, dst, llvm::Align(TARGET_POINTER_SIZE)),
+                                          LlvmMemoryRegion::Heap);
         store->setAtomic(llvm::AtomicOrdering::Release);
         if (checked)
         {
@@ -508,9 +517,10 @@ class RuntimeHelpers
         ir.CreateCondBr(ir.CreateIsNotNull(table), watch, check);
         ir.SetInsertPoint(watch);
         Value* entry = tableByte(table, dst, 12);
-        ir.CreateCondBr(ir.CreateIsNull(ir.CreateLoad(ir.getInt8Ty(), entry)), mark, check);
+        ir.CreateCondBr(ir.CreateIsNull(inRegion(ir.CreateLoad(ir.getInt8Ty(), entry), LlvmMemoryRegion::GcCard)), mark,
+                        check);
         ir.SetInsertPoint(mark);
-        ir.CreateStore(ir.getInt8(0xff), entry);
+        inRegion(ir.CreateStore(ir.getInt8(0xff), entry), LlvmMemoryRegion::GcCard);
         ir.CreateBr(check);
         ir.SetInsertPoint(check);
 #endif
@@ -528,12 +538,14 @@ class RuntimeHelpers
             cardByte = ir.CreateXor(cardByte, sizeof(uint32_t) - 1);
         }
         Value* address = ir.CreateGEP(ir.getInt8Ty(), loadTable("g_card_table"), cardByte);
-        ir.CreateCondBr(ir.CreateICmpEQ(ir.CreateLoad(ir.getInt8Ty(), address), ir.getInt8(0xff)), done, dirty);
+        ir.CreateCondBr(ir.CreateICmpEQ(inRegion(ir.CreateLoad(ir.getInt8Ty(), address), LlvmMemoryRegion::GcCard),
+                                        ir.getInt8(0xff)),
+                        done, dirty);
         ir.SetInsertPoint(dirty);
-        ir.CreateStore(ir.getInt8(0xff), address);
+        inRegion(ir.CreateStore(ir.getInt8(0xff), address), LlvmMemoryRegion::GcCard);
 #ifdef TARGET_64BIT
         Value* bundle = tableByte(loadTable("g_card_bundle_table"), dst, 21);
-        ir.CreateStore(ir.getInt8(0xff), bundle);
+        inRegion(ir.CreateStore(ir.getInt8(0xff), bundle), LlvmMemoryRegion::GcCard);
 #endif
         ir.CreateBr(done);
         ir.SetInsertPoint(done);

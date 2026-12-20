@@ -56,6 +56,10 @@ target_compile_definitions(Runtime.Llvm.ServerGC PRIVATE FEATURE_SVR_GC)
 target_link_libraries(Runtime.Llvm.ServerGC PRIVATE llvm_gc_svr_descriptor)
 add_library(EmulatedExceptionHandling STATIC ${NATIVEAOT_RUNTIME_DIR}/Llvm/ExceptionHandling/ExceptionHandling.Emulated.cpp)
 add_library(NativeExceptionHandling STATIC NativeExceptionHandling.cpp)
+if(CLR_CMAKE_TARGET_WIN32 AND CLR_CMAKE_TARGET_ARCH_AMD64)
+  # Capturing and restoring the nonvolatile registers for the direct unwind to a landing pad.
+  target_sources(NativeExceptionHandling PRIVATE amd64/NativeExceptionHandling.asm)
+endif()
 if(CLR_CMAKE_TARGET_UNIX)
   target_compile_options(NativeExceptionHandling PRIVATE -fexceptions)
   # FailedAllocation throws from managed code through the native allocation helper.

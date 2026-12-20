@@ -310,6 +310,20 @@ struct FunctionInfo;
 struct InlineeDebugInfo;
 
 class TypeDebugInfoModule;
+// The regions of memory that LLVM is told apart by type-based alias metadata. Two accesses tagged with different
+// regions never alias. Only accesses whose region is known are tagged, the rest may alias anything.
+enum class LlvmMemoryRegion : uint8_t
+{
+    Heap,        // Memory managed code reaches through a pointer: objects, statics, and the frame of an address-exposed local
+    Shadow,      // The slot of a local on the shadow frame whose address is never taken
+    RuntimeData, // Runtime state that managed code does not reach through a pointer: the stack limit, the exception flag
+    GcTable,     // The globals the write barrier reads: the heap bounds and the card, bundle and write watch tables
+    GcCard,      // The card, card bundle and write watch table bytes
+    Count
+};
+
+llvm::MDNode* GetMemoryRegionTag(llvm::LLVMContext& context, LlvmMemoryRegion region);
+
 class SingleThreadedCompilationContext
 {
 public:
@@ -407,6 +421,7 @@ private:
     JitHashTable<ThrowHelperKey, ThrowHelperKey, ThrowHelperCode> m_throwHelperBlocksMap;
     JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_hostImportCalls; // Calls to imports the host may not provide.
     JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_arrayLengthLoads; // Loads of an array or string length.
+    JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, LlvmMemoryRegion> m_indirRegions; // Known regions of indirections.
     jitstd::vector<PhiPair> m_phiPairs;
     jitstd::vector<std::pair<llvm::CallInst*, llvm::BasicBlock*>> m_tailCalls;
     FunctionInfo* m_functions;
@@ -564,6 +579,7 @@ public:
     void AddUnhandledExceptionHandler();
     bool NeedsSingleEntryTryRegions() const;
     void MarkLoopsForGcPolls();
+    bool isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree);
     void InsertEntryGcPoll();
     BasicBlock* getEntryGcPollBlock(ArrayStack<BasicBlock*>& callBlocks);
     void Lower();
@@ -682,6 +698,7 @@ private:
     AllocaInst* createLocalAlloca(LclVarDsc* varDsc, Type* llvmType);
     void initializeBlocks();
     void generateLateProlog();
+    void convertShadowStackCheckToProbe();
     void emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, bool mayStartAboveLimit);
     void generateUnwindBlocks();
     void generateBlocks();
@@ -763,6 +780,8 @@ private:
         GenTreeIndir* indir, Type* llvmType, Value* addrValue, Value* dataValue, bool isUnaligned, bool isAtomic);
     bool isIndirAddressAligned(GenTreeIndir* indir);
     void annotateIndirLoad(GenTreeIndir* indir, Instruction* load);
+    void setIndirRegion(GenTreeIndir* indir, Instruction* access);
+    void setRegion(Instruction* access, LlvmMemoryRegion region);
     bool isGcPollTrapLoad(GenTreeIndir* indir);
     void emitVolatileBlockFence(bool isLoad);
     bool orderedVolatileAccesses() const;
@@ -823,6 +842,7 @@ private:
 
     Value* consumeAddressAndEmitNullCheck(GenTreeIndir* indir);
     void emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenTree* indir));
+    GenTree* getNullCheckBase(GenTree* addr);
     bool isAddressNullOrValid(GenTree* addr);
     void emitAlignmentCheckForAddress(GenTree* addr, Value* addrValue, unsigned alignment DEBUGARG(GenTree* indir));
     Value* emitAtomicForAddress(GenTree*                             addr,

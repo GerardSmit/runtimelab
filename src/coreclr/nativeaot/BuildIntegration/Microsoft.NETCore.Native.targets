@@ -148,6 +148,14 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- These LLVM options are public and supported. -->
     <WasmEnableJSBigIntIntegration Condition="'$(WasmEnableJSBigIntIntegration)' == ''">true</WasmEnableJSBigIntIntegration>
     <WasmEnableNonTrappingFloatToIntConversions Condition="'$(WasmEnableNonTrappingFloatToIntConversions)' == ''">true</WasmEnableNonTrappingFloatToIntConversions>
+    <!-- NAOT-LLVM: The baseline of WebAssembly features, which all engines of the supported targets have. The code of the
+         application names them instead of relying on the default CPU of the toolchain. The prebuilt runtime libraries and
+         the C library use them whatever the settings. -->
+    <WasmEnableBulkMemory Condition="'$(WasmEnableBulkMemory)' == ''">true</WasmEnableBulkMemory>
+    <WasmEnableSignExtension Condition="'$(WasmEnableSignExtension)' == ''">true</WasmEnableSignExtension>
+    <WasmEnableMutableGlobals Condition="'$(WasmEnableMutableGlobals)' == ''">true</WasmEnableMutableGlobals>
+    <WasmEnableMultivalue Condition="'$(WasmEnableMultivalue)' == ''">true</WasmEnableMultivalue>
+    <WasmEnableReferenceTypes Condition="'$(WasmEnableReferenceTypes)' == ''">true</WasmEnableReferenceTypes>
     <!-- NAOT-LLVM: Use SIMD128 on browser and WASI unless the application targets a scalar engine. -->
     <WasmEnableSIMD Condition="'$(WasmEnableSIMD)' == '' and ('$(_targetOS)' == 'browser' or '$(_targetOS)' == 'wasi') and !$(IlcInstructionSet.Contains('-simd128'))">true</WasmEnableSIMD>
     <IlcInstructionSet Condition="'$(WasmEnableSIMD)' == 'true' and '$(IlcInstructionSet)' == ''">simd128</IlcInstructionSet>
@@ -238,6 +246,15 @@ The .NET Foundation licenses this file to you under the MIT license.
     </ManagedBinary>
   </ItemDefinitionGroup>
 
+  <!-- NAOT-LLVM: The features of the baseline, with the names of the LLVM target features. -->
+  <ItemGroup Condition="'$(_targetArchitecture)' == 'wasm'">
+    <_WasmBaselineFeature Include="bulk-memory;bulk-memory-opt" Enabled="$(WasmEnableBulkMemory)" />
+    <_WasmBaselineFeature Include="sign-ext" Enabled="$(WasmEnableSignExtension)" />
+    <_WasmBaselineFeature Include="mutable-globals" Enabled="$(WasmEnableMutableGlobals)" />
+    <_WasmBaselineFeature Include="multivalue" Enabled="$(WasmEnableMultivalue)" />
+    <_WasmBaselineFeature Include="reference-types" Enabled="$(WasmEnableReferenceTypes)" />
+  </ItemGroup>
+
   <!-- The properties below need to be defined only after we've found the correct runtime package reference -->
   <Target Name="SetupProperties" DependsOnTargets="$(IlcSetupPropertiesDependsOn)">
     <!-- NAOT-LLVM: Link-time optimization of WASI applications (IlcLlvmLto). -->
@@ -253,6 +270,11 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- NAOT-LLVM: Workers run JS on a single thread and start applications through the JS runtime. -->
     <Error Condition="'$(WasmCloudflareWorkers)' == 'true' and ('$(_targetOS)' != 'browser' or '$(DotNetJsApi)' != 'true' or '$(WasmEnableThreads)' == 'true')"
            Text="WasmCloudflareWorkers needs a single-threaded browser application started through the JS runtime (DotNetJsApi)." />
+    <!-- NAOT-LLVM: Threads need the bulk memory instructions, and exceptions of WebAssembly need "exnref". -->
+    <Error Condition="'$(WasmEnableThreads)' == 'true' and '$(WasmEnableBulkMemory)' != 'true'"
+           Text="WasmEnableThreads needs WasmEnableBulkMemory." />
+    <Error Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm' and ('$(WasmEnableMultivalue)' != 'true' or '$(WasmEnableReferenceTypes)' != 'true')"
+           Text="WebAssembly exception handling needs WasmEnableMultivalue and WasmEnableReferenceTypes." />
     <!-- NAOT-LLVM: The GC segment layout of WebAssembly applications, see WasmGCSegmentLayout in docs/using-nativeaot/browser-size.md. -->
     <Error Condition="'$(WasmGCSegmentLayout)' != '' and '$(WasmGCSegmentLayout)' != 'small' and '$(WasmGCSegmentLayout)' != 'large'"
            Text="WasmGCSegmentLayout must be 'small' or 'large'." />
@@ -596,6 +618,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CompileWasmArgs Condition="'$(NativeDebugSymbols)' == 'true'">$(CompileWasmArgs) -g3</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableNonTrappingFloatToIntConversions)' == 'true'">$(CompileWasmArgs) -mnontrapping-fptoint</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableSIMD)' == 'true'">$(CompileWasmArgs) -msimd128</CompileWasmArgs>
+      <CompileWasmArgs>$(CompileWasmArgs) @(_WasmBaselineFeature->WithMetadataValue('Enabled', 'true')->'-m%(Identity)', ' ') @(_WasmBaselineFeature->WithMetadataValue('Enabled', 'false')->'-mno-%(Identity)', ' ')</CompileWasmArgs> <!-- NAOT-LLVM -->
       <CompileWasmArgs Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'">$(CompileWasmArgs) -fwasm-exceptions</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm' and '$(WasmEnableLegacyExceptionHandling)' != 'true'">$(CompileWasmArgs) -mllvm -wasm-use-legacy-eh=false</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableThreads)' == 'true'">$(CompileWasmArgs) -pthread</CompileWasmArgs>
@@ -944,7 +967,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <!-- The functions from the compiler do not name their target features, so "-msimd128" and "-pthread" do not reach them. -->
       <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+simd128" Condition="'$(WasmEnableSIMD)' == 'true'" />
       <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+atomics" Condition="'$(WasmEnableThreads)' == 'true'" />
-      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+bulk-memory" Condition="'$(WasmEnableThreads)' == 'true'" />
+      <CustomLinkerArg Include="@(_WasmBaselineFeature->WithMetadataValue('Enabled', 'true')->'$(_WasmLldArgPrefix)-mllvm=-mattr=+%(Identity)')" />
+      <CustomLinkerArg Include="@(_WasmBaselineFeature->WithMetadataValue('Enabled', 'false')->'$(_WasmLldArgPrefix)-mllvm=-mattr=-%(Identity)')" />
       <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+exception-handling" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
       <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+multivalue" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
       <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+reference-types" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />

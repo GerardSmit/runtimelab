@@ -300,7 +300,7 @@ Compiler::Compiler(ArenaAllocator*       arena,
     , impPendingBlockMembers(CompAllocator(arena, CMK_Generic))
     , impSpillCliquePredMembers(CompAllocator(arena, CMK_Generic))
     , impSpillCliqueSuccMembers(CompAllocator(arena, CMK_Generic))
-#ifndef TARGET_LLVM
+#ifndef TARGET_LLVM // NAOT-LLVM: the LLVM Jit has no code generator or emitter
     , genIPmappings(CompAllocator(arena, CMK_DebugInfo))
     , genRichIPmappings(CompAllocator(arena, CMK_DebugInfo))
 #endif // !TARGET_LLVM
@@ -382,7 +382,7 @@ Compiler::Compiler(ArenaAllocator*       arena,
 
     if (!compIsForInlining())
     {
-#ifndef TARGET_LLVM
+#ifndef TARGET_LLVM // NAOT-LLVM: the LLVM Jit has no code generator or emitter
         codeGen = getCodeGenerator(this);
 #endif // !TARGET_LLVM
         hashBv::Init(this);
@@ -396,7 +396,7 @@ Compiler::Compiler(ArenaAllocator*       arena,
     }
     else
     {
-#ifndef TARGET_LLVM
+#ifndef TARGET_LLVM // NAOT-LLVM: the LLVM Jit has no code generator or emitter
         codeGen = nullptr;
 #endif // !TARGET_LLVM
     }
@@ -1312,7 +1312,7 @@ void Compiler::compStartup()
 #endif
 
     /* Initialize the emitter */
-#ifndef TARGET_LLVM
+#ifndef TARGET_LLVM // NAOT-LLVM: the LLVM Jit has no code generator or emitter
     emitter::emitInit();
 #endif // !TARGET_LLVM
 
@@ -1352,7 +1352,7 @@ void Compiler::compShutdown()
     DisplayNowayAssertMap();
 #endif // MEASURE_NOWAY
 
-#ifndef TARGET_LLVM
+#ifndef TARGET_LLVM // NAOT-LLVM: the LLVM Jit has no code generator or emitter
     /* Shut down the emitter */
 
     emitter::emitDone();
@@ -2250,7 +2250,7 @@ void Compiler::compInitOptions(JitFlags* jitFlags)
     else
     {
         verbose = false;
-#ifndef TARGET_LLVM
+#ifndef TARGET_LLVM // NAOT-LLVM: the LLVM Jit has no code generator or emitter
         codeGen->setVerbose(false);
 #endif // !TARGET_LLVM
     }
@@ -2735,7 +2735,7 @@ void Compiler::compInitOptions(JitFlags* jitFlags)
         verbose         = true;
         verboseTrees    = shouldUseVerboseTrees();
         verboseSsa      = shouldUseVerboseSsa();
-#ifndef TARGET_LLVM
+#ifndef TARGET_LLVM // NAOT-LLVM: the LLVM Jit has no code generator or emitter
         codeGen->setVerbose(true);
 #endif // !TARGET_LLVM
     }
@@ -2866,7 +2866,7 @@ void Compiler::compInitOptions(JitFlags* jitFlags)
     }
 
 #ifdef DEBUG
-#ifndef TARGET_LLVM
+#ifndef TARGET_LLVM // NAOT-LLVM: the LLVM Jit has no code generator or emitter
     assert(!codeGen->isGCTypeFixed());
 #endif // !TARGET_LLVM
     opts.compGcChecks = (JitConfig.JitGCChecks() != 0) || compStressCompile(STRESS_GENERIC_VARN, 5);

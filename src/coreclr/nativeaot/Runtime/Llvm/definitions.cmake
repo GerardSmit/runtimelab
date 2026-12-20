@@ -37,6 +37,6 @@ function(configure_llvm_runtime_target target)
   endif()
   if(MSVC)
     # The FCall macros use "__VA_OPT__".
-    target_compile_options(${target} PRIVATE /Zc:preprocessor)
+    target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/Zc:preprocessor>)
   endif()
 endfunction()

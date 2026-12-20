@@ -1,5 +1,6 @@
 # NAOT-LLVM: the embedded platform family: systems without virtual memory, signals, a dynamic linker or procfs, on newlib
-# or a similar C library (Nintendo DS, 3DS, PS Vita, PSP, GameCube, Wii and Wii U, and bare-metal or RTOS boards would share it).
+# or a similar C library (Nintendo DS, 3DS, Switch, PS Vita, PSP, GameCube, Wii and Wii U, and bare-metal or RTOS boards
+# would share it).
 # An embedded platform is any CLR_CMAKE_TARGET_OS with a CMake toolchain file in eng/native/embedded, which
 # gen-buildsys.sh passes to CMake. They are cross compiled with bare-metal toolchains, so the target also names the host.
 # An embedded platform whose CPU is AArch64 (the toolchain file's CMAKE_SYSTEM_PROCESSOR) builds the runtime with the

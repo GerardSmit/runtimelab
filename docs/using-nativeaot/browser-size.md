@@ -113,6 +113,14 @@ For the Blazor template, the default list saves 11.5 KB of the brotli download (
 
 The compiler favors smaller code over faster code, for example by inlining less. The app can run slower.
 
+### WebAssembly SIMD
+
+```xml
+<WasmEnableSIMD>false</WasmEnableSIMD>
+```
+
+Browser and WASI builds use WebAssembly SIMD by default. It adds 35-41 KB to `dotnet.native.wasm` (0.6-1.4% of the brotli download). In return, span and vector paths run 2 to 10 times faster (`Span.IndexOf` on 16 MiB: 1.7 ms against 17.8 ms), and a Workers request that searches and compares 1 MiB buffers uses 5-6 ms of CPU instead of 44-47 ms. Set the property to `false` only for a runtime without SIMD or when every byte counts and the app does not process much data.
+
 ### Native debug symbols
 
 ```xml
@@ -191,6 +199,10 @@ Start the runtime in the global scope of the Worker's module (a top-level `await
 | global scope, each route called once there | 61 to 120 ms | 1.6% | 14 ms |
 
 Issue #241 has the measurements.
+
+Only call routes that do no I/O and set no timers in the global scope. Do not call a route that does I/O there and catch the refusal: the refused call is the timer of `HttpClient`'s timeout, and every later request to that route is then cancelled as hung. The first request to an I/O route in each isolate costs about 25 ms of CPU for compiling its code, and later ones about 2 ms. A Worker that keeps ICU (`InvariantGlobalization=false`) does not start yet (#538).
+
+[Cloudflare Workers HTTP benchmark](workers-benchmark.md) has the upload size, latency, CPU time and memory of the size options on Cloudflare and in workerd.
 
 ### GC segment layout
 
