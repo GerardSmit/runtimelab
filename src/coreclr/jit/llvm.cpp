@@ -1238,6 +1238,7 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     {
         context->InlineRuntimeHelpers();
     }
+    context->AlignTightLoops();
     if (methodOrder != nullptr)
     {
         // Move definitions to the start in --order sequence. Leave unlisted methods in
