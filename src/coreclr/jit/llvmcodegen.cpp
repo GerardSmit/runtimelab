@@ -3358,6 +3358,28 @@ void Llvm::setRegion(Instruction* access, LlvmMemoryRegion region)
 }
 
 //------------------------------------------------------------------------
+// isImmutableMemory: Does an indirection read memory that never changes?
+//
+// Arguments:
+//    indir - The "GT_IND" node, marked "GTF_IND_INVARIANT"
+//
+// Return Value:
+//    Whether the address is the method table slot of an object (offset zero
+//    of a reference) or an invariant handle (read-only or frozen data). Array
+//    and string lengths are recorded by lowering instead.
+//
+static bool isImmutableMemory(GenTreeIndir* indir)
+{
+    GenTree* addr = indir->Addr();
+    if (addr->IsIconHandle())
+    {
+        return GenTree::HandleKindDataIsInvariant(addr->GetIconHandleFlag());
+    }
+
+    return addr->TypeIs(TYP_REF);
+}
+
+//------------------------------------------------------------------------
 // annotateIndirLoad: Describe what the JIT knows about the loaded value.
 //
 // Arguments:
@@ -3366,9 +3388,13 @@ void Llvm::setRegion(Instruction* access, LlvmMemoryRegion region)
 //            instruction that stands in for it
 //
 // Notes:
-//    "GTF_IND_INVARIANT" marks loads of memory that never changes once it is
-//    initialized (method tables, vtable slots, dispatch cells, read-only data),
-//    which LLVM can then keep across calls and stores: "!invariant.load".
+//    "!invariant.load" lets LLVM keep a load across calls and stores, so it is
+//    only valid for memory that never changes while it can be read. The JIT's
+//    "GTF_IND_INVARIANT" is weaker: it also marks memory that a helper fills
+//    in lazily (thread static roots, static bases, dictionary slots, dispatch
+//    cells), where reusing an earlier, still empty load repeats the helper
+//    call. The annotation is therefore added by the address: the method table
+//    of an object, read-only data and lengths (see "isImmutableMemory").
 //    "GTF_IND_NONNULL" becomes "!nonnull" (only valid for a pointer-typed
 //    load). Array and string lengths are never negative: "!range".
 //
@@ -3383,7 +3409,7 @@ void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
     bool isLoadInst = llvm::isa<llvm::LoadInst>(load);
     bool isArrayLength   = false;
     bool isArrayMetadata = m_arrayLengthLoads.Lookup(indir, &isArrayLength);
-    if (isLoadInst && (indir->IsInvariantLoad() || isArrayMetadata))
+    if (isLoadInst && ((indir->IsInvariantLoad() && isImmutableMemory(indir)) || isArrayMetadata))
     {
         load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(context, {}));
     }
