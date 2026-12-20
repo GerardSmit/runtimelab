@@ -21,7 +21,11 @@
 #include "llvm/IR/Verifier.h"
 #pragma warning(pop)
 
+// PAL annotations collide with identifiers in the standard library.
+#pragma push_macro("__valid")
+#undef __valid
 #include <mutex>
+#pragma pop_macro("__valid")
 
 void* g_callbacks[EEAI_Count];
 
