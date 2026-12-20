@@ -670,6 +670,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     <PropertyGroup>
       <_CompileLlvmArgs>--target=$(_IlcCompiledTarget) -c $(IlcLlvmClangOptimization) -Wno-override-module $(_IlcCompiledCpuArgs)</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -fPIC</_CompileLlvmArgs>
+      <!-- NAOT-LLVM: distributions enable stack protectors by default, which clang also applies to bitcode. On AArch64 Linux the
+        guard is a global of libc, which the position-independent link cannot reference. -->
+      <_CompileLlvmArgs Condition="'$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -fno-stack-protector</_CompileLlvmArgs>
       <!-- NAOT-LLVM: the runtime verifies SSE4.2 (including CRC32) and POPCNT at startup. LLVM needs the CRC32
            feature explicitly to select the crc32 intrinsics. Added to, rather than replacing, the target's features. -->
       <_CompileLlvmArgs Condition="'$(_targetArchitecture)' == 'x64' or '$(_targetArchitecture)' == 'x86'">$(_CompileLlvmArgs) -msse4.2 -mcrc32 -mpopcnt</_CompileLlvmArgs>
