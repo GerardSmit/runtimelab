@@ -2,7 +2,8 @@
 # Licensed to the .NET Foundation under one or more agreements.
 # The .NET Foundation licenses this file to you under the MIT license.
 
-# Tests the runtime libraries of the Nintendo DS SDK with devkitARM. Nothing here runs on a DS or in an emulator.
+# Tests the runtime libraries of the Nintendo DS SDK with devkitARM. Nothing here runs on a DS or in an emulator;
+# eng/embedded/emulator/test-smoke.sh runs test programs in melonDS.
 #
 # Checks that every object of the runtime libraries is ARMv5TE code with software floating point (the ARM946E-S has
 # no VFP and no Thumb-2), that the GC memory budget fits the 4 MiB of main RAM, and that a program links against the

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #if defined(DS)
 #include <nds.h>
+#include <sys/iosupport.h>
 unsigned int __stacksize__ = 16 * 1024;
 #ifdef GAME_LOOP
 unsigned int _nativeaot_memory_size = GAME_WINDOW_KB * 1024;
@@ -12,7 +13,10 @@ unsigned int _nativeaot_memory_size = 1536 * 1024;
 #elif defined(SMOKE_EXE)
 unsigned int _nativeaot_memory_size = 1024 * 1024;
 #else
-unsigned int _nativeaot_memory_size = 960 * 1024;
+// The GC heap, and the shadow stacks of the main, finalizer, timer and thread pool threads. In melonDS PackageSmoke
+// cannot start its threads with 1216 KiB, and with 1472 KiB its 2.5 MiB image leaves too little of the 4 MiB for the
+// C library.
+unsigned int _nativeaot_memory_size = 1344 * 1024;
 #endif
 #elif defined(CTR)
 #include <3ds.h>
@@ -82,7 +86,7 @@ void SystemNative_Exit(int code)
 }
 #endif
 
-#if defined(SMOKE_EXE) || defined(FOOTPRINT)
+// Console.WriteLine of the tests (tests/Console.cs).
 void smoke_write(const unsigned short *text, int length)
 {
     for (int i = 0; i < length; i++)
@@ -100,7 +104,6 @@ void smoke_write(const unsigned short *text, int length)
 #endif
     }
 }
-#endif
 
 #if defined(CTR) && defined(FOOTPRINT)
 #include "tests/Footprint/metrics.h"
@@ -140,6 +143,18 @@ void smoke_report(int value, int detail)
 #endif
 }
 
+#if defined(DS)
+// Copy the standard output to the no$gba debug port as well, so that emulators can pass it to the host (melonDS
+// prints it on its standard output). The writes do nothing on a DS. libnds sends the standard error there already.
+static const devoptab_t *screen;
+static devoptab_t screen_and_debug;
+static ssize_t write_screen_and_debug(struct _reent *r, void *fd, const char *ptr, size_t len)
+{
+    nocashWrite(ptr, len);
+    return screen->write_r(r, fd, ptr, len);
+}
+#endif
+
 #ifdef WUT
 static OSThread worker;
 static unsigned char stack[512 * 1024] __attribute__((aligned(32)));
@@ -153,6 +168,11 @@ int main(void)
 {
 #if defined(DS)
     consoleDemoInit();
+    consoleDebugInit(DebugDevice_NOCASH);
+    screen = devoptab_list[STD_OUT];
+    screen_and_debug = *screen;
+    screen_and_debug.write_r = write_screen_and_debug;
+    devoptab_list[STD_OUT] = &screen_and_debug;
     tickInit();
 #elif defined(WUT) && !defined(WIIU_HEADLESS)
     WHBProcInit();
@@ -201,6 +221,9 @@ int main(void)
     smoke_result = package_smoke_run();
 #endif
     smoke_report(smoke_result, 0);
+    // The last line of the output. eng/embedded/emulator/run.sh waits for it and takes the code as the exit code.
+    printf("PackageSmoke exit %d\n", smoke_result);
+    fflush(stdout);
 #if defined(DS)
     for (;;) swiWaitForVBlank();
 #elif defined(CTR)

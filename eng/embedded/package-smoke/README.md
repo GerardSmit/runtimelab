@@ -22,7 +22,7 @@ the corresponding [embedded SDK](../build-embedded-sdk.sh) and the target's
 native toolchain. Set ILC to the compiler executable or ilc.dll and SDK to
 the aotsdk directory if outside the default layout. PSP also needs PSP_O32.
 For DS source `eng/embedded/nds/profile.sh min` before building the SDK.
-The DS host uses a 960 KiB window, 16 KiB main stack and an expanded ARM9
+The DS host uses a 1344 KiB window, 16 KiB main stack and an expanded ARM9
 load region in a local copy of Calico's linker script.
 
 ```bash
@@ -49,6 +49,27 @@ Stage -2 means startup. Stages 1-4 cover runtime checks, LINQ, exceptions and
 JSON. Stages 40 and 41 follow serialization and deserialization. Stages 5-9
 precede Yield, Delay, Run, cancellation and waiting for finalizers.
 For PSP and Vita read the emulator's stdout or ClibPrintf log.
+The host ends its output with `PackageSmoke exit <code>`.
+
+## Emulator tests
+
+[Hello](tests/Hello/Hello.cs) checks console output, exceptions, the GC,
+generics, interface dispatch, strings, Int64 math and P/Invoke. For consoles
+with an emulator runner in [eng/embedded/emulator](../emulator) (the DS, with
+melonDS), one command builds, links and runs Hello and PackageSmoke and checks
+for exit code 100. It needs the same ILC, SDK and console toolchain as above,
+Xvfb, and the system packages that `emulator_packages` in the runner lists.
+CI runs it after the SDK build.
+
+```bash
+export ILC=/path/to/ilc SDK=/path/to/aotsdk
+bash eng/embedded/emulator/test-smoke.sh nds
+```
+
+The DS host copies its standard output to the no$gba debug port, which melonDS
+prints on its own standard output. libnds already sends the standard error
+there. `run.sh` fails a test on another exit code, when the DS powers off, and
+after a timeout (`EMULATOR_TIMEOUT`, 300 seconds by default).
 
 ## Instruction validation
 

@@ -1,5 +1,6 @@
-# Builds the NativeAOT-LLVM SDK of every embedded platform and runs the tests of the embedded platforms' OS layer that
-# run on Linux. Build only: nothing here runs on a console or an emulator, and none of these jobs is a required check.
+# Builds the NativeAOT-LLVM SDK of every embedded platform, runs the tests of the embedded platforms' OS layer that
+# run on Linux, and runs test programs in the emulators of the platforms that have one. None of these jobs is a
+# required check.
 # The release build of nativeaot-llvm.yml calls this workflow and attaches the SDKs to the GitHub release.
 #
 # Jobs:
@@ -8,6 +9,7 @@
 #   build        per platform, in its SDK container: eng/embedded/build-embedded-sdk.sh <os> --runtime-only, then
 #                eng/embedded/<os>/test-runtime.sh if the platform has one
 #   sdk          per platform: the managed libraries for that runtime, and the archive of the SDK
+#   emulator     per platform with an eng/embedded/emulator/<os>.sh: eng/embedded/emulator/test-smoke.sh with that SDK
 name: NativeAOT-LLVM embedded
 
 on:
@@ -70,11 +72,13 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.list.outputs.matrix }}
+      emulators: ${{ steps.list.outputs.emulators }}
     steps:
       - uses: actions/checkout@v4
       - id: list
         run: |
           entries=()
+          emulators=()
           for env in eng/embedded/*/env.sh; do
             image="$(sed -n 's/^EMBEDDED_CI_IMAGE=//p' "$env")"
             if [[ -n "$image" ]]; then
@@ -84,11 +88,15 @@ jobs:
                 setup=true
               fi
               entries+=("{\"os\":\"$os\",\"image\":\"$image\",\"setup\":$setup}")
+              if [[ -f "eng/embedded/emulator/$os.sh" ]]; then
+                emulators+=("{\"os\":\"$os\",\"image\":\"$image\"}")
+              fi
             fi
           done
           matrix="[$(IFS=,; echo "${entries[*]}")]"
           echo "$matrix"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "emulators=[$(IFS=,; echo "${emulators[*]}")]" >> "$GITHUB_OUTPUT"
 
   build:
     needs: platforms
@@ -208,3 +216,88 @@ jobs:
           path: nativeaot-llvm-sdk-${{ matrix.os }}.tar.gz
           if-no-files-found: error
           retention-days: 7
+
+  # Builds the package smoke tests with the SDK of the sdk job and runs them in the platform's emulator. ILC is the
+  # host compiler of the newest run of nativeaot-llvm.yml on feature/NativeAOT-LLVM (it keeps it for 3 days): this
+  # workflow builds no compiler, so it tests the platform's runtime and libraries, not a change of the compiler.
+  emulator:
+    needs: [platforms, sdk]
+    if: needs.platforms.outputs.emulators != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container: ${{ matrix.image }}
+    permissions:
+      contents: read
+      # For downloading the compiler from a run of nativeaot-llvm.yml.
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.platforms.outputs.emulators) }}
+    name: emulator (${{ matrix.os }})
+    env:
+      OS_NAME: ${{ matrix.os }}
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the emulator's system packages
+        run: |
+          source "eng/embedded/emulator/$OS_NAME.sh"
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git python3 unzip "${emulator_packages[@]}"
+      - name: Restore the emulator
+        uses: actions/cache@v4
+        with:
+          path: artifacts/emulator
+          key: emulator-${{ matrix.os }}-${{ hashFiles(format('eng/embedded/emulator/{0}.sh', matrix.os)) }}
+      - name: Download the SDK
+        uses: actions/download-artifact@v4
+        with:
+          name: console-sdk-${{ matrix.os }}
+          path: artifacts/emulator-sdk
+      - name: Find the compiler
+        id: compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o artifacts.json \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts?name=ilc-linux-x64&per_page=100"
+          run="$(python3 -I -c '
+          import json, sys
+          runs = [a for a in json.load(open(sys.argv[1]))["artifacts"]
+                  if not a["expired"] and a["workflow_run"]["head_branch"] == "feature/NativeAOT-LLVM"
+                  and a["workflow_run"]["head_repository_id"] == a["workflow_run"]["repository_id"]]
+          runs.sort(key=lambda a: a["created_at"], reverse=True)
+          print(runs[0]["workflow_run"]["id"] if runs else "")
+          ' artifacts.json)"
+          if [[ -z "$run" ]]; then
+            echo "::error::No run of nativeaot-llvm.yml on feature/NativeAOT-LLVM has an ilc-linux-x64 artifact."
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Download the compiler
+        uses: actions/download-artifact@v4
+        with:
+          name: ilc-linux-x64
+          path: artifacts/emulator-ilc
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.compiler.outputs.run }}
+      - name: Run the tests in the emulator
+        run: |
+          set -euo pipefail
+          tar -xzf "artifacts/emulator-sdk/nativeaot-llvm-sdk-$OS_NAME.tar.gz" -C artifacts/emulator-sdk
+          tar -xf artifacts/emulator-ilc/ilc.tar -C artifacts/emulator-ilc
+          export SDK="$PWD/artifacts/emulator-sdk"
+          export ILC="$PWD/artifacts/emulator-ilc/artifacts/bin/coreclr/linux.x64.Release/ilc-published/ilc"
+          eng/embedded/emulator/test-smoke.sh "$OS_NAME"
+      - name: Upload the test programs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-tests-${{ matrix.os }}
+          path: artifacts/emulator-tests
+          retention-days: 3
