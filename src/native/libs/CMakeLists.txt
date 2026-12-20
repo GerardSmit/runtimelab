@@ -159,7 +159,7 @@ if (CLR_CMAKE_TARGET_UNIX OR CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI)
         add_compile_options(-Wno-c++-keyword)
         add_compile_options(-Wno-implicit-int-enum-cast)
         add_compile_options(-Wno-implicit-void-ptr-cast)
-        add_compile_options(-glldb)
+        add_compile_options($<$<CONFIG:Debug>:-glldb>) # NAOT-LLVM: LLDB debug info only for Debug builds
 
         # TODO-LLVM: fix the reasons for this warning failure
         add_compile_options(-Wno-unused-but-set-variable)
