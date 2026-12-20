@@ -368,7 +368,8 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
             return !loopData.HasMemoryStore && !node->AsIndir()->IsVolatile() &&
                    isInvariant(node->AsIndir()->Addr(), isInvariant);
         }
-        if (node->OperIs(GT_ADD, GT_SUB, GT_MUL, GT_AND, GT_OR, GT_XOR, GT_LSH, GT_RSH, GT_RSZ) && !node->gtOverflow())
+        if (node->OperIs(GT_ADD, GT_SUB, GT_MUL, GT_AND, GT_OR, GT_XOR, GT_LSH, GT_RSH, GT_RSZ) &&
+            !(node->OperMayOverflow() && node->gtOverflow()))
         {
             return isInvariant(node->gtGetOp1(), isInvariant) && isInvariant(node->gtGetOp2(), isInvariant);
         }

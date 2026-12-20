@@ -148,6 +148,15 @@ PhaseStatus Compiler::fgInsertGCPolls()
             JITDUMP("Selecting CALL poll in block " FMT_BB " because it is a SWITCH block\n", block->bbNum);
             pollType = GCPOLL_CALL;
         }
+#ifdef TARGET_LLVM
+        // NAOT-LLVM: A branch to a BBJ_CALLFINALLY must come from the try region of its finally. The top block of a
+        // split BBJ_CALLFINALLY is outside it, and it would branch to the new BBJ_CALLFINALLY at the bottom.
+        else if (block->KindIs(BBJ_CALLFINALLY))
+        {
+            JITDUMP("Selecting CALL poll in block " FMT_BB " because it is a CALLFINALLY block\n", block->bbNum);
+            pollType = GCPOLL_CALL;
+        }
+#endif // TARGET_LLVM
         else if (block->HasFlag(BBF_COLD))
         {
             // We don't want to split a cold block.
