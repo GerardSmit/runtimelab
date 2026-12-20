@@ -7,7 +7,24 @@ import re
 import struct
 
 
-def split_literals(objects, out, read_elf, require):
+def pack_records(strings, order):
+    """Keep first uses close together without changing identity or pinning more strings."""
+    records = bytearray(b'STR1')
+    targets = {}
+    # Checksums guide ordering only. A collision, a deleted string or a
+    # partial profile cannot substitute one literal for another.
+    if order:
+        rank = {key: i for i, key in enumerate(order)}
+        strings = sorted(strings, key=lambda item: rank.get(item[2], len(order)))
+    for name, text, checksum in strings:
+        targets[name] = len(records)
+        records.extend(struct.pack('<II', len(text)//2 - 1, checksum))
+        records.extend(text)
+        records.extend(bytes(-len(records) % 4))
+    return records, targets
+
+
+def split_literals(objects, out, read_elf, require, order=()):
     tokens, pinned = set(), set()
     frozen = header = None
     for path in objects:
@@ -39,9 +56,8 @@ def split_literals(objects, out, read_elf, require):
     require(len(refs)*8 == len(elf.data(reloc)) and not any(data[-4:]),
             'NDS140 malformed frozen region')
     symbols = sorted((elf.symbols[i][1], i, elf.symbols[i][0]) for i in elf.owners[section])
-    resident, records, assignments = bytearray(), bytearray(b'STR1'), []
+    resident, strings, names = bytearray(), [], []
     offsets, relocated = {}, {}
-    count = 0
     for j, (addr, index, name) in enumerate(symbols):
         if not addr:
             offsets[index] = 0
@@ -51,8 +67,7 @@ def split_literals(objects, out, read_elf, require):
         require(0 <= start < end <= len(data)-4, 'NDS140 invalid frozen object boundary')
         if name in tokens:
             require(re.fullmatch(r'__Str_[a-zA-Z0-9_]*', name), 'NDS140 invalid literal name')
-            target = name if name in pinned else str(len(records))
-            assignments.append(f'__Rom_{name[6:]} = {target};')
+            names.append(name)
             if name not in pinned:
                 length, = struct.unpack_from('<I', data, addr+4)
                 size = (length+1)*2
@@ -64,10 +79,7 @@ def split_literals(objects, out, read_elf, require):
                 checksum = 2166136261
                 for byte in text:
                     checksum = ((checksum ^ byte)*16777619) & 0xffffffff
-                records.extend(struct.pack('<II', length, checksum))
-                records.extend(text)
-                records.extend(bytes(-len(records) % 4))
-                count += 1
+                strings.append((name, text, checksum))
                 continue
         offsets[index] = len(resident)+4
         for pos in range(start, end, 4):
@@ -75,6 +87,8 @@ def split_literals(objects, out, read_elf, require):
                 # Remap the source of each pointer, leaving its target symbolic.
                 relocated[len(resident)+pos-start] = refs.pop(pos)
         resident.extend(data[start:end])
+    records, targets = pack_records(strings, order)
+    assignments = [f'__Rom_{name[6:]} = {targets.get(name, name)};' for name in names]
     require(len(assignments) == len(tokens) and len(records) < 0x02000000, 'NDS140 invalid ROM literal set')
     resident.extend(bytes(4))
     # Every reference into the segment must use a named symbol. Local section
@@ -96,4 +110,4 @@ def split_literals(objects, out, read_elf, require):
     struct.pack_into('<I', raw, pos-4, len(resident))
     path.write_bytes(raw)
     (out/'literals.bin').write_bytes(records)
-    return dict(count=count, bytes=len(records), saved=len(data)-len(resident)), '\n'.join(assignments)
+    return dict(count=len(strings), bytes=len(records), saved=len(data)-len(resident)), '\n'.join(assignments)

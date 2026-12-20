@@ -2,7 +2,7 @@
  * The .NET Foundation licenses this file to you under the MIT license. */
 .syntax unified
 .arm
-.text
+.section .itcm.nds_gate,"ax"
 .balign 4
 .global nds_gate
 .type nds_gate, %function

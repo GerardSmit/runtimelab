@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import json
+import shutil
 import struct
 from types import SimpleNamespace
 import subprocess
@@ -13,9 +14,24 @@ import unittest
 HERE = Path(__file__).parent.resolve()
 sys.path.insert(0, str(HERE.parent))
 import banks
+from literals import pack_records
 
 
 class TestPlanner(unittest.TestCase):
+    def test_literal_order(self):
+        # Profile misses and collisions may only affect placement. Distinct
+        # records must keep their exact bytes and separate aligned addresses.
+        strings = [('x', b'x\0\0\0', 2), ('y', b'y\0\0\0', 3), ('z', b'z\0\0\0', 3)]
+        self.assertEqual(list(pack_records(strings, [])[1]), ['x', 'y', 'z'])
+        records, targets = pack_records(strings, [99, 3])
+        self.assertEqual(list(targets), ['y', 'z', 'x'])
+        self.assertEqual(records[:4], b'STR1')
+        for name, text, key in strings:
+            at = targets[name]
+            self.assertEqual(at % 4, 0)
+            self.assertEqual(struct.unpack_from('<II', records, at), (1, key))
+            self.assertEqual(records[at+8:at+12], text)
+
     def test_siblings(self):
         graph = banks.conflicts({'a': {'root': ['left', 'right']},
                                  'b': {'left': []}, 'c': {'right': []}})
@@ -108,22 +124,84 @@ class TestPlanner(unittest.TestCase):
             cfg = dict(slots=1, bytes=512, depth=4, banks={}, reserve=2048,
                        smallSlots=2, smallBytes=256, restoreOnReturn=True, auto='.*',
                        pagesPerSlot=4, pageWeight=5)
+            for invalid in ("45", [True], [-1], [1 << 32]):
+                args.rules.write_text(json.dumps({**cfg, "literalOrder": invalid}))
+                with self.assertRaisesRegex(ValueError, 'NDS110 invalid DS literal order'):
+                    banks.plan(args)
             for change in (dict(pagesPerSlot=9), dict(pageWeight=0), dict(smallSlots=1),
                            dict(pagesPerSlot=True), dict(smallSlots=64), dict(pageWeight=-1)):
                 args.rules.write_text(json.dumps({**cfg, **change}))
                 with self.assertRaisesRegex(ValueError, 'NDS110 invalid DS overlay page'):
                     banks.plan(args)
 
+    def test_local_calls(self):
+        # Two calls to the same neighbor, a call through a gate, and a
+        # pointer to the neighbor. Only the two BL instructions are local.
+        body = b'\xff\xf7\xfe\xff' * 3 + bytes(4)
+        rel = b''.join(struct.pack('<II', offset, ref) for offset, ref in
+                       [(0, 266), (4, 266), (8, 522), (12, 258)])
+        elf = SimpleNamespace(
+            data=lambda i: bytearray([body, rel][i]), rels={0: 1}, names=['.text.caller'],
+            headers=[[0] * 5 + [16]], owners={0: [0, 3]},
+            symbols=[('$t', 0, 0, 0, 0), ('other', 0, 0, 0x12, 2),
+                     ('outside', 0, 0, 0x12, 3), ('$d', 12, 0, 0, 0)])
+        normal, _, _ = banks.relocate(elf, 0)
+        for offset in (-48, 0, 80):
+            code, refs, calls = banks.relocate(elf, 0, True, {'other': offset})
+            self.assertEqual(len(normal) - len(code), 12)
+            self.assertEqual(calls, {'other', 'outside'})
+            self.assertEqual(list(struct.iter_unpack('<II', refs)), [(24, 514), (12, 258)])
+            for pos, destination in ((0, offset), (4, offset), (8, 16)):
+                hi, lo = struct.unpack_from('<HH', code, pos)
+                delta = ((hi & 2047) << 12) | ((lo & 2047) << 1)
+                self.assertEqual(pos + 4 + ((delta ^ 0x400000) - 0x400000), destination)
+        for bad in (1, -0x400000, 0x400004):
+            with self.assertRaisesRegex(ValueError, 'NDS140'):
+                banks.relocate(elf, 0, True, {'other': bad})
+
+    def test_profile_aliases(self):
+        before = ('Type___Step_g__Draw_93_0', 'Type___c__DisplayClass93_0___Step_b__1',
+                  'Type___Step_d__93__MoveNext', 'Type___c___Step_b__93_2')
+        after = [name.replace('93', '105') for name in before]
+        self.assertEqual(banks.profile_aliases(before, after), dict(zip(before, after)))
+        # Preserve lambda ordinals and ordinary numeric suffixes. Never pick
+        # an overload when the recorded or the current profile is ambiguous.
+        self.assertFalse(banks.profile_aliases(before, before))
+        self.assertFalse(banks.profile_aliases(before, [name.replace('_0', '_4').replace('_2', '_3')
+                                                       for name in after if 'MoveNext' not in name]))
+        self.assertFalse(banks.profile_aliases(['Type__Step_93_0'], ['Type__Step_105_0']))
+        self.assertFalse(banks.profile_aliases([before[0]], [before[0], after[0]]))
+        self.assertFalse(banks.profile_aliases([before[0], after[0]], ['Type___Step_g__Draw_99_0']))
+
+    def test_prefetch_layout(self):
+        names = {name: i for i, name in enumerate('abc')}
+        entries = [dict(name=x, bank=x[0]) for x in ('a', 'a2', 'b', 'c', 'c2')]
+        self.assertEqual(banks.prefetch_layout({
+            'gone': ['a'], 'a': ['a2', 'c', 'gone', 'c2'], 'a2': ['b', 'c'], 'b': ['a']
+        }, entries, names), ([(0, 0, 2), (1, 2, 3)], [2, 1, 0]))
+        for hints in ([], {'a': 'b'}, {'a': [1]}, {'a': ['']}):
+            with self.assertRaisesRegex(ValueError, 'NDS110'):
+                banks.prefetch_layout(hints, entries, names)
+
     def test_native_loader(self):
         with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp)/'cache'
+            path = Path(temp)/('cache.exe' if sys.platform == 'win32' else 'cache')
+            cc = shutil.which('cc') or shutil.which('clang') or 'cc'
             for mode, extra in ((0, []), (1, []), (1, ['-DSMALL_COUNT=2', '-DSMALL_BYTES=32']),
                                 (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=2', '-DSMALL_BYTES=32']),
                                 (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=2', '-DSMALL_BYTES=64',
                                      '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1']),
                                 (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=2', '-DSMALL_BYTES=96',
+                                     '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1']),
+                                (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=3', '-DSMALL_BYTES=64',
+                                     '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1']),
+                                (1, ['-DTEST_PREFIX', '-DSMALL_COUNT=3', '-DSMALL_BYTES=96',
+                                     '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1']),
+                                (1, ['-DTEST_PREFETCH', '-DSMALL_COUNT=3', '-DSMALL_BYTES=96',
+                                     '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1']),
+                                (1, ['-DTEST_PREFETCH', '-DSMALL_COUNT=3', '-DSMALL_BYTES=64',
                                      '-DPAGES_PER_SLOT=2', '-DNDS_WORD_CHECKSUM=1'])):
-                subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
+                subprocess.run([cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
                                 f'-DRESTORE_ON_RETURN={mode}', *extra, '-I', HERE, HERE/'cache.c',
                                 '-o', path], check=True)
                 subprocess.run([path], check=True)
@@ -151,6 +229,33 @@ class TestPlanner(unittest.TestCase):
         self.assertEqual(capacity, {'a': {'b', 'c'}, 'b': {'a'}, 'c': {'a'}})
         with self.assertRaisesRegex(ValueError, 'NDS122'):
             banks.color(capacity, dict.fromkeys(capacity, 1), 1)
+
+    def test_packaged_cartridge(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            image = path/'game.nds'
+            args = SimpleNamespace(image=image, out=path, static=False, elf=None)
+            image.touch()
+            with self.assertRaisesRegex(ValueError, 'NDS100'):
+                banks.verify_rom(args)
+            data = bytearray(0x600)
+            struct.pack_into('<4I', data, 0x20, 0x200, 0x02004000, 0x02004000, 0x100)
+            struct.pack_into('<4I', data, 0x30, 0x300, 0x02380000, 0x02380000, 0x100)
+            struct.pack_into('<4I', data, 0x40, 0x400, 19, 0x420, 8)
+            struct.pack_into('<IHH', data, 0x400, 8, 0, 1)
+            data[0x408:0x413] = b'\x09banks.bin\0'
+            struct.pack_into('<II', data, 0x420, 0x500, 0x504)
+            data[0x500:0x504] = b'bank'
+            (path/'rom').mkdir()
+            (path/'rom'/'banks.bin').write_bytes(b'bank')
+            image.write_bytes(data)
+            banks.verify_rom(args)
+            for address in (0x501, 0x424):
+                broken = bytearray(data)
+                broken[address] ^= 1
+                image.write_bytes(broken)
+                with self.assertRaisesRegex(ValueError, 'NDS140'):
+                    banks.verify_rom(args)
 
     def test_trace(self):
         with tempfile.TemporaryDirectory() as temp:

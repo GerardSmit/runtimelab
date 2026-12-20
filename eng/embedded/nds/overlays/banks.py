@@ -8,6 +8,7 @@ import argparse
 from collections import defaultdict
 import hashlib
 import json
+import mmap
 from pathlib import Path
 import re
 import struct
@@ -78,8 +79,8 @@ class Elf:
     def redirect(self, out, changes):
         names = self.data(self.strings)
         for index, (entry, symbol, body, relocations) in changes.items():
-            # The original global becomes undefined. All callers (including
-            # those in the same partition) bind to the resident ARM gate.
+            # The original global becomes undefined. Address-taken methods
+            # and calls from outside this bank bind to the resident gate.
             struct.pack_into('<IIBBH', self.raw, self.sym_start+16*symbol+4, 0, 0, 0x12, 0, 0)
             self.headers[index][0] = len(names)
             names.extend(f'.bank{entry}\0'.encode())
@@ -100,8 +101,8 @@ HELPER = re.compile(r'__aeabi_(read_tp|[fd](cmp(eq|lt|gt|le|ge|un)|add|sub|mul|d
                     r'Rhp(GcPoll|WaitForGC2)')
 
 
-def relocate(elf, i, restore=False):
-    """Turn each linker-relative BL into a local call to an absolute veneer."""
+def relocate(elf, i, restore=False, local=None):
+    """Resolve Thumb calls to the same bank directly, and all others via veneers."""
     body = elf.data(i)
     body.extend(bytes(-len(body) % 4))
     relocations = bytearray()
@@ -111,8 +112,8 @@ def relocate(elf, i, restore=False):
     for pos, ref in struct.iter_unpack('<II', elf.data(elf.rels[i]) if i in elf.rels else b''):
         name, _, _, info, section = elf.symbols[ref >> 8]
         kind = ref & 255
-        # A global recursive call is redirected to the same gate. A local
-        # address of the body itself would bypass it after an eviction.
+        # A materialized address of the body would bypass the gate after
+        # an eviction. Only relative calls can use a bank-local address.
         require(pos + 4 <= elf.headers[i][5] and (section != i or kind == 10) and kind in (2, 10, 108),
                 f'NDS130 unsafe relocation {kind} in {elf.names[i]}')
         if kind != 10:
@@ -122,6 +123,15 @@ def relocate(elf, i, restore=False):
                 f'NDS130 unsupported Thumb call to {name}')
         if not HELPER.fullmatch(name):
             calls.add(name)
+        if local is not None and name in local:
+            # The caller pins the entire bank, including the target. A
+            # suspended bank is restored at the same address before return.
+            delta = local[name] - pos - 4
+            require(delta % 2 == 0 and -(1 << 22) <= delta < (1 << 22),
+                    'NDS140 local call out of range')
+            struct.pack_into('<HH', body, pos, 0xf000 | ((delta >> 12) & 2047), 0xf800 | ((delta >> 1) & 2047))
+            patched.add(pos)
+            continue
         if name not in targets:
             targets[name] = len(body)
             # bx pc / nop / ldr pc,[pc,#-4] / .word target
@@ -359,6 +369,61 @@ def verify(graph, colors, n):
                 f'NDS170 invalid capacity certificate for {bank}')
 
 
+def profile_aliases(recorded, current):
+    """Match unambiguous Roslyn-generated helpers across builds for layout hints only."""
+    def groups(names):
+        result = defaultdict(set)
+        for name in names:
+            # Keep the containing type, method, overload, local function and
+            # lambda ordinal. The method ordinal can change after any edit to
+            # an earlier member of the type.
+            key = re.sub(r'(__DisplayClass|_[bd]__)\d+(?=_)', r'\1#', name)
+            key = re.sub(r'(_g__\w+?)_\d+_(\d+)(?=__|$|<)', r'\1_#_\2', key)
+            if key != name:
+                result[key].add(name)
+        return result
+
+    old, new = groups(recorded), groups(current)
+    aliases = {}
+    for key in old.keys() & new.keys():
+        if len(old[key]) == len(new[key]) == 1:
+            before, after = next(iter(old[key])), next(iter(new[key]))
+            if before != after:
+                aliases[before] = after
+    return aliases
+
+
+def validate_prefetch(hints):
+    require(isinstance(hints, dict) and all(
+        isinstance(key, str) and key and isinstance(names, list) and
+        all(isinstance(name, str) and name for name in names) for key, names in hints.items()),
+        'NDS110 prefetch must map method names to lists of method names')
+
+
+def prefetch_layout(hints, entries, bank_ids):
+    """Collapse profile hints to bank ids, preserving priority and ignoring stale symbols."""
+    validate_prefetch(hints)
+    owners = {e['name']: bank_ids[e['bank']] for e in entries}
+    groups = {}
+    for key, names in hints.items():
+        anchor = owners.get(key)
+        if anchor is None:
+            continue
+        targets = groups.setdefault(anchor, {})
+        for name in names:
+            target = owners.get(name)
+            if target is not None and target != anchor:
+                targets[target] = None
+    rules, targets = [], []
+    for anchor, group in sorted(groups.items()):
+        if group:
+            rules.append((anchor, len(targets), len(targets) + len(group)))
+            targets.extend(group)
+    require(not rules or (len(bank_ids) <= 65535 and len(targets) <= 65535),
+            'NDS110 prefetch table exceeds 16-bit indices')
+    return rules, targets
+
+
 def group(entries, limit, weights, hot_limit=0, page=0, threshold=0, clusters=None):
     """Pack optional candidates together, keeping frequently visited methods adjacent."""
     automatic = [e for e in entries if e['bank'] is None]
@@ -422,7 +487,7 @@ def group(entries, limit, weights, hot_limit=0, page=0, threshold=0, clusters=No
 def plan(args):
     config = json.loads(args.rules.read_text())
     optional = {'auto', 'weights', 'preload', 'noIo', 'closedCalls', 'restoreOnReturn', 'smallSlots', 'smallBytes', 'packHot'}
-    optional.update({'pagesPerSlot', 'pageWeight', 'clusters'})
+    optional.update({'pagesPerSlot', 'pageWeight', 'clusters', 'prefetch', 'literalOrder'})
     require(set(config) - optional == {'slots', 'bytes', 'depth', 'banks', 'reserve'},
             'Expected slots, bytes per slot, depth, reserve and banks')
     slots, limit, depth, reserve = (config[k] for k in ('slots', 'bytes', 'depth', 'reserve'))
@@ -441,6 +506,9 @@ def plan(args):
     require(type(restore) is bool, 'Expected boolean restoreOnReturn')
     require(type(config.get('closedCalls', False)) is bool, 'Expected boolean closedCalls')
     auto = config.get('auto')
+    literal_order = config.get('literalOrder', [])
+    require(isinstance(literal_order, list) and all(type(v) is int and 0 <= v < 1 << 32 for v in literal_order),
+            'NDS110 invalid DS literal order')
     weights = config.get('weights', {})
     clusters = config.get('clusters', {})
     require(isinstance(clusters, dict) and all(type(x) is int and x > 0 for x in clusters.values()),
@@ -469,6 +537,7 @@ def plan(args):
     matches = set()
     objects = []
     has_tokens = False
+    pending = []
     args.out.mkdir(exist_ok=True, parents=True)
     for path in args.objects:
         require(path.name not in objects, f'Duplicate object {path}')
@@ -518,32 +587,67 @@ def plan(args):
             changes[i] = len(entries), ids[0], body, relocations
             entries.append(dict(name=name, bank=bank, size=len(body), literals=literals, signature=signature,
                                 calls=sorted(calls), original=h[5]))
-        if args.emit:
-            elf.redirect(args.out/path.name, changes)
+        pending.append((elf, changes))
     missing = [(b, p) for b in rules for p in rules[b] if (b, p) not in matches]
     require(not missing, f'NDS130 unmatched rules {missing}')
     require(entries and len({e['name'] for e in entries}) == len(entries),
             'NDS130 no movable entries or duplicate gate')
+    # Profile hints cannot alter explicit selection, residency or no-I/O rules.
+    prefetch = config.get('prefetch', {})
+    validate_prefetch(prefetch)
+    if weights or clusters or prefetch:
+        recorded = set(weights) | set(clusters) | set(prefetch)
+        for targets in prefetch.values():
+            recorded.update(targets)
+        aliases = profile_aliases(recorded, (e['name'] for e in entries))
+        weights = {aliases.get(k, k): v for k, v in weights.items()}
+        clusters = {aliases.get(k, k): v for k, v in clusters.items()}
+        prefetch = {aliases.get(k, k): [aliases.get(v, v) for v in group_names]
+                    for k, group_names in prefetch.items()}
     banks = {b: {} for b in rules}
     banks.update({b: {} for b in group(entries, unit or limit, weights, limit if pack_hot else 0,
                                        (unit//pages & ~31) if pages > 1 else 0, threshold, clusters)})
     bank_ids = {b: i for i, b in enumerate(banks)}
+    hints, targets = prefetch_layout(prefetch, entries, bank_ids)
+    require(not hints or pages > 1, 'NDS110 prefetch requires a paged cache')
     for i, e in enumerate(entries):
         e['section'] = i
-    entries.sort(key=lambda e: bank_ids[e['bank']])
+    by_name = {e['name']: e for e in entries}
+    direct = {}
     sizes = dict.fromkeys(banks, 0)
     for e in entries:
         b = e['bank']
+        # Group conservatively with all veneers present. Removing local
+        # veneers afterwards cannot make the bank exceed its capacity.
+        neighbors = [t for t in e['calls'] if t in by_name and by_name[t]['bank'] == b]
+        if neighbors:
+            direct[e['section']] = neighbors
+            e['size'] -= 12 * len(neighbors)
         e['offset'] = sizes[b]
         sizes[b] += e['size']
         banks[b][e['name']] = e['calls']
+    for elf, changes in pending:
+        for i, (entry, symbol, _, _) in changes.items():
+            if entry not in direct:
+                continue
+            e = entries[entry]
+            local = {target: by_name[target]['offset'] - e['offset'] for target in direct[entry]}
+            body, relocations, _ = relocate(elf, i, restore, local)
+            require(len(body) == e['size'], 'NDS140 inconsistent local call layout')
+            e['literals'] = [pos for pos, ref in struct.iter_unpack('<II', relocations)]
+            e['signature'] = fingerprint(body, e['literals'])
+            changes[i] = entry, symbol, body, relocations
+        if args.emit:
+            elf.redirect(args.out/elf.path.name, changes)
+    pending.clear()
+    entries.sort(key=lambda e: bank_ids[e['bank']])
     for b in banks:
         sizes[b] += 4 * len(banks[b])
     routes, exposed = flow.summarize({e['name'] for e in entries})
     graph = conflicts(banks, preload, routes, config.get('noIo', []))
     report = dict(config=config, wordChecksum=True, order=list(banks), sizes=sizes, objects=objects, entries=entries, resident=resident,
                   routes=routes, conflicts={b: sorted(c) for b, c in graph.items()})
-    report['summary'] = dict(input_text=sum(e['original'] for e in entries),
+    report['summary'] = dict(input_text=sum(e['original'] for e in entries), local_targets=sum(map(len, direct.values())),
                              methods=len(flow.edges), addressable=exposed, indirect_callers=flow.indirect,
                              resolved_routes=sum('?' not in targets for targets in routes.values()),
                              packed_text=sum(sizes.values()), cache=slots*limit+small*unit,
@@ -567,7 +671,7 @@ def plan(args):
     require(not (has_tokens and config.get('noIo')), 'NDS160 noIo cannot guarantee lazy literal availability')
     if args.emit and has_tokens:
         from literals import split_literals
-        info, assignments = split_literals([args.out/name for name in objects], args.out, Elf, require)
+        info, assignments = split_literals([args.out/name for name in objects], args.out, Elf, require, literal_order)
         if info:
             info['sha256'] = hashlib.sha256((args.out/'literals.bin').read_bytes()).hexdigest()
             report['literals'] = info
@@ -610,7 +714,7 @@ def plan(args):
     for members in banks.values():
         end_index += len(members)
         header.append(f'    {end_index},')
-    if pack_hot:
+    if pack_hot or clusters:
         # Bound the resident cost even when a game has thousands of banks.
         prefix = []
         for i, members in enumerate(banks.values()):
@@ -621,6 +725,11 @@ def plan(args):
                        'static const uint8_t prefix_bank[PREFIX_COUNT] = {', ','.join(prefix)])
     header.extend(['};', 'static const bool locked[BANK_COUNT] = {'])
     header.extend('    true,' if b in preload else '    false,' for b in banks)
+    if hints:
+        header.extend(['};', f'#define PREFETCH_COUNT {len(hints)}',
+                       'static const uint16_t prefetch_rules[PREFETCH_COUNT][3] = {'])
+        header.extend(f'    {{{anchor}, {start}, {end}}},' for anchor, start, end in hints)
+        header.extend(['};', 'static const uint16_t prefetch_banks[] = {', ','.join(map(str, targets))])
     (args.out/'layout.h').write_text('\n'.join(header)+'\n};\n' +
                                     f"#define NDS_LITERAL_BYTES {report.get('literals', {}).get('bytes', 0)}\n")
 
@@ -686,6 +795,9 @@ def pack(args):
         else:
             for byte in body:
                 checksum = ((checksum ^ byte)*16777619) & 0xffffffff
+        # A cartridge transfers complete sectors. Align each bank so a
+        # refill never needs an extra sector for an unaligned first byte.
+        packed.extend(bytes((-len(packed)) % 512))
         directory.extend(struct.pack('<III', len(packed), len(body), checksum))
         packed.extend(body)
     base = symbols['nds_directory']
@@ -751,8 +863,15 @@ def profile(args):
 
 
 def verify_rom(args):
-    rom = args.image.read_bytes()
-    require(len(rom) >= 0x200, 'NDS100 truncated ROM header')
+    # A cartridge can be hundreds of MiB. Only the executable, directory
+    # and bank ranges are needed for validation, even on a full image.
+    with args.image.open('rb') as image:
+        require(image.seek(0, 2) >= 0x200, 'NDS100 truncated ROM header')
+        with mmap.mmap(image.fileno(), 0, access=mmap.ACCESS_READ) as rom:
+            verify_image(args, rom)
+
+
+def verify_image(args, rom):
     start, entry, dest, length = struct.unpack_from('<4I', rom, 0x20)
     require(start >= 0x200 and dest == 0x02004000 and dest <= entry < dest + length and
             0 < length <= 0x2bc000 and start + length <= len(rom),
@@ -800,7 +919,7 @@ def verify_rom(args):
         pos += n
     require(pos < end and bank is not None, 'NDS140 missing bank file')
     a, b = struct.unpack_from('<II', rom, fat + 8*bank)
-    require(fat + size <= a < b <= len(rom) and rom[a:b] == payload,
+    require(fat + size <= a < b <= len(rom) and b-a == len(payload) and rom[a:b] == payload,
             'NDS140 invalid packaged bank extent or content')
 
 

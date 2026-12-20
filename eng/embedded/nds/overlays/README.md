@@ -116,14 +116,40 @@ Choose a page count from 2 through 16. The page size rounds down to a
 multiple of 32 bytes. Whole banks can use the remaining tail space.
 Count each page against the 255-location limit.
 
-The loader uses the first small slot for whole banks to preserve a spill
-path. Other small slots hold one bank or several independently pinned pages.
-Loading a whole bank requires all pages in its slot to be idle. Measure the
-extra directory and slot metadata in the linked image. On ARM9 a paged
-layout also places gate entry and return code in ITCM. Rebuild the loader,
-ELF and NitroFS together. The packer and loader now checksum code banks
-one little-endian 32-bit word at a time. Literal records retain their byte
-checksum.
+The entire small arena is available for adjacent pages. A bank may span
+a slot boundary. Only its first page owns the mapping. A nested call
+cannot overwrite any part of a pinned page run. Large banks can also
+use runs of idle pages. If the arena cannot fit a demand load, a fixed
+large slot can hold a bank of either size. At saturation the loader
+temporarily suspends a caller there and restores it at its original
+address before returning. Watch `nds_restores` for repeated spills.
+
+ARM9 paged builds use ITCM for gate entry and return and a 256-entry
+target cache in DTCM. Check both sections in the link map. The packer
+aligns banks to card sectors and shortens eligible Thumb calls between
+methods in the same bank. Rebuild the loader, ELF and NitroFS together.
+
+### Prepare banks between frames
+
+Use a paged cache and an optional `prefetch` map for predictable transitions.
+Set each key to a method in the scene leading up to it. List methods
+needed in the next scene in order of importance. Use full ILC symbol
+names. The planner resolves names to banks, drops missing entries and
+duplicates, and merges lists that share an anchor bank.
+
+Call `nds_prefetch(remaining_ticks)` once per frame on the owning thread,
+after returning from managed code. Pass the time left in Calico system
+ticks, including zero on a late frame. Use a weak import in a host that
+also runs without hints. The latest anchor bank used that frame selects
+the list. Speculative loads protect live callers and banks used in the last
+seven frames of the same phase. Switching phases retains the last two frames.
+If a larger bank cannot fit in a contiguous run, the loader can move up to
+two single-page banks into cold gaps. This only happens between frames
+with an empty call stack. Demand loads can still replace any unpinned bank.
+The budget accounts for elapsed time and estimates the next read. A card
+read already in progress can still overrun. Measure `nds_prefetched` and
+`nds_prefetch_bytes` alongside demand loads and presentation intervals.
+An unavailable or incomplete hint never changes call eligibility.
 
 Set `NDS_WINDOW_KB` at link time to override the DS host's GC window in
 4 KiB increments. Reducing the window by 96 KiB can fund twelve additional
@@ -185,6 +211,13 @@ The cache grows for the program lifetime. A program that touches every literal c
 consume more RAM than a resident string table. Fault 13 indicates an invalid
 literal record or reentry and fault 14 indicates allocation failure.
 
+To reduce card traffic on first use, pass `literalOrder` in the rules.
+Record first-use order, using each record's 32-bit FNV-1a checksum over
+the UTF-16LE bytes including the terminating zero. This changes disk order
+only. A collision never merges objects. Short strings share nonmoving
+allocation blocks. The reader caches up to eight 512-byte sectors.
+Measure both the bytes materialized and the free native heap during play.
+
 ## Select code
 
 Use [grouped.json](test/grouped.json) as a starting point. Use full ILC symbol names
@@ -201,6 +234,8 @@ because selected sections are retained. The plan considers candidates before lin
 | auto | Optional full-match expression for other candidates. Ineligible bodies stay resident and appear in the report. |
 | weights | Optional map from full method names to nonnegative counts for packing priority. |
 | clusters | Optional map from method names to positive integer group IDs. Methods in a group share automatic banks until the size limit requires a split. |
+| prefetch | Optional map from anchor method names to ordered lists of target method names. |
+| literalOrder | Optional ordered list of unsigned 32-bit literal checksums. Unlisted strings retain their relative order. |
 | packHot | Optional boolean for mixed-size slots. Use the first automatic bank for weighted methods. |
 | pagesPerSlot | Optional page count per small slot. Defaults to 1. |
 | pageWeight | Maximum profile weight to pack into pages. Required when paging is enabled. |
@@ -293,7 +328,7 @@ cache and selects an unpinned, unlocked slot in the requested size class.
 In paged caches, the loader biases age toward pages and smaller banks to
 avoid expensive reloads during bursts of calls. It checks at most one pass
 over the class before falling back to nested restoration when enabled.
-When a paged layout has at most 65,535 banks and entries, a 128-entry
+When a paged layout has at most 65,535 banks and entries, a 256-entry
 DTCM cache remembers gate targets. Hits require both an exact entry match
 and the original bank in that slot. Replacements return to normal lookup.
 Nested calls track how much of a suspended bank they overwrite, including

@@ -4,7 +4,7 @@
 #include <assert.h>
 #include <setjmp.h>
 #define NDS_OVERLAY_TEST
-#define NDS_LITERAL_BYTES 32
+#define NDS_LITERAL_BYTES 4128
 const unsigned char __MethodTable_String = 0;
 static unsigned char literal_rom[NDS_LITERAL_BYTES];
 #define NDS_TRACE_ENTRIES 8
@@ -16,7 +16,7 @@ static unsigned char literal_rom[NDS_LITERAL_BYTES];
 static jmp_buf fault;
 static bool corrupt;
 static bool missing;
-static unsigned last_read;
+static unsigned last_read, literal_reads;
 
 static _Noreturn void fail(unsigned reason)
 {
@@ -26,8 +26,9 @@ static _Noreturn void fail(unsigned reason)
 static bool read_bank(Bank b, unsigned char* dest)
 {
     last_read = b.size;
-    if (b.offset >= 4)
+    if (b.offset >= 4 || b.size == SECTOR_BYTES)
     {
+        literal_reads++;
         assert(b.offset + b.size <= NDS_LITERAL_BYTES);
         memcpy(dest, literal_rom + b.offset, b.size);
         return !missing;
@@ -45,6 +46,8 @@ static bool read_bank(Bank b, unsigned char* dest)
 
 static void* test_literal(void)
 {
+    literal_rom[510] = 0xa5;
+    literal_rom[513] = 0x47;
     literal_rom[12] = 'D';
     literal_rom[14] = 'S';
     uint32_t header[2] = {2, 2166136261u};
@@ -54,6 +57,25 @@ static void* test_literal(void)
     void* literal = nds_literal(4);
     assert(*(const void**)literal == &__MethodTable_String);
     assert(nds_literal_count == 1 && literals[1]->length == 2 && literals[1]->chars[1] == 'S');
+    assert(literal_reads == 1); // Header and payload shared a sector.
+    unsigned char buf[12];
+    assert(literal_read(508, sizeof(buf), buf) && literal_reads == 2);
+    assert(!memcmp(buf, literal_rom + 508, sizeof(buf)));
+    assert(literal_read(4096, 12, buf) && last_read == 32 && literal_reads == 3);
+    assert(!literal_read(NDS_LITERAL_BYTES-1, 2, buf));
+    assert(!literal_read(UINT32_MAX, 1, buf));
+    missing = true;
+    assert(!literal_read(4, 8, buf));
+    missing = false;
+    assert(literal_read(4096, 8, buf) && literal_reads == 5);
+    assert(nds_literal(4) == literal && literal_reads == 5);
+    for (unsigned n = 0; n < 128; n++)
+    {
+        Literal* tmp = reserve_literal(sizeof(Literal) + 2*(n+1));
+        assert(tmp && !((uintptr_t)tmp % _Alignof(Literal)));
+        memset(tmp, 0x7f, sizeof(Literal) + 2*(n+1));
+    }
+    assert(nds_literal(4) == literal && literals[1]->chars[1] == 'S');
     assert(nds_literal(0x02004000) == (void*)0x02004000);
     EXPECT_FAULT(13, nds_literal(5));
     EXPECT_FAULT(13, nds_literal(0xfffffffc));
@@ -68,6 +90,14 @@ int main(void)
     clockTick = 3;
     slots[0] = (Slot){1, 0, 1};
     slots[1] = (Slot){2, 0, UINT32_MAX};
+#if PAGES_PER_SLOT > 1
+    // A cold page run wins over either large slot when it fits. Pin the
+    // page arena before testing wraparound between the two large slots.
+    if (SMALL_COUNT * PAGES_PER_SLOT * PAGE_BYTES >= SLOT_BYTES)
+        assert(victim(SLOT_BYTES) == SLOT_COUNT);
+    for (unsigned i = SLOT_COUNT; i < TOTAL_SLOTS; i++)
+        slots[i].pins = 1;
+#endif
     assert(victim(SLOT_BYTES) == 1);
     slots[1].pins = 1;
     assert(victim(SLOT_BYTES) == 0);
@@ -85,10 +115,158 @@ int main(void)
 #endif
         nds_directory[i] = (Bank){i, 8, hash};
     }
-#if PAGES_PER_SLOT > 1
-    // At similar ages prefer cheap pages over a full spill lane.
+#ifdef TEST_PREFETCH
+    // A speculative load must skip a young page anywhere in a run. At
+    // saturation the fixed spill slots are off limits for small banks.
+    unsigned firstPage = SLOT_COUNT + PAGES_PER_SLOT;
+    clockTick = 100;
+    for (unsigned i = SLOT_COUNT; i < TOTAL_SLOTS; i++)
+        slots[i] = (Slot){1, 0, 99};
+    assert(select_pages(8, TOTAL_SLOTS, 8) == TOTAL_SLOTS);
+    slots[firstPage].recent = 80;
+    assert(select_pages(SMALL_BYTES, TOTAL_SLOTS, 8) == TOTAL_SLOTS);
+    slots[firstPage + 1].recent = 92;
+    assert(select_pages(SMALL_BYTES, TOTAL_SLOTS, 8) == firstPage);
+    slots[firstPage].pins++;
+    assert(select_pages(SMALL_BYTES, TOTAL_SLOTS, 8) == TOTAL_SLOTS);
+    memset(slots, 0, sizeof slots);
+    clockTick = 0;
+    uintptr_t entry = nds_enter(0, 1);
+    nds_prefetch(4096);
+    assert(!nds_prefetched && nds_leave() == 1);
+    nds_prefetch(1);
+    assert(!nds_prefetched && !location[1]);
+    // No new hit on the anchor, no speculative I/O.
+    nds_prefetch(4096);
+    assert(!nds_prefetched);
+    assert(nds_enter(0, 2) == entry && nds_leave() == 2);
+    missing = true;
+    nds_prefetch(4096);
+    assert(!location[1] && !loading && !nds_prefetched);
+    missing = false;
+    assert(nds_enter(0, 3) == entry && nds_leave() == 3);
+    corrupt = true;
+    nds_prefetch(4096);
+    assert(!location[2] && !loading && !nds_prefetched);
+    corrupt = false;
+    nds_prefetch(0);
+    assert(nds_enter(0, 4) == entry && nds_leave() == 4);
+    nds_prefetch(4096);
+    assert(nds_prefetched == 3 && nds_prefetch_bytes == 24);
+    unsigned installed = nds_loads;
+    for (unsigned i = 0; i < BANK_COUNT; i++)
+    {
+        uintptr_t target = nds_enter(i, i);
+        assert(*(unsigned char*)(target - 1) == i && nds_leave() == i);
+    }
+    nds_prefetch(4096);
+    assert(nds_loads == installed && !loading && !depth);
+
+    // Revisit a completed plan after demand I/O, even if its anchor
+    // remains the same. A tight budget can leave the prefix resident.
+    slots[location[2] - 1].bank = 0;
+    slots[location[3] - 1].bank = 0;
+    location[2] = location[3] = 0;
+    assert(nds_enter(3, 5) && nds_leave() == 5);
+    assert(nds_enter(0, 6) == entry && nds_leave() == 6);
+    nds_prefetch(1);
+    assert(!location[2] && slots[location[1] - 1].recent == clockTick);
+    assert(nds_enter(0, 7) == entry && nds_leave() == 7);
+    nds_prefetch(4096);
+    assert(location[2] && nds_prefetched == 4 && nds_loads == installed + 2);
+
+    // In a repeating phase even a bank touched just once per step is
+    // protected. Age across a counter wrap and check release on expiry.
+    phase = 0;
+    clockTick = UINT32_MAX - 3;
+    memset(extraPages, 0, sizeof extraPages);
+    for (unsigned s = SLOT_COUNT; s < TOTAL_SLOTS; s++)
+        slots[s] = (Slot){1, 0, clockTick - 1};
+    for (unsigned n = 0; n < 7; n++)
+    {
+        unsigned age = active_age(1, 2);
+        assert(select_pages(8, TOTAL_SLOTS, age) == TOTAL_SLOTS);
+        phase = 1;
+        clockTick++;
+    }
+    assert(select_pages(8, TOTAL_SLOTS, active_age(1, 2)) != TOTAL_SLOTS);
+    assert(active_age(2, 2) == 2);
+
+    // Alternate busy one-page banks and gaps. No two-page run is free.
+    // Move one bank without reading it again, including its entry table.
+    memset(slots, 0, sizeof slots);
+    memset(location, 0, sizeof location);
+    memset(targets, 0, sizeof targets);
+    for (unsigned i = SLOT_COUNT; i < firstPage; i++)
+        slots[i].pins = 1;
+    clockTick = 80;
+    install(firstPage, 1, nds_directory[1], 8);
+    loading = false;
+    install(firstPage + 2, 0, nds_directory[0], 8);
+    loading = false;
+    install(firstPage + 3, 3, nds_directory[3], 8);
+    loading = false;
+    slots[firstPage + 3].recent = 10;
+    uintptr_t original = nds_enter(1, 12);
+    assert(nds_leave() == 12);
+    assert(nds_enter(0, 13) && nds_leave() == 13);
+    assert(select_pages(SMALL_BYTES, TOTAL_SLOTS, 8) == TOTAL_SLOTS);
+    slots[firstPage].pins = slots[firstPage + 2].pins = 1;
+    assert(make_run(SMALL_BYTES, 8) == TOTAL_SLOTS);
+    slots[firstPage].pins = slots[firstPage + 2].pins = 0;
+    assert(make_run(SMALL_BYTES, 8) == firstPage);
+    assert(!slots[firstPage].bank && !location[3] && location[1] == firstPage + 4);
+    assert(location[0] == firstPage + 3);
+    memset(address(firstPage), 0xff, PAGE_BYTES);
+    installed = nds_loads;
+    uintptr_t moved = nds_enter(1, 14);
+    assert(moved == (uintptr_t)address(firstPage + 3) + 1 && moved != original);
+    assert(*(unsigned char*)(moved - 1) == 1 && nds_leave() == 14 && nds_loads == installed);
+    return 0;
+#elif PAGES_PER_SLOT > 1 && SMALL_COUNT == 3
+    // A two-page run can start on the last page of one slot and end
+    // on the first page of the next. Neither neighbor may be overwritten.
+    unsigned start = SLOT_COUNT;
+    nds_directory[2].size = SMALL_BYTES;
+    for (unsigned j = 8; j < SMALL_BYTES; j += 4)
+        nds_directory[2].checksum *= 16777619u;
+    // Fill the two trailing pages to exercise the exact four-page boundary.
+    slots[start + 4].pins = slots[start + 5].pins = 1;
+    uintptr_t firstPage = nds_enter(1, 41);
+    uintptr_t pair = nds_enter(2, 42);
+    uintptr_t lastPage = nds_enter(3, 43);
+    assert(firstPage == (uintptr_t)address(start) + 1);
+    assert(pair == firstPage + PAGE_BYTES && lastPage == pair + SMALL_BYTES);
+    assert(page_victim(PAGE_BYTES) == 0);
+    assert(nds_leave() == 43 && nds_leave() == 42);
+    slots[start + 3].pins++;
+    assert(page_victim(SMALL_BYTES) == start + 1);
+    assert(select_pages(SLOT_BYTES, TOTAL_SLOTS, 0) == TOTAL_SLOTS);
+    slots[start + 3].pins--;
+    assert(nds_leave() == 41);
+    // When the large slots have callers, try a run before suspending one.
+    slots[0].pins = slots[1].pins = 1;
+    slots[0].bank = slots[1].bank = 1;
+    assert(victim(SLOT_BYTES) == start);
+    slots[0] = slots[1] = (Slot){0};
+    // Replacing multiple owners must also invalidate cached entry points.
+    nds_directory[0].size = SLOT_BYTES;
+    for (unsigned j = 8; j < SLOT_BYTES; j += 4)
+        nds_directory[0].checksum *= 16777619u;
+    install(start, 0, nds_directory[0], SLOT_BYTES);
+    loading = false;
+    assert(!location[1] && !location[2] && !location[3]);
+    assert(!slots[start + 1].bank && !extraPages[start + 1]);
+    assert(nds_enter(0, 50) == firstPage);
+    unsigned reads = nds_loads;
+    assert(nds_enter(2, 51) == (uintptr_t)address(0) + 1 && nds_loads == reads + 1);
+    assert(nds_leave() == 51 && nds_leave() == 50);
+    return 0;
+#elif PAGES_PER_SLOT > 1
+    // At similar ages prefer cheap pages over a full small bank.
     nds_directory[0].size = SMALL_BYTES;
     clockTick = 10;
+    extraPages[SLOT_COUNT] = 1;
     slots[SLOT_COUNT] = (Slot){1, 0, 1};
     slots[SLOT_COUNT + PAGES_PER_SLOT] = (Slot){2, 0, 2};
     slots[SLOT_COUNT + PAGES_PER_SLOT + 1] = (Slot){3, 0, 3};
@@ -97,10 +275,16 @@ int main(void)
     assert(page_victim(PAGE_BYTES) == SLOT_COUNT);
     memset(slots, 0, sizeof slots);
     clockTick = 0;
+    memset(extraPages, 0, sizeof extraPages);
     nds_directory[0].size = 8;
-    // Pin the spill lane, then both pages in the other slot. A fourth
-    // nested call must borrow the spill lane and restore its exact address.
+    // Force a small bank into the first fixed slot, leaving exactly
+    // two available pages for subsequent callers.
+    for (unsigned i = SLOT_COUNT; i < TOTAL_SLOTS; i++)
+        slots[i].pins = 1;
+    slots[1].pins = 1;
     uintptr_t root = nds_enter(0, 40);
+    assert(root == (uintptr_t)address(0) + 1);
+    slots[SLOT_COUNT].pins = slots[SLOT_COUNT + 1].pins = 0;
     unsigned loads = nds_loads, hits = nds_hits;
     assert(nds_enter(0, 49) == root);
     assert(nds_hits == hits + 1 && nds_loads == loads && slots[location[0]-1].pins == 2);
@@ -119,6 +303,26 @@ int main(void)
     assert(nds_enter(3, 44) == left);
     assert(!location[1] && !location[2]);
     assert(nds_leave() == 44 && nds_leave() == 40);
+
+    // Re-enter a cached small caller, then suspend it under an oversized
+    // child. A recursive call fits in the page arena. On return the old
+    // code must be back at the fixed address with no second mapping.
+    nds_directory[1].size = SLOT_BYTES;
+    for (unsigned j = 8; j < SLOT_BYTES; j += 4)
+        nds_directory[1].checksum *= 16777619u;
+    slots[1].pins = 0;
+    install(1, 2, nds_directory[2], 8);
+    loading = false;
+    assert(nds_enter(2, 49) == (uintptr_t)address(1) + 1);
+    assert(nds_enter(0, 50) == root);
+    assert(nds_enter(1, 51) == root);
+    assert(nds_enter(0, 52) == left);
+    assert(nds_leave() == 52 && location[0] == SLOT_COUNT + 1);
+    assert(nds_leave() == 51 && location[0] == 1 && !slots[SLOT_COUNT].bank);
+    assert(*(unsigned char*)(root - 1) == 0);
+    assert(nds_enter(0, 53) == root && nds_leave() == 53);
+    assert(nds_leave() == 50 && nds_leave() == 49 && !depth);
+    location[2] = slots[1].bank = 0;
     corrupt = true;
     EXPECT_FAULT(3, nds_enter(2, 0));
     return 0;
