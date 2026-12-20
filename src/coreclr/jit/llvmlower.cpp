@@ -240,6 +240,7 @@ void Llvm::InsertEntryGcPoll()
     unsigned callCount = 0;
     bool anyCalls = false;
     bool isRecursive = false;
+    ArrayStack<BasicBlock*> callBlocks(_compiler->getAllocator(CMK_Codegen));
     for (BasicBlock* const block : _compiler->Blocks())
     {
         for (Statement* const stmt : block->Statements())
@@ -260,6 +261,10 @@ void Llvm::InsertEntryGcPoll()
                 if (!call->IsNoReturn())
                 {
                     callCount++;
+                    if (callBlocks.Empty() || (callBlocks.Top() != block))
+                    {
+                        callBlocks.Push(block);
+                    }
                 }
             }
         }
@@ -275,12 +280,68 @@ void Llvm::InsertEntryGcPoll()
     JITDUMP("Inserting a GC poll on entry: %u call sites%s\n", callCount, isRecursive ? ", recursive" : "");
     // A call poll in a block marked for one goes at its start. The first block has no predecessors, so no
     // back edge leaves it and "MarkLoopsForGcPolls" has not marked it for "fgInsertGCPolls".
-    BasicBlock* block = _compiler->fgFirstBB;
+    BasicBlock* block = getEntryGcPollBlock(callBlocks);
     assert(!block->HasFlag(BBF_NEEDS_GCPOLL));
     block->SetFlags(BBF_NEEDS_GCPOLL);
     BasicBlock* pollBlock = _compiler->fgCreateGCPoll(Compiler::GCPOLL_CALL, block);
     assert(pollBlock == block);
     block->RemoveFlags(BBF_NEEDS_GCPOLL);
+}
+
+//------------------------------------------------------------------------
+// getEntryGcPollBlock: Find the block for the poll of "InsertEntryGcPoll".
+//
+// Arguments:
+//    callBlocks - The blocks with the calls that need the poll
+//
+// Return Value:
+//    The nearest common dominator of the calls outside of loops, so that
+//    the paths that make no call, such as the base case of a recursion,
+//    do not poll. The first block if there is no such block.
+//
+// Notes:
+//    The poll still runs once before the calls of each invocation. If
+//    LLVM turns self-recursion into a loop, the poll is on that loop's
+//    path too, since it dominates the recursive call.
+//
+BasicBlock* Llvm::getEntryGcPollBlock(ArrayStack<BasicBlock*>& callBlocks)
+{
+    BasicBlock* firstBlock = _compiler->fgFirstBB;
+    if (!m_context->SinkEntryGcPoll || callBlocks.Empty() || (_compiler->compHndBBtabCount != 0))
+    {
+        return firstBlock;
+    }
+
+    FlowGraphDfsTree* dfsTree = _compiler->fgComputeDfs();
+    FlowGraphNaturalLoops* loops = FlowGraphNaturalLoops::Find(dfsTree);
+    if (loops->ImproperLoopHeaders() != 0)
+    {
+        return firstBlock;
+    }
+    FlowGraphDominatorTree* domTree = FlowGraphDominatorTree::Build(dfsTree);
+    BlockToNaturalLoopMap* blockToLoop = BlockToNaturalLoopMap::Build(loops);
+
+    BasicBlock* block = nullptr;
+    for (int i = 0; i < callBlocks.Height(); i++)
+    {
+        BasicBlock* callBlock = callBlocks.Bottom(i);
+        if (!dfsTree->Contains(callBlock))
+        {
+            continue;
+        }
+        block = (block == nullptr) ? callBlock : domTree->Intersect(block, callBlock);
+    }
+    while ((block != nullptr) && (blockToLoop->GetLoop(block) != nullptr))
+    {
+        block = block->bbIDom;
+    }
+
+    // "fgCreateGCPoll" puts the poll at the start of a block marked for one, which a loop poll may have taken.
+    if ((block == nullptr) || block->HasFlag(BBF_NEEDS_GCPOLL))
+    {
+        return firstBlock;
+    }
+    return block;
 }
 
 void Llvm::Lower()

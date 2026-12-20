@@ -1006,6 +1006,7 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     }
 
     extern ICorJitHost* g_jitHost;
+    context->SinkEntryGcPoll = g_jitHost->getIntConfigValue("JitLlvmSinkEntryGcPoll", 1) != 0;
     context->Executable = g_jitHost->getIntConfigValue("JitLlvmExecutable", 0) != 0;
 
     return context;
