@@ -156,10 +156,14 @@ The .NET Foundation licenses this file to you under the MIT license.
     <WasmEnableExceptionHandling Condition="'$(WasmEnableExceptionHandling)' == '' and '$(_targetOS)' == 'browser'">true</WasmEnableExceptionHandling>
 
     <!-- These LLVM options are internal and not supported. -->
-    <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) != 'Size' and '$(_targetOS)' == 'browser'">-O3</WasmOptimizationSetting>
+    <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) != 'Size' and '$(_targetOS)' == 'browser'">-O2</WasmOptimizationSetting> <!-- NAOT-LLVM: smaller than -O3 and as fast, see browser-size.md -->
+    <!-- TODO-LLVM: -Os and -Oz give almost the same code as -O2, because the bitcode has no size attributes; mark methods with minsize under OptimizationPreference=Size. -->
+
     <!-- TODO-LLVM: test -O1/-O2/-O3 for size with Wasi SDK -->
     <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) != 'Size' and '$(_targetOS)' == 'wasi'">-O2</WasmOptimizationSetting>
     <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) == 'Size'">-Oz</WasmOptimizationSetting>
+    <!-- NAOT-LLVM: WasmClangOptimization (-O1, -O2, -O3, ...) picks the level clang compiles the method bitcode with. -->
+    <WasmOptimizationSetting Condition="$(Optimize) == 'true' and '$(WasmClangOptimization)' != ''">$(WasmClangOptimization)</WasmOptimizationSetting>
 
     <IlcLlvmTarget Condition="'$(_targetOS)' == 'browser'">wasm32-unknown-emscripten</IlcLlvmTarget>
     <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi'">wasm32-unknown-wasip2</IlcLlvmTarget>
