@@ -330,6 +330,8 @@ public:
     bool ShrinkWrapShadowFrame = true;
     // Poll on entry to recursive methods only on the paths that call.
     bool SinkEntryGcPoll = true;
+    // Test the trap flag before calling the GC poll helper on entry to recursive methods, like loops do.
+    bool GuardGcPolls = false;
     // The CPU and the features that all of the functions are compiled for. Empty for the target's default.
     std::string TargetCpu;
     std::string TargetFeatures;

@@ -372,6 +372,65 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
 }
 
 //------------------------------------------------------------------------
+// guardGcPolls: Test the trap flag before the polls that call the GC poll
+// helper unconditionally.
+//
+// Arguments:
+//    info - The root function
+//
+// Notes:
+//    The poll on entry to a recursive method is a call, while the polls of
+//    loops ("fgCreateGCPoll") test the flag inline. Like those and the test
+//    in the helper, a thread that misses the flag stays in cooperative
+//    mode, which the suspending thread waits out. With the call on a cold
+//    path, "shrinkWrapShadowFrame" can also move the spills it needs there.
+//
+static void guardGcPolls(FunctionInfo& info)
+{
+    if (info.GcPoll == nullptr)
+    {
+        return;
+    }
+
+    // A loop poll: "if (RhpTrapThreads == 0) goto done; RhpGcPoll(...);".
+    auto isGuarded = [](llvm::CallInst* call) {
+        llvm::BasicBlock* pred = call->getParent()->getSinglePredecessor();
+        auto* branch = (pred != nullptr) ? llvm::dyn_cast<llvm::BranchInst>(pred->getTerminator()) : nullptr;
+        auto* test = ((branch != nullptr) && branch->isConditional())
+                         ? llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition()) : nullptr;
+        auto* load = (test != nullptr) ? llvm::dyn_cast<llvm::LoadInst>(test->getOperand(0)) : nullptr;
+        return (load != nullptr) && load->isVolatile() && (load->getPointerOperand()->getName() == "RhpTrapThreads");
+    };
+
+    llvm::SmallVector<llvm::CallInst*, 4> polls;
+    for (llvm::User* user : info.GcPoll->users())
+    {
+        auto* call = llvm::dyn_cast<llvm::CallInst>(user);
+        if ((call != nullptr) && (call->getFunction() == info.LlvmFunction) &&
+            (call->getCalledFunction() == info.GcPoll) && !isGuarded(call))
+        {
+            polls.push_back(call);
+        }
+    }
+
+    Module* module = info.LlvmFunction->getParent();
+    llvm::LLVMContext& context = module->getContext();
+    Type* flagsType = Type::getInt32Ty(context);
+    Value* trap = module->getOrInsertGlobal("RhpTrapThreads", flagsType);
+    llvm::MDNode* weights = llvm::MDBuilder(context).createUnlikelyBranchWeights();
+    for (llvm::CallInst* call : polls)
+    {
+        llvm::BasicBlock* head = call->getParent();
+        llvm::BasicBlock* poll = head->splitBasicBlock(call->getIterator(), "poll");
+        llvm::BasicBlock* tail = poll->splitBasicBlock(std::next(call->getIterator()), "polled");
+        head->getTerminator()->eraseFromParent();
+        llvm::IRBuilder<> builder(head);
+        Value* flags = builder.CreateLoad(flagsType, trap, /* isVolatile */ true);
+        builder.CreateCondBr(builder.CreateICmpNE(flags, llvm::ConstantInt::get(flagsType, 0)), poll, tail, weights);
+    }
+}
+
+//------------------------------------------------------------------------
 // shrinkWrapShadowFrame: Move stores to the shadow frame from the hot
 // paths to the paths that use the frame.
 //
@@ -738,6 +797,10 @@ void Llvm::Compile()
         }
     }
     elideShadowStackOverflowCheck();
+    if (m_context->GuardGcPolls)
+    {
+        guardGcPolls(root);
+    }
     if (m_context->ShrinkWrapShadowFrame && _compiler->opts.OptimizationEnabled() && (_compiler->compHndBBtabCount == 0) &&
         _compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam && (getShadowFrameSize(ROOT_FUNC_IDX) != 0))
     {
