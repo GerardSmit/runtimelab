@@ -113,6 +113,14 @@ For the Blazor template, the default list saves 11.5 KB of the brotli download (
 
 The compiler favors smaller code over faster code, for example by inlining less. The app can run slower.
 
+### WebAssembly SIMD
+
+```xml
+<WasmEnableSIMD>false</WasmEnableSIMD>
+```
+
+Browser and WASI builds use WebAssembly SIMD by default. It adds 35-41 KB to `dotnet.native.wasm` (0.6-1.4% of the brotli download). In return, span and vector paths run 2 to 10 times faster (`Span.IndexOf` on 16 MiB: 1.7 ms against 17.8 ms), and a Workers request that searches and compares 1 MiB buffers uses 5-6 ms of CPU instead of 44-47 ms. Set the property to `false` only for a runtime without SIMD or when every byte counts and the app does not process much data.
+
 ### Native debug symbols
 
 ```xml
