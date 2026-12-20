@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- One batch of generated programs and the driver that runs them. fuzz.py copies this project into a
+       directory per variant and sets Codegen: "jit" (CoreCLR, no publish), "ryujit" (NativeAOT) or "llvm". -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <StartupObject>FuzzDriver</StartupObject>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- The generated code has unused variables, unreachable code and self-assignments by design. -->
+    <NoWarn>$(NoWarn);CS0028;CS0162;CS0164;CS0168;CS0169;CS0219;CS0414;CS0649;CS0652;CS1717;CS1718;CS8981</NoWarn>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Codegen)' != 'jit'">
+    <PublishAot>true</PublishAot>
+    <SelfContained>true</SelfContained>
+    <UseAppHost>true</UseAppHost>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Codegen)' == 'llvm'">
+    <NativeCodeGen>llvm</NativeCodeGen>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(FuzzSourceDir)/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Codegen)' == 'llvm'">
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+  </ItemGroup>
+
+</Project>

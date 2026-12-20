@@ -177,6 +177,10 @@ Value* Llvm::emitFaultingInstruction(GenTree* node, Type* resultType, ArrayRef<V
 bool Llvm::tryEmitFaultingLoad(GenTreeIndir* indir)
 {
     bool probe = indir->OperIs(GT_NULLCHECK);
+    // NAOT-LLVM: the lengths and bounds of arrays never change, so an explicit check followed by a plain
+    // invariant load lets LLVM hoist the check and the load out of loops, which the faulting form cannot.
+    if (!probe && m_arrayLengthLoads.Lookup(indir))
+        return false;
     if ((indir->gtFlags & GTF_IND_NONFAULTING) != 0 ||
         (!probe && (!indir->TypeIs(TYP_INT, TYP_LONG) || indir->IsUnaligned() || indir->IsVolatile())))
         return false;

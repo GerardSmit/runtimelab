@@ -1,0 +1,64 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+// Code generation cases that differential fuzzing against RyuJIT (eng/pipelines/runtimelab/fuzz) found to be
+// compiled wrongly with LLVM. Each case is the reduced program of one bug.
+
+using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+
+internal static class Program
+{
+    private static int s_failures;
+
+    private static int Main()
+    {
+        WideVectorNextToReference();
+
+        Console.WriteLine(s_failures == 0 ? "PASSED" : $"{s_failures} checks FAILED");
+        return s_failures == 0 ? 100 : 1;
+    }
+
+    private static void Check(bool condition, string what, [CallerMemberName] string test = "")
+    {
+        if (!condition)
+        {
+            s_failures++;
+            Console.WriteLine($"FAILED: {test}: {what}");
+        }
+    }
+
+    // A struct with a reference is stored field by field, so that the reference gets a write barrier. Both halves
+    // of a "Vector256<T>" are one LLVM vector, which was stored once for each half: at the second half's offset,
+    // the whole vector overwrote the next 16 bytes as well.
+    private struct ReferenceAndVector
+    {
+        public object Reference;
+        public Vector256<uint> Vector;
+    }
+
+    private static ReferenceAndVector s_referenceAndVector;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ReferenceAndVector CreateReferenceAndVector(object reference) =>
+        new ReferenceAndVector { Reference = reference, Vector = Vector256.Create(1u, 2, 3, 4, 5, 6, 7, 8) };
+
+    private static void WideVectorNextToReference()
+    {
+        Vector256<uint> expected = Vector256.Create(1u, 2, 3, 4, 5, 6, 7, 8);
+
+        s_referenceAndVector = CreateReferenceAndVector("static");
+        Check(s_referenceAndVector.Vector == expected, $"static field: {s_referenceAndVector.Vector}");
+
+        var array = new ReferenceAndVector[2];
+        object sentinel = new object();
+        array[1].Reference = sentinel;
+        array[0] = CreateReferenceAndVector("element");
+        GC.Collect();
+        Check(array[0].Vector == expected, $"array element: {array[0].Vector}");
+        Check(ReferenceEquals(array[0].Reference, "element"), "the reference of the stored element");
+        Check(ReferenceEquals(array[1].Reference, sentinel), "the reference of the next element");
+        Check(array[1].Vector == default, $"the vector of the next element: {array[1].Vector}");
+    }
+}

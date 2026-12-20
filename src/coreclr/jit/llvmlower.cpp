@@ -1465,11 +1465,9 @@ void Llvm::lowerArrLength(GenTreeArrCommon* node)
     bool isLength = node->OperIs(GT_ARR_LENGTH, GT_MDARR_LENGTH);
     node->ChangeOper(GT_IND);
     GenTreeIndir* indirNode = node->AsIndir();
-    if (isLength)
-    {
-        // Codegen annotates the load with the range of an array length.
-        m_arrayLengthLoads.Set(indirNode, true);
-    }
+    // The length and bounds of an array never change. Codegen marks the load as invariant, and for a length
+    // also with its range.
+    m_arrayLengthLoads.Set(indirNode, isLength);
     indirNode->Addr()       = addr;
     lowerIndir(indirNode);
 }

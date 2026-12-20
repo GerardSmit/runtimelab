@@ -300,10 +300,8 @@ Compiler::Compiler(ArenaAllocator*       arena,
     , impPendingBlockMembers(CompAllocator(arena, CMK_Generic))
     , impSpillCliquePredMembers(CompAllocator(arena, CMK_Generic))
     , impSpillCliqueSuccMembers(CompAllocator(arena, CMK_Generic))
-#ifndef TARGET_LLVM
     , genIPmappings(CompAllocator(arena, CMK_DebugInfo))
     , genRichIPmappings(CompAllocator(arena, CMK_DebugInfo))
-#endif // !TARGET_LLVM
 {
     info.compCompHnd    = compHnd;
     info.compMethodHnd  = methodHnd;
@@ -382,9 +380,7 @@ Compiler::Compiler(ArenaAllocator*       arena,
 
     if (!compIsForInlining())
     {
-#ifndef TARGET_LLVM
         codeGen = getCodeGenerator(this);
-#endif // !TARGET_LLVM
         hashBv::Init(this);
 
         //
@@ -393,12 +389,6 @@ Compiler::Compiler(ArenaAllocator*       arena,
 #if MEASURE_NODE_SIZE
         genNodeSizeStatsPerFunc.Init();
 #endif // MEASURE_NODE_SIZE
-    }
-    else
-    {
-#ifndef TARGET_LLVM
-        codeGen = nullptr;
-#endif // !TARGET_LLVM
     }
 
     for (MemoryKind memoryKind : allMemoryKinds())
@@ -1312,9 +1302,8 @@ void Compiler::compStartup()
 #endif
 
     /* Initialize the emitter */
-#ifndef TARGET_LLVM
+
     emitter::emitInit();
-#endif // !TARGET_LLVM
 
     // Static vars of ValueNumStore
     ValueNumStore::ValidateValueNumStoreStatics();
@@ -1352,11 +1341,9 @@ void Compiler::compShutdown()
     DisplayNowayAssertMap();
 #endif // MEASURE_NOWAY
 
-#ifndef TARGET_LLVM
     /* Shut down the emitter */
 
     emitter::emitDone();
-#endif // !TARGET_LLVM
 
 #if defined(DEBUG)
     // Finish reading and/or writing inline xml
@@ -2250,9 +2237,7 @@ void Compiler::compInitOptions(JitFlags* jitFlags)
     else
     {
         verbose = false;
-#ifndef TARGET_LLVM
         codeGen->setVerbose(false);
-#endif // !TARGET_LLVM
     }
     verboseTrees     = verbose && shouldUseVerboseTrees();
     verboseSsa       = verbose && shouldUseVerboseSsa();
@@ -2735,9 +2720,7 @@ void Compiler::compInitOptions(JitFlags* jitFlags)
         verbose         = true;
         verboseTrees    = shouldUseVerboseTrees();
         verboseSsa      = shouldUseVerboseSsa();
-#ifndef TARGET_LLVM
         codeGen->setVerbose(true);
-#endif // !TARGET_LLVM
     }
 
     treesBeforeAfterMorph = (JitConfig.JitDumpBeforeAfterMorph() == 1);
@@ -2866,9 +2849,7 @@ void Compiler::compInitOptions(JitFlags* jitFlags)
     }
 
 #ifdef DEBUG
-#ifndef TARGET_LLVM
     assert(!codeGen->isGCTypeFixed());
-#endif // !TARGET_LLVM
     opts.compGcChecks = (JitConfig.JitGCChecks() != 0) || compStressCompile(STRESS_GENERIC_VARN, 5);
 #endif
 
@@ -3824,7 +3805,6 @@ _SetMinOpts:
         fgRemoveProfileData("compiling with minopt");
     }
 
-#ifndef TARGET_LLVM
     if (!compIsForInlining())
     {
         codeGen->setFramePointerRequired(false);
@@ -3862,7 +3842,6 @@ _SetMinOpts:
         JitMetadata::report(this, JitMetadata::TieringName, tieringName, strlen(tieringName));
 #endif
     }
-#endif // !TARGET_LLVM
 }
 
 #if defined(TARGET_ARMARCH) || defined(TARGET_RISCV64)
@@ -4714,9 +4693,7 @@ void Compiler::compCompile(void** methodCodePtr, uint32_t* methodCodeSize, JitFl
     // round of empty-EH removal above, so that EH eliminated post-morph doesn't
     // force fully-interruptible codegen / a frame pointer.
     //
-#ifndef TARGET_LLVM
     fgSetOptions();
-#endif // !TARGET_LLVM
 
     // Morph multi-dimensional array operations.
     // (Consider deferring all array operation morphing, including single-dimensional array ops,
@@ -5682,9 +5659,7 @@ void Compiler::generatePatchpointInfo()
 
     // Patchpoints are only found in Tier0 code, which is unoptimized, and so
     // should always have frame pointer.
-#ifndef TARGET_LLVM
     assert(codeGen->isFramePointerUsed());
-#endif // TARGET_LLVM
 
     // Allocate patchpoint info storage from runtime, and fill in initial bits of data.
     const unsigned        patchpointInfoSize = PatchpointInfo::ComputeSize(info.compLocalsCount);
@@ -5830,7 +5805,7 @@ void Compiler::generatePatchpointInfo()
                 patchpointInfo->AsyncSynchronizationContextOffset());
     }
 
-#ifndef TARGET_LLVM
+#ifndef TARGET_LLVM // NAOT-LLVM: the LLVM target has no registers.
     // Record callee save registers.
     //
     regMaskTP rsPushRegs = codeGen->regSet.rsGetModifiedCalleeSavedRegsMask();
@@ -6411,11 +6386,6 @@ int Compiler::compCompileAfterInit(CORINFO_MODULE_HANDLE classPtr,
     param.compileFlags   = compileFlags;
     param.result         = CORJIT_INTERNALERROR;
 
-#ifdef TARGET_LLVM
-    // normally done in codegencommon.cpp, but that file is not included
-    genCallSite2DebugInfoMap = nullptr;
-#endif // TARGET_LLVM
-
     setErrorTrap(info.compCompHnd, Param*, pParam, &param) // ERROR TRAP: Start normal block
     {
         pParam->result =
@@ -6431,11 +6401,9 @@ int Compiler::compCompileAfterInit(CORINFO_MODULE_HANDLE classPtr,
             goto DoneCleanUp;
         }
 
-#ifndef TARGET_LLVM
         /* Tell the emitter that we're done with this function */
 
         GetEmitter()->emitEndCG();
-#endif // !TARGET_LLVM
 
     DoneCleanUp:
         compDone();
@@ -6851,14 +6819,12 @@ int Compiler::compCompileHelper(CORINFO_MODULE_HANDLE classPtr,
     info.compXcptnsCount = methodInfo->EHcount;
     info.compMaxStack    = methodInfo->maxStack;
 
-#ifndef TARGET_LLVM
     /* Initialize emitter */
 
     if (!compIsForInlining())
     {
         codeGen->GetEmitter()->emitBegCG(this, compHnd);
     }
-#endif // !TARGET_LLVM
 
     info.compIsStatic = (info.compFlags & CORINFO_FLG_STATIC) != 0;
 
