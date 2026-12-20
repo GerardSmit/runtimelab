@@ -141,9 +141,10 @@ bool Llvm::NeedsSingleEntryTryRegions() const
 // normal successors, so each one gets a poll on a block "fgInsertGCPolls"
 // accepts that is passed on every trip around the cycle:
 //
-//  - BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH, BBJ_CALLFINALLY: the block itself.
-//  - BBJ_CALLFINALLYRET: the paired BBJ_CALLFINALLY, which always runs just
-//    before it; the pair tail itself must stay empty. This is the back edge of
+//  - BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH: the block itself.
+//  - BBJ_CALLFINALLY: the target of the edge (see "pollCallFinally").
+//  - BBJ_CALLFINALLYRET: likewise for the paired BBJ_CALLFINALLY, which always
+//    runs just before it; the pair tail itself must stay empty. This is the back edge of
 //    "while (c) { try { } finally { } }" and of a "lock" or "using" at the end
 //    of a loop body when the finally is not cloned (always so in MinOpts).
 //  - BBJ_EHCATCHRET: the continuation, when it can hold a poll.
@@ -168,6 +169,28 @@ void Llvm::MarkLoopsForGcPolls()
         JITDUMP("Marking " FMT_BB " for a loop GC poll\n", block->bbNum);
         block->SetFlags(BBF_NEEDS_GCPOLL);
         _compiler->optMethodFlags |= OMF_NEEDS_GCPOLLS;
+    };
+
+    // An inline poll splits its block in two, and the first half branches to the second. A BBJ_CALLFINALLY is
+    // outside the try region of its finally, which must be where all branches to it come from, so it cannot
+    // hold an inline poll. Its cycle also passes through the target of the back edge, so poll there instead,
+    // or call the poll helper in the BBJ_CALLFINALLY itself, which does not split it.
+    auto pollCallFinally = [&](BasicBlock* callFinally, BasicBlock* target) {
+        assert(callFinally->KindIs(BBJ_CALLFINALLY));
+        if (_compiler->opts.OptimizationDisabled())
+        {
+            // Polls in MinOpts are calls.
+            markForPoll(callFinally);
+        }
+        else if (canHoldPoll(target) && !target->KindIs(BBJ_CALLFINALLY))
+        {
+            markForPoll(target);
+        }
+        else
+        {
+            JITDUMP("Calling the GC poll helper in " FMT_BB "\n", callFinally->bbNum);
+            _compiler->fgCreateGCPoll(Compiler::GCPOLL_CALL, callFinally);
+        }
     };
 
     FlowGraphDfsTree*       dfsTree = _compiler->fgComputeDfs();
@@ -201,13 +224,17 @@ void Llvm::MarkLoopsForGcPolls()
                 continue;
             }
 
-            if (block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH, BBJ_CALLFINALLY))
+            if (block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH))
             {
                 markForPoll(block);
             }
+            else if (block->KindIs(BBJ_CALLFINALLY))
+            {
+                pollCallFinally(block, succ);
+            }
             else if (block->isBBCallFinallyPairTail())
             {
-                markForPoll(block->Prev());
+                pollCallFinally(block->Prev(), succ);
             }
             else if (block->KindIs(BBJ_EHCATCHRET) && canHoldPoll(succ))
             {
@@ -244,7 +271,7 @@ static void collectLinearAddressLocals(GenTree* address, ArrayStack<unsigned>* l
         collectLinearAddressLocals(address->gtGetOp1(), locals);
         collectLinearAddressLocals(address->gtGetOp2(), locals);
     }
-    else if (address->OperIs(GT_MUL, GT_LSH) && !address->gtOverflow() && address->gtGetOp2()->IsIntegralConst())
+    else if (address->OperIs(GT_MUL, GT_LSH) && !address->gtOverflowEx() && address->gtGetOp2()->IsIntegralConst())
     {
         collectLinearAddressLocals(address->gtGetOp1(), locals);
     }
@@ -498,7 +525,7 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
             return !loopData.HasMemoryStore && !node->AsIndir()->IsVolatile() &&
                    isInvariant(node->AsIndir()->Addr(), isInvariant);
         }
-        if (node->OperIs(GT_ADD, GT_SUB, GT_MUL, GT_AND, GT_OR, GT_XOR, GT_LSH, GT_RSH, GT_RSZ) && !node->gtOverflow())
+        if (node->OperIs(GT_ADD, GT_SUB, GT_MUL, GT_AND, GT_OR, GT_XOR, GT_LSH, GT_RSH, GT_RSZ) && !node->gtOverflowEx())
         {
             return isInvariant(node->gtGetOp1(), isInvariant) && isInvariant(node->gtGetOp2(), isInvariant);
         }
