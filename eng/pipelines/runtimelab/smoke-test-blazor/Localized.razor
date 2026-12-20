@@ -1,0 +1,19 @@
+@page "/localized"
+@using System.Globalization
+@using System.Resources
+
+<PageTitle>Localized</PageTitle>
+
+<h1>Localized</h1>
+
+<p id="default-culture">@Lookup("en")</p>
+<p id="french-culture">@Lookup("fr")</p>
+
+@code {
+    // The strings come from the satellite assembly of the culture, falling back to the main assembly.
+    private static string Lookup(string culture)
+    {
+        var manager = new ResourceManager("BlazorSmokeTest.Resources.Strings", typeof(Localized).Assembly);
+        return $"{culture}={manager.GetString("Greeting", CultureInfo.GetCultureInfo(culture))}";
+    }
+}

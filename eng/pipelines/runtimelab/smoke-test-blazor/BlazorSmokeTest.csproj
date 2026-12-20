@@ -10,6 +10,8 @@
     <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
     <UseAppHost>false</UseAppHost>
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <!-- Generates the assets manifest that the service worker of the PWA template imports. -->
+    <ServiceWorkerAssetsManifest>service-worker-assets.js</ServiceWorkerAssetsManifest>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,6 +23,11 @@
   <ItemGroup>
     <!-- The test, which serves the application and drives it in a headless browser. -->
     <Content Include="run-in-browser.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The service worker and manifest of the PWA template. -->
+    <ServiceWorker Include="wwwroot/service-worker.js" PublishedContent="wwwroot/service-worker.published.js" />
   </ItemGroup>
 
 </Project>
