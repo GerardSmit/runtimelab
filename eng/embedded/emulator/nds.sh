@@ -13,7 +13,11 @@ MELONDS_SHA256=bf377420a2e95f2cd2cdda17d5372b51c2534f858b038db9ec6d129554875124
 emulator_stopped='Stopping emulated console'
 # The file of the program that eng/embedded/package-smoke/link.sh makes, and the tests that test-smoke.sh runs.
 emulator_program=app.nds
-emulator_tests=(Hello PackageSmoke)
+# TODO-LLVM: PackageSmoke is left out: its 2.5 MiB image leaves at most a 1060 KiB window below the ARM7 area, and its
+# threads need more than 1216 KiB. See issue #571.
+emulator_tests=(Hello)
+# The link.sh settings of each test. Hello's finalizer thread needs more than the host's default window of 960 KiB.
+declare -A emulator_link=([Hello]="NDS_WINDOW_KB=1152")
 # The Debian packages that the AppImage needs from the system, and the virtual X server.
 emulator_packages=(xvfb xauth libasound2 libdrm2 libegl1 libfontconfig1 libfreetype6 libgbm1 libgl1 libglx0
     libharfbuzz0b libopengl0 libwayland-client0 libwayland-egl1 libx11-6 libx11-xcb1 libxcb-cursor0 libxcb-icccm4

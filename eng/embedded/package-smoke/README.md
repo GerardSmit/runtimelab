@@ -22,7 +22,7 @@ the corresponding [embedded SDK](../build-embedded-sdk.sh) and the target's
 native toolchain. Set ILC to the compiler executable or ilc.dll and SDK to
 the aotsdk directory if outside the default layout. PSP also needs PSP_O32.
 For DS source `eng/embedded/nds/profile.sh min` before building the SDK.
-The DS host uses a 1344 KiB window, 16 KiB main stack and an expanded ARM9
+The DS host uses a 960 KiB window, 16 KiB main stack and an expanded ARM9
 load region in a local copy of Calico's linker script.
 
 See [code overlays](../overlays/README.md) to check a DS memory budget,
@@ -59,8 +59,10 @@ The host ends its output with `PackageSmoke exit <code>`.
 [Hello](tests/Hello/Hello.cs) checks console output, exceptions, the GC,
 generics, interface dispatch, strings, Int64 math and P/Invoke. For consoles
 with an emulator runner in [eng/embedded/emulator](../emulator) (the DS, with
-melonDS), one command builds, links and runs Hello and PackageSmoke and checks
-for exit code 100. It needs the same ILC, SDK and console toolchain as above,
+melonDS), one command builds, links and runs the tests that the runner lists
+and checks for exit code 100. On the DS that is Hello, linked with a 1152 KiB
+window (`emulator_link` in the runner); PackageSmoke does not fit in the DS
+RAM with its threads yet (#571). It needs the same ILC, SDK and console toolchain as above,
 Xvfb, and the system packages that `emulator_packages` in the runner lists.
 CI runs it after the SDK build.
 

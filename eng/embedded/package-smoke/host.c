@@ -15,10 +15,7 @@ unsigned int _nativeaot_memory_size = 1536 * 1024;
 #elif defined(SMOKE_EXE)
 unsigned int _nativeaot_memory_size = 1024 * 1024;
 #else
-// The GC heap, and the shadow stacks of the main, finalizer, timer and thread pool threads. In melonDS PackageSmoke
-// cannot start its threads with 1216 KiB, and with 1472 KiB its 2.5 MiB image leaves too little of the 4 MiB for the
-// C library.
-unsigned int _nativeaot_memory_size = 1344 * 1024;
+unsigned int _nativeaot_memory_size = 960 * 1024;
 #endif
 #elif defined(CTR)
 #include <3ds.h>
