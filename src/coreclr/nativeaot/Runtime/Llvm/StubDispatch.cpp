@@ -25,14 +25,13 @@ struct DispatchCell
 // Looks up the dispatch cache and, on a miss, resolves the target and updates the cell / cache.
 extern "C" PCODE F_CALL_CONV RhpResolveInterfaceMethod(void* pShadowStack, Object* pObject, DispatchCell* pCell);
 
-#ifdef HOST_64BIT
 // The cache of "System.Runtime.CachedInterfaceDispatch": a "GenericCache<Key, nint>" registered by
 // "RhpRegisterDispatchCache". Probing it here, as the assembly stubs of the other platforms do, spares sites that
 // see several types the cost of the managed resolver. Keep in sync with the managed "GenericCache.TryGet".
+// The pointer-sized fields are naturally aligned, which matches the managed layout on 32-bit and 64-bit targets.
 struct DispatchCacheEntry
 {
     uint32_t m_version;
-    uint32_t m_padding;
     DispatchCell* m_pCell;
     MethodTable* m_pMethodTable;
     PCODE m_pCode;
@@ -42,9 +41,13 @@ struct DispatchCacheTable
 {
     MethodTable* m_pArrayType;
     uint32_t m_length;
-    uint32_t m_padding;
     DispatchCacheEntry m_entries[1]; // The first entry only holds the hash shift in its first byte.
 };
+
+static_assert(sizeof(DispatchCacheEntry) == 4 * sizeof(void*), "Unexpected managed 'GenericCache.Entry' size");
+static_assert(offsetof(DispatchCacheEntry, m_pCode) == 3 * sizeof(void*), "Unexpected managed 'GenericCache.Entry' layout");
+static_assert(offsetof(DispatchCacheTable, m_length) == sizeof(void*), "Unexpected managed array layout");
+static_assert(offsetof(DispatchCacheTable, m_entries) == 2 * sizeof(void*), "Unexpected managed array layout");
 
 extern "C" DispatchCacheTable** g_pDispatchCache;
 
@@ -59,11 +62,19 @@ static PCODE ProbeDispatchCache(Object* pObject, DispatchCell* pCell)
     DispatchCacheTable* pTable = *ppCache;
     MethodTable* pType = pObject->GetMethodTable();
 
-    uint64_t context = ((uint64_t)pCell << 16) | ((uint64_t)pCell >> 48);
-    uint64_t key = context ^ (uint64_t)pType;
+    // The managed "Key.GetHashCode" and "GenericCache.HashToBucket".
+    uintptr_t cell = (uintptr_t)pCell;
+    uintptr_t context = (cell << 16) | (cell >> (sizeof(uintptr_t) * 8 - 16));
+    uintptr_t key = context ^ (uintptr_t)pType;
+#ifdef HOST_64BIT
     int32_t hash = (int32_t)key ^ (int32_t)(key >> 32);
+    const uintptr_t HashMultiplier = 11400714819323198485ull;
+#else
+    int32_t hash = (int32_t)key;
+    const uintptr_t HashMultiplier = 2654435769u;
+#endif
     uint8_t hashShift = *(uint8_t*)&pTable->m_entries[0];
-    uint32_t index = (uint32_t)(((uint64_t)(int64_t)hash * 11400714819323198485ull) >> hashShift);
+    uint32_t index = (uint32_t)(((uintptr_t)(intptr_t)hash * HashMultiplier) >> hashShift);
     uint32_t mask = pTable->m_length - 2;
 
     for (uint32_t i = 0; i < 8;)
@@ -92,7 +103,6 @@ static PCODE ProbeDispatchCache(Object* pObject, DispatchCell* pCell)
 
     return NULL;
 }
-#endif // HOST_64BIT
 
 FCIMPL2(PCODE, RhpResolveInterfaceDispatch, Object* pObject, DispatchCell* pCell)
 {
@@ -106,13 +116,11 @@ FCIMPL2(PCODE, RhpResolveInterfaceDispatch, Object* pObject, DispatchCell* pCell
         return pCell->m_pCode;
     }
 
-#ifdef HOST_64BIT
     PCODE pCachedCode = ProbeDispatchCache(pObject, pCell);
     if (pCachedCode != NULL)
     {
         return pCachedCode;
     }
-#endif
 
     return RhpResolveInterfaceMethod(pShadowStack, pObject, pCell);
 }
