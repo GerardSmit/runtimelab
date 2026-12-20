@@ -38,14 +38,16 @@ For static linking, retain the archive's module registration data with `/WHOLEAR
 
 `NativeDebugSymbols` makes the LLVM backend emit DWARF, which LLDB (with `wasmtime -g`) and Chromium's DWARF extension read. It describes methods, parameters, locals, types, static fields, inlined code (each inlinee gets its own subprogram, line table and variables, one document per sequence point) and funclets (outlined as `<method>$<kind>`). Each call has the line of its own IL offset, except an inlined one, which has the line of its statement: the inliner does not reliably know the offset of its call. The module without the DWARF is the same as without `NativeDebugSymbols`, so Release builds do not grow unless the property is set. The stack trace line numbers do not depend on it.
 
-`src/tests/nativeaot/SmokeTests/HelloWasm/WasmDebugging.cs` and `WasmDebugging.py` check this with LLDB, in unoptimized code (`WasmDebugging.csproj`) and in optimized code (`WasmDebugging.Optimized.csproj`), and run as one-shot breakpoints in attach mode (`WASM_DEBUGGING_GDB_REMOTE`).
+`src/tests/nativeaot/SmokeTests/HelloWasm/WasmDebugging.cs` and `WasmDebugging.py` check this with LLDB, in unoptimized code (`WasmDebugging.csproj`) and in optimized code (`WasmDebugging.Optimized.csproj`). The tests connect to the debugger stub of `wasmtime run -g` (`WASM_DEBUGGING_GDB_REMOTE`), where the types of the debug information are complete, and use one-shot breakpoints. The stepping test launches `wasmtime` under LLDB instead (`WASM_DEBUGGING_ONLY=stepping`), which does not work on Windows. The `debug-tests-linux` job of the CI workflow runs both, and `WasmDebuggingTestLauncher.sh` is the script to run them with on a Linux host: build the projects with `BuildWasmDebuggingTests=true` and have `lldb` (with Python) and `wasmtime` on the path.
+
+In a browser, `NativeDebugSymbols` makes Emscripten write the DWARF to `<name>.debug.wasm` next to the module, which names it in its `external_debug_info` section; `llvm-dwarfdump --verify` accepts the file. A Chromium-based browser that loads such a module reports it through the DevTools protocol with `debugSymbols` of type `ExternalDWARF` and that file name, which is what the DWARF extension of Chrome DevTools reads (checked with a headless browser and the unoptimized `WasmDebugging` build for the browser target). Stepping through the code with the extension has not been tried: it is installed from the Chrome Web Store into a browser profile, and driven through the DevTools user interface, which a test cannot do.
 
 Known limits:
 
 - A parameter of an inlined method is described when the inliner gave it a temporary or replaced it with a constant. When the argument is a local of the caller that the inlinee reads as it is, the variable to look at is the caller's.
 - A funclet sees the shadow frame only: the locals of its method that live in registers are listed in it as optimized out. Optimized code also removes the locals and parameters whose values it folds.
 - The sequence points of C# are at the start of its statements, so the line of a call is that of its statement; compilers with sequence points inside expressions get the line of each call.
-- Launching `wasmtime` under LLDB does not work on Windows, so the stepping tests need a Linux host. Debugging in a browser has not been tried.
+- The tests need LLDB with Python, which the WASI SDK does not include, so they run on Linux (and in WSL) only. In the browser, the DWARF extension of Chrome DevTools has not been tried with the debug information.
 
 ## Runtime and platform coverage
 
