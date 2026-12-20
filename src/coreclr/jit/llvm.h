@@ -518,7 +518,7 @@ private:
     NativeCallInfo getNativeCallInfo(GenTreeCall* call);
     CorInfoType GetStructAbiType(CORINFO_CLASS_HANDLE structHandle, CorInfoLlvmStructUse use,
                                   CorInfoType* fields = nullptr);
-    Type* getLlvmAbiType(CorInfoType type, CORINFO_CLASS_HANDLE cls, bool vectorCall = false);
+    Type* getLlvmAbiType(CorInfoType type, CORINFO_CLASS_HANDLE cls, bool vectorCall = false, bool isReturn = false);
     void GetTypeDescriptor(CORINFO_CLASS_HANDLE typeHandle, TypeDescriptor* pTypeDescriptor);
     const char* GetAlternativeFunctionName(int* isExported);
     bool GetExternalMethodAddress(CORINFO_METHOD_HANDLE methodHandle, CORINFO_CONST_LOOKUP* pLookup);
