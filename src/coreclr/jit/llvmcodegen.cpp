@@ -2789,7 +2789,16 @@ void Llvm::buildIntegralConst(GenTreeIntConCommon* node)
         // A reference may point into its symbol, like a relocation with an addend. Fat function pointers are tagged
         // this way, which makes calls through them take the fat pointer path.
         CORINFO_GENERIC_HANDLE symbolHandle = CORINFO_GENERIC_HANDLE(node->AsIntCon()->IconValue());
-        llvm::Constant* symbolValue = getOrCreateSymbol(symbolHandle);
+        bool isThreadLocal = node->GetIconHandleFlag() == GTF_ICON_TLS_HDL;
+        llvm::GlobalValue* symbol = getOrCreateSymbol(symbolHandle, isThreadLocal);
+        if (isThreadLocal && symbol->isThreadLocal())
+        {
+            // The address of a thread-local variable, such as the root of the inlined thread statics.
+            assert(GetSymbolOffset(symbolHandle) == 0);
+            mapGenTreeToValue(node, _builder.CreateThreadLocalAddress(symbol));
+            return;
+        }
+        llvm::Constant* symbolValue = symbol;
         int symbolOffset = GetSymbolOffset(symbolHandle);
         if (symbolOffset != 0)
         {
