@@ -16,6 +16,7 @@
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/MDBuilder.h"
+#include "llvm/Support/CodeGen.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/IR/Verifier.h"
@@ -1006,6 +1007,12 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     context->Module.setSourceFileName(llvm::sys::path::filename(path));
     context->Module.setTargetTriple(llvm::Triple(triple));
     context->Module.setDataLayout(dataLayout);
+    // NAOT-LLVM: The code is compiled as position-independent. Without the flag, the stack protector guard of AArch64 Linux
+    // (a global of libc) is addressed directly, which a position-independent link cannot resolve.
+    if (context->Module.getTargetTriple().isOSBinFormatELF())
+    {
+        context->Module.addModuleFlag(llvm::Module::Max, "PIC Level", llvm::PICLevel::BigPIC);
+    }
 
     // The native runtime can resume at a recorded callbr destination only on
     // platforms where the matching fault table and context handler are available.
