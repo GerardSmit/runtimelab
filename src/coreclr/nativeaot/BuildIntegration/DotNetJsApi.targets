@@ -244,6 +244,33 @@
     <Copy SourceFiles="@(_FilesToCopyToNative)" DestinationFolder="$(NativeOutputPath)" />
   </Target>
 
+  <!-- NAOT-LLVM: Writes the Wrangler and workerd configuration of a Cloudflare Workers application next to the published
+       files, from the templates of this folder. An application that has a wrangler.jsonc/json/toml or workerd.capnp of its own (or sets
+       WasmWorkersGenerateConfig to false) keeps it. WasmWorkersEntry is the module the Worker starts from, which the
+       application publishes itself. -->
+  <Target Name="_WriteWorkersConfig" AfterTargets="CopyDotnetJsAfterLinking"
+          Condition="'$(WasmCloudflareWorkers)' == 'true' and '$(WasmWorkersGenerateConfig)' != 'false' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true'">
+    <PropertyGroup>
+      <WasmWorkersEntry Condition="'$(WasmWorkersEntry)' == ''">workers-entry.mjs</WasmWorkersEntry>
+      <WasmWorkersName Condition="'$(WasmWorkersName)' == ''">$(AssemblyName.ToLowerInvariant().Replace('.', '-').Replace('_', '-'))</WasmWorkersName>
+      <WasmWorkersCompatibilityDate Condition="'$(WasmWorkersCompatibilityDate)' == ''">2026-12-01</WasmWorkersCompatibilityDate>
+      <_WorkersHasWranglerConfig Condition="Exists('$(MSBuildProjectDirectory)/wrangler.jsonc') or Exists('$(MSBuildProjectDirectory)/wrangler.json') or Exists('$(MSBuildProjectDirectory)/wrangler.toml')">true</_WorkersHasWranglerConfig>
+      <_WorkersHasWorkerdConfig Condition="Exists('$(MSBuildProjectDirectory)/workerd.capnp')">true</_WorkersHasWorkerdConfig>
+      <_WorkersWrangler>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)dotnet.workers.wrangler.jsonc'))</_WorkersWrangler>
+      <_WorkersWrangler>$(_WorkersWrangler.Replace('@@NAME@@', '$(WasmWorkersName)').Replace('@@ENTRY@@', '$(WasmWorkersEntry)').Replace('@@DATE@@', '$(WasmWorkersCompatibilityDate)'))</_WorkersWrangler>
+      <_WorkersCapnp>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)dotnet.workers.capnp'))</_WorkersCapnp>
+      <_WorkersCapnp>$(_WorkersCapnp.Replace('@@ENTRY@@', '$(WasmWorkersEntry)').Replace('@@DATE@@', '$(WasmWorkersCompatibilityDate)'))</_WorkersCapnp>
+    </PropertyGroup>
+    <!-- The text has semicolons, which would split it into lines. -->
+    <WriteLinesToFile File="$(NativeOutputPath)wrangler.jsonc" Lines="$([MSBuild]::Escape($(_WorkersWrangler)))" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Condition="'$(_WorkersHasWranglerConfig)' != 'true'" />
+    <WriteLinesToFile File="$(NativeOutputPath)workerd.capnp" Lines="$([MSBuild]::Escape($(_WorkersCapnp)))" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Condition="'$(_WorkersHasWorkerdConfig)' != 'true'" />
+    <PropertyGroup>
+      <_WorkersConfigWritten>true</_WorkersConfigWritten>
+    </PropertyGroup>
+  </Target>
+
   <!-- The WebAssembly SDK ("Microsoft.NET.Sdk.WebAssembly", also the base of the Blazor one) turns the managed
        assemblies into static web assets and removes them from the files to publish. Compile before that, and
        have it use the JS runtime of the application in place of the one of the runtime pack. -->

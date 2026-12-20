@@ -78,6 +78,25 @@ try
         }
     }
 
+    # Check the ordered Mach-O sections of the LLVM data object, before the linker merges them.
+    if ($IsMacOS)
+    {
+        $ObjDir = "$RepoRoot/artifacts/tests/coreclr/obj/$OS.$Arch.$Config/Managed/nativeaot/SmokeTests"
+        $Object = Get-ChildItem "$ObjDir/UnitTests/UnitTests/native" -Filter 'UnitTests.data.*' -File | Select-Object -First 1
+        $Sections = & llvm-objdump --section-headers $Object.FullName | Out-String
+        if ($LASTEXITCODE -or $Sections -notmatch '__modules') { throw 'Expected a __DATA,__modules section in the LLVM data object' }
+    }
+
+    # Volatile accesses of a weakly ordered target must be acquire loads and release stores (ldar/stlr or the LDAPR form).
+    if ($Arch -eq 'arm64' -and !$IsWindows)
+    {
+        $Disassembly = & llvm-objdump -d --no-show-raw-insn "$TestDir/WasmThreads/WasmThreads/native/WasmThreads$ExeExt" | Out-String
+        if ($LASTEXITCODE -or $Disassembly -notmatch 'ldapr?\w*|ldar\w*' -or $Disassembly -notmatch 'stlr\w*')
+        {
+            throw 'Expected ldar/stlr in the code of the ordered volatile accesses'
+        }
+    }
+
     # Exercise the fallback unwinder too, including a library with suppressed stack traces.
     foreach ($Project in 'SharedLibrary', 'WasmThreads/GcPollLoops', 'Exceptions', 'LlvmDiagnostics')
     {

@@ -1,0 +1,14 @@
+// The Wrangler configuration of a published Cloudflare Workers application. It is written next to the published
+// files as "wrangler.jsonc", and "wrangler dev" and "wrangler deploy" run from that folder. See docs/using-nativeaot/workers.md.
+{
+  "name": "@@NAME@@",
+  "main": "@@ENTRY@@",
+  "compatibility_date": "@@DATE@@",
+  // Upload the files as they are: bundling would rewrite the modules of the runtime.
+  "no_bundle": true,
+  "rules": [
+    { "type": "ESModule", "globs": ["**/*.js", "**/*.mjs"] },
+    // The platform compiles the module, and the entry module gets a WebAssembly.Module from its import.
+    { "type": "CompiledWasm", "globs": ["**/*.wasm"] }
+  ]
+}

@@ -618,6 +618,10 @@ bool Compiler::fgExpandThreadLocalAccessForCallNativeAOT(BasicBlock** pBlock, St
     GenTree*               tlsRootAddr   = nullptr;
     CORINFO_GENERIC_HANDLE tlsRootObject = threadStaticInfo.tlsRootObject.handle;
 
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: the root is a thread-local LLVM global, LLVM emits the target's access sequence for its address.
+    tlsRootAddr = gtNewIconHandleNode((size_t)tlsRootObject, GTF_ICON_TLS_HDL);
+#else  // !TARGET_LLVM
     if (TargetOS::IsWindows)
     {
         // Mark this ICON as a TLS_HDL, codegen will use FS:[cns] or GS:[cns]
@@ -708,6 +712,7 @@ bool Compiler::fgExpandThreadLocalAccessForCallNativeAOT(BasicBlock** pBlock, St
     {
         unreached();
     }
+#endif // !TARGET_LLVM
 
     // Cache the TlsRootAddr value
     unsigned tlsRootAddrLclNum         = lvaGrabTemp(true DEBUGARG("TlsRootAddr access"));

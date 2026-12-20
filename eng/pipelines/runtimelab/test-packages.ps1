@@ -2,7 +2,7 @@
 # against them, the same way a user's project consumes them, and runs the results.
 [CmdletBinding(PositionalBinding=$false)]
 param(
-    [ValidateSet("browser","wasi","win","linux")][string]$TargetOS = "browser",
+    [ValidateSet("browser","wasi","win","linux","osx")][string]$TargetOS = "browser",
     [string]$Config = "Release",
     # Defaults to the packages produced by this repository's build.
     [string]$PackagesPath = $null,
@@ -32,7 +32,7 @@ if (!$IlcPackage)
 $PackageVersion = $IlcPackage.BaseName.Substring("Microsoft.DotNet.ILCompiler.LLVM.".Length)
 # Native targets are tested on the host's own architecture.
 $HostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
-$IsNative = $TargetOS -in "win", "linux"
+$IsNative = $TargetOS -in "win", "linux", "osx"
 $TargetRid = $IsNative ? "$TargetOS-$HostArch" : "$TargetOS-wasm"
 Write-Host "Testing the $TargetRid packages of version $PackageVersion from '$PackagesPath'"
 
@@ -124,7 +124,16 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
             {
                 Write-Error "Publishing '$ProjectName' did not produce LLVM bitcode"
             }
-            $Output = & (Join-Path $PublishDir "$ProjectName$($IsWindows ? '.exe' : '')") 2>&1 | ForEach-Object { "$_" }
+            $App = Join-Path $PublishDir "$ProjectName$($IsWindows ? '.exe' : '')"
+            if ($IsLinux)
+            {
+                # A hung application fails the step after ten minutes instead of stalling the job.
+                $Output = & timeout 600 $App 2>&1 | ForEach-Object { "$_" }
+            }
+            else
+            {
+                $Output = & $App 2>&1 | ForEach-Object { "$_" }
+            }
         }
         elseif ($TargetOS -eq "browser")
         {
@@ -268,6 +277,29 @@ else
         if ($env:WORKERD -or (Get-Command workerd -ErrorAction SilentlyContinue))
         {
             Test-Application "smoke-test-workers" "WorkersSmokeTest" "run-in-workerd.mjs"
+            if ($AppConfig -eq "Release")
+            {
+                # A default publish of a Workers app optimizes the module with wasm-opt (the linker then keeps the relocations
+                # for it) and publishes no native debug info, which a Worker cannot use and must not upload.
+                $WorkersPublishDir = Join-Path $WorkDir "publish" "smoke-test-workers"
+                if (Test-Path (Join-Path $WorkersPublishDir "dotnet.native.debug.wasm"))
+                {
+                    Write-Error "A default publish of a Cloudflare Workers application published dotnet.native.debug.wasm"
+                }
+                $LinkResponseFile = Get-ChildItem (Join-Path $WorkDir "smoke-test-workers" "obj") -Recurse -Filter "link.rsp" -File | Select-Object -First 1
+                if (!$LinkResponseFile -or !($LinkResponseFile | Select-String -SimpleMatch -Quiet "-Wl,--emit-relocs"))
+                {
+                    Write-Error "A default publish of a Cloudflare Workers application did not run wasm-opt (WasmOptimizeModule)"
+                }
+                # The configuration the build writes for Wrangler and workerd, next to the published files.
+                foreach ($File in "wrangler.jsonc", "workerd.capnp")
+                {
+                    if (!(Test-Path (Join-Path $WorkersPublishDir $File)))
+                    {
+                        Write-Error "Publishing a Cloudflare Workers application did not produce $File"
+                    }
+                }
+            }
         }
         else
         {

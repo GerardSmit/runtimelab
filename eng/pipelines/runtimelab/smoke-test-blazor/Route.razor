@@ -1,0 +1,23 @@
+@page "/route/{Id:int}"
+@using Microsoft.AspNetCore.Components
+
+<PageTitle>Route</PageTitle>
+
+<h1>Route</h1>
+
+<CascadingValue Value="theme" Name="Theme">
+    <Box TItem="int" Item="Id" />
+    <Box TItem="string" Item="@(Name ?? "none")" />
+</CascadingValue>
+
+@code {
+    private readonly string theme = "dark";
+
+    // From the route.
+    [Parameter]
+    public int Id { get; set; }
+
+    // From the query string.
+    [SupplyParameterFromQuery]
+    public string? Name { get; set; }
+}

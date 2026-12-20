@@ -34,10 +34,25 @@ The native test script builds the P/Invoke and shared library dependencies, then
 
 For static linking, retain the archive's module registration data with `/WHOLEARCHIVE` on Windows or `--whole-archive` with an ELF linker. Link the matching runtime, exception, GC and platform libraries from the SDK. The archive alone does not include them.
 
+## Debugging WebAssembly
+
+`NativeDebugSymbols` makes the LLVM backend emit DWARF, which LLDB (with `wasmtime -g`) and Chromium's DWARF extension read. It describes methods, parameters, locals, types, static fields, inlined code (each inlinee gets its own subprogram and line table, one document per sequence point) and funclets (outlined as `<method>$<kind>`). The module without the DWARF is the same as without `NativeDebugSymbols`, so Release builds do not grow unless the property is set. The stack trace line numbers do not depend on it.
+
+`src/tests/nativeaot/SmokeTests/HelloWasm/WasmDebugging.cs` and `WasmDebugging.py` check this with LLDB, and run as one-shot breakpoints in attach mode (`WASM_DEBUGGING_GDB_REMOTE`).
+
+Known limits:
+
+- Locals of inlined methods are not described. The code and lines of the inlinee are.
+- Locals that live only in registers inside a funclet are not described there, and in optimized builds the filter funclet shows no variables. A funclet only sees the locals on the shadow frame.
+- Each call uses the line of the statement that contains it, because the exact call offset is not reliable in optimized JIT output. When LLVM inlines a funclet called from an unwind block, the call site can get line 0.
+- Fault funclets have no debugger test. Filter and finally are covered.
+- The inlining test also passes without inlinee debug info on an unoptimized build. The inlinee only exists in optimized code, which the test run does not build.
+- Launching `wasmtime` under LLDB does not work on Windows, so the stepping tests need a Linux host. Debugging in a browser has not been tried.
+
 ## Runtime and platform coverage
 
 The runtime uses cooperative GC suspension, a guarded shadow stack per thread and a finalizer thread. The compiler spills live references before GC safe points. Precise frames describe reference slots, and the runtime pins reported roots while native aliases may exist. On Windows and Linux x64, eligible null and integer division checks use marked fault sites. Other operations retain explicit checks. Pass `--codegenopt:JitLlvmImplicitChecks=0` to ILC to diagnose a fault using explicit checks.
 
-The native ABI classifier covers x86, Windows and System V x64, Arm and Arm64. P/Invokes can use the platform loader or direct linking. Native delegate thunks grow on demand. The platform-specific SIMD implementations cover selected `Vector128`, x86 and Arm operations. Check `IsSupported` before using a platform intrinsic. `WasmEnableSIMD` applies only to WebAssembly.
+The native ABI classifier covers x86, Windows and System V x64, Arm and Arm64. P/Invokes can use the platform loader or direct linking. Native delegate thunks grow on demand. The platform-specific SIMD implementations cover selected `Vector128`, x86 and Arm operations. Check `IsSupported` before using a platform intrinsic. `WasmEnableSIMD` applies only to WebAssembly, where it defaults to `true` for browser and WASI. Set it to `false` for a smaller module.
 
 The Windows x64 workflow exercises packages and smoke tests. Cross-compiling an object checks its ABI and relocations, but running an application also requires a matching SDK, runtime and hardware. Treat other platforms as experimental.

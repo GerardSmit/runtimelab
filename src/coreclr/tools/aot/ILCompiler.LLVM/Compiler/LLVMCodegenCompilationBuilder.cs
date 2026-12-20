@@ -149,8 +149,7 @@ namespace ILCompiler
             if (target.IsWasm != (target.OperatingSystem is TargetOS.Browser or TargetOS.Wasi))
                 throw new ArgumentException($"Incompatible LLVM architecture and OS: {arch}-{platform}.");
 
-            // NAOT-LLVM: WASM keeps its historical defaults (the build integration passes the actual target).
-            Target = _defaultTriple = target.IsWasm ? WasmDefaultTarget : $"{arch}-{platform}";
+            Target = _defaultTriple = $"{arch}-{platform}";
             if (target.Architecture is TargetArchitecture.PowerPC or TargetArchitecture.Mipsel)
                 _consoleTriple = Target;
             ExceptionHandlingModel = target.IsWasm
@@ -166,7 +165,8 @@ namespace ILCompiler
         // n:32:64 native widths
         // S128 natural alignment of stack
         private const string WasmDefaultDataLayout = "e-m:e-p:32:32-i64:64-n32:64-S128";
-        private const string WasmDefaultTarget = "wasm32-unknown-emscripten";
+        // WASI threads use wasi-threads, which is only defined for WASI preview 1.
+        private const string WasiThreadsTarget = "wasm32-unknown-wasip1-threads";
 
         internal void ValidateTarget(TargetDetails target)
         {
@@ -181,6 +181,9 @@ namespace ILCompiler
 
             if (target.IsWasm)
             {
+                string expectedOS = target.OperatingSystem == TargetOS.Browser ? "emscripten" : "wasi";
+                if (!Target.StartsWith("wasm32-", StringComparison.Ordinal) || !Target.Contains(expectedOS, StringComparison.Ordinal))
+                    throw new ArgumentException($"LLVM target '{Target}' does not match the ILC target {target.OperatingSystem} on {target.Architecture}.");
                 DataLayout ??= WasmDefaultDataLayout;
                 return;
             }
@@ -207,6 +210,7 @@ namespace ILCompiler
         internal void SetOptions(IEnumerable<KeyValuePair<string, string>> options)
         {
             bool useMusl = false;
+            bool wasmThreads = false;
             foreach ((string name, string value) in options)
             {
                 switch (name)
@@ -220,6 +224,9 @@ namespace ILCompiler
                         break;
                     case "Libc":
                         useMusl = value == "musl";
+                        break;
+                    case "WasmThreads":
+                        wasmThreads = value == "true";
                         break;
                     case "DataLayout":
                         DataLayout = value;
@@ -277,6 +284,8 @@ namespace ILCompiler
             if (_consoleTriple != null && (Target != _consoleTriple || useMusl || UseLlvmIrObjectWriter == false ||
                 ExceptionHandlingModel != CorInfoLlvmEHModel.CORINFO_LLVM_EH_EMULATED))
                 throw new ArgumentException($"Console code generation requires '{_consoleTriple}' and emulated exceptions.");
+            if (wasmThreads && _targetDetails.OperatingSystem == TargetOS.Wasi && Target == _defaultTriple)
+                Target = WasiThreadsTarget;
             if (useMusl && Target == _defaultTriple)
                 Target = Target.Replace("-linux-gnu", "-linux-musl");
         }
