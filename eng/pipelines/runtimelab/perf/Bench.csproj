@@ -16,6 +16,11 @@
     <OptimizationPreference>Speed</OptimizationPreference>
   </PropertyGroup>
 
+  <!-- The P/Invoke benchmark calls kernel32. -->
+  <PropertyGroup Condition="!$(RuntimeIdentifier.StartsWith('win-'))">
+    <DefineConstants>$(DefineConstants);BENCH_NO_PINVOKE</DefineConstants>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(Codegen)' == 'llvm'">
     <NativeCodeGen>llvm</NativeCodeGen>
   </PropertyGroup>
@@ -31,7 +36,20 @@
 
   <ItemGroup Condition="'$(Codegen)' == 'llvm'">
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
-    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <PackageReference Include="runtime.$(RuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <!-- The compiler itself runs on the host. -->
+    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" Condition="'$(NETCoreSdkPortableRuntimeIdentifier)' != '$(RuntimeIdentifier)'" />
   </ItemGroup>
 
+  <!-- The SDK knows no compiler for WebAssembly: use the LLVM packages as the compiler pack, as the smoke tests do. -->
+  <ItemGroup Condition="'$(Codegen)' == 'llvm' and $(RuntimeIdentifier.EndsWith('-wasm'))">
+    <KnownILCompilerPack Remove="Microsoft.DotNet.ILCompiler" />
+    <KnownILCompilerPack Include="Microsoft.DotNet.ILCompiler.LLVM"
+                         TargetFramework="net11.0"
+                         ILCompilerPackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler.LLVM"
+                         ILCompilerRuntimePackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler.LLVM"
+                         ILCompilerPackVersion="$(IlcLlvmPackageVersion)"
+                         ILCompilerPortableRuntimeIdentifiers="win-x64;browser-wasm;wasi-wasm"
+                         ILCompilerRuntimeIdentifiers="win-x64;browser-wasm;wasi-wasm" />
+  </ItemGroup>
 </Project>
