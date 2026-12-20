@@ -11,6 +11,7 @@
 
 #include "embeddedmemory.h"
 #include "embeddedplatform.h"
+#include "idlecollection.h"
 
 static int s_failures;
 
@@ -187,6 +188,46 @@ static void FlatWindowSizeIsPageAligned()
     CHECK(EmbeddedGetFlatWindowSize(64 * PageSize) == 64 * PageSize);
 }
 
+static void IdleCollectionRespectsFrameBudget()
+{
+    const uint32_t nursery = 80 * 1024;
+    const uint32_t percent = 85;
+    const uint64_t trigger = 68 * 1024;
+    EmbeddedIdleCollection state = {};
+
+    CHECK(!state.Due(trigger - 1, 1, nursery, percent, true));
+    CHECK(!state.Due(trigger, 1, nursery, percent, false));
+    CHECK(state.Due(trigger, 1, nursery, percent, true));
+    state.Collected(trigger, 2);
+    // Discarding an unused allocation context can decrease the total.
+    CHECK(!state.Due(trigger - 4096, 2, nursery, percent, true));
+    CHECK(!state.Due(trigger * 2 - 1, 2, nursery, percent, true));
+    CHECK(state.Due(trigger * 2, 2, nursery, percent, true));
+
+    // A collection on a busy frame resets the interval. Use both sides of
+    // the 32-bit boundary to catch truncation on the ARM9.
+    const uint64_t beforeWrap = (uint64_t)UINT32_MAX - 100;
+    CHECK(!state.Due(beforeWrap, 3, nursery, percent, false));
+    CHECK(!state.Due(beforeWrap + 1024, 3, nursery, percent, true));
+    CHECK(state.Due(beforeWrap + trigger, 3, nursery, percent, true));
+    CHECK(!state.Due(beforeWrap + trigger, 3, 0, percent, true));
+
+    // Zero is a valid collection count, including after a wrap.
+    EmbeddedIdleCollection fresh = {};
+    CHECK(!fresh.Due(trigger, 0, nursery, percent, false));
+    CHECK(!fresh.Due(trigger + 1, 1, nursery, percent, true));
+    CHECK(fresh.Due(trigger * 2 + 1, 1, nursery, percent, true));
+    fresh.Collected(trigger, UINT32_MAX);
+    CHECK(!fresh.Due(trigger * 2, 0, nursery, percent, true));
+    CHECK(!fresh.Due(trigger * 3, 1, nursery, percent, true));
+
+    // Each console picks its own threshold.
+    EmbeddedIdleCollection half = {};
+    CHECK(!half.Due(0, 0, nursery, 50, true));
+    CHECK(!half.Due(nursery / 2 - 1, 0, nursery, 50, true));
+    CHECK(half.Due(nursery / 2, 0, nursery, 50, true));
+}
+
 int main()
 {
     CHECK(EmbeddedInitializeWindow());
@@ -198,6 +239,7 @@ int main()
     FailedCommitRollsBack();
     RecommittedPagesAreZero();
     FlatWindowSizeIsPageAligned();
+    IdleCollectionRespectsFrameBudget();
 
     if (s_failures != 0)
     {

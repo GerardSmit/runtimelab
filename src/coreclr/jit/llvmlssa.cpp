@@ -699,6 +699,7 @@ private:
             // we exclude all local fields from SSA.
             GenTreeLclVar* value = m_compiler->gtNewLclVarNode(lclNum);
             value->SetSsaNum(ssaNum);
+            ssaDsc->AddUse(GetDefBlock(ssaDsc));
             value->SetRegNum(REG_LLVM);
             GenTree* store = m_compiler->gtNewStoreLclVarNode(lclNum, value);
 
@@ -2663,6 +2664,8 @@ private:
             assert(m_llvm->m_shadowStackSsaNum != SsaConfig::RESERVED_SSA_NUM);
             GenTreeLclVar* shadowStackLcl = m_compiler->gtNewLclVarNode(m_llvm->m_shadowStackLclNum);
             shadowStackLcl->SetSsaNum(m_llvm->m_shadowStackSsaNum);
+            m_compiler->lvaGetDesc(m_llvm->m_shadowStackLclNum)
+                ->GetPerSsaData(m_llvm->m_shadowStackSsaNum)->AddUse(m_llvm->CurrentBlock());
             shadowStack = shadowStackLcl;
         }
         else

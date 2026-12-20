@@ -2,7 +2,28 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 #include <calico/system/thread.h>
+#include <errno.h>
+#include <sys/time.h>
+#include <time.h>
 #include "PalEmbedded.h"
+
+// devkitARM's newlib routes clock_gettime through this weak hook, and Calico
+// only supplies gettimeofday. Answer CLOCK_REALTIME from the same real-time
+// clock so minipal_get_system_time and DateTime.UtcNow see a valid time.
+extern "C" int __syscall_clock_gettime(clockid_t clock, struct timespec* tp)
+{
+    struct timeval tv;
+    if (clock != CLOCK_REALTIME)
+    {
+        errno = ENOSYS;
+        return -1;
+    }
+    if (gettimeofday(&tv, nullptr) != 0)
+        return -1;
+    tp->tv_sec = tv.tv_sec;
+    tp->tv_nsec = tv.tv_usec * 1000;
+    return 0;
+}
 
 extern "C" uint32_t __stacksize__;
 extern "C" char __sp_usr, __dtcm_bss_end;

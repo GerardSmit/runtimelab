@@ -2,7 +2,8 @@
 # Licensed to the .NET Foundation under one or more agreements.
 # The .NET Foundation licenses this file to you under the MIT license.
 
-# Tests the runtime libraries of the Nintendo DS SDK with devkitARM. Nothing here runs on a DS or in an emulator.
+# Tests the runtime libraries of the Nintendo DS SDK with devkitARM. Nothing here runs on a DS or in an emulator;
+# eng/embedded/emulator/test-smoke.sh runs test programs in melonDS.
 #
 # Checks that every object of the runtime libraries is ARMv5TE code with software floating point (the ARM946E-S has
 # no VFP and no Thumb-2), that the GC memory budget fits the 4 MiB of main RAM, and that a program links against the
@@ -43,7 +44,7 @@ for library in "$sdk"/lib*.a; do
   mkdir -p "$work/members"
   rm -f "$work/members"/*
   (cd "$work/members" && arm-none-eabi-ar x "$library")
-  for member in "$work/members"/*.o; do
+  for member in "$work/members"/*.o "$work/members"/*.obj; do
     [[ -e "$member" ]] || continue
     attributes="$(arm-none-eabi-readelf -A "$member")"
     # A member without attributes is an empty translation unit or data only.

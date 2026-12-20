@@ -141,9 +141,10 @@ bool Llvm::NeedsSingleEntryTryRegions() const
 // normal successors, so each one gets a poll on a block "fgInsertGCPolls"
 // accepts that is passed on every trip around the cycle:
 //
-//  - BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH, BBJ_CALLFINALLY: the block itself.
-//  - BBJ_CALLFINALLYRET: the paired BBJ_CALLFINALLY, which always runs just
-//    before it; the pair tail itself must stay empty. This is the back edge of
+//  - BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH: the block itself.
+//  - BBJ_CALLFINALLY: the target of the edge (see "pollCallFinally").
+//  - BBJ_CALLFINALLYRET: likewise for the paired BBJ_CALLFINALLY, which always
+//    runs just before it; the pair tail itself must stay empty. This is the back edge of
 //    "while (c) { try { } finally { } }" and of a "lock" or "using" at the end
 //    of a loop body when the finally is not cloned (always so in MinOpts).
 //  - BBJ_EHCATCHRET: the continuation, when it can hold a poll.
@@ -168,6 +169,28 @@ void Llvm::MarkLoopsForGcPolls()
         JITDUMP("Marking " FMT_BB " for a loop GC poll\n", block->bbNum);
         block->SetFlags(BBF_NEEDS_GCPOLL);
         _compiler->optMethodFlags |= OMF_NEEDS_GCPOLLS;
+    };
+
+    // An inline poll splits its block in two, and the first half branches to the second. A BBJ_CALLFINALLY is
+    // outside the try region of its finally, which must be where all branches to it come from, so it cannot
+    // hold an inline poll. Its cycle also passes through the target of the back edge, so poll there instead,
+    // or call the poll helper in the BBJ_CALLFINALLY itself, which does not split it.
+    auto pollCallFinally = [&](BasicBlock* callFinally, BasicBlock* target) {
+        assert(callFinally->KindIs(BBJ_CALLFINALLY));
+        if (_compiler->opts.OptimizationDisabled())
+        {
+            // Polls in MinOpts are calls.
+            markForPoll(callFinally);
+        }
+        else if (canHoldPoll(target) && !target->KindIs(BBJ_CALLFINALLY))
+        {
+            markForPoll(target);
+        }
+        else
+        {
+            JITDUMP("Calling the GC poll helper in " FMT_BB "\n", callFinally->bbNum);
+            _compiler->fgCreateGCPoll(Compiler::GCPOLL_CALL, callFinally);
+        }
     };
 
     FlowGraphDfsTree*       dfsTree = _compiler->fgComputeDfs();
@@ -201,13 +224,17 @@ void Llvm::MarkLoopsForGcPolls()
                 continue;
             }
 
-            if (block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH, BBJ_CALLFINALLY))
+            if (block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH))
             {
                 markForPoll(block);
             }
+            else if (block->KindIs(BBJ_CALLFINALLY))
+            {
+                pollCallFinally(block, succ);
+            }
             else if (block->isBBCallFinallyPairTail())
             {
-                markForPoll(block->Prev());
+                pollCallFinally(block->Prev(), succ);
             }
             else if (block->KindIs(BBJ_EHCATCHRET) && canHoldPoll(succ))
             {
@@ -244,7 +271,7 @@ static void collectLinearAddressLocals(GenTree* address, ArrayStack<unsigned>* l
         collectLinearAddressLocals(address->gtGetOp1(), locals);
         collectLinearAddressLocals(address->gtGetOp2(), locals);
     }
-    else if (address->OperIs(GT_MUL, GT_LSH) && !address->gtOverflow() && address->gtGetOp2()->IsIntegralConst())
+    else if (address->OperIs(GT_MUL, GT_LSH) && !address->gtOverflowEx() && address->gtGetOp2()->IsIntegralConst())
     {
         collectLinearAddressLocals(address->gtGetOp1(), locals);
     }
@@ -498,7 +525,7 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
             return !loopData.HasMemoryStore && !node->AsIndir()->IsVolatile() &&
                    isInvariant(node->AsIndir()->Addr(), isInvariant);
         }
-        if (node->OperIs(GT_ADD, GT_SUB, GT_MUL, GT_AND, GT_OR, GT_XOR, GT_LSH, GT_RSH, GT_RSZ) && !node->gtOverflow())
+        if (node->OperIs(GT_ADD, GT_SUB, GT_MUL, GT_AND, GT_OR, GT_XOR, GT_LSH, GT_RSH, GT_RSZ) && !node->gtOverflowEx())
         {
             return isInvariant(node->gtGetOp1(), isInvariant) && isInvariant(node->gtGetOp2(), isInvariant);
         }
@@ -633,6 +660,7 @@ void Llvm::InsertEntryGcPoll()
     unsigned callCount = 0;
     bool anyCalls = false;
     bool isRecursive = false;
+    ArrayStack<BasicBlock*> callBlocks(_compiler->getAllocator(CMK_Codegen));
     for (BasicBlock* const block : _compiler->Blocks())
     {
         for (Statement* const stmt : block->Statements())
@@ -653,6 +681,10 @@ void Llvm::InsertEntryGcPoll()
                 if (!call->IsNoReturn())
                 {
                     callCount++;
+                    if (callBlocks.Empty() || (callBlocks.Top() != block))
+                    {
+                        callBlocks.Push(block);
+                    }
                 }
             }
         }
@@ -677,12 +709,68 @@ void Llvm::InsertEntryGcPoll()
 
     // A call poll in a block marked for one goes at its start. The first block has no predecessors, so no
     // back edge leaves it and "MarkLoopsForGcPolls" has not marked it for "fgInsertGCPolls".
-    BasicBlock* block = _compiler->fgFirstBB;
+    BasicBlock* block = getEntryGcPollBlock(callBlocks);
     assert(!block->HasFlag(BBF_NEEDS_GCPOLL));
     block->SetFlags(BBF_NEEDS_GCPOLL);
     BasicBlock* pollBlock = _compiler->fgCreateGCPoll(Compiler::GCPOLL_CALL, block);
     assert(pollBlock == block);
     block->RemoveFlags(BBF_NEEDS_GCPOLL);
+}
+
+//------------------------------------------------------------------------
+// getEntryGcPollBlock: Find the block for the poll of "InsertEntryGcPoll".
+//
+// Arguments:
+//    callBlocks - The blocks with the calls that need the poll
+//
+// Return Value:
+//    The nearest common dominator of the calls outside of loops, so that
+//    the paths that make no call, such as the base case of a recursion,
+//    do not poll. The first block if there is no such block.
+//
+// Notes:
+//    The poll still runs once before the calls of each invocation. If
+//    LLVM turns self-recursion into a loop, the poll is on that loop's
+//    path too, since it dominates the recursive call.
+//
+BasicBlock* Llvm::getEntryGcPollBlock(ArrayStack<BasicBlock*>& callBlocks)
+{
+    BasicBlock* firstBlock = _compiler->fgFirstBB;
+    if (!m_context->SinkEntryGcPoll || callBlocks.Empty() || (_compiler->compHndBBtabCount != 0))
+    {
+        return firstBlock;
+    }
+
+    FlowGraphDfsTree* dfsTree = _compiler->fgComputeDfs();
+    FlowGraphNaturalLoops* loops = FlowGraphNaturalLoops::Find(dfsTree);
+    if (loops->ImproperLoopHeaders() != 0)
+    {
+        return firstBlock;
+    }
+    FlowGraphDominatorTree* domTree = FlowGraphDominatorTree::Build(dfsTree);
+    BlockToNaturalLoopMap* blockToLoop = BlockToNaturalLoopMap::Build(loops);
+
+    BasicBlock* block = nullptr;
+    for (int i = 0; i < callBlocks.Height(); i++)
+    {
+        BasicBlock* callBlock = callBlocks.Bottom(i);
+        if (!dfsTree->Contains(callBlock))
+        {
+            continue;
+        }
+        block = (block == nullptr) ? callBlock : domTree->Intersect(block, callBlock);
+    }
+    while ((block != nullptr) && (blockToLoop->GetLoop(block) != nullptr))
+    {
+        block = block->bbIDom;
+    }
+
+    // "fgCreateGCPoll" puts the poll at the start of a block marked for one, which a loop poll may have taken.
+    if ((block == nullptr) || block->HasFlag(BBF_NEEDS_GCPOLL))
+    {
+        return firstBlock;
+    }
+    return block;
 }
 
 void Llvm::Lower()
@@ -1099,7 +1187,7 @@ void Llvm::lowerCall(GenTreeCall* callNode)
         const llvm::Triple& triple = m_context->Module.getTargetTriple();
         if (((triple.getArch() != llvm::Triple::x86_64) && !triple.isAArch64()) ||
             ((m_ehModel != CORINFO_LLVM_EH_EMULATED) && (m_ehModel != CORINFO_LLVM_EH_NATIVE)) ||
-            JitConfig.JitGcStress() || _compiler->opts.compDbgCode)
+            _compiler->opts.compDbgCode)
         {
             callNode->gtCallMoreFlags &= ~GTF_CALL_M_LLVM_TAILCALL;
         }
@@ -3080,6 +3168,14 @@ bool Llvm::mayPhysicallyThrow(GenTree* node)
         {
             return m_hostImportCalls.Lookup(node);
         }
+    }
+
+    // Codegen checks the alignment of an atomic access it cannot prove aligned, and throws
+    // "DataMisalignedException" from the check (see "emitAtomicForAddress").
+    if (node->OperIs(GT_XADD, GT_XORR, GT_XAND, GT_XCHG, GT_CMPXCHG) && !atomicsAcceptMisalignedAddresses() &&
+        !isAddressAligned(node->AsIndir()->Addr(), genTypeSize(node)))
+    {
+        return true;
     }
 
     if (node->OperIs(GT_LCLHEAP))

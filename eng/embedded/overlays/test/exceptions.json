@@ -1,0 +1,10 @@
+{
+  "slots": 2,
+  "bytes": 1024,
+  "depth": 8,
+  "reserve": 1114112,
+  "banks": {
+    "throw": ["Entities_Entities__Throwing"],
+    "filter": ["Entities_Entities__Filter"]
+  }
+}

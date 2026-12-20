@@ -14,6 +14,7 @@
 #pragma warning(disable : 4267)
 #include "llvm/IR/DIBuilder.h"
 #pragma warning(pop)
+#include "llvmjitassert.h"
 
 // LLVM 23 renamed DITypeRefArray to DITypeArray.
 #if LLVM_VERSION_MAJOR >= 23

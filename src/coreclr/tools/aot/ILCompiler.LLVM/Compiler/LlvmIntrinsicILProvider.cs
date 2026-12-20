@@ -19,6 +19,23 @@ namespace ILCompiler
 
         public override MethodIL GetMethodIL(MethodDesc method)
         {
+            if (method.Context is CompilerTypeSystemContext { InlineTypeCache: true } context &&
+                method.Name == "get_WritableData"u8 && method.OwningType is MetadataType table &&
+                table.Module == context.SystemModule && table.Namespace == "Internal.Runtime"u8 && table.Name == "MethodTable"u8)
+            {
+                // Return the address of the cache slot, without following an external cell.
+                var emitter = new ILEmitter();
+                ILCodeStream code = emitter.NewCodeStream();
+                code.EmitLdArg(0);
+                code.Emit(ILOpcode.conv_u);
+                code.EmitLdArg(0);
+                code.EmitLdc(context.WritableDataField);
+                code.Emit(ILOpcode.call, emitter.NewToken(table.GetMethod("GetFieldOffset"u8, null)));
+                code.Emit(ILOpcode.add);
+                code.Emit(ILOpcode.ret);
+                return emitter.Link(method);
+            }
+
             if (method.OwningType is MetadataType type && type.Module == method.Context.SystemModule && method.Signature.IsStatic)
             {
                 if (type.Name == "Interlocked"u8 && type.Namespace == "System.Threading"u8 &&

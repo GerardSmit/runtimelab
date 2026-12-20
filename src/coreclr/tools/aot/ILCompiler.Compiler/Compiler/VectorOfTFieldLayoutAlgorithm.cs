@@ -53,7 +53,8 @@ namespace ILCompiler
             {
                 ByteCountUnaligned = instanceFieldSize,
                 ByteCountAlignment = layoutFromMetadata.ByteCountAlignment,
-                FieldAlignment = layoutFromMetadata.FieldAlignment,
+                // NAOT-LLVM: on wasm Vector<T> is passed as a v128 and shares its 16-byte alignment, as in ReadyToRun.
+                FieldAlignment = targetDetails.Architecture == TargetArchitecture.Wasm32 ? new LayoutInt(16) : layoutFromMetadata.FieldAlignment,
                 FieldSize = instanceFieldSize,
                 Offsets = layoutFromMetadata.Offsets,
                 IsVectorTOrHasVectorTFields = true,

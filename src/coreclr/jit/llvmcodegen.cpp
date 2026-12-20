@@ -29,9 +29,42 @@
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/MDBuilder.h"
+#include "llvm/IR/CFG.h"
+#include "llvm/IR/ProfDataUtils.h"
+#include "llvm/ADT/PostOrderIterator.h"
+#include "llvm/ADT/SetVector.h"
+#include "llvm/Analysis/LoopInfo.h"
+#include "llvm/Transforms/Utils/BasicBlockUtils.h"
+#include "llvm/Transforms/Utils/Local.h"
+#include "llvm/Transforms/Utils/ValueMapper.h"
 #pragma warning(pop)
+#include "llvmjitassert.h"
 
 #define BBNAME(prefix, index) Twine(prefix) + ((index < 10) ? "0" : "") + Twine(index)
+
+bool Llvm::IsHorizon() const
+{
+    return IsHorizonTarget(m_context->Module.getTargetTriple(), JitConfig.LlvmConsoleOz() != 0);
+}
+
+//------------------------------------------------------------------------
+// MustCopyForwardedStructArg: Must the last use of a local passed by implicit
+// reference still be copied before the call?
+//
+// Horizon marks by-value arguments as word aligned. A whole aligned local can
+// be forwarded as it is, but a field of a packed struct or an under-aligned
+// local needs a fresh, aligned copy.
+//
+bool Llvm::MustCopyForwardedStructArg(GenTreeCall* call, LclVarDsc* varDsc, bool implicitByRef, target_ssize_t offset)
+{
+    if (!IsHorizon() || call->IsUnmanaged())
+    {
+        return false;
+    }
+
+    return (offset != 0) || (!implicitByRef && !varTypeIsStruct(varDsc->TypeGet())) ||
+           (varDsc->GetLayout()->GetAlignmentRequirement(_compiler) < TARGET_POINTER_SIZE);
+}
 
 using AllocaMap = JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, llvm::AllocaInst*>;
 using InsertPoint = llvm::IRBuilderBase::InsertPoint;
@@ -66,6 +99,7 @@ struct FunctionInfo
     };
     Instruction* LastEarlyPrologInst;
     llvm::LoadInst* ShadowLimitLoad;
+    llvm::BranchInst* ShadowLimitCheck;
     Value* ExceptionFlagAddress;
     Function* GcPoll;
     Value* FirstNullCheck;
@@ -371,6 +405,595 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
 }
 
 //------------------------------------------------------------------------
+// guardGcPolls: Test the trap flag before the polls that call the GC poll
+// helper unconditionally.
+//
+// Arguments:
+//    info - The root function
+//
+// Notes:
+//    The poll on entry to a recursive method is a call, while the polls of
+//    loops ("fgCreateGCPoll") test the flag inline. Like those and the test
+//    in the helper, a thread that misses the flag stays in cooperative
+//    mode, which the suspending thread waits out. With the call on a cold
+//    path, "shrinkWrapShadowFrame" can also move the spills it needs there.
+//
+static void guardGcPolls(FunctionInfo& info)
+{
+    if (info.GcPoll == nullptr)
+    {
+        return;
+    }
+
+    // A loop poll: "if (RhpTrapThreads == 0) goto done; RhpGcPoll(...);".
+    auto isGuarded = [](llvm::CallInst* call) {
+        llvm::BasicBlock* pred = call->getParent()->getSinglePredecessor();
+        auto* branch = (pred != nullptr) ? llvm::dyn_cast<llvm::BranchInst>(pred->getTerminator()) : nullptr;
+        auto* test = ((branch != nullptr) && branch->isConditional())
+                         ? llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition()) : nullptr;
+        auto* load = (test != nullptr) ? llvm::dyn_cast<llvm::LoadInst>(test->getOperand(0)) : nullptr;
+        return (load != nullptr) && load->isVolatile() && (load->getPointerOperand()->getName() == "RhpTrapThreads");
+    };
+
+    // In the order of the code, so that the result does not depend on the order of the helper's uses.
+    llvm::SmallVector<llvm::CallInst*, 4> polls;
+    for (llvm::BasicBlock& block : *info.LlvmFunction)
+    {
+        for (Instruction& inst : block)
+        {
+            auto* call = llvm::dyn_cast<llvm::CallInst>(&inst);
+            if ((call != nullptr) && (call->getCalledFunction() == info.GcPoll) && !isGuarded(call))
+            {
+                polls.push_back(call);
+            }
+        }
+    }
+
+    Module* module = info.LlvmFunction->getParent();
+    llvm::LLVMContext& context = module->getContext();
+    Type* flagsType = Type::getInt32Ty(context);
+    Value* trap = module->getOrInsertGlobal("RhpTrapThreads", flagsType);
+    llvm::MDNode* weights = llvm::MDBuilder(context).createUnlikelyBranchWeights();
+    for (llvm::CallInst* call : polls)
+    {
+        llvm::BasicBlock* head = call->getParent();
+        llvm::BasicBlock* poll = head->splitBasicBlock(call->getIterator(), "poll");
+        llvm::BasicBlock* tail = poll->splitBasicBlock(std::next(call->getIterator()), "polled");
+        head->getTerminator()->eraseFromParent();
+        llvm::IRBuilder<> builder(head);
+        Value* flags = builder.CreateLoad(flagsType, trap, /* isVolatile */ true);
+        builder.CreateCondBr(builder.CreateICmpNE(flags, llvm::ConstantInt::get(flagsType, 0)), poll, tail, weights);
+    }
+}
+
+//------------------------------------------------------------------------
+// shrinkWrapShadowFrame: Move stores to the shadow frame from the hot
+// paths to the paths that use the frame.
+//
+// Arguments:
+//    function  - The root function, without EH
+//    shadow    - Its shadow stack argument
+//    frameSize - The size of its shadow frame
+//    mayCopy   - Whether the stores may be copied to several blocks, which
+//                makes the code larger
+//
+// Notes:
+//    Only this method, its callees and the runtime, while a callee runs,
+//    look at the shadow frame. There is no asynchronous suspension, and GC
+//    and EH start from calls (a faulting check calls the throw helper in
+//    its recovery block). So a store to the frame (the unwind info, the
+//    zeroing, a spill, a pinned local) only has to happen before the next
+//    instruction that may look at the frame or store to the same bytes.
+//    The stores at the end of a block move to the start of the blocks with
+//    the first such instructions, or to their nearest common dominator, so
+//    that a path that returns without a call does not store at all. LLVM
+//    cannot do this, as the frame is memory its caller can see.
+//
+static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned frameSize, bool mayCopy)
+{
+    // The overflow check only compares the address of the frame, it does not let it escape.
+    std::function<bool(Value*)> isOnlyCompared = [&](Value* value) {
+        if (!llvm::isa<llvm::PtrToIntInst, llvm::BinaryOperator>(value))
+        {
+            return false;
+        }
+        return llvm::all_of(value->users(), [&](llvm::User* user) {
+            return llvm::isa<llvm::ICmpInst>(user) || isOnlyCompared(user);
+        });
+    };
+
+    // Copies at more blocks than this go to their common dominator instead.
+    const unsigned MAX_COPIES = mayCopy ? 4 : 1;
+    static const unsigned MAX_BLOCKS = 1000;
+    if (function->size() > MAX_BLOCKS)
+    {
+        return;
+    }
+
+    // Find the addresses that may point into the frame. The shadow stack of the callees starts at its end. If
+    // an address escapes, any access to memory may be one to the frame.
+    const llvm::DataLayout& dataLayout = function->getParent()->getDataLayout();
+    auto getFrameOffset = [&](Value* address, uint64_t* offset) {
+        llvm::APInt value(dataLayout.getIndexTypeSizeInBits(address->getType()), 0);
+        Value* base = address->stripAndAccumulateInBoundsConstantOffsets(dataLayout, value);
+        if ((base != shadow) || value.isNegative())
+        {
+            return false;
+        }
+        *offset = value.getZExtValue();
+        return true;
+    };
+    llvm::SmallPtrSet<Value*, 16> addresses{shadow};
+    llvm::SmallVector<Value*, 16> worklist{shadow};
+    bool escaped = false;
+    while (!worklist.empty())
+    {
+        for (llvm::Use& use : worklist.pop_back_val()->uses())
+        {
+            llvm::User* user = use.getUser();
+            uint64_t offset;
+            if (llvm::isa<llvm::GetElementPtrInst>(user))
+            {
+                if ((!getFrameOffset(user, &offset) || (offset < frameSize)) && addresses.insert(user).second)
+                {
+                    worklist.push_back(user);
+                }
+            }
+            else if (!llvm::isa<llvm::LoadInst>(user) && !isOnlyCompared(user) &&
+                     !(llvm::isa<llvm::StoreInst>(user) && (use.getOperandNo() == 1)) &&
+                     !(llvm::isa<llvm::MemSetInst>(user) && (use.getOperandNo() == 0)))
+            {
+                escaped = true;
+            }
+        }
+    }
+
+    // A store to known bytes of the frame.
+    auto getFrameStoreRange = [&](Instruction& inst, uint64_t* start, uint64_t* end) {
+        Value* address;
+        uint64_t size;
+        if (auto* store = llvm::dyn_cast<llvm::StoreInst>(&inst))
+        {
+            if (!store->isSimple())
+            {
+                return false;
+            }
+            address = store->getPointerOperand();
+            size = dataLayout.getTypeStoreSize(store->getValueOperand()->getType());
+        }
+        else if (auto* memset = llvm::dyn_cast<llvm::MemSetInst>(&inst))
+        {
+            auto* length = llvm::dyn_cast<llvm::ConstantInt>(memset->getLength());
+            if ((length == nullptr) || memset->isVolatile())
+            {
+                return false;
+            }
+            address = memset->getDest();
+            size = length->getZExtValue();
+        }
+        else
+        {
+            return false;
+        }
+
+        if (!getFrameOffset(address, start) || (*start + size > frameSize))
+        {
+            return false;
+        }
+        *end = *start + size;
+        return true;
+    };
+    auto mayObserveFrame = [&](Instruction& inst) {
+        if (auto* call = llvm::dyn_cast<llvm::CallBase>(&inst))
+        {
+            if (!call->isInlineAsm() && !llvm::isa<llvm::IntrinsicInst>(call))
+            {
+                return true;
+            }
+        }
+        if (escaped && inst.mayReadOrWriteMemory())
+        {
+            return true;
+        }
+        if (llvm::isa<llvm::GetElementPtrInst>(inst) && addresses.contains(&inst))
+        {
+            return false;
+        }
+        uint64_t start;
+        uint64_t end;
+        return !getFrameStoreRange(inst, &start, &end) &&
+               llvm::any_of(inst.operands(), [&](Value* operand) { return addresses.contains(operand); });
+    };
+
+    // Locals that live on the frame, such as pinned ones, are reloaded after each store. Forward the stored
+    // value within the block, so that the load does not keep the store in place.
+    for (llvm::BasicBlock& block : *function)
+    {
+        llvm::SmallVector<llvm::StoreInst*, 8> stored;
+        for (Instruction& inst : llvm::make_early_inc_range(block))
+        {
+            uint64_t start;
+            uint64_t end;
+            if (getFrameStoreRange(inst, &start, &end))
+            {
+                llvm::erase_if(stored, [&](llvm::StoreInst* store) {
+                    uint64_t storeStart;
+                    uint64_t storeEnd;
+                    getFrameStoreRange(*store, &storeStart, &storeEnd);
+                    return (storeStart < end) && (start < storeEnd);
+                });
+                if (auto* store = llvm::dyn_cast<llvm::StoreInst>(&inst))
+                {
+                    stored.push_back(store);
+                }
+                continue;
+            }
+
+            auto* load = llvm::dyn_cast<llvm::LoadInst>(&inst);
+            if ((load != nullptr) && load->isSimple())
+            {
+                auto match = llvm::find_if(stored, [&](llvm::StoreInst* store) {
+                    return (store->getPointerOperand() == load->getPointerOperand()) &&
+                           (store->getValueOperand()->getType() == load->getType());
+                });
+                if (match != stored.end())
+                {
+                    load->replaceAllUsesWith((*match)->getValueOperand());
+                    load->eraseFromParent();
+                }
+                continue;
+            }
+            if (inst.mayWriteToMemory() || mayObserveFrame(inst))
+            {
+                stored.clear();
+            }
+        }
+    }
+
+    llvm::DominatorTree dominators(*function);
+    llvm::LoopInfo loops(dominators);
+    llvm::ReversePostOrderTraversal<Function*> order(function);
+    for (llvm::BasicBlock* block : order)
+    {
+        if (loops.getLoopFor(block) != nullptr)
+        {
+            continue;
+        }
+
+        // The stores after the last instruction of the block that may look at the frame.
+        llvm::SmallVector<Instruction*, 8> stores;
+        uint64_t start = UINT64_MAX;
+        uint64_t end = 0;
+        for (Instruction& inst : llvm::reverse(*block))
+        {
+            uint64_t storeStart;
+            uint64_t storeEnd;
+            if (getFrameStoreRange(inst, &storeStart, &storeEnd))
+            {
+                stores.push_back(&inst);
+                start = std::min(start, storeStart);
+                end = std::max(end, storeEnd);
+            }
+            else if (mayObserveFrame(inst))
+            {
+                break;
+            }
+        }
+        if (stores.empty())
+        {
+            continue;
+        }
+        std::reverse(stores.begin(), stores.end());
+
+        // Find the blocks with the first instructions after these stores that look at the frame or store
+        // to the same bytes ("targets"), and the blocks on the way there ("region").
+        auto isUse = [&](Instruction& inst) {
+            uint64_t storeStart;
+            uint64_t storeEnd;
+            if (getFrameStoreRange(inst, &storeStart, &storeEnd))
+            {
+                return (storeStart < end) && (start < storeEnd);
+            }
+            return mayObserveFrame(inst);
+        };
+        llvm::SmallPtrSet<llvm::BasicBlock*, 16> region;
+        llvm::SmallVector<llvm::BasicBlock*, 4> targets;
+        llvm::SmallVector<llvm::BasicBlock*, 16> blocks(llvm::successors(block));
+        while (!blocks.empty())
+        {
+            llvm::BasicBlock* next = blocks.pop_back_val();
+            if (region.contains(next) || llvm::is_contained(targets, next))
+            {
+                continue;
+            }
+            // The block is not in a loop, so it cannot be reached again.
+            assert(next != block);
+            if (llvm::any_of(*next, isUse))
+            {
+                targets.push_back(next);
+            }
+            else
+            {
+                region.insert(next);
+                blocks.append(llvm::succ_begin(next), llvm::succ_end(next));
+            }
+        }
+        if (targets.empty())
+        {
+            continue;
+        }
+
+        // A copy at each target is right if every path to the target comes from these stores: no other path
+        // gets the stores, and the target sees what it saw before. A path may pass another target first if no
+        // target stores to these bytes and no address of the frame escapes, as storing the same values again
+        // then changes nothing. The values are the same, since this block is not in a loop. Copies in loops
+        // would run on each iteration, so only cold blocks (throws, polls) get them.
+        auto isPure = [&](llvm::BasicBlock* target) {
+            return llvm::none_of(*target, [&](Instruction& inst) {
+                uint64_t storeStart;
+                uint64_t storeEnd;
+                if (getFrameStoreRange(inst, &storeStart, &storeEnd))
+                {
+                    return (storeStart < end) && (start < storeEnd);
+                }
+                return !llvm::isa<llvm::CallBase>(inst) && inst.mayWriteToMemory() &&
+                       llvm::any_of(inst.operands(), [&](Value* operand) { return addresses.contains(operand); });
+            });
+        };
+        bool pure = !escaped && llvm::all_of(targets, isPure);
+        auto isEnteredFromStores = [&](llvm::BasicBlock* target) {
+            return llvm::all_of(llvm::predecessors(target), [&](llvm::BasicBlock* pred) {
+                return (pred == block) || region.contains(pred) || (pure && llvm::is_contained(targets, pred));
+            });
+        };
+        auto isCold = [&](llvm::BasicBlock* target) {
+            if (llvm::isa<llvm::UnreachableInst>(target->getTerminator()))
+            {
+                return true;
+            }
+            return llvm::all_of(llvm::predecessors(target), [&](llvm::BasicBlock* pred) {
+                llvm::SmallVector<uint32_t, 2> weights;
+                auto* branch = llvm::dyn_cast<llvm::BranchInst>(pred->getTerminator());
+                if ((branch == nullptr) || !branch->isConditional() || !llvm::extractBranchWeights(*branch, weights))
+                {
+                    return false;
+                }
+                uint64_t weight = (branch->getSuccessor(0) == target) ? weights[0] : weights[1];
+                return weight * 16 <= uint64_t(weights[0]) + weights[1];
+            });
+        };
+        bool copy = (targets.size() <= MAX_COPIES) && llvm::all_of(region, isEnteredFromStores) &&
+                    llvm::all_of(targets, [&](llvm::BasicBlock* target) {
+                        return isEnteredFromStores(target) && ((loops.getLoopFor(target) == nullptr) || isCold(target));
+                    });
+        if (!copy)
+        {
+            // Otherwise, the nearest common dominator of the targets comes before each of them on every path
+            // from these stores, which it must be dominated by.
+            llvm::BasicBlock* dominator = targets[0];
+            for (llvm::BasicBlock* target : targets)
+            {
+                dominator = dominators.findNearestCommonDominator(dominator, target);
+            }
+            if ((dominator == block) || !dominators.dominates(block, dominator) ||
+                (loops.getLoopFor(dominator) != nullptr))
+            {
+                continue;
+            }
+            targets.clear();
+            targets.push_back(dominator);
+        }
+
+        for (llvm::BasicBlock* target : targets)
+        {
+            Instruction* insertionPoint = &*target->getFirstInsertionPt();
+            for (Instruction* store : stores)
+            {
+                store->clone()->insertBefore(insertionPoint->getIterator());
+            }
+        }
+        for (Instruction* store : stores)
+        {
+            store->eraseFromParent();
+        }
+    }
+}
+
+//------------------------------------------------------------------------
+// sinkShadowStackOverflowCheck: Move the shadow stack overflow check of
+// the prolog to the paths that pass the shadow stack on.
+//
+// Arguments:
+//    function  - The root function, without EH
+//    shadow    - Its shadow stack argument
+//    frameSize - The size of its shadow frame, which is not over-aligned
+//    check     - The branch of the check, in the prolog
+//    mayCopy   - Whether the cold blocks may get copies of the check, which
+//                makes the code larger
+//
+// Return Value:
+//    Whether the check was moved or removed.
+//
+// Notes:
+//    The check keeps the end of the frame at or below the limit, so that
+//    the callees, which get it as their shadow stack, start at or below the
+//    limit too. The frame itself may end above the limit: the runtime
+//    leaves a guard zone there for what is stored before a check. So a
+//    small frame needs the check only before its first call or access past
+//    its end. The check moves to the nearest common dominator of those,
+//    outside of loops, and cold blocks that end in a throw get their own
+//    copy, so that a path that returns without a call does not check at
+//    all. Targets without a guard page, such as WASM, check every frame,
+//    so this matters most there.
+//
+static bool sinkShadowStackOverflowCheck(
+    Function* function, Value* shadow, unsigned frameSize, llvm::BranchInst* check, bool mayCopy)
+{
+    // Well within the guard zone above the limit ("SHADOW_STACK_GUARD_SIZE" in the runtime), which is 16K, or a
+    // quarter of a small stack.
+    static const unsigned MAX_FRAME_SIZE = 1024;
+    auto* condition = llvm::dyn_cast<Instruction>(check->getCondition());
+    if ((frameSize > MAX_FRAME_SIZE) || (condition == nullptr))
+    {
+        return false;
+    }
+
+    llvm::BasicBlock* checkBlock = check->getParent();
+    llvm::BasicBlock* overflowBlock = check->getSuccessor(0);
+    llvm::BasicBlock* prologBlock = check->getSuccessor(1);
+    if (condition->getParent() != checkBlock)
+    {
+        return false;
+    }
+
+    // The instructions that compute the condition: the load of the limit and the arithmetic.
+    llvm::SmallPtrSet<Instruction*, 8> chain;
+    llvm::SmallVector<Instruction*, 8> worklist{condition};
+    while (!worklist.empty())
+    {
+        Instruction* inst = worklist.pop_back_val();
+        if ((inst->getParent() != checkBlock) || !chain.insert(inst).second)
+        {
+            continue;
+        }
+        if (inst->mayHaveSideEffects() || llvm::isa<llvm::PHINode, llvm::AllocaInst>(inst))
+        {
+            return false;
+        }
+        for (Value* operand : inst->operands())
+        {
+            if (auto* operandInst = llvm::dyn_cast<Instruction>(operand))
+            {
+                worklist.push_back(operandInst);
+            }
+        }
+    }
+
+    // Find the blocks that pass the shadow stack on, or access it past the end of the frame.
+    const llvm::DataLayout& dataLayout = function->getParent()->getDataLayout();
+    // Ordered by insertion, so that the copies of the check, and with them the code, do not depend on where
+    // the blocks were allocated.
+    llvm::SmallSetVector<llvm::BasicBlock*, 8> uses;
+    for (llvm::User* user : shadow->users())
+    {
+        auto* inst = llvm::dyn_cast<Instruction>(user);
+        if ((inst == nullptr) || chain.contains(inst))
+        {
+            continue;
+        }
+        if (auto* address = llvm::dyn_cast<llvm::GetElementPtrInst>(inst))
+        {
+            llvm::APInt offset(dataLayout.getIndexTypeSizeInBits(address->getType()), 0);
+            if (address->isInBounds() && address->accumulateConstantOffset(dataLayout, offset) &&
+                !offset.isNegative() && (offset.getZExtValue() < frameSize))
+            {
+                // An address within the frame may only be accessed, or passed to a call, which is a use below.
+                for (llvm::User* addressUser : address->users())
+                {
+                    auto* store = llvm::dyn_cast<llvm::StoreInst>(addressUser);
+                    if (!llvm::isa<llvm::LoadInst, llvm::StoreInst, llvm::MemSetInst, llvm::CallBase>(addressUser) ||
+                        ((store != nullptr) && (store->getValueOperand() == address)))
+                    {
+                        return false;
+                    }
+                }
+                continue;
+            }
+            uses.insert(address->getParent());
+            for (llvm::User* addressUser : address->users())
+            {
+                uses.insert(llvm::cast<Instruction>(addressUser)->getParent());
+            }
+            continue;
+        }
+        // The first slot of the frame is accessed through the shadow stack itself.
+        auto* store = llvm::dyn_cast<llvm::StoreInst>(inst);
+        if (llvm::isa<llvm::LoadInst, llvm::MemSetInst>(inst) ||
+            ((store != nullptr) && (store->getValueOperand() != shadow)))
+        {
+            continue;
+        }
+        if (!llvm::isa<llvm::CallBase>(inst))
+        {
+            return false;
+        }
+        uses.insert(inst->getParent());
+    }
+    for (llvm::BasicBlock& block : *function)
+    {
+        for (Instruction& inst : block)
+        {
+            auto* call = llvm::dyn_cast<llvm::CallBase>(&inst);
+            if ((call != nullptr) && !call->isInlineAsm() && !llvm::isa<llvm::IntrinsicInst>(call))
+            {
+                uses.insert(&block);
+                break;
+            }
+        }
+    }
+    uses.remove(overflowBlock);
+
+    // The cold blocks that throw get their own check. The others share one.
+    llvm::DominatorTree dominators(*function);
+    llvm::LoopInfo loops(dominators);
+    llvm::SmallVector<llvm::BasicBlock*, 4> locations;
+    llvm::BasicBlock* dominator = nullptr;
+    for (llvm::BasicBlock* block : uses)
+    {
+        if (mayCopy && llvm::isa<llvm::UnreachableInst>(block->getTerminator()) &&
+            (loops.getLoopFor(block) == nullptr) && (block != prologBlock) && dominators.dominates(prologBlock, block))
+        {
+            locations.push_back(block);
+            continue;
+        }
+        dominator = (dominator == nullptr) ? block : dominators.findNearestCommonDominator(dominator, block);
+    }
+    while ((dominator != nullptr) && (loops.getLoopFor(dominator) != nullptr))
+    {
+        dominator = dominators.getNode(dominator)->getIDom()->getBlock();
+    }
+    if ((dominator == checkBlock) || (dominator == prologBlock) ||
+        ((dominator != nullptr) && !dominators.dominates(prologBlock, dominator)))
+    {
+        return false;
+    }
+    if (dominator != nullptr)
+    {
+        locations.push_back(dominator);
+    }
+
+    llvm::MDNode* weights = llvm::MDBuilder(function->getContext()).createUnlikelyBranchWeights();
+    for (llvm::BasicBlock* location : locations)
+    {
+        llvm::BasicBlock* rest = location->splitBasicBlock(location->getFirstInsertionPt(), location->getName());
+        Instruction* terminator = location->getTerminator();
+        llvm::ValueToValueMapTy map;
+        for (Instruction& inst : *checkBlock)
+        {
+            if (chain.contains(&inst))
+            {
+                Instruction* clone = inst.clone();
+                clone->insertBefore(terminator->getIterator());
+                llvm::RemapInstruction(clone, map, llvm::RF_IgnoreMissingLocals | llvm::RF_NoModuleLevelChanges);
+                map[&inst] = clone;
+            }
+        }
+        llvm::BranchInst::Create(overflowBlock, rest, map[condition], terminator->getIterator())
+            ->setMetadata(llvm::LLVMContext::MD_prof, weights);
+        terminator->eraseFromParent();
+    }
+
+    llvm::BranchInst::Create(prologBlock, check->getIterator());
+    check->eraseFromParent();
+    llvm::RecursivelyDeleteTriviallyDeadInstructions(condition);
+    if (llvm::pred_empty(overflowBlock))
+    {
+        llvm::DeleteDeadBlock(overflowBlock);
+    }
+    return true;
+}
+
+//------------------------------------------------------------------------
 // Compile: Compile IR to LLVM, adding to the LLVM Module
 //
 void Llvm::Compile()
@@ -391,9 +1014,13 @@ void Llvm::Compile()
         (root.ShadowLimitLoad != nullptr))
     {
         optimizeIntrinsicFrame(root, root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX), m_context->ImplicitChecks);
+        // "optimizeIntrinsicFrame" may have moved the check to the throwing path, so leave it there.
+        root.ShadowLimitCheck = nullptr;
     }
     else
     {
+        // A frame the guard page probes needs neither the check nor a probe store.
+        elideShadowStackOverflowCheck();
         convertShadowStackCheckToProbe();
     }
     if (m_context->ImplicitChecks && _compiler->opts.OptimizationEnabled())
@@ -405,6 +1032,29 @@ void Llvm::Compile()
                 if (!llvmFunc->isDeclaration())
                     removeRedundantFaultingAccesses(llvmFunc);
             }
+        }
+    }
+    if (m_context->GuardGcPolls)
+    {
+        guardGcPolls(root);
+    }
+    if (_compiler->opts.OptimizationEnabled() && (_compiler->compHndBBtabCount == 0) &&
+        _compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam && (getShadowFrameSize(ROOT_FUNC_IDX) != 0))
+    {
+        // Code optimized for size does not get copies of the stores or the check.
+        Value* shadowStack = root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX);
+        bool mayCopy = _compiler->opts.compCodeOpt != Compiler::SMALL_CODE;
+        if (m_context->ShrinkWrapShadowFrame)
+        {
+            shrinkWrapShadowFrame(root.LlvmFunction, shadowStack, getShadowFrameSize(ROOT_FUNC_IDX), mayCopy);
+        }
+        if (m_context->SinkShadowStackCheck && (root.ShadowLimitCheck != nullptr) &&
+            (m_shadowFrameAlignment <= TARGET_POINTER_SIZE) &&
+            sinkShadowStackOverflowCheck(root.LlvmFunction, shadowStack, getShadowFrameSize(ROOT_FUNC_IDX),
+                                         root.ShadowLimitCheck, mayCopy))
+        {
+            root.ShadowLimitCheck = nullptr;
+            root.ShadowLimitLoad = nullptr;
         }
     }
     emitNativeFrameOverflowCheck();
@@ -683,7 +1333,16 @@ void Llvm::annotateFunctions()
                     {
                         LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
                         assert(varDsc->lvIsParam);
-                        addDerefAttr(llvmFunc, varDsc->lvLlvmArgNum, varDsc->GetLayout()->GetSize());
+                        ClassLayout* layout = varDsc->GetLayout();
+                        addDerefAttr(llvmFunc, varDsc->lvLlvmArgNum, layout->GetSize());
+                        // A managed by-value copy retains the local's alignment even when its LLVM
+                        // aggregate type is packed. Explicit byrefs can point into arbitrary storage.
+                        if (IsHorizon() && !_compiler->opts.IsReversePInvoke() &&
+                            (layout->GetAlignmentRequirement(_compiler) >= TARGET_POINTER_SIZE))
+                        {
+                            llvmFunc->addParamAttr(varDsc->lvLlvmArgNum, llvm::Attribute::getWithAlignment(
+                                m_context->Context, llvm::Align(TARGET_POINTER_SIZE)));
+                        }
                     }
                 }
             }
@@ -2485,12 +3144,20 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, 
     }
     Value* availableValue = _builder.CreateSub(limitValue, shadowStackValue);
     Value* isOverflowValue = _builder.CreateICmpULT(availableValue, sizeValue);
-    if (mayStartAboveLimit)
+    // Frames probed by the guard page pass on a pointer that may be above the limit, see
+    // "isShadowFrameProbedByGuardPage".
+    if (mayStartAboveLimit || m_context->ShadowStackGuardPage)
     {
         // "limit - shadowStack" wraps in this case.
         isOverflowValue = _builder.CreateOr(isOverflowValue, _builder.CreateICmpUGT(shadowStackValue, limitValue));
     }
     emitStackOverflowFailFast(isOverflowValue);
+    if (!mayStartAboveLimit)
+    {
+        llvm::BasicBlock* checkLlvmBlock = _builder.GetInsertBlock()->getSinglePredecessor();
+        getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).ShadowLimitCheck =
+            llvm::cast<llvm::BranchInst>(checkLlvmBlock->getTerminator());
+    }
 
     // NAOT-LLVM: see "convertShadowStackCheckToProbe".
     unsigned probeOffset = frameSize + alignment - 1;
@@ -2501,6 +3168,74 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, 
             llvm::cast<llvm::BranchInst>(_builder.GetInsertBlock()->getSinglePredecessor()->getTerminator());
         root.ShadowProbeOffset = probeOffset;
     }
+}
+
+//------------------------------------------------------------------------
+// isShadowFrameProbedByGuardPage: Does the guard page at the end of the
+// shadow stack catch an overflow of this method's frame?
+//
+// Notes:
+//    The shadow stack of a native thread ends in a no-access page, and the
+//    runtime reports a fault in it as a stack overflow. A frame that starts
+//    at or below the end of the stack and is no larger than that page can
+//    only write to the stack or fault in the page. The prolog stores the
+//    precise virtual unwind info in the last slot of the frame before the
+//    method calls anything, so a callee is only reached when the whole
+//    frame fits, and its own frame starts at or below the end as well.
+//
+//    Such a frame may end above the limit, in the guard zone of the stack,
+//    so the frames that still check compare the start with the limit too.
+//
+bool Llvm::isShadowFrameProbedByGuardPage()
+{
+    // The smallest page size of the targets with a guard page.
+    static const unsigned GUARD_PAGE_SIZE = 4096;
+
+    if (!m_context->ShadowStackGuardPage || !_compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
+    {
+        return false;
+    }
+
+    unsigned frameSize = getShadowFrameSize(ROOT_FUNC_IDX);
+    unsigned frameLclNum = m_preciseVirtualUnwindFrameLclNum;
+    if ((frameSize + m_shadowFrameAlignment - TARGET_POINTER_SIZE > GUARD_PAGE_SIZE) || (frameLclNum == BAD_VAR_NUM))
+    {
+        return false;
+    }
+
+    // The unwind info is the last field of the precise virtual unwind frame.
+    LclVarDsc* frameVarDsc = _compiler->lvaGetDesc(frameLclNum);
+    return (frameVarDsc->GetRegNum() == REG_STK) &&
+           (frameVarDsc->GetStackOffset() + _compiler->lvaLclStackHomeSize(frameLclNum) == frameSize);
+}
+
+//------------------------------------------------------------------------
+// elideShadowStackOverflowCheck: Drop the shadow stack overflow check of
+// the prolog if the guard page catches the overflow instead.
+//
+void Llvm::elideShadowStackOverflowCheck()
+{
+    FunctionInfo& root = getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX);
+    llvm::BranchInst* check = root.ShadowLimitCheck;
+    if ((check == nullptr) || !isShadowFrameProbedByGuardPage())
+    {
+        return;
+    }
+
+    // Remove the check now, so that later passes do not see the load of the limit or the call of the failure.
+    Value* isOverflowValue = check->getCondition();
+    llvm::BasicBlock* overflowLlvmBlock = check->getSuccessor(0);
+    llvm::BranchInst::Create(check->getSuccessor(1), check->getIterator());
+    check->eraseFromParent();
+    llvm::RecursivelyDeleteTriviallyDeadInstructions(isOverflowValue);
+    if (llvm::pred_empty(overflowLlvmBlock))
+    {
+        llvm::DeleteDeadBlock(overflowLlvmBlock);
+    }
+    root.ShadowLimitCheck = nullptr;
+    root.ShadowLimitLoad = nullptr;
+    // The frame needs no probe store either.
+    root.ShadowOverflowBranch = nullptr;
 }
 
 //------------------------------------------------------------------------
@@ -2525,6 +3260,8 @@ void Llvm::convertShadowStackCheckToProbe()
         return;
     }
 
+    // The check is gone, so there is nothing left to sink.
+    root.ShadowLimitCheck = nullptr;
     llvm::BasicBlock* continueBlock = branch->getSuccessor(1);
     branch->setCondition(llvm::ConstantInt::getFalse(m_context->Context));
     _builder.SetInsertPoint(continueBlock, continueBlock->getFirstInsertionPt());
@@ -2824,6 +3561,17 @@ void Llvm::buildIntegralConst(GenTreeIntConCommon* node)
         }
         llvm::Constant* symbolValue = symbol;
         int symbolOffset = GetSymbolOffset(symbolHandle);
+        // Resolve literals before LLVM folds their addresses into lookup tables.
+        // A separate token lets the packer retain any statically referenced copy.
+        if ((JitConfig.LlvmLazyLiterals() != 0) && symbolValue->getName().starts_with("__Str_"))
+        {
+            auto* token = getOrCreateDataSymbol(("__Rom_" + symbolValue->getName().drop_front(6)).str());
+            auto* ptr = token->getType();
+            auto resolve = m_context->Module.getOrInsertFunction("overlay_literal", ptr, ptr);
+            Value* value = _builder.CreateCall(resolve, {token});
+            mapGenTreeToValue(node, gepOrAddr(value, static_cast<target_size_t>(symbolOffset)));
+            return;
+        }
         if (symbolOffset != 0)
         {
             symbolValue = llvm::ConstantExpr::getGetElementPtr(Type::getInt8Ty(m_context->Context), symbolValue,
@@ -3102,17 +3850,21 @@ void Llvm::buildCall(GenTreeCall* call)
     }
     if (ffr != nullptr)
         _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), sveFfrTransfer(_builder)), ffr);
+    bool isTailCall = false;
     if (((call->gtCallMoreFlags & GTF_CALL_M_LLVM_TAILCALL) != 0) &&
         ffr == nullptr && canEmitMustTail(call, llvmFuncCallee.getFunctionType()) && llvm::isa<llvm::CallInst>(callValue))
     {
         m_tailCalls.push_back({llvm::cast<llvm::CallInst>(callValue), _builder.GetInsertBlock()});
+        isTailCall = true;
     }
     if (call->IsUnmanaged())
     {
         annotateNativeSignature(callValue, call);
     }
 
-    if (JitConfig.JitGcStress())
+    // A stress collection after an explicit tail call would take it out of the tail position, and recursion through
+    // such calls would then overflow the stack. The safe points of the callee are stressed instead.
+    if (JitConfig.JitGcStress() && !isTailCall)
     {
         // For async calls, this must come before the continuation is taken out of its slot below: the stress
         // helper protects the slot, while it can only keep alive one GC value passed to it (the return value).
@@ -4887,6 +5639,15 @@ llvm::CallBase* Llvm::emitGcStressCall(GenTreeCall* call, llvm::CallBase* callVa
         new llvm::GlobalVariable(m_context->Module, llvmType, false, linkage, initValue, "RhpGcStressOnceFlag");
 
     llvm::CallBase* helperCallValue = emitHelperCall(CORINFO_HELP_LLVM_STRESS_GC, {objValue, flagValue});
+
+    // The callee of a shadow tail call reuses this method's shadow frame and overwrites its header, so the frame is
+    // gone once the call returns. Collect with the shadow stack ending at the frame's start: a walk from the frame's
+    // end would read the callee's leftovers as this frame's unwind info and skip the frames of the callers.
+    if ((callValue->arg_size() > 0) && (callValue->getArgOperand(0) == getShadowStack()))
+    {
+        helperCallValue->setArgOperand(0, getShadowStackForCallee(/* isTailCall */ true));
+    }
+
     if (objValue == callValue)
     {
         callValue = helperCallValue;
@@ -4932,12 +5693,24 @@ llvm::CallBase* Llvm::emitHelperCall(
     return call;
 }
 
+//------------------------------------------------------------------------
+// helperCallAlwaysThrows: Does this helper always throw?
+//
+// Notes:
+//    Like "HelperCallProperties::AlwaysThrow", which leaves out the helper that
+//    throws "DataMisalignedException" because other Jits never call it.
+//
+static bool helperCallAlwaysThrows(CorInfoHelpFunc helperFunc)
+{
+    return Compiler::s_helperCallProperties.AlwaysThrow(helperFunc) || (helperFunc == CORINFO_HELP_THROWMISALIGN);
+}
+
 bool Llvm::canEmitHelperCallAsShadowTailCall(CorInfoHelpFunc helperFunc)
 {
     assert(helperCallHasShadowStackArg(helperFunc));
 
     // Right now the check on whether the call is in a "tail" position is simply that it won't return.
-    if (Compiler::s_helperCallProperties.AlwaysThrow(helperFunc) &&
+    if (helperCallAlwaysThrows(helperFunc) &&
         canEmitCallAsShadowTailCall(getCurrentProtectedRegionIndex() != EHblkDsc::NO_ENCLOSING_INDEX,
                                     isCurrentContextInFilter(), /* call */ nullptr))
     {
@@ -5026,7 +5799,7 @@ FunctionType* Llvm::createFunctionType()
 
     CORINFO_SIG_INFO* sig = &m_info->compMethodInfo->args;
     CorInfoType retType = getLlvmReturnType(sig->retType, sig->retTypeClass, nullptr, m_info->compCallConv);
-    Type* retLlvmType = getLlvmAbiType(retType, sig->retTypeClass, vectorCall);
+    Type* retLlvmType = getLlvmAbiType(retType, sig->retTypeClass, vectorCall, /* isReturn */ true);
 
     if (vectorCall)
     {
@@ -5128,7 +5901,7 @@ FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig, CorIn
 
     bool isReturnByRef;
     CorInfoType retType = getLlvmReturnType(pSig->retType, pSig->retTypeClass, &isReturnByRef, convention);
-    Type* retLlvmType = getLlvmAbiType(retType, pSig->retTypeClass, vectorCall);
+    Type* retLlvmType = getLlvmAbiType(retType, pSig->retTypeClass, vectorCall, /* isReturn */ true);
 
     ArrayStack<Type*> llvmParamTypes(_compiler->getAllocator(CMK_Codegen));
     if (isManagedCallConv)
@@ -5185,7 +5958,7 @@ FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig, CorIn
 FunctionType* Llvm::createFunctionTypeForCall(GenTreeCall* call, int fixedCount)
 {
     bool vectorCall = isVectorCall(call->GetUnmanagedCallConv());
-    llvm::Type* retLlvmType = getLlvmAbiType(call->gtCorInfoType, call->gtRetClsHnd, vectorCall);
+    llvm::Type* retLlvmType = getLlvmAbiType(call->gtCorInfoType, call->gtRetClsHnd, vectorCall, /* isReturn */ true);
 
     SysVArgumentRegisters registers(m_context->Module.getTargetTriple(), call->IsUnmanaged());
     ArrayStack<Type*> argVec(_compiler->getAllocator(CMK_Codegen));
@@ -5296,11 +6069,11 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
     {
         llvmFunc->setDoesNotThrow();
     }
-    if (properties.AlwaysThrow(helperFunc) && !isEmulatedEH)
+    if (helperCallAlwaysThrows(helperFunc) && !isEmulatedEH)
     {
         llvmFunc->setDoesNotReturn();
     }
-    if (properties.AlwaysThrow(helperFunc) || (helperFunc == CORINFO_HELP_THROWMISALIGN))
+    if (helperCallAlwaysThrows(helperFunc))
     {
         // The code that raises an exception is the unlikely path of a method, which also tells LLVM to place it
         // out of line.
