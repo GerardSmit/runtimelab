@@ -739,6 +739,12 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-Wl,-u,DotNetRuntimeContractDescriptor" Condition="'$(_targetOS)' != 'win' and '$(_IsApplePlatform)' != 'true' and '$(_targetOS)' != 'browser' and '$(DebuggerSupport)' != 'false'" />
       <!-- NAOT-LLVM: Retain the archive member containing the descriptor when linking with dead stripping. -->
       <CustomLinkerArg Include="-Wl,-u,_DotNetRuntimeContractDescriptor" Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_IsApplePlatform)' == 'true' and '$(DebuggerSupport)' != 'false'" />
+      <!-- NAOT-LLVM: Only the wrapper functions of the thread-local variables of the LLVM runtime are in the symbol table of its static
+        libraries on Apple platforms, and the managed code refers to the variables themselves. Naming the wrappers loads their objects. -->
+      <CustomLinkerArg Include="-Wl,-u,__ZTW20RhpAsyncContinuation" Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_IsApplePlatform)' == 'true'" />
+      <CustomLinkerArg Include="-Wl,-u,__ZTW19RhpShadowStackLimit" Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_IsApplePlatform)' == 'true'" />
+      <CustomLinkerArg Include="-Wl,-u,__ZTW19RhpNativeStackLimit" Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_IsApplePlatform)' == 'true'" />
+      <CustomLinkerArg Include="-Wl,-u,__ZTW18RhpExceptionThrown" Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_IsApplePlatform)' == 'true' and '$(IlcLlvmExceptionHandlingModel)' == 'emulated'" />
       <CustomLinkerArg Include="-Wl,-dead_strip" Condition="'$(_IsApplePlatform)' == 'true'" />
       <CustomLinkerArg Include="@(LinkerArg)" />
     </ItemGroup>
