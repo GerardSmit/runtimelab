@@ -271,7 +271,7 @@ static void collectLinearAddressLocals(GenTree* address, ArrayStack<unsigned>* l
         collectLinearAddressLocals(address->gtGetOp1(), locals);
         collectLinearAddressLocals(address->gtGetOp2(), locals);
     }
-    else if (address->OperIs(GT_MUL, GT_LSH) && !address->gtOverflow() && address->gtGetOp2()->IsIntegralConst())
+    else if (address->OperIs(GT_MUL, GT_LSH) && !address->gtOverflowEx() && address->gtGetOp2()->IsIntegralConst())
     {
         collectLinearAddressLocals(address->gtGetOp1(), locals);
     }
