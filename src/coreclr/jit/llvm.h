@@ -338,6 +338,17 @@ public:
     llvm::DenseMap<llvm::Value*, unsigned> CompactAllocationSizes;
     TypeDebugInfoModule* DebugTypes = nullptr;
     bool ImplicitChecks = false;
+    // The shadow stack of each thread ends in a no-access page, and the runtime reports a fault in it as a stack
+    // overflow (see "Thread::InitializeShadowStack" and "IsStackFault"), so small frames need no explicit check.
+    bool ShadowStackGuardPage = false;
+    // Move the initialization of shadow frames from the prolog to the paths that use them.
+    bool ShrinkWrapShadowFrame = true;
+    // Poll on entry to recursive methods only on the paths that call.
+    bool SinkEntryGcPoll = true;
+    // Test the trap flag before calling the GC poll helper on entry to recursive methods, like loops do.
+    bool GuardGcPolls = false;
+    // Check the shadow stack only on the paths that pass it on, see "sinkShadowStackOverflowCheck".
+    bool SinkShadowStackCheck = true;
     // The CPU and the features that all of the functions are compiled for. Empty for the target's default.
     std::string TargetCpu;
     std::string TargetFeatures;
@@ -572,6 +583,7 @@ public:
     void MarkLoopsForGcPolls();
     bool isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree);
     void InsertEntryGcPoll();
+    BasicBlock* getEntryGcPollBlock(ArrayStack<BasicBlock*>& callBlocks);
     void Lower();
 
 private:
@@ -721,6 +733,8 @@ private:
     void buildLclHeap(GenTreeUnOp* lclHeap);
     void emitNativeStackOverflowCheck(Value* sizeValue);
     void emitNativeFrameOverflowCheck();
+    bool isShadowFrameProbedByGuardPage();
+    void elideShadowStackOverflowCheck();
     static bool mayStayInMemory(llvm::AllocaInst* allocaInst);
     void emitStackOverflowFailFast(Value* isOverflowValue);
     void buildCmp(GenTreeOp* node);
