@@ -52,6 +52,29 @@ Stage -2 means startup. Stages 1-4 cover runtime checks, LINQ, exceptions and
 JSON. Stages 40 and 41 follow serialization and deserialization. Stages 5-9
 precede Yield, Delay, Run, cancellation and waiting for finalizers.
 For PSP and Vita read the emulator's stdout or ClibPrintf log.
+The host ends its output with `PackageSmoke exit <code>`.
+
+## Emulator tests
+
+[Hello](tests/Hello/Hello.cs) checks console output, exceptions, the GC,
+generics, interface dispatch, strings, Int64 math and P/Invoke. For consoles
+with an emulator runner in [eng/embedded/emulator](../emulator) (the DS, with
+melonDS), one command builds, links and runs the tests that the runner lists
+and checks for exit code 100. On the DS that is Hello, linked with a 1152 KiB
+window (`emulator_link` in the runner); PackageSmoke does not fit in the DS
+RAM with its threads yet (#571). It needs the same ILC, SDK and console toolchain as above,
+Xvfb, and the system packages that `emulator_packages` in the runner lists.
+CI runs it after the SDK build.
+
+```bash
+export ILC=/path/to/ilc SDK=/path/to/aotsdk
+bash eng/embedded/emulator/test-smoke.sh nds
+```
+
+The DS host copies its standard output to the no$gba debug port, which melonDS
+prints on its own standard output. libnds already sends the standard error
+there. `run.sh` fails a test on another exit code, when the DS powers off, and
+after a timeout (`EMULATOR_TIMEOUT`, 300 seconds by default).
 
 ## Instruction validation
 

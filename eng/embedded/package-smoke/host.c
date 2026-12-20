@@ -4,6 +4,7 @@
 #include <stdio.h>
 #if defined(DS)
 #include <nds.h>
+#include <sys/iosupport.h>
 unsigned int __stacksize__ = 16 * 1024;
 #if defined(NDS_WINDOW_KB)
 unsigned int _nativeaot_memory_size = NDS_WINDOW_KB * 1024;
@@ -84,7 +85,7 @@ void SystemNative_Exit(int code)
 }
 #endif
 
-#if defined(SMOKE_EXE) || defined(FOOTPRINT)
+// Console.WriteLine of the tests (tests/Console.cs).
 void smoke_write(const unsigned short *text, int length)
 {
     for (int i = 0; i < length; i++)
@@ -102,7 +103,6 @@ void smoke_write(const unsigned short *text, int length)
 #endif
     }
 }
-#endif
 
 #if defined(CTR) && defined(FOOTPRINT)
 #include "tests/Footprint/metrics.h"
@@ -142,6 +142,18 @@ void smoke_report(int value, int detail)
 #endif
 }
 
+#if defined(DS)
+// Copy the standard output to the no$gba debug port as well, so that emulators can pass it to the host (melonDS
+// prints it on its standard output). The writes do nothing on a DS. libnds sends the standard error there already.
+static const devoptab_t *screen;
+static devoptab_t screen_and_debug;
+static ssize_t write_screen_and_debug(struct _reent *r, void *fd, const char *ptr, size_t len)
+{
+    nocashWrite(ptr, len);
+    return screen->write_r(r, fd, ptr, len);
+}
+#endif
+
 #ifdef WUT
 static OSThread worker;
 static unsigned char stack[512 * 1024] __attribute__((aligned(32)));
@@ -155,6 +167,11 @@ int main(void)
 {
 #if defined(DS)
     consoleDemoInit();
+    consoleDebugInit(DebugDevice_NOCASH);
+    screen = devoptab_list[STD_OUT];
+    screen_and_debug = *screen;
+    screen_and_debug.write_r = write_screen_and_debug;
+    devoptab_list[STD_OUT] = &screen_and_debug;
     tickInit();
 #ifdef OVERLAYS
     // The DS storage backend opens the ROM before any bank is loaded.
@@ -214,11 +231,14 @@ int main(void)
     smoke_result = package_smoke_run();
 #endif
     smoke_report(smoke_result, 0);
-#if defined(DS)
-#ifdef OVERLAYS
+#if defined(DS) && defined(OVERLAYS)
     extern volatile unsigned overlay_loads, overlay_hits, overlay_peak;
     printf("Loads %u hits %u peak %u\n", overlay_loads, overlay_hits, overlay_peak);
 #endif
+    // The last line of the output. eng/embedded/emulator/run.sh waits for it and takes the code as the exit code.
+    printf("PackageSmoke exit %d\n", smoke_result);
+    fflush(stdout);
+#if defined(DS)
     for (;;) swiWaitForVBlank();
 #elif defined(CTR)
     while (aptMainLoop()) gspWaitForVBlank();
