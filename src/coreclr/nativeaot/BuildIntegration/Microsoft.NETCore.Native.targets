@@ -259,10 +259,10 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <!-- The properties below need to be defined only after we've found the correct runtime package reference -->
   <Target Name="SetupProperties" DependsOnTargets="$(IlcSetupPropertiesDependsOn)">
-    <!-- NAOT-LLVM: Link-time optimization of WASI applications (IlcLlvmLto). -->
+    <!-- NAOT-LLVM: Link-time optimization of WebAssembly applications (IlcLlvmLto). -->
     <Error Condition="'$(IlcLlvmLto)' != '' and '$(IlcLlvmLto)' != 'full' and '$(IlcLlvmLto)' != 'thin'"
       Text="IlcLlvmLto must be 'full' or 'thin', or empty to compile without link-time optimization." />
-    <Error Condition="'$(IlcLlvmLto)' != '' and '$(_targetOS)' != 'wasi' and '$(_IlcNativeLlvm)' != 'true'" Text="IlcLlvmLto is only supported when targeting WASI or native LLVM." />
+    <Error Condition="'$(IlcLlvmLto)' != '' and '$(_targetArchitecture)' != 'wasm' and '$(_IlcNativeLlvm)' != 'true'" Text="IlcLlvmLto is only supported when targeting WebAssembly or native LLVM." />
     <!-- NAOT-LLVM: JSPI is for the browser, see "WasmEnableJspi" in the documentation. -->
     <Error Condition="'$(WasmEnableJspi)' == 'true' and '$(_targetOS)' != 'browser'"
            Text="WasmEnableJspi is only supported for browser applications." />
@@ -967,7 +967,7 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- NAOT-LLVM: "wasm-component-ld", which links components, forwards the options of "wasm-ld" only one by one. -->
     <PropertyGroup Condition="'$(IlcLlvmLto)' != ''">
       <_WasmLldArgPrefix>-Wl,</_WasmLldArgPrefix>
-      <_WasmLldArgPrefix Condition="'$(LinkerFlavor)' != 'lld'">-Wl,--append-lld-flag=</_WasmLldArgPrefix>
+      <_WasmLldArgPrefix Condition="'$(LinkerFlavor)' != 'lld' and '$(_targetOS)' == 'wasi'">-Wl,--append-lld-flag=</_WasmLldArgPrefix>
     </PropertyGroup>
     <ItemGroup Condition="'$(IlcLlvmLto)' != ''">
       <CustomLinkerArg Include="$(_WasmLldArgPrefix)--lto-O2" Condition="'$(Optimize)' == 'true'" />
