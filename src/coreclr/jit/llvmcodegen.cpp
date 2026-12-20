@@ -4837,6 +4837,15 @@ llvm::CallBase* Llvm::emitGcStressCall(GenTreeCall* call, llvm::CallBase* callVa
         new llvm::GlobalVariable(m_context->Module, llvmType, false, linkage, initValue, "RhpGcStressOnceFlag");
 
     llvm::CallBase* helperCallValue = emitHelperCall(CORINFO_HELP_LLVM_STRESS_GC, {objValue, flagValue});
+
+    // The callee of a shadow tail call reuses this method's shadow frame and overwrites its header, so the frame is
+    // gone once the call returns. Collect with the shadow stack ending at the frame's start: a walk from the frame's
+    // end would read the callee's leftovers as this frame's unwind info and skip the frames of the callers.
+    if ((callValue->arg_size() > 0) && (callValue->getArgOperand(0) == getShadowStack()))
+    {
+        helperCallValue->setArgOperand(0, getShadowStackForCallee(/* isTailCall */ true));
+    }
+
     if (objValue == callValue)
     {
         callValue = helperCallValue;
