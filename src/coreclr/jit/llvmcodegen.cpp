@@ -624,6 +624,14 @@ void Llvm::annotateFunctions()
                 }
             }
 
+            // Callers pass the shadow stack at the end of their frame, which is aligned to the pointer size.
+            if ((funcIdx != ROOT_FUNC_IDX) || _compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
+            {
+                llvmFunc->addParamAttr(SHADOW_STACK_ARG_INDEX,
+                                       llvm::Attribute::getWithAlignment(m_context->Context,
+                                                                         llvm::Align(TARGET_POINTER_SIZE)));
+            }
+
             if (funcIdx == ROOT_FUNC_IDX)
             {
                 // Mark the return buffer dereferenceable.
@@ -632,6 +640,22 @@ void Llvm::annotateFunctions()
                     unsigned argNum = _compiler->lvaGetDesc(m_info->compRetBuffArg)->lvLlvmArgNum;
                     unsigned derefSize = m_info->compCompHnd->getClassSize(m_info->compMethodInfo->args.retTypeClass);
                     addDerefAttr(llvmFunc, argNum, derefSize, /* mayBeNull */ true);
+                }
+
+                // Objects are aligned to the pointer size. The "this" object is not marked non-null: a call (not
+                // callvirt) on a null receiver, or a delegate closed over null, is valid in .NET.
+                if (!_compiler->opts.IsReversePInvoke())
+                {
+                    for (unsigned lclNum = 0; lclNum < m_info->compArgsCount; lclNum++)
+                    {
+                        LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
+                        if (varDsc->lvIsParam && (varDsc->TypeGet() == TYP_REF))
+                        {
+                            llvmFunc->addParamAttr(varDsc->lvLlvmArgNum,
+                                                   llvm::Attribute::getWithAlignment(m_context->Context,
+                                                                                     llvm::Align(TARGET_POINTER_SIZE)));
+                        }
+                    }
                 }
 
                 // Mark implicit byrefs dereferenceable.
@@ -1008,7 +1032,8 @@ void Llvm::generateUnwindBlocks()
             }
             else
             {
-                _builder.CreateStore(_builder.getInt32(1), getOrCreateExceptionThrownAddressValue());
+                setRegion(_builder.CreateStore(_builder.getInt32(1), getOrCreateExceptionThrownAddressValue()),
+                          LlvmMemoryRegion::RuntimeData);
 
                 llvm::BasicBlock* exceptionReturnLlvmBlock = getOrCreateExceptionThrownReturnBlock();
                 exceptionReturnLlvmBlock->moveAfter(resumeLlvmBlock);
@@ -1069,7 +1094,8 @@ void Llvm::generateUnwindBlocks()
             }
             else
             {
-                _builder.CreateStore(_builder.getInt32(0), getOrCreateExceptionThrownAddressValue());
+                setRegion(_builder.CreateStore(_builder.getInt32(0), getOrCreateExceptionThrownAddressValue()),
+                          LlvmMemoryRegion::RuntimeData);
             }
 
             // The "local" unwind block. Nested dispatches (if any) will branch to it.
@@ -2408,6 +2434,7 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, 
         m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86_64)
         limitAddrValue = callbackTlsAddress(_builder.GetInsertBlock()->getParent(), limitAddrValue);
     auto* limit = _builder.CreateLoad(getPtrLlvmType(), limitAddrValue);
+    setRegion(limit, LlvmMemoryRegion::RuntimeData);
     if (!mayStartAboveLimit)
         getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).ShadowLimitLoad = limit;
     Value* limitValue = _builder.CreatePtrToInt(limit, intPtrLlvmType);
@@ -2456,7 +2483,9 @@ void Llvm::emitNativeStackOverflowCheck(Value* sizeValue)
     Type* intPtrLlvmType = getIntPtrLlvmType();
     // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
     Value* limitAddrValue = getOrCreateDataSymbol("RhpNativeStackLimit", /* isThreadLocal */ true);
-    Value* limitValue = _builder.CreatePtrToInt(_builder.CreateLoad(ptrLlvmType, limitAddrValue), intPtrLlvmType);
+    llvm::LoadInst* limitLoad = _builder.CreateLoad(ptrLlvmType, limitAddrValue);
+    setRegion(limitLoad, LlvmMemoryRegion::RuntimeData);
+    Value* limitValue = _builder.CreatePtrToInt(limitLoad, intPtrLlvmType);
     Value* stackPointerValue = _builder.CreatePtrToInt(_builder.CreateStackSave(), intPtrLlvmType);
     Value* sizeIntPtrValue = _builder.CreateZExtOrTrunc(sizeValue, intPtrLlvmType);
 
@@ -3211,6 +3240,7 @@ Instruction* Llvm::emitIndirLoadOrStore(
         {
             annotateIndirLoad(indir, load);
         }
+        setIndirRegion(indir, load);
         return load;
     }
 
@@ -3225,7 +3255,44 @@ Instruction* Llvm::emitIndirLoadOrStore(
     {
         store->setAtomic(llvm::AtomicOrdering::Release);
     }
+    setIndirRegion(indir, store);
     return store;
+}
+
+//------------------------------------------------------------------------
+// setIndirRegion: Tell LLVM which region of memory an indirection accesses.
+//
+// Arguments:
+//    indir  - The "GT_IND" or "GT_STOREIND" node
+//    access - The load or store emitted for it
+//
+// Notes:
+//    Lowering tagged the indirections that managed code wrote in terms of pointers. The trap flag read by the
+//    inline GC poll is runtime state instead. Constant addresses of other runtime globals are left untagged.
+//
+void Llvm::setIndirRegion(GenTreeIndir* indir, Instruction* access)
+{
+    LlvmMemoryRegion region;
+    if (!m_indirRegions.Lookup(indir, &region))
+    {
+        return;
+    }
+
+    if (isGcPollTrapLoad(indir))
+    {
+        region = LlvmMemoryRegion::RuntimeData;
+    }
+    else if (indir->Addr()->IsIconHandle(GTF_ICON_GLOBAL_PTR))
+    {
+        return;
+    }
+
+    setRegion(access, region);
+}
+
+void Llvm::setRegion(Instruction* access, LlvmMemoryRegion region)
+{
+    access->setMetadata(llvm::LLVMContext::MD_tbaa, GetMemoryRegionTag(m_context->Context, region));
 }
 
 //------------------------------------------------------------------------
@@ -3493,8 +3560,19 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
     // NAOT-LLVM: Strict alignment can turn a packed bitmap into thousands
     // of byte accesses. Preserve overlap semantics and leave GC barriers,
     // small scalarizable copies and volatile access ordering alone.
-    if (!isVolatile && layout->GetSize() >= 64 && !layout->HasGCPtr() && dataValue == previous &&
-        GetConsoleCpu(m_context->Module.getTargetTriple()) != ConsoleCpu::None)
+    unsigned memmoveMinSize = JitConfig.JitMemmoveCopyMinSize();
+    if (GetConsoleCpu(m_context->Module.getTargetTriple()) != ConsoleCpu::None)
+    {
+        memmoveMinSize = (memmoveMinSize == 0) ? 64 : memmoveMinSize;
+    }
+    // The address computation may sit between the load and the store, but nothing that touches memory.
+    while ((previous != nullptr) && (previous != dataValue) && !previous->mayReadOrWriteMemory() &&
+           !previous->isTerminator())
+    {
+        previous = previous->getPrevNode();
+    }
+    if (!isVolatile && (memmoveMinSize != 0) && layout->GetSize() >= memmoveMinSize && !layout->HasGCPtr() &&
+        dataValue == previous)
     {
         auto* load = llvm::dyn_cast<llvm::LoadInst>(dataValue);
         if (load != nullptr && load->isSimple() && load->use_empty() &&
@@ -4758,7 +4836,8 @@ llvm::CallBase* Llvm::emitCallOrInvoke(llvm::FunctionCallee callee, ArrayRef<Val
 
         llvm::BasicBlock* nextLlvmBlock = createInlineLlvmBlock();
         Value* doUnwindValueAddr = getOrCreateExceptionThrownAddressValue();
-        Value* doUnwindValue = _builder.CreateLoad(Type::getInt32Ty(m_context->Context), doUnwindValueAddr);
+        llvm::LoadInst* doUnwindValue = _builder.CreateLoad(Type::getInt32Ty(m_context->Context), doUnwindValueAddr);
+        setRegion(doUnwindValue, LlvmMemoryRegion::RuntimeData);
         Value* doUnwindValueRelop = _builder.CreateICmpNE(doUnwindValue, _builder.getInt32(0));
         llvm::MDNode* branchWeights = llvm::MDBuilder(m_context->Context).createUnlikelyBranchWeights();
         _builder.CreateCondBr(doUnwindValueRelop, catchLlvmBlock, nextLlvmBlock, branchWeights);

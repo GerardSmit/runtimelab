@@ -50,6 +50,10 @@ class ShadowStackAllocator
     BitVecTraits m_candidateBitSetTraits = BitVecTraits(0, nullptr);
     BitVec m_explicitInitShadowSlots = BitVecOps::UninitVal();
 
+    // Locals whose address is taken by a LCL_ADDR node. Accesses to the other locals can only go through the local's
+    // own nodes, which lets LLVM tell their slots apart from the memory reached through pointers.
+    bool* m_addressTakenLocals = nullptr;
+
     unsigned m_prologZeroingOffset = 0;
     unsigned m_prologZeroingSize = 0;
     uint8_t* m_shadowGcMap = nullptr;
@@ -2172,8 +2176,37 @@ private:
     unsigned m_lastCallSiteILOffset = BAD_IL_OFFSET;
     unsigned m_lastCallSiteIndex = 0;
 
+    void ComputeAddressTakenLocals()
+    {
+        m_addressTakenLocals = new (m_compiler->getAllocator(CMK_Codegen)) bool[m_compiler->lvaCount]();
+        for (BasicBlock* block : m_compiler->Blocks())
+        {
+            for (GenTree* node : LIR::AsRange(block))
+            {
+                if (node->OperIs(GT_LCL_ADDR))
+                {
+                    m_addressTakenLocals[node->AsLclVarCommon()->GetLclNum()] = true;
+                }
+            }
+        }
+    }
+
+    bool IsLocalAccessedOnlyDirectly(unsigned lclNum)
+    {
+        LclVarDsc* varDsc = m_compiler->lvaGetDesc(lclNum);
+        if (m_addressTakenLocals[lclNum] || varDsc->IsAddressExposed() || varDsc->lvHasLdAddrOp)
+        {
+            return false;
+        }
+
+        // The field of a struct shares its memory with the struct.
+        return !varDsc->lvIsStructField || IsLocalAccessedOnlyDirectly(varDsc->lvParentLcl);
+    }
+
     void RewriteShadowFrameReferences()
     {
+        ComputeAddressTakenLocals();
+
         bool recordCallSites = m_llvm->m_preciseVirtualUnwindFrameHasCallSite;
         assert(!recordCallSites || (m_llvm->m_preciseVirtualUnwindFrameLclNum != BAD_VAR_NUM));
         if (recordCallSites)
@@ -2542,6 +2575,10 @@ private:
             lclNode->ChangeOper(indirOper);
             lclNode->AsIndir()->SetAddr(lclAddress);
             lclNode->gtFlags |= GTF_IND_NONFAULTING;
+            if (!lclNode->OperIsBlk() && IsLocalAccessedOnlyDirectly(lclNum))
+            {
+                m_llvm->m_indirRegions.Set(lclNode, LlvmMemoryRegion::Shadow);
+            }
             if (isUnaligned)
             {
                 lclNode->gtFlags |= GTF_IND_UNALIGNED;
