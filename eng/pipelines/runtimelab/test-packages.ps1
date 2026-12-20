@@ -225,7 +225,7 @@ else
     }
     # Native LLVM targets dehydrate data like regular NativeAOT: on Windows only when the project asks for it, which this one does.
     Test-Application "smoke-test" "SmokeTest" -Dehydrated $IsNative
-    if ($TargetOS -eq "wasi" -and $AppConfig -eq "Release")
+    if (!$IsNative -and $AppConfig -eq "Release")
     {
         # Publish each mode from scratch so the test exercises the linked runtime callback table.
         foreach ($Mode in "full", "thin")
