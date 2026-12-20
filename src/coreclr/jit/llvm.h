@@ -776,6 +776,10 @@ private:
     {
         return m_context->Module.getTargetTriple().isWasm();
     }
+    bool isI386() const
+    {
+        return m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86;
+    }
     llvm::Align getAddressAlignment(GenTree* addr);
     void setLocalFieldAccessAlignment(Value* lclAddrValue, unsigned lclOffs, Instruction* loadOrStore);
 #ifdef FEATURE_SIMD

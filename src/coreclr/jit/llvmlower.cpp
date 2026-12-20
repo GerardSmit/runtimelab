@@ -446,6 +446,13 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
         {
             *step += deltas[i];
         }
+        // TODO-LLVM: following a copy of the counter slowed down "String.IndexOf" by 15% on x86 with the
+        // unrolled span helpers, for a reason that is not understood (the code of the hot loop differs); look at
+        // this again once its cause is known.
+        if ((length > 1) && isI386())
+        {
+            return false;
+        }
         return (cycleStart >= 0) && (*step != 0) && (*step >= INT32_MIN) && (*step <= INT32_MAX);
     };
 
@@ -1139,7 +1146,9 @@ void Llvm::lowerCall(GenTreeCall* callNode)
 //
 bool Llvm::tryUnrollSpanHelper(GenTreeCall* callNode)
 {
-    if (!_compiler->opts.OptimizationEnabled() || !callNode->IsSpecialIntrinsic() ||
+    // TODO-LLVM: the expansion slowed down "String.IndexOf" by 15% on x86, together with the bounded loops above,
+    // and did not speed up any of the span benchmarks there; look at this again once its cause is known.
+    if (isI386() || !_compiler->opts.OptimizationEnabled() || !callNode->IsSpecialIntrinsic() ||
         (callNode->gtArgs.CountUserArgs() != 3))
     {
         return false;
