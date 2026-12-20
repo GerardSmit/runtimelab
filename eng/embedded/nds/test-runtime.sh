@@ -44,7 +44,7 @@ for library in "$sdk"/lib*.a; do
   mkdir -p "$work/members"
   rm -f "$work/members"/*
   (cd "$work/members" && arm-none-eabi-ar x "$library")
-  for member in "$work/members"/*.o; do
+  for member in "$work/members"/*.o "$work/members"/*.obj; do
     [[ -e "$member" ]] || continue
     attributes="$(arm-none-eabi-readelf -A "$member")"
     # A member without attributes is an empty translation unit or data only.
