@@ -134,6 +134,12 @@ FCIMPLEND
 #else
 #pragma comment(linker, "/alternatename:RhpDispatchResolve=RhpResolveInterfaceDispatch")
 #endif
+#elif defined(__APPLE__)
+// NAOT-LLVM: Mach-O has no symbol aliases.
+extern "C" PCODE RhpDispatchResolve(void* pShadowStack, Object* pObject, DispatchCell* pCell)
+{
+    return RhpResolveInterfaceDispatch(pShadowStack, pObject, pCell);
+}
 #else
 extern "C" PCODE RhpDispatchResolve(void*, Object*, DispatchCell*) __attribute__((alias ("RhpResolveInterfaceDispatch")));
 #endif
