@@ -36,17 +36,23 @@ static const size_t SUFFICIENT_SHADOW_STACK_SIZE = 64 * 1024;
 void InitializeLlvmExceptionStack();
 void DestroyLlvmExceptionStack();
 
-// Leave a no-access page beyond the space reserved for writes that may precede the
+// A no-access region beyond the shadow stack. A method whose frame is small does not compare against the
+// limit: it stores to the end of its frame (see "emitShadowStackOverflowCheck" in the JIT), which faults in
+// this region once the frame no longer fits. The region is larger than the biggest frame that relies on it,
+// and "IsStackFault" in "HardwareExceptions.cpp" reports a fault in it as a stack overflow.
+static const size_t SHADOW_STACK_PROBE_GUARD_SIZE = 64 * 1024;
+
+// Leave the no-access region beyond the space reserved for writes that may precede the
 // JIT's overflow check. The stack of a thread created by native code need not be
-// page sized, so round up before placing the guard page.
+// page sized, so round up before placing the guard region.
 static size_t GetShadowStackMappingSize(size_t stackSize)
 {
     size_t pageSize = OS_PAGE_SIZE;
-    if (stackSize > SIZE_MAX - 2 * pageSize)
+    if (stackSize > SIZE_MAX - 2 * SHADOW_STACK_PROBE_GUARD_SIZE)
     {
         RhFailFast();
     }
-    return ALIGN_UP(stackSize, pageSize) + pageSize;
+    return ALIGN_UP(stackSize, pageSize) + SHADOW_STACK_PROBE_GUARD_SIZE;
 }
 #endif
 
@@ -76,7 +82,8 @@ void Thread::InitializeShadowStack()
     size_t mappingSize = GetShadowStackMappingSize(stackSize);
     m_pShadowStackBottom = (uint8_t*)PalVirtualAlloc(mappingSize, PAGE_READWRITE);
     if (m_pShadowStackBottom == nullptr ||
-        !PalVirtualProtect(m_pShadowStackBottom + mappingSize - OS_PAGE_SIZE, OS_PAGE_SIZE, PAGE_NOACCESS))
+        !PalVirtualProtect(m_pShadowStackBottom + mappingSize - SHADOW_STACK_PROBE_GUARD_SIZE,
+                           SHADOW_STACK_PROBE_GUARD_SIZE, PAGE_NOACCESS))
 #endif
     {
         RhFailFast();

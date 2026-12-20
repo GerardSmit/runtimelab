@@ -686,6 +686,7 @@ private:
     AllocaInst* createLocalAlloca(LclVarDsc* varDsc, Type* llvmType);
     void initializeBlocks();
     void generateLateProlog();
+    void convertShadowStackCheckToProbe();
     void emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, bool mayStartAboveLimit);
     void generateUnwindBlocks();
     void generateBlocks();

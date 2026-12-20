@@ -53,6 +53,10 @@ struct EHRegionInfo
     Value* CatchArgValue;
 };
 
+// The shadow stack of each thread is followed by a no-access region larger than this (see "StackOverflow.cpp" in the
+// runtime), so a store this far from the start of a frame that does not fit faults inside it.
+static const unsigned SHADOW_STACK_PROBE_MAX_OFFSET = 4096;
+
 struct FunctionInfo
 {
     Function* LlvmFunction;
@@ -65,6 +69,8 @@ struct FunctionInfo
     Value* ExceptionFlagAddress;
     Function* GcPoll;
     Value* FirstNullCheck;
+    llvm::BranchInst* ShadowOverflowBranch;
+    unsigned ShadowProbeOffset;
     llvm::BasicBlock* BoundedLoopBody;
     bool HasLoweredIntrinsic;
     llvm::BasicBlock* ResumeLlvmBlock;
@@ -385,6 +391,10 @@ void Llvm::Compile()
         (root.ShadowLimitLoad != nullptr))
     {
         optimizeIntrinsicFrame(root, root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX), m_context->ImplicitChecks);
+    }
+    else
+    {
+        convertShadowStackCheckToProbe();
     }
     if (m_context->ImplicitChecks && _compiler->opts.OptimizationEnabled())
     {
@@ -2457,6 +2467,49 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, 
         isOverflowValue = _builder.CreateOr(isOverflowValue, _builder.CreateICmpUGT(shadowStackValue, limitValue));
     }
     emitStackOverflowFailFast(isOverflowValue);
+
+    // NAOT-LLVM: see "convertShadowStackCheckToProbe".
+    unsigned probeOffset = frameSize + alignment - 1;
+    if (!mayStartAboveLimit && m_context->ImplicitChecks && !isWasm() && (probeOffset < SHADOW_STACK_PROBE_MAX_OFFSET))
+    {
+        FunctionInfo& root = getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX);
+        root.ShadowOverflowBranch =
+            llvm::cast<llvm::BranchInst>(_builder.GetInsertBlock()->getSinglePredecessor()->getTerminator());
+        root.ShadowProbeOffset = probeOffset;
+    }
+}
+
+//------------------------------------------------------------------------
+// convertShadowStackCheckToProbe: Replace the comparison with the limit in the
+// prolog of a method with a small frame by a store at the end of the frame.
+//
+// Notes:
+//    The runtime leaves a no-access region beyond the end of the shadow stack
+//    that is larger than any frame this applies to, so a frame that does not
+//    fit stores into it and faults, which the runtime reports as a stack
+//    overflow. A frame that fits has no frame before it that did not. This
+//    saves the loads of the thread local limit and the comparison in every
+//    call. The store is volatile so that it stays, but it may be scheduled
+//    after other stores to the frame, which fault as well.
+//
+void Llvm::convertShadowStackCheckToProbe()
+{
+    FunctionInfo& root = getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX);
+    llvm::BranchInst* branch = root.ShadowOverflowBranch;
+    if (branch == nullptr)
+    {
+        return;
+    }
+
+    llvm::BasicBlock* continueBlock = branch->getSuccessor(1);
+    branch->setCondition(llvm::ConstantInt::getFalse(m_context->Context));
+    _builder.SetInsertPoint(continueBlock, continueBlock->getFirstInsertionPt());
+    _builder.SetCurrentDebugLocation(nullptr);
+    Value* shadowStack = getRootLlvmFunction()->getArg(SHADOW_STACK_ARG_INDEX);
+    Value* probeAddress = _builder.CreateConstInBoundsGEP1_32(Type::getInt8Ty(m_context->Context), shadowStack,
+                                                              root.ShadowProbeOffset);
+    llvm::StoreInst* probe = _builder.CreateStore(_builder.getInt8(0), probeAddress, /* isVolatile */ true);
+    probe->setAlignment(llvm::Align(1));
 }
 
 //------------------------------------------------------------------------
@@ -3319,7 +3372,9 @@ void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
 
     llvm::LLVMContext& context = m_context->Context;
     bool isLoadInst = llvm::isa<llvm::LoadInst>(load);
-    if (isLoadInst && indir->IsInvariantLoad())
+    bool isArrayLength   = false;
+    bool isArrayMetadata = m_arrayLengthLoads.Lookup(indir, &isArrayLength);
+    if (isLoadInst && (indir->IsInvariantLoad() || isArrayMetadata))
     {
         load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(context, {}));
     }
@@ -3327,7 +3382,7 @@ void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
     {
         load->setMetadata(llvm::LLVMContext::MD_nonnull, llvm::MDNode::get(context, {}));
     }
-    if (load->getType()->isIntegerTy(32) && m_arrayLengthLoads.Lookup(indir))
+    if (load->getType()->isIntegerTy(32) && isArrayLength)
     {
         llvm::APInt zero(32, 0);
         llvm::APInt limit = llvm::APInt::getSignedMinValue(32);
@@ -4312,6 +4367,21 @@ Value* Llvm::consumeAddressAndEmitNullCheck(GenTreeIndir* indir)
 
 void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenTree* indir))
 {
+    // NAOT-LLVM: The address of a symbol, or of an offset into one, is never null, but LLVM cannot tell, as the
+    // address of a symbol is only known at link time. Each such check would stay in the code.
+    if (!isWasm())
+    {
+        Value* base = addrValue;
+        while (auto* gep = llvm::dyn_cast<llvm::GEPOperator>(base))
+        {
+            base = gep->getPointerOperand();
+        }
+        if (llvm::isa<llvm::GlobalValue>(base))
+        {
+            return;
+        }
+    }
+
     // The frontend's contract with the backend is that it will not insert null checks for accesses which
     // are inside the "[0..compMaxUncheckedOffsetForNullObject]" range. Thus, we usually need to check not
     // just for "null", but "null + small offset". However, for certain addresses, we know it will either
