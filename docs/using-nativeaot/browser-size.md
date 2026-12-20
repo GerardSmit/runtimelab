@@ -235,7 +235,7 @@ The GC of a WebAssembly app keeps small objects in one 4 MiB segment and large a
 
 More room for gen0 means fewer GCs, and fewer short-lived objects are promoted to gen1 and gen2. In a Worker that serves 10,000 requests in workerd, it lowers the GCs from 658/229/25 (gen0/gen1/gen2) to 382/70/19, the total GC pause from about 480 ms to about 425 ms, and the peak linear memory from 19.1 MiB to 17.1 MiB. Each GC is longer, though: the longest pause went from about 7 ms to about 10 ms.
 
-It does not suit every app. Apps that allocate many mid-sized objects that live a while can need more memory with it (in one such test, the peak grew from 120 MiB to 170 MiB), and apps with a large gen2 can spend longer in the GC. Measure before turning it on outside Workers. Set it to `small` to turn it off on Workers.
+It does not suit every app. Apps with a large gen2 can spend longer in the GC. Measure before turning it on outside Workers. Set it to `small` to turn it off on Workers.
 
 ## Reflection-based JSON
 
