@@ -1663,8 +1663,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The JS interop tests also build CoreLib, which compiles a file that the native build generates.
       - name: Archive the in-tree build
-        run: tar -cf artifacts/bin.tar artifacts/bin
+        run: >-
+          tar -cf artifacts/bin.tar artifacts/bin
+          artifacts/obj/coreclr/browser.wasm.$BUILD_CONFIG/nativeaot/Runtime/Portable/AsmOffsetsPortable.cs
 
       - name: Upload the in-tree build
         uses: actions/upload-artifact@v4
