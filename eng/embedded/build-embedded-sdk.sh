@@ -82,7 +82,13 @@ if [[ "$mode" != "--managed-only" ]]; then
   mkdir -p "$repo/artifacts/obj"
   "$repo/eng/native/version/copy_version_files.sh"
   embedded_options=()
-  for setting in THREAD_STACK_SIZE_KB SHADOW_STACK_SIZE_KB THREADPOOL_MIN THREADPOOL_MAX MULTICORE; do
+  # Per-console settings: each toolchain file in eng/native/embedded sets its defaults. An environment variable of
+  # the same name overrides one; an unset variable returns to the toolchain default when reusing an output directory.
+  # Keep the GC window and segment sizes in sync with the console's linker script.
+  settings=(THREAD_STACK_SIZE_KB SHADOW_STACK_SIZE_KB THREADPOOL_MIN THREADPOOL_MAX MULTICORE STREAM_COPY_BUFFER_SIZE
+            GC_SOH_SIZE_KB GC_LOH_SIZE_KB GC_POH_SIZE_KB GC_GROWTH_SIZE_KB GC_WINDOW_SIZE_KB
+            GC_SINGLE_NURSERY GC_IDLE_COLLECTION GC_IDLE_PERCENT GC_DEFER_GEN0_CHECK)
+  for setting in "${settings[@]}"; do
     option=NAOT_EMBEDDED_$setting
     if [[ -n ${!option:-} ]]; then
       embedded_options+=("-D$option=${!option}")
@@ -91,16 +97,6 @@ if [[ "$mode" != "--managed-only" ]]; then
     fi
   done
   if [[ "$os" == nds ]]; then
-    # Keep the window and segment sizes in sync with the cartridge linker.
-    # Return to the toolchain defaults when reusing an output directory.
-    for kind in SOH LOH POH GROWTH WINDOW; do
-      option=NAOT_EMBEDDED_GC_${kind}_SIZE_KB
-      if [[ -n ${!option:-} ]]; then
-        embedded_options+=("-D$option=${!option}")
-      else
-        embedded_options+=("-U$option")
-      fi
-    done
     for option in NAOT_NDS_STW_GC NAOT_NDS_SWEEP_LOH NAOT_NDS_INTEGER_IO NAOT_NDS_LTO NAOT_NDS_RUNTIME_OZ NAOT_NDS_RUNTIME_THUMB; do
       embedded_options+=("-D$option=${!option:-OFF}")
     done
@@ -110,6 +106,11 @@ if [[ "$mode" != "--managed-only" ]]; then
   cmake --install "$obj" --component nativeaot
   if [[ "$os" == nds ]]; then
     cp "$obj/embedded-threads.txt" "$sdk/"
+  fi
+  # The ILC substitution for NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE, read by package-smoke/compile.sh.
+  rm -f "$sdk/stream-buffers.xml"
+  if [[ -f "$obj/stream-buffers.xml" ]]; then
+    cp "$obj/stream-buffers.xml" "$sdk/"
   fi
   if declare -F embedded_post_install >/dev/null; then
     embedded_post_install "$sdk"

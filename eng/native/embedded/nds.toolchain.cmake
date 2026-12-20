@@ -5,6 +5,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/nds-gc.cmake")
 set(NAOT_EMBEDDED_THREAD_STACK_SIZE_KB 16 CACHE STRING "Default managed worker stack in KiB")
 set(NAOT_EMBEDDED_THREADPOOL_MIN 1 CACHE STRING "Minimum pool workers")
 set(NAOT_EMBEDDED_THREADPOOL_MAX 1 CACHE STRING "Maximum pool workers")
+# The desktop Stream.CopyTo rents a 128 KiB array, above the large object threshold.
+set(NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE 8192 CACHE STRING "Stream.CopyTo buffer in bytes, 0 for the default")
 
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR armv5te)

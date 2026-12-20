@@ -1,9 +1,0 @@
-<linker>
-  <!-- The desktop default rents a 128 KiB array from the shared pool.
-       Keep the implicit Stream.CopyTo buffer below the large object threshold. -->
-  <assembly fullname="System.Private.CoreLib">
-    <type fullname="System.IO.Stream">
-      <method signature="System.Int32 GetCopyBufferSize()" body="stub" value="8192" />
-    </type>
-  </assembly>
-</linker>
