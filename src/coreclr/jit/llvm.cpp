@@ -21,6 +21,12 @@
 #include "llvm/IR/Verifier.h"
 #pragma warning(pop)
 
+// PAL annotations collide with identifiers in the standard library.
+#pragma push_macro("__valid")
+#undef __valid
+#include <mutex>
+#pragma pop_macro("__valid")
+
 void* g_callbacks[EEAI_Count];
 
 CorInfoType HelperFuncInfo::GetSigReturnType() const
@@ -626,9 +632,8 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
     static_assert(ArrLen(s_infos) == CORINFO_HELP_COUNT);
 
 #ifdef DEBUG
-    static bool s_infosVerified = false;
-    if (!s_infosVerified)
-    {
+    // Methods are compiled in parallel; the initialization of a local static runs exactly once.
+    static const bool s_infosVerified = []() {
         for (const HelperFuncInfo& info : s_infos)
         {
             if (info.IsInitialized())
@@ -640,8 +645,9 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
             }
         }
 
-        s_infosVerified = true;
-    }
+        return true;
+    }();
+    assert(s_infosVerified);
 #endif // DEBUG
 
     assert(helperFunc < CORINFO_HELP_COUNT);
@@ -787,6 +793,7 @@ CORINFO_GENERIC_HANDLE Llvm::getSymbolHandleForClassToken(mdToken token)
 template <EEApiId Func, typename TReturn, typename... TArgs>
 TReturn CallEEApi(TArgs... args)
 {
+    assert(g_callbacks[static_cast<int>(Func)] != nullptr); // See "registerLlvmCallbacks".
     return reinterpret_cast<TReturn (*)(TArgs...)>(g_callbacks[static_cast<int>(Func)])(args...);
 }
 
@@ -1368,7 +1375,15 @@ extern "C" DLLEXPORT int registerLlvmCallbacks(void** jitImports, void** jitExpo
     assert((jitImports != nullptr) && (jitImports[EEAI_Count] == (void*)0x1234));
     assert(jitExports != nullptr);
 
-    memcpy(g_callbacks, jitImports, static_cast<int>(EEAI_Count) * sizeof(void*));
+    // The host registers its callbacks once per process, before it starts compiling methods (on several threads).
+    // Compilations read the callbacks without synchronization, so they must never change once registered.
+    static std::once_flag s_callbacksRegistered;
+    bool isFirstRegistration = false;
+    std::call_once(s_callbacksRegistered, [jitImports, &isFirstRegistration]() {
+        memcpy(g_callbacks, jitImports, static_cast<int>(EEAI_Count) * sizeof(void*));
+        isFirstRegistration = true;
+    });
+    assert(isFirstRegistration && "The LLVM callbacks must be registered exactly once");
 
     jitExports[CJAI_StartSingleThreadedCompilation] = (void*)&StartSingleThreadedCompilation;
     jitExports[CJAI_FinishSingleThreadedCompilation] = (void*)&FinishSingleThreadedCompilation;
