@@ -37,14 +37,21 @@ unsafe partial class Program
         TestMappedSourceFileResolved();
         TestInlinedCode(3);
         TestFunclets(4);
+        TestFault(5);
+        TestCallLines();
         TestStaticFields();
-        TestMultipleDocuments(3); // Keeps the line numbers of the code below stable; they are asserted in the .py.
+        TestMultipleDocuments(3);
+        TestStepping(6); // Last, as the debugger steps in it: it cannot report breakpoints reliably afterwards.
         return 100;
     }
 
+    // Not constants: the optimizer cannot fold the values of the inlined code below, so they stay in the debug info.
+    private static int s_inlinedCodeZero;
+    private static int s_inlinedCodeSink;
+
     private static void TestInlinedCode(int p1)
     {
-        int result = InlinedCallee(p1);
+        int result = InlinedCallee(p1 + s_inlinedCodeZero);
         Debugger.Break(); // "result" should be equal to "7".
     }
 
@@ -52,7 +59,8 @@ unsafe partial class Program
     private static int InlinedCallee(int value)
     {
         int doubled = value * 2;
-        Debugger.Break(); // In optimized code, the location should be in "InlinedCallee", inlined into "TestInlinedCode".
+        Debugger.Break(); // In optimized code, the location should be in "InlinedCallee", inlined into "TestInlinedCode"; "doubled" should be "6".
+        s_inlinedCodeSink = value + doubled; // The variables are still in use after the call.
         return doubled + 1;
     }
 
@@ -85,6 +93,57 @@ unsafe partial class Program
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool Filter(int value) => value == 5;
+
+    private static void TestStepping(int p1)
+    {
+        Debugger.Break(); // The debugger steps over the next two lines, into "SteppingCallee" and out of it.
+        int a = p1 + 1;
+        int b = SteppingCallee(a);
+        Console.Write(b);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SteppingCallee(int value)
+    {
+        int tripled = value * 3;
+        return tripled;
+    }
+
+    private static void TestFault(int p1)
+    {
+        try
+        {
+            try
+            {
+                ThrowIfNegative(-p1);
+            }
+            finally
+            {
+                Debugger.Break(); // The location should be in "TestFault$Finally" ("$Fault" in optimized code, where the normal path has a copy of the finally).
+            }
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private static void TestCallLines()
+    {
+        // Each call is on a line of its own, within one statement.
+        CallLinesHolder holder = new()
+        {
+            First = CallLinesCallee(1), // The caller of the first "Break" should be on this line.
+            Second = CallLinesCallee(2), // The caller of the second "Break" should be on this line.
+        };
+        GC.KeepAlive(holder);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int CallLinesCallee(int value)
+    {
+        Debugger.Break(); // See "TestCallLines".
+        return value;
+    }
 
     private static void TestStaticFields()
     {
@@ -217,6 +276,12 @@ class SimpleClass
     {
         Debugger.Break(); // "this" should be equal to "{ 1, 2.0 }".
     }
+}
+
+class CallLinesHolder
+{
+    public int First;
+    public int Second;
 }
 
 class DerivedClass : SimpleClass

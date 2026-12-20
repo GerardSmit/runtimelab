@@ -36,17 +36,15 @@ For static linking, retain the archive's module registration data with `/WHOLEAR
 
 ## Debugging WebAssembly
 
-`NativeDebugSymbols` makes the LLVM backend emit DWARF, which LLDB (with `wasmtime -g`) and Chromium's DWARF extension read. It describes methods, parameters, locals, types, static fields, inlined code (each inlinee gets its own subprogram and line table, one document per sequence point) and funclets (outlined as `<method>$<kind>`). The module without the DWARF is the same as without `NativeDebugSymbols`, so Release builds do not grow unless the property is set. The stack trace line numbers do not depend on it.
+`NativeDebugSymbols` makes the LLVM backend emit DWARF, which LLDB (with `wasmtime -g`) and Chromium's DWARF extension read. It describes methods, parameters, locals, types, static fields, inlined code (each inlinee gets its own subprogram, line table and variables, one document per sequence point) and funclets (outlined as `<method>$<kind>`). Each call has the line of its own IL offset, except an inlined one, which has the line of its statement: the inliner does not reliably know the offset of its call. The module without the DWARF is the same as without `NativeDebugSymbols`, so Release builds do not grow unless the property is set. The stack trace line numbers do not depend on it.
 
-`src/tests/nativeaot/SmokeTests/HelloWasm/WasmDebugging.cs` and `WasmDebugging.py` check this with LLDB, and run as one-shot breakpoints in attach mode (`WASM_DEBUGGING_GDB_REMOTE`).
+`src/tests/nativeaot/SmokeTests/HelloWasm/WasmDebugging.cs` and `WasmDebugging.py` check this with LLDB, in unoptimized code (`WasmDebugging.csproj`) and in optimized code (`WasmDebugging.Optimized.csproj`), and run as one-shot breakpoints in attach mode (`WASM_DEBUGGING_GDB_REMOTE`).
 
 Known limits:
 
-- Locals of inlined methods are not described. The code and lines of the inlinee are.
-- Locals that live only in registers inside a funclet are not described there, and in optimized builds the filter funclet shows no variables. A funclet only sees the locals on the shadow frame.
-- Each call uses the line of the statement that contains it, because the exact call offset is not reliable in optimized JIT output. When LLVM inlines a funclet called from an unwind block, the call site can get line 0.
-- Fault funclets have no debugger test. Filter and finally are covered.
-- The inlining test also passes without inlinee debug info on an unoptimized build. The inlinee only exists in optimized code, which the test run does not build.
+- A parameter of an inlined method is described when the inliner gave it a temporary or replaced it with a constant. When the argument is a local of the caller that the inlinee reads as it is, the variable to look at is the caller's.
+- A funclet sees the shadow frame only: the locals of its method that live in registers are listed in it as optimized out. Optimized code also removes the locals and parameters whose values it folds.
+- The sequence points of C# are at the start of its statements, so the line of a call is that of its statement; compilers with sequence points inside expressions get the line of each call.
 - Launching `wasmtime` under LLDB does not work on Windows, so the stepping tests need a Linux host. Debugging in a browser has not been tried.
 
 ## Runtime and platform coverage

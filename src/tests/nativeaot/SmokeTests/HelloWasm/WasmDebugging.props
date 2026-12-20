@@ -1,0 +1,50 @@
+<Project>
+  <!-- The WasmDebugging test, shared by its projects (WasmDebugging.csproj and its optimized variant). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+
+    <!-- Both projects produce "WasmDebugging.wasm", with the same names of the methods in it. -->
+    <AssemblyName>WasmDebugging</AssemblyName>
+
+    <PathMap>$(MSBuildThisFileDirectory)WasmDebuggingMappedPath=MAPPED_PATH</PathMap>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetsWasi)' == 'true' and '$(WasmDebuggingOptimized)' == 'true'">
+    <_DebuggingOptimizedBatchCommand>set WASM_DEBUGGING_OPTIMIZED=1</_DebuggingOptimizedBatchCommand>
+    <_DebuggingOptimizedBashCommand>export WASM_DEBUGGING_OPTIMIZED=1</_DebuggingOptimizedBashCommand>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetsWasi)' == 'true'">
+    <_LldbArgs>--no-lldbinit -b -o "command script import "$(MSBuildThisFileDirectory)WasmDebugging.py""</_LldbArgs>
+    <_WasmtimeArgs>-Ccache=n -Ddebug-info -Oopt-level=0</_WasmtimeArgs>
+    <CLRTestBatchPreCommands><![CDATA[
+if not defined WASM_DEBUGGING_LLDB (set WASM_DEBUGGING_LLDB=lldb)
+if not defined WASM_DEBUGGING_WASMTIME (set WASM_DEBUGGING_WASMTIME=wasmtime)
+set WasmFilePath=%scriptPath%\native\WasmDebugging.wasm
+
+$(_DebuggingOptimizedBatchCommand)
+set CLRCustomTestLauncher="$(MSBuildThisFileDirectory)WasmDebuggingTestLauncher.cmd"
+set CLRTestExecutionArguments="%WASM_DEBUGGING_LLDB%" $(_LldbArgs) -- "%WASM_DEBUGGING_WASMTIME%" $(_WasmtimeArgs) "%WasmFilePath%" %CLRTestExecutionArguments%
+    ]]></CLRTestBatchPreCommands>
+
+    <CLRTestBashPreCommands><![CDATA[
+if [ -z "$WASM_DEBUGGING_LLDB" ]%3B then WASM_DEBUGGING_LLDB=lldb%3B fi
+if [ -z "$WASM_DEBUGGING_WASMTIME" ]%3B then WASM_DEBUGGING_WASMTIME=%24(command -v wasmtime)%3B fi
+WasmFilePath=$PWD/native/WasmDebugging.wasm
+
+$(_DebuggingOptimizedBashCommand)
+CLRCustomTestLauncher="$(MSBuildThisFileDirectory)WasmDebuggingTestLauncher.sh"
+CLRTestExecutionArguments=("$WASM_DEBUGGING_LLDB" "$WASM_DEBUGGING_WASMTIME" "$WasmFilePath" "${CLRTestExecutionArguments[@]}")
+    ]]></CLRTestBashPreCommands>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="WasmDebugging.cs" />
+    <Compile Include="WasmDebuggingDocuments.cs" />
+    <Compile Include="WasmDebuggingMappedPath/WasmDebuggingMappedFile.cs" />
+  </ItemGroup>
+</Project>
