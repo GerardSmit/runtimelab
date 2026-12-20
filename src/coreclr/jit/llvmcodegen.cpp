@@ -35,6 +35,7 @@
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Local.h"
+#include "llvm/Transforms/Utils/ValueMapper.h"
 #pragma warning(pop)
 
 #define BBNAME(prefix, index) Twine(prefix) + ((index < 10) ? "0" : "") + Twine(index)
@@ -764,6 +765,198 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
 }
 
 //------------------------------------------------------------------------
+// sinkShadowStackOverflowCheck: Move the shadow stack overflow check of
+// the prolog to the paths that pass the shadow stack on.
+//
+// Arguments:
+//    function  - The root function, without EH
+//    shadow    - Its shadow stack argument
+//    frameSize - The size of its shadow frame, which is not over-aligned
+//    check     - The branch of the check, in the prolog
+//    mayCopy   - Whether the cold blocks may get copies of the check, which
+//                makes the code larger
+//
+// Return Value:
+//    Whether the check was moved or removed.
+//
+// Notes:
+//    The check keeps the end of the frame at or below the limit, so that
+//    the callees, which get it as their shadow stack, start at or below the
+//    limit too. The frame itself may end above the limit: the runtime
+//    leaves a guard zone there for what is stored before a check. So a
+//    small frame needs the check only before its first call or access past
+//    its end. The check moves to the nearest common dominator of those,
+//    outside of loops, and cold blocks that end in a throw get their own
+//    copy, so that a path that returns without a call does not check at
+//    all. Targets without a guard page, such as WASM, check every frame,
+//    so this matters most there.
+//
+static bool sinkShadowStackOverflowCheck(
+    Function* function, Value* shadow, unsigned frameSize, llvm::BranchInst* check, bool mayCopy)
+{
+    // Well within the guard zone above the limit ("SHADOW_STACK_GUARD_SIZE" in the runtime), which is 16K, or a
+    // quarter of a small stack.
+    static const unsigned MAX_FRAME_SIZE = 1024;
+    auto* condition = llvm::dyn_cast<Instruction>(check->getCondition());
+    if ((frameSize > MAX_FRAME_SIZE) || (condition == nullptr))
+    {
+        return false;
+    }
+
+    llvm::BasicBlock* checkBlock = check->getParent();
+    llvm::BasicBlock* overflowBlock = check->getSuccessor(0);
+    llvm::BasicBlock* prologBlock = check->getSuccessor(1);
+    if (condition->getParent() != checkBlock)
+    {
+        return false;
+    }
+
+    // The instructions that compute the condition: the load of the limit and the arithmetic.
+    llvm::SmallPtrSet<Instruction*, 8> chain;
+    llvm::SmallVector<Instruction*, 8> worklist{condition};
+    while (!worklist.empty())
+    {
+        Instruction* inst = worklist.pop_back_val();
+        if ((inst->getParent() != checkBlock) || !chain.insert(inst).second)
+        {
+            continue;
+        }
+        if (inst->mayHaveSideEffects() || llvm::isa<llvm::PHINode, llvm::AllocaInst>(inst))
+        {
+            return false;
+        }
+        for (Value* operand : inst->operands())
+        {
+            if (auto* operandInst = llvm::dyn_cast<Instruction>(operand))
+            {
+                worklist.push_back(operandInst);
+            }
+        }
+    }
+
+    // Find the blocks that pass the shadow stack on, or access it past the end of the frame.
+    const llvm::DataLayout& dataLayout = function->getParent()->getDataLayout();
+    llvm::SmallPtrSet<llvm::BasicBlock*, 8> uses;
+    for (llvm::User* user : shadow->users())
+    {
+        auto* inst = llvm::dyn_cast<Instruction>(user);
+        if ((inst == nullptr) || chain.contains(inst))
+        {
+            continue;
+        }
+        if (auto* address = llvm::dyn_cast<llvm::GetElementPtrInst>(inst))
+        {
+            llvm::APInt offset(dataLayout.getIndexTypeSizeInBits(address->getType()), 0);
+            if (address->isInBounds() && address->accumulateConstantOffset(dataLayout, offset) &&
+                !offset.isNegative() && (offset.getZExtValue() < frameSize))
+            {
+                // An address within the frame may only be accessed, or passed to a call, which is a use below.
+                for (llvm::User* addressUser : address->users())
+                {
+                    auto* store = llvm::dyn_cast<llvm::StoreInst>(addressUser);
+                    if (!llvm::isa<llvm::LoadInst, llvm::StoreInst, llvm::MemSetInst, llvm::CallBase>(addressUser) ||
+                        ((store != nullptr) && (store->getValueOperand() == address)))
+                    {
+                        return false;
+                    }
+                }
+                continue;
+            }
+            uses.insert(address->getParent());
+            for (llvm::User* addressUser : address->users())
+            {
+                uses.insert(llvm::cast<Instruction>(addressUser)->getParent());
+            }
+            continue;
+        }
+        // The first slot of the frame is accessed through the shadow stack itself.
+        auto* store = llvm::dyn_cast<llvm::StoreInst>(inst);
+        if (llvm::isa<llvm::LoadInst, llvm::MemSetInst>(inst) ||
+            ((store != nullptr) && (store->getValueOperand() != shadow)))
+        {
+            continue;
+        }
+        if (!llvm::isa<llvm::CallBase>(inst))
+        {
+            return false;
+        }
+        uses.insert(inst->getParent());
+    }
+    for (llvm::BasicBlock& block : *function)
+    {
+        for (Instruction& inst : block)
+        {
+            auto* call = llvm::dyn_cast<llvm::CallBase>(&inst);
+            if ((call != nullptr) && !call->isInlineAsm() && !llvm::isa<llvm::IntrinsicInst>(call))
+            {
+                uses.insert(&block);
+                break;
+            }
+        }
+    }
+    uses.erase(overflowBlock);
+
+    // The cold blocks that throw get their own check. The others share one.
+    llvm::DominatorTree dominators(*function);
+    llvm::LoopInfo loops(dominators);
+    llvm::SmallVector<llvm::BasicBlock*, 4> locations;
+    llvm::BasicBlock* dominator = nullptr;
+    for (llvm::BasicBlock* block : uses)
+    {
+        if (mayCopy && llvm::isa<llvm::UnreachableInst>(block->getTerminator()) &&
+            (loops.getLoopFor(block) == nullptr) && (block != prologBlock) && dominators.dominates(prologBlock, block))
+        {
+            locations.push_back(block);
+            continue;
+        }
+        dominator = (dominator == nullptr) ? block : dominators.findNearestCommonDominator(dominator, block);
+    }
+    while ((dominator != nullptr) && (loops.getLoopFor(dominator) != nullptr))
+    {
+        dominator = dominators.getNode(dominator)->getIDom()->getBlock();
+    }
+    if ((dominator == checkBlock) || (dominator == prologBlock) ||
+        ((dominator != nullptr) && !dominators.dominates(prologBlock, dominator)))
+    {
+        return false;
+    }
+    if (dominator != nullptr)
+    {
+        locations.push_back(dominator);
+    }
+
+    llvm::MDNode* weights = llvm::MDBuilder(function->getContext()).createUnlikelyBranchWeights();
+    for (llvm::BasicBlock* location : locations)
+    {
+        llvm::BasicBlock* rest = location->splitBasicBlock(location->getFirstInsertionPt(), location->getName());
+        Instruction* terminator = location->getTerminator();
+        llvm::ValueToValueMapTy map;
+        for (Instruction& inst : *checkBlock)
+        {
+            if (chain.contains(&inst))
+            {
+                Instruction* clone = inst.clone();
+                clone->insertBefore(terminator->getIterator());
+                llvm::RemapInstruction(clone, map, llvm::RF_IgnoreMissingLocals | llvm::RF_NoModuleLevelChanges);
+                map[&inst] = clone;
+            }
+        }
+        llvm::BranchInst::Create(overflowBlock, rest, map[condition], terminator->getIterator())
+            ->setMetadata(llvm::LLVMContext::MD_prof, weights);
+        terminator->eraseFromParent();
+    }
+
+    llvm::BranchInst::Create(prologBlock, check->getIterator());
+    check->eraseFromParent();
+    llvm::RecursivelyDeleteTriviallyDeadInstructions(condition);
+    if (llvm::pred_empty(overflowBlock))
+    {
+        llvm::DeleteDeadBlock(overflowBlock);
+    }
+    return true;
+}
+
+//------------------------------------------------------------------------
 // Compile: Compile IR to LLVM, adding to the LLVM Module
 //
 void Llvm::Compile()
@@ -801,12 +994,24 @@ void Llvm::Compile()
     {
         guardGcPolls(root);
     }
-    if (m_context->ShrinkWrapShadowFrame && _compiler->opts.OptimizationEnabled() && (_compiler->compHndBBtabCount == 0) &&
+    if (_compiler->opts.OptimizationEnabled() && (_compiler->compHndBBtabCount == 0) &&
         _compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam && (getShadowFrameSize(ROOT_FUNC_IDX) != 0))
     {
-        // Code optimized for size does not get copies of the stores.
-        shrinkWrapShadowFrame(root.LlvmFunction, root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX),
-                              getShadowFrameSize(ROOT_FUNC_IDX), _compiler->opts.compCodeOpt != Compiler::SMALL_CODE);
+        // Code optimized for size does not get copies of the stores or the check.
+        Value* shadowStack = root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX);
+        bool mayCopy = _compiler->opts.compCodeOpt != Compiler::SMALL_CODE;
+        if (m_context->ShrinkWrapShadowFrame)
+        {
+            shrinkWrapShadowFrame(root.LlvmFunction, shadowStack, getShadowFrameSize(ROOT_FUNC_IDX), mayCopy);
+        }
+        if (m_context->SinkShadowStackCheck && (root.ShadowLimitCheck != nullptr) &&
+            (m_shadowFrameAlignment <= TARGET_POINTER_SIZE) &&
+            sinkShadowStackOverflowCheck(root.LlvmFunction, shadowStack, getShadowFrameSize(ROOT_FUNC_IDX),
+                                         root.ShadowLimitCheck, mayCopy))
+        {
+            root.ShadowLimitCheck = nullptr;
+            root.ShadowLimitLoad = nullptr;
+        }
     }
     emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
