@@ -35,6 +35,7 @@
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/InlineAsm.h"
+#include "llvmjitassert.h"
 #include "llvmbmi.h"
 #include "llvmx86base.h"
 #include "llvmsse.h"

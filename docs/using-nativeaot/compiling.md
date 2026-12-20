@@ -175,3 +175,9 @@ namespace System.Runtime.InteropServices
 ```
 
 This can be used to import WASI functions that are in other modules, either as the above, in WASI, `wasi_snapshot_preview1`, or in other WebAssembly modules that may be linked with [WebAssembly module linking](https://github.com/WebAssembly/module-linking).
+
+`WasmImportLinkage` selects a host import on WebAssembly only. For the other targets (the [native LLVM targets](../workflow/building/coreclr/nativeaot-llvm.md)) the attribute has no effect: the method is an ordinary P/Invoke into the library named by `DllImport`.
+
+## Choosing the LLVM object writer
+
+ILC writes the compiler's own data and stubs for WebAssembly directly as a WebAssembly object file (`IlcLlvmObjectWriter=wasm`, the default). Setting `IlcLlvmObjectWriter=bitcode` makes it emit them as target-independent LLVM bitcode instead, which is the writer that the native LLVM targets always use (on those targets `bitcode`, or `native` for console targets, is required and `wasm` is rejected). On WebAssembly this is a debugging aid, not a supported configuration for applications: it makes the compiler's data inspectable as LLVM IR, and none of the WebAssembly test runs set it, so use the default `wasm` writer.
