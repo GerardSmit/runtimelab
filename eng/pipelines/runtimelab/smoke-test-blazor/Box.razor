@@ -1,0 +1,11 @@
+@typeparam TItem
+
+<p class="box">@Item:@typeof(TItem).Name:@Theme</p>
+
+@code {
+    [Parameter]
+    public TItem Item { get; set; } = default!;
+
+    [CascadingParameter(Name = "Theme")]
+    public string? Theme { get; set; }
+}
