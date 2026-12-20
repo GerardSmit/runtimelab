@@ -28,8 +28,18 @@ if exist "%__WasmBinaryPathWithoutExtension%.js" (
 if "%__WasmBinaryExtension%" == ".wasm" (
   :: Assume wasmtime is in PATH.
   set WASM_HOST_EXECUTABLE=wasmtime run -S http --dir=.
-  :: NAOT-LLVM: a threaded build (WasmEnableThreads) is a WASI preview 1 module that needs wasi-threads.
-  if "%WASM_ENABLE_THREADS%" == "true" set WASM_HOST_EXECUTABLE=wasmtime run -W threads=y,shared-memory=y -S threads=y --dir=.
+  REM TODO-LLVM: pins wasmtime to the last version with wasi-threads; remove once WASI threads are supported by the current host. See issue #411.
+  rem NAOT-LLVM: a threaded build (WasmEnableThreads) is a WASI preview 1 module that needs wasi-threads.
+  rem wasmtime 47 removed wasi-threads: see docs/using-nativeaot/wasi-threads.md.
+  if "%WASM_ENABLE_THREADS%" == "true" (
+    set __WasmtimeMajor=
+    for /f "tokens=2 delims=. " %%v in ('wasmtime --version 2^>nul') do if not defined __WasmtimeMajor set __WasmtimeMajor=%%v
+    if not defined __WasmtimeMajor goto :WasmtimeNoThreads
+    if !__WasmtimeMajor! GTR 46 goto :WasmtimeNoThreads
+    set WASM_HOST_EXECUTABLE=wasmtime run -W threads=y,shared-memory=y -S threads=y --dir=.
+    rem NAOT-LLVM: WASI has no API for the processor count: pass the runtime's override on to the guest.
+    if defined DOTNET_PROCESSOR_COUNT set WASM_HOST_EXECUTABLE=wasmtime run -W threads=y,shared-memory=y -S threads=y --env DOTNET_PROCESSOR_COUNT --dir=.
+  )
 ) else (
   if "%NODEJS_EXECUTABLE%" == "" (
     :: When running tests locally, assume NodeJS is in PATH.
@@ -45,3 +55,10 @@ if not defined WASM_HOST_EXECUTABLE (
   echo Failed to find the host to execute %WASM_BINARY_TO_EXECUTE%
   exit /b 1
 )
+
+:: NAOT-LLVM: a threaded build needs wasmtime 46 or older, see docs/using-nativeaot/wasi-threads.md.
+exit /b 0
+
+:WasmtimeNoThreads
+echo Threaded WASI needs wasi-threads, which wasmtime 47 and later do not have, and 'wasmtime --version' says '%__WasmtimeMajor%' as its major version. Use wasmtime 46 or older ^(see docs/using-nativeaot/wasi-threads.md^). 1>&2
+exit /b 1

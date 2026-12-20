@@ -10,6 +10,7 @@ namespace System.Runtime.CompilerServices
 {
     public static partial class AsyncHelpers
     {
+// TODO-LLVM: async entry point handling without the CoreCLR browser host's main promise QCalls; remove once the shared browser host supports NativeAOT. See issue #415.
 #if NATIVEAOT
         // NAOT-LLVM: the SystemJS_* "main promise" QCalls live in the CoreCLR browser host
         // (System.Native.Browser), which NativeAOT does not link against. The main thread

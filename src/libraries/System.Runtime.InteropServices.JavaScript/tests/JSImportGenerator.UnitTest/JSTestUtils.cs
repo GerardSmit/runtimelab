@@ -9,12 +9,29 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices.JavaScript;
 using Microsoft.CodeAnalysis;
+using Microsoft.Interop.UnitTests;
 using Xunit;
 
 namespace JSImportGenerator.Unit.Tests
 {
     public static class JSTestUtils
     {
+        // The thunk class of the build integration, which the build adds to every application.
+        public static string AsyncEntryPointThunkSource { get; } = ReadThunkSource();
+
+        private static string ReadThunkSource()
+        {
+            using Stream stream = typeof(JSTestUtils).Assembly.GetManifestResourceStream("AsyncEntryPointThunkClass.cs")!;
+            using StreamReader reader = new(stream);
+            return reader.ReadToEnd();
+        }
+
+        public static Compilation CreateEntryPointCompilation(string source, bool includeThunk = true)
+        {
+            string[] sources = includeThunk ? [source, AsyncEntryPointThunkSource] : [source];
+            return TestUtils.CreateCompilation(sources, outputKind: OutputKind.ConsoleApplication, allowUnsafe: true);
+        }
+
         public static MetadataReference GetJavaScriptReference()
         {
             var attrAssem = typeof(JSObject).GetTypeInfo().Assembly;

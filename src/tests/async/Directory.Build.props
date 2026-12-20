@@ -10,6 +10,13 @@
     <Features>$(Features);runtime-async=on</Features>
   </PropertyGroup>
 
+  <!-- NAOT-LLVM: The tests block the main thread of a threaded browser build (Task.Wait) while the thread pool runs
+       their continuations on web workers, which a browser only loads from the event loop of the main thread. JSPI
+       suspends the wait so the event loop runs, independent of how many workers are preloaded. -->
+  <PropertyGroup Condition="'$(TargetOS)' == 'browser' and '$(WasmEnableThreads)' == 'true'">
+    <WasmEnableJspi>true</WasmEnableJspi>
+  </PropertyGroup>
+
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)RuntimeAsyncMethodGenerationAttribute.cs"
              Condition="'$(Language)' == 'C#'" />

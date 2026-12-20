@@ -366,6 +366,7 @@ namespace System.Threading
             Debug.Assert(waitableObject != null);
             Debug.Assert(timeoutMilliseconds >= -1);
 
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
             // NAOT-LLVM: The wait state of the thread may belong to a suspended wait (WasmJspi.Browser.Threads.cs).
             if (timeoutMilliseconds != 0)
@@ -385,6 +386,7 @@ namespace System.Threading
             Debug.Assert(waitHandles.Length <= WaitHandle.MaxWaitHandles);
             Debug.Assert(timeoutMilliseconds >= -1);
 
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
             // NAOT-LLVM: The wait state of the thread may belong to a suspended wait (WasmJspi.Browser.Threads.cs).
             WasmJspi.ThrowIfWaitIsReentered();
@@ -486,6 +488,7 @@ namespace System.Threading
             Debug.Assert(waitableObjectToWaitOn != null);
             Debug.Assert(timeoutMilliseconds >= -1);
 
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
             // NAOT-LLVM: The wait state of the thread may belong to a suspended wait (WasmJspi.Browser.Threads.cs).
             if (timeoutMilliseconds != 0)
@@ -528,6 +531,7 @@ namespace System.Threading
 
         public static void Sleep(int timeoutMilliseconds, bool interruptible = true)
         {
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
             // NAOT-LLVM: The wait state of the thread may belong to a suspended wait (WasmJspi.Browser.Threads.cs).
             if (timeoutMilliseconds != 0)

@@ -35,18 +35,18 @@ namespace ILCompiler.DependencyAnalysis
 {
     internal sealed class LlvmThunkPoolNode : ObjectNode, ISymbolDefinitionNode
     {
-        // TODO-LLVM: make this configurable. Pools cannot grow at run time; allocating a thunk from an exhausted
-        // pool throws.
-        public const int ThunkCount = 32;
+        // Pools cannot grow at run time; allocating a thunk from an exhausted pool throws. The size is set with the
+        // "LlvmThunkPoolSize" code generation option ("IlcLlvmThunkPoolSize" in MSBuild).
+        public const int DefaultThunkCount = 32;
         private const int HeaderSlotCount = 2;
 
         private readonly MethodDesc _target;
         private readonly LlvmThunkNode[] _thunks;
 
-        public LlvmThunkPoolNode(MethodDesc target)
+        public LlvmThunkPoolNode(MethodDesc target, int thunkCount)
         {
             _target = target;
-            _thunks = new LlvmThunkNode[ThunkCount];
+            _thunks = new LlvmThunkNode[thunkCount];
             for (int i = 0; i < _thunks.Length; i++)
             {
                 _thunks[i] = new LlvmThunkNode(this, i);
@@ -54,6 +54,7 @@ namespace ILCompiler.DependencyAnalysis
         }
 
         public MethodDesc Target => _target;
+        public int ThunkCount => _thunks.Length;
 
         public int Offset => 0;
         public override bool IsShareable => false;
@@ -62,7 +63,7 @@ namespace ILCompiler.DependencyAnalysis
 
         public override ObjectNodeSection GetSection(NodeFactory factory) => ObjectNodeSection.DataSection;
 
-        public static int GetContextSlotOffset(NodeFactory factory, int index) =>
+        public int GetContextSlotOffset(NodeFactory factory, int index) =>
             (HeaderSlotCount + ThunkCount + index) * factory.Target.PointerSize;
 
         public void AppendMangledName(NameMangler nameMangler, Utf8StringBuilder sb)
@@ -169,7 +170,7 @@ namespace ILCompiler.DependencyAnalysis
             encoder.DefineNaturalLocals(0);
 
             // RhpSetThunkContext(Contexts[index]).
-            encoder.EmitNaturalConst(_pool, LlvmThunkPoolNode.GetContextSlotOffset(factory, _index));
+            encoder.EmitNaturalConst(_pool, _pool.GetContextSlotOffset(factory, _index));
             encoder.EmitLoadNatural();
             encoder.EmitCall(setThunkContext);
 

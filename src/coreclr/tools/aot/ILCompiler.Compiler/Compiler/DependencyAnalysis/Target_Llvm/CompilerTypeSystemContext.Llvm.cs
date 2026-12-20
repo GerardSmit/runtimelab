@@ -19,6 +19,26 @@ namespace ILCompiler
         public LlvmMethodLevelVirtualUnwindModel LlvmMethodLevelVirtualUnwindModel => _llvmMethodLevelVirtualUnwindModel.Value;
         public uint WasmGlobalBase => _wasmGlobalBase.Value;
 
+        private ILlvmStructClassifier _llvmStructClassifier;
+
+        /// <summary>
+        /// Whether Int128 and UInt128 are passed by value in the native ABI ("LlvmInt128ByValue"), as an LLVM i128.
+        /// TODO-LLVM: make it the default once the whole test matrix passes with it.
+        /// </summary>
+        public bool LlvmInt128ByValue { get; set; }
+        public bool LlvmPairedSingles { get; set; }
+        public bool LlvmAlignUnwindPointers { get; set; }
+
+        /// <summary>
+        /// The struct classifier of the target. It is set by the host (ILCompiler.RyuJit's "LlvmStructClassifiers"),
+        /// since the classifiers reuse code of that assembly.
+        /// </summary>
+        public ILlvmStructClassifier LlvmStructClassifier
+        {
+            get => _llvmStructClassifier ?? throw new InvalidOperationException("The LLVM struct classifier is not set");
+            set => _llvmStructClassifier = value;
+        }
+
         public void InitializeLlvmCompilationOptions(
             LlvmMethodLevelVirtualUnwindModel? virtualUnwindModel,
             bool stackTracesEnabled,

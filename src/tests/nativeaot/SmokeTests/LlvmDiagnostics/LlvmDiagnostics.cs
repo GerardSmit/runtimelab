@@ -42,6 +42,8 @@ internal static class Program
                     return ReadAddress((int*)1);
                 case "overflow":
                     return Recurse(0);
+                case "tracer":
+                    return TraceParent(int.Parse(args[1]));
                 default:
                     return -1;
             }
@@ -50,6 +52,7 @@ internal static class Program
         CheckDescriptor();
         CheckShadowRoots();
         CheckManagedFaults();
+        CheckForwardedFaults();
         string trace = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".nettrace");
         try
         {
@@ -197,6 +200,122 @@ internal static class Program
         Expect<OverflowException>(() => Divide(int.MinValue, -1));
         Expect<OverflowException>(() => DivideWide(long.MinValue, -1));
         Console.WriteLine("Managed faults passed");
+    }
+
+    // A signal that the runtime forwards to SIG_DFL must not uninstall the fault
+    // handler. Only a tracer can make the default action survivable, so a child
+    // process ptraces this one, passes the first SIGSEGV and suppresses the default
+    // action redelivered by the handler. Managed faults must still become exceptions.
+    private static unsafe void* LibcExport(string name) =>
+        (void*)NativeLibrary.GetExport(NativeLibrary.GetMainProgramHandle(), name);
+
+    private static unsafe void CheckForwardedFaults()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var startInfo = new ProcessStartInfo(Environment.ProcessPath, $"tracer {Environment.ProcessId}")
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+        };
+        using Process tracer = Process.Start(startInfo);
+        try
+        {
+            // Allow the child to attach when a Yama policy restricts tracing to descendants.
+            const int PR_SET_PTRACER = 0x59616d61;
+            ((delegate* unmanaged<int, nuint, nuint, nuint, nuint, int>)LibcExport("prctl"))(
+                PR_SET_PTRACER, (nuint)tracer.Id, 0, 0, 0);
+            tracer.StandardInput.WriteLine("go");
+            tracer.StandardInput.Flush();
+            string state = ReadTracerLine(tracer);
+            if (state == "unavailable")
+            {
+                Console.WriteLine("Forwarded faults skipped: ptrace is not permitted");
+                return;
+            }
+            if (state != "attached")
+                throw new Exception($"Unexpected tracer state '{state}'.");
+
+            var raise = (delegate* unmanaged<int, int>)LibcExport("raise");
+            // Forwarded to SIG_DFL and suppressed by the tracer, so the call returns.
+            raise(11 /* SIGSEGV */);
+            ExpectTracerLine(tracer, "pass");
+            ExpectTracerLine(tracer, "suppress");
+
+            byte* action = stackalloc byte[512];
+            if (((delegate* unmanaged<int, void*, void*, int>)LibcExport("sigaction"))(11, null, action) != 0)
+                throw new Exception("sigaction failed.");
+            if (*(nint*)action == 0)
+                throw new Exception("The fault handler was uninstalled by a forwarded signal.");
+
+            Expect<NullReferenceException>(() => Probe(null));
+            ExpectTracerLine(tracer, "pass");
+            Console.WriteLine("Forwarded faults passed");
+        }
+        finally
+        {
+            tracer.Kill();
+            tracer.WaitForExit();
+        }
+    }
+
+    private static string ReadTracerLine(Process tracer)
+    {
+        var line = tracer.StandardOutput.ReadLineAsync();
+        if (!line.Wait(30000))
+            throw new TimeoutException("Tracer did not respond.");
+        return line.Result;
+    }
+
+    private static void ExpectTracerLine(Process tracer, string expected)
+    {
+        string line = ReadTracerLine(tracer);
+        if (line != expected)
+            throw new Exception($"Expected tracer event '{expected}' but got '{line}'.");
+    }
+
+    private static unsafe int TraceParent(int parent)
+    {
+        const int PTRACE_CONT = 7;
+        const int PTRACE_SEIZE = 0x4206;
+        const int WALL = 0x40000000;
+        const int SIGSEGV = 11;
+
+        var ptrace = (delegate* unmanaged<nint, int, nint, nint, nint>)LibcExport("ptrace");
+        var waitpid = (delegate* unmanaged<int, int*, int, int>)LibcExport("waitpid");
+
+        Console.In.ReadLine();
+        if (ptrace(PTRACE_SEIZE, parent, 0, 0) != 0)
+        {
+            Console.WriteLine("unavailable");
+            return 0;
+        }
+        Console.WriteLine("attached");
+
+        int segv = 0;
+        while (true)
+        {
+            int status;
+            if (waitpid(parent, &status, WALL) != parent)
+                return 1;
+            if ((status & 0x7f) != 0x7f)
+                return 0; // exited or killed
+            int signal = (status >> 8) & 0xff;
+            int signalToDeliver = signal;
+            if ((status >> 16) != 0)
+            {
+                signalToDeliver = 0; // group-stop and other event stops
+            }
+            else if (signal == SIGSEGV)
+            {
+                // The second SIGSEGV is the default action raised by the handler.
+                signalToDeliver = ++segv == 2 ? 0 : signal;
+                Console.WriteLine(signalToDeliver == 0 ? "suppress" : "pass");
+            }
+            ptrace(PTRACE_CONT, parent, 0, signalToDeliver);
+        }
     }
 
     private static unsafe void CheckDescriptor()

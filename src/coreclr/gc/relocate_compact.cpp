@@ -805,7 +805,8 @@ void gc_heap::relocate_survivor_helper (uint8_t* plug, uint8_t* plug_end)
     uint8_t*  x = plug;
     while (x < plug_end)
     {
-        size_t s = size (x);
+        // NAOT-LLVM: Relocated plugs cannot be frozen.
+        size_t s = collected_size (x);
         uint8_t* next_obj = x + Align (s);
         Prefetch (next_obj);
         relocate_obj_helper (x, s);
@@ -853,7 +854,8 @@ void gc_heap::verify_pins_with_post_plug_info (const char* msg)
                 post_plug_debug++;
                 // can't do node_relocation_distance here as it clears the left bit.
                 //if (node_relocation_distance (next_obj) != *post_plug_debug)
-                if (*((size_t*)(next_obj - 3 * sizeof (size_t))) != *post_plug_debug)
+                // NAOT-LLVM: The compact relocation record has no trailing sync word.
+                if (*((size_t*)(next_obj - sizeof(plug_and_reloc))) != *post_plug_debug)
                 {
                     dprintf (1, ("obj: %p reloc should be %zx but it is %zx",
                         next_obj, *post_plug_debug, (size_t)(node_relocation_distance (next_obj))));
@@ -948,7 +950,8 @@ void gc_heap::relocate_shortened_survivor_helper (uint8_t* plug, uint8_t* plug_e
             break;
         }
 
-        size_t s = size (x);
+        // NAOT-LLVM: Relocated plugs cannot be frozen.
+        size_t s = collected_size (x);
         uint8_t* next_obj = x + Align (s);
         Prefetch (next_obj);
 

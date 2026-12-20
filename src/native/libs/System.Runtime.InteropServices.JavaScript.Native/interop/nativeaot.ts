@@ -9,22 +9,21 @@
 import { dotnetApi, Module } from "./cross-module";
 import { ENVIRONMENT_IS_NODE } from "./per-module";
 
-const charsToReplace = [".", "-", "+"];
+const utf8Encoder = new TextEncoder();
 
-// Keep in sync with "JSExportGenerator.FixupSymbolName".
+// Keep in sync with "JSExportGenerator.FixupSymbolName". The UTF-8 bytes of the name are encoded: [0-9A-Za-z] as is,
+// "_" as "__", and any other byte as "_XX_" with the two upper case hexadecimal digits of the byte.
 function fixupSymbolName(name: string): string {
     let result = "";
-    for (let index = 0; index < name.length; index++) {
-        const b = name[index];
-        if ((b >= "0" && b <= "9") ||
-            (b >= "a" && b <= "z") ||
-            (b >= "A" && b <= "Z") ||
-            (b == "_")) {
-            result += b;
-        } else if (charsToReplace.includes(b)) {
-            result += "_";
+    for (const b of utf8Encoder.encode(name)) {
+        if ((b >= 0x30 && b <= 0x39) ||
+            (b >= 0x61 && b <= 0x7A) ||
+            (b >= 0x41 && b <= 0x5A)) {
+            result += String.fromCharCode(b);
+        } else if (b === 0x5F) {
+            result += "__";
         } else {
-            result += `_${b.charCodeAt(0).toString(16).toUpperCase()}_`;
+            result += `_${b.toString(16).toUpperCase().padStart(2, "0")}_`;
         }
     }
 
@@ -46,7 +45,7 @@ export function tryBindAssemblyExportsByWasmExport(assemblyName: string): boolea
     if (assemblyName.endsWith(".dll")) {
         assemblyName = assemblyName.substring(0, assemblyName.length - 4);
     }
-    const register = findWasmExport(`${assemblyName}__GeneratedInitializer__Register_`.replace(/\./g, "_"));
+    const register = findWasmExport(fixupSymbolName(`${assemblyName}__GeneratedInitializer__Register_`));
     register?.();
     return register !== undefined;
 }

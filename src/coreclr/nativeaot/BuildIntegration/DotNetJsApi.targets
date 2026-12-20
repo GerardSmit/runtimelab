@@ -135,6 +135,10 @@
            it to "TextDecoder", which does not accept a resizable buffer. -->
       <_DotNetJsLinkerFlag Include="-s GROWABLE_ARRAYBUFFERS=0" />
       <_DotNetJsLinkerFlag Include="-s WASM_BIGINT=1" /><!-- The JS runtime marshals 64 bit integers as BigInt -->
+      <!-- NAOT-LLVM: With JSPI, only the entry point of the application is promising: Main and the waits in it can suspend.
+           Every other export, such as the JSExports and the callbacks of the JS runtime, stays synchronous, as the JS runtime
+           calls them as such. The loader awaits the entry point ("runMain"). -->
+      <_DotNetJsLinkerFlag Include="-s JSPI_EXPORTS=BrowserHost_ExecuteAssembly" Condition="'$(WasmEnableJspi)' == 'true'" />
       <_DotNetJsLinkerFlag Include="-lexports.js" />
       <_DotNetJsLinkerFlag Include="--emit-symbol-map" Condition="'$(WasmEmitSymbolMap)' == 'true'" />
 
@@ -156,14 +160,18 @@
     <ItemGroup>
       <CustomLinkerArg Include="@(_DotNetJsLinkerFlag)" />
     </ItemGroup>
-    <ReadLinesFromFile File="$(ExportsFile)">
+    <!-- NAOT-LLVM: The compiler writes the exports file only when it runs, while the exported functions of the project may
+         change between links. The link takes a file of its own, which is built anew from both. -->
+    <ReadLinesFromFile File="$(ExportsFile)" Condition="Exists('$(ExportsFile)')">
       <Output TaskParameter="Lines" ItemName="_ExistingExports" />
     </ReadLinesFromFile>
     <ItemGroup>
-      <_ExportsToAddToExportsFile Include="@(EmccExportedFunction)" />
-      <_ExportsToAddToExportsFile Remove="@(_ExistingExports)" />
+      <_LinkExport Include="@(_ExistingExports);@(EmccExportedFunction)" />
     </ItemGroup>
-    <WriteLinesToFile File="$(ExportsFile)" Lines="@(_ExportsToAddToExportsFile)" Overwrite="false" Condition="'@(_ExportsToAddToExportsFile->Count())' != '0'" />
+    <PropertyGroup>
+      <_LinkExportsFile>$(NativeIntermediateOutputPath)$(TargetName).link$([System.IO.Path]::GetExtension('$(ExportsFile)'))</_LinkExportsFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_LinkExportsFile)" Lines="@(_LinkExport->Distinct())" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
   <!-- The ICU data is not linked into the module: the loader picks a data file of the runtime pack by the language
        of the browser and hands it to the native side. The properties are those of the WebAssembly SDK. -->
@@ -214,6 +222,9 @@
       <_DotNetJsGlobalizationConfig>"globalizationMode":"invariant",</_DotNetJsGlobalizationConfig>
       <_DotNetJsGlobalizationConfig Condition="'$(InvariantGlobalization)' != 'true'">"globalizationMode":"$(_DotNetJsGlobalizationMode)",</_DotNetJsGlobalizationConfig>
       <_DotNetJsIcuResources Condition="'$(InvariantGlobalization)' != 'true'">"icu":[@(_DotNetJsIcuFile->'{"name":"%(Filename)%(Extension)","virtualPath":"%(OriginalName)"}', ',')],</_DotNetJsIcuResources>
+      <!-- NAOT-LLVM: Select the loader before either build system embeds the boot config. -->
+      <_DotNetJsLoader>$(_DotNetJsDir)dotnet.js</_DotNetJsLoader>
+      <_DotNetJsLoader Condition="'$(WasmEnableSIMD)' != 'true'">$(_DotNetJsDir)dotnet.scalar.js</_DotNetJsLoader>
       <_DotNetJsBootConfig>{"mainAssemblyName":"$(TargetName)",$(_DotNetJsGlobalizationConfig)"resources":{"jsModuleNative":[{"name":"dotnet.native.js"}],"jsModuleRuntime":[{"name":"dotnet.runtime.js"}],$(_DotNetJsDiagnosticModule)$(_DotNetJsIcuResources)"wasmNative":[{"name":"dotnet.native.wasm"}]}}</_DotNetJsBootConfig>
     </PropertyGroup>
     <ItemGroup>
@@ -226,10 +237,10 @@
       <_FilesToCopyToNative Include="$(MSBuildThisFileDirectory)dotnet.workers.js" Condition="'$(WasmCloudflareWorkers)' == 'true'" />
       <_FilesToCopyToNative Include="@(WasmExtraFilesToDeploy)" /><!-- User defined extra files to be included in the build output -->
     </ItemGroup>
-    <WriteDotNetJsLoader SourcePath="$(_DotNetJsDir)dotnet.js" DestinationPath="$(NativeOutputPath)dotnet.js" BootConfig="$(_DotNetJsBootConfig)"
+    <WriteDotNetJsLoader SourcePath="$(_DotNetJsLoader)" DestinationPath="$(NativeOutputPath)dotnet.js" BootConfig="$(_DotNetJsBootConfig)"
                          Condition="'$(UsingMicrosoftNETSdkWebAssembly)' != 'true'" />
     <!-- The WebAssembly SDK writes the boot config into the loader itself. -->
-    <Copy SourceFiles="$(_DotNetJsDir)dotnet.js" DestinationFolder="$(NativeOutputPath)" Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true'" />
+    <Copy SourceFiles="$(_DotNetJsLoader)" DestinationFiles="$(NativeOutputPath)dotnet.js" Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true'" />
     <Copy SourceFiles="@(_FilesToCopyToNative)" DestinationFolder="$(NativeOutputPath)" />
   </Target>
 

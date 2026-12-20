@@ -245,9 +245,14 @@ struct segment_info
 
 #define LARGE_OBJECT_SIZE ((size_t)(85000))
 
+// NAOT-LLVM: Compact free objects only need a method table and a byte count.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+#define min_obj_size (2 * sizeof(uintptr_t))
+#else
 // The minimum size of an object is three pointers wide: one for the syncblock,
 // one for the object header, and one for the first field in the object.
 #define min_obj_size ((sizeof(uint8_t*) + sizeof(uintptr_t) + sizeof(size_t)))
+#endif
 
 // The bit shift used to convert a memory address into an index into the
 // Software Write Watch table.

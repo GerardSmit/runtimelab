@@ -7,6 +7,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -20,10 +21,39 @@ internal static class Program
 {
     private const int Pass = 100;
 
+    // Only the console host records progress. Other builds omit the calls.
+    [System.Diagnostics.Conditional("EMBEDDED_LLVM")]
+    [DllImport("__Internal", EntryPoint = "smoke_report")]
+    private static extern void Report(int stage, int detail);
+
+#if EMBEDDED_LLVM
+    // NAOT-LLVM: Console hosts call the same managed entry point and display its exit code.
+    [UnmanagedCallersOnly(EntryPoint = "package_smoke_run")]
+    public static int Run()
+    {
+        try
+        {
+            return Main(Array.Empty<string>()).GetAwaiter().GetResult();
+        }
+        catch (Exception error)
+        {
+            Report(-1, error.HResult);
+            return 1;
+        }
+    }
+#else
     // Keep this library out of the direct P/Invoke list. A native LLVM build must
     // resolve it lazily, then reuse the fixup cell on the second invocation.
     [DllImport("SmokeTestNative", EntryPoint = "GetCurrentProcessId", ExactSpelling = true)]
-    private static extern uint GetProcessId();
+    private static extern uint GetCurrentProcessId();
+
+    [DllImport("SmokeTestNative", EntryPoint = "getpid", ExactSpelling = true)]
+    private static extern int getpid();
+
+    private static uint GetProcessId() => OperatingSystem.IsWindows() ? GetCurrentProcessId() : (uint)getpid();
+
+    // Native LLVM targets (Windows, Linux, ...), as opposed to WebAssembly.
+    private static bool IsNative => !OperatingSystem.IsBrowser() && !OperatingSystem.IsWasi();
 
 #if NATIVE_LLVM
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -49,17 +79,39 @@ internal static class Program
         GC.KeepAlive(callbacks);
     }
 #endif
+#endif
+
+    // Keep arguments unknown to the compiler so the tests exercise the runtime import ABI.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CheckMathImports(double x, float y)
+    {
+        Check(Math.Acosh(x) > 2 && Math.Acosh(x) < 3, "double math import");
+        Check(MathF.Asinh(y) < -1 && MathF.Asinh(y) > -2, "float math import");
+        Check(x % y == 2 && y % 2f == -1, "floating-point remainder");
+        Check(double.IsNegative(Math.Atan2(-0.0, x)), "Atan2 negative zero");
+        Check(float.IsNaN(MathF.Acos(y)), "Acos domain error");
+    }
 
     private static async Task<int> Main(string[] args)
     {
+#if !EMBEDDED_LLVM
         Console.WriteLine($"Hello from NativeAOT-LLVM on {Environment.Version} ({RuntimeInformationText()})");
 
+#endif
+        CheckMathImports(8, -3);
         Check(!RuntimeFeature.IsDynamicCodeSupported, "dynamic code must not be supported");
-        if (OperatingSystem.IsWindows())
+#if EMBEDDED_LLVM
+        // NAOT-LLVM: Static linking and invariant globalization on 32-bit consoles.
+        Report(1, 0);
+        Check(IntPtr.Size == 4, "console pointer size");
+#else
+        if (IsNative)
         {
             Check(RuntimeFeature.IsMultithreadingSupported, "native threading");
 #if NATIVE_LLVM
             CheckThunkGrowth();
+            // The LLVM code generation model must not leak WebAssembly into the target's description.
+            Check(RuntimeInformation.ProcessArchitecture == Architecture.X64 && IntPtr.Size == 8, "native LLVM targets report their real architecture");
 #endif
             int resolutions = 0;
             NativeLibrary.SetDllImportResolver(typeof(Program).Assembly, (name, _, _) =>
@@ -67,7 +119,7 @@ internal static class Program
                 if (name != "SmokeTestNative")
                     return IntPtr.Zero;
                 resolutions++;
-                return NativeLibrary.Load("kernel32.dll");
+                return NativeLibrary.Load(OperatingSystem.IsWindows() ? "kernel32.dll" : "libc.so.6");
             });
             Check(GetProcessId() == Environment.ProcessId && GetProcessId() == Environment.ProcessId && resolutions == 1, "lazy P/Invoke");
             Check(System.Globalization.CultureInfo.GetCultureInfo("nl-NL").NumberFormat.NumberDecimalSeparator == ",", "globalization");
@@ -78,13 +130,16 @@ internal static class Program
             Check(Environment.ProcessorCount == 1, "a single processor is expected without multithreading");
         }
 
+#endif
         // Generics over value and reference types, LINQ, and string formatting.
+        Report(2, 0);
         Dictionary<string, List<int>> groups = Enumerable.Range(1, 100)
             .GroupBy(i => i % 3 == 0 ? "fizz" : "other")
             .ToDictionary(g => g.Key, g => g.ToList());
         Check(groups["fizz"].Count == 33 && groups["other"].Sum() == 3367, "LINQ");
 
         // Exception handling, including filters and finally blocks.
+        Report(3, 0);
         int finallyCount = 0;
         try
         {
@@ -100,10 +155,22 @@ internal static class Program
         catch (Exception e) when (e.Message == "expected")
         {
             finallyCount++;
+            string? originalStack = e.StackTrace;
+            try
+            {
+                ExceptionDispatchInfo.Capture(e).Throw();
+            }
+            catch (InvalidOperationException rethrown)
+            {
+                Check(ReferenceEquals(e, rethrown), "exception dispatch identity");
+                if (!string.IsNullOrEmpty(originalStack))
+                    Check(rethrown.StackTrace?.StartsWith(originalStack, StringComparison.Ordinal) == true, "exception dispatch stack");
+            }
         }
         Check(finallyCount == 2, "exception handling");
 
-        if (!OperatingSystem.IsWindows())
+#if !EMBEDDED_LLVM
+        if (!IsNative)
         {
             bool threadStartThrew = false;
             try
@@ -117,11 +184,17 @@ internal static class Program
             Check(threadStartThrew, "Thread.Start must throw PlatformNotSupportedException");
         }
 
+#endif
         // Trimming-safe JSON serialization via the source generator.
+        Report(4, 0);
         string json = JsonSerializer.Serialize(new Message("wasm", 11), SmokeTestJsonContext.Default.Message);
+        Report(40, 0);
         Message? message = JsonSerializer.Deserialize(json, SmokeTestJsonContext.Default.Message);
+        Report(41, 0);
         Check(message is { Name: "wasm", Version: 11 }, "System.Text.Json");
 
+#if !EMBEDDED_LLVM
+        // NAOT-LLVM: The embedded SDK has no System.IO.Compression.Native.
         // The compression native library: zlib backs GZip, Deflate, ZLib and ZIP. There is no Brotli on WebAssembly.
         byte[] original = new byte[10000];
         for (int i = 0; i < original.Length; i++) original[i] = (byte)(i % 251 ^ i / 97);
@@ -159,13 +232,18 @@ internal static class Program
         bool isWasm = OperatingSystem.IsBrowser() || OperatingSystem.IsWasi();
         Check(brotliUnsupported == isWasm, isWasm ? "BrotliStream must throw PlatformNotSupportedException" : "BrotliStream");
 
+#endif
         // The entry point has to return to the event loop and be resumed by it: timers, yields and
         // the thread pool are all driven by the host here.
+        Report(5, 0);
         await Task.Yield();
+        Report(6, 0);
         await Task.Delay(20);
+        Report(7, 0);
         int fromPool = await Task.Run(() => 42);
         Check(fromPool == 42, "thread pool work item");
 
+        Report(8, 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
         bool canceled = false;
         try
@@ -179,9 +257,12 @@ internal static class Program
         Check(canceled, "cancellation via a timer");
 
         GC.Collect();
+        Report(9, 0);
         GC.WaitForPendingFinalizers();
 
+#if !EMBEDDED_LLVM
         Console.WriteLine("PASSED");
+#endif
         return Pass;
     }
 
@@ -210,8 +291,12 @@ internal static class Program
     {
         if (!condition)
         {
+#if EMBEDDED_LLVM
+            throw new InvalidOperationException(what);
+#else
             Console.WriteLine($"FAILED: {what}");
             Environment.Exit(1);
+#endif
         }
     }
 }

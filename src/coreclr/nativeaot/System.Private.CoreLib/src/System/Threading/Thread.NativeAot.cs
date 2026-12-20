@@ -106,6 +106,9 @@ namespace System.Threading
             currentThread._threadState = (int)(state | ThreadState.Running);
             currentThread.PlatformSpecificInitializeExistingThread();
             currentThread._priority = currentThread.GetPriorityLive();
+#if TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
+            currentThread.InitializeBrowserThread();
+#endif
             t_currentThread = currentThread;
 
             return currentThread;
@@ -378,6 +381,7 @@ namespace System.Threading
                     // Wait until the new thread either dies or reports itself as started
                     while (GetThreadStateBit(ThreadState.Unstarted) && !JoinInternal(0))
                     {
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
                         // NAOT-LLVM: The browser's main thread creates and loads the web worker of the thread from its
                         // event loop (WasmJspi.Browser.Threads.cs).
@@ -420,6 +424,9 @@ namespace System.Threading
             try
             {
                 t_currentThread = thread;
+#if TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
+                thread.InitializeBrowserThread();
+#endif
 #if TARGET_LLVM
                 // NAOT-LLVM: preallocate dispatch data before this thread can exhaust the heap.
                 System.Runtime.EH.InitializeThread();
@@ -462,6 +469,11 @@ namespace System.Threading
             }
             finally
             {
+#if TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
+                // NAOT-LLVM: the thread of a JSWebWorker keeps running the event loop of its web worker. It stops when
+                // the worker ends it (OnThreadExit).
+                if (!thread.KeepsEventLoopRunning)
+#endif
                 thread.SetThreadStateBit(ThreadState.Stopped);
             }
         }

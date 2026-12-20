@@ -343,7 +343,7 @@ namespace PInvokeTests
             TestDifferentModopts();
             TestFunctionPointers();
 
-            return 0;
+            return 100;
         }
 
         public static void ThrowIfNotEquals<T>(T expected, T actual, string message)

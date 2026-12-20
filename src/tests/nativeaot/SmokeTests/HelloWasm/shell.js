@@ -9,7 +9,13 @@ var Module = {
         // Provide the import from a module named "ModuleName".
         info['ModuleName'] = {
             ModuleFunc: functionInModule,
+            // Returns the HRESULT, which the PreserveSig = false marshalling turns into an exception.
+            Ping: functionInModule,
         };
+
+        // Names that join to the same string: "CollideModule_a_b" + "c" and "CollideModule_a" + "b_c".
+        info['CollideModule_a_b'] = { c: () => 11 };
+        info['CollideModule_a'] = { b_c: () => 22 };
 
         // Same function in different modules
         info['ModuleName1'] = {

@@ -51,6 +51,7 @@
     <ProjectReference Include="$(LibrariesProjectRoot)System.Memory\src\System.Memory.csproj" />
     <ProjectReference Include="$(LibrariesProjectRoot)System.Private.Uri\src\System.Private.Uri.csproj" />
     <ProjectReference Include="$(LibrariesProjectRoot)System.Runtime.InteropServices.JavaScript\src\System.Runtime.InteropServices.JavaScript.csproj" SkipUseReferenceAssembly="true" />
+    <!-- TODO-LLVM: references System.Runtime.InteropServices explicitly because UnmanagedCallersOnly is ambiguous between CoreLib and the contract; remove once the type resolves without the extra reference. See issue #425. -->
     <!-- NAOT-LLVM: the [JSExport] wrappers are [UnmanagedCallersOnly], which is ambiguous between CoreLib and the contract. -->
     <ProjectReference Include="$(LibrariesProjectRoot)System.Runtime.InteropServices\src\System.Runtime.InteropServices.csproj" />
     <ProjectReference Include="$(LibrariesProjectRoot)System.Runtime\src\System.Runtime.csproj" />

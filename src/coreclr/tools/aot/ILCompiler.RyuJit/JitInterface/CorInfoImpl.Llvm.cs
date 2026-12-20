@@ -40,6 +40,28 @@ namespace Internal.JitInterface
             _this._codeRelocs.Add(new Relocation(RelocType.IMAGE_REL_BASED_REL32, 0, node));
         }
 
+        // The offset to add to the symbol's address, like the addend of a relocation to it (e. g. the tag of a fat function pointer).
+        [UnmanagedCallersOnly]
+        public static int getSymbolOffset(IntPtr thisHandle, void* handle)
+        {
+            var _this = GetThis(thisHandle);
+            return ((ISymbolNode)_this.HandleToObject(handle)).Offset;
+        }
+
+        // Only concrete, fixed-size allocations can bypass the runtime EEType load.
+        [UnmanagedCallersOnly]
+        private static int getCompactAllocationSize(IntPtr thisHandle, void* handle)
+        {
+            if (GetThis(thisHandle).HandleToObject(handle) is ConstructedEETypeNode node &&
+                node.Type is DefType type && !type.IsString && !type.IsInterface &&
+                !type.IsCanonicalSubtype(CanonicalFormKind.Any) && !type.HasFinalizer &&
+                !type.InstanceByteCount.IsIndeterminate)
+            {
+                return node.AllocationBaseSize - type.Context.Target.PointerSize;
+            }
+            return 0;
+        }
+
         // So the char* in cpp is terminated.
         private static byte[] AppendNullByte(ReadOnlySpan<byte> inputArray)
         {
@@ -118,38 +140,47 @@ namespace Internal.JitInterface
             var _this = GetThis(thisHandle);
             var node = (ISymbolNode)_this.HandleToObject(symbolHandle);
 
-            MethodDesc method = null;
+            // Lowering only needs to know whether a direct call targets a native leaf import.
+            if (pSig == null)
+                return node is RuntimeImportMethodNode import ? GetLeafImportConvention(import.Method) : 0;
+
+            MethodDesc method;
             if (node is IMethodNode { Offset: 0 } methodNode)
             {
                 method = methodNode.Method;
             }
-
-            if (method != null)
+            else if (node is not ExternFunctionSymbolNode symbol ||
+                     !_this._compilation.NodeFactory.ExternFunctionSignatures.TryGetRuntimeImport(
+                         _this._compilation.NodeFactory, symbol.Utf8Name, out method))
             {
-                _this.Get_CORINFO_SIG_INFO(method, pSig, scope: null);
-                if (method.IsUnmanagedCallersOnly)
-                {
-                    pSig->callConv = CorInfoCallConv.CORINFO_CALLCONV_UNMANAGED;
-                    // NAOT-LLVM: on native targets, the calling convention comes from the method's attributes, not
-                    // the managed MethodDef signature. Reserve zero for non-function symbols. WASM has one convention.
-                    if (!method.Context.Target.IsWasm)
-                        return 1 + (int)GetUnmanagedCallConv(method, out _);
-                }
-                return 1;
+                return 0;
             }
 
-            // Extern function symbols (e. g. the allocators that object allocator lookups resolve to) are runtime functions:
-            // their signatures come from their "RuntimeImport" declarations.
-            if (node is ExternFunctionSymbolNode externSymbolNode &&
-                _this._compilation.NodeFactory.ExternFunctionSignatures.TryGetRuntimeImport(
-                    _this._compilation.NodeFactory, externSymbolNode.Utf8Name, out MethodDesc runtimeImport))
+            _this.Get_CORINFO_SIG_INFO(method, pSig, scope: null);
+            int leaf = GetLeafImportConvention(method);
+            if (leaf != 0)
             {
-                _this.Get_CORINFO_SIG_INFO(runtimeImport, pSig, scope: null);
-                return 1;
+                pSig->callConv = CorInfoCallConv.CORINFO_CALLCONV_UNMANAGED;
+                return leaf;
             }
-
-            return 0;
+            if (method.IsUnmanagedCallersOnly)
+            {
+                pSig->callConv = CorInfoCallConv.CORINFO_CALLCONV_UNMANAGED;
+                // WASM has one native convention, which still classifies structs differently from managed calls.
+                return 1 + (int)(method.Context.Target.IsWasm
+                    ? CorInfoCallConvExtension.C
+                    : GetUnmanagedCallConv(method, out _));
+            }
+            return 1;
         }
+
+        // Zero is reserved for a missing signature. Managed calls use one.
+        private static int GetLeafImportConvention(MethodDesc method) => LlvmAbi.GetLeafImportConvention(method) switch
+        {
+            UnmanagedCallingConventions.Cdecl => 1 + (int)CorInfoCallConvExtension.C,
+            UnmanagedCallingConventions.Fastcall => 1 + (int)CorInfoCallConvExtension.Fastcall,
+            _ => 0,
+        };
 
         private static CorInfoCallConvExtension GetLlvmVectorCallConvention(UnmanagedCallingConventions conventions, out bool suppressGCTransition)
         {
@@ -175,16 +206,34 @@ namespace Internal.JitInterface
             return sig?.LlvmFixedArgumentCount ?? -1;
         }
 
+        // TODO-LLVM: swapped array data through a fork EE API; remove once the JIT-EE interface or ILC provides array
+        // data in the target byte order. See issue #395.
+        // The Jit calls this instead of getArrayInitializationData for a big-endian target: IL data is
+        // little-endian, so the target gets a copy with the bytes of each element reversed.
+        [UnmanagedCallersOnly]
+        private static void* getArrayInitializationDataForElements(IntPtr thisHandle, CORINFO_FIELD_STRUCT_* field, uint size, uint elementSize)
+        {
+            CorInfoImpl _this = GetThis(thisHandle);
+            void* data = _this.getArrayInitializationData(field, size);
+            if (data != null && _this.HandleToObject(field).GetTypicalFieldDefinition() is EcmaField ecmaField)
+            {
+                data = (void*)_this.ObjectToHandle(_this._compilation.NodeFactory.FieldRvaData(ecmaField, (int)elementSize));
+            }
+            return data;
+        }
+
         [UnmanagedCallersOnly]
         public static CorInfoType getPrimitiveTypeForLlvmStruct(IntPtr thisHandle, CORINFO_CLASS_STRUCT_* structHnd,
                                                                CorInfoLlvmStructUse use, CorInfoType* fields)
         {
             var _this = GetThis(thisHandle);
             TypeDesc type = _this.HandleToObject(structHnd);
-            if (use == CorInfoLlvmStructUse.CORINFO_LLVM_MANAGED || type.Context.Target.IsWasm)
+            CorInfoType GetScalarType() => LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar
+                ? _this.asCorInfoType(scalar) : CorInfoType.CORINFO_TYPE_UNDEF;
+
+            if (use == CorInfoLlvmStructUse.CORINFO_LLVM_MANAGED)
             {
-                return LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar
-                    ? _this.asCorInfoType(scalar) : CorInfoType.CORINFO_TYPE_UNDEF;
+                return GetScalarType();
             }
 
             static CorInfoType ToCorInfoType(LlvmValueType value) => value switch
@@ -197,12 +246,29 @@ namespace Internal.JitInterface
                 LlvmValueType.Float => CorInfoType.CORINFO_TYPE_FLOAT,
                 LlvmValueType.Double => CorInfoType.CORINFO_TYPE_DOUBLE,
                 LlvmValueType.Ptr => CorInfoType.CORINFO_TYPE_PTR,
+                LlvmValueType.I128 => (CorInfoType)CorInfoLlvmStructField.CORINFO_LLVM_FIELD_I128,
                 _ => CorInfoType.CORINFO_TYPE_VALUECLASS
             };
 
             bool isReturn = use is CorInfoLlvmStructUse.CORINFO_LLVM_NATIVE_RETURN or CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_RETURN;
             bool vectorCall = use is CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_ARG or CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_RETURN;
-            LlvmValueType nativeType = LlvmNativeAbi.ClassifyStruct(type, isReturn, vectorCall);
+            LlvmValueType nativeType = ((CompilerTypeSystemContext)type.Context).LlvmStructClassifier.ClassifyNativeStruct(type, isReturn, vectorCall);
+            if (nativeType == LlvmValueType.I128)
+            {
+                // NAOT-LLVM: an aggregate whose only field is an LLVM i128.
+                if (fields != null)
+                {
+                    fields[0] = ToCorInfoType(nativeType);
+                }
+                return CorInfoType.CORINFO_TYPE_VALUECLASS;
+            }
+
+            // The WASM C ABI passes the other structs like the managed one.
+            if (type.Context.Target.IsWasm)
+            {
+                return GetScalarType();
+            }
+
             if (fields != null)
             {
                 ReadOnlySpan<LlvmValueType> elements = LlvmAbi.GetStructFields(nativeType);
@@ -304,7 +370,11 @@ namespace Internal.JitInterface
             NodeFactory factory = _compilation.NodeFactory;
             Utf8StringBuilder sb = new();
             ObjectDataBuilder builder = new(factory, relocsOnly: true);
-            bool isLargeFormat = maxEclosingIndex > (byte.MaxValue >> MetadataShift);
+            // The 3DS loader can only relocate words. A five-byte stride
+            // would misalign the next clause even with an aligned first pointer.
+            bool isLargeFormat = maxEclosingIndex > (byte.MaxValue >> MetadataShift) ||
+                                 (factory.TypeSystemContext.LlvmAlignUnwindPointers && (count > 1 ||
+                                  factory.MetadataManager.HasStackTraceIpWithPreciseVirtualUnwind((ILlvmMethodCodeNode)_methodCodeNode)));
 
             if (factory.TypeSystemContext.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Native &&
                 factory.Target.OperatingSystem == TargetOS.Browser)
@@ -488,15 +558,29 @@ namespace Internal.JitInterface
 
                     // The precise virtual unwind frame has to stay live wherever the method may throw, which can
                     // change the allocation. Tests where it does give the precise allocation separately.
-                    if (_this.GetVirtualUnwindModelImpl() == CorInfoLlvmVirtualUnwindModel.CILVUM_Precise)
+                    // NAOT-LLVM: code that polls for a GC in loops also polls on entry to some methods, which spills
+                    // the arguments live across the poll. Tests where it does give that allocation separately.
+                    string preciseAllocation = null;
+                    string gcPollAllocation = null;
+                    foreach (var namedArgument in attribute.NamedArguments)
                     {
-                        foreach (var namedArgument in attribute.NamedArguments)
+                        if (namedArgument.Name == "PreciseVirtualUnwindAllocation")
                         {
-                            if (namedArgument.Name == "PreciseVirtualUnwindAllocation")
-                            {
-                                expectedAllocation = (string)namedArgument.Value;
-                            }
+                            preciseAllocation = (string)namedArgument.Value;
                         }
+                        else if (namedArgument.Name == "GcPollAllocation")
+                        {
+                            gcPollAllocation = (string)namedArgument.Value;
+                        }
+                    }
+
+                    if (gcPollAllocation != null && JitConfigProvider.Instance.GetIntConfigValue("JitGcPollLoops", 0) != 0)
+                    {
+                        expectedAllocation = gcPollAllocation;
+                    }
+                    else if (preciseAllocation != null && _this.GetVirtualUnwindModelImpl() == CorInfoLlvmVirtualUnwindModel.CILVUM_Precise)
+                    {
+                        expectedAllocation = preciseAllocation;
                     }
 
                     pInfo->ExpectedLssaAllocation = (byte*)_this.GetPin(StringToUTF8(expectedAllocation));
@@ -602,6 +686,9 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_GetStackTraceIpForCallSite] = (delegate* unmanaged<IntPtr, uint, uint*, IntPtr>)&getStackTraceIpForCallSite;
             jitImports[(int)EEApiId.EEAI_GetJitTestInfo] = (delegate* unmanaged<IntPtr, CorInfoLlvmJitTestKind, CORINFO_LLVM_JIT_TEST_INFO*, void>)&getJitTestInfo;
             jitImports[(int)EEApiId.EEAI_GetNativeCallInfo] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_SIG_INFO*, int*, int>)&getNativeCallInfo;
+            jitImports[(int)EEApiId.EEAI_GetSymbolOffset] = (delegate* unmanaged<IntPtr, void*, int>)&getSymbolOffset;
+            jitImports[(int)EEApiId.EEAI_GetArrayInitializationData] = (delegate* unmanaged<IntPtr, CORINFO_FIELD_STRUCT_*, uint, uint, void*>)&getArrayInitializationDataForElements;
+            jitImports[(int)EEApiId.EEAI_GetCompactAllocationSize] = (delegate* unmanaged<IntPtr, void*, int>)&getCompactAllocationSize;
             jitImports[(int)EEApiId.EEAI_Count] = (void*)0x1234;
 
 #if DEBUG
@@ -617,18 +704,21 @@ namespace Internal.JitInterface
                 if (registerLlvmCallbacks(jitImports, jitExports) != 0)
                 {
                     Debug.Assert(jitExports[(int)CorJitApiId.CJAI_Count] == (void*)0x1234);
+                    s_jitHasLlvmSupport = true;
                 }
             }
         }
 
         internal void JitStartSingleThreadedCompilation(
-            CorInfoLlvmSingleThreadedCompilationContextFlags flags, string outputFileName, string triple, string dataLayout)
+            CorInfoLlvmSingleThreadedCompilationContextFlags flags, string outputFileName, string triple, string dataLayout,
+            string targetCpu, string targetFeatures)
         {
-            fixed (byte* pOutputFileName = StringToUTF8(outputFileName), pTriple = StringToUTF8(triple), pDataLayout = StringToUTF8(dataLayout))
+            fixed (byte* pOutputFileName = StringToUTF8(outputFileName), pTriple = StringToUTF8(triple), pDataLayout = StringToUTF8(dataLayout),
+                   pTargetCpu = targetCpu == null ? null : StringToUTF8(targetCpu), pTargetFeatures = targetFeatures == null ? null : StringToUTF8(targetFeatures))
             {
-                var pExport = (delegate* unmanaged<CorInfoLlvmSingleThreadedCompilationContextFlags, byte*, byte*, byte*, void*>)
+                var pExport = (delegate* unmanaged<CorInfoLlvmSingleThreadedCompilationContextFlags, byte*, byte*, byte*, byte*, byte*, void*>)
                     GetJitExport(CorJitApiId.CJAI_StartSingleThreadedCompilation);
-                _pNativeContext = pExport(flags, pOutputFileName, pTriple, pDataLayout);
+                _pNativeContext = pExport(flags, pOutputFileName, pTriple, pDataLayout, pTargetCpu, pTargetFeatures);
             }
         }
 
@@ -696,6 +786,17 @@ namespace Internal.JitInterface
             return ((delegate* unmanaged<void*, CORINFO_LLVM_METHOD_DECL_DEBUG_INFO*, CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE>)pExport)(_pNativeContext, pInfo);
         }
 
-        private static void* GetJitExport(CorJitApiId id) => s_jitExports[(int)id];
+        // NAOT-LLVM: set when the Jit registered its exports. Otherwise (e. g. a "--jitpath" to a Jit without LLVM support) they are null.
+        private static bool s_jitHasLlvmSupport;
+
+        private static void* GetJitExport(CorJitApiId id)
+        {
+            if (!s_jitHasLlvmSupport)
+            {
+                throw new InvalidOperationException("The Jit was built without LLVM support. Use the Jit that ships with the NativeAOT-LLVM compiler, not a '--jitpath' to another one.");
+            }
+
+            return s_jitExports[(int)id];
+        }
     }
 }

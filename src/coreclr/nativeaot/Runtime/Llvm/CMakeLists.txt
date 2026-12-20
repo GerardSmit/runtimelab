@@ -6,26 +6,34 @@ project(LlvmRuntime)
 
 # Only the thunk allocator and its signature-independent entry stubs use the platform ABI.
 # Configure them before replacing the native architecture definitions with the LLVM model.
-add_subdirectory(Thunks)
+# TODO-LLVM: no delegate thunks, a writable GS cookie and position dependent images, since the embedded platforms cannot
+#   map executable or protect pages; remove once ILC pregenerates delegate thunks. See issue #431.
+# NAOT-LLVM: the embedded platforms cannot map executable data pages, so they have no thunks (see portable.cpp).
+if(NOT CLR_CMAKE_TARGET_EMBEDDED)
+  add_subdirectory(Thunks)
+endif()
 include(definitions.cmake)
 add_subdirectory(datadescriptor)
 
 # The JIT polls for suspension at loop back edges, so threads (including the regular
 # finalizer thread) can cooperate with the GC without a hijack mechanism.
 set(LLVM_RUNTIME_SOURCES ${COMMON_RUNTIME_SOURCES})
-if(CLR_CMAKE_TARGET_ARCH_AMD64 OR CLR_CMAKE_TARGET_ARCH_I386)
-  list(APPEND LLVM_RUNTIME_SOURCES X86Serialize.cpp)
+if(CLR_CMAKE_TARGET_EMBEDDED)
+  list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/embedded/HardwareExceptions.cpp)
+else()
+  if(CLR_CMAKE_TARGET_UNIX)
+    list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/unix/cgroupcpu.cpp)
+  endif()
+  list(APPEND LLVM_RUNTIME_SOURCES
+    HardwareExceptions.cpp
+    $<TARGET_OBJECTS:Runtime.Llvm.Thunks>
+    $<FILTER:$<TARGET_OBJECTS:Runtime.AsmHelpers>,INCLUDE,InteropThunksHelpers|ThunkPoolThunks>
+  )
 endif()
-if(CLR_CMAKE_TARGET_ARCH_AMD64 OR CLR_CMAKE_TARGET_ARCH_I386 OR CLR_CMAKE_TARGET_ARCH_ARM64)
-  list(APPEND LLVM_RUNTIME_SOURCES PlatformIntrinsics.cpp)
-endif()
-if(CLR_CMAKE_TARGET_UNIX)
-  list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/unix/cgroupcpu.cpp)
+if(CLR_CMAKE_TARGET_WIN32 AND CLR_CMAKE_TARGET_ARCH_I386)
+  list(APPEND LLVM_RUNTIME_SOURCES AtomicLibcalls.cpp MsvcX86Math.cpp)
 endif()
 list(APPEND LLVM_RUNTIME_SOURCES
-  HardwareExceptions.cpp
-  $<TARGET_OBJECTS:Runtime.Llvm.Thunks>
-  $<FILTER:$<TARGET_OBJECTS:Runtime.AsmHelpers>,INCLUDE,InteropThunksHelpers|ThunkPoolThunks>
   ${NATIVEAOT_RUNTIME_DIR}/AsmOffsetsVerify.cpp
   ${LLVM_SHARED_SOURCES}
 )
@@ -48,6 +56,10 @@ target_compile_definitions(Runtime.Llvm.ServerGC PRIVATE FEATURE_SVR_GC)
 target_link_libraries(Runtime.Llvm.ServerGC PRIVATE llvm_gc_svr_descriptor)
 add_library(EmulatedExceptionHandling STATIC ${NATIVEAOT_RUNTIME_DIR}/Llvm/ExceptionHandling/ExceptionHandling.Emulated.cpp)
 add_library(NativeExceptionHandling STATIC NativeExceptionHandling.cpp)
+if(CLR_CMAKE_TARGET_WIN32 AND CLR_CMAKE_TARGET_ARCH_AMD64)
+  # Capturing and restoring the nonvolatile registers for the direct unwind to a landing pad.
+  target_sources(NativeExceptionHandling PRIVATE amd64/NativeExceptionHandling.asm)
+endif()
 if(CLR_CMAKE_TARGET_UNIX)
   target_compile_options(NativeExceptionHandling PRIVATE -fexceptions)
   # FailedAllocation throws from managed code through the native allocation helper.
@@ -103,11 +115,39 @@ add_custom_command(
           -I"${NATIVEAOT_RUNTIME_DIR}/Llvm" "${ASM_OFFSETS_CSPP}" >"${CMAKE_CURRENT_BINARY_DIR}/AsmOffsets.cs"
 )
 
+# NAOT-LLVM: Keep the native runtime and managed compiler experiments independent.
+if(CLR_CMAKE_TARGET_NDS)
+  foreach(target Runtime.Llvm Runtime.Llvm.GC.Workstation)
+    if(NAOT_NDS_RUNTIME_OZ)
+      target_compile_options(${target} PRIVATE -Oz)
+    endif()
+    if(NAOT_NDS_RUNTIME_THUMB)
+      target_compile_options(${target} PRIVATE -mthumb)
+    endif()
+  endforeach()
+endif()
+
+# NAOT-LLVM: Optimize the DS runtime across translation units, retaining a
+# native archive for devkitARM's GNU linker and its Calico linker script.
+if(CLR_CMAKE_TARGET_NDS AND NAOT_NDS_LTO)
+  find_program(NDS_LLD ld.lld HINTS "$ENV{LLVM_BIN}" REQUIRED)
+  target_compile_options(Runtime.Llvm PRIVATE -flto)
+  add_custom_command(TARGET Runtime.Llvm POST_BUILD
+    COMMAND ${NDS_LLD} -r --lto-O3 --whole-archive $<TARGET_FILE:Runtime.Llvm> -o nds-runtime.o
+    COMMAND ${CMAKE_AR} rcs nds-runtime.a nds-runtime.o
+    COMMAND ${CMAKE_COMMAND} -E rename nds-runtime.a $<TARGET_FILE:Runtime.Llvm>
+    VERBATIM)
+endif()
+
 install_static_library(Runtime.Llvm aotsdk nativeaot)
 install_static_library(Runtime.Llvm.ServerGC aotsdk nativeaot)
 install_static_library(EmulatedExceptionHandling aotsdk nativeaot)
 install_static_library(NativeExceptionHandling aotsdk nativeaot)
 install_static_library(standalonegc-disabled.Llvm aotsdk nativeaot)
+if(CLR_CMAKE_TARGET_EMBEDDED)
+  # The full runtime, which installs it elsewhere, is not built for the embedded platforms.
+  install_static_library(aotminipal aotsdk nativeaot)
+endif()
 
 # The bootstrapper of LLVM targets does not register the OS module with a native code manager.
 add_library(bootstrapper.Llvm OBJECT ${NATIVEAOT_RUNTIME_DIR}/../Bootstrap/main.cpp)

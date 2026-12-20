@@ -15,6 +15,7 @@ namespace System.Threading
     // safe point via TryClearPending + RunWorker.
     internal static partial class WasiFinalizerScheduler
     {
+// TODO-LLVM: single-threaded WebAssembly finalizes inline instead of on a finalizer thread; remove once NativeAOT supports single-threaded finalization natively. See issue #417.
 #if MONO || NATIVEAOT
         // Mono WASI drives finalization through its own runtime machinery and
         // does not expose the WasiFinalizer_* QCalls that CoreCLR uses, so the

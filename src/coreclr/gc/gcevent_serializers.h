@@ -43,8 +43,10 @@
 #define ByteSwap32 _byteswap_ulong
 #define ByteSwap64 _byteswap_uint64
 #else
-#define ByteSwap16 __bulitin_bswap16
-#define ByteSwap32 __bulitin_bswap32
+// NAOT-LLVM: the upstream names of the 16-bit and 32-bit builtins are misspelled, which breaks every
+// big-endian build of this header with gcc or clang.
+#define ByteSwap16 __builtin_bswap16
+#define ByteSwap32 __builtin_bswap32
 #define ByteSwap64 __builtin_bswap64
 #endif // MSC_VER
 

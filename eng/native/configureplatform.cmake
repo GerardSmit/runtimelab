@@ -226,6 +226,9 @@ if(CLR_CMAKE_TARGET_OS STREQUAL wasi)
     set(CLR_CMAKE_HOST_UNIX 1)
 endif(CLR_CMAKE_TARGET_OS STREQUAL wasi)
 
+# NAOT-LLVM: the host and target variables of the embedded platforms.
+include(${CMAKE_CURRENT_LIST_DIR}/configureembedded.cmake)
+
 #--------------------------------------------
 # This repo builds two set of binaries
 # 1. binaries which execute on target arch machine
@@ -490,7 +493,10 @@ if (NOT (CLR_CMAKE_TARGET_OS STREQUAL CLR_CMAKE_HOST_OS) AND NOT CLR_CMAKE_TARGE
     endif()
 endif()
 
-if(NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI)
+# TODO-LLVM: no delegate thunks, a writable GS cookie and position dependent images, since the embedded platforms cannot
+#   map executable or protect pages; remove once ILC pregenerates delegate thunks. See issue #431.
+# NAOT-LLVM: the embedded platforms link position dependent images; PIC would need a dynamic TLS model.
+if(NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI AND NOT CLR_CMAKE_TARGET_EMBEDDED)
     # The default linker on Solaris also does not support PIE.
     if(NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_SUNOS AND NOT CLR_CMAKE_TARGET_APPLE AND NOT MSVC)
         set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -pie")

@@ -287,6 +287,7 @@ if [ -z "${RunWithNodeJS:-}" ] ; then
 fi
 ]]></BashDefaultRunWithNodeJS>
 
+      <!-- TODO-LLVM: NativeAOT tests on WebAssembly take a launch path of their own instead of the shared one; remove once the shared test launchers support NativeAOT on browser and WASI. See issue #421. -->
       <CLRTestBashPreCommands Condition="'$(CLRTestKind)' == 'BuildAndRun' and '$(TargetArchitecture)' == 'wasm' and '$(TargetOS)' == 'browser' and '$(TestBuildMode)' != 'nativeaot'"><![CDATA[
 $(CLRTestBashPreCommands)
 $(BashDefaultRunWithNodeJS)
@@ -315,6 +316,7 @@ fi
    ]]>
       </CLRTestBashPreCommands>
 
+      <!-- TODO-LLVM: NativeAOT tests on WebAssembly take a launch path of their own instead of the shared one; remove once the shared test launchers support NativeAOT on browser and WASI. See issue #421. -->
       <!-- NAOT-LLVM: NativeAOT tests targeting Wasm use the general launch path (via nativeaottest.sh), not the hosted Wasm ones below. -->
       <BashCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And (('$(TargetOS)' != 'browser' And '$(TargetOS)' != 'wasi') Or '$(TestBuildMode)' == 'nativeaot') And '$(TargetOS)' != 'android'">
     <![CDATA[
@@ -356,6 +358,7 @@ if [ ! -z ${RunCrossGen2+x} ]%3B then
   ReleaseLock
 fi
       ]]></BashCLRTestLaunchCmds>
+      <!-- TODO-LLVM: NativeAOT tests on WebAssembly take a launch path of their own instead of the shared one; remove once the shared test launchers support NativeAOT on browser and WASI. See issue #421. -->
       <BashCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And '$(TargetOS)' == 'wasi' And '$(TestBuildMode)' != 'nativeaot'">
     <![CDATA[
 # WASI Preview 2's component-model exit channel (wasi:cli/exit) cannot
@@ -417,6 +420,7 @@ if [ ! -z ${RunCrossGen2+x} ]%3B then
   ReleaseLock
 fi
       ]]></BashCLRTestLaunchCmds>
+      <!-- TODO-LLVM: NativeAOT tests on WebAssembly take a launch path of their own instead of the shared one; remove once the shared test launchers support NativeAOT on browser and WASI. See issue #421. -->
       <BashCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And '$(TargetOS)' == 'browser' And '$(TestBuildMode)' != 'nativeaot'">
       <![CDATA[
 run_with_timeout() {

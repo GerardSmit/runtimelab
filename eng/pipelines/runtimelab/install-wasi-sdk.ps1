@@ -20,7 +20,7 @@ $WasiSdkHost = "$(Get-HostArchName "x86_64" "arm64")-$WasiSdkHostOS"
 $WasiSdkDirName = "wasi-sdk-$WasiSdkFullVersion-$WasiSdkHost"
 $WasiSdkGzFile = "$WasiSdkDirName.tar.gz"
 
-Invoke-WebRequest -Uri https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-$WasiSdkVersion/$WasiSdkGzFile -OutFile $WasiSdkGzFile
+Save-VerifiedDownload -Uri https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-$WasiSdkVersion/$WasiSdkGzFile -OutFile $WasiSdkGzFile
 
 tar -xzf $WasiSdkGzFile
 mv $WasiSdkDirName wasi-sdk

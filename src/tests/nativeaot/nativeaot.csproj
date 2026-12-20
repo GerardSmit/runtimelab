@@ -4,6 +4,7 @@
     <DisabledProjects Include="*/**/HelloWasm/**/*.??proj" />
   </ItemGroup>
 
+  <!-- TODO-LLVM: tests are built as standalone programs on WebAssembly; remove once the merged test runner supports NativeAOT on WebAssembly. See issue #423. -->
   <!-- Wasm disabled projects are still in dirs.proj because Wasm is not using this merged test wrapper -->
   <ItemGroup>
     <MergedWrapperProjectReference Include="*/**/*.??proj" Exclude="@(DisabledProjects);*/**/Library.csproj;MobileSmokeTest/MobileSmokeTest.csproj" />

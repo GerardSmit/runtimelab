@@ -9,7 +9,7 @@ import type { BoundMarshalerToCs, JSMarshalerArgument, JSMarshalerArguments, JSM
 import { JavaScriptMarshalerArgSize, MarshalerType } from "./types";
 import {
     arrayElementSize, getArg, getSignatureArg1Type, getSignatureArg2Type, getSignatureArg3Type, getSignatureResType,
-    getArgType, getArgGcHandle, getMarshalerToJsByType,
+    getArgType, getArgGcHandle, getArgIntptr, getMarshalerToJsByType,
     jsToCsMarshalers, jsInteropState,
     setArgBool, setArgDate, setArgElementType, setArgF32, setArgF64, setArgI16, setArgI32, setArgI52, setArgI64Big, setArgIntptr, setArgLength, setArgProxyContext,
     setArgType, setArgU16, setArgU8, setGcHandle, setJsHandle,
@@ -290,7 +290,9 @@ export function marshalTaskToCs(arg: JSMarshalerArgument, value: Promise<any>, _
         setArgType(arg, MarshalerType.Task);
     }
 
-    const holder = new PromiseHolder(value, gcHandle, resConverter || marshalCsObjectToCs);
+    // NAOT-LLVM: on a threaded build, the managed holder of a pre-allocated handle passes its PromiseHolderState.
+    const promiseHolderPtr = handleIsPreallocated && jsInteropState.proxyGCHandle ? getArgIntptr(arg) : 0;
+    const holder = new PromiseHolder(value, gcHandle, resConverter || marshalCsObjectToCs, promiseHolderPtr);
     setupManagedProxy(holder, gcHandle);
 
     if (BuildConfiguration === "Debug") {

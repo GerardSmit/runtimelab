@@ -49,6 +49,13 @@ enum CorInfoLlvmStructUse
     CORINFO_LLVM_VECTORCALL_RETURN
 };
 
+// NAOT-LLVM: The field type that "getPrimitiveTypeForLlvmStruct" reports for an LLVM i128 (Int128 passed by value in
+// a native ABI). It is outside the range of CorInfoType.
+enum CorInfoLlvmStructField
+{
+    CORINFO_LLVM_FIELD_I128 = 0x40
+};
+
 // NAOT-LLVM: Reserve a private CorInfoCallConvExtension value for vectorcall.
 // The importer needs it when deciding whether a result uses a hidden buffer.
 enum CorInfoLlvmCallConv
@@ -81,6 +88,11 @@ enum EEApiId
     EEAI_GetStackTraceIpForCallSite,
     EEAI_GetJitTestInfo,
     EEAI_GetNativeCallInfo,
+    EEAI_GetSymbolOffset,
+    // TODO-LLVM: swapped array data for big-endian targets; remove once the JIT-EE interface or ILC provides array data
+    // in the target byte order. See issue #395.
+    EEAI_GetArrayInitializationData,
+    EEAI_GetCompactAllocationSize,
     EEAI_Count
 };
 

@@ -7,5 +7,9 @@
 
 internal static class AsmOffsets
 {
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    // NAOT-LLVM: Stamp the offsets and reject a CoreLib from a different heap layout.
+    internal const bool CompactObjectHeaders = true;
+#endif
 #include "../../Runtime/AsmOffsets.h"
 }

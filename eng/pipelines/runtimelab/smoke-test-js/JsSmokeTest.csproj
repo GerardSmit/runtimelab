@@ -3,6 +3,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
+    <!-- The names of the WASM exports of the JS exports start with the assembly name, which can have a hyphen. -->
+    <AssemblyName>JsSmoke-Test</AssemblyName>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 
@@ -28,7 +30,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Remove="Library/**" />
+    <None Remove="Library/**" />
+    <ProjectReference Include="Library/JsSmokeTest.Library.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="main.mjs" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The same test in a headless Chrome. -->
+    <Content Include="index.html" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../smoke-test/run-in-browser.mjs" Link="run-in-browser.mjs" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

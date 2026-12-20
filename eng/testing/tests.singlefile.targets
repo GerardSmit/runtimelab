@@ -1,4 +1,6 @@
 <Project>
+  <!-- TODO-LLVM: copies the browser test setup of "tests.browser.targets" for NativeAOT; remove once the shared WASM test targets support
+       NativeAOT applications. See issue #412. -->
   <!-- NAOT-LLVM: browser tests run on the JS host through XHarness, which also is the web server for the tests.
        This is the command of "tests.browser.targets", for the run script of "WasmRunnerTemplate". -->
   <PropertyGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true' and '$(RunScriptCommand)' == ''">
@@ -8,6 +10,9 @@
     <_XHarnessArgs Condition="'$(WasmXHarnessArgs)' != ''">$(_XHarnessArgs) $(WasmXHarnessArgs)</_XHarnessArgs>
     <_XHarnessArgs Condition="'$(WasmXHarnessTestsTimeout)' != ''">$(_XHarnessArgs) &quot;--timeout=$(WasmXHarnessTestsTimeout)&quot;</_XHarnessArgs>
     <_XHarnessArgs Condition="'$(WasmXHarnessVerbosity)' != ''">$(_XHarnessArgs) --verbosity=$(WasmXHarnessVerbosity)</_XHarnessArgs>
+    <!-- Shared memory needs a cross-origin isolated page. -->
+    <_XHarnessArgs Condition="'$(WasmEnableThreads)' == 'true'">$(_XHarnessArgs) --web-server-use-cop</_XHarnessArgs>
+    <WasmXHarnessMonoArgs Condition="'$(XunitShowProgress)' == 'true'">$(WasmXHarnessMonoArgs) --setenv=XHARNESS_LOG_TEST_START=true</WasmXHarnessMonoArgs>
     <RunScriptCommand Condition="'$(OS)' != 'Windows_NT'">$HARNESS_RUNNER $(_XHarnessArgs) %24XHARNESS_ARGS %24WasmXHarnessArgs -- $(WasmXHarnessMonoArgs) %24WasmXHarnessMonoArgs --run $(AssemblyName).dll %24WasmTestAppArgs</RunScriptCommand>
     <RunScriptCommand Condition="'$(OS)' == 'Windows_NT'">%HARNESS_RUNNER% $(_XHarnessArgs) %XHARNESS_ARGS% %WasmXHarnessArgs% -- $(WasmXHarnessMonoArgs) %WasmXHarnessMonoArgs% --run $(AssemblyName).dll %WasmTestAppArgs%</RunScriptCommand>
   </PropertyGroup>
@@ -74,10 +79,16 @@
     <DotNetJsApi>true</DotNetJsApi>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks><!-- For the entry point called by the JS host. -->
     <WasmRuntimeAssetsLocation>wwwroot/_framework</WasmRuntimeAssetsLocation>
+    <!-- On threaded builds, the tests run on the main thread and block it while they wait for their threads, so no web
+         worker loads during a test: every thread that runs at the same time needs a worker loaded before Main. Some
+         System.Threading tests run about 60 threads at once, besides the thread pool and the runtime's own threads.
+         TODO-LLVM: suspend the waits of the tests with JSPI instead, which lets the event loop load workers on demand. -->
+    <WasmPThreadPoolInitialSize Condition="'$(WasmEnableThreads)' == 'true' and '$(WasmPThreadPoolInitialSize)' == ''">80</WasmPThreadPoolInitialSize>
     <WasmTestSupport>true</WasmTestSupport><!-- The JS host reports the exit code to XHarness. -->
     <_TestInBrowser Condition="'$(Scenario)' == 'WasmTestOnChrome' or '$(Scenario)' == 'WasmTestOnFirefox'">true</_TestInBrowser>
   </PropertyGroup>
 
+  <!-- TODO-LLVM: remove once the shared WASM test targets pick the engine for NativeAOT applications. See issue #412. -->
   <!-- NAOT-LLVM: NodeJS is the engine that comes with our toolchain. The application is in "wwwroot". -->
   <ItemGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true' and '$(_TestInBrowser)' != 'true'">
     <SetScriptCommands Condition="'$(OS)' == 'Windows_NT'" Include="set &quot;JS_ENGINE=--engine^=$([MSBuild]::ValueOrDefault('$(JSEngine)', 'NodeJS'))&quot;" />
@@ -101,6 +112,7 @@
     <Content Include="$(MonoProjectRoot)browser\test-index.html" Link="wwwroot\index.html" CopyToOutputDirectory="PreserveNewest" Condition="'$(IsFunctionalTest)' != 'true'" />
   </ItemGroup>
 
+  <!-- TODO-LLVM: remove once the SDK's KnownILCompilerPack lists the WASM runtime identifiers. See issue #409. -->
   <!-- NAOT-LLVM: the SDK does not know that ILC can target WASM. -->
   <ItemGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsWasm)' == 'true'">
     <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerRuntimeIdentifiers="%(ILCompilerRuntimeIdentifiers);$(TargetRid)" />
@@ -114,13 +126,19 @@
     <TrimmerRootDescriptor Include="$(MSBuildThisFileDirectory)ILLink.Descriptor.xunit.xml" />
   </ItemGroup>
 
+  <!-- NAOT-LLVM: threaded browser tests use the XHarness runner too. Its entry point is asynchronous, so the main thread
+       returns to the browser's event loop between tests, and XHarness gets each test's result. -->
+  <PropertyGroup>
+    <_UseWasmTestRunner Condition="'$(TargetsSingleThreadedWasm)' == 'true' or ('$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true')">true</_UseWasmTestRunner>
+  </PropertyGroup>
+
   <ItemGroup>
     <Compile Include="$(CommonTestPath)SingleFileTestRunner\SingleFileTestRunner.cs"
              Link="Common\SingleFileTestRunner\SingleFileTestRunner.cs"
-             Condition="'$(CLRTestKind)' == '' and '$(IsFunctionalTest)' != 'true' and '$(TargetsAppleMobile)' != 'true' and '$(TargetsSingleThreadedWasm)' != 'true'" />
+             Condition="'$(CLRTestKind)' == '' and '$(IsFunctionalTest)' != 'true' and '$(TargetsAppleMobile)' != 'true' and '$(_UseWasmTestRunner)' != 'true'" />
     <Compile Include="$(CommonTestPath)WasmTestRunner\WasmTestRunner.cs"
              Link="Common\WasmTestRunner\WasmTestRunner.cs"
-             Condition="'$(TargetsSingleThreadedWasm)' == 'true' and '$(IsFunctionalTest)' != 'true'" />
+             Condition="'$(_UseWasmTestRunner)' == 'true' and '$(IsFunctionalTest)' != 'true'" />
     <!-- NAOT-LLVM: writes the result XML to a file, see the file. -->
     <Compile Include="$(CommonTestPath)WasmTestRunner\WasiTestResultsFile.cs"
              Link="Common\WasmTestRunner\WasiTestResultsFile.cs"
@@ -129,9 +147,9 @@
 
   <ItemGroup>
     <PackageReference Include="xunit.runner.utility" Version="$(XUnitVersion)"
-                      Condition="'$(TargetsSingleThreadedWasm)' != 'true'" />
+                      Condition="'$(_UseWasmTestRunner)' != 'true'" />
     <PackageReference Include="Microsoft.DotNet.XHarness.TestRunners.Xunit" Version="$(MicrosoftDotNetXHarnessTestRunnersXunitVersion)"
-                      Condition="'$(TargetsSingleThreadedWasm)' == 'true'" />
+                      Condition="'$(_UseWasmTestRunner)' == 'true'" />
   </ItemGroup>
 
   <Target Name="__ExcludeAssembliesFromSingleFile"

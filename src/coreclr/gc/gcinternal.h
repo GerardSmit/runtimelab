@@ -878,7 +878,13 @@ BOOL IsStructAligned (uint8_t *ptr, int requiredAlignment);
 #define MAKE_FREE_OBJ_IN_COMPACT (size_t)0x4
 #define ALLOWED_SPECIAL_HEADER_BITS (GC_MARKED|BGC_MARKED_BY_FGC|MAKE_FREE_OBJ_IN_COMPACT)
 #else //DOUBLY_LINKED_FL
+// NAOT-LLVM: Bit 1 is free on the nonconcurrent 32-bit workstation collector.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+#define GC_COMPACT_PINNED ((size_t)2)
+#define ALLOWED_SPECIAL_HEADER_BITS (GC_MARKED | GC_COMPACT_PINNED)
+#else
 #define ALLOWED_SPECIAL_HEADER_BITS (GC_MARKED)
+#endif
 #endif //!DOUBLY_LINKED_FL
 
 #ifdef HOST_64BIT
@@ -890,7 +896,13 @@ BOOL IsStructAligned (uint8_t *ptr, int requiredAlignment);
 #define free_object_base_size (plug_skew + sizeof(ArrayBase))
 
 #define free_list_slot(x) ((uint8_t**)(x))[2]
+// NAOT-LLVM: A compact free-list item has room for both links after the length.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+static_assert(min_free_list >= 4 * sizeof(void*));
+#define free_list_undo(x) ((uint8_t**)(x))[3]
+#else
 #define free_list_undo(x) ((uint8_t**)(x))[-1]
+#endif
 #define UNDO_EMPTY ((uint8_t*)1)
 
 #ifdef DOUBLY_LINKED_FL
@@ -997,18 +1009,29 @@ public:
     void SetPinned()
     {
         assert (!(gc_heap::settings.concurrent));
+        // NAOT-LLVM: Compact objects have no header word, so the pinned bit is in the method table pointer.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+        RawSetMethodTable((MethodTable*)((size_t)RawGetMethodTable() | GC_COMPACT_PINNED));
+#else
         GetHeader()->SetGCBit();
+#endif
     }
 
     BOOL IsPinned() const
     {
+        // NAOT-LLVM: See SetPinned.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+        return ((size_t)RawGetMethodTable() & GC_COMPACT_PINNED) != 0;
+#else
         return !!((((CObjectHeader*)this)->GetHeader()->GetBits()) & BIT_SBLK_GC_RESERVE);
+#endif
     }
 
     // Now we set more bits should actually only clear the mark bit
     void ClearMarked()
     {
-#ifdef DOUBLY_LINKED_FL
+        // NAOT-LLVM: Compact objects keep the mark bit in the method table pointer too.
+#if defined(DOUBLY_LINKED_FL) || defined(FEATURE_COMPACT_OBJECT_HEADERS)
         RawSetMethodTable ((MethodTable *)(((size_t) RawGetMethodTable()) & (~GC_MARKED)));
 #else
         RawSetMethodTable (GetMethodTable());
@@ -1174,11 +1197,34 @@ BOOL is_induced (gc_reason reason)
             (reason == reason_lowmemory_host_blocking));
 }
 
+// NAOT-LLVM: Account for the omitted preheader in the managed heap.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+#include "embedded/compactheaders.h"
+
+// The mark queue and plugs in collected segments exclude frozen objects.
+// Arbitrary heap walks must still check the window.
+#define collected_size(i) my_get_size<true>(header(i))
+template<bool collected = false>
+#else
+#define collected_size(i) size(i)
+#endif
 inline size_t my_get_size (Object* ob)
 {
     MethodTable* mT = header(ob)->GetMethodTable();
 
-    return (mT->GetBaseSize() +
+    // NAOT-LLVM: Compact objects omit the preheader word.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    // Fixed-size, non-finalizable objects always save a word. Synthetic free
+    // objects have a component size and take the general path.
+    if (collected && !mT->HasComponentSize() && !mT->HasFinalizer())
+        return mT->GetBaseSize() - sizeof(void*);
+#endif
+
+    return (mT->GetBaseSize()
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+            - (collected ? CompactHeaderSaving(mT) : CompactHeaderSaving(mT, ob))
+#endif
+            +
             (mT->HasComponentSize() ?
              ((size_t)((CObjectHeader*)ob)->GetNumComponents() * mT->RawGetComponentSize()) : 0));
 }
@@ -1189,7 +1235,12 @@ inline size_t my_get_size (Object* ob)
 #define clear_marked(i) header(i)->ClearMarked()
 #define pinned(i) header(i)->IsPinned()
 #define set_pinned(i) header(i)->SetPinned()
+// NAOT-LLVM: See CObjectHeader::SetPinned.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+#define clear_pinned(i) header(i)->RawSetMethodTable((MethodTable*)((size_t)header(i)->RawGetMethodTable() & ~GC_COMPACT_PINNED));
+#else
 #define clear_pinned(i) header(i)->GetHeader()->ClrGCBit();
+#endif
 
 inline size_t unused_array_size(uint8_t * p)
 {
@@ -1641,7 +1692,13 @@ public:
 #ifdef _DEBUG
     // We are seeing this is getting corrupted for a PP with a NP after.
     // Save it when we first set it and make sure it doesn't change.
+    // NAOT-LLVM: Compact headers shrink gap_reloc_pair to the minimum object size.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    // The debug sentinel needs a separate word outside the compact record.
+    struct { size_t gap; gap_reloc_pair record; } saved_post_plug_debug;
+#else
     gap_reloc_pair saved_post_plug_debug;
+#endif
 #endif //_DEBUG
 
     size_t get_max_short_bits()
@@ -2814,6 +2871,13 @@ void destroy_card_table (uint32_t* c_table);
 #define ignore_start 0
 #define use_start 1
 
+// NAOT-LLVM: Series lengths are relative to the logical EEType size.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+#define gc_series_size(mt,o,s) ((mt)->HasComponentSize() ? ((s) + CompactHeaderSaving((mt), (o))) : (mt)->GetBaseSize())
+#else
+#define gc_series_size(mt,o,s) (s)
+#endif
+
 #define go_through_object(mt,o,size,parm,start,start_useful,limit,exp)      \
 {                                                                           \
     CGCDesc* map = CGCDesc::GetCGCDescFromMT((MethodTable*)(mt));           \
@@ -2829,7 +2893,7 @@ void destroy_card_table (uint32_t* c_table);
             assert (parm <= (uint8_t**)((o) + cur->GetSeriesOffset()));     \
             parm = (uint8_t**)((o) + cur->GetSeriesOffset());               \
             uint8_t** ppstop =                                              \
-                (uint8_t**)((uint8_t*)parm + cur->GetSeriesSize() + (size));\
+                (uint8_t**)((uint8_t*)parm + cur->GetSeriesSize() + gc_series_size(mt,o,size));\
             if (!start_useful || (uint8_t*)ppstop > (start))                \
             {                                                               \
                 if (start_useful && (uint8_t*)parm < (start)) parm = (uint8_t**)(start);\
@@ -3055,6 +3119,7 @@ size_t gc_heap::generation_unusable_fragmentation (generation* inst, int hn)
     }
 }
 
+#ifdef FEATURE_LOH_COMPACTION // NAOT-LLVM: Optional on DS.
 inline
 void gc_heap::check_loh_compact_mode (BOOL all_heaps_compacted_p)
 {
@@ -3068,6 +3133,7 @@ void gc_heap::check_loh_compact_mode (BOOL all_heaps_compacted_p)
         }
     }
 }
+#endif // FEATURE_LOH_COMPACTION
 
 inline
 gc_history_global* gc_heap::get_gc_data_global()
@@ -3284,11 +3350,13 @@ BOOL gc_heap::loh_pinned_plug_que_empty_p()
 }
 #endif // FEATURE_LOH_COMPACTION
 
+#ifdef FEATURE_LOH_COMPACTION // NAOT-LLVM: Optional on DS.
 inline
 mark* gc_heap::loh_pinned_plug_of (size_t bos)
 {
     return &loh_pinned_queue[bos];
 }
+#endif // FEATURE_LOH_COMPACTION
 
 #ifdef USE_REGIONS
 inline bool gc_heap::is_in_gc_range (uint8_t* o)
@@ -3383,7 +3451,12 @@ static_assert(brick_size == (1 << brick_bits));
 inline
 short node_left_child(uint8_t* node)
 {
+    // NAOT-LLVM: Child distances are word aligned. Reserve two bits for short gaps.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    return ((plug_and_pair*)node)[-1].m_pair.left & ~3;
+#else
     return child_from_short(((plug_and_pair*)node)[-1].m_pair.left);
+#endif
 }
 
 inline
@@ -3395,7 +3468,15 @@ short node_right_child(uint8_t* node)
 inline
 size_t node_gap_size (uint8_t* node)
 {
+    // NAOT-LLVM: See node_left_child and set_gap_size.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    unsigned tag = ((plug_and_pair*)node)[-1].m_pair.left & 3;
+    if (tag != 0)
+        return tag == 1 ? min_obj_size : 0;
+    return ((size_t*)node)[-3];
+#else
     return ((plug_and_gap*)node)[-1].gap;
+#endif
 }
 
 inline
@@ -3439,7 +3520,13 @@ void set_node_left_child(uint8_t* node, ptrdiff_t val)
     size_t pad = pad_from_short(((plug_and_pair*)node)[-1].m_pair.left);
     ((plug_and_pair*)node)[-1].m_pair.left = ((short)val << (pad_bits - LOG2_PTRSIZE)) | (short)pad;
 #else // FEATURE_STRUCTALIGN
+    // NAOT-LLVM: Keep the short gap tag in the low bits. See node_left_child.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    short& left = ((plug_and_pair*)node)[-1].m_pair.left;
+    left = (short)val | (left & 3);
+#else
     ((plug_and_pair*)node)[-1].m_pair.left = (short)val;
+#endif
 #endif // FEATURE_STRUCTALIGN
     assert (node_left_child (node) == val);
 }
@@ -3464,9 +3551,28 @@ void set_gap_size (uint8_t* node, size_t size)
 {
     assert (Aligned (size));
 
+    // NAOT-LLVM: Encode gaps of zero and one minimum object in the tag bits of the left child.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    // Do not store a third word over the last field of the preceding live object.
+    static_assert(sizeof(plug_and_reloc) == min_obj_size);
+    static_assert(sizeof(gap_reloc_pair) == min_obj_size);
+    if (size == min_obj_size || size == 0)
+    {
+        plug_and_reloc& entry = ((plug_and_reloc*)node)[-1];
+        entry.reloc = 0;
+        entry.m_pair.left = size == min_obj_size ? 1 : 2;
+        entry.m_pair.right = 0;
+        return;
+    }
+#endif
     ((plug_and_gap *)node)[-1].reloc = 0;
     ((plug_and_gap *)node)[-1].lr = 0;
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    // Gaps of at least three words also hold the explicit length.
+    ((size_t*)node)[-3] = size;
+#else
     ((plug_and_gap *)node)[-1].gap = size;
+#endif
 
     assert ((size == 0) || (size >= sizeof(plug_and_reloc)));
 }
@@ -4461,6 +4567,27 @@ inline bool wasm_gc_large_soh_layout()
 // but a larger peak in applications whose old generations fragment.
 #define INITIAL_ALLOC ((size_t)(wasm_gc_large_soh_layout() ? (1024*1024*8) : (1024*1024*4)))
 #define LHEAP_ALLOC   ((size_t)(wasm_gc_large_soh_layout() ? (1024*1024*2) : (1024*1024*4)))
+
+#elif defined(FEATURE_SMALL_GC_SEGMENTS)
+
+// TODO-LLVM: serves the GC, PAL and System.Native from a fixed memory window instead of reserved virtual memory; remove
+//   once the GC OS interface supports platforms without virtual memory. See issue #430.
+// NAOT-LLVM: scale the initial SOH and two UOH reservations to the shared
+// window. The minimum combined reservation is 1 MiB. GCSegmentSize still
+// overrides the defaults. See eng/native/configureembedded.cmake.
+#ifdef NAOT_EMBEDDED_GC_SOH_SIZE_KB
+#define INITIAL_ALLOC ((size_t)NAOT_EMBEDDED_GC_SOH_SIZE_KB * 1024)
+#define LHEAP_ALLOC   ((size_t)NAOT_EMBEDDED_GC_LOH_SIZE_KB * 1024)
+#else
+inline size_t embedded_soh_size()
+{
+    size_t limit = GCToOSInterface::GetVirtualMemoryLimit();
+    return limit && limit <= 4 * 1024 * 1024 ? 512 * 1024 :
+           limit && limit <= 8 * 1024 * 1024 ? 1024 * 1024 : 2 * 1024 * 1024;
+}
+#define INITIAL_ALLOC embedded_soh_size()
+#define LHEAP_ALLOC   (INITIAL_ALLOC / 2)
+#endif
 
 #else
 

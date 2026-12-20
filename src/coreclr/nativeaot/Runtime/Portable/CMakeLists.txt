@@ -16,11 +16,21 @@ if (CLR_CMAKE_TARGET_ARCH_WASM AND NOT CMAKE_USE_PTHREADS)
 endif()
 
 # NAOT-LLVM: AsmOffsetsVerify.cpp validates the offsets in "Llvm/AsmOffsetsCpu.h" against the C++ layouts.
-add_library(PortableRuntime STATIC
+set(PORTABLE_RUNTIME_ALL_SOURCES
     ${COMMON_RUNTIME_SOURCES}
     ${PORTABLE_RUNTIME_SOURCES}
-    ${NATIVEAOT_RUNTIME_DIR}/AsmOffsetsVerify.cpp
-    $<TARGET_OBJECTS:PortableRuntime.GC.Workstation>)
+    ${NATIVEAOT_RUNTIME_DIR}/AsmOffsetsVerify.cpp)
+add_library(PortableRuntime STATIC ${PORTABLE_RUNTIME_ALL_SOURCES} $<TARGET_OBJECTS:PortableRuntime.GC.Workstation>)
+
+# NAOT-LLVM: Keep SIMD code generation for the browser runtime when the application enables it.
+if (CLR_CMAKE_TARGET_BROWSER)
+    add_library(PortableRuntimeSimd.GC.Workstation OBJECT ${GC_WKS_SVR_SOURCES})
+    set_target_properties(PortableRuntimeSimd.GC.Workstation PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 0)
+    target_compile_options(PortableRuntimeSimd.GC.Workstation PRIVATE -msimd128)
+    add_library(PortableRuntimeSimd STATIC ${PORTABLE_RUNTIME_ALL_SOURCES} $<TARGET_OBJECTS:PortableRuntimeSimd.GC.Workstation>)
+    target_compile_options(PortableRuntimeSimd PRIVATE -msimd128)
+    install_static_library(PortableRuntimeSimd aotsdk nativeaot)
+endif()
 
 add_library(standalonegc-disabled STATIC ${STANDALONEGC_DISABLED_SOURCES})
 

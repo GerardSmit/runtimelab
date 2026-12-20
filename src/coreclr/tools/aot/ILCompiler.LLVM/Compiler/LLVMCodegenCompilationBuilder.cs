@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using ILCompiler.DependencyAnalysis;
@@ -50,7 +51,24 @@ namespace ILCompiler
             {
                 _ryujitOptions = [.. _ryujitOptions, new("JitGcPollLoops", "1"), new("JitOrderedVolatile", "1")];
             }
+            if (_config.IsExecutable)
+            {
+                _ryujitOptions = [.. _ryujitOptions, new("JitLlvmExecutable", "1")];
+            }
             _ryujitOptions = [.. _ryujitOptions, new("JitFatPointerMask", (_context.Target.Architecture == TargetArchitecture.Wasm32 ? 1 << 31 : 2).ToString("X"))];
+            // TODO-LLVM: tells the JIT the byte order through a run-time switch; remove once the JIT supports a target
+            // byte order that differs from the host. See issue #394.
+            // The Jit runs on a little-endian host: constants it builds from bytes must be read in target order.
+            if (!_context.Target.IsLittleEndian)
+            {
+                _ryujitOptions = [.. _ryujitOptions, new("JitBigEndian", "1")];
+            }
+            // Derive the allocator layout from CoreLib, never from a second user option.
+            bool compact = _context.SystemModule.GetType("System.Threading"u8, "CompactObjectHeaders"u8, throwIfNotFound: false) != null;
+            _config.CompactObjectHeaders = compact;
+            if (compact && !_config.IsConsole)
+                throw new ArgumentException("Compact object headers require a 32-bit embedded console profile.");
+            _ryujitOptions = [.. _ryujitOptions, new("JitCompactObjectHeaders", compact ? "1" : "0")];
             JitConfigProvider.Initialize(_context.Target, jitFlags, _ryujitOptions, _jitPath);
             _config.ValidateTarget(_context.Target);
             DependencyAnalyzerBase<NodeFactory> graph = CreateDependencyGraph(factory, new ObjectNode.ObjectNodeComparer(new CompilerComparer()));
@@ -62,14 +80,43 @@ namespace ILCompiler
     internal sealed class LLVMCodegenConfigProvider
     {
         private readonly string _defaultTriple;
+        private readonly TargetDetails _targetDetails;
+        private string _consoleTriple;
+        private bool _explicitTarget;
+        public bool CompactObjectHeaders { get; set; }
+        public bool IsConsole => _consoleTriple != null;
+        public bool EmitNativeObjects { get; private set; }
+        public string ModuleExtension => EmitNativeObjects ? ".o" : ".bc";
+
+        private void SelectConsole(string name)
+        {
+            (TargetArchitecture architecture, string triple) = name switch
+            {
+                "wii" or "gamecube" or "wiiu" => (TargetArchitecture.PowerPC, "powerpc-unknown-unknown-eabi"),
+                "psp" => (TargetArchitecture.Mipsel, "mipsel-unknown-unknown-elf"),
+                "nds" => (TargetArchitecture.ARM, "armv5te-unknown-none-eabi"),
+                "horizon" => (TargetArchitecture.ARM, "armv6k-unknown-none-eabihf"),
+                "vita" => (TargetArchitecture.ARM, "thumbv7-unknown-none-eabihf"),
+                _ => throw new ArgumentException($"Unsupported LLVM console '{name}'.")
+            };
+            if (_targetDetails.Architecture != architecture || _targetDetails.OperatingSystem != TargetOS.Linux ||
+                _targetDetails.Abi != TargetAbi.NativeAot || _targetDetails.IsLittleEndian != (architecture != TargetArchitecture.PowerPC))
+                throw new ArgumentException($"LLVM console '{name}' requires the {architecture} target and linux managed libraries.");
+            if (_explicitTarget && Target != triple)
+                throw new ArgumentException($"LLVM console '{name}' requires target '{triple}'.");
+            Target = _consoleTriple = triple;
+        }
 
         internal LLVMCodegenConfigProvider(TargetDetails target)
         {
+            _targetDetails = target;
             string arch = target.Architecture switch
             {
+                TargetArchitecture.PowerPC => "powerpc",
+                TargetArchitecture.Mipsel => "mipsel",
                 TargetArchitecture.X86 => "i686",
                 TargetArchitecture.X64 => "x86_64",
-                TargetArchitecture.ARM => target.IsWindows ? "thumbv7" : "armv7",
+                TargetArchitecture.ARM => target.IsWindows ? "thumbv7" : target.IsLittleEndian ? "armv7" : "armebv7",
                 TargetArchitecture.ARM64 => target.IsApplePlatform ? "arm64" : "aarch64",
                 TargetArchitecture.RiscV64 => "riscv64",
                 TargetArchitecture.LoongArch64 => "loongarch64",
@@ -79,6 +126,8 @@ namespace ILCompiler
             };
             string platform = target.OperatingSystem switch
             {
+                TargetOS.Linux when target.Architecture == TargetArchitecture.PowerPC => "unknown-unknown-eabi",
+                TargetOS.Linux when target.Architecture == TargetArchitecture.Mipsel => "unknown-unknown-elf",
                 TargetOS.Windows => "pc-windows-msvc",
                 TargetOS.Linux when target.Abi == TargetAbi.NativeAotArmel => "unknown-linux-gnueabi",
                 TargetOS.Linux when target.Architecture == TargetArchitecture.ARM => "unknown-linux-gnueabihf",
@@ -102,6 +151,8 @@ namespace ILCompiler
 
             // NAOT-LLVM: WASM keeps its historical defaults (the build integration passes the actual target).
             Target = _defaultTriple = target.IsWasm ? WasmDefaultTarget : $"{arch}-{platform}";
+            if (target.Architecture is TargetArchitecture.PowerPC or TargetArchitecture.Mipsel)
+                _consoleTriple = Target;
             ExceptionHandlingModel = target.IsWasm
                 ? CorInfoLlvmEHModel.CORINFO_LLVM_EH_WASM
                 : CorInfoLlvmEHModel.CORINFO_LLVM_EH_EMULATED;
@@ -134,11 +185,24 @@ namespace ILCompiler
                 return;
             }
 
-            string layout = CorInfoImpl.JitGetDataLayout(Target, _defaultTriple);
+            ValidateDataLayout(target, CorInfoImpl.JitGetDataLayout(Target, _consoleTriple ?? _defaultTriple));
+        }
+
+        // Checks the data layout that LLVM reports for "Target" against the options and the ILC target.
+        internal void ValidateDataLayout(TargetDetails target, string layout)
+        {
             if (DataLayout != null && DataLayout != layout)
                 throw new ArgumentException($"Incompatible DataLayout for LLVM target '{Target}'. Expected '{layout}'.");
+            // ILC lays out data in the byte order of its target, so LLVM must compile for the same order. This rejects
+            // Windows with "armeb" (Windows ARM is little-endian only) and a "Target" option of the other byte order.
+            if (IsBigEndianDataLayout(layout) == target.IsLittleEndian)
+                throw new ArgumentException($"LLVM target '{Target}' does not match the byte order of the ILC target " +
+                    $"({(target.IsLittleEndian ? "little" : "big")}-endian).");
             DataLayout = layout;
         }
+
+        // The "E" specification selects big-endian; without it, a data layout is little-endian.
+        internal static bool IsBigEndianDataLayout(string layout) => layout.Split('-').Contains("E");
 
         internal void SetOptions(IEnumerable<KeyValuePair<string, string>> options)
         {
@@ -147,7 +211,11 @@ namespace ILCompiler
             {
                 switch (name)
                 {
+                    case "LlvmConsole":
+                        SelectConsole(value);
+                        break;
                     case "Target":
+                        _explicitTarget = true;
                         Target = value;
                         break;
                     case "Libc":
@@ -166,6 +234,9 @@ namespace ILCompiler
                             _ => throw new ArgumentException("Invalid LlvmExceptionHandlingModel value")
                         };
                         break;
+                    case "LlvmExecutable":
+                        IsExecutable = value == "true";
+                        break;
                     case "LlvmModulePartition":
                         PartitionByMethod = value switch
                         {
@@ -181,10 +252,18 @@ namespace ILCompiler
                             throw new ArgumentException("LLVM module count must be positive");
                         }
                         break;
+                    case "LlvmThunkPoolSize":
+                        ThunkPoolSize = int.Parse(value, CultureInfo.InvariantCulture);
+                        if (ThunkPoolSize < 1)
+                        {
+                            throw new ArgumentException("The LLVM thunk pool size must be positive");
+                        }
+                        break;
                     case "ObjectWriter":
+                        EmitNativeObjects = value == "native";
                         UseLlvmIrObjectWriter = value switch
                         {
-                            "bitcode" => true,
+                            "bitcode" or "native" => true,
                             "wasm" => false,
                             _ => throw new ArgumentException("Invalid ObjectWriter value")
                         };
@@ -193,6 +272,11 @@ namespace ILCompiler
                         break;
                 }
             }
+            if (EmitNativeObjects && _consoleTriple == null)
+                throw new ArgumentException("ObjectWriter=native requires a console target.");
+            if (_consoleTriple != null && (Target != _consoleTriple || useMusl || UseLlvmIrObjectWriter == false ||
+                ExceptionHandlingModel != CorInfoLlvmEHModel.CORINFO_LLVM_EH_EMULATED))
+                throw new ArgumentException($"Console code generation requires '{_consoleTriple}' and emulated exceptions.");
             if (useMusl && Target == _defaultTriple)
                 Target = Target.Replace("-linux-gnu", "-linux-musl");
         }
@@ -202,6 +286,13 @@ namespace ILCompiler
         public CorInfoLlvmEHModel ExceptionHandlingModel { get; private set; }
 
         public bool PartitionByMethod { get; private set; }
+
+        // Whether the code is linked into an executable and not into a shared library, which lets the JIT pick the
+        // thread local storage model of an executable.
+        public bool IsExecutable { get; private set; }
+
+        // The number of thunks in each thunk pool (one pool per thunk target). Pools cannot grow at run time.
+        public int ThunkPoolSize { get; private set; } = LlvmThunkPoolNode.DefaultThunkCount;
 
         // The number of modules (more precisely, the number of groups of types that the methods are split into). Many
         // small modules let the native build recompile only the ones that an edit changed. Zero means that the compilation

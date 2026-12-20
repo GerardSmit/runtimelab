@@ -8,6 +8,7 @@ using ILCompiler.DependencyAnalysis;
 using ILCompiler.DependencyAnalysis.Llvm;
 
 using Internal.IL;
+using Internal.JitInterface;
 using Internal.TypeSystem;
 
 namespace ILCompiler
@@ -19,17 +20,47 @@ namespace ILCompiler
             if (!context.Target.IsLlvmCodegen)
                 return;
 
+            LlvmMethodLevelVirtualUnwindModel? virtualUnwindModel = Get(_command.LlvmMethodLevelVirtualUnwindModel);
+            bool stackTracesEnabled = Get(_command.StackTraceData) switch
+            {
+                null or "none" => false,
+                "frames" => true,
+                "lines" => true,
+                _ => throw new CommandLineException($"Unknown stack trace data: {Get(_command.StackTraceData)}"),
+            };
+
+            // NAOT-LLVM: WASI has no native virtual unwind API, so the native model would produce empty stack traces.
+            if (context.Target.OperatingSystem == TargetOS.Wasi && stackTracesEnabled &&
+                virtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Native)
+            {
+                throw new CommandLineException(
+                    "The 'native' method-level virtual unwind model is not supported on WASI with stack traces enabled: " +
+                    "WASI has no native virtual unwind API. Use 'precise' (the default) or disable stack trace data.");
+            }
+
             context.InitializeLlvmCompilationOptions(
-                Get(_command.LlvmMethodLevelVirtualUnwindModel),
-                Get(_command.StackTraceData) switch
-                {
-                    null or "none" => false,
-                    "frames" => true,
-                    "lines" => true,
-                    _ => throw new CommandLineException($"Unknown stack trace data: {Get(_command.StackTraceData)}"),
-                },
+                virtualUnwindModel,
+                stackTracesEnabled,
                 Get(_command.StackTraceData) == "lines",
                 Get(_command.WasmGlobalBase));
+            // TODO-LLVM: pass Int128 by value by default once the whole test matrix passes with it.
+            bool int128ByValue = false;
+            bool console = false, hardwareIntrinsics = true;
+            foreach (string option in Get(_command.CodegenOptions))
+            {
+                if (option.Equals("LlvmInt128ByValue=1", System.StringComparison.OrdinalIgnoreCase))
+                    int128ByValue = true;
+                if (option.Equals("LlvmConsole=horizon", System.StringComparison.OrdinalIgnoreCase))
+                    context.LlvmAlignUnwindPointers = context.Target.Architecture == TargetArchitecture.ARM &&
+                        context.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise;
+                if (option.StartsWith("LlvmConsole=", System.StringComparison.OrdinalIgnoreCase))
+                    console = true;
+                if (option.Equals("EnableHWIntrinsic=0", System.StringComparison.OrdinalIgnoreCase))
+                    hardwareIntrinsics = false;
+            }
+            context.LlvmInt128ByValue = int128ByValue;
+            context.LlvmPairedSingles = context.Target.Architecture == TargetArchitecture.PowerPC && console && hardwareIntrinsics;
+            context.LlvmStructClassifier = LlvmStructClassifiers.Create(context.Target, int128ByValue);
         }
 
         private static void AddInternalLlvmFeatureSwitches(CompilerTypeSystemContext context, Dictionary<string, bool> featureSwitches)
@@ -52,16 +83,6 @@ namespace ILCompiler
             BodySubstitution substitution = BodySubstitution.Create((int)value);
 
             Dictionary<MethodDesc, BodySubstitution> addedSubstitutions = new() { [target] = substitution };
-            if (context.Target.Architecture is TargetArchitecture.X86 or TargetArchitecture.X64)
-            {
-                // System.IO.Hashing assumes PCLMULQDQ also provides the SSE2 byte-shift APIs.
-                // TODO-LLVM: Remove this substitution when the SSE2 family is implemented.
-                MethodDesc hashingSupport = context.GetModuleForSimpleName("System.IO.Hashing", throwIfNotFound: false)
-                    ?.GetType("System.IO.Hashing"u8, "VectorHelper"u8, throwIfNotFound: false)
-                    ?.GetMethod("get_IsSupported"u8, null);
-                if (hashingSupport != null)
-                    addedSubstitutions[hashingSupport] = BodySubstitution.Create(0);
-            }
             substitutions.AppendFrom(new BodyAndFieldSubstitutions(addedSubstitutions, []));
         }
     }

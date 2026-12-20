@@ -23,6 +23,7 @@
 #pragma warning(disable : 4267)
 #pragma warning(disable : 4459)
 #pragma warning(disable : 4702)
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
@@ -135,6 +136,16 @@ inline ArrayRef<T> AsRef(const jitstd::vector<T>& vec)
     return vec.empty() ? ArrayRef<T>() : ArrayRef<T>(&vec[0], vec.size());
 }
 
+// LLVM 23 made getTerminator() assume a terminated block.
+inline Instruction* getTerminatorOrNull(llvm::BasicBlock* block)
+{
+#if LLVM_VERSION_MAJOR >= 23
+    return block->getTerminatorOrNull();
+#else
+    return block->getTerminator();
+#endif
+}
+
 enum HelperFuncInfoFlags
 {
     HFIF_NONE = 0,
@@ -200,6 +211,43 @@ enum CallSiteFacts
     CSF_FUNCLET = 1 << 16,
 };
 
+//------------------------------------------------------------------------
+// FirstNonPhiNode: The first node of a block's range after its PHI
+// definitions, ignoring IL offset nodes among them.
+//
+inline GenTree* FirstNonPhiNode(LIR::Range& range)
+{
+    for (GenTree* node : range)
+    {
+        if (!node->IsPhiNode() && !node->OperIs(GT_IL_OFFSET))
+        {
+            return node;
+        }
+    }
+
+    return nullptr;
+}
+
+//------------------------------------------------------------------------
+// FirstNonPhiOrCatchArgNode: The first node of a block's range after its
+// PHI definitions and catch argument (and its store), ignoring IL offset
+// nodes among them.
+//
+inline GenTree* FirstNonPhiOrCatchArgNode(LIR::Range& range)
+{
+    for (GenTree* node : range)
+    {
+        bool isCatchArg = node->OperIs(GT_CATCH_ARG) ||
+                          (node->OperIs(GT_STORE_LCL_VAR) && node->gtGetOp1()->OperIs(GT_CATCH_ARG));
+        if (!node->IsPhiNode() && !isCatchArg && !node->OperIs(GT_IL_OFFSET))
+        {
+            return node;
+        }
+    }
+
+    return nullptr;
+}
+
 inline CallSiteFacts& operator |=(CallSiteFacts& a, CallSiteFacts b)
 {
     return a = static_cast<CallSiteFacts>(static_cast<int>(a) | static_cast<int>(b));
@@ -262,22 +310,47 @@ struct FunctionInfo;
 struct InlineeDebugInfo;
 
 class TypeDebugInfoModule;
+// The regions of memory that LLVM is told apart by type-based alias metadata. Two accesses tagged with different
+// regions never alias. Only accesses whose region is known are tagged, the rest may alias anything.
+enum class LlvmMemoryRegion : uint8_t
+{
+    Heap,        // Memory managed code reaches through a pointer: objects, statics, and the frame of an address-exposed local
+    Shadow,      // The slot of a local on the shadow frame whose address is never taken
+    RuntimeData, // Runtime state that managed code does not reach through a pointer: the stack limit, the exception flag
+    GcTable,     // The globals the write barrier reads: the heap bounds and the card, bundle and write watch tables
+    GcCard,      // The card, card bundle and write watch table bytes
+    Count
+};
+
+llvm::MDNode* GetMemoryRegionTag(llvm::LLVMContext& context, LlvmMemoryRegion region);
+
 class SingleThreadedCompilationContext
 {
 public:
     CorInfoLlvmSingleThreadedCompilationContextFlags Flags;
     LLVMContext Context;
     Module Module;
+    // The parsed intrinsic recipes (see llvmrecipes.h) by the address of their IR. They belong to the context.
+    llvm::DenseMap<const char*, std::unique_ptr<llvm::Module>> IntrinsicRecipes;
     JitHashTable<CORINFO_CLASS_HANDLE, JitPtrKeyFuncs<CORINFO_CLASS_STRUCT_>, Type*, MallocAllocator> LlvmStructTypesMap = {{}};
     JitHashTable<CORINFO_CLASS_HANDLE, JitPtrKeyFuncs<CORINFO_CLASS_STRUCT_>, StructDesc*, MallocAllocator> StructDescMap = {{}};
+    llvm::DenseMap<llvm::Value*, unsigned> CompactAllocationSizes;
     TypeDebugInfoModule* DebugTypes = nullptr;
     bool ImplicitChecks = false;
+    // The CPU and the features that all of the functions are compiled for. Empty for the target's default.
+    std::string TargetCpu;
+    std::string TargetFeatures;
+    // The module is linked into an executable, together with the runtime that defines the thread locals it uses.
+    bool Executable = false;
 
     SingleThreadedCompilationContext(CorInfoLlvmSingleThreadedCompilationContextFlags flags, StringRef name)
         : Flags(flags)
         , Module(name, Context)
     {
     }
+
+    // NAOT-LLVM: the struct descriptors are owned by the context.
+    ~SingleThreadedCompilationContext();
 
     static CORINFO_LLVM_DEBUG_TYPE_HANDLE EmitDebugTypeInfo(SingleThreadedCompilationContext* context, CORINFO_LLVM_TYPE_DEBUG_INFO* pInfo);
     static CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE EmitDebugMethodDecl(SingleThreadedCompilationContext* context, CORINFO_LLVM_METHOD_DECL_DEBUG_INFO* pInfo);
@@ -294,7 +367,7 @@ private:
     static const unsigned ORIGINAL_SHADOW_STACK_ARG_INDEX = 1;
     static const unsigned MIN_HEAP_OBJ_SIZE = TARGET_POINTER_SIZE * 2;
 
-    void* const m_pEECorInfo; // TODO-LLVM: workaround for not changing the JIT/EE interface.
+    void* const m_pEECorInfo; // TODO-LLVM: workaround for not changing the JIT/EE interface. Remove once these are JIT-EE methods. See issue #397.
     SingleThreadedCompilationContext* const m_context;
     Compiler* const _compiler;
     Compiler::Info* const m_info;
@@ -311,6 +384,9 @@ private:
     // Optimization facts provided by lowering.
     BooleanFact m_anyVirtuallyUnwindableCalleesViaLowering = BooleanFact::Unknown;
     bool m_anyReturnsViaLowering = false;
+
+    // Set by "InsertEntryGcPoll" for codegen: this method calls but does not poll on entry.
+    bool m_disableTailCalls = false;
 
     // Shared between virtual unwind frame insertion and LSSA.
     unsigned m_initialUnwindIndex = UNWIND_INDEX_NONE;
@@ -333,6 +409,8 @@ private:
     JitHashTable<SSAName, SSAName, Value*> _localsMap;
     JitHashTable<ThrowHelperKey, ThrowHelperKey, ThrowHelperCode> m_throwHelperBlocksMap;
     JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_hostImportCalls; // Calls to imports the host may not provide.
+    JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_arrayLengthLoads; // Loads of an array or string length.
+    JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, LlvmMemoryRegion> m_indirRegions; // Known regions of indirections.
     jitstd::vector<PhiPair> m_phiPairs;
     jitstd::vector<std::pair<llvm::CallInst*, llvm::BasicBlock*>> m_tailCalls;
     FunctionInfo* m_functions;
@@ -359,6 +437,7 @@ private:
     InlineeDebugInfoMap* m_inlineeDebugInfoMap = nullptr;
     unsigned m_lineNumberCount;
     CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* m_lineNumbers;
+    llvm::DIFile** m_diFiles = nullptr; // Indexed by "CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO::DocumentIndex".
 
     unsigned _shadowStackLocalsSize = 0;
     unsigned m_shadowStackSsaNum = SsaConfig::RESERVED_SSA_NUM;
@@ -425,6 +504,8 @@ private:
     bool GetSignatureForMethodSymbol(CORINFO_GENERIC_HANDLE symbolHandle, CORINFO_SIG_INFO* pSig,
                                      CorInfoCallConvExtension* convention);
     void AddCodeReloc(void* handle);
+    int GetSymbolOffset(void* handle);
+    int GetCompactAllocationSize(void* handle);
     static bool isVectorCall(CorInfoCallConvExtension convention)
     {
         return convention == static_cast<CorInfoCallConvExtension>(CORINFO_LLVM_VECTORCALL);
@@ -487,6 +568,8 @@ public:
     void AddUnhandledExceptionHandler();
     bool NeedsSingleEntryTryRegions() const;
     void MarkLoopsForGcPolls();
+    bool isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree);
+    void InsertEntryGcPoll();
     void Lower();
 
 private:
@@ -580,8 +663,9 @@ private:
 
     unsigned getShadowFrameSize(unsigned funcIdx) const;
     unsigned getCalleeShadowStackOffset(unsigned funcIdx, bool isTailCall) const;
-    bool canEmitCallAsShadowTailCall(
-        bool callIsInTry, bool callIsInFilter DEBUGARG(const char** pReasonWhyNot = nullptr)) const;
+    bool canEmitCallAsShadowTailCall(bool callIsInTry,
+                                     bool callIsInFilter,
+                                     GenTreeCall* call DEBUGARG(const char** pReasonWhyNot = nullptr)) const;
     bool isPotentialGcSafePoint(GenTree* node) const;
     bool isShadowFrameLocal(LclVarDsc* varDsc) const;
 
@@ -602,6 +686,7 @@ private:
     AllocaInst* createLocalAlloca(LclVarDsc* varDsc, Type* llvmType);
     void initializeBlocks();
     void generateLateProlog();
+    void convertShadowStackCheckToProbe();
     void emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, bool mayStartAboveLimit);
     void generateUnwindBlocks();
     void generateBlocks();
@@ -632,6 +717,8 @@ private:
     void buildCast(GenTreeCast* cast);
     void buildLclHeap(GenTreeUnOp* lclHeap);
     void emitNativeStackOverflowCheck(Value* sizeValue);
+    void emitNativeFrameOverflowCheck();
+    static bool mayStayInMemory(llvm::AllocaInst* allocaInst);
     void emitStackOverflowFailFast(Value* isOverflowValue);
     void buildCmp(GenTreeOp* node);
     void buildCnsDouble(GenTreeDblCon* node);
@@ -661,6 +748,8 @@ private:
     void buildAsyncContinuation(GenTree* node);
     void buildAsyncResumeInfo(GenTreeVal* node);
     void buildJTrue(GenTree* node);
+    llvm::MDNode* getCondBranchWeights(BasicBlock* block);
+    llvm::MDNode* getSwitchWeights(BBswtDesc* switchDesc);
     void buildSwitch(GenTreeUnOp* switchNode);
     void buildNullCheck(GenTreeIndir* nullCheckNode);
     void buildBoundsCheck(GenTreeBoundsChk* boundsCheck);
@@ -676,13 +765,17 @@ private:
     Instruction* emitIndirLoadOrStore(
         GenTreeIndir* indir, Type* llvmType, Value* addrValue, Value* dataValue, bool isUnaligned, bool isAtomic);
     bool isIndirAddressAligned(GenTreeIndir* indir);
+    void annotateIndirLoad(GenTreeIndir* indir, Instruction* load);
+    void setIndirRegion(GenTreeIndir* indir, Instruction* access);
+    void setRegion(Instruction* access, LlvmMemoryRegion region);
+    bool isGcPollTrapLoad(GenTreeIndir* indir);
     void emitVolatileBlockFence(bool isLoad);
     bool orderedVolatileAccesses() const;
     bool isWasm() const
     {
         return m_context->Module.getTargetTriple().isWasm();
     }
-    llvm::MaybeAlign getBlockAccessAlignment() const;
+    llvm::Align getAddressAlignment(GenTree* addr);
     void setLocalFieldAccessAlignment(Value* lclAddrValue, unsigned lclOffs, Instruction* loadOrStore);
 #ifdef FEATURE_SIMD
     void buildCnsVec(GenTreeVecCon* node);
@@ -708,7 +801,26 @@ public:
     {
         return isWasm();
     }
+    bool IsWideVector(CORINFO_CLASS_HANDLE cls, unsigned size) const
+    {
+        if (((size != 32) && (size != 64)) || !m_context->Module.getTargetTriple().isX86() ||
+            !m_info->compCompHnd->isIntrinsicType(cls))
+            return false;
+
+        const char* ns;
+        const char* name = m_info->compCompHnd->getClassNameFromMetadata(cls, &ns);
+        // Vector<T> declares only 128 bits of fields even when ILC widens its
+        // layout. Field promotion would discard the upper lanes during copies.
+        if ((strcmp(ns, "System.Numerics") == 0) && (strcmp(name, "Vector`1") == 0))
+            return true;
+
+        return (strcmp(ns, "System.Runtime.Intrinsics") == 0) &&
+               (strcmp(name, (size == 32) ? "Vector256`1" : "Vector512`1") == 0);
+    }
     bool SupportsNativeVector128() const;
+    bool SupportsVectorFmaEstimate() const;
+    bool UsesConsoleWordShuffle() const;
+    bool PrefersScalarVectorFallback() const;
     bool IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const;
 
 private:
@@ -716,14 +828,22 @@ private:
 
     Value* consumeAddressAndEmitNullCheck(GenTreeIndir* indir);
     void emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenTree* indir));
+    GenTree* getNullCheckBase(GenTree* addr);
     bool isAddressNullOrValid(GenTree* addr);
     void emitAlignmentCheckForAddress(GenTree* addr, Value* addrValue, unsigned alignment DEBUGARG(GenTree* indir));
+    Value* emitAtomicForAddress(GenTree*                             addr,
+                                Value*                               addrValue,
+                                unsigned                             size,
+                                llvm::function_ref<Value*(llvm::Align)> emitAtomic DEBUGARG(GenTree* node));
+    bool atomicsAcceptMisalignedAddresses() const;
     bool isAddressAligned(GenTree* addr, unsigned alignment);
 
     Value* consumeInitVal(GenTree* initVal, uint8_t* pValue);
-    void consumeInitValAndEmitInitBlk(GenTree* initVal, Value* addrValue, ClassLayout* layout, bool isVolatile = false);
-    void storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layout, bool isVolatile = false);
-    void emitMemSet(Value* addr, uint8_t value, unsigned size, bool isVolatile = false);
+    void consumeInitValAndEmitInitBlk(
+        GenTree* initVal, Value* addrValue, ClassLayout* layout, llvm::Align alignment, bool isVolatile = false);
+    void storeObjAtAddress(
+        Value* baseAddress, Value* data, ClassLayout* layout, llvm::Align alignment, bool isVolatile = false);
+    void emitMemSet(Value* addr, uint8_t value, unsigned size, llvm::Align alignment, bool isVolatile = false);
 
     void emitJumpToThrowHelper(Value* jumpCondValue, CorInfoHelpFunc helperFunc DEBUGARG(GenTree* nodeThrowing));
     bool tryEmitFaultingLoad(GenTreeIndir* indir);
@@ -746,9 +866,11 @@ private:
     CallSiteFacts getCallSiteFactsForCall(GenTreeCall* call);
     CallSiteFacts getCallSiteFactsForHelper(CorInfoHelpFunc helperFunc);
     void annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc);
+    void annotateHelperCallSite(CorInfoHelpFunc helperFunc, llvm::CallBase* callValue);
     Function* getOrCreateKnownLlvmFunction(StringRef name,
         std::function<FunctionType* ()> createFunctionType,
-        std::function<void(Function*)> annotateFunction = [](Function*) {});
+        std::function<void(Function*)> annotateFunction = [](Function*) {},
+        bool isNativeSymbol = false);
 
     EHRegionInfo& getEHRegionInfo(unsigned ehIndex);
     llvm::BasicBlock* getUnwindLlvmBlockForCurrentInvoke();
@@ -805,6 +927,7 @@ private:
 public:
     GenTree* TryImportLog2(GenTree* operand, var_types type, var_types retType);
     bool KeepIntrinsicCall(GenTreeCall* call);
+    void* GetArrayInitializationData(CORINFO_FIELD_HANDLE field, unsigned size, unsigned elementSize);
     bool IsUnsupportedPInvokeCallConv(CorInfoCallConvExtension callConv) const;
     bool IsMustTailCandidate(GenTreeCall* call);
     bool IsLlvmIntrinsic(NamedIntrinsic intrinsicName) const;
@@ -831,11 +954,13 @@ private:
 
     void finalizeDebugInfo();
 
-    static unsigned getLineNumberForILOffset(
+    static CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* getLineNumberForILOffset(
         CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* lineNumbers, unsigned lineNumberCount, unsigned ilOffset);
     InlineeDebugInfo* getInlineeDebugInfo(InlineContext* inlineContext);
     llvm::DISubprogram* getCurrentDebugFunction();
     llvm::DILocation* getDebugLocation(const DebugInfo& debugInfo);
+    llvm::DILocation* getDebugLocation(
+        unsigned lineNo, llvm::DISubprogram* function, llvm::DIFile* file, llvm::DILocation* inlinedAt = nullptr);
     llvm::DILocation* getDebugLocation(unsigned lineNo);
     void resetDebugLocationForFunction(unsigned funcIdx);
     llvm::DILocation* getArtificialDebugLocation();

@@ -41,9 +41,41 @@ GPTR_DECL(MethodTable, g_pFreeObjectEEType);
 
 GPTR_IMPL(Thread, g_pFinalizerThread);
 
+// TODO-LLVM: single-threaded WebAssembly finalizes inline instead of on a finalizer thread; remove once NativeAOT supports single-threaded finalization natively. See issue #417.
 // NAOT-LLVM: only single-threaded WebAssembly runs finalizers inline after a collection.
 #if defined(TARGET_LLVM) && !defined(FEATURE_LLVM_MANAGED_THREADS)
 void FinalizeFinalizableObjects();
+extern bool g_FinalizationRequestPending;
+
+// NAOT-LLVM: runs the finalizers a collection made pending, like the fast allocation helpers do. The result is kept
+// reported to the GC across the finalizers. Called in cooperative mode; returns in preemptive mode.
+static void EnablePreemptiveModeAndFinalize(Thread* pThread, Object** pResult)
+{
+    if (!g_FinalizationRequestPending)
+    {
+        pThread->EnablePreemptiveMode();
+        return;
+    }
+
+    GCFrameRegistration gc;
+    gc.m_pThread = pThread;
+    gc.m_pObjRefs = (void**)pResult;
+    gc.m_numObjRefs = 1;
+    gc.m_MaybeInterior = 0;
+    pThread->PushGCFrameRegistration(&gc);
+
+    pThread->EnablePreemptiveMode();
+    FinalizeFinalizableObjects();
+    pThread->DisablePreemptiveMode();
+
+    pThread->PopGCFrameRegistration(&gc);
+    pThread->EnablePreemptiveMode();
+}
+#else
+static void EnablePreemptiveModeAndFinalize(Thread* pThread, Object**)
+{
+    pThread->EnablePreemptiveMode();
+}
 #endif
 
 bool RhInitializeFinalization();
@@ -90,8 +122,14 @@ bool InitializeGC()
     {
 #ifdef TARGET_LLVM
         // NAOT-LLVM: say why the app is about to exit.
+#ifdef NAOT_NDS_INTEGER_IO
+        // NAOT-LLVM: Avoid linking the floating-point formatter on DS.
+        fiprintf(stderr, "GC heap initialization failed with HRESULT 0x%08X%s.\n", (unsigned int)hr,
+            (hr == E_OUTOFMEMORY) ? " (out of memory)" : "");
+#else
         fprintf(stderr, "GC heap initialization failed with HRESULT 0x%08X%s.\n", (unsigned int)hr,
             (hr == E_OUTOFMEMORY) ? " (out of memory)" : "");
+#endif
 #endif // TARGET_LLVM
         return false;
     }
@@ -118,9 +156,16 @@ bool InitializeGC()
 
 void MethodTable::InitializeAsGcFreeType()
 {
-    m_uFlags = ParameterizedEEType | HasComponentSizeFlag;
-    m_usComponentSize = 1;
+    // TODO-LLVM: writes the component size through the flags word; remove once the GC and MethodTable layout support
+    // big-endian targets. See issue #396.
+    // NAOT-LLVM: the component size (1) is the low half of m_uFlags, in either byte order.
+    m_uFlags = ParameterizedEEType | HasComponentSizeFlag | 1;
+    // NAOT-LLVM: A free array has no preheader in the compact heap.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    m_uBaseSize = sizeof(Array);
+#else
     m_uBaseSize = sizeof(Array) + SYNC_BLOCK_SKEW;
+#endif
 }
 
 EXTERN_C void QCALLTYPE RhCollect(uint32_t uGeneration, uint32_t uMode, UInt32_BOOL lowMemoryP)
@@ -137,8 +182,16 @@ EXTERN_C void QCALLTYPE RhCollect(uint32_t uGeneration, uint32_t uMode, UInt32_B
 
     pCurThread->EnablePreemptiveMode();
 
+// TODO-LLVM: single-threaded WebAssembly finalizes inline instead of on a finalizer thread; remove once NativeAOT supports single-threaded finalization natively. See issue #417.
 #if defined(TARGET_LLVM) && !defined(FEATURE_LLVM_MANAGED_THREADS)
     FinalizeFinalizableObjects();
+#elif defined(TARGET_HORIZON)
+    // TODO-LLVM: yields to the finalizer after an explicit collection because the scheduler does not time-slice;
+    //   remove once the finalizer wait escalates like YieldThread should. See issue #434.
+    // NAOT-LLVM: Horizon does not time-slice. A loop of explicit collections
+    // can starve the finalizer thread. Yield only after leaving cooperative mode.
+    if (GCHeapUtilities::GetGCHeap()->GetNumberOfFinalizable() != 0)
+        PalSwitchToThread();
 #endif
 }
 
@@ -454,6 +507,7 @@ EXTERN_C void QCALLTYPE RhEnumerateConfigurationValues(void* configurationContex
 GCHeapHardLimitInfo g_gcHeapHardLimitInfo;
 bool g_gcHeapHardLimitInfoSpecified = false;
 
+// TODO-LLVM: native signature changed to match the managed declaration; remove once upstream declares matching signatures. See issue #420.
 // NAOT-LLVM: a QCall that returns the status, like the managed declaration. Wasm traps on the signature mismatch.
 EXTERN_C int32_t QCALLTYPE RhRefreshMemoryLimit(GCHeapHardLimitInfo heapHardLimitInfo)
 {
@@ -469,6 +523,7 @@ EXTERN_C uint64_t QCALLTYPE RhGetGenerationBudget(int generation)
     return pHeap->GetGenerationBudget(generation);
 }
 
+// TODO-LLVM: native signature changed to match the managed declaration; remove once upstream declares matching signatures. See issue #420.
 // NAOT-LLVM: returns the status, like the managed declaration. Wasm traps on the signature mismatch.
 EXTERN_C int32_t QCALLTYPE RhEnableNoGCRegionCallback(NoGCRegionCallbackFinalizerWorkItem* pCallback, int64_t totalSize)
 {
@@ -517,6 +572,11 @@ void FireAllocationSampled(GC_ALLOC_FLAGS flags, size_t size, size_t samplingBud
 #endif
 }
 
+// NAOT-LLVM: Account for the omitted preheader in the managed heap.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+#include "../../gc/embedded/compactheaders.h"
+#endif
+
 static Object* GcAllocInternal(MethodTable* pEEType, uint32_t uFlags, uintptr_t numElements, Thread* pThread)
 {
     ASSERT(!pThread->IsDoNotTriggerGcSet());
@@ -529,6 +589,10 @@ static Object* GcAllocInternal(MethodTable* pEEType, uint32_t uFlags, uintptr_t 
     }
 
     size_t cbSize = pEEType->GetBaseSize();
+    // NAOT-LLVM: See compactheaders.h.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    cbSize -= CompactHeaderSaving(pEEType);
+#endif
 
     if (pEEType->HasComponentSize())
     {
@@ -713,7 +777,7 @@ EXTERN_C void QCALLTYPE RhAllocateNewArray(MethodTable* pArrayEEType, uint32_t n
 
     *pResult = (Array*)GcAllocInternal(pArrayEEType, flags, numElements, pThread);
 
-    pThread->EnablePreemptiveMode();
+    EnablePreemptiveModeAndFinalize(pThread, (Object**)pResult);
 }
 
 EXTERN_C void QCALLTYPE RhAllocateNewObject(MethodTable* pEEType, uint32_t flags, Object** pResult)
@@ -727,7 +791,7 @@ EXTERN_C void QCALLTYPE RhAllocateNewObject(MethodTable* pEEType, uint32_t flags
 
     *pResult = GcAllocInternal(pEEType, flags, 0, pThread);
 
-    pThread->EnablePreemptiveMode();
+    EnablePreemptiveModeAndFinalize(pThread, pResult);
 }
 
 FCIMPL0(int64_t, RhGetTotalPauseDuration)

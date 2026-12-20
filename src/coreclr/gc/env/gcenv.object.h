@@ -70,9 +70,16 @@ public:
 public:
     void InitializeFreeObject()
     {
+        // NAOT-LLVM: The free-array type in the compact GC sample has two words.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+        m_baseSize = 2 * sizeof(void *);
+#else
         m_baseSize = 3 * sizeof(void *);
-        m_flags = MTFlag_HasComponentSize | MTFlag_IsArray;
-        m_componentSize = 1;
+#endif
+        // TODO-LLVM: writes the component size through the flags word; remove once the GC and MethodTable layout
+        // support big-endian targets. See issue #396.
+        // NAOT-LLVM: the component size (1) is the low half of m_flags, in either byte order.
+        m_flags = MTFlag_HasComponentSize | MTFlag_IsArray | 1;
     }
 
     uint32_t GetBaseSize()
@@ -82,7 +89,10 @@ public:
 
     uint16_t RawGetComponentSize()
     {
-        return m_componentSize;
+        // TODO-LLVM: reads the component size through the flags word; remove once the GC and MethodTable layout support
+        // big-endian targets. See issue #396.
+        // NAOT-LLVM: the low half of m_flags, which is not at offset 0 on a big-endian target.
+        return (uint16_t)m_flags;
     }
 
     bool Collectible()
@@ -159,10 +169,20 @@ class Object
     MethodTable * m_pMethTab;
 
 public:
+    // NAOT-LLVM: Only finalization accesses this word on compact heaps.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    ObjHeader* GetHeader()
+    {
+        MethodTable* mt = GetGCSafeMethodTable();
+        _ASSERTE(mt->HasFinalizer());
+        return (ObjHeader*)((uint8_t*)this + mt->GetBaseSize() - sizeof(ObjHeader));
+    }
+#else
     ObjHeader * GetHeader()
     {
         return ((ObjHeader *)this) - 1;
     }
+#endif
 
     MethodTable * RawGetMethodTable() const
     {

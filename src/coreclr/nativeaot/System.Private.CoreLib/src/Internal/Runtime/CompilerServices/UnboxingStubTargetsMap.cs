@@ -10,6 +10,7 @@ using Internal.Runtime.Augments;
 
 namespace Internal.Runtime.CompilerServices
 {
+    // TODO-LLVM: portable lookup of unboxing stub targets through a side table; remove once the runtime can resolve stub targets without decoding code. See issue #418.
     internal unsafe struct UnboxingStubTargetsMap
     {
         private static readonly object s_lock = new();

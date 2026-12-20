@@ -591,6 +591,8 @@ namespace ILCompiler
             Utf8String gcStaticDataName = NodeFactory.NameMangler.NodeMangler.GCStatics(type);
             Utf8String threadStaticDataName = NodeFactory.NameMangler.NodeMangler.ThreadStatics(type);
             bool isNativeAOT = Abi == TargetAbi.NativeAot;
+            // TODO-LLVM: the descriptor is adapted in place for LLVM's DWARF-like model; remove once the descriptor supports consumers
+            // other than CodeView and ELF/Mach-O object writers. See issue #402.
             // NAOT-LLVM: LLVM emits the debug info of all targets from the same (DWARF-like) model, with static fields
             // described individually, not as the static region members of CodeView.
             bool useStaticRegionMembers = NodeFactory.Target.OperatingSystem == TargetOS.Windows && !NodeFactory.Target.IsLlvmCodegen;
@@ -734,6 +736,7 @@ namespace ILCompiler
                 fields[i] = fieldsDescs[i];
             }
 
+            // TODO-LLVM: reorders the statics for LLVM consumers, see above. See issue #402.
             // NAOT-LLVM: "fields" has the statics grouped by kind (non-GC, GC, thread), while "staticsDescs" is in
             // declaration order. Consumers pair the two up sequentially, so put the latter into the same order.
             int GetStaticKindOrder(StaticDataFieldDescriptor desc) =>

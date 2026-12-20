@@ -26,7 +26,7 @@
           Test_Configuration=$(Test_Configuration);
           Test_TargetFramework=$(Test_TargetFramework);
           Test_RuntimeIdentifier=$(Test_RuntimeIdentifier);
-          Test_PackageVersion=$(NetCoreAppCurrentVersion).0-*;
+          Test_PackageVersion=$(NetCoreAppCurrentVersion).*-*;
           Test_RestoreSource=$(Test_RestoreSource);
           Test_RestorePackagesPath=$(Test_RestorePackagesPath);
           Test_HostPackageRuntimeIdentifier=$(Test_HostPackageRuntimeIdentifier);

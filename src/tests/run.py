@@ -86,6 +86,7 @@ Specify the directory where log files are written. Default: `artifacts/log`.
 parser = argparse.ArgumentParser(description=description)
 
 parser.add_argument("-os", dest="host_os", nargs='?', default=None)
+# TODO-LLVM: the test build and run scripts are patched to target WebAssembly and to forward build arguments; remove once the shared scripts support these targets. See issue #422.
 parser.add_argument("-target_os", dest="target_os", nargs='?', default=None)
 parser.add_argument("-arch", dest="arch", nargs='?', default="x64")
 parser.add_argument("-build_type", dest="build_type", nargs='?', default="Debug")
@@ -927,6 +928,7 @@ def setup_args(args):
                                           require_built_product_dir=False)
 
     target_os = coreclr_setup_args.host_os
+    # TODO-LLVM: the test build and run scripts are patched to target WebAssembly and to forward build arguments; remove once the shared scripts support these targets. See issue #422.
     # using the arg target_os always breaks the OSX tests
     if coreclr_setup_args.target_os == "browser":
         target_os = "browser"

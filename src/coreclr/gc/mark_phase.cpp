@@ -1337,7 +1337,8 @@ size_t& gc_heap::promoted_bytes (int thread)
 inline
 void gc_heap::add_to_promoted_bytes (uint8_t* object, int thread)
 {
-    size_t obj_size = size (object);
+    // NAOT-LLVM: The mark queue excludes frozen objects.
+    size_t obj_size = collected_size (object);
     add_to_promoted_bytes (object, obj_size, thread);
 }
 
@@ -1765,14 +1766,16 @@ void gc_heap::mark_object_simple1 (uint8_t* oo, uint8_t* start THREAD_NUMBER_DCL
                 --mark_stack_tos;
                 goto next_level;
             }
-            else if (!partial_p (oo) && ((s = size (oo)) < (partial_size_th*sizeof (uint8_t*))))
+            // NAOT-LLVM: The mark queue excludes frozen objects.
+            else if (!partial_p (oo) && ((s = collected_size (oo)) < (partial_size_th*sizeof (uint8_t*))))
             {
                 BOOL overflow_p = FALSE;
 
                 if (mark_stack_tos + (s) /sizeof (uint8_t*) >= (mark_stack_limit  - 1))
                 {
                     size_t num_components = ((method_table(oo))->HasComponentSize() ? ((CObjectHeader*)oo)->GetNumComponents() : 0);
-                    if (mark_stack_tos + CGCDesc::GetNumPointers(method_table(oo), s, num_components) >= (mark_stack_limit - 1))
+                    // NAOT-LLVM: The GC series still encode logical sizes.
+                    if (mark_stack_tos + CGCDesc::GetNumPointers(method_table(oo), gc_series_size(method_table(oo), oo, s), num_components) >= (mark_stack_limit - 1))
                     {
                         overflow_p = TRUE;
                     }

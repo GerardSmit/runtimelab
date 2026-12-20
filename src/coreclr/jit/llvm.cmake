@@ -9,16 +9,19 @@ set(JIT_LLVM_SOURCES
   regMaskTPOps.cpp
   targetllvm.cpp
   llvm.cpp
+  llvmconsole.cpp
   llvmtypes.cpp
   llvmlower.cpp
   llvmlssa.cpp
+  llvmssabuilder.cpp
   llvmabi.cpp
   llvmcodegen.cpp
   llvminline.cpp
   llvmdebuginfo.cpp
   llvmsimd.cpp
 )
-set(JIT_LLVM_HEADERS llvm.h llvmabi.h llvmtypes.h targetllvm.h)
+set_source_files_properties(llvmconsole.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set(JIT_LLVM_HEADERS llvmconsole.h llvm.h llvmabi.h llvmtypes.h targetllvm.h)
 convert_to_absolute_path(JIT_LLVM_SOURCES ${JIT_LLVM_SOURCES})
 convert_to_absolute_path(JIT_LLVM_HEADERS ${JIT_LLVM_HEADERS})
 
@@ -33,16 +36,26 @@ function(create_llvm_jits)
   find_package(LLVM REQUIRED CONFIG PATHS $ENV{LLVM_CMAKE_CONFIG} NO_DEFAULT_PATH)
   separate_arguments(LLVM_DEFINITIONS)
   # The JIT also assembles ILC's data and stubs into bitcode.
-  llvm_map_components_to_libnames(llvm_libs core bitwriter asmparser)
+  llvm_map_components_to_libnames(llvm_libs core bitwriter asmparser instcombine)
 
   foreach(width IN ITEMS 32 64)
     set(jit clrjit_universal_llvm${width}_${ARCH_HOST_NAME})
     create_standalone_jit(TARGET ${jit} OS universal ARCH llvm${width} CMAKE_CXX_STANDARD 17)
     # LLVM is built without /guard:ehcont.
     set_target_properties(${jit} PROPERTIES CLR_EH_CONTINUATION OFF)
+    if (MSVC)
+      # NAOT-LLVM: LLVM's IR objects break at run time under /sdl (IRBuilder::CreatePHI fails), and the LLVM headers
+      # trip C4624 (implicitly deleted destructor) and C4146 (unary minus on an unsigned value).
+      target_compile_options(${jit} PRIVATE /sdl- /wd4624 /wd4146)
+    endif()
     target_include_directories(${jit} PRIVATE "../tools/Common/JitInterface" ${LLVM_INCLUDE_DIRS})
     # Both JITs support vector IR. The target triple or WebAssembly simd128 option enables it.
     target_compile_definitions(${jit} PRIVATE ${LLVM_DEFINITIONS} FEATURE_SIMD FEATURE_HW_INTRINSICS)
+    if(width EQUAL 32 AND "PowerPC" IN_LIST LLVM_TARGETS_TO_BUILD AND "Mips" IN_LIST LLVM_TARGETS_TO_BUILD AND "ARM" IN_LIST LLVM_TARGETS_TO_BUILD)
+      llvm_map_components_to_libnames(console_libs passes ARMCodeGen PowerPCCodeGen PowerPCAsmParser MipsCodeGen)
+      target_compile_definitions(${jit} PRIVATE FEATURE_LLVM_CONSOLE_OBJECTS)
+      target_link_libraries(${jit} PRIVATE ${console_libs})
+    endif()
     target_link_libraries(${jit} PRIVATE ${llvm_libs})
     install_clr(TARGETS ${jit} DESTINATIONS . COMPONENT llvmjit)
   endforeach()

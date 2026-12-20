@@ -23,6 +23,24 @@ namespace Microsoft.Interop.JavaScript
         private static readonly SymbolDisplayFormat s_localFullTypeNameFormat = new(
             typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces);
 
+        // NAOT-LLVM: the entry point handling only applies when the thunk class (a hidden "Compile" item of the build
+        // integration) is part of this compilation. Other assemblies, or other targets, have no such class.
+        private static bool HasAsyncEntryPointThunk(Compilation compilation)
+        {
+            INamedTypeSymbol? thunkClass = compilation.Assembly.GetTypeByMetadataName(
+                $"{AsyncEntryPointThunkClassNamespace}.{AsyncEntryPointThunkClassName}");
+            return thunkClass is not null && thunkClass.Locations.Any(static l => l.IsInSource);
+        }
+
+        // Writes the name as the identifier it needs to be in code: "@" in front of the keywords.
+        private static string EscapeIdentifier(string name) =>
+            SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None
+                ? "@" + name
+                : name;
+
+        private static string EscapeNamespace(string name) =>
+            string.Join(".", name.Split('.').Select(EscapeIdentifier));
+
         private static AsyncEntryPointInfo GetAsyncEntryPointInfo(Compilation compilation, CancellationToken cancellationToken)
         {
             IMethodSymbol? symbol = compilation.GetEntryPoint(cancellationToken);
@@ -57,6 +75,7 @@ namespace Microsoft.Interop.JavaScript
             bool isAccessible = symbol.DeclaredAccessibility is
                 Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
             bool isTopLevelEntryPoint = symbol.Name == WellKnownMemberNames.TopLevelStatementsEntryPointMethodName;
+            string declarationKeyword = "class";
 
             // Note that the top-level entry point type is in fact partial, so there can be explicit syntax
             // references to it in the compilation. That is why we check the method name above.
@@ -71,7 +90,17 @@ namespace Microsoft.Interop.JavaScript
                     return null;
                 }
 
-                if (!declSyntax.Modifiers.Any(SyntaxKind.PartialKeyword))
+                // The other part of the type has to be the same kind of declaration as the part of the user.
+                declarationKeyword = declSyntax.Kind() switch
+                {
+                    SyntaxKind.StructDeclaration => "struct",
+                    SyntaxKind.InterfaceDeclaration => "interface",
+                    SyntaxKind.RecordDeclaration => "record",
+                    SyntaxKind.RecordStructDeclaration => "record struct",
+                    _ => "class"
+                };
+
+                if (!declSyntaxRefs.Any(r => r.GetSyntax(cancellationToken) is TypeDeclarationSyntax part && part.Modifiers.Any(SyntaxKind.PartialKeyword)))
                 {
                     DiagnosticInfo error = containingType.CreateDiagnosticInfo(
                         GeneratorDiagnostics.PrivateEntryPointDefinedInNotPartialClass,
@@ -102,7 +131,8 @@ namespace Microsoft.Interop.JavaScript
                 symbol.Name,
                 returnSigType,
                 argsSigType,
-                access);
+                access,
+                declarationKeyword);
         }
 
         private static string GenerateAsyncEntryPointInfoSource(AsyncEntryPointInfo info)
@@ -125,9 +155,12 @@ namespace Microsoft.Interop.JavaScript
             string methodArgsTrailing = info.ArgumentType is EntryPointSigType.None ? "" : $", {methodArgs}";
             string methodSigArgs = info.ArgumentType is EntryPointSigType.None ? "" : $"string[] {methodArgs}";
             string methodSigArgsTrailing = info.ArgumentType is EntryPointSigType.None ? "" : $", {methodSigArgs}";
+            string typeName = EscapeIdentifier(info.TypeName);
+            string methodName = EscapeIdentifier(info.MethodName);
+            string typeNamespace = EscapeNamespace(info.TypeNamespace);
             string entryPointTypeFullName = info.TypeNamespace is not ""
-                ? $"global::{info.TypeNamespace}.{info.TypeName}"
-                : $"global::{info.TypeName}";
+                ? $"global::{typeNamespace}.{typeName}"
+                : $"global::{typeName}";
 
             string fptrValue;
             string thunkCode = "";
@@ -135,16 +168,16 @@ namespace Microsoft.Interop.JavaScript
             switch (info.Access)
             {
                 case EntryPointAccessType.Direct:
-                    fptrValue = $"(delegate*<{fptrSigArgs}{langRetType}>)&{entryPointTypeFullName}.{info.MethodName}";
+                    fptrValue = $"(delegate*<{fptrSigArgs}{langRetType}>)&{entryPointTypeFullName}.{methodName}";
                     break;
 
                 case EntryPointAccessType.Indirect:
                     fptrValue = $"{entryPointTypeFullName}.GetUserDefinedEntryPointMethodAddress()";
                     globalCode = $@"
-{(info.TypeNamespace is not "" ? $"namespace {info.TypeNamespace}\n{{" : "")}
-    partial class {info.TypeName}
+{(info.TypeNamespace is not "" ? $"namespace {typeNamespace}\n{{" : "")}
+    partial {info.DeclarationKeyword} {typeName}
     {{
-        internal static unsafe delegate*<{fptrSigArgs}{langRetType}> GetUserDefinedEntryPointMethodAddress() => &{info.MethodName};
+        internal static unsafe delegate*<{fptrSigArgs}{langRetType}> GetUserDefinedEntryPointMethodAddress() => &{methodName};
     }}
 {(info.TypeNamespace is not "" ? "}" : "")}";
                     break;
@@ -155,7 +188,7 @@ namespace Microsoft.Interop.JavaScript
         private static {langRetType} InvokeUserEntryPoint({methodSigArgs}) => UserEntryPoint(default{methodArgsTrailing});
 
         [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = ""{info.MethodName}"")]
-        private static extern {langRetType} UserEntryPoint({info.TypeName} _{methodSigArgsTrailing});";
+        private static extern {langRetType} UserEntryPoint({typeName} _{methodSigArgsTrailing});";
                     break;
 
                 default:
@@ -196,9 +229,10 @@ namespace {AsyncEntryPointThunkClassNamespace}
             EntryPointSigType ReturnType,
             EntryPointSigType ArgumentType,
             EntryPointAccessType Access,
+            string DeclarationKeyword,
             DiagnosticInfo Error = null)
         {
-            public AsyncEntryPointInfo(DiagnosticInfo error) : this(null, null, null, default, default, default, error) { }
+            public AsyncEntryPointInfo(DiagnosticInfo error) : this(null, null, null, default, default, default, null, error) { }
         }
 
         private enum EntryPointSigType

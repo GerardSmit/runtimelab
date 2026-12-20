@@ -52,6 +52,7 @@ def run_wasm_debugging_tests(debugger):
     test_inlined_code(target, process, thread)
     test_funclets(target, process, thread)
     test_static_fields(target, process, thread)
+    test_multiple_documents(target, process, thread)
 
     if all_tests_passed:
         print('==== All WASM debugging tests passed ====')
@@ -308,6 +309,39 @@ def test_static_fields(target, process, thread):
         fail_test(f'"ThreadStaticInt" is not declared in "{static_fields_type}"')
         return
     pass_test()
+
+def test_multiple_documents(target, process, thread):
+    start_test('test_multiple_documents')
+    # Code with "#line" directives is attributed to the document they name, including code inlined from another method.
+    continue_process(target, process)
+    if not check_frame(thread.GetFrameAtIndex(1), 'DocumentsCallee', 2001, [('value', '3'), ('tripled', '9')]):
+        return
+    if not check_file(thread.GetFrameAtIndex(1), 'WasmDebuggingRedirected.cs'):
+        return
+    if not check_frame(thread.GetFrameAtIndex(2), 'TestMultipleDocuments', 15, []):
+        return
+    if not check_file(thread.GetFrameAtIndex(2), 'WasmDebuggingDocuments.cs'):
+        return
+
+    continue_process(target, process)
+    if not check_frame(thread.GetSelectedFrame(), 'TestMultipleDocuments', 16, [('result', '10')]):
+        return
+    if not check_file(thread.GetSelectedFrame(), 'WasmDebuggingDocuments.cs'):
+        return
+
+    continue_process(target, process)
+    if not check_frame(thread.GetSelectedFrame(), 'TestMultipleDocuments', 3001, [('result', '11')]):
+        return
+    if not check_file(thread.GetSelectedFrame(), 'WasmDebuggingRedirected.cs'):
+        return
+    pass_test()
+
+def check_file(frame, file_name):
+    actual_file_name = frame.line_entry.file.basename
+    if actual_file_name != file_name:
+        fail_test(f'unexpected file: "{actual_file_name}" (expected "{file_name}")')
+        return False
+    return True
 
 def check_frame(frame, function_name, line, expected_values):
     print(f'Inspecting: {frame}')

@@ -140,7 +140,8 @@ EXTERN_C int64_t F_CALL_CONV RhpLLsh(int64_t i, int32_t j)
 
 #endif // HOST_ARM
 
-#ifdef HOST_X86
+// NAOT-LLVM: LLVM-compiled CoreLib calls the C library math functions directly.
+#if defined(HOST_X86) && !defined(TARGET_LLVM)
 
 #undef min
 #undef max

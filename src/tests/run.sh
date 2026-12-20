@@ -120,6 +120,7 @@ do
         android)
             buildOS="android"
             ;;
+        # TODO-LLVM: the test build and run scripts are patched to target WebAssembly and to forward build arguments; remove once the shared scripts support these targets. See issue #422.
         browser)
             buildOS="browser"
             ;;

@@ -1689,6 +1689,17 @@ bool Compiler::fgVNBasedIntrinsicExpansionForCall_ReadUtf8(BasicBlock** pBlock, 
 
     assert(call->gtArgs.CountUserArgs() == 4);
 
+#ifdef TARGET_LLVM
+    // TODO-LLVM: skips the expansion on big-endian targets; remove once the JIT supports a target byte order that
+    // differs from the host. See issue #394.
+    // NAOT-LLVM: the expansion converts the characters and stores the bytes in host order.
+    if (JitConfig.JitBigEndian() != 0)
+    {
+        JITDUMP("ReadUtf8: big-endian target - bail out.\n")
+        return false;
+    }
+#endif // TARGET_LLVM
+
     GenTree* srcPtr = call->gtArgs.GetUserArgByIndex(0)->GetNode();
 
     // We're interested in a case when srcPtr is a string literal and srcLen is a constant

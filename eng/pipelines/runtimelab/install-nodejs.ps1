@@ -1,6 +1,6 @@
 $InstallPath = $Args[0]
 . $PSScriptRoot/ci-variables.ps1
-$NodeJSVersion = "v20.2.0"
+$NodeJSVersion = (Get-ToolsConfig).node.version
 
 $HostArch = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant()
 if ($IsWindows)
@@ -20,30 +20,7 @@ if (!(Test-Path $InstallPath))
     mkdir $InstallPath
 }
 
-$RetryCount = 10
-$RetryInterval = 10
-
-while ($RetryCount -gt 0)
-{
-    try
-    {
-        $RetryCount--
-        Invoke-WebRequest -Uri "https://nodejs.org/dist/$NodeJSVersion/$NodeJSZipName" -OutFile "$InstallPath\$NodeJSZipName"
-        break
-    }
-    catch [System.Net.WebException]
-    {
-        Write-Host "Invoke-WebRequest failed with: $_"
-        Write-Host "Retrying in $RetryInterval seconds; $RetryCount retries remaining"
-        Start-Sleep -Seconds $RetryInterval
-    }
-}
-
-if ($RetryCount -le 0)
-{
-    Write-Host "All retries exhausted; exiting with error"
-    exit 1
-}
+Save-VerifiedDownload -Uri "https://nodejs.org/dist/$NodeJSVersion/$NodeJSZipName" -OutFile "$InstallPath\$NodeJSZipName"
 
 if ($IsWindows)
 {

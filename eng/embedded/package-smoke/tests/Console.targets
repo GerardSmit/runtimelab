@@ -1,0 +1,25 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Determinism'">
+    <!-- The LLVM backend writes a set of objects. Select the multi-file comparison. -->
+    <DefineConstants>$(DefineConstants);CODEGEN_WASM</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Preinitialization' or '$(MSBuildProjectName)' == 'Reflection'">
+    <DefineConstants>$(DefineConstants);SMOKE_UNHANDLED</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'LlvmDiagnostics' and '$(MSBuildProjectName)' != 'AttributeTrimming'">
+    <Compile Include="$(MSBuildThisFileDirectory)Console.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'UnitTests' or '$(MSBuildProjectName)' == 'DynamicGenerics'">
+    <DefineConstants>$(DefineConstants);EMBEDDED_LLVM</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'UnitTests' or '$(MSBuildProjectName)' == 'StackTraceMetadata'">
+    <!-- Keep sequence points available to cross-host ILC for line and call site tests. -->
+    <DebugType>embedded</DebugType>
+    <EmbedAllSources>false</EmbedAllSources>
+    <EmbedUntrackedSources>false</EmbedUntrackedSources>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'UnitTests'">
+    <ProjectReference Remove="LlvmBlockAccess.IL.ilproj" />
+    <Reference Include="LlvmBlockAccess.IL" HintPath="$(ArtifactsPath)/LlvmBlockAccess.IL.dll" />
+  </ItemGroup>
+</Project>

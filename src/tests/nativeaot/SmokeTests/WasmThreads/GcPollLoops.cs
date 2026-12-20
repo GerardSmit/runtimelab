@@ -34,6 +34,16 @@ public static class Program
         Run(nameof(UsingAtLoopEndMinOpts), UsingAtLoopEndMinOpts, Progress, SetStop);
         Run(nameof(UsingAtLoopEnd), UsingAtLoopEnd, Progress, SetStop);
 
+        // Recursion has no back edges. Each of these calls itself twice, so it
+        // runs until stopped without its depth growing, and polls only if the
+        // methods that can make several calls poll on entry.
+        Run(nameof(TreeRecursion), TreeRecursion, Progress, SetStop);
+        Run(nameof(TreeRecursionMinOpts), TreeRecursionMinOpts, Progress, SetStop);
+        Run(nameof(TreeRecursionWithRefs), TreeRecursionWithRefs, Progress, SetStop);
+        Run(nameof(MutualRecursion), MutualRecursion, Progress, SetStop);
+        Run(nameof(VirtualRecursion), VirtualRecursion, Progress, SetStop);
+        Run(nameof(DelegateRecursion), DelegateRecursion, Progress, SetStop);
+
         Console.WriteLine(s_failed == 0 ? "All passed" : $"{s_failed} failed");
         return s_failed == 0 ? 100 : 1;
     }
@@ -121,6 +131,153 @@ public static class Program
             }
         }
         return sum;
+    }
+
+    // Deep enough to never finish: 2^48 leaves.
+    private const int RecursionDepth = 48;
+
+    private static int TreeRecursion(int[] arr)
+    {
+        Tree(RecursionDepth);
+        return 0;
+    }
+
+    // Updating the counter after the calls keeps them from being tail calls.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Tree(int depth)
+    {
+        if (depth == 0 || Volatile.Read(ref s_stop) != 0)
+        {
+            return;
+        }
+
+        Tree(depth - 1);
+        Tree(depth - 1);
+        s_counter++;
+    }
+
+    private static int TreeRecursionMinOpts(int[] arr)
+    {
+        TreeMinOpts(RecursionDepth);
+        return 0;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
+    private static void TreeMinOpts(int depth)
+    {
+        if (depth == 0 || Volatile.Read(ref s_stop) != 0)
+        {
+            return;
+        }
+
+        TreeMinOpts(depth - 1);
+        TreeMinOpts(depth - 1);
+        s_counter++;
+    }
+
+    private static int TreeRecursionWithRefs(int[] arr) => TreeWithRefs(arr, RecursionDepth);
+
+    // The array stays live across both calls, so the GC must find it on the shadow stack.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int TreeWithRefs(int[] arr, int depth)
+    {
+        if (depth == 0 || Volatile.Read(ref s_stop) != 0)
+        {
+            return arr[depth & 7];
+        }
+
+        int sum = TreeWithRefs(arr, depth - 1);
+        sum += TreeWithRefs(arr, depth - 1);
+        s_counter++;
+        return sum + arr[depth & 7];
+    }
+
+    private static int MutualRecursion(int[] arr)
+    {
+        Ping(RecursionDepth);
+        return 0;
+    }
+
+    // Each calls the other once, so neither method calls itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Ping(int depth)
+    {
+        if (depth == 0 || Volatile.Read(ref s_stop) != 0)
+        {
+            return;
+        }
+
+        Pong(depth - 1);
+        Pong(depth - 1);
+        s_counter++;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Pong(int depth)
+    {
+        Ping(depth);
+        s_counter++;
+    }
+
+    private interface IVisitor
+    {
+        void Visit(int depth);
+    }
+
+    private sealed class Left : IVisitor
+    {
+        public IVisitor Next;
+
+        public void Visit(int depth)
+        {
+            if (depth == 0 || Volatile.Read(ref s_stop) != 0)
+            {
+                return;
+            }
+
+            Next.Visit(depth - 1);
+            Next.Visit(depth - 1);
+            s_counter++;
+        }
+    }
+
+    private sealed class Right : IVisitor
+    {
+        public IVisitor Next;
+
+        public void Visit(int depth)
+        {
+            Next.Visit(depth);
+            s_counter++;
+        }
+    }
+
+    private static int VirtualRecursion(int[] arr)
+    {
+        var left = new Left();
+        var right = new Right { Next = left };
+        left.Next = right;
+        ((IVisitor)left).Visit(RecursionDepth);
+        return 0;
+    }
+
+    private static Action<int> s_delegate;
+
+    private static int DelegateRecursion(int[] arr)
+    {
+        s_delegate = depth =>
+        {
+            if (depth == 0 || Volatile.Read(ref s_stop) != 0)
+            {
+                return;
+            }
+
+            s_delegate(depth - 1);
+            s_delegate(depth - 1);
+            s_counter++;
+        };
+        s_delegate(RecursionDepth);
+        return 0;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]

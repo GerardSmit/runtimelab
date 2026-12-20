@@ -25,6 +25,8 @@
     <ProjectReference Include="..\ILCompiler.DependencyAnalysisFramework\ILCompiler.DependencyAnalysisFramework.csproj" />
     <ProjectReference Include="..\ILCompiler.MetadataTransform\ILCompiler.MetadataTransform.csproj" />
     <ProjectReference Include="..\ILCompiler.RyuJit\ILCompiler.RyuJit.csproj" />
+    <!-- NAOT-LLVM: the LLVM target configuration (LlvmNativeAbiTests). -->
+    <ProjectReference Include="..\ILCompiler.LLVM\ILCompiler.LLVM.csproj" />
     <ProjectReference Include="..\ILCompiler.TypeSystem\ILCompiler.TypeSystem.csproj" />
 
     <ProjectReference Include="..\..\..\nativeaot\Test.CoreLib\src\Test.CoreLib.csproj">
@@ -40,10 +42,23 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- NAOT-LLVM: the data layout of big-endian targets. -->
+    <Compile Include="BigEndianTests.cs" />
     <Compile Include="DependencyGraphTests.cs" />
     <Compile Include="DevirtualizationTests.cs" />
     <!-- NAOT-LLVM: Check struct passing rules for targets unavailable on the test host. -->
     <Compile Include="LlvmNativeAbiTests.cs" />
+    <!-- NAOT-LLVM: test-intrinsics.ps1 supplies the three target CoreLib assemblies. -->
+    <Compile Include="LlvmIntrinsicTests.cs" Condition="'$(LlvmIntrinsicTestDir)' != ''" />
+    <!-- NAOT-LLVM: Pin the WebAssembly signatures. -->
+    <Compile Include="LlvmWasmAbiTests.cs" />
     <Compile Include="SwiftLoweringTests.cs" />
+    <!-- NAOT-LLVM: The relocation of MSTAT reports is part of the build tasks. -->
+    <Compile Include="MstatRelocatorTests.cs" />
+    <Compile Include="..\ILCompiler.Build.Tasks\MstatRelocator.cs" Link="Build.Tasks\MstatRelocator.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(LlvmIntrinsicTestDir)' != ''">
+    <Compile Include="..\..\Common\TypeSystem\IL\ILReader.cs" Link="ILReader.cs" />
+    <Content Include="$(LlvmIntrinsicTestDir)/*.dll" Link="intrinsics/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

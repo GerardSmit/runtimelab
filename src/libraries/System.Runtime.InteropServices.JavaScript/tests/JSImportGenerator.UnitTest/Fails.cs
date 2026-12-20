@@ -23,9 +23,9 @@ namespace JSImportGenerator.Unit.Tests
 
         [Theory]
         [MemberData(nameof(AsyncEntryPointCodeSnippetsToFail))]
-        public async Task ValidateAsyncEntryPointFailSnippets(string source, string generatorMessage)
+        public void ValidateAsyncEntryPointFailSnippets(string source, string generatorMessage)
         {
-            Compilation comp = await TestUtils.CreateCompilation(source, outputKind: OutputKind.ConsoleApplication, allowUnsafe: true);
+            Compilation comp = JSTestUtils.CreateEntryPointCompilation(source);
             TestUtils.AssertPreSourceGeneratorCompilation(comp);
 
             Compilation newComp = TestUtils.RunGenerators(comp, out var generatorDiags, new Microsoft.Interop.JavaScript.JSExportGenerator());

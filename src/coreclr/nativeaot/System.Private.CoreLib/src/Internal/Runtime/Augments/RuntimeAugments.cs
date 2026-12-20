@@ -634,6 +634,7 @@ namespace Internal.Runtime.Augments
         // if functionPointer points at an import or unboxing stub, find the target of the stub
         public static IntPtr GetCodeTarget(IntPtr functionPointer)
         {
+// TODO-LLVM: portable lookup of unboxing stub targets through a side table; remove once the runtime can resolve stub targets without decoding code. See issue #418.
 #if FEATURE_PORTABLE_GET_UNBOXING_STUB_TARGET
             IntPtr targetFunctionPointer = UnboxingStubTargetsMap.GetTargetOfUnboxingStub(functionPointer);
             return targetFunctionPointer != 0 ? targetFunctionPointer : functionPointer;
@@ -644,6 +645,7 @@ namespace Internal.Runtime.Augments
 
         public static IntPtr GetTargetOfUnboxingAndInstantiatingStub(IntPtr functionPointer)
         {
+// TODO-LLVM: portable lookup of unboxing stub targets through a side table; remove once the runtime can resolve stub targets without decoding code. See issue #418.
 #if FEATURE_PORTABLE_GET_UNBOXING_STUB_TARGET
             return UnboxingStubTargetsMap.GetTargetOfUnboxingAndInstantiatingStub(functionPointer);
 #else

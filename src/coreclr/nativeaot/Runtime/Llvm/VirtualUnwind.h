@@ -5,7 +5,7 @@
 // have a shadow stack argument. Has no real functional importance and
 // serves as simply a marker for such FCalls.
 //
-#define FCIMPL_NO_SS(_rettype, _name, ...) extern "C" _rettype _name(__VA_ARGS__) {
+#define FCIMPL_NO_SS(_rettype, _name, ...) extern "C" _rettype F_CALL_CONV _name(__VA_ARGS__) {
 
 struct SparseVirtualUnwindFrame
 {

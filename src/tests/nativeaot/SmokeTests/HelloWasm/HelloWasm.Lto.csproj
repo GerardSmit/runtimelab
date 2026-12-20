@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- HelloWasm compiled with link-time optimization. -->
+  <PropertyGroup>
+    <IlcLlvmLto>full</IlcLlvmLto>
+    <CLRTestTargetUnsupported Condition="'$(TargetsWasi)' != 'true'">true</CLRTestTargetUnsupported>
+  </PropertyGroup>
+  <Import Project="HelloWasm.props" />
+</Project>

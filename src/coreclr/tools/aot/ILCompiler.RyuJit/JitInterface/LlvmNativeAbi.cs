@@ -68,6 +68,16 @@ namespace Internal.JitInterface
                         _ => Integer(size, pad: true)
                     };
 
+                case TargetArchitecture.PowerPC:
+                    // PowerPC EABI passes aggregates by address and returns up to two words in r3:r4.
+                    // reinterpretStructValue right-justifies odd sizes in the return registers.
+                    return isReturn ? Integer(size, pad: true) : LlvmValueType.Void;
+
+                case TargetArchitecture.Mipsel:
+                    // LLVM's MIPS byval lowering splits o32 arguments between a0-a3 and the stack.
+                    // Even single-field aggregate results use a hidden return buffer.
+                    return LlvmValueType.Void;
+
                 case TargetArchitecture.ARM:
                 case TargetArchitecture.ARM64:
                     // Homogeneous aggregates can use up to four FP/SIMD registers,
@@ -91,7 +101,7 @@ namespace Internal.JitInterface
 
                 default:
                     // TODO-LLVM: Add native classifiers for the remaining architectures.
-                    return LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar
+                    return LlvmMethodAbi.GetPrimitiveTypeForTrivialStruct(type) is TypeDesc scalar
                         ? LlvmAbi.GetTypeForTypeDesc(scalar) : LlvmValueType.Void;
             }
         }

@@ -38,7 +38,7 @@ unsafe partial class Program
         TestInlinedCode(3);
         TestFunclets(4);
         TestStaticFields();
-
+        TestMultipleDocuments(3); // Keeps the line numbers of the code below stable; they are asserted in the .py.
         return 100;
     }
 

@@ -10,6 +10,7 @@
 
 #ifdef HOST_UNIX
 #include <signal.h>
+#include <pthread.h>
 #include "PalCreateDump.h"
 #endif
 
@@ -151,8 +152,22 @@ static void HandleFault(int signal, siginfo_t* info, void* context)
     const struct sigaction* previous = signal == SIGSEGV ? &previousSegv : signal == SIGBUS ? &previousBus : &previousFpe;
     if (previous->sa_handler == SIG_DFL)
     {
-        sigaction(signal, previous, nullptr);
+        // Apply the default action to this delivery only. A debugger can suppress the
+        // signal and let the process continue, which must not lose this handler: later
+        // managed faults would no longer become exceptions. Everything used here is
+        // async-signal-safe.
+        struct sigaction ours;
+        sigset_t unblock, mask;
+        if (sigaction(signal, previous, &ours) != 0)
+            return;
+        sigemptyset(&unblock);
+        sigaddset(&unblock, signal);
+        // The signal is blocked inside the handler. Unblock it so raise delivers it
+        // synchronously instead of leaving it pending until the handler returns.
+        pthread_sigmask(SIG_UNBLOCK, &unblock, &mask);
         raise(signal);
+        pthread_sigmask(SIG_SETMASK, &mask, nullptr);
+        sigaction(signal, &ours, nullptr);
     }
     else if (previous->sa_handler != SIG_IGN)
     {

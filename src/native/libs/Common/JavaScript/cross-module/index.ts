@@ -108,6 +108,10 @@ export function dotnetUpdateInternalsSubscriber() {
             invokeJSFunction: table[5],
             forceDisposeProxies: table[6],
             abortInteropTimers: table[7],
+            // NAOT-LLVM: the JS interop of threaded builds
+            invokeJSImportMT: table[8],
+            installWebWorkerInterop: table[9],
+            uninstallWebWorkerInterop: table[10],
         };
         Object.assign(runtime, runtimerLocal);
     }

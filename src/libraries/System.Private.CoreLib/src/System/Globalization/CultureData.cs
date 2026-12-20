@@ -806,9 +806,7 @@ namespace System.Globalization
                 return null;
             }
 #if TARGET_BROWSER
-#if !NATIVEAOT // TODO-LLVM: https://github.com/dotnet/runtimelab/issues/2557
             culture.JSInitLocaleInfo();
-#endif
 #endif
 
             // We need _sWindowsName to be initialized to know if we're using overrides.

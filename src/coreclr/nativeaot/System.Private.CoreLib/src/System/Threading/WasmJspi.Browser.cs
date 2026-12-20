@@ -27,8 +27,22 @@ namespace System.Threading
         [FeatureSwitchDefinition("System.Threading.WasmJspi.IsSupported")]
         internal static bool IsSupported => AppContext.TryGetSwitch("System.Threading.WasmJspi.IsSupported", out bool isSupported) && isSupported;
 
+        // Whether the current thread is the browser's main thread and runs managed Main, so that a wait can suspend:
+        // only the entry point of the application is a promising export. Code that runs from a callback of JavaScript,
+        // such as a timer or a JSExport, can't suspend.
+        [ThreadStatic]
+        private static bool t_isInMain;
+
+        // Called on the main thread before managed Main starts and after it ends. The entry point of an application
+        // that the JS runtime starts ("DotNetJsApi") calls them around its Main.
+        internal static void OnMainStarting() => t_isInMain = true;
+        internal static void OnMainEnded() => t_isInMain = false;
+
 #if !FEATURE_WASM_MANAGED_THREADS
         private static bool s_waiting;
+
+        // Whether a blocking wait of the current thread suspends the stack.
+        internal static bool CanSuspend => IsSupported && t_isInMain;
 
         // Waits for the task by giving turns of the event loop; returns false when the timeout elapses first.
         internal static bool Wait(Task task, int millisecondsTimeout, CancellationToken cancellationToken)

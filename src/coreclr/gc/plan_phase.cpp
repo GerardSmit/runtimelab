@@ -3254,7 +3254,8 @@ uint8_t* gc_heap::find_next_marked (uint8_t* x, uint8_t* end,
                 dprintf (4, ("-%zx-", (size_t)xl));
                 assert ((size (xl) > 0));
                 background_object_marked (xl, TRUE);
-                xl = xl + Align (size (xl));
+                // NAOT-LLVM: This walk stays in a collected segment.
+                xl = xl + Align (collected_size (xl));
                 Prefetch (xl);
             }
         }
@@ -3265,7 +3266,8 @@ uint8_t* gc_heap::find_next_marked (uint8_t* x, uint8_t* end,
             {
                 dprintf (4, ("-%zx-", (size_t)xl));
                 assert ((size (xl) > 0));
-                xl = xl + Align (size (xl));
+                // NAOT-LLVM: This walk stays in a collected segment.
+                xl = xl + Align (collected_size (xl));
                 Prefetch (xl);
             }
         }
@@ -3950,7 +3952,8 @@ void gc_heap::plan_phase (int condemned_gen_number)
 
                     last_object_in_plug = xl;
 
-                    xl = xl + Align (size (xl));
+                    // NAOT-LLVM: This walk stays in a collected segment.
+                    xl = xl + Align (collected_size (xl));
                     Prefetch (xl);
                 }
 
@@ -3965,7 +3968,8 @@ void gc_heap::plan_phase (int condemned_gen_number)
                     {
                         clear_marked (xl);
                         last_object_in_plug = xl;
-                        size_t extra_size = Align (size (xl));
+                        // NAOT-LLVM: This walk stays in a collected segment.
+                        size_t extra_size = Align (collected_size (xl));
                         xl = xl + extra_size;
                         added_pinning_size = extra_size;
                     }
@@ -4254,7 +4258,13 @@ void gc_heap::plan_phase (int condemned_gen_number)
                                 dprintf (3, ("Ginfo: %zx, %zx, %zx",
                                     *current_plug_gap_start, *(current_plug_gap_start + 1),
                                     *(current_plug_gap_start + 2)));
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+                                // NAOT-LLVM: The short gap length is encoded in the child offset.
+                                m.saved_post_plug_debug.gap = node_gap_size(plug_start);
+                                memcpy (&m.saved_post_plug_debug.record, current_plug_gap_start, sizeof (gap_reloc_pair));
+#else
                                 memcpy (&(m.saved_post_plug_debug), current_plug_gap_start, sizeof (gap_reloc_pair));
+#endif
                             }
                         }
                     }

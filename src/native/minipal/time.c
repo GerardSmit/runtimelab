@@ -59,6 +59,10 @@ uint64_t minipal_get_system_time()
 #include <sys/time.h>
 #include <errno.h>
 #include <sched.h>
+// NAOT-LLVM: The DS reads the hardware tick counter, see minipal_hires_ticks.
+#ifdef TARGET_NDS
+#include <calico/system/tick.h>
+#endif
 #include <unistd.h>
 
 inline static void YieldProcessor(void);
@@ -69,7 +73,9 @@ inline static void YieldProcessor(void)
     __asm__ __volatile__(
         "rep\n"
         "nop");
-#elif defined(HOST_ARM)
+// TODO-LLVM: the embedded platforms whose CPU is not ARM build the runtime with the ARM model; remove once ILC and the
+//   LLVM JIT target MIPS32 and PowerPC32. See issue #428.
+#elif defined(HOST_ARM) && defined(__arm__) && !defined(TARGET_NDS) // NAOT-LLVM: ARM9 has no yield instruction.
     __asm__ __volatile__( "yield");
 #elif defined(HOST_ARM64)
     __asm__ __volatile__(
@@ -97,7 +103,12 @@ int64_t minipal_hires_tick_frequency(void)
 
 int64_t minipal_hires_ticks(void)
 {
-#if HAVE_CLOCK_GETTIME_NSEC_NP
+#if defined(TARGET_NDS)
+    // NAOT-LLVM: Calico newlib lacks CLOCK_MONOTONIC. Scale the remainder separately to avoid overflow.
+    uint64_t ticks = tickGetCount();
+    return (int64_t)((ticks / TICK_FREQ) * tccSecondsToNanoSeconds +
+                     (ticks % TICK_FREQ) * tccSecondsToNanoSeconds / TICK_FREQ);
+#elif HAVE_CLOCK_GETTIME_NSEC_NP
     return (int64_t)clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 #else
     struct timespec ts;
@@ -111,7 +122,9 @@ int64_t minipal_hires_ticks(void)
 
 int64_t minipal_lowres_ticks(void)
 {
-#if HAVE_CLOCK_GETTIME_NSEC_NP
+#if defined(TARGET_NDS)
+    return (int64_t)(tickGetCount() * tccSecondsToMilliSeconds / TICK_FREQ);
+#elif HAVE_CLOCK_GETTIME_NSEC_NP
     return  (int64_t)clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / (int64_t)(tccMilliSecondsToNanoSeconds);
 #else
     struct timespec ts;

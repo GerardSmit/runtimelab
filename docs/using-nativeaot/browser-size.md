@@ -113,6 +113,14 @@ For the Blazor template, the default list saves 11.5 KB of the brotli download (
 
 The compiler favors smaller code over faster code, for example by inlining less. The app can run slower.
 
+### WebAssembly SIMD
+
+```xml
+<WasmEnableSIMD>false</WasmEnableSIMD>
+```
+
+Browser and WASI builds use WebAssembly SIMD by default. It adds 35-41 KB to `dotnet.native.wasm` (0.6-1.4% of the brotli download). In return, span and vector paths run 2 to 10 times faster (`Span.IndexOf` on 16 MiB: 1.7 ms against 17.8 ms), and a Workers request that searches and compares 1 MiB buffers uses 5-6 ms of CPU instead of 44-47 ms. Set the property to `false` only for a runtime without SIMD or when every byte counts and the app does not process much data.
+
 ### Native debug symbols
 
 ```xml
@@ -152,6 +160,18 @@ On by default; to opt out:
 ```
 
 Every type structure (MethodTable) carries a hash code of the type's name, which the runtime uses to look types up. These hash codes are random numbers, so compression can't shrink them. For generic instantiations, arrays, pointers and byrefs, the compiler leaves the hash code out, and the runtime computes it from the hash codes of the components when it is needed. For the Blazor template with the options of this page, this saves 50 KB of the brotli download (3.3%).
+
+### Native stack overflow checks
+
+On by default; to opt out:
+
+```xml
+<ItemGroup>
+  <IlcArg Include="--codegenopt:JitNativeFrameCheckThreshold=FFFFFFFF" />
+</ItemGroup>
+```
+
+Methods that make calls and keep data on the native stack check, at their start, that the native stack has not run out. With the check, deep recursion fails with a stack overflow instead of overwriting the memory below the stack (on WASI, the static data). The check costs about 3.5 bytes per method that has it: 11 KB (0.12%) of the code of the Blazor template. The value is the frame size in bytes, in hexadecimal, up to which methods are not checked. `FFFFFFFF` turns the check off. Only turn it off for code that cannot recurse deeply.
 
 ## Cloudflare Workers
 

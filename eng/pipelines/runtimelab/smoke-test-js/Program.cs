@@ -33,9 +33,15 @@ internal static partial class Program
 
         // The command line also has the entry assembly, as the JS runtime names it.
         string[] commandLineArgs = Environment.GetCommandLineArgs();
-        if (commandLineArgs.Length != 3 || commandLineArgs[0] != "JsSmokeTest.dll" || commandLineArgs[2] != "B")
+        if (commandLineArgs.Length != 3 || commandLineArgs[0] != "JsSmoke-Test.dll" || commandLineArgs[2] != "B")
         {
             return 15;
+        }
+
+        // The library is also called from JS, see "main.mjs".
+        if (Library.LibraryExports.Describe(1) != "library 1")
+        {
+            return 18;
         }
 
         // The data is loaded from a file, not linked in. "fr-FR" is in all of the files, "ja-JP" only in the full one.

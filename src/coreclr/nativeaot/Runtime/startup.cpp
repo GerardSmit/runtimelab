@@ -188,8 +188,6 @@ bool DetectCPUFeatures()
         RhFailFast();
     }
 
-#ifndef TARGET_LLVM
-    // NAOT-LLVM: The LLVM writer emits no additional ISA requirements. Optional features use runtime probes.
     int missingCpuFeatures = g_requiredCpuFeatures & ~cpuFeatures;
 
     if (missingCpuFeatures != 0)
@@ -197,7 +195,6 @@ bool DetectCPUFeatures()
         PalPrintFatalError("\nThe current CPU is missing one or more of the required instruction sets.\n");
         RhFailFast();
     }
-#endif
 
     g_cpuFeatures = cpuFeatures;
 #endif // HOST_X86|| HOST_AMD64 || HOST_ARM64

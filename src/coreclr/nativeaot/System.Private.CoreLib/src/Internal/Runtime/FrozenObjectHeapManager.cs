@@ -19,15 +19,12 @@ namespace Internal.Runtime
         private readonly Lock m_Crst = new Lock(useTrivialWaits: true);
         private FrozenObjectSegment m_CurrentSegment;
 
-#if TARGET_WASM
-        // WASM doesn't support reserving memory so we use a smaller size.
-        private const nuint FOH_SEGMENT_DEFAULT_SIZE = 64 * 1024;
-#else
+#if !FEATURE_PORTABLE_FROZEN_HEAP // NAOT-LLVM: Eagerly allocated segments use smaller sizes.
         // Default size to reserve for a frozen segment
         private const nuint FOH_SEGMENT_DEFAULT_SIZE = 4 * 1024 * 1024;
-#endif
         // Size to commit on demand in that reserved space
         private const nuint FOH_COMMIT_SIZE = 64 * 1024;
+#endif
 
         public T? TryAllocateObject<T>() where T : class
         {
@@ -118,7 +115,7 @@ namespace Internal.Runtime
             {
                 m_Size = sizeHint;
 
-                Debug.Assert(m_Size >= FOH_COMMIT_SIZE);
+                Debug.Assert(m_Size > FOH_COMMIT_SIZE);
                 Debug.Assert(m_Size % FOH_COMMIT_SIZE == 0);
 
                 void* alloc = ClrVirtualReserve(m_Size);

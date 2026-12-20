@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -130,7 +131,16 @@ namespace ILCompiler.ObjectWriter
                 if (index != 0 && partitions[index].Count == 0)
                     return;
                 var writer = new LlvmIrObjectWriter(compilation, sizes);
-                string path = index == 0 ? basePath + ".bc" : $"{basePath}.{index}.bc";
+                if (index == 0 && compilation.Options.IsConsole)
+                {
+                    // Retain a relocation even with --gc-sections. A mixed SDK must fail
+                    // at link time before two allocators can disagree on the heap stride.
+                    string layout = compilation.Options.CompactObjectHeaders ? "Compact" : "Standard";
+                    writer._body.AppendLine($"@Rhp{layout}ObjectHeaders = external constant i8");
+                    writer._body.AppendLine($"@__object_header_layout = private constant ptr @Rhp{layout}ObjectHeaders");
+                    writer._usedGlobals.Add("@__object_header_layout");
+                }
+                string path = (index == 0 ? basePath : $"{basePath}.{index}") + compilation.Options.ModuleExtension;
                 writer.EmitPartition(partitions[index], path);
                 lock (candidates)
                 {
@@ -362,14 +372,8 @@ namespace ILCompiler.ObjectWriter
                 if (reloc.RelocType == RelocType.IMAGE_REL_SYMBOL_SIZE)
                 {
                     // Not a real relocation: the size of the target's data, known at compile time.
-                    unsafe
-                    {
-                        fixed (byte* location = &bytes[reloc.Offset])
-                        {
-                            long sizeAddend = Relocation.ReadValue(reloc.RelocType, location);
-                            Relocation.WriteValue(reloc.RelocType, location, GetSymbolDataSize(reloc.Target) + sizeAddend);
-                        }
-                    }
+                    Span<byte> location = bytes.AsSpan(reloc.Offset, sizeof(int));
+                    WriteInt32(location, GetSymbolDataSize(reloc.Target) + ReadInt32(location));
                     continue;
                 }
 
@@ -392,14 +396,10 @@ namespace ILCompiler.ObjectWriter
 
                 AppendBytes(types, values, bytes, position, reloc.Offset - position);
 
-                long addend;
-                unsafe
-                {
-                    fixed (byte* location = &bytes[reloc.Offset])
-                    {
-                        addend = Relocation.ReadValue(reloc.RelocType, location);
-                    }
-                }
+                // TODO-LLVM: reads addends in the target byte order; remove once ILC and the type system support big-
+                // endian targets. See issue #395.
+                // ObjectDataBuilder wrote the addend in the byte order of the target.
+                long addend = size == 8 ? ReadInt64(bytes.AsSpan(reloc.Offset, size)) : ReadInt32(bytes.AsSpan(reloc.Offset, size));
 
                 if (reloc.RelocType == RelocType.IMAGE_REL_BASED_RELPTR32)
                 {
@@ -481,6 +481,22 @@ namespace ILCompiler.ObjectWriter
             _body.Append(name).Append(hidden ? " = hidden alias i8, " : " = alias i8, ");
             _body.Append(offset == 0 ? $"ptr {globalName}" : $"getelementptr (i8, ptr {globalName}, {_intPtrType} {offset})");
             _body.Append('\n');
+        }
+
+        // TODO-LLVM: reads and writes in the target byte order; remove once ILC and the type system support big-endian
+        // targets. See issue #395.
+        private int ReadInt32(ReadOnlySpan<byte> source) =>
+            _factory.Target.IsLittleEndian ? BinaryPrimitives.ReadInt32LittleEndian(source) : BinaryPrimitives.ReadInt32BigEndian(source);
+
+        private long ReadInt64(ReadOnlySpan<byte> source) =>
+            _factory.Target.IsLittleEndian ? BinaryPrimitives.ReadInt64LittleEndian(source) : BinaryPrimitives.ReadInt64BigEndian(source);
+
+        private void WriteInt32(Span<byte> destination, int value)
+        {
+            if (_factory.Target.IsLittleEndian)
+                BinaryPrimitives.WriteInt32LittleEndian(destination, value);
+            else
+                BinaryPrimitives.WriteInt32BigEndian(destination, value);
         }
 
         private static void AppendBytes(List<string> types, List<string> values, byte[] bytes, int start, int length)

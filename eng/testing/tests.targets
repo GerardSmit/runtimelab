@@ -194,6 +194,7 @@ TEST_ARCH=$(_AndroidArchitecture)
     </PropertyGroup>
 
     <!-- Invoke the run script with the test host as the runtime path. -->
+    <!-- TODO-LLVM: remove once the shared runner scripts do not exit with code 0 on failures. See issue #412. -->
     <!-- We set HELIX_WORKITEM_PAYLOAD to an empty string to prevent the runner script from exiting with code 0 if there's failures -->
     <Exec Command="$(RunTestsCommand)"
           ContinueOnError="true"

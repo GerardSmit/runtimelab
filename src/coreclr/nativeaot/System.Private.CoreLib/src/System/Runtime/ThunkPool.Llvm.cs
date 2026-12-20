@@ -103,7 +103,16 @@ namespace System.Runtime
                 }
 
                 IntPtr thunk = pool.GetThunk(index);
-                _allocatedThunks.Add(thunk, (pool, index));
+                try
+                {
+                    _allocatedThunks.Add(thunk, (pool, index));
+                }
+                catch
+                {
+                    // NAOT-LLVM: the insert can run out of memory while resizing. Return the slot, or it would be lost for good.
+                    pool.Free(index);
+                    throw;
+                }
                 return thunk;
             }
         }

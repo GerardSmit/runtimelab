@@ -91,7 +91,8 @@ namespace ILCompiler
             {
                 return ""; // No "hardware" for Wasm at all.
             }
-            else if (architecture is TargetArchitecture.LoongArch64)
+            // NAOT-LLVM: Console SIMD uses portable vector APIs.
+            else if (architecture is TargetArchitecture.LoongArch64 or TargetArchitecture.PowerPC or TargetArchitecture.Mipsel)
             {
                 return "";
             }
@@ -151,14 +152,19 @@ namespace ILCompiler
                     return SimdVectorLength.None;
                 }
             }
-            else if (_targetArchitecture == TargetArchitecture.ARM)
+            // NAOT-LLVM: The console instruction subsets do not accelerate all Vector<T> operations.
+            else if (_targetArchitecture is TargetArchitecture.ARM or TargetArchitecture.PowerPC or TargetArchitecture.Mipsel)
             {
                 return SimdVectorLength.None;
             }
+#if !READYTORUN
+            // NAOT-LLVM: with WASM SIMD ("simd128"), the LLVM backend compiles Vector<T> as a 16-byte vector, like Vector128<T>.
+            // Without it, Vector<T> uses the software fallback. ReadyToRun keeps the upstream Wasm32 layout below.
             else if (_targetArchitecture == TargetArchitecture.Wasm32 || _targetArchitecture == TargetArchitecture.Wasm64)
             {
-                return SimdVectorLength.None;
+                return IsInstructionSetSupported(InstructionSet.Wasm32_PackedSimd) ? SimdVectorLength.Vector128Bit : SimdVectorLength.None;
             }
+#endif
             else if (_targetArchitecture == TargetArchitecture.LoongArch64)
             {
                 return SimdVectorLength.None;

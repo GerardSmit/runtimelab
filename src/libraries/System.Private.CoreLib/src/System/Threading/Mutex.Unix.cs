@@ -72,6 +72,14 @@ namespace System.Threading
 
         private static bool CalculateUserScope(NamedWaitHandleOptionsInternal options)
         {
+#if !FEATURE_CROSS_PROCESS_MUTEX
+            // NAOT-LLVM: the named mutexes of this build are not shared with other processes, so a name without options has
+            // no user to be scoped to: it is the same mutex as the one that CurrentUserOnly = false names.
+            if (!options.WasSpecified)
+            {
+                return false;
+            }
+#endif
             return options.WasSpecified ? options.CurrentUserOnly : !UnsafeDefaultMutexScopeGlobal;
         }
 

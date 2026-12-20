@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="ExportNames.cs" />
     <WasmExtraFilesToDeploy Include="wwwroot\*" />
   </ItemGroup>
 </Project>

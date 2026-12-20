@@ -410,8 +410,11 @@ void gc_heap::make_unused_array (uint8_t* x, size_t size, BOOL clearp, BOOL rese
 // Clear memory set by make_unused_array.
 void gc_heap::clear_unused_array (uint8_t* x, size_t size)
 {
+    // NAOT-LLVM: The preceding word belongs to another object on a compact heap.
+#ifndef FEATURE_COMPACT_OBJECT_HEADERS
     // Also clear the sync block
     *(((PTR_PTR)x)-1) = 0;
+#endif
 
     ((CObjectHeader*)x)->UnsetFree();
 

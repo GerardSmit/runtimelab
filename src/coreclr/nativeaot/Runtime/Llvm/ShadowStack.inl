@@ -86,6 +86,11 @@ namespace
             cursor += sizeof(largeSize);
             available -= sizeof(largeSize);
         }
+#ifdef TARGET_HORIZON
+        // NAOT-LLVM: match the aligned inline format in PreciseVirtualUnwindInfo.Parse.
+        bool padded = (slots & 0x80000000u) != 0;
+        slots &= 0x7fffffffu;
+#endif
         if (slots == 0 || slots > SIZE_MAX / sizeof(uintptr_t))
             return false;
         size_t mapSize = (slots + 7) / 8;
@@ -96,6 +101,16 @@ namespace
         available -= mapSize;
         if ((header & hasFunctionPointer) != 0)
         {
+#ifdef TARGET_HORIZON
+            if (padded)
+            {
+                size_t padding = -reinterpret_cast<uintptr_t>(cursor) & 3;
+                if (available < padding)
+                    return false;
+                cursor += padding;
+                available -= padding;
+            }
+#endif
             if (available < sizeof(method))
                 return false;
             memcpy(&method, cursor, sizeof(method));

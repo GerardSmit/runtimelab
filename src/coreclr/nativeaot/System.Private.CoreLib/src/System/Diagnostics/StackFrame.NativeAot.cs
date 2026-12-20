@@ -184,7 +184,11 @@ namespace System.Diagnostics
 #if TARGET_LLVM
             if (!RuntimeAugments.PreciseVirtualUnwind)
             {
+#if TARGET_BROWSER // NAOT-LLVM: Only browsers can capture a JavaScript frame.
                 BuildStackFrameViaNativeUnwind(frameIndex + SystemDiagnosticsStackDepth, needFileInfo);
+#else
+                InitializeForIpAddress(IntPtr.Zero, needFileInfo);
+#endif
                 return;
             }
 #endif
@@ -256,10 +260,10 @@ namespace System.Diagnostics
                     builder.Append("   ").Append(word_At).Append(' ');
 
                     AppendCommonStringRepresenation(builder, allowFallback: true);
-#if TARGET_LLVM
+#if TARGET_BROWSER
                     // NAOT-LLVM: include the offset in the WASM binary if we have it.
                     AppendWasmFunctionOffset(builder);
-#endif // TARGET_LLVM
+#endif // TARGET_BROWSER
 
                     if (_fileName != null)
                     {

@@ -212,6 +212,31 @@ else()
     )
   endif()
 
+  # NAOT-LLVM: the embedded platforms have their own GC OS layer and no procfs, cgroups or crash dumps.
+  if (CLR_CMAKE_TARGET_EMBEDDED)
+    list(REMOVE_ITEM COMMON_RUNTIME_SOURCES
+      ${GC_DIR}/unix/gcenv.unix.cpp
+      ${GC_DIR}/unix/numasupport.cpp
+      ${GC_DIR}/unix/cgroup.cpp
+      unix/PalCreateDump.cpp
+    )
+    # The OS layer of each platform is in gc/embedded/<os> and embedded/<os> (see gc/embedded/embeddedplatform.h).
+    # NAOT-LLVM: Console targets can share the GC layer or the entire PAL.
+    file(GLOB EMBEDDED_PLATFORM_SOURCES CONFIGURE_DEPENDS
+      ${GC_DIR}/embedded/${NAOT_EMBEDDED_GC_DIR}/*.cpp
+      embedded/${NAOT_EMBEDDED_PLATFORM_DIR}/*.cpp
+    )
+    list(APPEND COMMON_RUNTIME_SOURCES
+      ${GC_DIR}/embedded/gcenv.embedded.cpp
+      ${GC_DIR}/embedded/embeddedwindow.cpp
+      embedded/PalEmbedded.cpp
+      ${EMBEDDED_PLATFORM_SOURCES}
+      wasm/PalCreateDump.cpp
+      wasm/cgroupcpu.cpp
+    )
+    include_directories(${GC_DIR}/embedded embedded)
+  endif()
+
   list(APPEND FULL_RUNTIME_SOURCES
     unix/cgroupcpu.cpp
     unix/HardwareExceptions.cpp
@@ -322,7 +347,8 @@ list(APPEND RUNTIME_SOURCES_ARCH_ASM
 convert_to_absolute_path(ARCH_SOURCES_DIR ${ARCH_SOURCES_DIR})
 include_directories(${ARCH_SOURCES_DIR})
 
-if(NOT CLR_CMAKE_TARGET_ARCH_WASM)
+# NAOT-LLVM: the embedded platforms have no diagnostics transport for EventPipe.
+if(NOT CLR_CMAKE_TARGET_ARCH_WASM AND NOT CLR_CMAKE_TARGET_EMBEDDED)
   set(FEATURE_PERFTRACING 1)
   set(FEATURE_EVENT_TRACE 1)
 endif()
@@ -342,10 +368,20 @@ else()
   add_definitions(-DTARGET_LLVM)
 endif()
 
+# NAOT-LLVM: big-endian targets (such as "armeb") take the BIGENDIAN paths of the GC and the write barriers.
+# Derived from the compiler like minipal does; s390x already defines it for its host build.
+if(CMAKE_C_BYTE_ORDER STREQUAL "BIG_ENDIAN")
+  add_definitions(-DBIGENDIAN)
+endif()
+
 add_definitions(-DFEATURE_CONSERVATIVE_GC)
 if(CLR_CMAKE_TARGET_ARCH_AMD64 OR CLR_CMAKE_TARGET_ARCH_ARM64 OR CLR_CMAKE_TARGET_ARCH_RISCV64 OR CLR_CMAKE_TARGET_ARCH_LOONGARCH64)
   add_definitions(-DFEATURE_USE_SOFTWARE_WRITE_WATCH_FOR_GC_HEAP)
   add_definitions(-DFEATURE_MANUALLY_MANAGED_CARD_BUNDLES)
+endif()
+if(CLR_CMAKE_TARGET_ARCH_WASM AND CMAKE_USE_PTHREADS)
+  # NAOT-LLVM: background GC needs write watch, and WebAssembly has no hardware write watch.
+  add_definitions(-DFEATURE_USE_SOFTWARE_WRITE_WATCH_FOR_GC_HEAP)
 endif()
 if(CLR_CMAKE_TARGET_ARCH_ARM OR CLR_CMAKE_TARGET_ARCH_WASM)
   add_definitions(-DFEATURE_64BIT_ALIGNMENT)
@@ -377,7 +413,10 @@ else()
   # OpenBSD marks the main executable's read-only segments immutable (mimmutable) at load,
   # so the runtime cannot mprotect the read-only GS cookie page to writable to initialize it.
   # Keep the cookie in writable memory there, like Apple.
-  if(NOT CLR_CMAKE_TARGET_APPLE AND NOT CLR_CMAKE_TARGET_ARCH_WASM AND NOT CLR_CMAKE_TARGET_OPENBSD)
+  # TODO-LLVM: no delegate thunks, a writable GS cookie and position dependent images, since the embedded platforms
+  #   cannot map executable or protect pages; remove once ILC pregenerates delegate thunks. See issue #431.
+  # NAOT-LLVM: the embedded platforms cannot change the protection of the image either.
+  if(NOT CLR_CMAKE_TARGET_APPLE AND NOT CLR_CMAKE_TARGET_ARCH_WASM AND NOT CLR_CMAKE_TARGET_OPENBSD AND NOT CLR_CMAKE_TARGET_EMBEDDED)
     add_definitions(-DFEATURE_READONLY_GS_COOKIE)
   endif()
   include(unix/configure.cmake)
@@ -410,7 +449,10 @@ convert_to_absolute_path(RUNTIME_SOURCES_ARCH_ASM ${RUNTIME_SOURCES_ARCH_ASM})
 convert_to_absolute_path(VXSORT_SOURCES ${VXSORT_SOURCES})
 convert_to_absolute_path(DUMMY_VXSORT_SOURCES ${DUMMY_VXSORT_SOURCES})
 
-if(NOT CLR_CMAKE_TARGET_ARCH_WASM)
+# NAOT-LLVM: the embedded platforms only have the runtime for the LLVM backend.
+if(CLR_CMAKE_TARGET_EMBEDDED)
+  add_subdirectory(Llvm)
+elseif(NOT CLR_CMAKE_TARGET_ARCH_WASM)
   add_subdirectory(Full)
   if(CLR_CMAKE_BUILD_LLVM_RUNTIME)
     # NAOT-LLVM: the runtime for (non-WASM) targets with managed code compiled by the LLVM backend.

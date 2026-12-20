@@ -234,6 +234,12 @@ export function lookupJsOwnedObject(gcHandle: GCHandle): any {
     return null;
 }
 
+// NAOT-LLVM: a web worker hosts the JSWebWorkers of several threads one after another, see threads.ts. The next one
+// releases the GCHandles of its proxies again.
+export function endForceDisposeProxies(): void {
+    forceDisposeProxiesInProgress = false;
+}
+
 // when we arrive here from UninstallWebWorkerInterop, the C# will unregister the handles too.
 // when called from elsewhere, C# side could be unbalanced!!
 export function forceDisposeProxies(disposeMethods: boolean, verbose: boolean): void {

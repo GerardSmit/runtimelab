@@ -18,6 +18,10 @@ list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_FILE_OFFSET_BITS=64)
 check_include_files("sys/prctl.h" HAVE_PRCTL_H)
 check_include_files("sys/ptrace.h" HAVE_SYS_PTRACE_H)
 check_include_files("sys/auxv.h;asm/hwcap.h" HAVE_AUXV_HWCAP_H)
+# NAOT-LLVM: the embedded platforms have none of these, see tryrun.embedded.cmake.
+check_include_files("sys/mman.h" HAVE_SYS_MMAN_H)
+check_include_files("dlfcn.h" HAVE_DLFCN_H)
+check_cxx_symbol_exists(dladdr "dlfcn.h" HAVE_DLADDR)
 
 check_library_exists(pthread pthread_create "" HAVE_LIBPTHREAD)
 check_library_exists(c pthread_create "" HAVE_PTHREAD_IN_LIBC)

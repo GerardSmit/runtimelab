@@ -8,7 +8,6 @@
     <CLRTestTargetUnsupported Condition="'$(TargetsBrowser)' != 'true'">true</CLRTestTargetUnsupported>
     <WasmOptimizeModule>true</WasmOptimizeModule>
     <NativeDebugSymbols>false</NativeDebugSymbols>
-    <CLRTestExitCode>0</CLRTestExitCode>
     <RequiresProcessIsolation>true</RequiresProcessIsolation>
     <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
   </PropertyGroup>

@@ -1,0 +1,36 @@
+{
+  "node": {
+    "version": "v20.2.0"
+  },
+  "llvm": {
+    "tag": "llvmorg-22.1.8",
+    "commit": "ca7933e47d3a3451d81e72ac174dcb5aa28b59d1"
+  },
+  "sha256": {
+    "wasi-sdk-33.0-arm64-linux.tar.gz": "4f98ee738c7abb45c81a94d1461fc53cc569d1cd01498951c8184d841a027844",
+    "wasi-sdk-33.0-arm64-macos.tar.gz": "85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78",
+    "wasi-sdk-33.0-arm64-windows.tar.gz": "2f457a62da1ce1a55e2ba77c450401b3551f27f04f0a87112b74c5aa8dd9504f",
+    "wasi-sdk-33.0-x86_64-linux.tar.gz": "0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce",
+    "wasi-sdk-33.0-x86_64-macos.tar.gz": "18f3f201ba9734e6a4455b0b6410690395a55e9ffa9f6f5066f66083a94b93b3",
+    "wasi-sdk-33.0-x86_64-windows.tar.gz": "df14ca2a2127c2d6b6be07e6f5549b3af9c1b3c0112430c200a4749970c59f06",
+    "wasmtime-v45.0.0-aarch64-linux.tar.xz": "4a27083ba8d3c64526b2d469f50e6539cb4c1dd9d08336e0d8953bca616737e3",
+    "wasmtime-v45.0.0-aarch64-macos.tar.xz": "8c589a1feb6578ddfd76d4ee07bac551d7f3069d6cef9b2ae5e87e630b5198db",
+    "wasmtime-v45.0.0-aarch64-windows.zip": "e080b367ecaba5fd6fb18fa9825af2e6f5c68ce0bc67d1df3941d9472fc31869",
+    "wasmtime-v45.0.0-x86_64-linux.tar.xz": "9d92e6dc04630f617e0e5d532327a5a917ac4898587e07f4fb7a5fc7fffef760",
+    "wasmtime-v45.0.0-x86_64-macos.tar.xz": "b01b421613d9e067103efb701cd66f436020b32f6e955125fac9eaf34fa5bce7",
+    "wasmtime-v45.0.0-x86_64-windows.zip": "edb9572c6e8ae7c51053af826a8bc85bf205a759c9e83ddb08a941b26e297706",
+    "wasmtime-v46.0.3-aarch64-linux.tar.xz": "99aa698281ce7c18cb174899df86296d730bf39d6e4826ae6e56a773e0cbe53f",
+    "wasmtime-v46.0.3-aarch64-macos.tar.xz": "a5ae4844eedc9bce875b443ab07e3154f0ff06cb2959bbbbb734c0cde62fa39f",
+    "wasmtime-v46.0.3-aarch64-windows.zip": "92b78fce601267c4ed22c1e18383e8d7d44fd2cc67f862a705068087ca6ae8cb",
+    "wasmtime-v46.0.3-x86_64-linux.tar.xz": "a13087bea96394e183a205d653e7337d50b596aca3090d496330efc770a54121",
+    "wasmtime-v46.0.3-x86_64-macos.tar.xz": "c30069bdd538a43cbcdc899d4e8041c4cad9b32a18b1c0fbacd0311b5950dbc2",
+    "wasmtime-v46.0.3-x86_64-windows.zip": "35411bda40177b63e6ef3c4564a5d59eb29c031a1f42cb7201330e1819b57442",
+    "node-v20.2.0-darwin-arm64.tar.xz": "9c2e4d5b4b3b8dd8cfab718044d2484a604a116a3ccdfd6c3a0053d68137d215",
+    "node-v20.2.0-darwin-x64.tar.xz": "e9ca46512de17de846747b328e059d42e202f6b37b4881170d575a2ea85ae648",
+    "node-v20.2.0-linux-arm64.tar.xz": "4ff85df72645e17b3d6253fd8eb45d9cdbed7c68b416ac770adb2fd85ac67e3d",
+    "node-v20.2.0-linux-x64.tar.xz": "9257b5d5cc807d372da0d3574ce0e2d9b14c9510d7099081d30a464e5d4c0b2b",
+    "node-v20.2.0-win-arm64.zip": "3307f2824581f5e6b8566c601ed6935b2d0fd8355bcc31c92f6236f4cb139938",
+    "node-v20.2.0-win-x64.zip": "eda20d37da0c6629414121dc70c639944e0cfce37f0c5351a9c3141bdb80a4ff",
+    "LLVM-22.1.8-win64.exe": "16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c"
+  }
+}

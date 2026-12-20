@@ -206,7 +206,7 @@
     <!-- ActiveIssue https://github.com/dotnet/runtime/issues/114123
     The groups 2..n are disabled for browser target because they get OOM kill in CI.
     -->
-    <!-- TODO-LLVM: We differ from upstream where this is disabled as above -->
+    <!-- TODO-LLVM: We differ from upstream where this is disabled as above See issue #422. -->
     <MSBuild Projects="$(MSBuildThisFileFullPath)" Targets="BuildManagedTestGroup" Properties="__TestGroupToBuild=%(_GroupStartsWith.GroupNumber);__SkipRestorePackages=1" />
   </Target>
 
@@ -259,6 +259,9 @@
       <GroupBuildCmd Condition="'$(RunAOTCompilation)' == 'true'">$(GroupBuildCmd) "/p:RunAOTCompilation=true"</GroupBuildCmd>
       <GroupBuildCmd Condition="'$(DevTeamProvisioning)' != ''">$(GroupBuildCmd) "/p:DevTeamProvisioning=$(DevTeamProvisioning)"</GroupBuildCmd>
       <GroupBuildCmd Condition="'$(WasmEnableThreads)' != ''">$(GroupBuildCmd) "/p:WasmEnableThreads=$(WasmEnableThreads)"</GroupBuildCmd>
+      <!-- TODO-LLVM: the test build and run scripts are patched to target WebAssembly and to forward build arguments; remove once the shared scripts support these targets. See issue #422. -->
+      <!-- NAOT-LLVM: pass the arguments build.cmd and build.sh did not process (such as /p:NativeCodeGen=llvm) on to the inner build. -->
+      <GroupBuildCmd Condition="'$(__TestBuildProperties)' != ''">$(GroupBuildCmd) $(__TestBuildProperties)</GroupBuildCmd>
     </PropertyGroup>
 
     <Message Importance="High" Text="$(MsgPrefix)Building managed test group $(__TestGroupToBuild): $(GroupBuildCmd)" />

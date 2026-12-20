@@ -111,6 +111,8 @@ namespace ILCompiler
             FlowAnnotations = flowAnnotations;
         }
 
+        // TODO-LLVM: tables that map unboxing thunks to their targets, as a thunk cannot be resolved by its code address; remove once
+        // the runtime can find the target of an unboxing thunk without a table. See issue #399.
         public bool GenerateUnboxingStubTargetMappings => _typeSystemContext.Target.IsLlvmCodegen;
         public bool GenerateUnboxingAndInstantiatingStubTargetMappings => _typeSystemContext.Target.IsLlvmCodegen;
         public StackTraceEmissionPolicy StackTraceEmissionPolicy => _stackTraceEmissionPolicy;
@@ -155,7 +157,7 @@ namespace ILCompiler
             return result;
         }
 
-        public virtual void AddToReadyToRunHeader(ReadyToRunHeaderNode header, NodeFactory nodeFactory, ExternalReferencesTableNode commonFixupsTableNode, bool isWasm)
+        public virtual void AddToReadyToRunHeader(ReadyToRunHeaderNode header, NodeFactory nodeFactory, ExternalReferencesTableNode commonFixupsTableNode)
         {
             var metadataNode = new MetadataNode();
             header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.EmbeddedMetadata), metadataNode);
@@ -242,8 +244,10 @@ namespace ILCompiler
             var stackTraceDocumentsNode = new StackTraceDocumentsNode();
             header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdStackTraceDocuments), stackTraceDocumentsNode);
 
+            // TODO-LLVM: no line numbers without precise virtual unwinding, as the IPs are not code addresses; remove once stack trace
+            // data does not need code addresses. See issue #399.
             // NAOT-LLVM: on WASM, line numbers are only supported with precise virtual unwinding.
-            if (!isWasm || nodeFactory.TypeSystemContext.LlvmMethodLevelVirtualUnwindModel == DependencyAnalysis.Llvm.LlvmMethodLevelVirtualUnwindModel.Precise)
+            if (!nodeFactory.Target.IsWasm || nodeFactory.TypeSystemContext.LlvmMethodLevelVirtualUnwindModel == DependencyAnalysis.Llvm.LlvmMethodLevelVirtualUnwindModel.Precise)
             {
                 var stackTraceLineNumbersNode = new StackTraceLineNumbersNode(commonFixupsTableNode, stackTraceDocumentsNode);
                 header.Add(BlobIdToReadyToRunSection(ReflectionMapBlob.BlobIdStackTraceLineNumbers), stackTraceLineNumbersNode);
@@ -743,6 +747,7 @@ namespace ILCompiler
                 !method.Signature.IsStatic && method.OwningType.IsValueType);
         }
 
+        // TODO-LLVM: lock added because the metadata can be computed from several threads; remove once upstream computes it on one thread. See issue #407.
         // NAOT-LLVM: the metadata can be computed ahead of the nodes that use it, on another thread.
         private readonly object _metadataLock = new object();
 
@@ -813,6 +818,7 @@ namespace ILCompiler
                 if (internedBody != methodBody)
                     continue;
 
+                // TODO-LLVM: stack trace mappings of LLVM methods are filtered here because of the method-level IPs; see issue #399.
                 if (SkipGeneratingStackTraceMappingForWasmMethod(factory, methodBody))
                     continue;
 

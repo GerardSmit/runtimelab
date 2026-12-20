@@ -94,6 +94,7 @@ cmake_extra_defines_wasm=()
 if [[ "$host_arch" == "wasm" ]]; then
     . "$scriptroot"/../wasm/wasm-tool-cache.sh
     if [[ "$target_os" == "browser" ]]; then
+        # TODO-LLVM: EMSDK_PATH is taken from the EMSDK variable of a regular emsdk installation; remove once the provisioned Emscripten SDK is used. See issue #408.
         EMSDK_PATH=$EMSDK
         if [[ -z "$EMSDK_PATH" ]]; then
             if EMSDK_PATH="$(wasm_tool_cache_dir emscripten "$reporoot"/src/mono/browser/emscripten-version.txt "$reporoot")"; then
@@ -118,6 +119,7 @@ if [[ "$host_arch" == "wasm" ]]; then
             fi
         fi
         wasi_toolchain="${WASI_SDK_PATH}/share/cmake/wasi-sdk-p2.cmake"
+        # TODO-LLVM: swaps in our threads toolchain; remove once the WASI SDK's threads toolchain works. See issue #411.
         # NAOT-LLVM: a threaded build (WasmEnableThreads) needs the shared memory toolchain (wasm32-wasip1-threads).
         if [[ "${__UnprocessedCMakeArgs[*]}" == *USE_PTHREADS=1* || "${__UnprocessedCMakeArgs[*]}" == *WASM_ENABLE_THREADS=1* ]]; then
             wasi_toolchain="$scriptroot/wasi-sdk-p1-threads.cmake"
@@ -129,6 +131,13 @@ if [[ "$host_arch" == "wasm" ]]; then
     fi
 fi
 
+# NAOT-LLVM: the embedded platforms are built with clang against the sysroot of their SDK, with the toolchain file
+# embedded/<os>.toolchain.cmake (see configureembedded.cmake), and with the pre-configured cache that they share.
+cmake_extra_defines_embedded=()
+if [[ -n "$target_os" && -f "$scriptroot/embedded/$target_os.toolchain.cmake" ]]; then
+    cmake_extra_defines_embedded=("-C" "$scriptroot/tryrun.embedded.cmake" "-DCLR_CMAKE_TARGET_OS=$target_os" "-DCMAKE_TOOLCHAIN_FILE=$scriptroot/embedded/$target_os.toolchain.cmake")
+fi
+
 $cmake_command \
   --no-warn-unused-cli \
   -G "$generator" \
@@ -137,6 +146,7 @@ $cmake_command \
   $cmake_extra_defines \
   "${__UnprocessedCMakeArgs[@]}" \
   "${cmake_extra_defines_wasm[@]}" \
+  "${cmake_extra_defines_embedded[@]}" \
   -S "$1" \
   -B "$2"
 

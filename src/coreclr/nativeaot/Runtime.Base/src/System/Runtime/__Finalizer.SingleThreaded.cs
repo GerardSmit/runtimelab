@@ -11,6 +11,7 @@ using System.Runtime.InteropServices;
 
 namespace System.Runtime
 {
+    // TODO-LLVM: single-threaded WebAssembly finalizes inline instead of on a finalizer thread; remove once NativeAOT supports single-threaded finalization natively. See issue #417.
     internal static class __Finalizer
     {
         [UnmanagedCallersOnly(EntryPoint = "RhpProcessFinalizersAndReturn")]

@@ -139,6 +139,8 @@ namespace ILCompiler.DependencyAnalysis
 
         private static bool TryGetNativeSequencePoints(NodeFactory factory, MethodDesc method, out ISymbolNode methodSymbol, out IEnumerable<NativeSequencePoint> sequencePoints)
         {
+            // TODO-LLVM: line numbers are read from the managed debug info and keyed by method, since the IPs are not code addresses;
+            // remove once stack trace data can be keyed by something other than native code offsets. See issue #399.
             // NAOT-LLVM: stack trace IPs of LLVM targets are not code addresses.
             if (factory.Target.IsLlvmCodegen)
                 return TryGetWasmNativeSequencePoints(factory, method, out methodSymbol, out sequencePoints);

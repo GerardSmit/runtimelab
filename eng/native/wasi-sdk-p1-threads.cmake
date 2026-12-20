@@ -1,3 +1,5 @@
+# TODO-LLVM: replaces the WASI SDK's own threads toolchain, which uses a deprecated triple; remove once the WASI SDK threads
+# toolchain is usable, or WASI has a supported threads model. See issue #411.
 # NAOT-LLVM: CMake toolchain for a threaded WASI build (WasmEnableThreads): wasi-threads over shared memory.
 # The WASI SDK's own "wasi-sdk-pthread.cmake" uses the deprecated "wasm32-wasi-threads" triple, which fails
 # every compile under -Werror, so this uses its preview 1 toolchain with the current triple instead.

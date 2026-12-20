@@ -14,6 +14,9 @@
     <Compile Include="Fails.cs" />
     <Compile Include="Compiles.cs" />
     <Compile Include="JSTestUtils.cs" />
+    <Compile Include="AsyncEntryPointTests.cs" />
+    <Compile Include="ExportNameTests.cs" />
+    <EmbeddedResource Include="$(RepoRoot)src\coreclr\nativeaot\BuildIntegration\AsyncEntryPointThunkClass.cs" LogicalName="AsyncEntryPointThunkClass.cs" />
   </ItemGroup>
 
   <ItemGroup>

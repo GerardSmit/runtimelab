@@ -5,5 +5,9 @@
     <type fullname="System.Runtime.Intrinsics.Wasm.PackedSimd" feature="System.Runtime.Intrinsics.Wasm.PackedSimd.IsSupported" featurevalue="false">
       <method signature="System.Boolean get_IsSupported()" body="stub" value="false" />
     </type>
+    <!-- NAOT-LLVM: Vector<T> is accelerated like Vector128<T>, so only with the "simd128" instruction set. -->
+    <type fullname="System.Numerics.Vector" feature="System.Runtime.Intrinsics.Wasm.PackedSimd.IsSupported" featurevalue="false">
+      <method signature="System.Boolean get_IsHardwareAccelerated()" body="stub" value="false" />
+    </type>
   </assembly>
 </linker>

@@ -22,9 +22,6 @@ Abstract:
 #include <stdio.h>
 #include <string.h>
 #include <sys/resource.h>
-#if defined(TARGET_WASI)
-#include "../wasm/wasi.h"
-#endif !defined(TARGET_WASI)
 #include <sys/vfs.h>
 #include <errno.h>
 #include <limits>

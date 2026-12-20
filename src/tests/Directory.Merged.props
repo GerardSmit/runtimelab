@@ -1,6 +1,7 @@
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <InMergedTestDirectory>true</InMergedTestDirectory>
+    <!-- TODO-LLVM: tests are built as standalone programs on WebAssembly; remove once the merged test runner supports NativeAOT on WebAssembly. See issue #423. -->
     <!-- NAOT-LLVM: Directory.Build.targets builds all tests as standalone on WebAssembly, but this file is imported
          before it. Set it here too, so that the tests of merged directories are built as programs. -->
     <BuildAllTestsAsStandalone Condition="'$(BuildAllTestsAsStandalone)' == '' and '$(TargetArchitecture)' == 'wasm' and '$(RuntimeFlavor)' == 'coreclr'">true</BuildAllTestsAsStandalone>

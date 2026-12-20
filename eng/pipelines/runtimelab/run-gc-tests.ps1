@@ -17,6 +17,10 @@ param(
     [string[]]$Exclude = @(),
     # The tests are built with /p:WasmEnableThreads=true: run them with wasi-threads.
     [switch]$Threads,
+    # The tests are built for the browser target (src/tests/build.sh nativeaot Release wasm browser tree GC):
+    # run them under Node.js instead of wasmtime.
+    [ValidateSet("wasi", "browser")]
+    [string]$Target = "wasi",
     # Exit with 1 if a test fails, for CI.
     [switch]$FailOnError
 )
@@ -25,17 +29,25 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = [IO.Path]::GetFullPath("../../..", $PSScriptRoot)
 if (!$TestRoot)
 {
-    $TestRoot = Join-Path $RepoRoot "artifacts" "tests" "coreclr" "wasi.wasm.Release" "GC"
+    $TestRoot = Join-Path $RepoRoot "artifacts" "tests" "coreclr" "$Target.wasm.Release" "GC"
 }
 
-$Wasmtime = (Get-Command wasmtime).Source
+$Browser = $Target -eq "browser"
+# NAOT-LLVM: a browser test is a plain Emscripten program, <test root>/A/B/<name>/native/<name>.js next to its .wasm.
+$Wasmtime = $Browser ? (Get-Command node).Source : (Get-Command wasmtime).Source
+$ModuleFilter = $Browser ? "*.js" : "*.wasm"
+if ($Threads)
+{
+    . $PSScriptRoot/wasi-threads-wasmtime.ps1
+    Assert-WasiThreadsWasmtime $Wasmtime
+}
 function Test-PathPattern([string]$Path, [string[]]$Patterns)
 {
     foreach ($Pattern in $Patterns) { if ($Path -like $Pattern) { return $true } }
     return $false
 }
-$Modules = Get-ChildItem $TestRoot -Recurse -Filter "*.wasm" | Where-Object {
-    $_.Directory.Name -eq "native" -and (Test-PathPattern $_.FullName $Filter) -and !(Test-PathPattern $_.FullName $Exclude)
+$Modules = Get-ChildItem $TestRoot -Recurse -Filter $ModuleFilter | Where-Object {
+    $_.Directory.Name -eq "native" -and (!$Browser -or $_.Name -ne "main.js") -and (Test-PathPattern $_.FullName $Filter) -and !(Test-PathPattern $_.FullName $Exclude)
 } | Sort-Object FullName
 if (!$Modules) { throw "No test modules found in '$TestRoot' for the filter" }
 
@@ -48,14 +60,27 @@ foreach ($Module in $Modules)
     # NAOT-LLVM: wasmtime's timeout (epoch interruption) traps the threads it starts, so a threaded run has none;
     # the CI step has a time limit instead.
     $HostArgs = $Threads ? @("-W", "threads=y,shared-memory=y", "-S", "threads=y") : @("-W", "timeout=$($TimeoutSeconds)s", "-S", "http")
-    foreach ($Arg in @("run", "-W", "exceptions=y") + $HostArgs + @("--dir", "$($Module.Directory.Parent.FullName)::/", "--env", "DOTNET_WASI_PRINT_EXIT_CODE=1"))
+    if ($Browser)
     {
-        $StartInfo.ArgumentList.Add($Arg)
+        $StartInfo.ArgumentList.Add("--stack_trace_limit=100")
+        # Node.js passes its environment to the module; the runtime reads DOTNET_* from there.
+        foreach ($Var in $Environment)
+        {
+            $Pair = $Var -split "=", 2
+            $StartInfo.Environment[$Pair[0]] = $Pair[1]
+        }
     }
-    foreach ($Var in $Environment)
+    else
     {
-        $StartInfo.ArgumentList.Add("--env")
-        $StartInfo.ArgumentList.Add($Var)
+        foreach ($Arg in @("run", "-W", "exceptions=y") + $HostArgs + @("--dir", "$($Module.Directory.Parent.FullName)::/", "--env", "DOTNET_WASI_PRINT_EXIT_CODE=1"))
+        {
+            $StartInfo.ArgumentList.Add($Arg)
+        }
+        foreach ($Var in $Environment)
+        {
+            $StartInfo.ArgumentList.Add("--env")
+            $StartInfo.ArgumentList.Add($Var)
+        }
     }
     $StartInfo.ArgumentList.Add($Module.FullName)
     # The arguments the test project asks for (CLRTestExecutionArguments), from its source project:
@@ -68,6 +93,11 @@ foreach ($Module in $Modules)
         # And the environment variables it sets (CLRTestEnvironmentVariable).
         foreach ($EnvMatch in [regex]::Matches($ProjectText, '<CLRTestEnvironmentVariable\s+Include="([^"]+)"\s+Value="([^"]*)"'))
         {
+            if ($Browser)
+            {
+                $StartInfo.Environment[$EnvMatch.Groups[1].Value] = $EnvMatch.Groups[2].Value
+                continue
+            }
             $StartInfo.ArgumentList.Insert($StartInfo.ArgumentList.Count - 1, "--env")
             $StartInfo.ArgumentList.Insert($StartInfo.ArgumentList.Count - 1, "$($EnvMatch.Groups[1].Value)=$($EnvMatch.Groups[2].Value)")
         }
@@ -88,8 +118,16 @@ foreach ($Module in $Modules)
     $Stopwatch = [Diagnostics.Stopwatch]::StartNew()
     $Process = [Diagnostics.Process]::Start($StartInfo)
     $StdErrTask = $Process.StandardError.ReadToEndAsync()
-    $Output = $Process.StandardOutput.ReadToEnd()
-    $Process.WaitForExit()
+    $StdOutTask = $Process.StandardOutput.ReadToEndAsync()
+    $TimedOut = $false
+    if (!$Process.WaitForExit($TimeoutSeconds * 1000))
+    {
+        # NAOT-LLVM: Node.js has no timeout of its own (wasmtime has one above).
+        $Process.Kill($true)
+        $Process.WaitForExit()
+        $TimedOut = $true
+    }
+    $Output = $StdOutTask.Result
     $StdErr = $StdErrTask.Result
     $Stopwatch.Stop()
 
@@ -100,7 +138,7 @@ foreach ($Module in $Modules)
     {
         $ExitCode = [int]$Marker.Groups[1].Value
     }
-    $Status = $ExitCode -eq 100 ? "PASS" : ($StdErr -match "wasm trap: interrupt" ? "TIMEOUT" : "FAIL")
+    $Status = $ExitCode -eq 100 ? "PASS" : ($TimedOut -or $StdErr -match "wasm trap: interrupt" ? "TIMEOUT" : "FAIL")
 
     # The first line that says why it failed, for the summary.
     $Reason = ""

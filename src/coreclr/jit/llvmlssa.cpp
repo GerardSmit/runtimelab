@@ -50,6 +50,10 @@ class ShadowStackAllocator
     BitVecTraits m_candidateBitSetTraits = BitVecTraits(0, nullptr);
     BitVec m_explicitInitShadowSlots = BitVecOps::UninitVal();
 
+    // Locals whose address is taken by a LCL_ADDR node. Accesses to the other locals can only go through the local's
+    // own nodes, which lets LLVM tell their slots apart from the memory reached through pointers.
+    bool* m_addressTakenLocals = nullptr;
+
     unsigned m_prologZeroingOffset = 0;
     unsigned m_prologZeroingSize = 0;
     uint8_t* m_shadowGcMap = nullptr;
@@ -223,7 +227,10 @@ private:
 
             if (allocLocation != REG_NA)
             {
-                if (varDsc->IsAddressExposed() || varDsc->lvPinned)
+                // NAOT-LLVM: the precise virtual unwind frame is only observed by virtual unwinding, which is
+                // handled separately by "canEmitCallAsShadowTailCall".
+                if ((varDsc->IsAddressExposed() || varDsc->lvPinned) &&
+                    (lclNum != m_llvm->m_preciseVirtualUnwindFrameLclNum))
                 {
                     assert(allocLocation == REG_STK_CANDIDATE_UNCONDITIONAL);
                     m_llvm->m_anyAddressExposedOrPinnedShadowLocals = true;
@@ -343,6 +350,13 @@ private:
         BitVecTraits m_candidateBitSetTraits;
         ArrayStack<BitVec> m_candidateBitSetPool;
 
+        // NAOT-LLVM: the dead shadow slot clearing data structures. For each safe point, the set of candidates
+        // live across it; and the set of candidates whose spilled values other values rely on being on the
+        // shadow stack (and so cannot be cleared without tracking the liveness of those other values).
+        JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, BitVec> m_safePointLiveCandidates;
+        BitVec m_borrowedCandidates = BitVecOps::UninitVal();
+        BitVec m_dirtySlotsScratch = BitVecOps::UninitVal();
+
 #ifdef DEBUG
         JitHashTable<LclSsaVarDsc*, JitPtrKeyFuncs<LclSsaVarDsc>, const char*> m_notExposedReasonMap;
 #endif // DEBUG
@@ -362,6 +376,7 @@ private:
             , m_shadowSlotsStates(m_compiler->getAllocator(CMK_LSRA))
             , m_candidateBitSetTraits(lssa->m_largestCandidateVarIndexPlusOne, m_compiler)
             , m_candidateBitSetPool(m_compiler->getAllocator(CMK_LSRA))
+            , m_safePointLiveCandidates(m_compiler->getAllocator(CMK_LSRA))
 #ifdef DEBUG
             , m_notExposedReasonMap(m_compiler->getAllocator(CMK_DebugOnly))
 #endif // DEBUG
@@ -401,6 +416,7 @@ private:
                 }
 
                 InitializeShadowSlotsStates();
+                m_borrowedCandidates = BitVecOps::MakeEmpty(&m_candidateBitSetTraits);
 
                 // When optimizing, we need to keep track of the most recent SSA defininions for locals,
                 // and so process blocks in dominator pre-order.
@@ -408,6 +424,11 @@ private:
 
                 FinalizeShadowSlotsStates();
                 INDEBUG(VerifyActiveUseCounts());
+
+                if (JitConfig.JitClearDeadShadowSlots() != 0)
+                {
+                    ClearDeadShadowSlots();
+                }
             }
             else
             {
@@ -559,6 +580,7 @@ private:
             }
             if (m_anyCandidates)
             {
+                BitVec liveCandidates = BitVecOps::MakeEmpty(&m_candidateBitSetTraits);
                 unsigned lclVarIndex;
                 VarSetOps::Iter iter(m_compiler, m_liveDefs);
                 while (iter.NextElem(&lclVarIndex))
@@ -569,8 +591,11 @@ private:
                     {
                         unsigned ssaNum = m_activeDefs.Top(lclVarIndex);
                         SpillLocalValue(lclNum, ssaNum DEBUGARG(node));
+                        BitVecOps::AddElemD(&m_candidateBitSetTraits, liveCandidates, lclVarIndex);
                     }
                 }
+
+                m_safePointLiveCandidates.Set(node, liveCandidates);
             }
         }
 
@@ -689,7 +714,7 @@ private:
             else if (defNode->IsPhiDefn())
             {
                 defBlockRange.InsertBefore(
-                    defBlockRange.FirstNonPhiOrCatchArgNode(), value, store);
+                    FirstNonPhiOrCatchArgNode(defBlockRange), value, store);
             }
             else
             {
@@ -713,7 +738,16 @@ private:
             LclVarDsc* varDsc;
             if (IsCandidateLocalNode(node, &varDsc))
             {
-                return IsGcExposedLocalValue(varDsc, node->AsLclVarCommon()->GetSsaNum(), defStatus DEBUGARG(pReason));
+                unsigned ssaNum = node->AsLclVarCommon()->GetSsaNum();
+                bool isExposed = IsGcExposedLocalValue(varDsc, ssaNum, defStatus DEBUGARG(pReason));
+
+                // NAOT-LLVM: a value derived from a spilled def relies on its shadow slot, which therefore must
+                // not be cleared when the def itself dies. Exclude such candidates from dead slot clearing.
+                if (!isExposed && (GetGcExposedStatus(varDsc->GetPerSsaData(ssaNum)) == GC_EXPOSED_SPILL))
+                {
+                    BitVecOps::AddElemD(&m_candidateBitSetTraits, m_borrowedCandidates, varDsc->lvVarIndex);
+                }
+                return isExposed;
             }
 
             return IsGcExposedSdsuValue(node, defStatus DEBUGARG(pReason));
@@ -936,6 +970,244 @@ private:
 
             m_lssa->m_candidateBitSetTraits = m_candidateBitSetTraits;
             m_lssa->m_explicitInitShadowSlots = initDefs;
+        }
+
+        //------------------------------------------------------------------------
+        // ClearDeadShadowSlots: Null out shadow slots that hold dead GC values before safe points.
+        //
+        // NAOT-LLVM: a spilled value stays in its shadow slot after its last use, and since the GC scans the
+        // shadow stack conservatively, it keeps the object alive through all safe points of the rest of the
+        // frame. Here, we find the safe points where a committed GC slot may hold such a stale value (one that
+        // is dead, or that is no longer the active def of its local) and store null to the slot before them.
+        //
+        // This is a forward "may" dataflow over two sets of candidates:
+        //  - "Dirty": the slot may hold a value (it was stored to by a spill on some path to this point).
+        //  - "Stale": the slot may hold a value other than the active def of its local.
+        // A spill store makes the slot dirty and not stale, a def that is not spilled makes a dirty slot stale,
+        // and a clear makes it neither. A safe point needs a clear for a dirty slot if its local is not live
+        // across it, or if the slot is stale. As an optimization for size, we skip clearing values that are
+        // used by the safe point itself (the clear is then made at the next safe point, if there is one), as
+        // well as in funclets, in throwing or rarely run blocks, and before no-return and shadow tail calls.
+        //
+        void ClearDeadShadowSlots()
+        {
+            BitVecTraits* traits = &m_candidateBitSetTraits;
+            BitVec clearable = BitVecOps::MakeEmpty(traits);
+            bool anyClearable = false;
+            for (unsigned lclNum = 0; lclNum < m_compiler->lvaCount; lclNum++)
+            {
+                LclVarDsc* varDsc = m_compiler->lvaGetDesc(lclNum);
+                if ((varDsc->GetRegNum() == REG_STK_CANDIDATE_COMMITED) && varTypeIsGC(varDsc) &&
+                    !BitVecOps::IsMember(traits, m_borrowedCandidates, varDsc->lvVarIndex))
+                {
+                    BitVecOps::AddElemD(traits, clearable, varDsc->lvVarIndex);
+                    anyClearable = true;
+                }
+            }
+
+            if (!anyClearable || (m_safePointLiveCandidates.GetCount() == 0))
+            {
+                return;
+            }
+
+            JITDUMP("\nIn Lssa::ClearDeadShadowSlots, clearable: ");
+            JITDUMPEXEC(PrintCandidateBitSet(clearable));
+            JITDUMP("\n");
+
+            struct BlockSlotsState
+            {
+                BitVec Dirty;
+                BitVec Stale;
+            };
+
+            unsigned stateCount = m_compiler->fgBBNumMax + 1;
+            BlockSlotsState* outStates = new (m_compiler->getAllocator(CMK_LSRA)) BlockSlotsState[stateCount];
+            for (unsigned i = 0; i < stateCount; i++)
+            {
+                outStates[i] = {BitVecOps::MakeEmpty(traits), BitVecOps::MakeEmpty(traits)};
+            }
+
+            // Handlers can be entered from any point in their protected regions; we approximate their entry
+            // state with all of the states seen in the method.
+            BlockSlotsState everState = {BitVecOps::MakeEmpty(traits), BitVecOps::MakeEmpty(traits)};
+            BlockSlotsState state = {BitVecOps::MakeEmpty(traits), BitVecOps::MakeEmpty(traits)};
+            BlockSlotsState lastEverState = {BitVecOps::MakeEmpty(traits), BitVecOps::MakeEmpty(traits)};
+            m_dirtySlotsScratch = BitVecOps::MakeEmpty(traits);
+
+            auto computeEntryState = [&](BasicBlock* block) {
+                BitVecOps::ClearD(traits, state.Dirty);
+                BitVecOps::ClearD(traits, state.Stale);
+                if (m_compiler->bbIsHandlerBeg(block))
+                {
+                    BitVecOps::UnionD(traits, state.Dirty, everState.Dirty);
+                    BitVecOps::UnionD(traits, state.Stale, everState.Stale);
+                }
+                for (BasicBlock* predBlock : block->PredBlocks())
+                {
+                    BitVecOps::UnionD(traits, state.Dirty, outStates[predBlock->bbNum].Dirty);
+                    BitVecOps::UnionD(traits, state.Stale, outStates[predBlock->bbNum].Stale);
+                }
+            };
+
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                for (BasicBlock* block : m_compiler->Blocks())
+                {
+                    computeEntryState(block);
+                    ProcessBlockForDeadShadowSlots(block, clearable, state.Dirty, state.Stale, everState.Dirty,
+                                                   everState.Stale, /* insertClears */ false);
+
+                    BlockSlotsState* outState = &outStates[block->bbNum];
+                    if (!BitVecOps::Equal(traits, outState->Dirty, state.Dirty) ||
+                        !BitVecOps::Equal(traits, outState->Stale, state.Stale))
+                    {
+                        BitVecOps::Assign(traits, outState->Dirty, state.Dirty);
+                        BitVecOps::Assign(traits, outState->Stale, state.Stale);
+                        changed = true;
+                    }
+                }
+
+                // Handler entry states depend on all others.
+                if (!BitVecOps::Equal(traits, lastEverState.Dirty, everState.Dirty) ||
+                    !BitVecOps::Equal(traits, lastEverState.Stale, everState.Stale))
+                {
+                    BitVecOps::Assign(traits, lastEverState.Dirty, everState.Dirty);
+                    BitVecOps::Assign(traits, lastEverState.Stale, everState.Stale);
+                    changed = true;
+                }
+            }
+
+            for (BasicBlock* block : m_compiler->Blocks())
+            {
+                computeEntryState(block);
+                ProcessBlockForDeadShadowSlots(block, clearable, state.Dirty, state.Stale, everState.Dirty,
+                                               everState.Stale, /* insertClears */ true);
+            }
+        }
+
+        void ProcessBlockForDeadShadowSlots(BasicBlock* block,
+                                            BitVec    clearable,
+                                            BitVec&   dirty,
+                                            BitVec&   stale,
+                                            BitVec&   everDirty,
+                                            BitVec&   everStale,
+                                            bool      insertClears)
+        {
+            BitVecTraits* traits = &m_candidateBitSetTraits;
+            LIR::Range& blockRange = LIR::AsRange(block);
+            for (GenTree* node : blockRange)
+            {
+                LclVarDsc* varDsc;
+                if (node->OperIsLocalStore() && IsCandidateLocalNode(node, &varDsc))
+                {
+                    unsigned lclVarIndex = varDsc->lvVarIndex;
+                    if (!BitVecOps::IsMember(traits, clearable, lclVarIndex))
+                    {
+                        continue;
+                    }
+                    if (node->GetRegNum() == REG_LLVM)
+                    {
+                        // A def that was not spilled; the slot keeps the previous value.
+                        if (BitVecOps::IsMember(traits, dirty, lclVarIndex))
+                        {
+                            BitVecOps::AddElemD(traits, stale, lclVarIndex);
+                        }
+                    }
+                    else
+                    {
+                        // A spill of the active def.
+                        BitVecOps::AddElemD(traits, dirty, lclVarIndex);
+                        BitVecOps::RemoveElemD(traits, stale, lclVarIndex);
+                    }
+
+                    BitVecOps::UnionD(traits, everDirty, dirty);
+                    BitVecOps::UnionD(traits, everStale, stale);
+                    continue;
+                }
+
+                BitVec liveCandidates;
+                if (!m_safePointLiveCandidates.Lookup(node, &liveCandidates))
+                {
+                    continue;
+                }
+                if (!CanClearShadowSlotsBefore(block, node))
+                {
+                    continue;
+                }
+
+                // Only clearable candidates are ever dirty. Iterate over a copy since we modify the set.
+                BitVecOps::Assign(traits, m_dirtySlotsScratch, dirty);
+                unsigned lclVarIndex;
+                BitVecOps::Iter iter(traits, m_dirtySlotsScratch);
+                while (iter.NextElem(&lclVarIndex))
+                {
+                    if (BitVecOps::IsMember(traits, liveCandidates, lclVarIndex) &&
+                        !BitVecOps::IsMember(traits, stale, lclVarIndex))
+                    {
+                        continue; // The slot holds the live value.
+                    }
+
+                    unsigned lclNum = m_compiler->lvaTrackedIndexToLclNum(lclVarIndex);
+                    if (IsLocalUsedBy(node, lclNum))
+                    {
+                        continue; // Defer to the next safe point.
+                    }
+
+                    if (insertClears)
+                    {
+                        GenTree* zero = m_compiler->gtNewZeroConNode(m_compiler->lvaGetDesc(lclNum)->TypeGet());
+                        GenTree* store = m_compiler->gtNewStoreLclVarNode(lclNum, zero);
+                        blockRange.InsertBefore(node, zero, store);
+
+                        JITDUMP("Clearing the dead shadow slot of V%02u before [%06u]:\n", lclNum,
+                            Compiler::dspTreeID(node));
+                        DISPTREERANGE(blockRange, store);
+                    }
+
+                    BitVecOps::RemoveElemD(traits, dirty, lclVarIndex);
+                    BitVecOps::RemoveElemD(traits, stale, lclVarIndex);
+                }
+            }
+        }
+
+        bool CanClearShadowSlotsBefore(BasicBlock* block, GenTree* safePoint)
+        {
+            // Funclets run on the shadow frame of their parent; we leave its slots alone in them.
+            if (block->hasHndIndex())
+            {
+                return false;
+            }
+
+            // Don't spend code on paths where the frame is about to be unwound or that are rarely run.
+            if (block->KindIs(BBJ_THROW) || block->isRunRarely())
+            {
+                return false;
+            }
+
+            if (safePoint->IsCall())
+            {
+                GenTreeCall* call = safePoint->AsCall();
+                if (call->IsNoReturn() || m_lssa->CanShadowTailCall(block, call))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        static bool IsLocalUsedBy(GenTree* user, unsigned lclNum)
+        {
+            for (GenTree* operand : user->Operands())
+            {
+                if (operand->OperIs(GT_LCL_VAR) && (operand->AsLclVar()->GetLclNum() == lclNum))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         void PushShadowSlotsStateForBlock()
@@ -1904,8 +2176,37 @@ private:
     unsigned m_lastCallSiteILOffset = BAD_IL_OFFSET;
     unsigned m_lastCallSiteIndex = 0;
 
+    void ComputeAddressTakenLocals()
+    {
+        m_addressTakenLocals = new (m_compiler->getAllocator(CMK_Codegen)) bool[m_compiler->lvaCount]();
+        for (BasicBlock* block : m_compiler->Blocks())
+        {
+            for (GenTree* node : LIR::AsRange(block))
+            {
+                if (node->OperIs(GT_LCL_ADDR))
+                {
+                    m_addressTakenLocals[node->AsLclVarCommon()->GetLclNum()] = true;
+                }
+            }
+        }
+    }
+
+    bool IsLocalAccessedOnlyDirectly(unsigned lclNum)
+    {
+        LclVarDsc* varDsc = m_compiler->lvaGetDesc(lclNum);
+        if (m_addressTakenLocals[lclNum] || varDsc->IsAddressExposed() || varDsc->lvHasLdAddrOp)
+        {
+            return false;
+        }
+
+        // The field of a struct shares its memory with the struct.
+        return !varDsc->lvIsStructField || IsLocalAccessedOnlyDirectly(varDsc->lvParentLcl);
+    }
+
     void RewriteShadowFrameReferences()
     {
+        ComputeAddressTakenLocals();
+
         bool recordCallSites = m_llvm->m_preciseVirtualUnwindFrameHasCallSite;
         assert(!recordCallSites || (m_llvm->m_preciseVirtualUnwindFrameLclNum != BAD_VAR_NUM));
         if (recordCallSites)
@@ -2216,6 +2517,21 @@ private:
             bool isFilter = m_llvm->isBlockInFilter(m_llvm->CurrentBlock());
             regNumber shadowStackArgReg = isFilter ? REG_ORIGINAL_SHADOW_STACK_ARG : REG_NA;
             unsigned lclOffset = lclBaseOffset + lclNode->GetLclOffs();
+            // TODO-LLVM: moves narrow shadow stack accesses to their low bytes; remove once the JIT supports a target
+            // byte order that differs from the host. See issue #394.
+            // Big-endian keeps the low bytes last: access small locals in their own type, narrow reads at the end.
+            if ((JitConfig.JitBigEndian() != 0) && lclNode->OperIs(GT_LCL_VAR, GT_STORE_LCL_VAR) &&
+                varTypeIsIntegral(varDsc) && varTypeIsIntegral(lclNode))
+            {
+                if (genTypeSize(lclNode) > genTypeSize(varDsc))
+                {
+                    lclNode->ChangeType(varDsc->TypeGet());
+                }
+                else
+                {
+                    lclOffset += genTypeSize(varDsc) - genTypeSize(lclNode);
+                }
+            }
             if (isFilter && (m_llvm->m_sparseVirtualUnwindFrameLclNum != BAD_VAR_NUM))
             {
                 // In the sparse model, the original shadow stack pointer is the address of the virtual uwnind frame.
@@ -2259,6 +2575,10 @@ private:
             lclNode->ChangeOper(indirOper);
             lclNode->AsIndir()->SetAddr(lclAddress);
             lclNode->gtFlags |= GTF_IND_NONFAULTING;
+            if (!lclNode->OperIsBlk() && IsLocalAccessedOnlyDirectly(lclNum))
+            {
+                m_llvm->m_indirRegions.Set(lclNode, LlvmMemoryRegion::Shadow);
+            }
             if (isUnaligned)
             {
                 lclNode->gtFlags |= GTF_IND_UNALIGNED;
@@ -2366,35 +2686,29 @@ private:
 
     bool CanShadowTailCall(BasicBlock* block, GenTreeCall* call DEBUGARG(const char** pReasonWhyNot = nullptr))
     {
-        if (!CanShadowTailCallInBlock(block DEBUGARG(pReasonWhyNot)))
-        {
-            return false;
-        }
-
         // We support only the simplest cases for now.
-        if (call->IsNoReturn())
+        if (!call->IsNoReturn())
         {
-            return true;
+            GenTree* nextNode = call->gtNext;
+            while ((nextNode != nullptr) && nextNode->OperIs(GT_IL_OFFSET))
+            {
+                nextNode = nextNode->gtNext;
+            }
+            if ((nextNode == nullptr) || !nextNode->OperIs(GT_RETURN))
+            {
+                DBEXEC(pReasonWhyNot != nullptr, *pReasonWhyNot = "not in a tail position");
+                return false;
+            }
         }
 
-        GenTree* nextNode = call->gtNext;
-        while ((nextNode != nullptr) && nextNode->OperIs(GT_IL_OFFSET))
-        {
-            nextNode = nextNode->gtNext;
-        }
-        if ((nextNode != nullptr) && nextNode->OperIs(GT_RETURN))
-        {
-            return true;
-        }
-
-        DBEXEC(pReasonWhyNot != nullptr, *pReasonWhyNot = "not in a tail position");
-        return false;
+        return CanShadowTailCallInBlock(block, call DEBUGARG(pReasonWhyNot));
     }
 
-    bool CanShadowTailCallInBlock(BasicBlock* block DEBUGARG(const char** pReasonWhyNot = nullptr))
+    bool CanShadowTailCallInBlock(
+        BasicBlock* block, GenTreeCall* call = nullptr DEBUGARG(const char** pReasonWhyNot = nullptr))
     {
         return m_llvm->canEmitCallAsShadowTailCall(
-            block->hasTryIndex(), m_llvm->isBlockInFilter(block) DEBUGARG(pReasonWhyNot));
+            block->hasTryIndex(), m_llvm->isBlockInFilter(block), call DEBUGARG(pReasonWhyNot));
     }
 
     bool IsGcConservative() const
@@ -2501,6 +2815,7 @@ private:
             Load,       // LOAD  <slot> <local>
             StoreField, // STORE_FIELD[<start>..<end>] <slot> <local> <value>
             LoadField,  // LOAD_FIELD[<start>..<end>]  <slot> <local> <value>
+            Clear,      // CLEAR <slot> <local>
             Count
         };
 
@@ -2593,7 +2908,10 @@ private:
             switch (lclNode->OperGet())
             {
                 case GT_STORE_LCL_VAR:
-                    kind = AllocationActionKind::Store;
+                    // Candidates are only stored to by spills, of local values, and dead slot clears, of nulls.
+                    kind = (m_compiler->lvaGetDesc(lclNode)->lvInSsa && lclNode->Data()->IsIntegralConst(0))
+                        ? AllocationActionKind::Clear
+                        : AllocationActionKind::Store;
                     break;
                 case GT_LCL_VAR:
                     kind = AllocationActionKind::Load;
@@ -2619,7 +2937,7 @@ private:
             }
             action.Local = GetLocalValue(lclNode->GetLclNum(), lclNode->GetSsaNum());
 
-            if (lclNode->OperIsLocalStore())
+            if (lclNode->OperIsLocalStore() && (kind != AllocationActionKind::Clear))
             {
                 GenTree* value = lclNode->Data();
                 if (value->OperIsLocalRead())
@@ -2772,6 +3090,7 @@ private:
                 case AllocationActionKind::Load:
                 case AllocationActionKind::StoreField:
                 case AllocationActionKind::LoadField:
+                case AllocationActionKind::Clear:
                     if ((action.Kind == AllocationActionKind::StoreField) ||
                         (action.Kind == AllocationActionKind::LoadField))
                     {
@@ -2830,6 +3149,8 @@ private:
                     return "STORE_FIELD[%u..%u] " FMT_SS_SLOT;
                 case AllocationActionKind::LoadField:
                     return "LOAD_FIELD[%u..%u]  " FMT_SS_SLOT;
+                case AllocationActionKind::Clear:
+                    return "CLEAR " FMT_SS_SLOT;
                 default:
                     unreached();
             }
@@ -3008,11 +3329,14 @@ bool Llvm::isPotentialGcSafePoint(GenTree* node) const
 // Arguments:
 //    callIsInTry    - Is the call in a protected region
 //    callIsInFilter - Is the call in a filter
+//    call           - The call, or "nullptr" for helper calls made by codegen
+//                     and the throws of nodes that may throw
 //
 // Return Value:
 //    Whether a call can be made without preserving the current shadow frame.
 //
-bool Llvm::canEmitCallAsShadowTailCall(bool callIsInTry, bool callIsInFilter DEBUGARG(const char** pReasonWhyNot)) const
+bool Llvm::canEmitCallAsShadowTailCall(
+    bool callIsInTry, bool callIsInFilter, GenTreeCall* call DEBUGARG(const char** pReasonWhyNot)) const
 {
     // We don't want to tail call anything in debug code, as it leads to a confusing debugging experience where
     // calls down the stack may modify (corrupt) shadow variables from their callers.
@@ -3030,17 +3354,45 @@ bool Llvm::canEmitCallAsShadowTailCall(bool callIsInTry, bool callIsInFilter DEB
         return false;
     }
 
-    // Tail-calling with a precise virtual unwind frame active would discard the parent frame from the stack trace.
-    // That can be OK, but we would need to ask the VM for permission via "canTailCall". Right now, we should never
-    // get here with a precise virtual unwind frame due to the above check.
-    // TODO-LLVM-StackTrace-CQ: allow shadow tail-calling with precise virtual unwinding.
-    assert(m_preciseVirtualUnwindFrameLclNum == BAD_VAR_NUM);
-
     // Both protected regions and filters induce exceptional flow that may return back to this method.
     if (callIsInTry || callIsInFilter)
     {
         DBEXEC(pReasonWhyNot != nullptr, *pReasonWhyNot = "call is in a protected region or filter handler");
         return false;
+    }
+
+    // NAOT-LLVM: the callee of a shadow tail call reuses the shadow frame, which holds the precise virtual unwind
+    // frame of this method. This method then disappears from stack traces, as with a real tail call, so we need
+    // the same permission from the VM. Throws, helper calls and calls that do not return are never tail-called, so
+    // that the method which threw (or called the helper that threw) stays in the stack trace.
+    if (m_preciseVirtualUnwindFrameLclNum != BAD_VAR_NUM)
+    {
+        // Like the VM, which does not expect tail calls from code without optimizations.
+        if (!_compiler->opts.OptimizationEnabled())
+        {
+            DBEXEC(pReasonWhyNot != nullptr, *pReasonWhyNot = "precise virtual unwind frame without opts");
+            return false;
+        }
+
+        if ((call == nullptr) || call->IsHelperCall() || call->IsNoReturn())
+        {
+            DBEXEC(pReasonWhyNot != nullptr, *pReasonWhyNot = "precise virtual unwind frame of a throw");
+            return false;
+        }
+
+        CORINFO_METHOD_HANDLE declaredCalleeHnd = nullptr;
+        CORINFO_METHOD_HANDLE exactCalleeHnd = nullptr;
+        if (call->gtCallType == CT_USER_FUNC)
+        {
+            declaredCalleeHnd = call->gtCallMethHnd;
+            exactCalleeHnd = call->IsVirtual() ? nullptr : declaredCalleeHnd;
+        }
+        if (!m_info->compCompHnd->canTailCall(m_info->compMethodHnd, declaredCalleeHnd, exactCalleeHnd,
+                                              /* fIsTailPrefix */ false))
+        {
+            DBEXEC(pReasonWhyNot != nullptr, *pReasonWhyNot = "precise virtual unwind frame kept by the VM");
+            return false;
+        }
     }
 
     return true;

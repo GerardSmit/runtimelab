@@ -5,6 +5,10 @@
 #cmakedefine01 HAVE_UCONTEXT_H
 
 #cmakedefine01 HAVE_PRCTL_H
+// NAOT-LLVM: see configure.cmake.
+#cmakedefine01 HAVE_SYS_MMAN_H
+#cmakedefine01 HAVE_DLFCN_H
+#cmakedefine01 HAVE_DLADDR
 #cmakedefine01 HAVE_PR_SET_PTRACER
 #cmakedefine01 HAVE_PTHREAD_ATTR_GET_NP
 #cmakedefine01 HAVE_PTHREAD_GETATTR_NP

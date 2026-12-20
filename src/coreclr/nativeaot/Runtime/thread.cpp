@@ -39,7 +39,7 @@
 
 #ifndef DACCESS_COMPILE
 
-extern int (*g_RuntimeInitializationCallback)();
+static int (*g_RuntimeInitializationCallback)();
 static Thread* g_RuntimeInitializingThread;
 
 #endif //!DACCESS_COMPILE
@@ -1294,6 +1294,10 @@ EXTERN_C uint32_t QCALLTYPE RhCompatibleReentrantWaitAny(UInt32_BOOL alertable, 
 }
 #endif // TARGET_UNIX
 
+#ifdef TARGET_WASI
+void WasiRuntimeEntryHook(bool isInitializationCallbackRegistered);
+#endif
+
 EXTERN_C void RhSetRuntimeInitializationCallback(int (*fPtr)())
 {
     g_RuntimeInitializationCallback = fPtr;
@@ -1303,6 +1307,10 @@ void Thread::ReversePInvokeAttachOrTrapThread(ReversePInvokeFrame * pFrame)
 {
     if (!IsStateSet(TSF_Attached))
     {
+#ifdef TARGET_WASI
+        // NAOT-LLVM: a WASI host that did not call "_initialize" has not run the constructors that register the callback.
+        WasiRuntimeEntryHook(g_RuntimeInitializationCallback != NULL);
+#endif
         if (g_RuntimeInitializationCallback != NULL && g_RuntimeInitializingThread != this)
         {
             EnsureRuntimeInitialized();

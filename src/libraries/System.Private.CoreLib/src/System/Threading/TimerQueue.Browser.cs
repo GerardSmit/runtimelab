@@ -31,16 +31,14 @@ namespace System.Threading
         }
 
 #if NATIVEAOT
-        private static nuint s_lastScheduledHandlerId;
+        // NAOT-LLVM: the pending "setTimeout" is cancelled when a shorter one replaces it, so that it neither runs
+        // nor keeps the Emscripten runtime alive.
+        private static int s_scheduledTimeoutId;
 
         [UnmanagedCallersOnly]
-        private static unsafe void TimerHandlerWithId(void* arg)
+        private static unsafe void TimeoutCallback(void* _)
         {
-            // Turn all handlers scheduled before the last one into no-ops.
-            if ((nuint)arg != s_lastScheduledHandlerId)
-            {
-                return;
-            }
+            s_scheduledTimeoutId = 0;
 
             // TODO-LLVM-Upstream: remove this double thunking by modifying "TimerHandler" directly.
             ((delegate* unmanaged<void>)&TimerHandler)();
@@ -48,9 +46,19 @@ namespace System.Threading
 
         private static unsafe void MainThreadScheduleTimer(void* _, int shortestDueTimeMs)
         {
+            if (s_scheduledTimeoutId != 0)
+            {
+                // "NaotTimers.lib.js": also releases the runtime, which "emscripten_set_timeout" holds until the callback.
+                NaotTimers_ClearTimeout(s_scheduledTimeoutId);
+            }
+
+            s_scheduledTimeoutId = emscripten_set_timeout(&TimeoutCallback, shortestDueTimeMs, null);
+
             [DllImport("*")]
-            static extern void emscripten_async_call(delegate* unmanaged<void*, void> func, void* arg, int millis);
-            emscripten_async_call(&TimerHandlerWithId, (void*)++s_lastScheduledHandlerId, shortestDueTimeMs);
+            static extern int emscripten_set_timeout(delegate* unmanaged<void*, void> cb, double msecs, void* userData);
+
+            [DllImport("*")]
+            static extern void NaotTimers_ClearTimeout(int id);
         }
 #else
         // This replaces the current pending setTimeout with shorter one

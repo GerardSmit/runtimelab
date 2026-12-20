@@ -869,6 +869,8 @@ if(CLR_CMAKE_TARGET_UNIX)
   elseif(CLR_CMAKE_TARGET_HAIKU)
     add_compile_definitions($<$<NOT:$<BOOL:$<TARGET_PROPERTY:IGNORE_DEFAULT_TARGET_OS>>>:TARGET_HAIKU>)
   endif()
+  # NAOT-LLVM: TARGET_<OS> and TARGET_EMBEDDED for the embedded platforms, see configureembedded.cmake.
+  naot_embedded_add_compile_definitions()
   if(CLR_CMAKE_TARGET_BROWSER)
     add_compile_definitions($<$<NOT:$<BOOL:$<TARGET_PROPERTY:IGNORE_DEFAULT_TARGET_OS>>>:TARGET_BROWSER>)
   endif()
@@ -896,7 +898,9 @@ if(CLR_CMAKE_TARGET_OPENBSD)
   endif()
 endif()
 
-if(CLR_CMAKE_HOST_UNIX_ARM)
+if(CLR_CMAKE_TARGET_EMBEDDED)
+   # NAOT-LLVM: the toolchain files of the embedded platforms set the CPU flags.
+elseif(CLR_CMAKE_HOST_UNIX_ARM)
    if (NOT DEFINED CLR_ARM_FPU_TYPE)
      set(CLR_ARM_FPU_TYPE vfpv3)
    endif(NOT DEFINED CLR_ARM_FPU_TYPE)
@@ -914,7 +918,7 @@ if(CLR_CMAKE_HOST_UNIX_ARM)
      add_definitions(-DARM_SOFTFP)
      add_compile_options(-mfloat-abi=softfp)
    endif(ARM_SOFTFP)
-endif(CLR_CMAKE_HOST_UNIX_ARM)
+endif()
 
 if(CLR_CMAKE_HOST_UNIX_ARMV6)
    add_compile_options(-mfpu=vfp)
@@ -947,8 +951,7 @@ if (MSVC)
   set_property(GLOBAL PROPERTY MSVC_WARNING_LEVEL 4)
   add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/W$<TARGET_PROPERTY:MSVC_WARNING_LEVEL>>)
   add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/WX>) # treat warnings as errors
-  # TODO-LLVM: Causes problems at runtime for LLVM (https://stackoverflow.com/questions/34892732/error-when-call-createphi-in-llvm)
-  # add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/sdl>) # enable additional security checks (such as /GS)
+  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/sdl>) # enable additional security checks (such as /GS)
   add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/Oi>) # enable intrinsics
   add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/Oy->) # disable suppressing of the creation of frame pointers on the call stack for quicker function calls
   add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/Gm->) # disable minimal rebuild
@@ -998,12 +1001,6 @@ if (MSVC)
   add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/wd4961>) # No profile data was merged into '.pgd file', profile-guided optimizations disabled
   add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/wd5105>) # macro expansion producing 'defined' has undefined behavior
   add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/wd5205>) # delete of an abstract class 'type-name' that has a non-virtual destructor results in undefined behavior
-
-  # TODO-LLVM: turn into pragmas.
-  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/wd4624>) # destructor was implicitly defined as deleted
-  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/wd4324>) # structure was padded due to alignment specifier
-  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/wd4146>) # unary minus operator applied to unsigned type, result still unsigned.  llvm does this in some headers, e.g. -(UINT64_C(1)<<(N-1))
-  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/wd4459>) # declaration of 'xxx' hides global declaration - LLVM does this for BitWidth in v15
 
   # Treat Warnings as Errors:
   add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/we4007>) # 'main' : must be __cdecl.

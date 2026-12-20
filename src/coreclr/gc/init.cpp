@@ -1178,6 +1178,15 @@ size_t gc_heap::get_gen0_min_size()
 {
     size_t gen0size = static_cast<size_t>(GCConfig::GetGen0Size());
     bool is_config_invalid = ((gen0size == 0) || !g_theGCHeap->IsValidGen0MaxSize(gen0size));
+#if defined(FEATURE_SMALL_GC_SEGMENTS) && !defined(HOST_64BIT) && !defined(SERVER_GC)
+    // NAOT-LLVM: bound the default nursery in small windows. Keep cache-based
+    // tuning for regular segments and respect explicit GCgen0size overrides.
+    if (is_config_invalid && INITIAL_ALLOC < 2 * 1024 * 1024)
+    {
+        gen0size = INITIAL_ALLOC / 8;
+        is_config_invalid = false;
+    }
+#endif
 #ifdef GEN0_MIN_BUDGET_DEFAULT
     // NAOT-LLVM: see GEN0_MIN_BUDGET_DEFAULT.
     if (is_config_invalid)

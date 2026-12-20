@@ -172,9 +172,9 @@ inline void VolatileStoreWithoutBarrier(PInvokeTransitionFrame** frameRef, PInvo
 FORCEINLINE void Thread::EnterCooperativeModeForTrapCheck()
 {
     VolatileStoreWithoutBarrier(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr);
-#ifdef FEATURE_WASM_MANAGED_THREADS
-    // NAOT-LLVM: WASM has no process-wide barrier to order this store before the trap flag read
-    // for the suspending thread, so this thread orders them itself.
+#if defined(FEATURE_LLVM_MANAGED_THREADS) && !defined(HOST_WINDOWS)
+    // NAOT-LLVM: Windows orders this store against the trap flag read with
+    // FlushProcessWriteBuffers on the suspending thread. WASM must fence here.
     PalMemoryBarrier();
 #endif
 }

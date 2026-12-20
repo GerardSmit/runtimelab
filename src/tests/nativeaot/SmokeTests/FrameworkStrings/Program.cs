@@ -75,4 +75,4 @@ if (refNames.Length != 0)
 ResourceClasses.Check();
 #endif
 
-return 0;
+return 100;

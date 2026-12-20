@@ -3,7 +3,7 @@
     <TargetFrameworks>$(NetCoreAppCurrent)-windows;$(NetCoreAppCurrent)-unix;$(NetCoreAppCurrent)-browser;$(NetCoreAppCurrent)-wasi</TargetFrameworks>
     <DefineConstants Condition="'$(TargetOS)' == 'browser'">$(DefineConstants);TARGET_BROWSER</DefineConstants>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- TODO-LLVM: investigate the need for IL3051, maybe it can just be removed when more of upstream is merged -->
+    <!-- TODO-LLVM: investigate the need for IL3051, maybe it can just be removed when more of upstream is merged See issue #425. -->
     <NoWarn>$(NoWarn),1718,SYSLIB0013,IL3051</NoWarn>
     <TestRuntime>true</TestRuntime>
     <IncludeRemoteExecutor>true</IncludeRemoteExecutor>

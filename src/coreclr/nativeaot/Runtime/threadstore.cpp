@@ -146,13 +146,13 @@ void ThreadStore::AttachCurrentThread(bool fAcquireThreadStoreLock)
 
     pTS->m_ThreadList.InsertHead(pAttachingThread);
 
-#if defined(TARGET_UNIX) && !defined(TARGET_LLVM) // NAOT-LLVM: no signals for suspension.
+#if defined(TARGET_UNIX) && !defined(TARGET_WASM) // NAOT-LLVM: WASM has no signals. Native LLVM targets need the map for faults.
     if (!InsertThreadIntoSignalSafeMap(pAttachingThread->m_threadId, pAttachingThread))
     {
         PalPrintFatalError("\nFailed to insert thread into signal-safe map due to out of memory.\n");
         RhFailFast();
     }
-#endif // TARGET_UNIX && !TARGET_LLVM
+#endif // TARGET_UNIX && !TARGET_WASM
 }
 
 // static
@@ -198,7 +198,7 @@ void ThreadStore::DetachCurrentThread()
         ASSERT(removed);
         // tidy up GC related stuff (release allocation context, etc..)
         pDetachingThread->Detach();
-#if defined(TARGET_UNIX) && !defined(TARGET_LLVM)
+#if defined(TARGET_UNIX) && !defined(TARGET_WASM)
         RemoveThreadFromSignalSafeMap(pDetachingThread->m_threadId, pDetachingThread);
 #endif
     }
@@ -367,12 +367,12 @@ EXTERN_C RuntimeThreadLocals* RhpGetThread()
     return &tls_CurrentThread;
 }
 
-#if defined(TARGET_UNIX) && !defined(TARGET_LLVM)
+#if defined(TARGET_UNIX) && !defined(TARGET_WASM)
 Thread * ThreadStore::GetCurrentThreadIfAvailableAsyncSafe()
 {
     return (Thread*)FindThreadInSignalSafeMap(minipal_get_current_thread_id_no_cache());
 }
-#endif // TARGET_UNIX && !TARGET_LLVM
+#endif // TARGET_UNIX && !TARGET_WASM
 
 #endif // !DACCESS_COMPILE
 

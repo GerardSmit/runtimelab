@@ -35,10 +35,6 @@ namespace System.Threading
     // wait for it, and scans its shadow stack up to the transition frame of the wait.
     internal static unsafe partial class WasmJspi
     {
-        // Whether the current thread is the browser's main thread and runs managed Main, so that a wait can suspend.
-        [ThreadStatic]
-        private static bool t_isInMain;
-
         // Whether the main thread is suspended in a wait. Only the main thread reads or writes it.
         private static bool s_isSuspended;
 
@@ -47,10 +43,6 @@ namespace System.Threading
 
         // The address that the suspended main thread waits on, which the signalers of the monitor increment.
         private static int* s_pWakeCount;
-
-        // Called on the main thread before managed Main starts and after the shutdown that follows it.
-        internal static void OnMainStarting() => t_isInMain = true;
-        internal static void OnMainEnded() => t_isInMain = false;
 
         // Whether a blocking wait of the current thread suspends the stack.
         internal static bool CanSuspend => IsSupported && t_isInMain && !s_isSuspended;

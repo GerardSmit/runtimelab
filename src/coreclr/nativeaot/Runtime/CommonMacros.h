@@ -21,8 +21,14 @@
 #endif
 
 #ifdef TARGET_LLVM
-// NAOT-LLVM: Runtime imports use the default C convention with an explicit shadow stack, including on x86.
+// NAOT-LLVM: Runtime imports use the C convention with an explicit shadow stack, including on x86.
+// The Windows x86 runtime defaults to __stdcall (/Gz), which matches the unmanaged callbacks, so name
+// the C convention for the helpers called from managed code.
+#if defined(HOST_X86) && !defined(HOST_UNIX)
+#define F_CALL_CONV __cdecl
+#else
 #define F_CALL_CONV
+#endif
 #else
 #define F_CALL_CONV FASTCALL
 #endif

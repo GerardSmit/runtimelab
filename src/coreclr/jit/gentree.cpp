@@ -256,7 +256,7 @@ void GenTree::InitNodeSize()
     GenTree::s_gtNodeSizes[GT_QMARK]         = TREE_NODE_SZ_LARGE;
     GenTree::s_gtNodeSizes[GT_INTRINSIC]     = TREE_NODE_SZ_LARGE;
     GenTree::s_gtNodeSizes[GT_ALLOCOBJ]      = TREE_NODE_SZ_LARGE;
-#if defined(TARGET_WASM) && defined(FEATURE_HW_INTRINSICS) // NAOT-LLVM: no HW intrinsics for TARGET_LLVM.
+#ifdef TARGET_WASM
     GenTree::s_gtNodeSizes[GT_HWINTRINSIC]   = TREE_NODE_SZ_LARGE;
 #endif
 #if USE_HELPERS_FOR_INT_DIV
@@ -1028,7 +1028,7 @@ bool GenTree::NeedsConsecutiveRegisters() const
 }
 #endif
 
-#if defined(TARGET_WASM) && defined(FEATURE_HW_INTRINSICS) // NAOT-LLVM: no HW intrinsics for TARGET_LLVM.
+#ifdef TARGET_WASM
 //-----------------------------------------------------------------------------------
 // GetImmOp: Get the single immediate operand of this hardware intrinsic node.
 //
@@ -5567,6 +5567,8 @@ bool Compiler::gtCanSwapOrder(GenTree* firstNode, GenTree* secondNode)
 }
 
 #ifdef TARGET_LLVM
+// TODO-LLVM: copy of CodeGen::genCreateAddrMode, kept in sync by hand; remove once address mode marking is
+// skipped for LLVM or the upstream implementation is shared. See issue #35.
 bool genCreateAddrMode(Compiler* compiler,
                        GenTree*  addr,
                        bool      fold,
@@ -31032,7 +31034,12 @@ GenTree* Compiler::gtNewSimdSumNode(var_types type, GenTree* op1, var_types simd
 
         for (unsigned index = 0; index < vectorLength; index++)
         {
+#ifdef TARGET_LLVM
+            // NAOT-LLVM: Swap adjacent groups so discarded lanes need no zero vector as a second shuffle input.
+            indices->SetElementIntegral(indexType, index, index ^ stride);
+#else
             indices->SetElementIntegral(indexType, index, index + stride);
+#endif
         }
 
         assert(IsValidForShuffle(indices, simdSize, simdBaseType, nullptr, false));

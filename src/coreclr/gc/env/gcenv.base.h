@@ -177,7 +177,12 @@ typedef DWORD (WINAPI *PTHREAD_START_ROUTINE)(void* lpThreadParameter);
 #endif // defined(__i386__) || defined(__x86_64__)
 
 #if defined(__arm__) || defined(__aarch64__)
- #define YieldProcessor() asm volatile ("yield")
+ // NAOT-LLVM: ARM946E-S lacks the ARMv6K yield instruction.
+ #ifdef TARGET_NDS
+  #define YieldProcessor() asm volatile ("" ::: "memory")
+ #else
+  #define YieldProcessor() asm volatile ("yield")
+ #endif
  #define MemoryBarrier __sync_synchronize
 #endif // __arm__ || __aarch64__
 
@@ -195,6 +200,13 @@ typedef DWORD (WINAPI *PTHREAD_START_ROUTINE)(void* lpThreadParameter);
  #define YieldProcessor() asm volatile( ".word 0x0100000f");
  #define MemoryBarrier __sync_synchronize
 #endif // __riscv
+
+#ifdef TARGET_EMBEDDED
+// TODO-LLVM: the embedded platforms whose CPU is not ARM build the runtime with the ARM model; remove once ILC and the
+//   LLVM JIT target MIPS32 and PowerPC32. See issue #428.
+// NAOT-LLVM: the embedded platforms whose CPU is not ARM.
+#include "../embedded/embeddedarch.h"
+#endif // TARGET_EMBEDDED
 
 #endif // _MSC_VER
 

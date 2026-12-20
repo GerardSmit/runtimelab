@@ -25,7 +25,7 @@ namespace Microsoft.WebAssembly.Build.Tasks
         {
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
-                // TODO-LLVM: The .cmd version does not exists in the version of Emscripten NAOT-LLVM uses, so check for both.
+                // TODO-LLVM: The .cmd version does not exists in the version of Emscripten NAOT-LLVM uses, so check for both. Remove once the provisioned Emscripten SDK is used. See issue #408.
                 string envScriptPath = Path.Combine(EmSdkPath, "emsdk_env.cmd");
                 if (!File.Exists(envScriptPath))
                 {
@@ -34,6 +34,7 @@ namespace Microsoft.WebAssembly.Build.Tasks
                 if (!CheckEnvScript(envScriptPath))
                     return false;
 
+                // TODO-LLVM: clears MSYSTEM for a regular emsdk's env script; remove once the provisioned Emscripten SDK is used. See issue #408.
                 // NAOT-LLVM: under Git Bash, MSYSTEM makes the script print bash commands and MSYS paths instead of setting the variables.
                 Command = $"@cmd /c \"set \"MSYSTEM=\" && call \"{envScriptPath}\" > nul 2>&1 && {Command}\"";
             }

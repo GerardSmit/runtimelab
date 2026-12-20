@@ -126,6 +126,12 @@ function Get-NodeExecutable
     return "node"
 }
 
+if ($Threads -and ($TargetOS -eq "wasi"))
+{
+    . $PSScriptRoot/wasi-threads-wasmtime.ps1
+    Assert-WasiThreadsWasmtime
+}
+
 $Results = @()
 foreach ($Workload in $Workloads)
 {

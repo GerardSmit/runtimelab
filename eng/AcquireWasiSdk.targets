@@ -24,7 +24,8 @@
   <!-- If the user wants us to use an explicit SDK, validate it matches our expectations. -->
   <Target Name="_ValidateWasiSdk">
     <PropertyGroup>
-      <_ActualWasiSdkVersion Condition="'$(WASI_SDK_PATH)' != '' and Exists('$(WASI_SDK_PATH)/VERSION')">$([System.IO.File]::ReadAllText('$(WASI_SDK_PATH)/VERSION').Split()[0])</_ActualWasiSdkVersion>
+      <!-- NAOT-LLVM: drop build metadata such as "+m" from the wasi-sdk VERSION before comparing. -->
+      <_ActualWasiSdkVersion Condition="'$(WASI_SDK_PATH)' != '' and Exists('$(WASI_SDK_PATH)/VERSION')">$([System.IO.File]::ReadAllText('$(WASI_SDK_PATH)/VERSION').Split()[0].Split('+')[0])</_ActualWasiSdkVersion>
       <_UseRuntimeLocalWasiSdk Condition="'$(WasiSdkVersion)' != '$(_ActualWasiSdkVersion)'">true</_UseRuntimeLocalWasiSdk>
     </PropertyGroup>
   </Target>

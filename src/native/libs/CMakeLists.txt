@@ -9,6 +9,11 @@ if ("${CMAKE_CURRENT_SOURCE_DIR}" STREQUAL "${CMAKE_SOURCE_DIR}")
     include(../../../eng/native/configurepaths.cmake)
     include(${CLR_ENG_NATIVE_DIR}/configurecompiler.cmake)
 
+    # NAOT-LLVM: Browser framework archives are shared with scalar NativeAOT applications.
+    if (CLR_CMAKE_TARGET_BROWSER AND CLR_CMAKE_RUNTIME_CORECLR)
+        add_compile_options(-mno-simd128)
+    endif()
+
     add_subdirectory(${CLR_SRC_NATIVE_DIR}/minipal minipal)
 endif()
 
@@ -16,6 +21,7 @@ include_directories(${CLR_SRC_NATIVE_DIR})
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
+# TODO-LLVM: stub netdb for WASI preview 1; remove once the WASI libc has name resolution for threaded builds. See issue #411.
 # NAOT-LLVM: threaded WASI (WasmEnableThreads) is WASI preview 1, whose libc has no name resolution ("netdb.h").
 if (CLR_CMAKE_TARGET_WASI AND CLR_CMAKE_WASM_ENABLE_THREADS)
     include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}/Common/wasi-threads)

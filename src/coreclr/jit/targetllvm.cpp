@@ -21,13 +21,13 @@ const regNumber intArgRegs[] = { REG_STK };
 const regNumber fltArgRegs[] = { REG_STK };
 
 //-----------------------------------------------------------------------------
-// WasmClassifier:
+// LlvmClassifier:
 //   The shared importer uses this classifier before LLVM selects a platform ABI.
 //
 // Parameters:
 //   info - Info about the method being classified.
 //
-WasmClassifier::WasmClassifier(const ClassifierInfo& info)
+LlvmClassifier::LlvmClassifier(const ClassifierInfo& info)
     : m_info(info)
 {
 }
@@ -46,7 +46,7 @@ WasmClassifier::WasmClassifier(const ClassifierInfo& info)
 // Returns:
 //   Classification information for the parameter.
 //
-ABIPassingInformation WasmClassifier::Classify(Compiler*    comp,
+ABIPassingInformation LlvmClassifier::Classify(Compiler*    comp,
                                                var_types    type,
                                                ClassLayout* structLayout,
                                                WellKnownArg wellKnownParam)

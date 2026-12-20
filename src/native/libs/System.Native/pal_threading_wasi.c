@@ -11,6 +11,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 
 #ifdef DEBUG
 #define DEBUGNOTRETURN __attribute__((noreturn))
@@ -73,6 +74,15 @@ int32_t SystemNative_SchedGetCpu(void)
 DEBUGNOTRETURN
 void SystemNative_Exit(int32_t exitCode)
 {
+    // NAOT-LLVM: "wasi:cli/exit" only signals success or failure, so the host collapses all non-zero exit codes
+    // into one. Print the actual exit code of Environment.Exit for the test launchers when asked to, as
+    // NativeAOT's main does when Main returns.
+    const char* printExitCode = getenv("DOTNET_WASI_PRINT_EXIT_CODE");
+    if ((printExitCode != NULL) && (strcmp(printExitCode, "1") == 0))
+    {
+        fprintf(stderr, "WASM EXIT %d\n", exitCode);
+    }
+
     exit(exitCode);
 }
 

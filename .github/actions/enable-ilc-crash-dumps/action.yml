@@ -1,0 +1,28 @@
+name: Enable compiler crash dumps
+description: >-
+  Makes the published ILC fail fast on an internal NullReferenceException or AccessViolationException and write a
+  crash dump with createdump to artifacts/log/dumps, which the log upload of the job picks up (issue #243).
+runs:
+  using: composite
+  steps:
+    - name: Enable compiler crash dumps
+      shell: bash
+      run: |
+        # ILC is a NativeAOT application: it finds createdump only through DOTNET_DbgCreateDumpToolPath, and
+        # createdump only writes full dumps (type 4) of NativeAOT applications.
+        # dotnet.sh may use a machine-wide SDK instead of .dotnet, so ask it where its runtimes are.
+        # Lines look like "Microsoft.NETCore.App 11.0.0 [/path/shared/Microsoft.NETCore.App]".
+        createdump=$(./dotnet.sh --list-runtimes | sed -n 's/^Microsoft\.NETCore\.App \([^ ]*\) \[\(.*\)\]$/\2\/\1\/createdump/p' | tail -n 1)
+        if [ ! -x "$createdump" ]; then
+          # The dumps are only diagnostics: never fail the job over them.
+          echo "::warning::createdump not found, ILC crash dumps are disabled"
+          exit 0
+        fi
+        mkdir -p artifacts/log/dumps
+        {
+          echo "ILC_FAIL_FAST_ON_INTERNAL_FAULT=1"
+          echo "DOTNET_DbgEnableMiniDump=1"
+          echo "DOTNET_DbgMiniDumpType=4"
+          echo "DOTNET_DbgMiniDumpName=$PWD/artifacts/log/dumps/%e.%p.dmp"
+          echo "DOTNET_DbgCreateDumpToolPath=$(dirname "$createdump")"
+        } >> "$GITHUB_ENV"

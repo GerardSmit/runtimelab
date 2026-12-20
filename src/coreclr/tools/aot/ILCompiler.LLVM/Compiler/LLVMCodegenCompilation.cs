@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 using ILCompiler.DependencyAnalysis;
@@ -31,6 +32,8 @@ namespace ILCompiler
         private readonly HashSet<Utf8String> _orderedMethods;
         private readonly string _methodOrder;
         private string _outputFile;
+        private readonly string _targetCpu;
+        private readonly string _targetFeatures;
 
         internal LLVMCodegenConfigProvider Options { get; }
         internal new LLVMCodegenNodeFactory NodeFactory { get; }
@@ -58,6 +61,9 @@ namespace ILCompiler
             _parallelOptions = new() { MaxDegreeOfParallelism = parallelism };
             NodeFactory = nodeFactory;
             Options = options;
+            (_targetCpu, _targetFeatures) = nodeFactory.Target.IsWasm
+                ? (null, null)
+                : LlvmTargetFeatures.Get(nodeFactory.Target.Architecture, instructionSetSupport);
 
             if (!nodeFactory.Target.IsWasm && orderFile != null)
             {
@@ -79,6 +85,8 @@ namespace ILCompiler
 
             NodeFactory.SetMarkingComplete();
             if (NodeFactory.Target.IsWasm)
+                WriteWasmImportStubs();
+            if (NodeFactory.Target.IsWasm)
             {
                 // NAOT-LLVM: the data does not depend on the modules of the methods, so it is written while they are finished.
                 // The metadata is the largest single piece of data: compute it next to the others instead of when the writer asks for it.
@@ -91,11 +99,36 @@ namespace ILCompiler
                 EmitObject(dumper);
                 FinishModules();
                 File.WriteAllText(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "target.txt"), Options.Target);
+                // The arguments of clang which select the CPU and the features of the compilation.
+                File.WriteAllText(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "cpu.txt"), GetClangCpuArguments());
             }
 
             // The list is complete only now: the module of the debug info is added after the others are finished,
             // and the object writer adds its files. Remove .tmp, then .o.
             _compilationResults.SerializeToFile(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "results.txt"));
+        }
+
+        // NAOT-LLVM: Emscripten expects every imported function to come from its own JS library, whichever module the import names, and
+        // fails the (strict) link for the others. The functions imported with "WasmImportLinkage" are supplied by the host when it
+        // instantiates the module, so they get an empty definition in a JS library, which is never used. The build integration passes
+        // the file to the linker, for browser applications.
+        private void WriteWasmImportStubs()
+        {
+            SortedSet<string> names = new(StringComparer.Ordinal);
+            foreach (DependencyNode node in _dependencyGraph.MarkedNodeList)
+            {
+                if (node is ExternWasmMethodNode import && import.GetImportModuleAndName(this, out _, out string name))
+                    names.Add(name);
+            }
+
+            string path = Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "wasm-imports.lib.js");
+            if (names.Count == 0)
+            {
+                File.Delete(path);
+                return;
+            }
+
+            File.WriteAllLines(path, ["addToLibrary({", .. names.Select(name => $"  \"{name}\": () => {{}},"), "})"]);
         }
 
         private void StartCompilation(string outputFile)
@@ -123,7 +156,7 @@ namespace ILCompiler
             });
 
             _compilationContexts = null;
-            Console.WriteLine($"LLVM generation of bitcode finished in {Stopwatch.GetElapsedTime(start).TotalSeconds:0.##} seconds");
+            Console.WriteLine($"LLVM module emission finished in {Stopwatch.GetElapsedTime(start).TotalSeconds:0.##} seconds");
 
             EmitTypeDebugInfo();
         }
@@ -388,13 +421,23 @@ namespace ILCompiler
             }
         }
 
+        private string GetClangCpuArguments()
+        {
+            var arguments = new List<string>();
+            if (_targetCpu != null)
+                arguments.Add($"-Xclang -target-cpu -Xclang {_targetCpu}");
+            if (_targetFeatures != null)
+                arguments.AddRange(_targetFeatures.Split(',').Select(feature => $"-Xclang -target-feature -Xclang {feature}"));
+            return string.Join(' ', arguments);
+        }
+
         private CorInfoImpl CreateModuleCompilationContext(string kind, CorInfoLlvmSingleThreadedCompilationContextFlags flags = 0)
         {
             CorInfoImpl corInfo = new CorInfoImpl(this);
             // Remove .tmp, then remove .o
-            string outputFilePath = Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), $".{kind}.bc");
+            string outputFilePath = Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), $".{kind}{Options.ModuleExtension}");
 
-            corInfo.JitStartSingleThreadedCompilation(flags, outputFilePath, Options.Target, Options.DataLayout);
+            corInfo.JitStartSingleThreadedCompilation(flags, outputFilePath, Options.Target, Options.DataLayout, _targetCpu, _targetFeatures);
             _compilationResults.Add(outputFilePath);
             return corInfo;
         }

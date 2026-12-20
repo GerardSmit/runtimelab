@@ -16,6 +16,8 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <PropertyGroup Condition="'$(_targetArchitecture)' == 'wasm'">
     <NativeCodeGen>llvm</NativeCodeGen>
+    <!-- NAOT-LLVM: Omit native DWARF from optimized Wasm unless debugging was requested. -->
+    <NativeDebugSymbols Condition="'$(NativeDebugSymbols)' == '' and '$(Optimize)' == 'true' and '$(WasmEmitSourceMap)' != 'true'">false</NativeDebugSymbols>
   </PropertyGroup>
 
   <!-- NAOT-LLVM: LLVM code generation for non-WASM targets produces LLVM IR/bitcode that is compiled with clang and linked with the platform linker. -->
@@ -77,6 +79,11 @@ The .NET Foundation licenses this file to you under the MIT license.
   <!-- NAOT-LLVM: projects of the WebAssembly SDK (Blazor among them) are started by the JS runtime. -->
   <PropertyGroup Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == '' and '$(UsingMicrosoftNETSdkWebAssembly)' == 'true'">
     <DotNetJsApi>true</DotNetJsApi>
+  </PropertyGroup>
+
+  <!-- NAOT-LLVM: the JS runtime only exists for the browser. A project with several runtime identifiers may set the property for all of them. -->
+  <PropertyGroup Condition="'$(DotNetJsApi)' == 'true' and '$(_targetOS)' != 'browser'">
+    <DotNetJsApi>false</DotNetJsApi>
   </PropertyGroup>
 
   <Import Project="$(MSBuildThisFileDirectory)DotNetJsApi.targets" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == 'true'" />
@@ -141,8 +148,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- These LLVM options are public and supported. -->
     <WasmEnableJSBigIntIntegration Condition="'$(WasmEnableJSBigIntIntegration)' == ''">true</WasmEnableJSBigIntIntegration>
     <WasmEnableNonTrappingFloatToIntConversions Condition="'$(WasmEnableNonTrappingFloatToIntConversions)' == ''">true</WasmEnableNonTrappingFloatToIntConversions>
-    <!-- SIMD (Vector128 acceleration, "v128" instructions) is experimental and incomplete, so it is opt-in. -->
-    <WasmEnableSIMD Condition="'$(WasmEnableSIMD)' == ''">false</WasmEnableSIMD>
+    <!-- NAOT-LLVM: Use SIMD128 on browser and WASI unless the application targets a scalar engine. -->
+    <WasmEnableSIMD Condition="'$(WasmEnableSIMD)' == '' and ('$(_targetOS)' == 'browser' or '$(_targetOS)' == 'wasi') and !$(IlcInstructionSet.Contains('-simd128'))">true</WasmEnableSIMD>
     <IlcInstructionSet Condition="'$(WasmEnableSIMD)' == 'true' and '$(IlcInstructionSet)' == ''">simd128</IlcInstructionSet>
     <IlcInstructionSet Condition="'$(WasmEnableSIMD)' == 'true' and !$(IlcInstructionSet.Contains('simd128'))">$(IlcInstructionSet),simd128</IlcInstructionSet>
     <!-- Most browsers support WASM EH, so we enable it by default. This is aligned with the upstream behavior. -->
@@ -159,6 +166,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- Threads on WASI use wasi-threads, which is only defined for WASI preview 1 and links with wasm-ld. -->
     <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">wasm32-unknown-wasip1-threads</IlcLlvmTarget>
     <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">lld</LinkerFlavor>
+    <!-- NAOT-LLVM: WASI has no API for the number of processors, so the runtime reports 1 unless the app sets it. A threaded
+      app gets 4 by default, so the thread pool starts with workers to spare; DOTNET_PROCESSOR_COUNT still overrides it. -->
+    <WasmProcessorCount Condition="'$(WasmProcessorCount)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">4</WasmProcessorCount>
     <!-- NAOT-LLVM: the linear memory layout only applies to WASM, the other LLVM targets use the native stack and image layout. -->
     <IlcWasmStackSize Condition="'$(_targetArchitecture)' == 'wasm'">1048576</IlcWasmStackSize> <!-- 1MB -->
     <IlcWasmStackSize Condition="'$(_targetArchitecture)' == 'wasm' and '$(EmccStackSize)' != ''">$(EmccStackSize)</IlcWasmStackSize>
@@ -168,14 +178,15 @@ The .NET Foundation licenses this file to you under the MIT license.
     <WasiMaximumMemory Condition="'$(_targetOS)' == 'wasi' and '$(WasiMaximumMemory)' == ''">2147483648</WasiMaximumMemory>
     <!-- The number of workers loaded for threads before Main runs on a threaded browser build: a number, or a JS expression.
          By default the "pthreadPoolInitialSize" of the dotnet.js config, else room for the most threads the thread pool
-         starts and the runtime's own threads (the finalizer, the timer, the gate and the wait thread of the thread pool).
+         starts and the runtime's own threads (the finalizer, the background GC, the timer, and the gate and the wait
+         thread of the thread pool).
          The thread pool starts at most its maximum (10 on the browser) or its minimum (a thread per core) threads,
          whichever is larger. Threads which an app starts itself, and waits for while Main waits, need more. -->
     <_WasmThreadPoolMinThreads>$(ThreadPoolMinThreads)</_WasmThreadPoolMinThreads>
     <_WasmThreadPoolMinThreads Condition="'$(_WasmThreadPoolMinThreads)' == ''">globalThis.navigator?.hardwareConcurrency??1</_WasmThreadPoolMinThreads>
     <_WasmThreadPoolMaxThreads>$(ThreadPoolMaxThreads)</_WasmThreadPoolMaxThreads>
     <_WasmThreadPoolMaxThreads Condition="'$(_WasmThreadPoolMaxThreads)' == ''">10</_WasmThreadPoolMaxThreads>
-    <WasmPThreadPoolInitialSize Condition="'$(WasmPThreadPoolInitialSize)' == ''">(typeof dotnetInternals=='object'&amp;&amp;dotnetInternals?.[2]?.pthreadPoolInitialSize)||Math.max($(_WasmThreadPoolMinThreads),$(_WasmThreadPoolMaxThreads))+4</WasmPThreadPoolInitialSize>
+    <WasmPThreadPoolInitialSize Condition="'$(WasmPThreadPoolInitialSize)' == ''">(typeof dotnetInternals=='object'&amp;&amp;dotnetInternals?.[2]?.pthreadPoolInitialSize)||Math.max($(_WasmThreadPoolMinThreads),$(_WasmThreadPoolMaxThreads))+5</WasmPThreadPoolInitialSize>
     <!-- WASM exceptions use the standardized "exnref" instructions (try_table, throw_ref), like upstream. Engines that only
          have the legacy instructions (try, catch, rethrow) need WasmEnableLegacyExceptionHandling. -->
     <WasmEnableLegacyExceptionHandling Condition="'$(WasmEnableLegacyExceptionHandling)' == ''">false</WasmEnableLegacyExceptionHandling>
@@ -193,9 +204,17 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- The native LLVM toolchain (clang) used to compile the bitcode/IR produced by ILC. -->
     <IlcLlvmClang Condition="'$(IlcLlvmClang)' == '' and '$(_targetOS)' == 'win' and Exists('$(ProgramFiles)\LLVM\bin\clang.exe')">$(ProgramFiles)\LLVM\bin\clang.exe</IlcLlvmClang>
     <IlcLlvmClang Condition="'$(IlcLlvmClang)' == ''">clang</IlcLlvmClang>
+    <!-- NAOT-LLVM: the linker for link-time optimization on Windows. The MSVC linker cannot read bitcode. -->
+    <IlcLlvmLldLink Condition="'$(IlcLlvmLldLink)' == '' and '$([System.IO.Path]::GetDirectoryName(`$(IlcLlvmClang)`))' != ''">$([System.IO.Path]::GetDirectoryName(`$(IlcLlvmClang)`))\lld-link.exe</IlcLlvmLldLink>
+    <IlcLlvmLldLink Condition="'$(IlcLlvmLldLink)' == ''">lld-link</IlcLlvmLldLink>
     <IlcLlvmClangOptimization Condition="'$(IlcLlvmClangOptimization)' == '' and '$(Optimize)' == 'true' and '$(OptimizationPreference)' == 'Size'">-Oz</IlcLlvmClangOptimization>
     <IlcLlvmClangOptimization Condition="'$(IlcLlvmClangOptimization)' == '' and '$(Optimize)' == 'true'">-O2</IlcLlvmClangOptimization>
     <IlcLlvmClangOptimization Condition="'$(IlcLlvmClangOptimization)' == ''">-O0</IlcLlvmClangOptimization>
+    <!-- NAOT-LLVM: Link-time optimization of the modules of native LLVM applications (IlcLlvmLto, "thin" or "full") lets LLVM
+         inline and optimize across them. clang writes bitcode objects, and the linker of LLVM generates the code. It is on by
+         default for optimized Windows x64 applications, whose linker comes with clang. A static library has no link step. -->
+    <IlcLlvmLto Condition="'$(IlcLlvmLto)' == '' and '$(_targetOS)' == 'win' and '$(_targetArchitecture)' == 'x64' and '$(Optimize)' == 'true' and '$(NativeLib)' != 'Static' and Exists('$(IlcLlvmLldLink)')">thin</IlcLlvmLto>
+    <_IlcNativeLlvmLto Condition="'$(IlcLlvmLto)' != '' and '$(NativeLib)' != 'Static'">true</_IlcNativeLlvmLto>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(IlcCompileDependsOn)'=='' and '$(NativeCompilationDuringPublish)' != 'false'">
@@ -221,9 +240,16 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <!-- The properties below need to be defined only after we've found the correct runtime package reference -->
   <Target Name="SetupProperties" DependsOnTargets="$(IlcSetupPropertiesDependsOn)">
-    <!-- NAOT-LLVM: The JS runtime of DotNetJsApi applications calls the exports synchronously, which JSPI turns into promises. -->
-    <Error Condition="'$(WasmEnableJspi)' == 'true' and ('$(_targetOS)' != 'browser' or '$(DotNetJsApi)' == 'true')"
-           Text="WasmEnableJspi is only supported for browser applications that are not started through the JS runtime (DotNetJsApi)." />
+    <!-- NAOT-LLVM: Link-time optimization of WASI applications (IlcLlvmLto). -->
+    <Error Condition="'$(IlcLlvmLto)' != '' and '$(IlcLlvmLto)' != 'full' and '$(IlcLlvmLto)' != 'thin'"
+      Text="IlcLlvmLto must be 'full' or 'thin', or empty to compile without link-time optimization." />
+    <Error Condition="'$(IlcLlvmLto)' != '' and '$(_targetOS)' != 'wasi' and '$(_IlcNativeLlvm)' != 'true'" Text="IlcLlvmLto is only supported when targeting WASI or native LLVM." />
+    <!-- NAOT-LLVM: JSPI is for the browser, see "WasmEnableJspi" in the documentation. -->
+    <Error Condition="'$(WasmEnableJspi)' == 'true' and '$(_targetOS)' != 'browser'"
+           Text="WasmEnableJspi is only supported for browser applications." />
+    <!-- NAOT-LLVM: The JS runtime needs a linked module, not a static library. -->
+    <Error Condition="'$(DotNetJsApi)' == 'true' and '$(NativeLib)' == 'Static'"
+           Text="DotNetJsApi is not supported with NativeLib=Static: the JS runtime needs a linked module, not a static library." />
     <!-- NAOT-LLVM: Workers run JS on a single thread and start applications through the JS runtime. -->
     <Error Condition="'$(WasmCloudflareWorkers)' == 'true' and ('$(_targetOS)' != 'browser' or '$(DotNetJsApi)' != 'true' or '$(WasmEnableThreads)' == 'true')"
            Text="WasmCloudflareWorkers needs a single-threaded browser application started through the JS runtime (DotNetJsApi)." />
@@ -445,6 +471,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(IlcLlvmTarget)' != ''" Include="--codegenopt:Target=$(IlcLlvmTarget)" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(IlcLlvmTarget)' == '' and '$(TargetTriple)' != ''" Include="--codegenopt:Target=$(TargetTriple)" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_linuxLibcFlavor)' == 'musl'" Include="--codegenopt:Libc=musl" />
+      <!-- NAOT-LLVM: an executable has the thread locals of its runtime at fixed offsets, see "JitLlvmExecutable". -->
+      <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(NativeLib)' == '' and '$(_targetOS)' != 'win'" Include="--codegenopt:LlvmExecutable=true" />
       <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitOrderedVolatile=1" />
       <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitGcPollLoops=1" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true'" Include="--codegen:llvm" />
@@ -453,9 +481,12 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(IlcLlvmObjectWriter)' != ''" Include="--codegenopt:ObjectWriter=$(IlcLlvmObjectWriter)" />
       <IlcArg Condition="'$(IlcLlvmModulePartition)' != ''" Include="--codegenopt:LlvmModulePartition=$(IlcLlvmModulePartition)" />
       <IlcArg Condition="'$(IlcMaxLlvmModuleCount)' != ''" Include="--codegenopt:MaxLlvmModuleCount=$(IlcMaxLlvmModuleCount)" />
+      <!-- NAOT-LLVM: the number of thunks in each WebAssembly thunk pool (marshalled delegates etc.), default 32. -->
+      <IlcArg Condition="'$(IlcLlvmThunkPoolSize)' != ''" Include="--codegenopt:LlvmThunkPoolSize=$(IlcLlvmThunkPoolSize)" />
       <IlcArg Condition="'$(IlcWasmGlobalBase)' != ''" Include="--wasm-global-base:$(IlcWasmGlobalBase)" />
       <!-- NAOT-LLVM: leave the hash codes of generic instantiations, arrays, pointers and byrefs out of their MethodTables (computed at runtime); they don't compress. -->
       <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(IlcOmitCompositeTypeHashCodes)' != 'false'" Include="--omitcompositetypehashcodes" />
+      <IlcArg Condition="'$(_targetOS)' == 'wasi' and '$(WasmProcessorCount)' != ''" Include="--runtimeopt:PROCESSOR_COUNT=$(WasmProcessorCount)" />
       <IlcArg Condition="'$(_targetOS)' == 'wasi' and '$(WasiMaximumMemory)' != ''" Include="--runtimeopt:GCWasmMaximumMemory=$([System.Int64]::Parse('$(WasiMaximumMemory)').ToString('x'))" />
       <!-- NAOT-LLVM: the large GC segment layout (see "WasmGCSegmentLayout" in browser-size.md). -->
       <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmGCSegmentLayout)' == 'large'" Include="--runtimeopt:GCWasmSegmentLayout=1" />
@@ -492,9 +523,27 @@ The .NET Foundation licenses this file to you under the MIT license.
     <WriteLinesToFile File="%(ManagedBinary.IlcRspFile)" Lines="@(IlcArg)" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
 
+  <!-- NAOT-LLVM: The compilation is up to date only when every file that it lists exists. The main object alone does
+       not tell: a deleted module would be missing from the link. A missing file makes the compiler run again. -->
+  <Target Name="_ValidateIlcLlvmOutputs" BeforeTargets="IlcCompile" Condition="'$(NativeCodeGen)' == 'llvm'">
+    <ItemGroup>
+      <_IlcResultsFile Include="$(NativeIntermediateOutputPath)$(TargetName).results.txt" />
+    </ItemGroup>
+    <ReadLinesFromFile File="@(_IlcResultsFile)" Condition="Exists('@(_IlcResultsFile)')">
+      <Output TaskParameter="Lines" ItemName="_IlcListedFile" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <_IlcMissingOutput Condition="'@(_IlcListedFile)' != '' and !Exists('%(_IlcListedFile.Identity)')">true</_IlcMissingOutput>
+    </PropertyGroup>
+    <Delete Files="%(ManagedBinary.IlcOutputFile);@(_IlcResultsFile)" Condition="'$(_IlcMissingOutput)' == 'true'" />
+    <ItemGroup>
+      <_IlcListedFile Remove="@(_IlcListedFile)" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="IlcCompile"
       Inputs="@(IlcCompileInput);@(IlcReference);@(IlcSatelliteAssembly);@(RdXmlFile);$(IlcOrderFile);%(ManagedBinary.IlcRspFile);@(_IlcLlvmToolInput)"
-      Outputs="%(ManagedBinary.IlcOutputFile)"
+      Outputs="%(ManagedBinary.IlcOutputFile);@(_IlcResultsFile)"
       DependsOnTargets="WriteIlcRspFileForCompilation;$(IlcCompileDependsOn)">
     <Message Text="Generating native code" Importance="high" />
 
@@ -550,6 +599,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CompileWasmArgs Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'">$(CompileWasmArgs) -fwasm-exceptions</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm' and '$(WasmEnableLegacyExceptionHandling)' != 'true'">$(CompileWasmArgs) -mllvm -wasm-use-legacy-eh=false</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableThreads)' == 'true'">$(CompileWasmArgs) -pthread</CompileWasmArgs>
+      <CompileWasmArgs Condition="'$(IlcLlvmLto)' != ''">$(CompileWasmArgs) -flto=$(IlcLlvmLto)</CompileWasmArgs> <!-- NAOT-LLVM -->
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(_targetOS)' == 'browser'">
@@ -585,8 +635,12 @@ The .NET Foundation licenses this file to you under the MIT license.
     <ReadLinesFromFile File="$(NativeIntermediateOutputPath)$(TargetName).target.txt">
       <Output TaskParameter="Lines" PropertyName="_IlcCompiledTarget" />
     </ReadLinesFromFile>
+    <!-- NAOT-LLVM: the CPU and the features of the instruction sets of the compilation (IlcInstructionSet). -->
+    <ReadLinesFromFile File="$(NativeIntermediateOutputPath)$(TargetName).cpu.txt" Condition="Exists('$(NativeIntermediateOutputPath)$(TargetName).cpu.txt')">
+      <Output TaskParameter="Lines" PropertyName="_IlcCompiledCpuArgs" />
+    </ReadLinesFromFile>
     <PropertyGroup>
-      <_CompileLlvmArgs>--target=$(_IlcCompiledTarget) -c $(IlcLlvmClangOptimization) -Wno-override-module</_CompileLlvmArgs>
+      <_CompileLlvmArgs>--target=$(_IlcCompiledTarget) -c $(IlcLlvmClangOptimization) -Wno-override-module $(_IlcCompiledCpuArgs)</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -fPIC</_CompileLlvmArgs>
       <!-- NAOT-LLVM: the runtime verifies SSE4.2 (including CRC32) and POPCNT at startup. LLVM needs the CRC32
            feature explicitly to select the crc32 intrinsics. Added to, rather than replacing, the target's features. -->
@@ -595,14 +649,11 @@ The .NET Foundation licenses this file to you under the MIT license.
       <_CompileLlvmArgs Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -g</_CompileLlvmArgs>
       <!-- ILC leaves unchanged modules alone, so a change of the compiler or its arguments has to be an input too. -->
       <_CompileLlvmArgsFile>$(NativeIntermediateOutputPath)$(TargetName).clang.txt</_CompileLlvmArgsFile>
+      <!-- NAOT-LLVM: link-time optimization of the modules of the methods, see "IlcLlvmLto". -->
+      <_CompileLlvmLtoArgs Condition="'$(_IlcNativeLlvmLto)' == 'true'">-flto=$(IlcLlvmLto)</_CompileLlvmLtoArgs>
     </PropertyGroup>
 
-    <WriteLinesToFile File="$(_CompileLlvmArgsFile)" Lines="$(IlcLlvmClang) $(_CompileLlvmArgs)" Overwrite="true" WriteOnlyWhenDifferent="true" />
-
-    <!-- All of the objects, also those of the modules that are up to date and not compiled again. -->
-    <ItemGroup>
-      <LinkerArg Include="@(LlvmObjects->'&quot;%(NativeObject)&quot;')" />
-    </ItemGroup>
+    <WriteLinesToFile File="$(_CompileLlvmArgsFile)" Lines="$(IlcLlvmClang) $(_CompileLlvmArgs) $(_CompileLlvmLtoArgs)" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
 
   <!-- Only the modules which are newer than their object are compiled: MSBuild reduces "LlvmObjects" to those. -->
@@ -613,7 +664,15 @@ The .NET Foundation licenses this file to you under the MIT license.
       Condition="'$(_IlcNativeLlvm)' == 'true'">
 
     <!-- Invoke the compiler on all of the modules in parallel. -->
-    <CompileLlvmModules Modules="@(LlvmObjects)" Compiler="$(IlcLlvmClang)" Arguments="$(_CompileLlvmArgs)" />
+    <!-- NAOT-LLVM: The data and the debug information are compiled to native objects. Dehydrated data is written as a sequence
+         of objects whose layout the runtime relies on, which link-time optimization may change by removing or reordering objects. -->
+    <ItemGroup Condition="'$(_IlcNativeLlvmLto)' == 'true'">
+      <_LlvmNativeObjects Include="@(LlvmObjects)" Condition="$([System.String]::Copy('%(Filename)').EndsWith('.data')) or $([System.String]::Copy('%(Filename)').EndsWith('.debug'))" />
+      <_LlvmLtoObjects Include="@(LlvmObjects)" Exclude="@(_LlvmNativeObjects)" />
+    </ItemGroup>
+    <CompileLlvmModules Condition="'$(_IlcNativeLlvmLto)' != 'true'" Modules="@(LlvmObjects)" Compiler="$(IlcLlvmClang)" Arguments="$(_CompileLlvmArgs)" />
+    <CompileLlvmModules Condition="'$(_IlcNativeLlvmLto)' == 'true'" Modules="@(_LlvmLtoObjects)" Compiler="$(IlcLlvmClang)" Arguments="$(_CompileLlvmArgs) $(_CompileLlvmLtoArgs)" />
+    <CompileLlvmModules Condition="'$(_IlcNativeLlvmLto)' == 'true'" Modules="@(_LlvmNativeObjects)" Compiler="$(IlcLlvmClang)" Arguments="$(_CompileLlvmArgs)" />
   </Target>
 
   <Target Name="LinkNativeSingle" Condition="'$(_targetOS)' != 'browser' and '$(_targetOS)' != 'wasi'"
@@ -621,9 +680,25 @@ The .NET Foundation licenses this file to you under the MIT license.
       Outputs="$(_LinkNativeOutputs)"
       DependsOnTargets="$(LinkNativeDependsOn)">
 
+    <!-- NAOT-LLVM: the bitcode objects need the linker of LLVM, which also keeps the results of the optimization of unchanged
+         modules in a cache. -->
+    <PropertyGroup Condition="'$(_IlcNativeLlvmLto)' == 'true'">
+      <CppLinker Condition="'$(_targetOS)' == 'win'">$(IlcLlvmLldLink)</CppLinker>
+      <_IlcLtoCache>$([System.IO.Path]::GetFullPath('$(NativeIntermediateOutputPath)lto-cache'))</_IlcLtoCache>
+    </PropertyGroup>
+    <MakeDir Directories="$(_IlcLtoCache)" Condition="'$(_IlcNativeLlvmLto)' == 'true'" />
+    <ItemGroup Condition="'$(_IlcNativeLlvmLto)' == 'true'">
+      <CustomLinkerArg Include="/lldltocache:&quot;$(_IlcLtoCache)&quot;" Condition="'$(_targetOS)' == 'win'" />
+      <CustomLinkerArg Include="-flto=$(IlcLlvmLto)" Condition="'$(_targetOS)' != 'win'" />
+      <CustomLinkerArg Include="-Wl,--thinlto-cache-dir=&quot;$(_IlcLtoCache)&quot;" Condition="'$(_targetOS)' != 'win' and '$(_IsApplePlatform)' != 'true' and '$(IlcLlvmLto)' == 'thin'" />
+    </ItemGroup>
+
     <ItemGroup>
       <!-- NAOT-LLVM: the object written by ILC is empty for native LLVM, the code is in the clang-compiled objects. -->
       <CustomLinkerArg Include="&quot;$(NativeObject)&quot;" Condition="'$(_IlcNativeLlvm)' != 'true'" />
+      <!-- NAOT-LLVM: all of the clang-compiled objects, also those of the modules that were up to date. Like the object above,
+           before the libraries in "LinkerArg": a Unix linker only takes the archive members that earlier inputs need. -->
+      <CustomLinkerArg Include="@(LlvmObjects->'&quot;%(NativeObject)&quot;')" Condition="'$(_IlcNativeLlvm)' == 'true'" />
       <CustomLinkerArg Include="-o &quot;$(NativeBinary)&quot;" Condition="'$(_targetOS)' != 'win'" />
       <CustomLinkerArg Include="/OUT:&quot;$(NativeBinary)&quot;" Condition="'$(_targetOS)' == 'win'" />
       <CustomLinkerArg Include="/IMPLIB:&quot;$(NativeImportLibrary)&quot;" Condition="'$(_targetOS)' == 'win' and '$(NativeLib)' == 'Shared' and '$(NativeImportLibrary)' != ''" />
@@ -700,12 +775,16 @@ The .NET Foundation licenses this file to you under the MIT license.
   <!-- NativeAOT-LLVM: separate target to avoid conflicts -->
   <UsingTask TaskName="RelocateMstat" AssemblyFile="$(IlcBuildTasksPath)" />
   <UsingTask TaskName="CompileLlvmModules" AssemblyFile="$(IlcBuildTasksPath)" />
-  <Target Name="LinkNativeLlvm"
-      Inputs="@(NativeObjects);@(NativeLibrary)"
-      Outputs="$(NativeBinary)"
-      DependsOnTargets="$(LinkNativeDependsOn)">
+  <!-- NAOT-LLVM: Everything that goes into the link is collected here, before MSBuild decides whether to skip the link. -->
+  <Target Name="_PrepareLinkNativeLlvm" DependsOnTargets="$(LinkNativeDependsOn)">
 
     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName($(NativeBinary)))" />
+
+    <PropertyGroup>
+      <_LinkExportsFile Condition="'$(_LinkExportsFile)' == ''">$(ExportsFile)</_LinkExportsFile>
+      <!-- The steps that process the output after the link must not run again on the output of an earlier link that was skipped now. -->
+      <_LinkNativeLlvmRan>false</_LinkNativeLlvmRan>
+    </PropertyGroup>
 
     <PropertyGroup>
       <IlcIsLibLikeApp Condition="'$(IlcIsLibLikeApp)' == '' and ('$(NativeLib)' != '' or '$(CustomNativeMain)' != '')">true</IlcIsLibLikeApp>
@@ -731,9 +810,9 @@ The .NET Foundation licenses this file to you under the MIT license.
       <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.Native.TimeZoneData.Invariant.a" Condition="'$(InvariantTimezone)' == 'true'" />
       <NativeLibrary Include="$(IlcSdkPath)libbootstrapper.o" Condition="'$(IlcIsLibLikeApp)' != 'true'" />
       <NativeLibrary Include="$(IlcSdkPath)libbootstrapperdll.o" Condition="'$(IlcIsLibLikeApp)' == 'true'" />
-      <!-- NAOT-LLVM: the opt-in collector, see Microsoft.NETCore.Native.Wasm.targets. -->
+      <!-- NAOT-LLVM: Select the collector and runtime variants in Microsoft.NETCore.Native.Wasm.targets. -->
       <NativeLibrary Include="$(IlcSdkPath)libWasmGC$(_WasmGCSimdSuffix).o" Condition="'$(WasmGCMarkSweep)' == 'true'" />
-      <NativeLibrary Include="$(IlcSdkPath)libPortableRuntime.a" />
+      <NativeLibrary Include="$(IlcSdkPath)libPortableRuntime$(_WasmRuntimeSimdSuffix).a" />
       <NativeLibrary Include="$(IlcSdkPath)libstandalonegc-disabled$(LibFileExt)" />
       <NativeLibrary Include="$(IlcSdkPath)libaotminipal.a" />
       <NativeLibrary Include="$(IlcSdkPath)libCppExceptionHandling.a" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'cpp'" />
@@ -757,10 +836,35 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Condition="'$(WasmEnableSIMD)' == 'true'" Include="-msimd128" />
     </ItemGroup>
 
+    <!-- TODO-LLVM: stubs every import in a JS library to satisfy the Emscripten link; remove once Emscripten accepts wasm imports from
+         other modules without JS library definitions. See issue #413. -->
+    <!-- NAOT-LLVM: Emscripten expects every imported function to come from its own JS library, whichever module the import names, and
+         fails the link for the others. The compiler writes an empty definition in a JS library for each function that is imported
+         with WasmImportLinkage; the module does not use them, since it imports them from their own module. WasmImportSymbol does the
+         same for the imports which the compiler does not see, such as those of hand-written native code. -->
+    <PropertyGroup Condition="'$(_targetOS)' == 'browser'">
+      <_WasmImportStubsLibrary>$(NativeIntermediateOutputPath)$(TargetName).wasm-imports.lib.js</_WasmImportStubsLibrary>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_targetOS)' == 'browser' and '@(WasmImportSymbol)' != ''">
+      <_WasmImportSymbolsLibrary>$(NativeIntermediateOutputPath)wasm-import-symbols.lib.js</_WasmImportSymbolsLibrary>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_WasmImportSymbolsLibrary)' != ''">
+      <_WasmImportSymbolsLibraryLine Include="addToLibrary({" />
+      <_WasmImportSymbolsLibraryLine Include="@(WasmImportSymbol->'  %(Identity): () =&gt; {},')" />
+      <_WasmImportSymbolsLibraryLine Include="})" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_WasmImportSymbolsLibrary)" Lines="@(_WasmImportSymbolsLibraryLine)" Overwrite="true" WriteOnlyWhenDifferent="true" Condition="'$(_WasmImportSymbolsLibrary)' != ''" />
+
     <ItemGroup Condition="'$(_targetOS)' == 'browser'" >
+      <CustomLinkerArg Include="--js-library &quot;$([System.IO.Path]::GetFullPath('$(_WasmImportStubsLibrary)').Replace('\', '/'))&quot;" Condition="Exists('$(_WasmImportStubsLibrary)')" />
+      <CustomLinkerArg Include="--js-library &quot;$([System.IO.Path]::GetFullPath('$(_WasmImportSymbolsLibrary)').Replace('\', '/'))&quot;" Condition="'$(_WasmImportSymbolsLibrary)' != ''" />
       <CustomLinkerArg Include="--js-library &quot;$(IlcFrameworkNativePath)pal_random.lib.js&quot;" Condition="'$(DotNetJsApi)' != 'true'" />
+      <!-- NAOT-LLVM: the names of cultures, which the JS runtime of "DotNetJsApi" applications provides otherwise. -->
+      <CustomLinkerArg Include="--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotLocale.lib.js&quot;" Condition="'$(DotNetJsApi)' != 'true'" />
+      <!-- NAOT-LLVM: the cancellation of the timers of TimerQueue.Browser.cs. -->
+      <CustomLinkerArg Include="--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotTimers.lib.js&quot;" />
       <CustomLinkerArg Condition="'$(WasmHtmlTemplate)' != ''" Include="--shell-file &quot;$(WasmHtmlTemplate)&quot;" />
-      <CustomLinkerArg Condition="'$(ExportsFile)' != '' and '$([System.IO.File]::ReadAllText($(ExportsFile)))' != ''" Include="-s EXPORTED_FUNCTIONS=@&quot;$(ExportsFile)&quot;" />
+      <CustomLinkerArg Condition="'$(_LinkExportsFile)' != '' and '$([System.IO.File]::ReadAllText($(_LinkExportsFile)))' != ''" Include="-s EXPORTED_FUNCTIONS=@&quot;$(_LinkExportsFile)&quot;" />
       <CustomLinkerArg Include="-s ALLOW_MEMORY_GROWTH=1" />
       <!-- NAOT-LLVM: A resizable heap buffer is rejected by browser APIs that take views of the memory, such as Chrome's
            getRandomValues, which every application calls at startup. The JS runtime of "DotNetJsApi" applications sets this too. -->
@@ -771,7 +875,6 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-sJSPI;--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotJspi.lib.js&quot;" Condition="'$(WasmEnableJspi)' == 'true'" />
       <CustomLinkerArg Include="-s GLOBAL_BASE=$(IlcWasmGlobalBase)" />
       <CustomLinkerArg Include="-s TOTAL_STACK=$(IlcWasmStackSize)" />
-      <CustomLinkerArg Include="-s ERROR_ON_UNDEFINED_SYMBOLS=0" Condition="'$(IlcTreatWarningsAsErrors)' != 'true'" />
       <CustomLinkerArg Include="-s WASM_BIGINT=1" Condition="'$(WasmEnableJSBigIntIntegration)' == 'true'" />
       <CustomLinkerArg Include="-s DISABLE_EXCEPTION_CATCHING=0" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'cpp'" />
       <!-- Selects the variants of the system libraries built for WASM exceptions; they define the exception tag. -->
@@ -801,7 +904,7 @@ The .NET Foundation licenses this file to you under the MIT license.
     </ItemGroup>
 
     <!-- wasm-ld only supports listing exports on the command line -->
-    <ReadLinesFromFile File="$(ExportsFile)" Condition="'$(_targetOS)' == 'wasi' and '$(ExportsFile)' != ''">
+    <ReadLinesFromFile File="$(_LinkExportsFile)" Condition="'$(_targetOS)' == 'wasi' and '$(_LinkExportsFile)' != ''">
       <Output TaskParameter="Lines" ItemName="_CustomLinkerArgExport" />
     </ReadLinesFromFile>
 
@@ -816,11 +919,38 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-Wl,--no-stack-first" Condition="'$(_ActualWasiSdkVersion)' != '25.0' and '$(LinkerFlavor)' == 'lld'" />
       <CustomLinkerArg Include="-Wl,--append-lld-flag=--no-stack-first" Condition="'$(_ActualWasiSdkVersion)' != '25.0' and '$(LinkerFlavor)' != 'lld'" />
       <CustomLinkerArg Include="-Wl,-z,stack-size=$(IlcWasmStackSize)" />
-      <CustomLinkerArg Include="-Wl,--warn-unresolved-symbols" />
       <CustomLinkerArg Include="-Wl,--fatal-warnings" Condition="'$(IlcTreatWarningsAsErrors)' == 'true'" />
+      <!-- NAOT-LLVM: "-fwasm-exceptions" selects the C++ libraries built for them, and "libunwind" defines the "__cpp_exception" tag. -->
+      <CustomLinkerArg Include="-fwasm-exceptions;-lunwind" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
       <CustomLinkerArg Include="-mexec-model=reactor" Condition="'$(NativeLib)' == 'Shared'" />
       <!-- wasi-threads instantiates the module once per thread over the same shared memory, so the memory is imported. -->
       <CustomLinkerArg Include="-pthread;-Wl,--import-memory;-Wl,--export-memory" Condition="'$(WasmEnableThreads)' == 'true'" />
+    </ItemGroup>
+
+    <!-- NAOT-LLVM: With LTO, the linker generates the code, so it needs the code generation options of "CompileWasmArgs" too.
+         "wasm-ld" finds the bitcode by itself: "-flto" here would also make clang link the bitcode build of libc, and "-O"
+         would make it run a "wasm-opt" found on the path, which breaks stack traces by renumbering the functions. -->
+    <!-- TODO-LLVM: passes each wasm-ld option separately; remove once wasm-component-ld forwards wasm-ld options as a group. See issue #413. -->
+    <!-- NAOT-LLVM: "wasm-component-ld", which links components, forwards the options of "wasm-ld" only one by one. -->
+    <PropertyGroup Condition="'$(IlcLlvmLto)' != ''">
+      <_WasmLldArgPrefix>-Wl,</_WasmLldArgPrefix>
+      <_WasmLldArgPrefix Condition="'$(LinkerFlavor)' != 'lld'">-Wl,--append-lld-flag=</_WasmLldArgPrefix>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(IlcLlvmLto)' != ''">
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)--lto-O2" Condition="'$(Optimize)' == 'true'" />
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)--lto-O0" Condition="'$(Optimize)' != 'true'" />
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-combiner-global-alias-analysis=false" />
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-disable-lsr" />
+      <!-- The functions from the compiler do not name their target features, so "-msimd128" and "-pthread" do not reach them. -->
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+simd128" Condition="'$(WasmEnableSIMD)' == 'true'" />
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+atomics" Condition="'$(WasmEnableThreads)' == 'true'" />
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+bulk-memory" Condition="'$(WasmEnableThreads)' == 'true'" />
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+exception-handling" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+multivalue" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+reference-types" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-wasm-enable-eh" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-exception-model=wasm" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-wasm-use-legacy-eh=false" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm' and '$(WasmEnableLegacyExceptionHandling)' != 'true'" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(IlcGenerateMstatFile)' == 'true'">
@@ -832,23 +962,63 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="@(LinkerArg)" />
     </ItemGroup>
 
-    <WriteLinesToFile File="$(NativeIntermediateOutputPath)link.rsp" Lines="@(CustomLinkerArg)" Overwrite="true" Encoding="utf-8" Condition="'$(NativeLib)' != 'Static'" />
-    <Exec Command="$(CppLinker) @$(NativeIntermediateOutputPath)link.rsp $(EmccExtraArgs)" EnvironmentVariables="@(EmscriptenEnvVars)" Condition="'$(NativeLib)' != 'Static'" />
-
-    <!-- NAOT-LLVM: Emscripten keeps the names of the functions in the module next to its DWARF going to a file of its own, but a download should not carry them.
-         A module that keeps its relocations for "OptimizeWasmModule" loses its names there. -->
-    <Exec Command="&quot;$(_NativeWasmSdkBinPath)llvm-objcopy&quot; --remove-section=name &quot;$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))&quot;"
-          Condition="'$(NativeLib)' != 'Static' and '$(_targetOS)' == 'browser' and '$(NativeDebugSymbols)' == 'true' and '$(WasmSeparateDebugInfo)' != 'false' and '$(_WasmOptimizeModuleWithStackTraces)' != 'true'" />
-
     <ItemGroup Condition="'$(NativeLib)' == 'Static'">
       <CustomLibArg Include="-crs &quot;$(NativeBinary)&quot;" />
       <CustomLibArg Include="@(NativeObjects->'&quot;%(Identity)&quot;')" />
     </ItemGroup>
 
-    <WriteLinesToFile File="$(NativeIntermediateOutputPath)lib.rsp" Lines="@(CustomLibArg)" Overwrite="true" Encoding="utf-8" Condition="'$(NativeLib)' == 'Static'" />
-    <Exec Command="&quot;$(CppLibCreator)&quot; @$(NativeIntermediateOutputPath)lib.rsp" Condition="'$(NativeLib)' == 'Static'" />
+    <!-- The response files are written only when they change, so that they can be inputs of the link. -->
+    <WriteLinesToFile File="$(NativeIntermediateOutputPath)link.rsp" Lines="@(CustomLinkerArg)" Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="utf-8" Condition="'$(NativeLib)' != 'Static'" />
+    <WriteLinesToFile File="$(NativeIntermediateOutputPath)lib.rsp" Lines="@(CustomLibArg)" Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="utf-8" Condition="'$(NativeLib)' == 'Static'" />
 
-    <RelocateMstat Condition="'$(IlcGenerateMstatFile)' == 'true'"
+    <!-- The files that the arguments refer to are inputs as well: their content is not in the response file. -->
+    <ItemGroup>
+      <_LinkNativeLlvmInput Include="@(NativeObjects);@(NativeLibrary)" />
+      <_LinkNativeLlvmInput Include="$(NativeIntermediateOutputPath)link.rsp" Condition="'$(NativeLib)' != 'Static'" />
+      <_LinkNativeLlvmInput Include="$(NativeIntermediateOutputPath)lib.rsp" Condition="'$(NativeLib)' == 'Static'" />
+      <_LinkNativeLlvmInput Include="$(_LinkExportsFile)" Condition="'$(_LinkExportsFile)' != '' and Exists('$(_LinkExportsFile)')" />
+      <_LinkNativeLlvmInput Include="$(WasmHtmlTemplate)" Condition="'$(WasmHtmlTemplate)' != ''" />
+      <_LinkNativeLlvmInput Include="@(WasmComponentTypeWit)" />
+      <_LinkNativeLlvmInput Include="$(IlcSdkPath)libStackTraceIpCanary.o" Condition="'$(_targetOS)' == 'browser'" />
+      <_LinkNativeLlvmInput Include="$(IlcFrameworkNativePath)pal_random.lib.js" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true'" />
+      <_LinkNativeLlvmInput Include="$(MSBuildThisFileDirectory)NaotJspi.lib.js" Condition="'$(_targetOS)' == 'browser' and '$(WasmEnableJspi)' == 'true'" />
+      <_LinkNativeLlvmInput Include="$(MSBuildThisFileDirectory)NaotThreads.lib.js" Condition="'$(_targetOS)' == 'browser' and '$(WasmEnableThreads)' == 'true'" />
+      <_LinkNativeLlvmInput Include="@(_DotNetJsLibrary)" />
+    </ItemGroup>
+
+    <!-- The browser linker writes a module and a script, whichever of them is named by the output. -->
+    <ItemGroup>
+      <_LinkNativeLlvmOutput Include="$(NativeBinary)" />
+      <_LinkNativeLlvmOutput Include="$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'));$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.js'))" Condition="'$(_targetOS)' == 'browser' and '$(NativeLib)' != 'Static'" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="LinkNativeLlvm"
+      Inputs="@(_LinkNativeLlvmInput)"
+      Outputs="@(_LinkNativeLlvmOutput)"
+      DependsOnTargets="_PrepareLinkNativeLlvm">
+
+    <!-- A task, as MSBuild evaluates the property groups of a target that it skips as well. -->
+    <CreateProperty Value="true">
+      <Output TaskParameter="ValueSetByTask" PropertyName="_LinkNativeLlvmRan" />
+    </CreateProperty>
+
+    <Exec Command="$(CppLinker) @&quot;$(NativeIntermediateOutputPath)link.rsp&quot; $(EmccExtraArgs)" EnvironmentVariables="@(EmscriptenEnvVars)" Condition="'$(NativeLib)' != 'Static'" />
+
+    <!-- TODO-LLVM: strips the name section after the link; remove once Emscripten can keep names in the separate DWARF file only. See issue #413. -->
+    <!-- NAOT-LLVM: Emscripten keeps the names of the functions in the module next to its DWARF going to a file of its own, but a download should not carry them.
+         A module that keeps its relocations for "OptimizeWasmModule" loses its names there. -->
+    <Exec Command="&quot;$(_NativeWasmSdkBinPath)llvm-objcopy&quot; --remove-section=name &quot;$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))&quot;"
+          Condition="'$(NativeLib)' != 'Static' and '$(_targetOS)' == 'browser' and '$(NativeDebugSymbols)' == 'true' and '$(WasmSeparateDebugInfo)' != 'false' and '$(_WasmOptimizeModuleWithStackTraces)' != 'true'" />
+
+    <!-- "r" of the archiver replaces and adds members but never removes any: start from an empty archive. -->
+    <Delete Files="$(NativeBinary)" Condition="'$(NativeLib)' == 'Static'" />
+    <Exec Command="&quot;$(CppLibCreator)&quot; @&quot;$(NativeIntermediateOutputPath)lib.rsp&quot;" Condition="'$(NativeLib)' == 'Static'" />
+
+    <!-- The link map comes from the linker; an archive has none, and a map left over from an earlier link would be a wrong one. -->
+    <Message Importance="high" Condition="'$(IlcGenerateMstatFile)' == 'true' and '$(NativeLib)' == 'Static'"
+             Text="The final sizes of the statistics file are not available for a static library." />
+    <RelocateMstat Condition="'$(IlcGenerateMstatFile)' == 'true' and '$(NativeLib)' != 'Static'"
         MstatFilePath="$(NativeIntermediateOutputPath)%(ManagedBinary.Filename).mstat"
         LinkMapPath="@(_LinkMapFilePath)" />
   </Target>

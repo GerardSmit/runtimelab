@@ -16,6 +16,11 @@ inputs:
       Also set up what running the compiled code needs: Node.js (the one that comes with
       Emscripten) for browser, wasmtime for wasi
     default: 'false'
+  wasmtime-threads:
+    description: >-
+      Install the wasmtime for threaded WASI (eng/pipelines/runtimelab/wasmtime-threads-version.txt) instead of
+      the one that the repository pins: wasmtime 47 removed wasi-threads
+    default: 'false'
   jco:
     description: Also install Node.js and jco, which the wasi SharedLibrary runtime test uses
     default: 'false'
@@ -29,15 +34,14 @@ runs:
       shell: pwsh
       run: ./eng/pipelines/runtimelab/install-emscripten.ps1 -InstallDir "${{ inputs.install-dir }}" -CI
 
-    # The Node.js that Emscripten is tested with; the upstream install-nodejs.ps1 version is too old
-    # for the code that this Emscripten version generates.
+    # The Node.js that comes with the Emscripten packages; the upstream install-nodejs.ps1 version is too
+    # old for the code that this Emscripten version generates.
     - name: Use the Node.js of Emscripten
       if: inputs.target-os == 'browser' && inputs.test-tools == 'true'
       shell: pwsh
       run: |
-        $Pattern = $IsWindows ? 'node/*/node.exe' : 'node/*/bin/node'
-        $Node = Resolve-Path (Join-Path $env:EMSDK $Pattern) | Select-Object -First 1 -ExpandProperty Path
-        if (!$Node) { throw "Node.js not found in '$env:EMSDK/node'" }
+        $Node = Join-Path $env:EMSDK 'node' 'bin' ($IsWindows ? 'node.exe' : 'node')
+        if (!(Test-Path $Node)) { throw "Node.js not found in '$env:EMSDK/node'" }
         Write-Host "Using Node.js '$Node'"
         "NODEJS_EXECUTABLE=$Node" >> $env:GITHUB_ENV
         Split-Path $Node >> $env:GITHUB_PATH
@@ -50,7 +54,7 @@ runs:
     - name: Install wasmtime
       if: inputs.target-os == 'wasi' && inputs.test-tools == 'true'
       shell: pwsh
-      run: ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "${{ inputs.install-dir }}" -CI
+      run: ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "${{ inputs.install-dir }}" -CI ${{ inputs.wasmtime-threads == 'true' && '-Threads' || '' }}
 
     - name: Install Node.js
       if: inputs.target-os == 'wasi' && inputs.jco == 'true'

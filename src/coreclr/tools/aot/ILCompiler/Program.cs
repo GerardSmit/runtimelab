@@ -114,11 +114,12 @@ namespace ILCompiler
             }
             bool isWasm = targetArchitecture is TargetArchitecture.Wasm32 or TargetArchitecture.Wasm64;
             bool isLlvmCodegen = isWasm || codegen == "llvm";
+            // NAOT-LLVM: Only the LLVM backend implements the 32-bit console ABIs.
+            if (targetArchitecture is TargetArchitecture.PowerPC or TargetArchitecture.Mipsel && (!isLlvmCodegen || targetOS != TargetOS.Linux))
+                throw new CommandLineException("PowerPC and MIPS console targets require --codegen:llvm --targetos:linux.");
 
-            // NAOT-LLVM: Native LLVM selects features from the target triple. Only WebAssembly uses the shared WASM ISA table.
-            InstructionSetSupport instructionSetSupport = isLlvmCodegen && !isWasm
-                ? GetNativeLlvmInstructionSetSupport(targetArchitecture, Get(_command.InstructionSet))
-                : Helpers.ConfigureInstructionSetSupport(Get(_command.InstructionSet), Get(_command.MaxVectorTBitWidth), isVectorTOptimistic,
+            // NAOT-LLVM: Both WebAssembly widths use the Wasm32 instruction set table.
+            InstructionSetSupport instructionSetSupport = Helpers.ConfigureInstructionSetSupport(Get(_command.InstructionSet), Get(_command.MaxVectorTBitWidth), isVectorTOptimistic,
                 isWasm ? TargetArchitecture.Wasm32 : targetArchitecture, targetOS,
                 "Unrecognized instruction set {0}", "Unsupported combination of instruction sets: {0}/{1}", logger,
                 allowOptimistic: _command.OptimizationMode != OptimizationMode.PreferSize,
@@ -135,7 +136,17 @@ namespace ILCompiler
             SharedGenericsMode genericsMode = SharedGenericsMode.CanonicalReferenceTypes;
 
             var simdVectorLength = instructionSetSupport.GetVectorTSimdVector();
-            var targetDetails = new TargetDetails(targetArchitecture, targetOS, targetAbi, simdVectorLength, isLlvmCodegen);
+            // TODO-LLVM: sets the byte order from the architecture token; remove once ILC and the type system support
+            // big-endian targets. See issue #395.
+            // NAOT-LLVM: "armeb" is 32-bit ARM with big-endian data, which only the LLVM code generator supports.
+            var targetDetails = new TargetDetails(targetArchitecture, targetOS, targetAbi, simdVectorLength, isLlvmCodegen)
+            {
+                IsLittleEndian = !Helpers.IsBigEndianArchitecture(Get(_command.TargetArchitecture))
+            };
+            if (!targetDetails.IsLittleEndian && !isLlvmCodegen)
+            {
+                throw new CommandLineException("Big-endian targets require the LLVM code generator.");
+            }
             CompilerTypeSystemContext typeSystemContext =
                 new CompilerTypeSystemContext(targetDetails, genericsMode, supportsReflection ? DelegateFeature.All : 0,
                     genericCycleDepthCutoff: Get(_command.MaxGenericCycleDepth),
@@ -158,6 +169,9 @@ namespace ILCompiler
                 instructionSetSupport,
                 new ExternSymbolMappedField(typeSystemContext.GetWellKnownType(WellKnownType.Int32), "g_cpuFeatures"),
                 ilProvider);
+            // NAOT-LLVM: Gate the shared IsSupported bodies on LLVM lowering availability.
+            if (isLlvmCodegen)
+                ilProvider = new LlvmIntrinsicILProvider(ilProvider, instructionSetSupport);
 
             SecurityMitigationOptions securityMitigationOptions = 0;
             string guard = Get(_command.Guard);
@@ -495,7 +509,14 @@ namespace ILCompiler
 
             MetadataManagerOptions metadataOptions = default;
             if (Get(_command.Dehydrate))
+            {
+                // TODO-LLVM: rejects dehydration on big-endian targets; remove once ILC and the type system support
+                // big-endian targets. See issue #395.
+                // NAOT-LLVM: DehydratedDataNode reads relocation addends in host order.
+                if (!typeSystemContext.Target.IsLittleEndian)
+                    throw new CommandLineException("Dehydration is not supported on big-endian targets.");
                 metadataOptions |= MetadataManagerOptions.DehydrateData;
+            }
             if (Get(_command.OmitCompositeTypeHashCodes)) // NAOT-LLVM
                 metadataOptions |= MetadataManagerOptions.OmitCompositeTypeHashCodes;
 
@@ -887,8 +908,11 @@ namespace ILCompiler
 
         private T Get<T>(Option<T> option) => _command.Result.GetValue(option);
 
-        private static int Main(string[] args) =>
-            new ILCompilerRootCommand(args)
+        private static int Main(string[] args)
+        {
+            EnableFailFastOnInternalFault(); // NAOT-LLVM
+
+            return new ILCompilerRootCommand(args)
                 .UseVersion()
                 .UseExtendedHelp(ILCompilerRootCommand.PrintExtendedHelp)
                 .Parse(args, new()
@@ -899,5 +923,6 @@ namespace ILCompiler
                 {
                     EnableDefaultExceptionHandler = false
                 });
+        }
     }
 }

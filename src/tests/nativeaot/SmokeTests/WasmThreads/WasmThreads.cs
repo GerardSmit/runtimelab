@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,6 +17,8 @@ public static partial class Program
 
     public static int Main()
     {
+        // First, while the thread pool has not started any workers.
+        Run(nameof(ProcessorCountOnWasi), ProcessorCountOnWasi);
         Run(nameof(UnboxingStubLookupsOnFirstUse), UnboxingStubLookupsOnFirstUse);
         Run(nameof(StartAndJoin), StartAndJoin);
         Run(nameof(ThreadStaticsArePerThread), ThreadStaticsArePerThread);
@@ -26,6 +29,7 @@ public static partial class Program
         Run(nameof(MonitorWaitPulse), MonitorWaitPulse);
         Run(nameof(GCWhileOtherThreadsAllocate), GCWhileOtherThreadsAllocate);
         Run(nameof(OldToYoungReferences), OldToYoungReferences);
+        Run(nameof(BackgroundGCWhileOtherThreadsWrite), BackgroundGCWhileOtherThreadsWrite);
         Run(nameof(GCWhileOtherThreadSpins), GCWhileOtherThreadSpins);
         Run(nameof(FinalizerThread), FinalizerThread);
         Run(nameof(ThreadPoolTasks), ThreadPoolTasks);
@@ -359,6 +363,82 @@ public static partial class Program
         return true;
     }
 
+    // Other threads move old objects between two arrays while background GCs mark them. An object
+    // moved from an array the GC has not marked yet into one it already marked only survives if
+    // the write barrier records the store for the GC to revisit (write watch).
+    private static bool BackgroundGCWhileOtherThreadsWrite()
+    {
+        if (GCSettings.LatencyMode != GCLatencyMode.Interactive)
+        {
+            Console.WriteLine($"  Concurrent GC is off: {GCSettings.LatencyMode}");
+            return false;
+        }
+
+        const int Count = 200_000;
+        const int Writers = 2;
+        var left = new Node[Count];
+        var right = new Node[Count];
+        for (int i = 0; i < Count; i++)
+        {
+            left[i] = new Node { Value = i, Payload = new byte[16 + (i % 64)] };
+            left[i].Payload[0] = (byte)i;
+        }
+        GC.Collect();
+        GC.Collect();
+
+        int failures = 0;
+        bool stop = false;
+        Thread[] writers = StartThreads(Writers, index =>
+        {
+            var random = new Random(index);
+            while (!Volatile.Read(ref stop))
+            {
+                int i = random.Next(Count / Writers) * Writers + index;
+                Node[] from = left[i] != null ? left : right;
+                Node[] to = from == left ? right : left;
+                Node node = from[i];
+                from[i] = null;
+                to[i] = node;
+                if (node == null || node.Value != i || node.Payload.Length != 16 + (i % 64) || node.Payload[0] != (byte)i)
+                {
+                    Interlocked.Increment(ref failures);
+                }
+            }
+        });
+
+        long backgroundGCs = 0;
+        for (int gc = 0; gc < 5; gc++)
+        {
+            long before = GC.GetGCMemoryInfo(GCKind.Background).Index;
+            GC.Collect(2, GCCollectionMode.Forced, blocking: false);
+            var timeout = System.Diagnostics.Stopwatch.StartNew();
+            while (GC.GetGCMemoryInfo(GCKind.Background).Index == before && timeout.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                Thread.Sleep(1);
+            }
+            if (GC.GetGCMemoryInfo(GCKind.Background).Index != before)
+            {
+                backgroundGCs++;
+            }
+        }
+
+        Volatile.Write(ref stop, true);
+        JoinAll(writers);
+        GC.Collect();
+        for (int i = 0; i < Count; i++)
+        {
+            Node node = left[i] ?? right[i];
+            if ((left[i] != null && right[i] != null) || node == null || node.Value != i ||
+                node.Payload.Length != 16 + (i % 64) || node.Payload[0] != (byte)i)
+            {
+                failures++;
+            }
+        }
+
+        Console.WriteLine($"  Background GCs: {backgroundGCs}");
+        return failures == 0 && backgroundGCs == 5;
+    }
+
     // A thread in a loop without calls or allocations must still let the GC suspend it.
     private static bool GCWhileOtherThreadSpins()
     {
@@ -490,6 +570,46 @@ public static partial class Program
             {
                 allRunning.Signal();
                 return allRunning.Wait(TimeSpan.FromMinutes(1));
+            });
+        }
+        Task.WaitAll(tasks);
+        foreach (Task<bool> task in tasks)
+        {
+            if (!task.Result)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // NAOT-LLVM: WASI has no processor count API; a threaded build reports WasmProcessorCount (4 by default) and the
+    // thread pool starts that many workers without waiting for starvation detection.
+    private static bool ProcessorCountOnWasi()
+    {
+        if (!OperatingSystem.IsWasi() || Environment.GetEnvironmentVariable("DOTNET_PROCESSOR_COUNT") is not null)
+        {
+            return true;
+        }
+
+        int count = Environment.ProcessorCount;
+        ThreadPool.GetMinThreads(out int minWorkers, out _);
+        if (count != 4 || minWorkers != count)
+        {
+            Console.WriteLine($"ProcessorCount {count}, minimum worker threads {minWorkers}");
+            return false;
+        }
+
+        // All workers run at once only if the pool started them right away: starvation detection adds a thread
+        // every half second or so, which the short wait does not leave time for.
+        using var allRunning = new CountdownEvent(count);
+        var tasks = new Task<bool>[count];
+        for (int i = 0; i < count; i++)
+        {
+            tasks[i] = Task.Run(() =>
+            {
+                allRunning.Signal();
+                return allRunning.Wait(TimeSpan.FromMilliseconds(400));
             });
         }
         Task.WaitAll(tasks);

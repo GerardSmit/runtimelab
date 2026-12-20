@@ -7,8 +7,6 @@
     <CLRTestTargetUnsupported Condition="'$(TargetsAndroid)' == 'true'">true</CLRTestTargetUnsupported>
     <RequiresProcessIsolation>true</RequiresProcessIsolation>
     <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
-    <CLRTestExitCode>0</CLRTestExitCode>
-
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="AttributeTrimming.cs" />

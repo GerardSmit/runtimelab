@@ -396,6 +396,7 @@ namespace System.Threading
             else if (_owningThreadId == currentThreadId)
             {
                 Debug.Assert(new State(this).IsLocked);
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if NATIVEAOT && TARGET_BROWSER
                 // NAOT-LLVM: The lock may be held by a suspended wait of the same thread (WasmJspi.Browser.cs).
                 WasmJspi.ThrowIfLockIsReentered();

@@ -14,7 +14,7 @@
 namespace
 {
 
-#if HAVE_PTHREAD_CONDATTR_SETCLOCK || _WASI_EMULATED_PROCESS_CLOCKS
+#if HAVE_PTHREAD_CONDATTR_SETCLOCK || _WASI_EMULATED_PROCESS_CLOCKS || defined(TARGET_EMBEDDED) // NAOT-LLVM: realtime waits
 void TimeSpecAdd(timespec* time, uint32_t milliseconds)
 {
     uint64_t nsec = time->tv_nsec + (uint64_t)milliseconds * tccMilliSecondsToNanoSeconds;
@@ -129,7 +129,7 @@ public:
             NanosecondsToTimeSpec(nanoseconds, &endTime);
             endMachTime = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + nanoseconds;
         }
-#elif HAVE_PTHREAD_CONDATTR_SETCLOCK || _WASI_EMULATED_PROCESS_CLOCKS
+#elif HAVE_PTHREAD_CONDATTR_SETCLOCK || _WASI_EMULATED_PROCESS_CLOCKS || defined(TARGET_EMBEDDED) // NAOT-LLVM: realtime waits
         if (milliseconds != INFINITE)
         {
 #if HAVE_PTHREAD_CONDATTR_SETCLOCK

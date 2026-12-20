@@ -12,7 +12,7 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != '' and !$(RuntimeIdentifier.EndsWith('-wasm'))">
     <PublishAot>true</PublishAot>
     <NativeCodeGen>llvm</NativeCodeGen>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

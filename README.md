@@ -11,7 +11,7 @@ The primary target is [WebAssembly](https://webassembly.org/). The [experimental
 
 ## Samples
 
-The packages for are published to a dedicated NuGet feed after each pull request. Using this AOT compiler and runtime is as simple as adding a new package reference to your .NET project and publishing it. Check out one of our samples: a "[Hello World](samples/HelloWorld)" console app or a [native library](samples/NativeLibrary). The `README.md` file in each sample's directory will guide you through the process step by step.
+The packages are published to GitHub Packages after each push to the `feature/NativeAOT-LLVM` branch and for each release tag, see [github-packages.md](docs/using-nativeaot/github-packages.md). Using this AOT compiler and runtime is as simple as adding a new package reference to your .NET project and publishing it. Check out one of our samples: a "[Hello World](samples/HelloWorld)" console app or a [native library](samples/NativeLibrary). The `README.md` file in each sample's directory will guide you through the process step by step.
 
 ## How to Engage, Contribute and Provide Feedback
 

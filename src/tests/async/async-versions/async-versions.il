@@ -219,6 +219,7 @@
         .maxstack 1
         .locals init (int32 V_0)
 
+        // TODO-LLVM: rewritten to leave the protected region because this target cannot compile 'ret' inside it; restore the upstream IL once the compiler accepts it. See issue #426.
         // NAOT-LLVM: 'ret' cannot leave a protected region, so leave it with the result in a local.
         .try
         {

@@ -549,6 +549,7 @@ private:
     private:
 #ifdef TARGET_LLVM
         // NAOT-LLVM: the same JIT binary can target either a WASM table index or a native code address.
+        // TODO-LLVM: remove once the EE reports the function pointer tag. See issue #406.
         const int FAT_POINTER_MASK = JitConfig.JitFatPointerMask();
 #else
         const int FAT_POINTER_MASK = 0x2;

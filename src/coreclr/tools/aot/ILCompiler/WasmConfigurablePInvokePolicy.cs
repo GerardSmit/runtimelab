@@ -18,7 +18,10 @@ namespace ILCompiler
         {
             if (IsWasmImport(method, out PInvokeMetadata pInvokeMetadata))
             {
-                externName = "__wasm_import_" + pInvokeMetadata.Module + "_" + pInvokeMetadata.Name;
+                // NAOT-LLVM: length-prefix the module so that the joined name is unambiguous
+                // (module "a_b" + function "c" vs module "a" + function "b_c").
+                int moduleLength = System.Text.Encoding.UTF8.GetByteCount(pInvokeMetadata.Module);
+                externName = $"__wasm_import_{moduleLength}_{pInvokeMetadata.Module}_{pInvokeMetadata.Name}";
                 return true;
             }
 

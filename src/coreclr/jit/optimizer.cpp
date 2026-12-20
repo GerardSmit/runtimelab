@@ -3441,6 +3441,16 @@ bool Compiler::optNarrowTree(GenTree* tree, var_types srct, var_types dstt, Valu
                     return false;
                 }
 
+#ifdef TARGET_LLVM
+                // TODO-LLVM: skips narrowing loads on big-endian targets; remove once the JIT supports a target byte
+                // order that differs from the host. See issue #394.
+                // NAOT-LLVM: a narrower load from the same address reads the high bytes on a big-endian target.
+                if ((JitConfig.JitBigEndian() != 0) && (dstSize < genTypeSize(tree->gtType)))
+                {
+                    return false;
+                }
+#endif // TARGET_LLVM
+
                 /* Simply change the type of the tree */
 
                 if (doit && (dstSize <= genTypeSize(tree->gtType)))

@@ -1,0 +1,54 @@
+# Threads on WASI (experimental)
+
+Setting `WasmEnableThreads` to `true` builds a `wasi-wasm` app with managed threads. It builds a WASI preview 1 core module with shared memory that creates threads with [wasi-threads](https://github.com/WebAssembly/wasi-threads) (`wasm32-wasip1-threads`). The support is experimental: it is the only way to run threads on WASI today, and what comes after wasi-threads is not usable yet (see [the road to component model threads](#the-road-to-component-model-threads)).
+
+Because wasi-threads is a preview 1 feature, a threaded app can't use the preview 2 APIs: a module that imports one fails to start. The threaded build leaves them out:
+
+- It has no sockets or name resolution, and `HttpClient` calls that need `wasi:http` throw `PlatformNotSupportedException`.
+- An async `Main` blocks the main thread until its task completes, like on other platforms with threads, instead of running the preview 2 event loop (`wasi:io/poll`). Timers and the thread pool run on their own threads.
+- Awaiting a preview 2 pollable from generated WASI bindings (through `Thread.RegisterWasiPollableHandle`) throws `PlatformNotSupportedException`.
+
+## Running a threaded app
+
+A threaded app needs a runtime with wasi-threads and shared memory. With wasmtime:
+
+```bash
+wasmtime run -W threads=y,shared-memory=y -S threads=y app.wasm
+```
+
+### Which wasmtime versions work
+
+| wasmtime | wasi-threads |
+| --- | --- |
+| 45 and 46 | works, with a warning that `-S threads` becomes an error in 47 |
+| 47 and later | removed, `-S threads` is an error |
+| 36.x (long-term support) | works, but without `-W shared-memory=y`, which it doesn't know: `wasmtime run -W threads=y -S threads=y app.wasm` |
+
+Wasmtime [removed wasi-threads in 47](https://github.com/bytecodealliance/wasmtime/issues/13558); 46 is the last release that has it. Its project keeps patching the 36 long-term support release for about another year, which is the way to stay on wasi-threads that long; the test launchers and CI don't use it.
+
+The repository pins one wasmtime for all the WASI tests (`src/mono/wasi/wasmtime-version.txt`, the same as .NET 11 itself). Threaded WASI has its own pin in `eng/pipelines/runtimelab/wasmtime-threads-version.txt` (46.0.3, the last 46 release), so moving the main pin past 46 doesn't break the threaded jobs. The jobs install it with `eng/pipelines/runtimelab/install-wasmtime.ps1 -Threads` (the `wasmtime-threads` input of the `install-wasm-tools` action).
+
+The test launchers (`eng/testing/FindWasmHostExecutable.sh` and `.cmd`, used with `WASM_ENABLE_THREADS=true`) and the threaded GC test and benchmark scripts check the version and stop with an error that names the problem when `wasmtime` is 47 or later, instead of failing in the runtime. To run the threaded tests locally, put a wasmtime 45 or 46 first on `PATH`.
+
+Other runtimes with wasi-threads work as well, for instance WAMR built with `WAMR_BUILD_LIB_WASI_THREADS=1`, but none is part of CI.
+
+## Number of processors
+
+WASI has no API for the number of processors, so the runtime can't tell. A threaded app reports 4 by default, so `Environment.ProcessorCount`, the thread pool's minimum worker count and the garbage collector's heuristics don't see a single processor. Set the `WasmProcessorCount` MSBuild property to change it at build time:
+
+```xml
+<PropertyGroup>
+  <WasmEnableThreads>true</WasmEnableThreads>
+  <WasmProcessorCount>8</WasmProcessorCount>
+</PropertyGroup>
+```
+
+The `DOTNET_PROCESSOR_COUNT` environment variable overrides the value at run time (`wasmtime run --env DOTNET_PROCESSOR_COUNT=2 ...`). An app that is not threaded reports 1 unless it sets `WasmProcessorCount` too.
+
+The runtime can't create more threads than the host allows: the number is what the app assumes, not a measurement. Set it to what the machine that runs the app has.
+
+## The road to component model threads
+
+wasi-threads only exists for WASI preview 1 and is a legacy proposal. Its successor is the [shared-everything-threads](https://github.com/WebAssembly/shared-everything-threads) proposal with threads in the component model, which is not usable yet: wasmtime tracks it in [bytecodealliance/wasmtime#9466](https://github.com/bytecodealliance/wasmtime/issues/9466) and still lists it as not implemented. The WASI SDK has no target for it either.
+
+Until then, threaded WASI stays on wasi-threads and a wasmtime version up to 46. When wasmtime and the WASI SDK can run and build shared-everything-threads modules, threaded WASI moves to them and can use the preview 2 and 3 APIs.

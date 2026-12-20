@@ -54,6 +54,7 @@ else() # WASI
         pal_uid_wasi.c
     )
     if (CLR_CMAKE_WASM_ENABLE_THREADS)
+        # TODO-LLVM: uses the browser networking stub on WASI preview 1; remove once WASI threads and sockets are supported together. See issue #411.
         # NAOT-LLVM: threaded WASI (WasmEnableThreads) has real threads, but it is WASI preview 1, which
         # has almost no sockets and no name resolution.
         list (APPEND NATIVE_SOURCES pal_networking_browser.c pal_threading.c)

@@ -28,6 +28,19 @@ DLL_EXPORT int SimpleDirectPInvokeTestFunc(int a)
     return a;
 }
 
+// NAOT-LLVM: Int128 in the native ABI (TestInt128NativeAbi).
+DLL_EXPORT __int128 Int128MulAdd(__int128 a, int b, __int128 c)
+{
+    return a * b + c;
+}
+
+typedef __int128 (*Int128Callback)(int, __int128, double, unsigned __int128);
+
+DLL_EXPORT __int128 CallInt128Callback(Int128Callback callback, __int128 a)
+{
+    return callback(7, a, 2.5, (unsigned __int128)a << 1);
+}
+
 // Also used for the common ABI test.
 DLL_EXPORT int CommonStaticFunctionName(int a)
 {

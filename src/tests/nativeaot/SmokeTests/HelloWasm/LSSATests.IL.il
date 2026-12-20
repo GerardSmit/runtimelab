@@ -162,8 +162,10 @@
 
   .method private static void Optimized_ExposedLocal_DerivedFromUntracked(int8& obj) noinlining
   {
+    // With GC polls, the poll on entry (two calls) spills the argument.
     .custom instance void System.Runtime.JitTesting.LSSATestAttribute::.ctor(string) =
-      {string('BB01:\n  STORE SS00 USR01 SDSU\n  LOAD SS00 USR01\n  STORE SS01 USR02 USR02/1\n  STORE SS00 USR01 SDSU')}
+      {string('BB01:\n  STORE SS00 USR01 SDSU\n  LOAD SS00 USR01\n  STORE SS01 USR02 USR02/1\n  STORE SS00 USR01 SDSU')
+       field string 'GcPollAllocation' = string('BB01:\n  ZEROINIT SS02\n  STORE SS00 ARG00 ARG00/1\n  STORE SS01 USR01 SDSU\n  LOAD SS01 USR01\n  STORE SS02 USR02 USR02/1\n  STORE SS01 USR01 SDSU')}
     .locals (int8& pinned pinnedObj, int8& derivedObj)
 
     ldarg obj
@@ -250,6 +252,8 @@
 {
   // The expected allocation when the method has a precise virtual unwind frame, if it is different.
   .field public string PreciseVirtualUnwindAllocation
+  // The expected allocation when the code polls for GCs (threaded builds), if it is different. Takes precedence.
+  .field public string GcPollAllocation
 
   .method public instance void .ctor(string allocation)
   {

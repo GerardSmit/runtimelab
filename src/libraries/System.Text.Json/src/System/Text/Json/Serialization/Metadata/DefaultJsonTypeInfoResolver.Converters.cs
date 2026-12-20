@@ -105,6 +105,7 @@ namespace System.Text.Json.Serialization.Metadata
         [RequiresDynamicCode(JsonSerializer.SerializationRequiresDynamicCodeMessage)]
         private static JsonConverter GetBuiltInConverter(Type typeToConvert)
         {
+// TODO-LLVM: typeof-check converter lookup so the compiler can trim unused converters; remove once the compiler or the library can trim the converter dictionary. See issue #416.
 #if NET11_0_OR_GREATER
             // NAOT-LLVM: Lets the compiler leave out the converters of types the application never uses.
             if (IsTypeCheckedConverterLookupEnabled)
@@ -138,6 +139,7 @@ namespace System.Text.Json.Serialization.Metadata
 
         internal static bool TryGetDefaultSimpleConverter(Type typeToConvert, [NotNullWhen(true)] out JsonConverter? converter)
         {
+// TODO-LLVM: typeof-check converter lookup so the compiler can trim unused converters; remove once the compiler or the library can trim the converter dictionary. See issue #416.
 #if NET11_0_OR_GREATER
             // NAOT-LLVM: See GetBuiltInConverter.
             if (IsTypeCheckedConverterLookupEnabled)

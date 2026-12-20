@@ -181,6 +181,7 @@ if defined __TestArgParsing (
 
 echo %__MsgPrefix%Commencing CoreCLR test build
 
+REM TODO-LLVM: the test build and run scripts are patched to target WebAssembly and to forward build arguments; remove once the shared scripts support these targets. See issue #422.
 if "%__TargetOS%" == "browser" (set __BuildArch=wasm)
 if "%__TargetOS%" == "wasi" (set __BuildArch=wasm)
 
@@ -236,6 +237,10 @@ if %__Ninja% == 0 (
 )
 
 set __msbuildArgs=%__CommonMSBuildArgs% /nologo /verbosity:minimal /clp:Summary /maxcpucount %__BuildNeedTargetArg% %__UnprocessedBuildArgs%
+
+REM TODO-LLVM: the test build and run scripts are patched to target WebAssembly and to forward build arguments; remove once the shared scripts support these targets. See issue #422.
+REM NAOT-LLVM: the properties given on the command line (such as /p:NativeCodeGen=llvm) apply to the inner test build too.
+set "__TestBuildProperties=%__UnprocessedBuildArgs%"
 
 echo %__MsgPrefix%Common MSBuild args: %__msbuildArgs%
 

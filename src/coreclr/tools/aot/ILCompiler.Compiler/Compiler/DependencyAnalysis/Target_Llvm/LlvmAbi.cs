@@ -45,13 +45,12 @@ namespace ILCompiler.DependencyAnalysis.Llvm
         Vector128x2,
         Vector128x3,
         Vector128x4,
+        I128, // NAOT-LLVM: Int128 by value in the native ABI (see "ILlvmStructClassifier").
     }
 
-    // Implemented by the LLVM node factory so stubs and the JIT can use the same
-    // target-specific struct classifiers from the JIT interface assembly.
+    // Implemented by the LLVM node factory. The struct classification is "ILlvmStructClassifier".
     public interface ILlvmAbiClassifier
     {
-        LlvmValueType GetNativeStructType(TypeDesc type, bool isReturn, bool vectorCall);
         bool IsWindowsSdkImport(string module, string entryPoint);
     }
 
@@ -181,6 +180,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
             LlvmValueType.Float => "float",
             LlvmValueType.Double => "double",
             LlvmValueType.Ptr => "ptr",
+            LlvmValueType.I128 => "i128",
             LlvmValueType.Vector64 => "<2 x i32>",
             LlvmValueType.Vector128 => "<4 x i32>",
             _ => "<{ " + string.Join(", ", Array.ConvertAll(GetStructFields(type).ToArray(), GetTypeName)) + " }>"
@@ -220,13 +220,44 @@ namespace ILCompiler.DependencyAnalysis.Llvm
         public static LlvmValueType GetNaturalIntType(TargetDetails target) =>
             target.PointerSize == 4 ? LlvmValueType.I32 : LlvmValueType.I64;
 
+        // These RuntimeImports are native leaf functions. Other runtime helpers take the managed shadow stack.
+        public static UnmanagedCallingConventions? GetLeafImportConvention(MethodDesc method)
+        {
+            if (!method.IsInternalCall || method.OwningType is not MetadataType type ||
+                type.Module != method.Context.SystemModule || type.Name != "RuntimeImports"u8 || type.Namespace != "System.Runtime"u8)
+                return null;
+
+            switch (method.GetName())
+            {
+                case "RhpGetNumThunkBlocksPerMapping" or "RhpGetNumThunksPerBlock" or "RhpGetThunkSize" or
+                     "RhpGetThunkDataBlockAddress" or "RhpGetThunkStubsBlockAddress" or "RhpGetThunkBlockSize":
+                    TargetDetails target = method.Context.Target;
+                    if (target.IsWasm)
+                        return null;
+                    return target.IsWindows && target.Architecture == TargetArchitecture.X86
+                        ? UnmanagedCallingConventions.Fastcall : UnmanagedCallingConventions.Cdecl;
+
+                case "acos" or "acosf" or "acosh" or "acoshf" or "asin" or "asinf" or "asinh" or "asinhf" or
+                     "atan" or "atanf" or "atan2" or "atan2f" or "atanh" or "atanhf" or "cbrt" or "cbrtf" or
+                     "ceil" or "ceilf" or "cos" or "cosf" or "cosh" or "coshf" or "exp" or "expf" or
+                     "floor" or "floorf" or "log" or "logf" or "log2" or "log2f" or "log10" or "log10f" or
+                     "pow" or "powf" or "sin" or "sinf" or "sinh" or "sinhf" or "sqrt" or "sqrtf" or
+                     "tan" or "tanf" or "tanh" or "tanhf" or "fmod" or "fmodf" or "fma" or "fmaf" or "modf" or "modff":
+                    return UnmanagedCallingConventions.Cdecl;
+
+                default:
+                    return null;
+            }
+        }
+
         public static LlvmFunctionType GetFunctionType(NodeFactory factory, MethodDesc method)
         {
             MethodSignature signature = method.Signature;
             TargetDetails target = method.Context.Target;
-            bool isNative = method.IsUnmanagedCallersOnly;
+            UnmanagedCallingConventions? leafConvention = GetLeafImportConvention(method);
+            bool isNative = leafConvention.HasValue || method.IsUnmanagedCallersOnly;
             bool nativeAbi = isNative && !target.IsWasm;
-            ILlvmAbiClassifier classifier = nativeAbi ? (ILlvmAbiClassifier)factory : null;
+            ILlvmStructClassifier classifier = nativeAbi ? ((CompilerTypeSystemContext)method.Context).LlvmStructClassifier : null;
             bool vectorCall = nativeAbi && signature.IsLlvmVectorCall(method);
             LlvmValueType returnType = GetAbiType(signature.ReturnType, classifier, vectorCall, isReturn: true, out bool isReturnByRef);
             LlvmValueType[] parameters = new LlvmValueType[signature.Length + 5];
@@ -245,7 +276,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                     UnmanagedCallingConventions convention =
                         (signature.Flags & MethodSignatureFlags.UnmanagedCallingConventionMask) != 0
                             ? signature.GetStandaloneMethodSignatureCallingConventions()
-                            : method.GetUnmanagedCallersOnlyMethodCallingConventions();
+                            : leafConvention ?? method.GetUnmanagedCallersOnlyMethodCallingConventions();
                     switch (convention & UnmanagedCallingConventions.CallingConventionMask)
                     {
                         case UnmanagedCallingConventions.Stdcall:
@@ -336,9 +367,11 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                         parameters[index] = LlvmValueType.Ptr;
                         byRefStruct = true;
                     }
-                    if (byRefStruct && (target.Architecture is TargetArchitecture.X86 or TargetArchitecture.ARM || sysV))
+                    if (byRefStruct && (target.Architecture is TargetArchitecture.X86 or TargetArchitecture.ARM or TargetArchitecture.PowerPC or TargetArchitecture.Mipsel || sysV))
                     {
-                        int alignment = target.Architecture == TargetArchitecture.ARM && ((DefType)type).RequiresAlign8()
+                        int alignment = target.Architecture == TargetArchitecture.PowerPC
+                            ? ((DefType)type).InstanceFieldAlignment.AsInt
+                            : target.Architecture is TargetArchitecture.ARM or TargetArchitecture.Mipsel && ((DefType)type).RequiresAlign8()
                             ? 8 : target.PointerSize;
                         attributes[index] = $" byval([{type.GetElementSize().AsInt} x i8]) align {alignment}";
                     }
@@ -398,7 +431,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
         private static string GetExtension(TypeDesc type)
         {
             TargetDetails target = type.Context.Target;
-            if (target.Architecture is TargetArchitecture.X86 or TargetArchitecture.ARM ||
+            if (target.Architecture is TargetArchitecture.X86 or TargetArchitecture.ARM or TargetArchitecture.PowerPC or TargetArchitecture.Mipsel ||
                 (target.Architecture == TargetArchitecture.X64 && !target.IsWindows) ||
                 (target.Architecture == TargetArchitecture.ARM64 && target.IsApplePlatform))
             {
@@ -431,7 +464,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
             }
         }
 
-        private static LlvmValueType GetAbiType(TypeDesc type, ILlvmAbiClassifier classifier, bool vectorCall, bool isReturn, out bool indirect)
+        private static LlvmValueType GetAbiType(TypeDesc type, ILlvmStructClassifier classifier, bool vectorCall, bool isReturn, out bool indirect)
         {
             indirect = false;
             if (!IsStruct(type))
@@ -439,7 +472,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                 return GetTypeForTypeDesc(type);
             }
 
-            LlvmValueType value = classifier != null ? classifier.GetNativeStructType(type, isReturn, vectorCall) :
+            LlvmValueType value = classifier != null ? classifier.ClassifyNativeStruct(type, isReturn, vectorCall) :
                 LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar ? GetTypeForTypeDesc(scalar) : LlvmValueType.Void;
             indirect = value == LlvmValueType.Void;
             return indirect && !isReturn ? LlvmValueType.Ptr : value;

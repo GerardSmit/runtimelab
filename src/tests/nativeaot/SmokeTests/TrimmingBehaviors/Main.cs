@@ -13,7 +13,7 @@ success &= RunTest(DependencyInjectionPattern.Run);
 success &= RunTest(UnmanagedCallersOnlyAssociatedSourceType.Run);
 #endif
 
-return success ? 0 : 1;
+return success ? 100 : 1;
 
 static bool RunTest(Func<int> t, [CallerArgumentExpression(nameof(t))] string name = null)
 {

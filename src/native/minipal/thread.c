@@ -35,6 +35,9 @@
 #include <lwp.h>
 #elif defined(__HAIKU__)
 #include <kernel/OS.h>
+#elif defined(TARGET_EMBEDDED)
+// NAOT-LLVM: the embedded platforms, see embedded/minipalembedded.h.
+#include "embedded/minipalembedded.h"
 #endif
 
 #ifdef PTHREAD_MAX_NAMELEN_NP
@@ -78,6 +81,8 @@ size_t minipal_get_current_thread_id_no_cache(void)
     tid = (size_t)pthread_self();
 #elif defined(__wasm)
     tid = (size_t)(void*)pthread_self();
+#elif defined(TARGET_EMBEDDED)
+    tid = minipal_embedded_get_current_thread_id(); // NAOT-LLVM: see embedded/minipalembedded.h
 #else
 #error "Unsupported platform"
 #endif
@@ -92,6 +97,9 @@ int minipal_set_thread_name(pthread_t thread, const char* name)
 {
 #ifdef __wasm
     // WASM does not support pthread_setname_np yet: https://github.com/emscripten-core/emscripten/pull/18751
+    return 0;
+#elif defined(TARGET_EMBEDDED)
+    // NAOT-LLVM: the embedded platforms' threads have no names, or only get one when they are created.
     return 0;
 #else
     const char* threadName = name;

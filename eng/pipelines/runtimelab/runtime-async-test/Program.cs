@@ -1149,11 +1149,19 @@ internal static class Program
         public ClassAwaitable GetAwaiter() => this;
         public bool IsCompleted => _result is not null;
         public string GetResult() => _result ?? throw new InvalidOperationException("not completed");
-        public void OnCompleted(Action continuation) => _continuation = continuation;
+        public void OnCompleted(Action continuation)
+        {
+            Interlocked.Exchange(ref _continuation, continuation);
+            // Complete can run between the check of IsCompleted and this call: then it found no continuation to run.
+            if (Volatile.Read(ref _result) is not null && Interlocked.Exchange(ref _continuation, null) is Action pending)
+            {
+                ThreadPool.QueueUserWorkItem(static state => ((Action)state!)(), pending);
+            }
+        }
 
         public void Complete(string result)
         {
-            _result = result;
+            Volatile.Write(ref _result, result);
             Interlocked.Exchange(ref _continuation, null)?.Invoke();
         }
     }

@@ -50,3 +50,57 @@ function Get-RepoToolVersion([string]$RelativePath)
     $RepoRoot = [IO.Path]::GetFullPath("../../..", $PSScriptRoot)
     (Get-Content (Join-Path $RepoRoot $RelativePath) -TotalCount 1).Trim()
 }
+
+# The pinned versions, commits and archive hashes of the downloaded tools (tools.json).
+function Get-ToolsConfig
+{
+    Get-Content (Join-Path $PSScriptRoot "tools.json") -Raw | ConvertFrom-Json
+}
+
+# Downloads a file (with retries) and verifies its SHA-256 against the entry for its name in tools.json.
+# -NoVerify skips the check, for downloads that cannot be pinned (e.g. a pre-release build).
+function Save-VerifiedDownload([string]$Uri, [string]$OutFile, [switch]$NoVerify)
+{
+    $RetryCount = 10
+    $RetryInterval = 10
+
+    while ($true)
+    {
+        try
+        {
+            $RetryCount--
+            Invoke-WebRequest -Uri $Uri -OutFile $OutFile
+            break
+        }
+        catch
+        {
+            if ($RetryCount -le 0)
+            {
+                throw "Downloading '$Uri' failed, all retries exhausted: $_"
+            }
+            Write-Host "Invoke-WebRequest failed with: $_"
+            Write-Host "Retrying in $RetryInterval seconds; $RetryCount retries remaining"
+            Start-Sleep -Seconds $RetryInterval
+        }
+    }
+
+    if ($NoVerify)
+    {
+        Write-Warning "The hash of '$OutFile' is not verified."
+        return
+    }
+
+    $FileName = Split-Path $OutFile -Leaf
+    $Expected = (Get-ToolsConfig).sha256.$FileName
+    if (!$Expected)
+    {
+        throw "'$FileName' has no SHA-256 in eng/pipelines/runtimelab/tools.json. Add it when adding or updating a tool version."
+    }
+
+    $Actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $OutFile).Hash
+    if ($Actual -ne $Expected)
+    {
+        Remove-Item -LiteralPath $OutFile -Force
+        throw "SHA-256 mismatch for '$FileName' downloaded from '$Uri': expected $Expected, got $Actual. If the tool version changed, update eng/pipelines/runtimelab/tools.json."
+    }
+}

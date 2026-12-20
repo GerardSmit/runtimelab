@@ -70,7 +70,21 @@ namespace System.Runtime.InteropServices
                 //
                 // Marshalling a managed delegate created from managed code into a native function pointer
                 //
+#if TARGET_WASM
+                // NAOT-LLVM: the thunk pool is small and fixed. Serialize first creation per process so that a racing loser never
+                // allocates a thunk whose finalizer then re-registers itself for as long as the winner's delegate lives.
+                if (GetPInvokeDelegates().TryGetValue(del, out PInvokeDelegateThunk? existing))
+                {
+                    return existing.Thunk;
+                }
+
+                lock (s_wasmThunkCreationLock)
+                {
+                    return GetPInvokeDelegates().GetOrAdd(del, s_AllocateThunk ??= AllocateThunk).Thunk;
+                }
+#else
                 return GetPInvokeDelegates().GetOrAdd(del, s_AllocateThunk ??= AllocateThunk).Thunk;
+#endif
             }
         }
 
@@ -78,6 +92,9 @@ namespace System.Runtime.InteropServices
         /// Used to lookup whether a delegate already has thunk allocated for it
         /// </summary>
         private static ConditionalWeakTable<Delegate, PInvokeDelegateThunk> s_pInvokeDelegates;
+#if TARGET_WASM
+        private static readonly object s_wasmThunkCreationLock = new object();
+#endif
         private static Func<Delegate, PInvokeDelegateThunk> s_AllocateThunk;
 
         private static ConditionalWeakTable<Delegate, PInvokeDelegateThunk> GetPInvokeDelegates()

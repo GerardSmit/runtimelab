@@ -31,7 +31,8 @@ if (!$Arch)
     $Arch = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant()
 }
 
-$LlvmProjectTag = "llvmorg-22.1.8"
+$LlvmConfig = (Get-ToolsConfig).llvm
+$LlvmProjectTag = $LlvmConfig.tag
 if ($NoClone)
 {
     if (!(Test-Path $Path))
@@ -51,6 +52,16 @@ else
 {
     $DepthOption = if ($CI) {"--depth","1"} else {}
     git clone https://github.com/llvm/llvm-project $Path --branch $LlvmProjectTag $DepthOption
+    if ($LastExitCode -ne 0)
+    {
+        Write-Error "git clone failed"
+    }
+}
+
+$LlvmHead = git -C $Path rev-parse HEAD
+if ($LlvmHead -ne $LlvmConfig.commit)
+{
+    Write-Error "$Path is at $LlvmHead, expected $($LlvmConfig.commit) ($LlvmProjectTag). Update tools.json if the LLVM version changed."
 }
 
 # Pick the CMake generator matching the newest installed Visual Studio (2026 or 2022).
@@ -87,7 +98,8 @@ foreach ($Config in $Configs | % { if ($_ -eq "Checked") { "Debug" } else { $_ }
         "-B", $BuildDirPath,
         "-DLLVM_INCLUDE_BENCHMARKS=OFF",
         "-DLLVM_ENABLE_TERMINFO=0",
-        "-DLLVM_TARGETS_TO_BUILD=WebAssembly",
+        # NAOT-LLVM: The LLVM32 JIT can emit console objects in process.
+        "-DLLVM_TARGETS_TO_BUILD=WebAssembly;PowerPC;Mips;ARM",
         "-DCMAKE_BUILD_TYPE=$LlvmConfig"
     if ($IsWindows)
     {
@@ -134,7 +146,7 @@ foreach ($Config in $Configs | % { if ($_ -eq "Checked") { "Debug" } else { $_ }
             "--build", $BuildDirPath,
             "--parallel", $([Environment]::ProcessorCount),
             "--config", $LlvmConfig,
-            "--target", "LLVMCore", "LLVMBitWriter", "LLVMAsmParser"
+            "--target", "LLVMCore", "LLVMBitWriter", "LLVMAsmParser", "LLVMPasses", "LLVMInstCombine", "LLVMPowerPCCodeGen", "LLVMPowerPCAsmParser", "LLVMMipsCodeGen", "LLVMARMCodeGen"
 
         Write-Host "Invoking Cmake build: 'cmake $CmakeBuildCommandLine'"
         cmake @CmakeBuildCommandLine || Write-Error "CMake build failed"

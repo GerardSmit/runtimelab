@@ -52,6 +52,7 @@
     <XunitExcludesTxtFileContent>$(_withoutCategories.Replace(';', '%0dcategory='))</XunitExcludesTxtFileContent>
   </PropertyGroup>
 
+  <!-- TODO-LLVM: WASM single-file tests do not take the results file argument; remove once the shared WASM runners support it. See issue #412. -->
   <PropertyGroup Condition="'$(TestSingleFile)' == 'true' and '$(TargetsAppleMobile)' != 'true' and '$(TargetsWasm)' != 'true'">
     <!-- Pass the results file -->
     <RunScriptCommand>$(RunScriptCommand) -xml $(TestResultsName)</RunScriptCommand>

@@ -2501,7 +2501,7 @@ void Compiler::fgDumpTrees(BasicBlock* firstBlock, BasicBlock* lastBlock)
 void Compiler::fgDumpBlockMemorySsaIn(BasicBlock* block)
 {
 #ifdef TARGET_LLVM
-    // TODO-LLVM: LIR memory liveness is NYI upstream. Delete when that is fixed.
+    // TODO-LLVM: LIR memory liveness is NYI upstream. Delete when that is fixed. See issue #401.
     if (block->IsLIR())
     {
         return;

@@ -29,9 +29,26 @@
 //
 
 #include "llvm.h"
+#include "llvmconsole.h"
+#include "llvm/IR/IntrinsicsARM.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/IntrinsicsX86.h"
+#include "llvm/IR/InlineAsm.h"
+#include "llvmbmi.h"
+#include "llvmx86base.h"
+#include "llvmsse.h"
+#include "llvmavx2.h"
+#include "llvmavx512.h"
+#include "llvmavx10.h"
+#include "llvmavx512bmm.h"
+#include "llvmfma.h"
+#include "llvmx86extensions.h"
+#include "llvmtargetfeatures.h"
+#include "llvmadvsimd.h"
+#include "llvmsve.h"
+#include "llvmffr.h"
+#include "llvmarmcrypto.h"
 
 void Llvm::setSimdAccessAlignment(Value* loadOrStore)
 {
@@ -59,68 +76,307 @@ void Llvm::buildCnsVec(GenTreeVecCon* node)
 {
     assert(node->TypeIs(TYP_SIMD8, TYP_SIMD12, TYP_SIMD16));
 
+    if (GetConsoleCpu(m_context->Module.getTargetTriple()) == ConsoleCpu::PowerPC750)
+    {
+        // The PowerPC importer admits only 32-bit lane constructors. Keep
+        // their numeric values until LLVM lays out each word in target order.
+        // Bitcasts preserve the exact bits of floats, including NaN payloads.
+        ArrayRef<uint32_t> words(node->gtSimdVal.u32, genTypeSize(node) / 4);
+        auto* value = llvm::ConstantDataVector::get(m_context->Context, words);
+        mapGenTreeToValue(node, _builder.CreateBitCast(value, getLlvmTypeForVarType(node->TypeGet())));
+        return;
+    }
     ArrayRef<uint8_t> bytes(node->gtSimdVal.u8, genTypeSize(node));
     mapGenTreeToValue(node, llvm::ConstantDataVector::get(m_context->Context, bytes));
 }
 #endif // FEATURE_SIMD
 
 #ifdef FEATURE_HW_INTRINSICS
+bool Llvm::SupportsVectorFmaEstimate() const
+{
+    return GetConsoleCpu(m_context->Module.getTargetTriple()) == ConsoleCpu::PowerPC750;
+}
+
+bool Llvm::UsesConsoleWordShuffle() const
+{
+    ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
+    return cpu == ConsoleCpu::PowerPC750 || cpu == ConsoleCpu::Allegrex;
+}
+
+bool Llvm::PrefersScalarVectorFallback() const
+{
+    // Do not select general-purpose SIMD algorithms on hardware with only
+    // packed halfwords or paired floats. Explicit intrinsics still import.
+    ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
+    return cpu != ConsoleCpu::None && cpu != ConsoleCpu::CortexA9;
+}
+
 bool Llvm::SupportsNativeVector128() const
 {
     const llvm::Triple& triple = m_context->Module.getTargetTriple();
-    return (JitConfig.EnableHWIntrinsic() != 0) && (triple.isX86() || (triple.getArch() == llvm::Triple::aarch64));
+    return (JitConfig.EnableHWIntrinsic() != 0) &&
+           (triple.isX86() || triple.getArch() == llvm::Triple::aarch64 || GetConsoleCpu(triple) != ConsoleCpu::None);
 }
 
-// Lower direct calls to platform runtime imports. The native helpers are
-// still needed when a caller takes a function pointer to an intrinsic.
+// A caller can inline several intrinsic families. Preserve the strongest requirement.
+static void requireVectorFeatures(llvm::Function* function, unsigned width)
+{
+    llvm::Attribute attr = function->getFnAttribute("target-features");
+    llvm::StringRef current = attr.isValid() ? attr.getValueAsString() : llvm::StringRef();
+    if (current.contains("+avx512f") || (width <= 256 && current.contains("+avx2")))
+        return;
+
+    const char* features = width == 512 ? "+sse4.2,+popcnt,+avx,+avx2,+fma,+avx512f,+avx512bw,+avx512cd,+avx512dq,+avx512vl"
+                         : width == 256 ? "+sse4.2,+popcnt,+avx,+avx2,+fma"
+                                        : "+sse4.2,+popcnt,+avx";
+    addTargetFeatures(function, features);
+}
+
+static llvm::Value* lowerVectorOperator(llvm::IRBuilder<>& builder, llvm::StringRef name, llvm::ArrayRef<llvm::Value*> args)
+{
+    using namespace llvm;
+    auto [op, parameters] = name.split('_');
+    StringRef lane = parameters.split('_').first;
+    unsigned width = lane.consume_front("V64") ? 64 : lane.consume_front("V256") ? 256 : lane.consume_front("V512") ? 512 : 0;
+    if (width == 0 || args.size() != 3)
+        return nullptr;
+    if (width > 64)
+        requireVectorFeatures(builder.GetInsertBlock()->getParent(), width);
+    Type* element = (lane == "IntPtr" || lane == "UIntPtr")
+                        ? builder.getIntPtrTy(builder.GetInsertBlock()->getModule()->getDataLayout())
+                        : llvmavx::Arguments::elementType(builder, lane);
+    if (element == nullptr)
+        return nullptr;
+    bool floating = element->isFloatingPointTy();
+    if (op == "BitwiseAnd" || op == "BitwiseOr" || op == "ExclusiveOr")
+        element = builder.getIntNTy(element->getScalarSizeInBits());
+    auto* type = FixedVectorType::get(element, width / element->getScalarSizeInBits());
+    Value* left = builder.CreateAlignedLoad(type, args[1], Align(1));
+    Value* right = builder.CreateAlignedLoad(type, args[2], Align(1));
+    Value* result;
+    if (op == "Addition")
+        result = floating ? builder.CreateFAdd(left, right) : builder.CreateAdd(left, right);
+    else if (op == "Subtraction")
+        result = floating ? builder.CreateFSub(left, right) : builder.CreateSub(left, right);
+    else if (op == "Multiply")
+        result = floating ? builder.CreateFMul(left, right) : builder.CreateMul(left, right);
+    else if (op == "Division" && floating)
+        result = builder.CreateFDiv(left, right);
+    else if (op == "BitwiseAnd")
+        result = builder.CreateAnd(left, right);
+    else if (op == "BitwiseOr")
+        result = builder.CreateOr(left, right);
+    else if (op == "ExclusiveOr")
+        result = builder.CreateXor(left, right);
+    else
+        return nullptr;
+    if (width == 64 && floating && GetConsoleCpu(builder.GetInsertBlock()->getModule()->getTargetTriple()) == ConsoleCpu::PowerPC750)
+    {
+        if (auto* binary = dyn_cast<BinaryOperator>(result))
+            binary->setMetadata("naot.paired", MDNode::get(binary->getContext(), {}));
+    }
+    return builder.CreateAlignedStore(result, args[0], Align(1));
+}
+
+// Consume ILC markers before emitting the call, including in address-taken wrappers.
 Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
 {
     const llvm::Triple& triple = m_context->Module.getTargetTriple();
-    if ((name == "RhpX86Pause") && args.empty() && triple.isX86())
+    if (name.consume_front("__naot_llvm_"))
     {
-        return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse2_pause, ArrayRef<Type*>(), {});
-    }
-    if ((name == "RhpSse42Crc32") && (args.size() == 3) && triple.isX86())
-    {
-        // Each managed overload passes its data width in bytes. The native helper
-        // handles indirect calls, where the width might not be a constant.
-        if (auto* size = llvm::dyn_cast<llvm::ConstantInt>(args[2]))
+        // LLVM can inline a leaf when the caller already enables its features.
+        // A baseline caller must keep the feature boundary around the guarded code.
+        bool optional = name.consume_front("Optional_");
+        bool bmi = triple.isX86() && (name.starts_with("Bmi1_") || name.starts_with("Bmi2_"));
+        if (optional && !bmi)
         {
-            switch (size->getZExtValue())
+            llvm::Module* module = _builder.GetInsertBlock()->getModule();
+            std::string symbol = ("__llvm_optional_" + name).str();
+            Function* leaf = module->getFunction(symbol);
+            if (leaf == nullptr)
             {
-                case 1:
-                    return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse42_crc32_32_8, {},
-                                                    {args[0], _builder.CreateTrunc(args[1], _builder.getInt8Ty())});
-                case 2:
-                    return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse42_crc32_32_16, {},
-                                                    {args[0], _builder.CreateTrunc(args[1], _builder.getInt16Ty())});
-                case 4:
-                    return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse42_crc32_32_32, {}, args.take_front(2));
+                llvm::SmallVector<Type*, 6> types;
+                for (Value* arg : args)
+                    types.push_back(arg->getType());
+                auto* signature = llvm::FunctionType::get(_builder.getVoidTy(), types, false);
+                leaf = Function::Create(signature, Function::InternalLinkage, symbol, module);
+                leaf->addFnAttr(llvm::Attribute::InlineHint);
+                llvm::IRBuilderBase::InsertPointGuard guard(_builder);
+                _builder.SetInsertPoint(llvm::BasicBlock::Create(module->getContext(), "entry", leaf));
+                llvm::SmallVector<Value*, 6> parameters;
+                for (llvm::Argument& arg : leaf->args())
+                    parameters.push_back(&arg);
+                tryBuildPlatformIntrinsic(("__naot_llvm_" + name).str(), parameters);
+                _builder.CreateRetVoid();
             }
+            return _builder.CreateCall(leaf, args);
         }
-    }
-    if ((name == "RhpSse42Crc32X64") && (args.size() == 2) && (triple.getArch() == llvm::Triple::x86_64))
-    {
-        return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse42_crc32_64_64, {}, args);
-    }
-    if ((name == "RhpArmYield") && args.empty() && triple.isAArch64())
-    {
-        return _builder.CreateIntrinsic(llvm::Intrinsic::aarch64_hint, {}, {_builder.getInt32(1)});
-    }
-    if ((args.size() == 1) && (((name == "RhpArmReverseBits32") && args[0]->getType()->isIntegerTy(32)) ||
-                               ((name == "RhpArmReverseBits64") && args[0]->getType()->isIntegerTy(64))))
-    {
-        return _builder.CreateUnaryIntrinsic(llvm::Intrinsic::bitreverse, args[0]);
-    }
-    bool isSigned = name == "RhpMultiplyHighSigned";
-    if ((isSigned || (name == "RhpMultiplyHigh")) && (args.size() == 2) &&
-        args[0]->getType()->isIntegerTy(64) && args[1]->getType()->isIntegerTy(64))
-    {
-        Type* wide = _builder.getInt128Ty();
-        Value* left = _builder.CreateIntCast(args[0], wide, isSigned);
-        Value* right = _builder.CreateIntCast(args[1], wide, isSigned);
-        Value* high = _builder.CreateLShr(_builder.CreateMul(left, right), 64);
-        return _builder.CreateTrunc(high, _builder.getInt64Ty());
+
+        // The pointer-only marker ABI avoids platform-specific vector passing rules.
+        // Ordinary LLVM promotion removes these stack slots in optimized callers.
+        llvm::SmallVector<Value*, 6> storage;
+        for (Value* arg : args)
+            storage.push_back(_builder.CreateIntToPtr(arg, _builder.getPtrTy()));
+
+        Value* result = nullptr;
+        if (name.consume_front("Vector_op_"))
+            result = lowerVectorOperator(_builder, name, storage);
+        else if (triple.isAArch64() && name.consume_front("ArmBase_"))
+        {
+            name.consume_front("Arm64_");
+            if (name == "Yield")
+                return _builder.CreateIntrinsic(llvm::Intrinsic::aarch64_hint, {}, {_builder.getInt32(1)});
+            Type* type = name.ends_with("32") ? _builder.getInt32Ty() : _builder.getInt64Ty();
+            Value* value = _builder.CreateAlignedLoad(type, storage[1], llvm::Align(1));
+            if (name.starts_with("ReverseElementBits_"))
+                result = _builder.CreateUnaryIntrinsic(llvm::Intrinsic::bitreverse, value);
+            else if (name.starts_with("MultiplyHigh_"))
+            {
+                bool isSigned = name.ends_with("_Int64");
+                Value* right = _builder.CreateAlignedLoad(type, storage[2], llvm::Align(1));
+                Type* wide = _builder.getInt128Ty();
+                Value* product = _builder.CreateMul(_builder.CreateIntCast(value, wide, isSigned),
+                                                    _builder.CreateIntCast(right, wide, isSigned));
+                result = _builder.CreateTrunc(_builder.CreateLShr(product, 64), type);
+            }
+            if (result != nullptr)
+                return _builder.CreateAlignedStore(result, storage[0], llvm::Align(1));
+        }
+        else if (triple.isAArch64() && name.starts_with("Sve"))
+        {
+            Function* function = _builder.GetInsertBlock()->getParent();
+            addTargetFeatures(function, name.starts_with("Sve2_") ? "+sve2" :
+                                        name.starts_with("SveSha3_") ? "+sve2-sha3" :
+                                        name.starts_with("SveSm4_") ? "+sve2-sm4" : "+sve");
+            if (name == "Sve_get_IsSupported")
+            {
+                Value* scale = _builder.CreateIntrinsic(llvm::Intrinsic::vscale, {_builder.getInt32Ty()}, {});
+                return _builder.CreateAlignedStore(scale, storage[0], llvm::Align(1));
+            }
+            if (sveUsesFfr(name))
+            {
+                storage.push_back(isSveFfrEntry(function) ? sveFfrTransfer(_builder) : sveFfrLocal(_builder));
+            }
+            result = lowerSve(_builder, m_context->IntrinsicRecipes, name, storage);
+        }
+        else if (triple.isAArch64() && name.starts_with("AdvSimd_"))
+            result = lowerAdvSimd(_builder, m_context->IntrinsicRecipes, name, storage);
+        else if (triple.isX86() && name.consume_front("X86Base_"))
+            result = lowerX86Base(_builder, name, storage);
+        else if (bmi)
+            result = lowerBmi(_builder, name, storage, optional);
+        else if (triple.isX86() && name.consume_front("Avx512Bmm_"))
+            result = lowerAvx512Bmm(_builder, name, storage);
+        else if (triple.isX86() && name.starts_with("Avx512"))
+        {
+            Function* function = _builder.GetInsertBlock()->getParent();
+            requireVectorFeatures(function, 512);
+            if (name.starts_with("Avx512Vbmi"))
+            {
+                std::string features = function->getFnAttribute("target-features").getValueAsString().str();
+                if (features.find("+avx512vbmi") == std::string::npos)
+                    features += ",+avx512vbmi";
+                if (name.starts_with("Avx512Vbmi2_") && features.find("+avx512vbmi2") == std::string::npos)
+                    features += ",+avx512vbmi2";
+                function->addFnAttr("target-features", features);
+            }
+            result = lowerAvx512(_builder, m_context->IntrinsicRecipes, name, storage);
+        }
+        else if (triple.isAArch64() && name.starts_with("Aes_"))
+        {
+            addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+aes");
+            result = lowerArmCrypto(_builder, name, storage);
+        }
+        else if (triple.isAArch64() && name.starts_with("Crc32_"))
+        {
+            addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+crc");
+            result = lowerArmCrypto(_builder, name, storage);
+        }
+        else if (triple.isAArch64() && name.starts_with("Dp_"))
+        {
+            addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+dotprod");
+            result = lowerArmCrypto(_builder, name, storage);
+        }
+        else if (triple.isAArch64() && name.starts_with("Rdm_"))
+        {
+            addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+rdm");
+            result = lowerArmCrypto(_builder, name, storage);
+        }
+        else if (triple.isAArch64() && name.starts_with("Sha1_"))
+        {
+            addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+sha2");
+            result = lowerArmCrypto(_builder, name, storage);
+        }
+        else if (triple.isAArch64() && name.starts_with("Sha256_"))
+        {
+            addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+sha2");
+            result = lowerArmCrypto(_builder, name, storage);
+        }
+        else if (triple.isAArch64() && name.starts_with("Sha3_"))
+        {
+            addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+sha3");
+            result = lowerArmCrypto(_builder, name, storage);
+        }
+        else if (triple.isAArch64() && name.starts_with("Sm4_"))
+        {
+            addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+sm4");
+            result = lowerArmCrypto(_builder, name, storage);
+        }
+        else if (triple.isX86() && name.starts_with("Avx10"))
+        {
+            Function* function = _builder.GetInsertBlock()->getParent();
+            addTargetFeatures(function, name.starts_with("Avx10v1_") ? "+avx10.1" : "+avx10.2");
+            result = lowerAvx10(_builder, m_context->IntrinsicRecipes, name, storage);
+        }
+        else if (triple.isX86() && name.starts_with("Fma_"))
+        {
+            requireVectorFeatures(_builder.GetInsertBlock()->getParent(), 256);
+            result = lowerFma(_builder, name, storage);
+        }
+        else if (triple.isX86() && name == "X86Serialize_Serialize")
+        {
+            addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+serialize");
+            result = _builder.CreateIntrinsic(llvm::Intrinsic::x86_serialize, ArrayRef<Type*>(), {});
+        }
+        else if (triple.isX86() && name.consume_front("Sse42_"))
+        {
+            if (name.starts_with("CompareGreaterThan_"))
+            {
+                auto* type = llvm::FixedVectorType::get(_builder.getInt64Ty(), 2);
+                Value* left = _builder.CreateAlignedLoad(type, storage[1], llvm::Align(1));
+                Value* right = _builder.CreateAlignedLoad(type, storage[2], llvm::Align(1));
+                result = _builder.CreateSExt(_builder.CreateICmpSGT(left, right), type);
+            }
+            else
+            {
+                addTargetFeatures(_builder.GetInsertBlock()->getParent(), "+crc32");
+                auto id = name.ends_with("_Byte") ? llvm::Intrinsic::x86_sse42_crc32_32_8 :
+                          name.ends_with("_UInt16") ? llvm::Intrinsic::x86_sse42_crc32_32_16 :
+                          name.ends_with("_UInt32") ? llvm::Intrinsic::x86_sse42_crc32_32_32 :
+                                                       llvm::Intrinsic::x86_sse42_crc32_64_64;
+                auto* type = llvm::Intrinsic::getType(_builder.getContext(), id);
+                Value* crc = _builder.CreateAlignedLoad(type->getParamType(0), storage[1], llvm::Align(1));
+                Value* data = _builder.CreateAlignedLoad(type->getParamType(1), storage[2], llvm::Align(1));
+                result = _builder.CreateIntrinsic(id, {crc, data});
+            }
+            return _builder.CreateAlignedStore(result, storage[0], llvm::Align(1));
+        }
+        else if (triple.isX86() && name.starts_with("S"))
+            result = lowerSse(_builder, name, storage);
+        else if (triple.isX86() && (name.starts_with("Avx_") || name.starts_with("Avx2_")))
+        {
+            Function* function = _builder.GetInsertBlock()->getParent();
+            bool avx2 = name.starts_with("Avx2_");
+            requireVectorFeatures(function, avx2 ? 256 : 128);
+            result = avx2 ? lowerAvx2(_builder, name, storage) : lowerAvx(_builder, name, storage);
+        }
+
+        else if (triple.isX86())
+            result = lowerX86Extension(_builder, name, storage);
+
+        if (result == nullptr)
+            NYI("LLVM/native intrinsic");
+        return result;
     }
     return nullptr;
 }
@@ -137,6 +393,63 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
 //
 bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const
 {
+    // Restrict partial SIMD targets to operations with efficient native lowering.
+    ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
+    if (cpu != ConsoleCpu::None)
+    {
+        bool wordLane = simdBaseType == TYP_FLOAT || simdBaseType == TYP_INT || simdBaseType == TYP_UINT;
+        switch (intrinsic)
+        {
+            case NI_Vector_op_Addition:
+            case NI_Vector_op_Subtraction:
+            case NI_Vector_op_Multiply:
+                if (cpu == ConsoleCpu::CortexA9 && varTypeIsIntegral(simdBaseType) && genTypeSize(simdBaseType) <= 4)
+                    return true;
+                if (cpu == ConsoleCpu::Arm11 && varTypeIsSmall(simdBaseType))
+                    return intrinsic != NI_Vector_op_Multiply;
+                return wordLane;
+            case NI_Vector_op_Equality:
+            case NI_Vector_op_Inequality:
+            case NI_Vector_Equals:
+            case NI_Vector_EqualsAny:
+            case NI_Vector_ExtractMostSignificantBits:
+                return cpu == ConsoleCpu::CortexA9 && varTypeIsSmall(simdBaseType);
+            case NI_Vector_MultiplyAddEstimate:
+            case NI_Vector_op_Division:
+                return cpu == ConsoleCpu::PowerPC750 && simdBaseType == TYP_FLOAT;
+            case NI_Vector_GreaterThan:
+            case NI_Vector_ConditionalSelect:
+            case NI_Vector_Create:
+            case NI_Vector_op_BitwiseAnd:
+            case NI_Vector_op_BitwiseOr:
+            case NI_Vector_op_ExclusiveOr:
+            case NI_Vector_op_OnesComplement:
+            case NI_Vector_AndNot:
+            case NI_Vector_Shuffle:
+            case NI_Vector_AsVector2:
+            case NI_Vector_AsVector3:
+            case NI_Vector_AsVector4:
+            case NI_Vector_AsVector128Unsafe:
+            case NI_Vector_As:
+            case NI_Vector_AsInt32:
+            case NI_Vector_AsSingle:
+            case NI_Vector_GetElement:
+            case NI_Vector_WithElement:
+            case NI_Vector_op_UnaryNegation:
+            case NI_Vector_Abs:
+                return wordLane;
+            case NI_Vector_Dot:
+                return cpu == ConsoleCpu::CortexA9 && simdBaseType == TYP_FLOAT;
+            case NI_Vector_LoadUnsafe:
+            case NI_Vector_StoreUnsafe:
+            case NI_Vector_AsVector:
+            case NI_Vector_AsVector128:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     // All of PackedSimd is supported, see the header. WasmBase is imported as GT_INTRINSIC nodes.
     CORINFO_InstructionSet isa = HWIntrinsicInfo::lookupIsa(intrinsic);
     if ((isa == InstructionSet_PackedSimd) || (isa == InstructionSet_WasmBase))
@@ -563,7 +876,28 @@ Value* Llvm::buildSimdByteShuffle(GenTree* indicesNode, Value* lowerValue, Value
         return result;
     }
 
-    assert(triple.isWasm());
+    if (!triple.isWasm())
+    {
+        // A reduction's shuffle mask may only become constant after inlining.
+        // Keep it in portable IR. Mask before extracting to avoid poison for
+        // out-of-range indices, then implement the zeroing semantics.
+        Value* result = llvm::PoisonValue::get(lowerValue->getType());
+        for (unsigned i = 0; i < byteCount; i++)
+        {
+            Value* index = _builder.CreateExtractElement(indicesValue, i);
+            Value* lane = _builder.CreateAnd(index, _builder.getInt8(byteCount - 1));
+            Value* value = _builder.CreateExtractElement(lowerValue, lane);
+            if (upperValue != nullptr)
+            {
+                value = _builder.CreateSelect(_builder.CreateICmpULT(index, _builder.getInt8(byteCount)), value,
+                                              _builder.CreateExtractElement(upperValue, lane));
+            }
+            Value* valid = _builder.CreateICmpULT(index, _builder.getInt8(static_cast<uint8_t>(limit)));
+            result = _builder.CreateInsertElement(result, _builder.CreateSelect(valid, value, _builder.getInt8(0)), i);
+        }
+        return result;
+    }
+
     Value* result = _builder.CreateIntrinsic(llvm::Intrinsic::wasm_swizzle, {}, {lowerValue, indicesValue});
     if (upperValue != nullptr)
     {
@@ -672,6 +1006,23 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
 
         // Permutations.
         case NI_PackedSimd_Swizzle:
+            if (simdBaseType == TYP_INT)
+            {
+                // Test the full index before masking it for extractelement.
+                // Large and negative indices must produce zero, not wrap.
+                Value* source = simdOp(1);
+                Value* indices = simdOp(2);
+                result = llvm::PoisonValue::get(vectorType);
+                for (unsigned i = 0; i < elementCount; i++)
+                {
+                    Value* index = _builder.CreateExtractElement(indices, i);
+                    Value* valid = _builder.CreateICmpULT(index, _builder.getInt32(elementCount));
+                    Value* lane = _builder.CreateAnd(index, _builder.getInt32(elementCount - 1));
+                    Value* value = _builder.CreateExtractElement(source, lane);
+                    result = _builder.CreateInsertElement(result, _builder.CreateSelect(valid, value, _builder.getInt32(0)), i);
+                }
+                break;
+            }
             assert(varTypeIsByte(simdBaseType));
             result = buildSimdByteShuffle(node->Op(2), byteSimdOp(1), nullptr);
             break;
@@ -687,17 +1038,74 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
 
         // Arithmetic.
         case NI_PackedSimd_Add:
-            result = isFloating ? _builder.CreateFAdd(simdOp(1), simdOp(2)) : _builder.CreateAdd(simdOp(1), simdOp(2));
-            break;
         case NI_PackedSimd_Subtract:
-            result = isFloating ? _builder.CreateFSub(simdOp(1), simdOp(2)) : _builder.CreateSub(simdOp(1), simdOp(2));
-            break;
         case NI_PackedSimd_Multiply:
-            result = isFloating ? _builder.CreateFMul(simdOp(1), simdOp(2)) : _builder.CreateMul(simdOp(1), simdOp(2));
+        {
+            Value* left = simdOp(1);
+            Value* right = simdOp(2);
+            ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
+            bool add = id == NI_PackedSimd_Add;
+            bool sub = id == NI_PackedSimd_Subtract;
+            if (cpu == ConsoleCpu::Arm11 && (add || sub) && elementBits <= 16)
+            {
+                // ARMv6K performs packed wrapping arithmetic in general-purpose registers.
+                auto op = elementBits == 8 ? (add ? llvm::Intrinsic::arm_uadd8 : llvm::Intrinsic::arm_usub8)
+                                           : (add ? llvm::Intrinsic::arm_uadd16 : llvm::Intrinsic::arm_usub16);
+                auto* words = llvm::FixedVectorType::get(_builder.getInt32Ty(), 4);
+                left = _builder.CreateBitCast(left, words);
+                right = _builder.CreateBitCast(right, words);
+                result = llvm::PoisonValue::get(words);
+                for (unsigned i = 0; i < 4; i++)
+                {
+                    Value* word = _builder.CreateIntrinsic(op, {}, {_builder.CreateExtractElement(left, i),
+                                                                  _builder.CreateExtractElement(right, i)});
+                    result = _builder.CreateInsertElement(result, word, i);
+                }
+            }
+            else if (simdBaseType == TYP_FLOAT &&
+                     (cpu == ConsoleCpu::Allegrex || (cpu == ConsoleCpu::PowerPC750 && JitConfig.LlvmConsoleOz())))
+            {
+                // Keep the shared helpers for size builds and Allegrex VFPU.
+                llvm::IRBuilder<> prolog(m_context->Context);
+                prolog.restoreIP(getOrCreateEarlyPrologForFunction(getCurrentLlvmFunctionIndex()));
+                auto* a = prolog.CreateAlloca(vectorType);
+                auto* b = prolog.CreateAlloca(vectorType);
+                _builder.CreateStore(left, a);
+                _builder.CreateStore(right, b);
+                const char* name = add ? "RhpSimdAddSingle" : sub ? "RhpSimdSubtractSingle" : "RhpSimdMultiplySingle";
+                auto helper = m_context->Module.getOrInsertFunction(name, _builder.getVoidTy(), a->getType(), b->getType());
+                _builder.CreateCall(helper, {a, b});
+                result = _builder.CreateLoad(vectorType, a);
+            }
+            else if (add)
+                result = isFloating ? _builder.CreateFAdd(left, right) : _builder.CreateAdd(left, right);
+            else if (sub)
+                result = isFloating ? _builder.CreateFSub(left, right) : _builder.CreateSub(left, right);
+            else
+                result = isFloating ? _builder.CreateFMul(left, right) : _builder.CreateMul(left, right);
+
+            // Only explicit SIMD operations may use paired singles after LLVM optimization.
+            if (cpu == ConsoleCpu::PowerPC750 && simdBaseType == TYP_FLOAT)
+            {
+                if (auto* op = llvm::dyn_cast<llvm::BinaryOperator>(result))
+                    op->setMetadata("naot.paired", llvm::MDNode::get(op->getContext(), {}));
+            }
+            break;
+        }
+        case NI_Vector_MultiplyAddEstimate:
+            assert(SupportsVectorFmaEstimate() && simdBaseType == TYP_FLOAT);
+            result = _builder.CreateIntrinsic(llvm::Intrinsic::fma, {vectorType}, {simdOp(1), simdOp(2), simdOp(3)});
+            if (auto* fma = llvm::dyn_cast<llvm::CallInst>(result))
+                fma->setMetadata("naot.paired", llvm::MDNode::get(fma->getContext(), {}));
             break;
         case NI_PackedSimd_Divide:
             assert(isFloating);
             result = _builder.CreateFDiv(simdOp(1), simdOp(2));
+            if (GetConsoleCpu(m_context->Module.getTargetTriple()) == ConsoleCpu::PowerPC750)
+            {
+                if (auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(result))
+                    binary->setMetadata("naot.paired", llvm::MDNode::get(binary->getContext(), {}));
+            }
             break;
         case NI_PackedSimd_Negate:
             result = isFloating ? _builder.CreateFNeg(simdOp(1)) : _builder.CreateNeg(simdOp(1));

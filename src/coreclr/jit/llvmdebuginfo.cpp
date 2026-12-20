@@ -15,6 +15,14 @@
 #include "llvm/IR/DIBuilder.h"
 #pragma warning(pop)
 
+// LLVM 23 renamed DITypeRefArray to DITypeArray.
+#if LLVM_VERSION_MAJOR >= 23
+namespace llvm
+{
+using DITypeRefArray = DITypeArray;
+}
+#endif
+
 using namespace llvm::dwarf;
 
 using llvm::DIBuilder;
@@ -28,6 +36,7 @@ using llvm::DICompositeType;
 using llvm::DIDerivedType;
 using llvm::DISubroutineType;
 using llvm::DISubprogram;
+using llvm::DIScope;
 using llvm::DILocation;
 using llvm::DIExpression;
 
@@ -176,10 +185,17 @@ struct CORINFO_LLVM_VARIABLE_DEBUG_INFO
     CORINFO_LLVM_DEBUG_TYPE_HANDLE Type;
 };
 
+struct CORINFO_LLVM_DOCUMENT_DEBUG_INFO
+{
+    const char* Directory;
+    const char* FileName;
+};
+
 struct CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO
 {
     unsigned ILOffset;
     unsigned LineNumber;
+    unsigned DocumentIndex; // Index into "CORINFO_LLVM_METHOD_DEBUG_INFO::Documents".
 };
 
 struct CORINFO_LLVM_METHOD_DECL_DEBUG_INFO
@@ -193,8 +209,8 @@ struct CORINFO_LLVM_METHOD_DECL_DEBUG_INFO
 struct CORINFO_LLVM_METHOD_DEBUG_INFO
 {
     CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE Decl;
-    const char* Directory;
-    const char* FileName;
+    unsigned DocumentCount; // Zero if there is no line info. The first document is the "primary" one.
+    CORINFO_LLVM_DOCUMENT_DEBUG_INFO* Documents;
     unsigned LineNumberCount;
     CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* SortedLineNumbers;
     unsigned VariableCount;
@@ -209,6 +225,7 @@ static StringRef AsRef(CORINFO_LLVM_STRING string)
 struct InlineeDebugInfo
 {
     DISubprogram* Subprogram;
+    DIFile** Files; // Indexed by "CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO::DocumentIndex".
     unsigned LineNumberCount;
     CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* LineNumbers;
 };
@@ -325,7 +342,7 @@ public:
     // Get the (abstract) definition used as the scope of code inlined from the method declared by "handle". Shared
     // by all of the inlined instances of this method in the module, like the definition of an inline C++ function.
     DISubprogram* GetOrCreateInlineeDefinition(
-        CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE handle, const char* directory, const char* fileName, unsigned lineNo)
+        CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE handle, DIFile* debugFile, unsigned lineNo)
     {
         unsigned index = handle;
         if (index >= m_inlineeDefinitions.size())
@@ -337,7 +354,6 @@ public:
         if (debugFunc == nullptr)
         {
             DISubprogram* debugDecl = GetEmittedMethodDecl(handle);
-            DIFile* debugFile = m_diBuilder.createFile(fileName, directory);
             debugFunc = m_diBuilder.createFunction(nullptr, debugDecl->getName(), debugDecl->getLinkageName(),
                 debugFile, lineNo, debugDecl->getType(), lineNo, debugDecl->getFlags(),
                 DISubprogram::SPFlagDefinition, nullptr, debugDecl);
@@ -671,6 +687,8 @@ private:
         llvm::Constant* usedValue = llvm::ConstantArray::get(usedType, {llvmFunc});
         new llvm::GlobalVariable(m_context->Module, usedType, true, llvm::GlobalValue::AppendingLinkage, usedValue, "llvm.used");
 
+        // TODO-LLVM: workaround for consumers not resolving type forward declarations; remove once LLVM emits
+        // DW_FORM_ref_addr relocations or the consumers handle them. See issue #404.
         // Now for the last step - pretend it's got a huge function pointer containing all of the types we've emitted.
         // This way, our consumers (wasmtime's DI GC) will preserve the types. This is a workaround which wouldn't be
         // needed had LLVM had a way to emit DWARF's DW_FORM_ref_addr relocations directly. Alas, we have to rely on
@@ -698,6 +716,23 @@ private:
     }
 };
 
+//------------------------------------------------------------------------
+// createDebugFiles: Create the DWARF files for the documents of a method.
+//
+// Return Value:
+//    The files, indexed by the document index of the line numbers of "pInfo".
+//
+static DIFile** createDebugFiles(DIBuilder* diBuilder, CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo, CompAllocator allocator)
+{
+    DIFile** files = new (allocator) DIFile*[pInfo->DocumentCount];
+    for (unsigned i = 0; i < pInfo->DocumentCount; i++)
+    {
+        files[i] = diBuilder->createFile(pInfo->Documents[i].FileName, pInfo->Documents[i].Directory);
+    }
+
+    return files;
+}
+
 void Llvm::initializeDebugInfo()
 {
     if (!_compiler->opts.compDbgInfo)
@@ -708,17 +743,18 @@ void Llvm::initializeDebugInfo()
     CORINFO_LLVM_METHOD_DEBUG_INFO info;
     GetDebugInfoForCurrentMethod(&info);
 
-    if (info.FileName == nullptr || info.LineNumberCount == 0)
+    if (info.DocumentCount == 0 || info.LineNumberCount == 0)
     {
         return;
     }
 
-    assert(info.SortedLineNumbers != nullptr);
+    assert((info.Documents != nullptr) && (info.SortedLineNumbers != nullptr));
     m_lineNumberCount = info.LineNumberCount;
     m_lineNumbers = info.SortedLineNumbers;
 
     TypeDebugInfoModule* debugTypes = m_context->GetDebugTypes();
     m_diBuilder = debugTypes->GetDIBuilder();
+    m_diFiles = createDebugFiles(m_diBuilder, &info, _compiler->getAllocator(CMK_DebugInfo));
 
     // For debug type unification across compile units to work, we need to first declare our methods. This is not
     // really specified anywhere, but it is how C++ DI is emitted and how LLDB expects these things to be shaped.
@@ -726,7 +762,7 @@ void Llvm::initializeDebugInfo()
     unsigned lineNo = m_lineNumbers[0].LineNumber;
     DISubprogram::DISPFlags funcFlags = DISubprogram::SPFlagDefinition;
 
-    DIFile* debugFile = m_diBuilder->createFile(info.FileName, info.Directory);
+    DIFile* debugFile = m_diFiles[m_lineNumbers[0].DocumentIndex];
     m_diFunction = m_diBuilder->createFunction(nullptr, debugDecl->getName(), debugDecl->getLinkageName(),
         debugFile, lineNo, debugDecl->getType(), 0, debugDecl->getFlags(), funcFlags, nullptr, debugDecl);
 
@@ -775,10 +811,14 @@ void Llvm::initializeDebugFunclets()
         }
 
         unsigned lineNo = m_diFunction->getLine();
+        DIFile* debugFile = m_diFunction->getFile();
         BasicBlock* firstBlock = getFirstBlockForFunction(funcIdx);
         if (!firstBlock->HasFlag(BBF_INTERNAL) && (firstBlock->bbCodeOffs != BAD_IL_OFFSET))
         {
-            lineNo = getLineNumberForILOffset(m_lineNumbers, m_lineNumberCount, firstBlock->bbCodeOffs);
+            CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* lineNumber =
+                getLineNumberForILOffset(m_lineNumbers, m_lineNumberCount, firstBlock->bbCodeOffs);
+            lineNo = lineNumber->LineNumber;
+            debugFile = m_diFiles[lineNumber->DocumentIndex];
         }
 
         if (debugFuncType == nullptr)
@@ -793,7 +833,7 @@ void Llvm::initializeDebugFunclets()
             spFlags |= DISubprogram::SPFlagLocalToUnit;
         }
         DISubprogram* debugFunc = m_diBuilder->createFunction(nullptr, (m_diFunction->getName() + kindName).str(),
-            llvmFunc->getName(), m_diFunction->getFile(), lineNo, debugFuncType, lineNo, DINode::FlagZero, spFlags);
+            llvmFunc->getName(), debugFile, lineNo, debugFuncType, lineNo, DINode::FlagZero, spFlags);
 
         llvmFunc->setSubprogram(debugFunc);
         m_diFunctions[funcIdx] = debugFunc;
@@ -890,6 +930,7 @@ void Llvm::declareDebugVariables(unsigned funcIdx, DISubprogram* diFunction)
         ArrayStack<uint64_t> diExpression(_compiler->getAllocator(CMK_DebugInfo));
         if (isShadowFrameLocal(varDsc))
         {
+            // TODO-LLVM: remove once dbg.declare accepts the shadow stack directly downstream. See issue #404.
             // The obvious way to implement this (by just passing the shadow stack to dbg.declare) does not
             // work due to downstream issues. We use a workaround of spilling the shadow stack to an alloca.
             if (spilledShadowStackAddr == nullptr)
@@ -1008,7 +1049,7 @@ void Llvm::finalizeDebugInfo()
     }
 }
 
-unsigned Llvm::getLineNumberForILOffset(
+CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* Llvm::getLineNumberForILOffset(
     CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* lineNumbers, unsigned lineNumberCount, unsigned ilOffset)
 {
     // The line number array we have is sorted; we'll use a blend of binary and linear search to find the mapping.
@@ -1030,7 +1071,7 @@ unsigned Llvm::getLineNumberForILOffset(
         }
     }
 
-    unsigned lineNumber = lineNumbers[lowIndex].LineNumber;
+    CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* lineNumber = &lineNumbers[lowIndex];
     for (unsigned index = lowIndex; index < highIndex; index++)
     {
         if (ilOffset < lineNumbers[index].ILOffset)
@@ -1038,7 +1079,7 @@ unsigned Llvm::getLineNumberForILOffset(
             break;
         }
 
-        lineNumber = lineNumbers[index].LineNumber;
+        lineNumber = &lineNumbers[index];
     }
 
     return lineNumber;
@@ -1073,15 +1114,17 @@ InlineeDebugInfo* Llvm::getInlineeDebugInfo(InlineContext* inlineContext)
     pInlineeInfo = nullptr;
     CORINFO_LLVM_METHOD_DEBUG_INFO info;
     GetDebugInfoForInlinee(inlineContext->GetCallee(), &info);
-    if ((info.FileName != nullptr) && (info.LineNumberCount != 0))
+    if ((info.DocumentCount != 0) && (info.LineNumberCount != 0))
     {
         TypeDebugInfoModule* debugTypes = m_context->GetDebugTypes();
+        DIFile** debugFiles = createDebugFiles(debugTypes->GetDIBuilder(), &info, _compiler->getAllocator(CMK_DebugInfo));
         unsigned lineNo = info.SortedLineNumbers[0].LineNumber;
-        DISubprogram* debugFunc =
-            debugTypes->GetOrCreateInlineeDefinition(info.Decl, info.Directory, info.FileName, lineNo);
+        DISubprogram* debugFunc = debugTypes->GetOrCreateInlineeDefinition(
+            info.Decl, debugFiles[info.SortedLineNumbers[0].DocumentIndex], lineNo);
 
         pInlineeInfo = new (_compiler->getAllocator(CMK_DebugInfo)) InlineeDebugInfo();
         pInlineeInfo->Subprogram = debugFunc;
+        pInlineeInfo->Files = debugFiles;
         pInlineeInfo->LineNumberCount = info.LineNumberCount;
         pInlineeInfo->LineNumbers = info.SortedLineNumbers;
     }
@@ -1142,7 +1185,10 @@ DILocation* Llvm::getDebugLocation(const DebugInfo& debugInfo)
             return nullptr;
         }
 
-        return getDebugLocation(getLineNumberForILOffset(m_lineNumbers, m_lineNumberCount, ilLocation.GetOffset()));
+        CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* lineNumber =
+            getLineNumberForILOffset(m_lineNumbers, m_lineNumberCount, ilLocation.GetOffset());
+        return getDebugLocation(
+            lineNumber->LineNumber, getCurrentDebugFunction(), m_diFiles[lineNumber->DocumentIndex]);
     }
 
     // Note that we use the location of the statement containing the call; the "actual call offset" is not
@@ -1186,9 +1232,33 @@ DILocation* Llvm::getDebugLocation(const DebugInfo& debugInfo)
         }
     }
 
-    unsigned lineNo =
+    CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* lineNumber =
         getLineNumberForILOffset(pInlineeInfo->LineNumbers, pInlineeInfo->LineNumberCount, ilLocation.GetOffset());
-    return DILocation::get(m_context->Context, lineNo, 0, pInlineeInfo->Subprogram, callSiteLocation);
+    return getDebugLocation(lineNumber->LineNumber, pInlineeInfo->Subprogram, pInlineeInfo->Files[lineNumber->DocumentIndex],
+                            callSiteLocation);
+}
+
+//------------------------------------------------------------------------
+// getDebugLocation: Get the DWARF location for a line in a file.
+//
+// Locations in a file other than that of the subprogram (e. g. due to "#line" directives) are scoped to a
+// "DILexicalBlockFile", which LLVM turns into the file index of the line table row.
+//
+// Arguments:
+//    lineNo     - The line number
+//    function   - The subprogram the location belongs to
+//    file       - The file the line is in
+//    inlinedAt  - The call site, if the location is in an inlinee
+//
+DILocation* Llvm::getDebugLocation(unsigned lineNo, DISubprogram* function, DIFile* file, DILocation* inlinedAt)
+{
+    DIScope* scope = function;
+    if (file != function->getFile())
+    {
+        scope = m_diBuilder->createLexicalBlockFile(function, file);
+    }
+
+    return DILocation::get(m_context->Context, lineNo, 0, scope, inlinedAt);
 }
 
 DILocation* Llvm::getDebugLocation(unsigned lineNo)

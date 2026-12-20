@@ -3217,9 +3217,10 @@ namespace System.Threading.Tasks
                 {
                     return false;
                 }
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if NATIVEAOT && TARGET_BROWSER && !FEATURE_WASM_MANAGED_THREADS
                 // NAOT-LLVM: With JSPI, the wait returns to the browser's event loop, which completes the task.
-                if (WasmJspi.IsSupported)
+                if (WasmJspi.CanSuspend)
                 {
                     return WasmJspi.Wait(this, millisecondsTimeout, cancellationToken);
                 }

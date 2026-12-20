@@ -58,6 +58,14 @@ public:
             m_gp -= gp;
             m_sse -= sse;
         }
+        else if (type->isIntegerTy(128))
+        {
+            // An i128 takes two general registers, or goes on the stack as a whole and leaves them to later arguments.
+            if (m_gp >= 2)
+            {
+                m_gp -= 2;
+            }
+        }
         else
         {
             int& count = type->isFloatingPointTy() ? m_sse : m_gp;

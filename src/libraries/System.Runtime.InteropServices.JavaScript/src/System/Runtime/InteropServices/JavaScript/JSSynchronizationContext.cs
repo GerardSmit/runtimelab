@@ -245,8 +245,14 @@ namespace System.Runtime.InteropServices.JavaScript
             }
         }
 
+// TODO-LLVM: NativeAOT has no internal calls in the libraries; remove once the interop reaches its natives through one scheme for all runtime flavors. See issue #415.
+#if CORECLR
+        // NAOT-LLVM: NativeAOT has no internal calls in the libraries, see "JSThreads.NativeAOT.cs".
+        internal static void ScheduleSynchronizationContext(IntPtr targetTID) => JSThreads.ScheduleSynchronizationContext(targetTID);
+#else
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         internal static extern unsafe void ScheduleSynchronizationContext(IntPtr targetTID);
+#endif
 
 #pragma warning disable CS3016 // Arrays as attribute arguments is not CLS-compliant
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

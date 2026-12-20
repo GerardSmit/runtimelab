@@ -5,6 +5,9 @@ using System.Runtime.InteropServices.JavaScript;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+#if WASM_THREADS
+using System.Reflection;
+#endif
 
 namespace DotnetJs.App;
 
@@ -23,26 +26,11 @@ partial class Program
         if (mathResult != 7)
             return 12;
 
-#if WASM_THREADS
-        // The JS interop of other threads runs on the main thread, also while it waits for them.
-        int threadResult = 0;
-        Exception threadException = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                threadResult = Interop.Math(1, 2, 3);
-            }
-            catch (Exception e)
-            {
-                threadException = e;
-            }
-        });
-        thread.Start();
-        thread.Join();
-        Console.WriteLine($"JS interop on another thread: {threadResult} {threadException}");
-        if (threadResult != 7)
-            return 26;
+#if WASM_JSPI
+        // With JSPI, the blocking waits in Main return to the event loop, which the entry point (a promise) allows.
+        Task.Delay(20).Wait();
+        if (Task.Run(() => 6 * 7).Result != 42)
+            return 27;
 #endif
 
         return 100;
@@ -132,6 +120,91 @@ partial class Program
             Console.WriteLine($"Awaited work on thread {workThreadId} from thread {threadId}, resumed on thread {Environment.CurrentManagedThreadId}");
             return Environment.CurrentManagedThreadId == threadId && Math(1, 2, 3) == 7;
         }
+
+#if WASM_THREADS
+        [JSImport("interop.countCall", "main.js")]
+        internal static partial int CountCall();
+
+        [JSImport("interop.getCalls", "main.js")]
+        internal static partial int GetCalls();
+
+        [JSImport("globalThis.eval")]
+        internal static partial int Eval(string code);
+
+        [JSImport("globalThis.Math.max")]
+        internal static partial int MathMax(int a, int b);
+
+        [JSImport("globalThis.dotnetWorkerDelay")]
+        internal static partial Task<int> WorkerDelay(int milliseconds);
+
+        // A thread without JS interop of its own sends its JS calls to the main thread, which runs them from its
+        // event loop: here while the JSExport awaits.
+        [JSExport]
+        internal static async Task<bool> ThreadCallsMainThreadJS()
+        {
+            int threadResult = await Task.Run(() => Math(1, 2, 3));
+            Console.WriteLine($"JS interop on a thread pool thread: {threadResult}");
+            return threadResult == 7;
+        }
+
+        // While the main thread waits inside the runtime, it doesn't run the JS calls of other threads, which could
+        // call back into managed code in the middle of the wait. They run once it returns to its event loop.
+        [JSExport]
+        internal static async Task<bool> MainThreadWaitDefersThreadJS()
+        {
+            int callsBefore = GetCalls();
+            Task<int> call = Task.Run(() => CountCall());
+            Thread.Sleep(500);
+            int callsDuringWait = GetCalls();
+            await call;
+            int callsAfter = GetCalls();
+            Console.WriteLine($"JS calls of another thread: {callsBefore} before, {callsDuringWait} during the wait of the main thread, {callsAfter} after");
+            return callsDuringWait == callsBefore && callsAfter == callsBefore + 1;
+        }
+
+        // A JSWebWorker runs its JS interop in the JS realm of its own web worker, and the continuations of its awaits
+        // on its own thread.
+        [JSExport]
+        internal static async Task<bool> JSWebWorkerCallsJS()
+        {
+            int mainThreadId = Environment.CurrentManagedThreadId;
+            int workerThreadId = 0;
+            int probe = 0;
+            int max = 0;
+            int delayed = 0;
+            bool resumedOnWorker = false;
+            await RunOnJSWebWorker(async () =>
+            {
+                workerThreadId = Environment.CurrentManagedThreadId;
+                JSObject global = JSHost.GlobalThis;
+                global.SetProperty("dotnetJSWebWorkerProbe", 42);
+                probe = global.GetPropertyAsInt32("dotnetJSWebWorkerProbe");
+                max = MathMax(3, 7);
+
+                await Task.Delay(10);
+                resumedOnWorker = Environment.CurrentManagedThreadId == workerThreadId;
+
+                // a promise of the realm of the worker
+                Eval("globalThis.dotnetWorkerDelay = (ms) => new Promise(resolve => setTimeout(() => resolve(ms), ms)); 0");
+                delayed = await WorkerDelay(20);
+                resumedOnWorker &= Environment.CurrentManagedThreadId == workerThreadId;
+            });
+            bool mainHasProbe = JSHost.GlobalThis.HasProperty("dotnetJSWebWorkerProbe");
+            Console.WriteLine($"JSWebWorker on thread {workerThreadId} (main {mainThreadId}): probe {probe}, max {max}, delayed {delayed}, resumed on the worker {resumedOnWorker}, probe on the main thread {mainHasProbe}");
+            return workerThreadId != mainThreadId && probe == 42 && max == 7 && delayed == 20 && resumedOnWorker && !mainHasProbe;
+        }
+
+        // JSWebWorker is not in the reference assembly yet.
+        [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, "System.Runtime.InteropServices.JavaScript.JSWebWorker", "System.Runtime.InteropServices.JavaScript")]
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Kept by the DynamicDependency.")]
+        [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Kept by the DynamicDependency.")]
+        private static Task RunOnJSWebWorker(Func<Task> body)
+        {
+            Type type = typeof(JSHost).Assembly.GetType("System.Runtime.InteropServices.JavaScript.JSWebWorker", throwOnError: true)!;
+            MethodInfo runAsync = type.GetMethod("RunAsync", [typeof(Func<Task>)])!;
+            return (Task)runAsync.Invoke(null, [body])!;
+        }
+#endif
 
         [JSExport]
         internal static bool JSObject(JSObject jsObject)

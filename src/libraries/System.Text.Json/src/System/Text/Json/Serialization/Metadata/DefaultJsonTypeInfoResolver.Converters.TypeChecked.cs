@@ -1,6 +1,7 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+// TODO-LLVM: replaces the converter dictionary for trimming; remove once the compiler or the library can trim the converter dictionary. See issue #416.
 // NAOT-LLVM: Looks up the built-in converters with a typeof check per type instead of a dictionary that holds an
 // instance of each. ILC only keeps the code after "if (type == typeof(X))" when X's metadata is generated, which
 // it is whenever a Type for X can exist at run time. A converter for a type the application never uses, with

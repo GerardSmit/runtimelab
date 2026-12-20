@@ -18,10 +18,17 @@ public static class CoreClrConfigurationDetection
     public static bool IsJitMinOpts => string.Equals(GetEnvironmentVariableValue("JITMinOpts"), "1", StringComparison.InvariantCulture);
     public static bool IsTailCallStress => string.Equals(GetEnvironmentVariableValue("TailcallStress"), "1", StringComparison.InvariantCulture);
     public static bool IsDisableR2R => string.Equals(GetEnvironmentVariableValue("ReadyToRun"), "0", StringComparison.InvariantCulture);
-    public static bool IsGCStress3 => CompareGCStressModeAsLower(GetEnvironmentVariableValue("GCStress"), "0x3", "3");
+    // NAOT-LLVM: the LLVM JIT forces a GC at each safe point when the test is built with IlcJitGcStress; the environment
+    // does not tell. It is the closest to mode 3, which forces a GC at transitions.
+    public static bool IsGCStress3 => IsLlvmJitGcStress || CompareGCStressModeAsLower(GetEnvironmentVariableValue("GCStress"), "0x3", "3");
     public static bool IsGCStressC => CompareGCStressModeAsLower(GetEnvironmentVariableValue("GCStress"), "0xC", "C");
     public static bool IsTieredCompilation => string.Equals(GetEnvironmentVariableValue("TieredCompilation", "1"), "1", StringComparison.InvariantCulture);
     public static bool IsHeapVerify => string.Equals(GetEnvironmentVariableValue("HeapVerify"), "1", StringComparison.InvariantCulture);
+#if LLVM_JIT_GC_STRESS
+    private static bool IsLlvmJitGcStress => true; // NAOT-LLVM
+#else
+    private static bool IsLlvmJitGcStress => false; // NAOT-LLVM
+#endif
 
     public static bool IsCoreClrInterpreter
     {
@@ -38,7 +45,7 @@ public static class CoreClrConfigurationDetection
         }
     }
 
-    public static bool IsGCStress => !string.Equals(GetEnvironmentVariableValue("GCStress"), "0", StringComparison.InvariantCulture);
+    public static bool IsGCStress => IsLlvmJitGcStress || !string.Equals(GetEnvironmentVariableValue("GCStress"), "0", StringComparison.InvariantCulture);
 
     public static bool IsAnyJitStress => IsJitStress || IsJitStressRegs || IsJitMinOpts || IsTailCallStress;
 

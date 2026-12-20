@@ -29,7 +29,12 @@ namespace ILCompiler.DependencyAnalysis.Wasm
         public static WasmValueType GetWasmReturnType(MethodDesc method, out bool isPassedByRef) =>
             GetWasmReturnType(method.Signature.ReturnType, out isPassedByRef);
 
-        public static TypeDesc GetPrimitiveTypeForTrivialWasmStruct(TypeDesc type)
+        // The scalar a struct is passed as in the managed ABI, or null. See "ILlvmStructClassifier".
+        public static TypeDesc GetPrimitiveTypeForTrivialWasmStruct(TypeDesc type) =>
+            ((CompilerTypeSystemContext)type.Context).LlvmStructClassifier.GetScalarType(type);
+
+        // The managed rule of the native targets: a struct that wraps a single scalar, possibly nested, without padding.
+        public static TypeDesc GetPrimitiveTypeForTrivialStruct(TypeDesc type)
         {
             int size = type.GetElementSize().AsInt;
             if (size <= sizeof(double) && int.IsPow2(size))
@@ -97,7 +102,8 @@ namespace ILCompiler.DependencyAnalysis.Wasm
 
             WasmValueType wasmReturnType = GetWasmReturnType(signature.ReturnType, out bool isReturnByRef);
 
-            int maxWasmSigLength = signature.Length + 5;
+            // An Int128 can take two parameters.
+            int maxWasmSigLength = signature.Length * 2 + 5;
             Span<WasmValueType> wasmParamTypes =
                 maxWasmSigLength > 100 ? new WasmValueType[maxWasmSigLength] : stackalloc WasmValueType[maxWasmSigLength];
 
@@ -128,8 +134,19 @@ namespace ILCompiler.DependencyAnalysis.Wasm
                 wasmParamTypes[index++] = wasmPointerType; // Continuation.
             }
 
+            bool isNative = (options & LlvmFunctionAbiOptions.IsNative) != 0;
             for (int i = signature.IsExplicitThis ? 1 : 0; i < signature.Length; i++)
             {
+                // NAOT-LLVM: the native ABI can pass Int128 as an LLVM i128, which is split into two i64.
+                if (isNative && IsStruct(signature[i]) &&
+                    ((CompilerTypeSystemContext)signature.Context).LlvmStructClassifier.ClassifyNativeStruct(
+                        signature[i], isReturn: false, vectorCall: false) == Llvm.LlvmValueType.I128)
+                {
+                    wasmParamTypes[index++] = WasmValueType.I64;
+                    wasmParamTypes[index++] = WasmValueType.I64;
+                    continue;
+                }
+
                 wasmParamTypes[index++] = GetWasmArgTypeForArg(signature[i]);
             }
 

@@ -2057,6 +2057,7 @@ bool Compiler::notifyInstructionSetUsage(CORINFO_InstructionSet isa, bool suppor
 {
 #ifdef TARGET_LLVM
     // NAOT-LLVM: The EE maps this virtual ISA to PackedSimd, which would require WebAssembly.
+    // TODO-LLVM: remove once the EE reports Vector128 support for native targets itself. See issue #406.
     if ((isa == InstructionSet_Vector128) && m_llvm->SupportsNativeVector128())
     {
         return supported;
@@ -4994,7 +4995,8 @@ void Compiler::compCompile(void** methodCodePtr, uint32_t* methodCodeSize, JitFl
     DoPhase(this, PHASE_EXPAND_STACK_ARR, &Compiler::fgExpandStackArrayAllocations);
 
 #ifdef TARGET_LLVM
-    m_llvm->MarkLoopsForGcPolls(); // NAOT-LLVM: no hijacking on WASM, so threaded code polls in loops.
+    m_llvm->MarkLoopsForGcPolls(); // NAOT-LLVM: no hijacking on WASM, so threaded code polls in loops
+    m_llvm->InsertEntryGcPoll();   // and in methods that can recurse.
 #endif // TARGET_LLVM
 
     // Insert GC Polls
@@ -5051,61 +5053,8 @@ void Compiler::compCompile(void** methodCodePtr, uint32_t* methodCodeSize, JitFl
     compJitStats();
 
 #if defined(TARGET_LLVM)
-    assert(m_llvm != nullptr);
-    if (compIsAsync())
-    {
-        // The async transformation is target-independent; it must run before lowering so that the state it
-        // saves and restores is still expressed in terms of locals, not shadow stack slots.
-        DoPhase(this, PHASE_ASYNC, &Compiler::TransformAsync);
-
-        if (m_llvm->NeedsSingleEntryTryRegions())
-        {
-            // Resumption enters the try regions enclosing a suspension point from the side.
-            DoPhase(this, PHASE_WASM_REPAIR_TRY_ENTRIES, &Compiler::fgWasmRepairTryEntries);
-        }
-    }
-
-    DoPhase(this, PHASE_LOWER_LLVM, [this]() {
-        m_llvm->Lower();
-    });
-
-    if (opts.OptimizationEnabled())
-    {
-        DoPhase(this, PHASE_DFS_BLOCKS3, &Compiler::fgDfsBlocksAndRemove);
-        DoPhase(this, PHASE_COMPUTE_DOMINATORS, &Compiler::fgComputeDominators);
-
-        DoPhase(this, PHASE_BUILD_SSA, [this]() {
-            lvaComputeRefCounts(/* isRecompute */ true, /* setSlotNumbers */ false);
-            fgSsaBuild();
-        });
-    }
-
-    DoPhase(this, PHASE_ADD_VIRTUAL_UNWIND_FRAME, [this]() {
-        return m_llvm->AddVirtualUnwindFrame();
-    });
-
-    DoPhase(this, PHASE_ALLOCATE_SHADOW_STACK, [this]() {
-        m_llvm->Allocate();
-    });
-
-    // The common phase checks and dumps are no longer relevant past this point.
-    //
-    activePhaseChecks = PhaseChecks::CHECK_NONE;
-    activePhaseDumps  = PhaseDumps::DUMP_NONE;
-
-    DoPhase(this, PHASE_BUILD_LLVM, [this]() {
-        m_llvm->Compile();
-    });
+    compCompileLlvm(); // NAOT-LLVM: the LLVM backend replaces the rest of the pipeline.
 #else // !TARGET_LLVM
-
-#ifdef TARGET_ARM
-    if (compLocallocUsed)
-    {
-        // We reserve REG_SAVED_LOCALLOC_SP to store SP on entry for stack unwinding
-        codeGen->regSet.rsMaskResvd |= RBM_SAVED_LOCALLOC_SP;
-    }
-#endif // TARGET_ARM
-
     if (compIsAsync())
     {
         DoPhase(this, PHASE_ASYNC, &Compiler::TransformAsync);

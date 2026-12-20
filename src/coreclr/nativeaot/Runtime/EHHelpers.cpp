@@ -353,7 +353,8 @@ static uintptr_t UnwindSimpleHelperToCaller(
     uintptr_t sp = pContext->GetSp();
     uintptr_t adjustedFaultingIP = *(uintptr_t *)sp;
     pContext->SetSp(sp+sizeof(uintptr_t)); // pop the stack
-#elif defined(HOST_ARM) || defined(HOST_ARM64)
+// NAOT-LLVM: the LLVM runtime has no assembly helpers and its limited context has no registers.
+#elif (defined(HOST_ARM) || defined(HOST_ARM64)) && !defined(TARGET_LLVM)
     uintptr_t adjustedFaultingIP = pContext->GetLr();
 #if defined(HOST_ARM)
     // Interface dispatch pushes {r1,r2} (8 bytes) before the potential null-this AV.

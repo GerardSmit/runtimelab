@@ -81,7 +81,8 @@ export async function runMain(mainAssemblyName?: string, args?: string[]): Promi
                 ptrs.push(ptr);
                 _ems_.HEAPU32[(argsvPtr >>> 2) + i] = ptr;
             }
-            _ems_.EXITSTATUS = _ems_._BrowserHost_ExecuteAssembly(mainAssemblyNamePtr, args.length, argsvPtr);
+            // NAOT-LLVM: The entry point returns a promise on NativeAOT-LLVM with JSPI ("WasmEnableJspi"), which settles when Main ends.
+            _ems_.EXITSTATUS = await _ems_._BrowserHost_ExecuteAssembly(mainAssemblyNamePtr, args.length, argsvPtr);
             for (const ptr of ptrs) {
                 _ems_._free(ptr);
             }

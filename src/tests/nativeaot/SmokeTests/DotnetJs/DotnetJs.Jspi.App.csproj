@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The DotnetJs test with "WasmEnableJspi": the entry point started by the JS runtime is a promise, which the blocking
+       waits in Main (and with threads, Thread.Join) suspend. It shares the source and the JS test with DotnetJs.App. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <CLRTestTargetUnsupported Condition="'$(TargetsBrowser)' != 'true'">true</CLRTestTargetUnsupported>
+    <DotNetJsApi>true</DotNetJsApi>
+    <WasmEnableJspi>true</WasmEnableJspi>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <DefineConstants Condition="'$(WasmEnableThreads)' == 'true'">$(DefineConstants);WASM_THREADS</DefineConstants>
+    <DefineConstants>$(DefineConstants);WASM_JSPI</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="ExportNames.cs" />
+    <WasmExtraFilesToDeploy Include="wwwroot\*" />
+    <WasmExtraFilesToDeploy Include="jspi\*" />
+  </ItemGroup>
+</Project>

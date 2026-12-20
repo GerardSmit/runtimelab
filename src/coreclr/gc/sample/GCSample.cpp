@@ -46,6 +46,10 @@
 #include "objecthandle.h"
 
 #include "gcdesc.h"
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+// NAOT-LLVM: Exercise the same physical size calculation as the embedded runtime.
+#include "embedded/compactheaders.h"
+#endif
 
 #ifdef TARGET_X86
 #define LOCALGC_CALLCONV __cdecl
@@ -63,6 +67,10 @@ Object * AllocateObject(MethodTable * pMT)
     Object * pObject;
 
     size_t size = pMT->GetBaseSize();
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    // NAOT-LLVM: Match the embedded allocator for this sample's non-finalizable objects.
+    size -= CompactHeaderSaving(pMT);
+#endif
 
     uint8_t* result = acontext->alloc_ptr;
     uint8_t* advance = result + size;
@@ -114,6 +122,13 @@ void WriteBarrier(Object ** dst, Object * ref)
 
 extern "C" HRESULT LOCALGC_CALLCONV GC_Initialize(IGCToCLR* clrToGC, IGCHeap** gcHeap, IGCHandleManager** gcHandleManager, GcDacVars* gcDacVars);
 
+// NAOT-LLVM: Measure the same collector with either allocator layout.
+#ifdef EMBEDDED_HEADER_BENCHMARK
+#include "benchmark.inl"
+#elif defined(FEATURE_COMPACT_OBJECT_HEADERS)
+#include "compactheaders_tests.inl"
+#endif
+
 int __cdecl main(int argc, char* argv[])
 {
     //
@@ -148,6 +163,13 @@ int __cdecl main(int argc, char* argv[])
     // Initialize current thread
     //
     ThreadStore::AttachCurrentThread();
+
+#ifdef EMBEDDED_HEADER_BENCHMARK
+    return BenchmarkHeaders(pGCHeap, argc, argv);
+#elif defined(FEATURE_COMPACT_OBJECT_HEADERS)
+    // NAOT-LLVM: Exercise compact allocations and relocation with a real 32-bit GC.
+    TestCompactHeaders(pGCHeap);
+#endif
 
     //
     // Create a Methodtable with GCDesc

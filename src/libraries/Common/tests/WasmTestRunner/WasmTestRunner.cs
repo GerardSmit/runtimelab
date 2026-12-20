@@ -53,6 +53,7 @@ public class WasmTestRunner : WasmApplicationEntryPoint
 
         var runner = new WasmTestRunner();
 #if SINGLE_FILE_TEST_RUNNER
+        // TODO-LLVM: the Mono-targeted runner is reused for NativeAOT through SINGLE_FILE_TEST_RUNNER branches; remove once the runner supports single-file tests natively. See issue #412.
         // This runner is also used for NativeAOT testing, which defines SINGLE_FILE_TEST_RUNNER.
         // NAOT-LLVM: xunit takes this for a file name and loads the assembly named by the file name
         // without its extension, so "System.Runtime.Tests" would load "System.Runtime".

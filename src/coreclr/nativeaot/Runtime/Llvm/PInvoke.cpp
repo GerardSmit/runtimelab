@@ -16,6 +16,28 @@
 
 #include "VirtualUnwind.h"
 
+#if defined(HOST_X86) && defined(_MSC_VER)
+// The interop thunk helpers in i386/InteropThunksHelpers.asm are fastcall without arguments. Managed code calls
+// them as runtime imports with the C convention; only the decorated names differ.
+#pragma comment(linker, "/alternatename:_RhGetCommonStubAddress=@RhGetCommonStubAddress@0")
+#pragma comment(linker, "/alternatename:_RhGetCurrentThunkContext=@RhGetCurrentThunkContext@0")
+
+// Its include file also declares helpers of the RyuJIT runtime that the thunk helpers never call. Their names
+// differ in the LLVM model, so resolve them to a failure instead.
+extern "C" void __cdecl RhpLlvmUnusedAsmHelper()
+{
+    RhFailFast();
+}
+#pragma comment(linker, "/alternatename:@DivInt64Internal_FCall@16=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:@RhDebugBreak@0=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:@RhHandleGet@4=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:@RhpGcSafeZeroMemory@8=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:RhExceptionHandling_FailedAllocation=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:RhRethrow=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:RhThrowEx=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:RhThrowHwEx=_RhpLlvmUnusedAsmHelper")
+#endif
+
 void* Thread::GetShadowStackBottom()
 {
     ASSERT(m_pShadowStackBottom != nullptr);
@@ -86,7 +108,11 @@ NOINLINE void* Thread::ReversePInvokeAttachOrTrapThread_Wasm(size_t alignment)
     {
         // We expect this scenario only when EE is stopped.
         ASSERT(ThreadStore::IsTrapThreadsRequested());
-        return GetAlignedShadowStackTop(this, GetTransitionFrame(), alignment); // The suspender transition frame.
+        // NAOT-LLVM: the exit helper restores the saved transition frame unconditionally, so it must hold the actual current
+        // one (the thread stays in cooperative mode), not stale shadow stack data. The deferred frame only locates the storage.
+        void* pShadowStack = GetAlignedShadowStackTop(this, GetTransitionFrame(), alignment); // The suspender transition frame.
+        GetReversePInvokeFrame(pShadowStack)->m_savedPInvokeTransitionFrame = m_pTransitionFrame;
+        return pShadowStack;
     }
 
     // The shadow stack at this point may not have been allocated yet, so we need to use a local RPI frame.

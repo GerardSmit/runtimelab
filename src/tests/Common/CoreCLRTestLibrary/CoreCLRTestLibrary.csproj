@@ -5,6 +5,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TargetFramework>$(NetCoreAppToolCurrent)</TargetFramework>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(IlcJitGcStress)' == 'true'">
+    <!-- NAOT-LLVM: tests that opt out of GC stress (SkipOnCoreClr AnyGCStress) also opt out of the LLVM JIT GC stress. -->
+    <DefineConstants>$(DefineConstants);LLVM_JIT_GC_STRESS</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <Compile Include="AssertExtensions.cs" />
     <Compile Include="CoreclrTestWrapperLib.cs" />

@@ -26,15 +26,24 @@
 //
 // LLVM allocators take a shadow stack argument to avoid saving it on the fast path.
 //
+// ILC retains a reference to the matching layout in the data module.
+#ifdef TARGET_EMBEDDED
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+extern "C" const uint8_t RhpCompactObjectHeaders = 1;
+#else
+extern "C" const uint8_t RhpStandardObjectHeaders = 1;
+#endif
+#endif
+
 extern "C" void* RhpGcAlloc(MethodTable* pEEType, uint32_t uFlags, uintptr_t numElements, void* pTransitionFrame);
 
 // Note that the emulated exception handling model requires us to call all managed methods that may/will throw
 // only in the tail-like position so that control can immediately return to the caller in case of an exception.
-extern "C" void RhExceptionHandling_FailedAllocation(void* pShadowStack, MethodTable* pEEType, bool isOverflow);
+extern "C" void F_CALL_CONV RhExceptionHandling_FailedAllocation(void* pShadowStack, MethodTable* pEEType, bool isOverflow);
 
 // Automatic finalization.
-extern "C" void RhpPInvoke(PInvokeTransitionFrame* pFrame);
-extern "C" void RhpPInvokeReturn(PInvokeTransitionFrame* pFrame);
+extern "C" void F_CALL_CONV RhpPInvoke(PInvokeTransitionFrame* pFrame);
+extern "C" void F_CALL_CONV RhpPInvokeReturn(PInvokeTransitionFrame* pFrame);
 extern bool g_FinalizationRequestPending;
 void FinalizeFinalizableObjects();
 
@@ -97,6 +106,11 @@ struct gc_alloc_context
 //
 // Allocations
 //
+// NAOT-LLVM: Account for the omitted preheader in the managed heap.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+#include "../../../gc/embedded/compactheaders.h"
+#endif
+
 FCIMPL1(Object*, RhpNewFast, MethodTable* pEEType)
 {
     ASSERT(!pEEType->HasFinalizer());
@@ -104,6 +118,9 @@ FCIMPL1(Object*, RhpNewFast, MethodTable* pEEType)
     Thread* pCurThread = ThreadStore::GetCurrentThread();
     gc_alloc_context* acontext = pCurThread->GetAllocContext();
     size_t size = pEEType->GetBaseSize();
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    size -= CompactHeaderSaving(pEEType);
+#endif
 
     uint8_t* alloc_ptr = acontext->alloc_ptr;
     ASSERT(alloc_ptr <= acontext->alloc_limit);
@@ -148,6 +165,9 @@ FCIMPL2(Array*, RhpNewArrayFast, MethodTable* pArrayEEType, intptr_t numElements
 #endif // !HOST_64BIT
 
     size_t size = (size_t)pArrayEEType->GetBaseSize() + ((size_t)numElements * (size_t)pArrayEEType->RawGetComponentSize());
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    size -= CompactHeaderSaving(pArrayEEType);
+#endif
     size = ALIGN_UP(size, sizeof(uintptr_t));
 
     uint8_t* alloc_ptr = acontext->alloc_ptr;
@@ -196,6 +216,9 @@ FCIMPL1(Object*, RhpNewFastAlign8, MethodTable* pEEType)
     gc_alloc_context* acontext = pCurThread->GetAllocContext();
 
     size_t size = pEEType->GetBaseSize();
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    size -= CompactHeaderSaving(pEEType);
+#endif
     size = ALIGN_UP(size, sizeof(uintptr_t));
 
     uint8_t* alloc_ptr = acontext->alloc_ptr;
@@ -214,6 +237,10 @@ FCIMPL1(Object*, RhpNewFastAlign8, MethodTable* pEEType)
         {
             Object* dummy = (Object*)alloc_ptr;
             dummy->SetMethodTable(g_pFreeObjectEEType);
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+            // A 12-byte alignment filler has four bytes beyond the length.
+            ((Array*)dummy)->SetNumComponents(4);
+#endif
             alloc_ptr += 12;
         }
         Object* pObject = (Object*)alloc_ptr;
@@ -231,6 +258,9 @@ FCIMPL1(Object*, RhpNewFastMisalign, MethodTable* pEEType)
     gc_alloc_context* acontext = pCurThread->GetAllocContext();
 
     size_t size = pEEType->GetBaseSize();
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    size -= CompactHeaderSaving(pEEType);
+#endif
 
     uint8_t* alloc_ptr = acontext->alloc_ptr;
     int requiresPadding = (((uint32_t)alloc_ptr) & 7) != 4;
@@ -248,6 +278,10 @@ FCIMPL1(Object*, RhpNewFastMisalign, MethodTable* pEEType)
         {
             Object* dummy = (Object*)alloc_ptr;
             dummy->SetMethodTable(g_pFreeObjectEEType);
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+            // A 12-byte alignment filler has four bytes beyond the length.
+            ((Array*)dummy)->SetNumComponents(4);
+#endif
             alloc_ptr += 12;
         }
         Object* pObject = (Object *)alloc_ptr;
@@ -279,6 +313,9 @@ FCIMPL2(Array*, RhpNewArrayFastAlign8, MethodTable* pArrayEEType, intptr_t numEl
     }
 
     uint32_t baseSize = pArrayEEType->GetBaseSize();
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+    baseSize -= CompactHeaderSaving(pArrayEEType);
+#endif
     size_t size = (size_t)baseSize + ((size_t)numElements * (size_t)pArrayEEType->RawGetComponentSize());
     size = ALIGN_UP(size, sizeof(uintptr_t));
 
@@ -298,6 +335,10 @@ FCIMPL2(Array*, RhpNewArrayFastAlign8, MethodTable* pArrayEEType, intptr_t numEl
         {
             Object* dummy = (Object*)alloc_ptr;
             dummy->SetMethodTable(g_pFreeObjectEEType);
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+            // A 12-byte alignment filler has four bytes beyond the length.
+            ((Array*)dummy)->SetNumComponents(4);
+#endif
             alloc_ptr += 12;
         }
         Array* pObject = (Array*)alloc_ptr;

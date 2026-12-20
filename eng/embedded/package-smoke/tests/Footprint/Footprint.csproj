@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Workload Condition="'$(Workload)' == ''">EMPTY</Workload>
+    <DefineConstants>$(DefineConstants);$(Workload)</DefineConstants>
+    <DefineConstants Condition="'$(Measure)' == 'true'">$(DefineConstants);MEASURE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Console.cs" />
+  </ItemGroup>
+  <Import Project="../../EmbeddedProfile.targets" />
+</Project>

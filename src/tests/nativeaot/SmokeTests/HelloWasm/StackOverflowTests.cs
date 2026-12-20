@@ -6,11 +6,11 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-// Overflowing the shadow stack (deep recursion) or the native stack (a large stackalloc) must fail fast with a
-// stack overflow message instead of corrupting memory. The test script runs this program with each of the modes
-// below and checks the message and exit code. Without arguments, it checks that the stacks can be used up to
-// their limits, that "RuntimeHelpers.TryEnsureSufficientExecutionStack" reports the end of the shadow stack
-// before it overflows, and that 64 bit locals on the shadow stack are aligned for atomic accesses.
+// Overflowing the shadow stack (deep recursion) or the native stack (deep recursion through native frames, or a large
+// stackalloc) must fail fast with a stack overflow message instead of corrupting memory. The test script runs this
+// program with each of the modes below and checks the message and exit code. Without arguments, it checks that the
+// stacks can be used up to their limits, that "RuntimeHelpers.TryEnsureSufficientExecutionStack" reports the end of
+// the shadow stack before it overflows, and that 64 bit locals on the shadow stack are aligned for atomic accesses.
 //
 // To test frames at the exact end of the shadow stack, "Probe" returns the shadow stack pointer of its caller's
 // callees, and "RunAt" recurses through methods with shadow frames of known sizes until the shadow stack pointer
@@ -39,6 +39,10 @@ internal static unsafe class Program
                 case "recurse":
                     Console.WriteLine("Recursing until the shadow stack overflows");
                     Recurse(0);
+                    break;
+                case "native":
+                    Console.WriteLine("Recursing until the native stack overflows");
+                    RecurseOnNativeStack(0);
                     break;
                 case "stackalloc":
                     Console.WriteLine("Allocating more than the native stack with stackalloc");
@@ -84,6 +88,13 @@ internal static unsafe class Program
             success = false;
         }
 
+        // A recursion through native frames that fits must still work.
+        if (RecurseOnNativeStack(0, maxDepth: 64) != 64)
+        {
+            Console.WriteLine("FAILED: RecurseOnNativeStack");
+            success = false;
+        }
+
         success &= TestAlignedLocals();
         success &= TestExactFit();
 
@@ -115,6 +126,28 @@ internal static unsafe class Program
             result += (int)references[i]!;
         }
         return result;
+    }
+
+    [InlineArray(4096)]
+    private struct Bytes
+    {
+        private byte _element;
+    }
+
+    // Has no GC references, so it has no shadow frame, but its 4 KB buffer, indexed with variables, stays on the
+    // native stack: only the native stack check stops this recursion.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int RecurseOnNativeStack(int depth, int maxDepth = int.MaxValue)
+    {
+        Bytes bytes = default;
+        bytes[depth % 4096] = (byte)depth;
+        if (depth == maxDepth)
+        {
+            return depth;
+        }
+
+        int result = RecurseOnNativeStack(depth + 1, maxDepth);
+        return bytes[depth % 4096] == (byte)depth ? result : -1;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

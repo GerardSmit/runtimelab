@@ -485,6 +485,7 @@ namespace ThreadLocalStatics
                 GC.Collect();
             }
 
+// TODO-LLVM: skipped on WebAssembly (thread-related part of the test); run it once threads are supported. See issue #426.
 #if !CODEGEN_WASM
 #if DEBUG
             const int numTasks = 15;

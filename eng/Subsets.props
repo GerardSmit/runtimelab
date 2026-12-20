@@ -121,6 +121,7 @@
     <DefaultCoreClrSubsets Condition="'$(RuntimeFlavor)' != 'CoreCLR'">clr.iltools+clr.packages</DefaultCoreClrSubsets>
 
     <DefaultNativeAotSubsets>clr.alljits+clr.tools+clr.nativeaotlibs+clr.nativeaotruntime</DefaultNativeAotSubsets>
+    <!-- TODO-LLVM: WebAssembly builds its own set of NativeAOT subsets; remove once the repo's cross-compilation scheme covers them. See issue #410. -->
     <DefaultNativeAotSubsets Condition="'$(TargetsWasm)' == 'true'">clr.nativeaotlibs+clr.nativeaotruntime+nativeaot.build</DefaultNativeAotSubsets>
 
     <_MonoAotCrossSubsets Condition="'$(MonoCrossAOTTargetOS)' != ''">mono.aotcross</_MonoAotCrossSubsets>
@@ -417,6 +418,7 @@
     <_CrossToolSubset Condition="'$(BuildHostILTools)' == 'true'" Include="ClrILToolsSubset=true" />
   </ItemGroup>
 
+  <!-- TODO-LLVM: no cross tools are built for wasm, the ILC is built for the host instead; remove with the layout above. See issue #410. -->
   <ItemGroup Condition="'$(_BuildAnyCrossArch)' == 'true' and '@(_CrossToolSubset)' != '' and '$(TargetArchitecture)' != 'wasm'">
     <ProjectToBuild
       Include="$(CoreClrProjectRoot)runtime.proj"

@@ -27,6 +27,7 @@ namespace Microsoft.Interop
             public const string JSImportRequiresAllowUnsafeBlocks = Prefix + "1074";
             public const string JSExportRequiresAllowUnsafeBlocks = Prefix + "1075";
 
+            public const string JSExportNameCollision = Prefix + "1088";
             public const string EntryPointImproperlyDefined = Prefix + "1089";
         }
 
@@ -34,6 +35,16 @@ namespace Microsoft.Interop
 
         // TODO-LLVM-Upstream: make these messages properly localizable.
         private const string EntryPointImproperlyDefinedTitle = "The entry point definition is not supported by the JavaScript source generator";
+
+        // NAOT-LLVM: the [JSExport] wrappers are WASM exports, whose names must be unique.
+        public static readonly DiagnosticDescriptor JSExportNameCollision =
+            DiagnosticDescriptorHelper.Create(
+                Ids.JSExportNameCollision,
+                "Two JSExport methods have the same export name",
+                "The JSExport method '{0}' has the same WebAssembly export name as another one of '{1}': the hash of their parameter types is the same. Rename one of the methods.",
+                Category,
+                DiagnosticSeverity.Error,
+                isEnabledByDefault: true);
 
         public static readonly DiagnosticDescriptor EntryPointDefinedInFileClass =
             DiagnosticDescriptorHelper.Create(

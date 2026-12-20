@@ -6,9 +6,8 @@ using System.Runtime.CompilerServices;
 
 bool success = true;
 
-#if !CODEGEN_WASM || WASM_THREADS
+// NAOT-LLVM: BasicThreading runs without threads too, it only starts them where Thread.Start works.
 success &= RunTest(BasicThreading.Run);
-#endif
 success &= RunTest(Delegates.Run);
 success &= RunTest(Generics.Run);
 success &= RunTest(Interfaces.Run);
@@ -22,7 +21,7 @@ success &= RunTest(MiscTests.Run);
 // NAOT-LLVM: Exercise lowering of scalar intrinsics and memory accesses in the native smoke suite.
 success &= RunTest(LlvmCodegenTests.Run);
 
-return success ? 0 : 1;
+return success ? 100 : 1;
 
 static bool RunTest(Func<int> t, [CallerArgumentExpression(nameof(t))] string name = null)
 {

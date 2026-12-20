@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
 using Internal.Text;
 using Internal.TypeSystem;
 using System.Diagnostics;
@@ -54,7 +55,19 @@ namespace ILCompiler
             return Utf8String.Concat(GenericDictionaryNamePrefix, NameMangler.GetMangledMethodName(method));
         }
 
-        public override Utf8String ExternMethod(Utf8String unmangledName, MethodDesc method) => unmangledName;
+        public override Utf8String ExternMethod(Utf8String unmangledName, MethodDesc method)
+        {
+            // Win32 RuntimeImports can already carry stdcall decoration. Preserve
+            // the complete symbol verbatim instead of adding a second underscore.
+            if (method.IsInternalCall && method.Context.Target.IsWindows &&
+                method.Context.Target.Architecture == TargetArchitecture.X86 &&
+                unmangledName.AsSpan().StartsWith("_"u8) && unmangledName.AsSpan().Contains((byte)'@'))
+            {
+                return Utf8String.Concat(new Utf8String("\u0001"), unmangledName);
+            }
+
+            return unmangledName;
+        }
 
         public override Utf8String ExternVariable(Utf8String unmangledName) => unmangledName;
     }

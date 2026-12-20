@@ -13,11 +13,16 @@ The .NET Foundation licenses this file to you under the MIT license.
 ***********************************************************************************************
 -->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- NAOT-LLVM: Only browser ships a SIMD build of the portable runtime. -->
+  <PropertyGroup Condition="'$(WasmEnableSIMD)' == 'true' and '$(_targetOS)' == 'browser'">
+    <_WasmRuntimeSimdSuffix>Simd</_WasmRuntimeSimdSuffix>
+  </PropertyGroup>
+
   <!-- NAOT-LLVM: WasmGCMarkSweep=true links the experimental mark-and-sweep collector (src/coreclr/gc/wasm) for
        single-threaded apps and selects it at startup. DOTNET_GCWasmMarkSweep=0 then keeps the workstation collector.
        Apps without the property do not contain the collector, and the switch has no effect in them. -->
   <PropertyGroup Condition="'$(WasmGCMarkSweep)' == 'true'">
-    <_WasmGCSimdSuffix Condition="'$(WasmEnableSIMD)' == 'true' and '$(_targetOS)' == 'wasi'">Simd</_WasmGCSimdSuffix>
+    <_WasmGCSimdSuffix Condition="'$(WasmEnableSIMD)' == 'true'">Simd</_WasmGCSimdSuffix>
   </PropertyGroup>
   <ItemGroup Condition="'$(WasmGCMarkSweep)' == 'true' and '@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'System.GC.WasmMarkSweep'))' == ''">
     <RuntimeHostConfigurationOption Include="System.GC.WasmMarkSweep" Value="true" />
@@ -32,14 +37,17 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- $(EMSDK) is typically set by the user and points to a standard emscripten layout. -->
     <!-- $(EmscriptenSdkToolsPath) comes from upstream mono workload and points to the dotnet/emsdk-style SDK layout. -->
     <!-- See https://github.com/dotnet/runtime/blob/main/src/mono/browser/build/EmSdkRepo.Defaults.props. -->
-    <Error Text="Emscripten not found, not compiling to WebAssembly. To enable WebAssembly compilation, install Emscripten and ensure the EMSDK environment variable points to the directory containing emsdk.bat"
+    <Error Text="Emscripten not found, not compiling to WebAssembly. To enable WebAssembly compilation, install Emscripten and ensure the EMSDK environment variable points to the directory containing emsdk.bat (or to an SDK in the dotnet/emsdk layout)"
            Condition="'$(EMSDK)' == '' and '$(EmscriptenSdkToolsPath)' == ''" />
 
+    <!-- $(EMSDK) may also point to an SDK in the dotnet/emsdk-style layout, like the one "provision.emsdk" composes. -->
     <PropertyGroup>
-      <_NativeWasmSdkBinPath Condition="'$(EMSDK)' != ''">$([MSBuild]::NormalizeDirectory('$(EMSDK)', 'upstream', 'bin'))</_NativeWasmSdkBinPath>
-      <_NativeWasmSdkBinPath Condition="'$(EMSDK)' == ''">$([MSBuild]::NormalizeDirectory('$(EmscriptenSdkToolsPath)', 'bin'))</_NativeWasmSdkBinPath>
-      <_EmscriptenScriptsPath Condition="'$(EMSDK)' != ''">$([MSBuild]::NormalizeDirectory('$(EMSDK)', 'upstream', 'emscripten'))</_EmscriptenScriptsPath>
-      <_EmscriptenScriptsPath Condition="'$(EMSDK)' == ''">$([MSBuild]::NormalizeDirectory('$(EmscriptenSdkToolsPath)', 'emscripten'))</_EmscriptenScriptsPath>
+      <_EmsdkUpstreamPath Condition="'$(EMSDK)' != ''">$([MSBuild]::NormalizeDirectory('$(EMSDK)', 'upstream'))</_EmsdkUpstreamPath>
+      <_EmsdkLayoutRoot Condition="'$(EMSDK)' != '' and Exists('$(_EmsdkUpstreamPath)emscripten')">$(_EmsdkUpstreamPath)</_EmsdkLayoutRoot>
+      <_EmsdkLayoutRoot Condition="'$(_EmsdkLayoutRoot)' == '' and '$(EMSDK)' != ''">$([MSBuild]::NormalizeDirectory('$(EMSDK)'))</_EmsdkLayoutRoot>
+      <_EmsdkLayoutRoot Condition="'$(_EmsdkLayoutRoot)' == ''">$([MSBuild]::NormalizeDirectory('$(EmscriptenSdkToolsPath)'))</_EmsdkLayoutRoot>
+      <_NativeWasmSdkBinPath>$([MSBuild]::NormalizeDirectory('$(_EmsdkLayoutRoot)', 'bin'))</_NativeWasmSdkBinPath>
+      <_EmscriptenScriptsPath>$([MSBuild]::NormalizeDirectory('$(_EmsdkLayoutRoot)', 'emscripten'))</_EmscriptenScriptsPath>
       <_EmccScriptExt Condition="$([System.OperatingSystem]::IsWindows())">.bat</_EmccScriptExt>
       <!-- Newer versions of Emscripten come with ".exe" launchers instead of the ".bat" scripts. -->
       <_EmccScriptExt Condition="$([System.OperatingSystem]::IsWindows()) and Exists('$(_EmscriptenScriptsPath)emcc.exe')">.exe</_EmccScriptExt>
@@ -86,6 +94,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <DirectPInvoke Include="libSystem.Native" />
       <!-- NAOT-LLVM: as on the other Unix targets. Brotli and zstd are not part of the WebAssembly build of the library. -->
       <DirectPInvoke Include="libSystem.IO.Compression.Native" />
+      <!-- NAOT-LLVM: implemented by "NaotLocale.lib.js" when the JS runtime ("DotNetJsApi.targets") is not linked. -->
+      <DirectPInvoke Include="libSystem.Native.Browser!SystemJS_GetLocaleInfo" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true'" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(_targetOS)' == 'wasi'">
@@ -103,12 +113,15 @@ The .NET Foundation licenses this file to you under the MIT license.
        wasm-opt. It keeps the methods that have stack trace data from being inlined, and leaves out the passes that
        merge similar and identical functions, so their frames stay. -->
   <PropertyGroup>
+    <!-- NAOT-LLVM: Post-link rewriting invalidates native debug locations. -->
+    <WasmOptimizeModule Condition="'$(WasmOptimizeModule)' == '' and '$(_targetOS)' == 'browser' and '$(Optimize)' == 'true' and '$(NativeDebugSymbols)' != 'true' and '$(WasmEmitSourceMap)' != 'true'">true</WasmOptimizeModule>
+    <WasmOptimizeModuleFlags Condition="'$(WasmOptimizeModuleFlags)' == '' and '$(OptimizationPreference)' == 'Speed'">-O3</WasmOptimizeModuleFlags>
     <WasmOptimizeModuleFlags Condition="'$(WasmOptimizeModuleFlags)' == ''">-Oz</WasmOptimizeModuleFlags>
   </PropertyGroup>
 
   <UsingTask TaskName="OptimizeWasmModule" AssemblyFile="$(IlcBuildTasksPath)" />
 
-  <Target Name="_PrepareOptimizeWasmModule" BeforeTargets="LinkNativeLlvm"
+  <Target Name="_PrepareOptimizeWasmModule" BeforeTargets="_PrepareLinkNativeLlvm"
           Condition="'$(WasmOptimizeModule)' == 'true' and '$(_targetOS)' == 'browser' and '$(NativeLib)' != 'Static'">
     <PropertyGroup>
       <_WasmOptimizeModuleWithStackTraces Condition="'$(StackTraceSupport)' != 'false'">true</_WasmOptimizeModuleWithStackTraces>
@@ -120,7 +133,7 @@ The .NET Foundation licenses this file to you under the MIT license.
   </Target>
 
   <Target Name="OptimizeWasmModule" AfterTargets="LinkNativeLlvm"
-          Condition="'$(WasmOptimizeModule)' == 'true' and '$(_targetOS)' == 'browser' and '$(NativeLib)' != 'Static'">
+          Condition="'$(_LinkNativeLlvmRan)' == 'true' and '$(WasmOptimizeModule)' == 'true' and '$(_targetOS)' == 'browser' and '$(NativeLib)' != 'Static'">
     <PropertyGroup>
       <_WasmModuleToOptimize>$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))</_WasmModuleToOptimize>
       <_WasmOpt>$(_NativeWasmSdkBinPath)wasm-opt$(_HostToolExeExt)</_WasmOpt>

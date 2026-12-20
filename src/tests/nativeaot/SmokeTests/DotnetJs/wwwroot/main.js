@@ -3,19 +3,27 @@
 
 import { dotnet, exit } from './dotnet.js'
 
-const { runMain, setModuleImports, getAssemblyExports } = await dotnet
-    .withMainAssembly("DotnetJs.App")
-    .create();
+// The JSPI variant of the test deploys a module that runs NodeJS with the flag for JSPI, when it needs it.
+if (typeof process === 'object') {
+    await import('./jspi-node.js').catch(() => { });
+}
 
+// The main assembly is named by the boot config ("DotnetJs.App", or "DotnetJs.Jspi.App" with JSPI).
+const { runMain, setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
+const mainAssembly = getConfig().mainAssemblyName;
+
+let calls = 0;
 setModuleImports('main.js', {
     interop: {
         math: (a, b, c) => a + b * c,
+        countCall: () => ++calls,
+        getCalls: () => calls,
     }
 });
 
-let result = await runMain("DotnetJs.App", ["A", "B", "C"]);
+let result = await runMain(mainAssembly, ["A", "B", "C"]);
 
-const exports = await getAssemblyExports("DotnetJs.App.dll");
+const exports = await getAssemblyExports(`${mainAssembly}.dll`);
 
 const square = exports.DotnetJs.App.Program.Interop.Square(5);
 if (square != 25) {
@@ -59,6 +67,23 @@ try {
         result = 20;
     }
     console.log(`Thrown expected exception: ${e.message}`);
+}
+
+// The JS interop of threaded builds (WasmEnableThreads).
+const interop = exports.DotnetJs.App.Program.Interop;
+if (interop.ThreadCallsMainThreadJS) {
+    if (!await interop.ThreadCallsMainThreadJS()) {
+        console.log("Unexpected result from ThreadCallsMainThreadJS");
+        result = 26;
+    }
+    if (!await interop.MainThreadWaitDefersThreadJS()) {
+        console.log("Unexpected result from MainThreadWaitDefersThreadJS");
+        result = 28;
+    }
+    if (!await interop.JSWebWorkerCallsJS()) {
+        console.log("Unexpected result from JSWebWorkerCallsJS");
+        result = 29;
+    }
 }
 
 // Before the HTTP test, whose server keeps NodeJS running.
@@ -118,6 +143,21 @@ const csharpFuncResult = csharpFunc();
 if (csharpFuncResult !== 42) {
     console.log(`Unexpected result from Func returned from DelegateMarshalling: ${csharpFuncResult}`);
     result = 25;
+}
+
+// The exports are found by the names of the WASM exports, which are computed on both sides.
+const names = exports.DotnetJs.App.Names["Ünïcode"];
+if (names["Ĥéllo"]() !== "accent" ||
+    names["Привет"]() !== "cyrillic" ||
+    names["你好"]() !== "cjk") {
+    console.log("Unexpected result from the exports with non-ASCII names");
+    result = 28;
+}
+
+const collideValues = [exports.DotnetJs.App.Collide.B_C.Value(), exports.DotnetJs.App.Collide.B.C.Value()];
+if (collideValues[0] !== 1 || collideValues[1] !== 2) {
+    console.log(`Unexpected results from the exports with colliding names: ${JSON.stringify(collideValues)}`);
+    result = 29;
 }
 
 console.log(`Exit code ${result}`);

@@ -41,6 +41,7 @@ namespace System.Threading
 
         private void WaitCore()
         {
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
             // NAOT-LLVM: The browser's main thread returns to the event loop while it waits (WasmJspi.Browser.Threads.cs).
             if (WasmJspi.CanSuspend)
@@ -62,6 +63,7 @@ namespace System.Threading
                 return true;
             }
 
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
             // NAOT-LLVM: See WaitCore().
             if (WasmJspi.CanSuspend)
@@ -75,6 +77,7 @@ namespace System.Threading
 
         private void Signal_ReleaseCore()
         {
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
             // NAOT-LLVM: Wake the browser's main thread if it waits for this monitor (WasmJspi.Browser.Threads.cs).
             if (WasmJspi.IsSupported)

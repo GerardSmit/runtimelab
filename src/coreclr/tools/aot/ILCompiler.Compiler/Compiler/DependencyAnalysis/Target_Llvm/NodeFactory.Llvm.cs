@@ -6,6 +6,7 @@ using System;
 using ILCompiler.DependencyAnalysis.Llvm;
 
 using Internal.Runtime;
+using Internal.TypeSystem.Ecma;
 
 namespace ILCompiler.DependencyAnalysis
 {
@@ -19,6 +20,22 @@ namespace ILCompiler.DependencyAnalysis
 
         // The list of the thunk pools for the runtime (see "LlvmThunkPoolNode" in ILCompiler.LLVM). Not used by the scanner.
         protected virtual LlvmThunkPoolDirectoryNodeBase CreateLlvmThunkPoolDirectoryNode() => null;
+
+        // TODO-LLVM: a swapped copy of RVA data per element size; remove once the JIT-EE interface or ILC provides
+        // array data in the target byte order. See issue #395.
+        private readonly NodeCache<(EcmaField Field, int ElementSize), SwappedFieldRvaDataNode> _swappedFieldRvaDataBlobs =
+            new NodeCache<(EcmaField Field, int ElementSize), SwappedFieldRvaDataNode>(key => new SwappedFieldRvaDataNode(key.Field, key.ElementSize));
+
+        /// <summary>
+        /// The RVA data of a field that initializes an array or a span of elements of the given size, in the byte
+        /// order of the target.
+        /// </summary>
+        public ISymbolNode FieldRvaData(EcmaField field, int elementSize)
+        {
+            if (Target.IsLittleEndian || elementSize <= 1)
+                return FieldRvaData(field);
+            return _swappedFieldRvaDataBlobs.GetOrAdd((field, elementSize));
+        }
 
         private void AddLlvmSpecificSections(ReadyToRunHeaderNode header)
         {

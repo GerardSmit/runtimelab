@@ -46,7 +46,7 @@ foreach ($Variant in $Variants)
     {
         $WorkDir = Join-Path $WorkRoot "prototype-$Variant"
         New-Item -ItemType Directory -Force $WorkDir | Out-Null
-        $Emcc = Get-ChildItem (Join-Path $env:EMSDK "upstream" "emscripten") -Filter "emcc*" |
+        $Emcc = Get-ChildItem (Join-Path $env:EMSDK "upstream" "emscripten"), (Join-Path $env:EMSDK "emscripten") -Filter "emcc*" -ErrorAction SilentlyContinue |
             Where-Object { $_.Extension -in ".exe", ".bat", "" } | Select-Object -First 1 -ExpandProperty FullName
         & $Emcc -O2 -pthread -sPTHREAD_POOL_SIZE=1 -sEXIT_RUNTIME=1 "-sEXPORTED_FUNCTIONS=_main,_emscripten_proxy_finish" `
             (Join-Path $PSScriptRoot "threads-roundtrip" "roundtrip.c") -o (Join-Path $WorkDir "roundtrip.html")

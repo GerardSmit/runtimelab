@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);EMBEDDED_LLVM</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+    <Compile Include="../../pipelines/runtimelab/smoke-test/Program.cs" Link="Program.cs" />
+  </ItemGroup>
+  <Import Project="EmbeddedProfile.targets" />
+</Project>

@@ -3130,7 +3130,14 @@ GenTree* Compiler::impInitializeArrayIntrinsic(CORINFO_SIG_INFO* sig)
         return nullptr;
     }
 
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: a big-endian target needs the data in its byte order, which depends on the element size.
+    // TODO-LLVM: asks ILC for swapped array data through a fork EE API; remove once the JIT-EE interface or ILC
+    // provides array data in the target byte order. See issue #395.
+    void* initData = m_llvm->GetArrayInitializationData(fieldToken, size.Value(), elemSize.Value());
+#else
     void* initData = info.compCompHnd->getArrayInitializationData(fieldToken, size.Value());
+#endif // TARGET_LLVM
     if (!initData)
     {
         return nullptr;
@@ -3241,7 +3248,14 @@ GenTree* Compiler::impCreateSpanIntrinsic(CORINFO_SIG_INFO* sig)
         return nullptr;
     }
 
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: a big-endian target needs the data in its byte order, which depends on the element size.
+    // TODO-LLVM: asks ILC for swapped array data through a fork EE API; remove once the JIT-EE interface or ILC
+    // provides array data in the target byte order. See issue #395.
+    void* data = m_llvm->GetArrayInitializationData(fieldToken, totalFieldSize, targetElemSize);
+#else
     void* data = info.compCompHnd->getArrayInitializationData(fieldToken, totalFieldSize);
+#endif // TARGET_LLVM
     if (!data)
     {
         return nullptr;
@@ -3257,6 +3271,15 @@ GenTree* Compiler::impCreateSpanIntrinsic(CORINFO_SIG_INFO* sig)
     GenTree*  lengthValue = gtNewIconNode(count, TYP_INT);
     FieldSeq* fldSeq =
         GetFieldSeqStore()->Create(fieldToken, (ssize_t)data, FieldSeq::FieldKind::SimpleStaticKnownAddress);
+#ifdef TARGET_LLVM
+    // TODO-LLVM: no load folding from swapped array data; remove once the JIT-EE interface or ILC provides array data
+    // in the target byte order. See issue #395.
+    // NAOT-LLVM: a big-endian target gets a swapped copy of the data, so the field's content cannot be used to fold loads.
+    if ((JitConfig.JitBigEndian() != 0) && (targetElemSize > 1))
+    {
+        fldSeq = nullptr;
+    }
+#endif // TARGET_LLVM
     GenTree* pointerValue = gtNewIconHandleNode((size_t)data, GTF_ICON_STATIC_HDL, fldSeq);
 
     // Construct ReadOnlySpan<T> to return.
@@ -11950,9 +11973,6 @@ NamedIntrinsic Compiler::lookupNamedIntrinsic(CORINFO_METHOD_HANDLE method)
                     if (strcmp(methodName, "ReverseEndianness") == 0)
                     {
                         RISCV64_ONLY(if (compOpportunisticallyDependsOn(InstructionSet_Zbb)))
-#ifdef TARGET_LLVM
-                        if (!m_llvm->IsWasmTarget()) // NAOT-LLVM: llvm.bswap on native targets.
-#endif
                         {
                             result = NI_System_Buffers_Binary_BinaryPrimitives_ReverseEndianness;
                         }

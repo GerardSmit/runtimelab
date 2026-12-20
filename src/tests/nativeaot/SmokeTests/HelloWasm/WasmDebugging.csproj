@@ -33,6 +33,7 @@ CLRTestExecutionArguments=("$WASM_DEBUGGING_LLDB" $(_LldbArgs) -- "$WASM_DEBUGGI
 
   <ItemGroup>
     <Compile Include="WasmDebugging.cs" />
+    <Compile Include="WasmDebuggingDocuments.cs" />
     <Compile Include="WasmDebuggingMappedPath/WasmDebuggingMappedFile.cs" />
   </ItemGroup>
 </Project>

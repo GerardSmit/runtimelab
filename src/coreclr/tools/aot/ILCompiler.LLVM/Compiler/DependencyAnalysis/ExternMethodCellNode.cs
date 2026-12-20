@@ -47,13 +47,16 @@ namespace ILCompiler.DependencyAnalysis
         {
             _isHostImport |= isHostImport;
 
-            method = method is PInvokeTargetNativeMethod nativeMethod ? nativeMethod.Target : method;
+            // NAOT-LLVM: the import type comes from the marshalled native signature (it differs from the managed
+            // declaration, e. g. with 'PreserveSig = false'). The managed declaration is kept for the attributes.
+            MethodDesc nativeMethod = method;
+            method = method is PInvokeTargetNativeMethod nativeTarget ? nativeTarget.Target : method;
 
             switch (_methods)
             {
                 case null:
                     _methods = method;
-                    _signature = LlvmMethodAbi.GetWasmFunctionType(method, LlvmFunctionAbiOptions.IsNative);
+                    _signature = LlvmMethodAbi.GetWasmFunctionType(nativeMethod, LlvmFunctionAbiOptions.IsNative);
                     return;
 
                 case MethodDesc oneMethod:
@@ -68,7 +71,7 @@ namespace ILCompiler.DependencyAnalysis
                     break;
             }
 
-            if (_signature != null && !LlvmMethodAbi.HasWasmFunctionType(method, Signature, LlvmFunctionAbiOptions.IsNative))
+            if (_signature != null && !LlvmMethodAbi.HasWasmFunctionType(nativeMethod, Signature, LlvmFunctionAbiOptions.IsNative))
             {
                 _signature = null; // Mismatch!
             }

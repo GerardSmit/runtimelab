@@ -22,9 +22,6 @@ Abstract:
 #include <stdio.h>
 #include <string.h>
 #include <sys/resource.h>
-#if defined(TARGET_WASI)
-#include "../../nativeaot/Runtime/wasm/wasi.h"
-#endif
 #include <sys/vfs.h>
 #include <errno.h>
 #include <limits>

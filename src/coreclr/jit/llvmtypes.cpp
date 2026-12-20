@@ -113,6 +113,16 @@ Type* Llvm::getLlvmTypeForStruct(CORINFO_CLASS_HANDLE structHandle)
     {
         // Storage always uses the managed representation. Coerce at native call boundaries only.
         CorInfoType primitiveType = GetStructAbiType(structHandle, CORINFO_LLVM_MANAGED);
+#ifdef FEATURE_HW_INTRINSICS
+        // Preserve the packed managed layout, but give SROA one vector field instead of scalar halves.
+        unsigned size = m_info->compCompHnd->getClassSize(structHandle);
+        if (IsWideVector(structHandle, size))
+        {
+            Type* fields[] = {llvm::FixedVectorType::get(_builder.getInt64Ty(), size / 8)};
+            llvmStructType = llvm::StructType::get(m_context->Context, fields, /* isPacked */ true);
+        }
+        else
+#endif
         if (primitiveType != CORINFO_TYPE_UNDEF)
         {
             llvmStructType = getLlvmTypeForCorInfoType(primitiveType, NO_CLASS_HANDLE);
@@ -178,6 +188,11 @@ Type* Llvm::getLlvmAbiType(CorInfoType type, CORINFO_CLASS_HANDLE cls, bool vect
     CorInfoType fields[4] = {};
     CorInfoType aggregate = GetStructAbiType(cls, vectorCall ? CORINFO_LLVM_VECTORCALL_ARG : CORINFO_LLVM_NATIVE_ARG, fields);
     assert(aggregate == CORINFO_TYPE_VALUECLASS);
+    if (fields[0] == static_cast<CorInfoType>(CORINFO_LLVM_FIELD_I128))
+    {
+        // NAOT-LLVM: Int128 is passed like "__int128". The backend assigns it as the target's C ABI requires.
+        return Type::getInt128Ty(m_context->Context);
+    }
     if (fields[0] == CORINFO_TYPE_VALUECLASS)
     {
         // A homogeneous vector aggregate consists entirely of equal-width short

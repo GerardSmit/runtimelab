@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RuntimeAsync Condition="'$(RuntimeAsync)' == ''">off</RuntimeAsync>
+    <Features>$(Features);runtime-async=$(RuntimeAsync)</Features>
+    <DefineConstants Condition="'$(Stress)' == 'true'">$(DefineConstants);STRESS</DefineConstants>
+    <DefineConstants Condition="'$(Scenes)' == 'true'">$(DefineConstants);SCENES</DefineConstants>
+  </PropertyGroup>
+  <Target Name="ValidateBenchmark" BeforeTargets="CoreCompile">
+    <Error Condition="'$(RuntimeAsync)' != 'on' and '$(RuntimeAsync)' != 'off'" Text="RuntimeAsync must be on or off" />
+    <Error Condition="'$(Stress)' == 'true' and '$(Scenes)' == 'true'" Text="Choose either Stress or Scenes" />
+  </Target>
+  <Import Project="../../EmbeddedProfile.targets" />
+</Project>

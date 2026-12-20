@@ -442,7 +442,8 @@ void RegSet::rsSpillTree(regNumber reg, GenTree* tree, unsigned regIdx /* =0 */)
 #ifndef TARGET_LLVM
     m_compiler->codeGen->spillReg(storeType, temp, reg);
 #else
-    assert(false); // TODO
+    // NAOT-LLVM: the LLVM backend has no register allocator, so nothing is ever spilled to a register temp.
+    unreached();
 #endif // !TARGET_LLVM
 
     // Mark the tree node as having been spilled

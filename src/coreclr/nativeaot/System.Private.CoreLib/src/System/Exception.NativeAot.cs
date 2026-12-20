@@ -10,7 +10,9 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 
+#if TARGET_BROWSER // NAOT-LLVM: Select JavaScript or precise stack capture.
 using Internal.Runtime.Augments;
+#endif
 
 using MethodBase = System.Reflection.MethodBase;
 
@@ -26,11 +28,11 @@ namespace System
                 if (!HasBeenThrown)
                     return null;
 
-#if TARGET_LLVM
-                return GetTargetSiteStackFrame().GetMethod();
-#else
-                return new StackFrame(_corDbgStackTrace[0], needFileInfo: false).GetMethod();
+#if TARGET_BROWSER // NAOT-LLVM: JavaScript stack capture encodes multiple entries per frame.
+                if (!RuntimeAugments.PreciseVirtualUnwind)
+                    return new StackFrame(_corDbgStackTrace, 0, needFileInfo: false).GetMethod();
 #endif
+                return new StackFrame(_corDbgStackTrace[0], needFileInfo: false).GetMethod();
             }
         }
 
@@ -131,8 +133,13 @@ namespace System
                 bool fatalOutOfMemory = ex == PreallocatedOutOfMemoryException.Instance;
 
                 if (!isFirstRethrowFrame && !fatalOutOfMemory)
-#if TARGET_LLVM
-                    ex.AppendStack(IP, isFirstFrame, false);
+#if TARGET_BROWSER // NAOT-LLVM: The browser can capture a JavaScript stack on the first frame.
+                    ex.AppendStack(IP, isFirstFrame);
+#elif TARGET_LLVM // NAOT-LLVM: Skip frames without stack trace metadata.
+                {
+                    if (IP != 0)
+                        ex.AppendStackIP(IP);
+                }
 #else
                     ex.AppendStackIP(IP);
 #endif
@@ -164,11 +171,12 @@ namespace System
             IntPtr[]? stackTrace = _corDbgStackTrace;
             if (stackTrace != null)
             {
-                // NAOT-LLVM: copy only the used entries, so that restoring does not have to find the end by looking for
-                // a zero. On the browser, zero is a valid entry (an unknown frame or a missing offset).
-                int usedLength = Math.Min(_idxFirstFreeStackTraceEntry, stackTrace.Length);
-                IntPtr[] newStackTrace = new IntPtr[usedLength];
-                Array.Copy(stackTrace, 0, newStackTrace, 0, usedLength);
+#if TARGET_BROWSER // NAOT-LLVM: Zero is a valid entry in JavaScript stack data.
+                IntPtr[] newStackTrace = stackTrace.AsSpan(0, Math.Min(_idxFirstFreeStackTraceEntry, stackTrace.Length)).ToArray();
+#else
+                IntPtr[] newStackTrace = new IntPtr[stackTrace.Length];
+                Array.Copy(stackTrace, 0, newStackTrace, 0, stackTrace.Length);
+#endif
                 stackTrace = newStackTrace;
             }
             return new DispatchState(stackTrace);
@@ -183,7 +191,12 @@ namespace System
                 IntPtr[] newStackTrace = new IntPtr[stackTrace.Length + 1];
                 Array.Copy(stackTrace, 0, newStackTrace, 0, stackTrace.Length);
                 stackTrace = newStackTrace;
-                idxFirstFreeStackTraceEntry = stackTrace.Length - 1; // NAOT-LLVM: see CaptureDispatchState.
+#if TARGET_BROWSER // NAOT-LLVM: CaptureDispatchState copied only the used entries.
+                idxFirstFreeStackTraceEntry = stackTrace.Length - 1;
+#else
+                while (stackTrace[idxFirstFreeStackTraceEntry] != (IntPtr)0)
+                    idxFirstFreeStackTraceEntry++;
+#endif
                 stackTrace[idxFirstFreeStackTraceEntry++] = EdiSeparator;
             }
 

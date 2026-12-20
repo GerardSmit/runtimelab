@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+// NAOT-LLVM: The loader's feature requirements match the published module.
+import WasmEnableSIMD from "consts:wasmEnableSIMD";
 import type {
     LoggerType, AssertType, RuntimeAPI, LoaderExports,
     NativeBrowserExportsTable, LoaderExportsTable, RuntimeExportsTable, InternalExchange, BrowserHostExportsTable, InteropJavaScriptExportsTable, BrowserUtilsExportsTable,
@@ -34,7 +36,7 @@ export function dotnetInitializeModule(): RuntimeAPI {
             gitHash: GitHash,
             buildConfiguration: BuildConfiguration,
             wasmEnableThreads: false,
-            wasmEnableSIMD: true,
+            wasmEnableSIMD: WasmEnableSIMD,
             wasmEnableExceptionHandling: true,
         },
         getConfig: getLoaderConfig,

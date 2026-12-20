@@ -953,11 +953,20 @@ static void VerifyObjectAndAge(_UNCHECKED_OBJECTREF from, _UNCHECKED_OBJECTREF o
     }
 }
 
+// NAOT-LLVM: Account for the omitted preheader in the managed heap.
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+#include "embedded/compactheaders.h"
+#endif
+
 size_t my_get_size (_UNCHECKED_OBJECTREF ob)
 {
     MethodTable* mT = ob->GetGCSafeMethodTable();
 
-    return (mT->GetBaseSize() +
+    return (mT->GetBaseSize()
+#ifdef FEATURE_COMPACT_OBJECT_HEADERS
+            - CompactHeaderSaving(mT, ob)
+#endif
+            +
             (mT->HasComponentSize() ?
              ((size_t)reinterpret_cast<ArrayBase*>(ob)->GetNumComponents() * mT->RawGetComponentSize()) : 0));
 }

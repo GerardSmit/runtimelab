@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""Differential fuzzing of NativeAOT-LLVM on a native target against NativeAOT (RyuJIT) and CoreCLR.
+
+Generates random C# programs with the Fuzzlyn generator (https://github.com/jakobbotsch/Fuzzlyn, built
+separately; pass its executable with --fuzzlyn), compiles a batch of them into one executable per
+variant, runs each and compares a checksum of every value the programs compute, per program.
+
+Variants:
+  jit          CoreCLR with its JIT (dotnet build, no publish): tells whether NativeAOT itself is right
+  ryujit       NativeAOT with RyuJIT, the SDK's own compiler packages: the reference
+  llvm         NativeAOT-LLVM, Release
+  llvm-debug   NativeAOT-LLVM, Debug (unoptimized code)
+  llvm-size    NativeAOT-LLVM, Release with OptimizationPreference=Size
+  llvm-emulated NativeAOT-LLVM, Release with the emulated exception handling model
+
+The LLVM variants consume the packages of this repository's build (artifacts/packages/<config>/Shipping),
+the same way a user's project does (see test-packages.ps1).
+
+Examples:
+  python fuzz.py --fuzzlyn D:/tools/fuzzlyn/Fuzzlyn.exe --batches 10 --batch-size 25
+  python fuzz.py --fuzzlyn ... --seeds "123-vector128,vectort 456"   # rerun specific programs
+  python fuzz.py --fuzzlyn ... --seeds 123 --sites            # print every checksum site
+  python fuzz.py --fuzzlyn ... --llvm-props=-p:IlcToolsPath=<ilc-published dir>/   # test a locally built compiler
+
+Mismatches are saved under <work>/mismatches/<batch>/ with the sources and every variant's output.
+The exit code is 1 when a variant disagreed with the reference.
+"""
+
+import argparse
+import concurrent.futures
+import glob
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", "..", ".."))
+IS_WINDOWS = os.name == "nt"
+EXE = ".exe" if IS_WINDOWS else ""
+
+VARIANTS = {
+    "jit": {"codegen": "jit", "config": "Release", "props": []},
+    "ryujit": {"codegen": "ryujit", "config": "Release", "props": []},
+    "llvm": {"codegen": "llvm", "config": "Release", "props": []},
+    "llvm-debug": {"codegen": "llvm", "config": "Debug", "props": []},
+    "llvm-size": {"codegen": "llvm", "config": "Release", "props": ["-p:OptimizationPreference=Size"]},
+    "llvm-emulated": {"codegen": "llvm", "config": "Release", "props": ["-p:IlcLlvmExceptionHandlingModel=emulated"]},
+}
+
+# The extension sets programs are generated with. Each program gets one of them at random.
+EXTENSION_SETS = ["", "vector128", "vectort", "vector128,vectort", "vector128,vector256,vectort"]
+
+
+def log(message):
+    print(message, flush=True)
+
+
+def find_package_version(packages):
+    for path in glob.glob(os.path.join(packages, "Microsoft.DotNet.ILCompiler.LLVM.*.nupkg")):
+        name = os.path.basename(path)
+        if not name.endswith(".symbols.nupkg"):
+            return name[len("Microsoft.DotNet.ILCompiler.LLVM."):-len(".nupkg")]
+    sys.exit(f"Microsoft.DotNet.ILCompiler.LLVM package not found in '{packages}'")
+
+
+def setup_work_dir(work, packages):
+    os.makedirs(work, exist_ok=True)
+    # Keep the repository's MSBuild files and package settings out of the projects.
+    for name in ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"):
+        with open(os.path.join(work, name), "w") as f:
+            f.write("<Project />\n")
+    with open(os.path.join(work, "NuGet.config"), "w") as f:
+        f.write(f"""<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="local-nativeaot-llvm" value="{packages}" />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+</configuration>
+""")
+
+
+def generate(fuzzlyn, seed_spec):
+    # Fuzzlyn targets an older .NET; let it run on the repository's own.
+    env = dict(os.environ)
+    env.setdefault("DOTNET_ROOT", os.path.join(REPO_ROOT, ".dotnet"))
+    env.setdefault("DOTNET_ROLL_FORWARD", "Major")
+    result = subprocess.run([fuzzlyn, "--seed", seed_spec, "--output-source", "--checksum"],
+                            capture_output=True, text=True, encoding="utf-8", env=env)
+    if result.returncode != 0 or "// Seed:" not in result.stdout:
+        raise RuntimeError(f"Fuzzlyn failed for {seed_spec}: {result.stdout[-2000:]}{result.stderr[-2000:]}")
+    return result.stdout
+
+
+def to_namespace(source, name):
+    """Moves a generated program into a namespace of its own, so that a batch compiles into one assembly."""
+    usings, body = [], []
+    for line in source.splitlines():
+        if not body and (line.startswith("using ") or line.startswith("//") or not line.strip()):
+            if line.startswith("using "):
+                usings.append(line)
+            continue
+        body.append(line)
+    return "\n".join(usings) + f"\nnamespace {name}\n{{\n" + "\n".join(body) + "\n}\n"
+
+
+def program_name(seed_spec):
+    return "P" + re.sub(r"[^0-9A-Za-z]", "_", seed_spec)
+
+
+def write_batch(src_dir, programs):
+    if os.path.exists(src_dir):
+        shutil.rmtree(src_dir)
+    os.makedirs(src_dir)
+    shutil.copy(os.path.join(SCRIPT_DIR, "Driver.cs"), src_dir)
+    entries = []
+    for seed_spec, source in programs:
+        name = program_name(seed_spec)
+        with open(os.path.join(src_dir, name + ".cs"), "w", encoding="utf-8") as f:
+            f.write(to_namespace(source, name))
+        entries.append(f'        ("{seed_spec}", global::{name}.Program.Main),')
+    with open(os.path.join(src_dir, "FuzzPrograms.cs"), "w", encoding="utf-8") as f:
+        f.write("public static class FuzzPrograms\n{\n"
+                "    public static readonly (string, System.Action<Fuzzlyn.ExecutionServer.IRuntime>)[] All =\n    {\n"
+                + "\n".join(entries) + "\n    };\n}\n")
+
+
+class Builder:
+    def __init__(self, args, package_version):
+        self.args = args
+        self.package_version = package_version
+        self.dotnet = os.path.join(REPO_ROOT, ".dotnet", "dotnet" + EXE)
+        self.env = dict(os.environ)
+        self.env["DOTNET_ROOT"] = os.path.join(REPO_ROOT, ".dotnet")
+        self.env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
+        self.env["DOTNET_NOLOGO"] = "1"
+        self.env["MSBUILDDISABLENODEREUSE"] = "1"
+        self.env["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1"
+        # Every development build has the same version: a shared package cache would serve stale packages.
+        self.env["NUGET_PACKAGES"] = os.path.join(args.work, "packages")
+        # NativeAOT compiles for the x86-64-v2 baseline by default. The JIT would use the machine's AVX,
+        # and with that another size of Vector<T> and other results for the programs that use it.
+        if not args.rid.endswith("arm64"):
+            self.env["DOTNET_EnableAVX"] = "0"
+        self.restored = set()
+
+    def project_dir(self, variant):
+        return os.path.join(self.args.work, "variants", variant)
+
+    def build(self, variant, src_dir):
+        spec = VARIANTS[variant]
+        project_dir = self.project_dir(variant)
+        os.makedirs(project_dir, exist_ok=True)
+        shutil.copy(os.path.join(SCRIPT_DIR, "Fuzz.csproj"), project_dir)
+        out_dir = os.path.join(project_dir, "out")
+        if os.path.exists(out_dir):
+            shutil.rmtree(out_dir)
+        command = [self.dotnet, "build" if spec["codegen"] == "jit" else "publish", "Fuzz.csproj",
+                   "-c", spec["config"], "-o", out_dir, "-nologo", "-clp:ErrorsOnly",
+                   f"-p:Codegen={spec['codegen']}", f"-p:FuzzSourceDir={src_dir}",
+                   f"-p:IlcLlvmPackageVersion={self.package_version}"] + spec["props"]
+        if spec["codegen"] == "llvm":
+            command += self.args.llvm_props.split()
+        if spec["codegen"] != "jit":
+            command += ["-r", self.args.rid]
+        if variant in self.restored:
+            command.append("--no-restore")
+        start = time.time()
+        result = subprocess.run(command, cwd=project_dir, env=self.env, capture_output=True, text=True,
+                                encoding="utf-8", errors="replace")
+        elapsed = time.time() - start
+        if result.returncode != 0:
+            return None, elapsed, result.stdout[-6000:] + result.stderr[-2000:]
+        self.restored.add(variant)
+        if spec["codegen"] == "jit":
+            return [self.dotnet, os.path.join(out_dir, "Fuzz.dll")], elapsed, ""
+        return [os.path.join(out_dir, "Fuzz" + EXE)], elapsed, ""
+
+    def run(self, command, count, extra=()):
+        """Runs the programs from the first to the last, past crashes. Returns {index: result line}."""
+        results, outputs, first = {}, [], 0
+        while first < count:
+            try:
+                result = subprocess.run(command + [str(first)] + list(extra), env=self.env, capture_output=True,
+                                        text=True, encoding="utf-8", errors="replace", timeout=self.args.timeout)
+                stdout, code = result.stdout, result.returncode
+            except subprocess.TimeoutExpired as e:
+                stdout = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+                code = "timeout"
+            outputs.append(stdout)
+            last = first - 1
+            for line in stdout.splitlines():
+                parts = line.split(" ", 2)
+                if len(parts) == 3 and parts[0].isdigit():
+                    last = int(parts[0])
+                    results[last] = parts[2]
+            if "done" in stdout.splitlines() and code == 100:
+                break
+            # The program after the last one that finished crashed the process or did not finish.
+            results[last + 1] = f"CRASH {code}"
+            first = last + 2
+        return results, "".join(outputs)
+
+
+def run_batch(args, builder, batch_name, programs):
+    src_dir = os.path.join(args.work, "batches", batch_name)
+    write_batch(src_dir, programs)
+    seeds = [seed for seed, _ in programs]
+    results, outputs, failures = {}, {}, {}
+    for variant in args.variants:
+        command, elapsed, error = builder.build(variant, src_dir)
+        if command is None:
+            failures[variant] = error
+            log(f"  {variant}: build failed after {elapsed:.0f} s")
+            continue
+        start = time.time()
+        results[variant], outputs[variant] = builder.run(command, len(programs), ["--sites"] if args.sites else [])
+        log(f"  {variant}: built in {elapsed:.0f} s, ran in {time.time() - start:.1f} s")
+
+    # The LLVM variants are compared with NativeAOT when it ran: both compile ahead of time, so they share
+    # differences from CoreCLR such as which vector APIs are supported. CoreCLR is compared with NativeAOT
+    # too, which tells whether NativeAOT itself is right; those differences are reported but not counted.
+    # Where NativeAOT differs from CoreCLR, an LLVM variant that gets CoreCLR's result isn't counted either.
+    # For example, NativeAOT throws PlatformNotSupportedException from RuntimeHelpers.InitializeArray when
+    # the JIT doesn't expand it, which depends on the IL that Debug and Release builds of a program have.
+    reference = "ryujit" if "ryujit" in results else args.variants[0]
+    coreclr = next((v for v in args.variants if VARIANTS[v]["codegen"] == "jit" and v in results), None)
+    mismatches, oracle = [], []
+    if reference in results:
+        for variant in args.variants:
+            if variant == reference or variant not in results:
+                continue
+            for i, seed in enumerate(seeds):
+                expected, actual = results[reference].get(i), results[variant].get(i)
+                if expected != actual:
+                    entry = {"seed": seed, "variant": variant, "expected": expected, "actual": actual}
+                    if VARIANTS[variant]["codegen"] == "jit":
+                        oracle.append(entry)
+                    elif coreclr is None or reference == coreclr or results[coreclr].get(i) != actual:
+                        mismatches.append(entry)
+                    else:
+                        log(f"  {variant} matches CoreCLR where NativeAOT differs: {seed}")
+    for m in oracle:
+        log(f"  NativeAOT differs from CoreCLR {m['seed']}: NativeAOT '{m['expected']}', CoreCLR '{m['actual']}'")
+
+    if mismatches or failures or oracle:
+        keep = os.path.join(args.work, "mismatches", batch_name)
+        if os.path.exists(keep):
+            shutil.rmtree(keep)
+        shutil.copytree(src_dir, keep)
+        with open(os.path.join(keep, "result.json"), "w") as f:
+            json.dump({"mismatches": mismatches, "nativeaot_vs_coreclr": oracle, "build_failures": failures}, f, indent=2)
+        for variant, output in outputs.items():
+            with open(os.path.join(keep, f"{variant}.out"), "w", encoding="utf-8") as f:
+                f.write(output)
+        for m in mismatches:
+            log(f"  MISMATCH {m['seed']} {m['variant']}: expected '{m['expected']}', got '{m['actual']}'")
+        for variant in failures:
+            log(f"  BUILD FAILURE {variant}")
+    elif args.sites:
+        for variant, output in outputs.items():
+            with open(os.path.join(src_dir, f"{variant}.out"), "w", encoding="utf-8") as f:
+                f.write(output)
+    return mismatches, failures
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--fuzzlyn", required=True, help="the Fuzzlyn executable")
+    parser.add_argument("--config", default="Release", help="the configuration of the repository's build")
+    parser.add_argument("--packages", help="the packages to test (default: artifacts/packages/<config>/Shipping)")
+    parser.add_argument("--work", default=os.path.join(REPO_ROOT, "artifacts", "naot-llvm-fuzz"))
+    parser.add_argument("--rid", default=("win-x64" if IS_WINDOWS else "linux-x64"))
+    parser.add_argument("--variants", default="jit,ryujit,llvm,llvm-debug",
+                        help="comma-separated; compared with ryujit, or with the first one without ryujit")
+    parser.add_argument("--batches", type=int, default=1)
+    parser.add_argument("--batch-size", type=int, default=20)
+    parser.add_argument("--seed", type=int, help="the seed of the seed sequence (default: random)")
+    parser.add_argument("--seeds", help="Fuzzlyn seeds (<number>[-<extension>,...]) separated by spaces or semicolons, to run instead")
+    parser.add_argument("--sites", action="store_true", help="print every checksum site into <variant>.out")
+    parser.add_argument("--timeout", type=int, default=120, help="seconds per run of a batch")
+    parser.add_argument("--llvm-props", default="",
+                        help="extra MSBuild properties for the LLVM variants, space-separated; for example "
+                             "-p:IlcToolsPath=<repo>/artifacts/bin/coreclr/windows.x64.Release/ilc-published/ "
+                             "to test the compiler of this checkout instead of the package's")
+    args = parser.parse_args()
+
+    args.variants = args.variants.split(",")
+    for variant in args.variants:
+        if variant not in VARIANTS:
+            sys.exit(f"Unknown variant '{variant}'")
+    args.work = os.path.abspath(args.work)
+    packages = os.path.abspath(args.packages or os.path.join(REPO_ROOT, "artifacts", "packages", args.config, "Shipping"))
+    uses_llvm = any(VARIANTS[v]["codegen"] == "llvm" for v in args.variants)
+    package_version = find_package_version(packages) if uses_llvm else ""
+    setup_work_dir(args.work, packages)
+    builder = Builder(args, package_version)
+
+    if args.seeds:
+        seed_batches = [re.split(r"[\s;]+", args.seeds.strip())]
+    else:
+        base = args.seed if args.seed is not None else random.randrange(1 << 31)
+        log(f"Seed sequence {base}")
+        rng = random.Random(base)
+        seed_batches = []
+        for _ in range(args.batches):
+            batch = []
+            for _ in range(args.batch_size):
+                extensions = rng.choice(EXTENSION_SETS)
+                seed = str(rng.randrange(1 << 63))
+                batch.append(f"{seed}-{extensions}" if extensions else seed)
+            seed_batches.append(batch)
+
+    total, mismatched, start = 0, set(), time.time()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+        for number, seeds in enumerate(seed_batches):
+            batch_name = f"{int(start)}-{number}"
+            log(f"Batch {batch_name}: {len(seeds)} programs")
+            sources = list(pool.map(lambda s: generate(args.fuzzlyn, s), seeds))
+            mismatches, failures = run_batch(args, builder, batch_name, list(zip(seeds, sources)))
+            total += len(seeds)
+            mismatched.update(m["seed"] for m in mismatches)
+            if failures:
+                mismatched.add(f"build failure in {batch_name}")
+
+    log(f"{total} programs in {time.time() - start:.0f} s, {len(mismatched)} with mismatches or build failures")
+    for seed in sorted(mismatched):
+        log(f"  {seed}")
+    return 1 if mismatched else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

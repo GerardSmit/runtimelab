@@ -10,6 +10,7 @@ if [%3] NEQ [] (
     set SCENARIO=%3
 )
 
+REM TODO-LLVM: guards the shared template's PATH prepend; remove once the shared runner template does it. See issue #412.
 :: NAOT-LLVM: a PATH that starts with an empty entry breaks the lookup of commands on recent versions of Windows.
 if defined PREPEND_PATH set PATH=%PREPEND_PATH%;%PATH%
 

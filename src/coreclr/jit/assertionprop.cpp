@@ -2835,7 +2835,10 @@ GenTree* Compiler::optVNBasedFoldExpr_Call_Memmove(GenTreeCall* call)
         }
 
         // Create an unaligned STOREIND node using the largest possible word size.
-        var_types        type     = roundDownMaxType(lenRemaining);
+        var_types type = roundDownMaxType(lenRemaining);
+        // TODO-LLVM: swaps the constant into host order; remove once the JIT supports a target byte order that differs
+        // from the host. See issue #394.
+        gtTargetToHostOrder(type, buffer + offset); // NAOT-LLVM: the buffer holds target memory.
         GenTree*         srcCns   = gtNewGenericCon(type, buffer + offset);
         GenTreeStoreInd* storeInd = gtNewStoreIndNode(type, currDst, srcCns, GTF_IND_UNALIGNED);
         fgUpdateConstTreeValueNumber(srcCns);

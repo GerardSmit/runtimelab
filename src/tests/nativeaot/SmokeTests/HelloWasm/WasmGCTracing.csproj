@@ -5,6 +5,8 @@
     <RequiresProcessIsolation>true</RequiresProcessIsolation>
     <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
     <DefineConstants Condition="'$(WasmEnableThreads)' == 'true'">$(DefineConstants);WASM_THREADS</DefineConstants>
+    <!-- Keep scalar scan coverage alongside WasmGCTracing.Simd. -->
+    <WasmEnableSIMD>false</WasmEnableSIMD>
     <!-- Links and selects the opt-in collector on single-threaded builds. -->
     <WasmGCMarkSweep Condition="'$(WasmEnableThreads)' != 'true'">true</WasmGCMarkSweep>
   </PropertyGroup>

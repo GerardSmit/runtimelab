@@ -22,6 +22,7 @@ import type { forceDisposeProxies, releaseCSOwnedObject } from "../../../System.
 import type { resolveOrRejectPromise } from "../../../System.Runtime.InteropServices.JavaScript.Native/interop/marshal-to-js";
 import type { cancelPromise } from "../../../System.Runtime.InteropServices.JavaScript.Native/interop/cancelable-promise";
 import type { abortInteropTimers } from "../../../System.Runtime.InteropServices.JavaScript.Native/interop/scheduling";
+import type { installWebWorkerInterop, invokeJSImportMT, uninstallWebWorkerInterop } from "../../../System.Runtime.InteropServices.JavaScript.Native/interop/threads";
 
 import type { installNativeSymbols, symbolicateStackTrace } from "../../../System.Native.Browser/diagnostics/symbolicate";
 import type { SystemJS_ScheduleDiagnosticServer } from "../../../System.Native.Browser/native";
@@ -41,6 +42,10 @@ export type RuntimeExports = {
     invokeJSFunction: typeof invokeJSFunction,
     forceDisposeProxies: typeof forceDisposeProxies,
     abortInteropTimers: typeof abortInteropTimers,
+    // NAOT-LLVM: the JS interop of threaded builds
+    invokeJSImportMT: typeof invokeJSImportMT,
+    installWebWorkerInterop: typeof installWebWorkerInterop,
+    uninstallWebWorkerInterop: typeof uninstallWebWorkerInterop,
 }
 
 export type RuntimeExportsTable = [
@@ -52,6 +57,9 @@ export type RuntimeExportsTable = [
     typeof invokeJSFunction,
     typeof forceDisposeProxies,
     typeof abortInteropTimers,
+    typeof invokeJSImportMT,
+    typeof installWebWorkerInterop,
+    typeof uninstallWebWorkerInterop,
 ]
 
 export type LoggerType = {

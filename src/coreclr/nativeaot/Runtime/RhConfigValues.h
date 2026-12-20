@@ -14,10 +14,12 @@ RETAIL_CONFIG_VALUE(StressLogLevel)
 RETAIL_CONFIG_VALUE(TotalStressLogSize)
 RETAIL_CONFIG_VALUE(gcServer)
 
-#if !defined(TARGET_LLVM)
+#if !defined(TARGET_LLVM) || !defined(TARGET_WASM)
+// NAOT-LLVM: native LLVM targets report only the mapped shadow stack slots, so the setting has no effect on them.
 RETAIL_CONFIG_VALUE(gcConservative)         // Enables conservative stack reporting
 #else
-RETAIL_CONFIG_VALUE_WITH_DEFAULT(gcConservative, 1) // LLVM targets must use conservative stack reporting for now
+// TODO-LLVM: WASM scans its shadow stack conservatively; remove once the WASM shadow stack is scanned precisely. See issue #82.
+RETAIL_CONFIG_VALUE_WITH_DEFAULT(gcConservative, 1) // WASM must use conservative stack reporting for now
 #endif
 
 #ifdef HOST_WASM

@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <Configuration>$(Test_Config)</Configuration>
+    <Configuration>$(Test_Configuration)</Configuration>
     <TargetFramework>$(Test_TargetFramework)</TargetFramework>
     <RuntimeIdentifier>$(Test_RuntimeIdentifier)</RuntimeIdentifier>
 

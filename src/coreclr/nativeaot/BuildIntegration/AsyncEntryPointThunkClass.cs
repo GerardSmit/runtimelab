@@ -39,7 +39,18 @@ namespace System.Runtime.InteropServices.JavaScript
             args.CopyTo(commandLineArgs, 1);
             CommandLineArgs(null) = commandLineArgs;
 
-            Task<int> task = AsyncEntryPointThunk(0, args, false);
+            // With JSPI ("WasmEnableJspi"), this function is the promising export: the blocking waits in Main suspend it.
+            // The ones after it, in callbacks of the event loop, can't.
+            WasmJspiOnMainStarting(null);
+            Task<int> task;
+            try
+            {
+                task = AsyncEntryPointThunk(0, args, false);
+            }
+            finally
+            {
+                WasmJspiOnMainEnded(null);
+            }
             if (task.IsCompleted)
             {
                 CompleteMainPromise(task);
@@ -74,6 +85,12 @@ namespace System.Runtime.InteropServices.JavaScript
                 SystemJS_RejectMainPromise(pMessage, message.Length, pStackTrace, stackTrace.Length);
             }
         }
+
+        [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "OnMainStarting")]
+        private static extern void WasmJspiOnMainStarting([UnsafeAccessorType("System.Threading.WasmJspi, System.Private.CoreLib")] object jspi);
+
+        [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "OnMainEnded")]
+        private static extern void WasmJspiOnMainEnded([UnsafeAccessorType("System.Threading.WasmJspi, System.Private.CoreLib")] object jspi);
 
         [UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = "s_commandLineArgs")]
         private static extern ref string[] CommandLineArgs([UnsafeAccessorType("System.Environment, System.Private.CoreLib")] object environment);
@@ -135,19 +152,7 @@ namespace System.Runtime.InteropServices.JavaScript
                             task = ((delegate*<Task>)pEntryPoint)();
                         }
 
-                        TaskCompletionSource<int> tcs = new TaskCompletionSource<int>();
-                        task.ContinueWith(t =>
-                        {
-                            if (t.IsFaulted)
-                            {
-                                tcs.SetException(t.Exception);
-                            }
-                            else
-                            {
-                                tcs.SetResult(0);
-                            }
-                        }, TaskScheduler.Default);
-                        return tcs.Task;
+                        return AwaitTask(task);
 
                     case TaskOfInt:
                         if (sigArgsType == Args)
@@ -164,6 +169,14 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 return Task.FromException<int>(e);
             }
+        }
+
+        // NAOT-LLVM: the exit code of a "Task" entry point is zero. A canceled task stays canceled, and a faulted one
+        // keeps its own exception instead of an aggregate of the aggregate.
+        private static async Task<int> AwaitTask(Task task)
+        {
+            await task;
+            return 0;
         }
 
         // The real implementation will be provided by the source generator and preferred over this one by overload resolution.

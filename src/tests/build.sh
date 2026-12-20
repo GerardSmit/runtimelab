@@ -97,6 +97,10 @@ build_Tests()
     export __CopyNativeProjectsAfterCombinedTestBuild
     export __CopyNativeTestBinaries
     export __Priority
+    # TODO-LLVM: the test build and run scripts are patched to target WebAssembly and to forward build arguments; remove once the shared scripts support these targets. See issue #422.
+    # NAOT-LLVM: the properties given on the command line (such as /p:NativeCodeGen=llvm) apply to the inner test build too.
+    __TestBuildProperties="${__UnprocessedBuildArgs[*]}"
+    export __TestBuildProperties
     export __CreatePerfmap
     export __CompositeBuildMode
     export __GenerateLayoutOnly
@@ -171,6 +175,7 @@ usage_list+=("-test:xxx - Only build the specified test project (relative or abs
 usage_list+=("-dir:xxx - Build all test projects in the given directory (relative or absolute directory under src/tests).")
 usage_list+=("-tree:xxx - Build all test projects in the given subtree (relative or absolute directory under src/tests).")
 usage_list+=("-log:xxx - Base file name to use for log files (used in lab pipelines that build tests in multiple steps to retain logs for each step).")
+# TODO-LLVM: the test build and run scripts are patched to target WebAssembly and to forward build arguments; remove once the shared scripts support these targets. See issue #422.
 usage_list+=("-browser - Target Wasm/browser.")
 usage_list+=("-wasi - Target Wasm/WASI.")
 usage_list+=("")
@@ -309,6 +314,7 @@ handle_arguments_local() {
             __MonoFullAot=0
             ;;
 
+        # TODO-LLVM: the test build and run scripts are patched to target WebAssembly and to forward build arguments; remove once the shared scripts support these targets. See issue #422.
         browser|-browser)
             __TargetOS=browser
             __TargetArch=wasm

@@ -9,6 +9,7 @@
 @rem 3. - n. Additional arguments that were passed to the test .cmd
 
 call %~dp0..\..\..\..\eng\testing\FindWasmHostExecutable.cmd %1\native\%2 || exit /b
+REM TODO-LLVM: NativeAOT tests on WebAssembly take a launch path of their own instead of the shared one; remove once the shared test launchers support NativeAOT on browser and WASI. See issue #421.
 @rem NAOT-LLVM: with WASM_TEST_BROWSER set (to Chrome, for instance), a browser test which is a plain Emscripten program
 @rem (<test>.js) runs in that browser instead of NodeJS. XHarness serves it with the cross-origin isolation headers which
 @rem the shared memory of threads needs. The tests which come with a JS host of their own (main.js) still run in NodeJS.
@@ -25,6 +26,7 @@ if defined WASM_HOST_EXECUTABLE (
     exit /b
   )
 
+  REM TODO-LLVM: exits with 0 instead of the upstream 100 because WASI hosts only report success or failure; remove once the launcher maps the exit code, for example wasi:cli exit-with-code. See issue #40.
   @rem "wasi:cli/exit" only signals success or failure, so we ask the test to print its exit code instead.
   set __WasiStdErrFile=!WASM_BINARY_TO_EXECUTE!.stderr
   !WASM_HOST_EXECUTABLE! --env DOTNET_WASI_PRINT_EXIT_CODE=1 !WASM_BINARY_TO_EXECUTE! %3 %4 %5 %6 %7 %8 %9 2> "!__WasiStdErrFile!"

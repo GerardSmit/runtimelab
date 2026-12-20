@@ -261,6 +261,7 @@ REM Local CoreShim requested - see MSBuild property 'CLRTestScriptLocalCoreShim'
 ECHO Copying '%CORE_ROOT%\CoreShim.dll'...
 COPY /y %CORE_ROOT%\CoreShim.dll .
       ]]></BatchCopyCoreShimLocalCmds>
+      <!-- TODO-LLVM: NativeAOT tests on WebAssembly take a launch path of their own instead of the shared one; remove once the shared test launchers support NativeAOT on browser and WASI. See issue #421. -->
       <CLRTestBatchPreCommands Condition="'$(CLRTestKind)' == 'BuildAndRun' and '$(TargetArchitecture)' == 'wasm' and '$(TestBuildMode)' != 'nativeaot'"><![CDATA[
 $(CLRTestBatchPreCommands)
 $(BatchDefaultRunWithNodeJS)
@@ -294,6 +295,7 @@ if defined RunCrossGen2 (
 )
       ]]></CLRTestBatchPreCommands>
 
+      <!-- TODO-LLVM: NativeAOT tests on WebAssembly take a launch path of their own instead of the shared one; remove once the shared test launchers support NativeAOT on browser and WASI. See issue #421. -->
       <BatchCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And '$(TargetOS)' != 'android' And ('$(TargetOS)' != 'browser' Or '$(TestBuildMode)' == 'nativeaot')">
     <![CDATA[
 $(BatchCopyCoreShimLocalCmds)
@@ -323,6 +325,7 @@ if defined RunCrossGen2 (
   call :ReleaseLock
 )
       ]]></BatchCLRTestLaunchCmds>
+      <!-- TODO-LLVM: NativeAOT tests on WebAssembly take a launch path of their own instead of the shared one; remove once the shared test launchers support NativeAOT on browser and WASI. See issue #421. -->
       <BatchCLRTestLaunchCmds Condition="'$(CLRTestKind)' == 'BuildAndRun' And '$(TargetOS)' == 'browser' And '$(TestBuildMode)' != 'nativeaot'">
     <![CDATA[
 if defined RunCrossGen2 (

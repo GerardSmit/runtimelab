@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <!-- More than the default of 32, so that the test needs the option. -->
+    <IlcLlvmThunkPoolSize>40</IlcLlvmThunkPoolSize>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="ThunkPoolTests.cs" />
+  </ItemGroup>
+</Project>

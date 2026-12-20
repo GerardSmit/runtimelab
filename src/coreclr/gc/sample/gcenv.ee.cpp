@@ -3,13 +3,17 @@
 
 #include "common.h"
 
+// NAOT-LLVM: The Linux heap tests use unix/events.cpp.
+#if !defined(FEATURE_COMPACT_OBJECT_HEADERS) && !defined(EMBEDDED_HEADER_BENCHMARK)
 #include "windows.h"
+#endif
 
 #include "gcenv.h"
 #include "gc.h"
 
 EEConfig * g_pConfig;
 
+#if !defined(FEATURE_COMPACT_OBJECT_HEADERS) && !defined(EMBEDDED_HEADER_BENCHMARK)
 bool CLREventStatic::CreateManualEventNoThrow(bool bInitialState)
 {
     m_hEvent = CreateEventW(NULL, TRUE, bInitialState, NULL);
@@ -94,6 +98,8 @@ uint32_t CLREventStatic::Wait(uint32_t dwMilliseconds, bool bAlertable)
 
     return result;
 }
+
+#endif
 
 thread_local Thread * pCurrentThread;
 
@@ -285,6 +291,14 @@ bool GCToEEInterface::EagerFinalized(Object* obj)
 
 bool GCToEEInterface::GetBooleanConfigValue(const char* privateKey, const char* publicKey, bool* value)
 {
+#ifdef EMBEDDED_HEADER_BENCHMARK
+    // NAOT-LLVM: Match the embedded workstation runtime with both layouts.
+    if (privateKey && strcmp(privateKey, "gcConcurrent") == 0)
+    {
+        *value = false;
+        return true;
+    }
+#endif
     return false;
 }
 

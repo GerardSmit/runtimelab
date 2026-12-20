@@ -20,6 +20,8 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetsBrowser)' == 'true' or $(MonoGenerateOffsetsOSGroups.Contains('browser'))">
+    <!-- TODO-LLVM: the SDK location is taken from the EMSDK environment variable instead of the repo's provisioning; remove once the
+         provisioned Emscripten SDK of the targeted .NET version is used. See issue #408. -->
     <!-- NAOT-LLVM: we use a regular emsdk installation, pointed to by the EMSDK environment variable, instead of provisioning one. -->
     <EMSDK_PATH Condition="'$(EMSDK_PATH)' == '' and '$(EMSDK)' != ''">$(EMSDK)</EMSDK_PATH>
     <ShouldProvisionEmscripten Condition="'$(EMSDK_PATH)' == '' and !Exists('$(EmscriptenSdkStampFile)')">true</ShouldProvisionEmscripten>

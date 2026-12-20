@@ -2329,7 +2329,7 @@ Compiler::fgWalkResult Rationalizer::RewriteNode(GenTree** useEdge, Compiler::Ge
         case GT_RETURN:
             // LLVM lowering needs to know whether the struct is dependently promoted or not in all cases.
             // Morph will sometimes miss this one. TODO-LLVM: delete once upstream improves morph's logic
-            // for returns to not miss things.
+            // for returns to not miss things. See issue #403.
             if (!node->TypeIs(TYP_VOID) && node->gtGetOp1()->OperIs(GT_LCL_VAR))
             {
                 unsigned lclNum = node->gtGetOp1()->AsLclVar()->GetLclNum();

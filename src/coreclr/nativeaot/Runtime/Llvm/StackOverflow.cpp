@@ -36,26 +36,43 @@ static const size_t SUFFICIENT_SHADOW_STACK_SIZE = 64 * 1024;
 void InitializeLlvmExceptionStack();
 void DestroyLlvmExceptionStack();
 
-// Leave a no-access page beyond the space reserved for writes that may precede the
+// A no-access region beyond the shadow stack. A method whose frame is small does not compare against the
+// limit: it stores to the end of its frame (see "emitShadowStackOverflowCheck" in the JIT), which faults in
+// this region once the frame no longer fits. The region is larger than the biggest frame that relies on it,
+// and "IsStackFault" in "HardwareExceptions.cpp" reports a fault in it as a stack overflow.
+static const size_t SHADOW_STACK_PROBE_GUARD_SIZE = 64 * 1024;
+
+// Leave the no-access region beyond the space reserved for writes that may precede the
 // JIT's overflow check. The stack of a thread created by native code need not be
-// page sized, so round up before placing the guard page.
+// page sized, so round up before placing the guard region.
 static size_t GetShadowStackMappingSize(size_t stackSize)
 {
     size_t pageSize = OS_PAGE_SIZE;
-    if (stackSize > SIZE_MAX - 2 * pageSize)
+    if (stackSize > SIZE_MAX - 2 * SHADOW_STACK_PROBE_GUARD_SIZE)
     {
         RhFailFast();
     }
-    return ALIGN_UP(stackSize, pageSize) + pageSize;
+    return ALIGN_UP(stackSize, pageSize) + SHADOW_STACK_PROBE_GUARD_SIZE;
 }
 #endif
 
-// Match the shadow stack to the current thread's stack size. Native targets also
+static size_t GetShadowStackSize(size_t nativeSize)
+{
+#ifdef NAOT_EMBEDDED_SHADOW_STACK_SIZE_KB
+    constexpr size_t cap = NAOT_EMBEDDED_SHADOW_STACK_SIZE_KB * 1024;
+    return nativeSize < cap ? nativeSize : cap;
+#else
+    return nativeSize;
+#endif
+}
+
+// By default match the shadow stack to the native stack size. Native targets also
 // reserve a guard page. Both m_pStackLow and m_pStackHigh must already be set.
 //
 void Thread::InitializeShadowStack()
 {
-    size_t stackSize = (uint8_t*)m_pStackHigh - (uint8_t*)m_pStackLow;
+    size_t nativeSize = (uint8_t*)m_pStackHigh - (uint8_t*)m_pStackLow;
+    size_t stackSize = GetShadowStackSize(nativeSize);
 
 #ifdef HOST_WASM
     m_pShadowStackBottom = new (nothrow) uint8_t[stackSize];
@@ -65,7 +82,8 @@ void Thread::InitializeShadowStack()
     size_t mappingSize = GetShadowStackMappingSize(stackSize);
     m_pShadowStackBottom = (uint8_t*)PalVirtualAlloc(mappingSize, PAGE_READWRITE);
     if (m_pShadowStackBottom == nullptr ||
-        !PalVirtualProtect(m_pShadowStackBottom + mappingSize - OS_PAGE_SIZE, OS_PAGE_SIZE, PAGE_NOACCESS))
+        !PalVirtualProtect(m_pShadowStackBottom + mappingSize - SHADOW_STACK_PROBE_GUARD_SIZE,
+                           SHADOW_STACK_PROBE_GUARD_SIZE, PAGE_NOACCESS))
 #endif
     {
         RhFailFast();
@@ -74,7 +92,7 @@ void Thread::InitializeShadowStack()
     // Keep most of a small stack usable, even if that makes the guard and reserve too small to be fully safe.
     size_t maxReservedSize = stackSize / 4;
     size_t shadowStackGuardSize = SHADOW_STACK_GUARD_SIZE < maxReservedSize ? SHADOW_STACK_GUARD_SIZE : maxReservedSize;
-    size_t nativeStackReserveSize = NATIVE_STACK_RESERVE_SIZE < maxReservedSize ? NATIVE_STACK_RESERVE_SIZE : maxReservedSize;
+    size_t nativeStackReserveSize = NATIVE_STACK_RESERVE_SIZE < nativeSize / 4 ? NATIVE_STACK_RESERVE_SIZE : nativeSize / 4;
     RhpShadowStackLimit = m_pShadowStackBottom + stackSize - shadowStackGuardSize;
     RhpNativeStackLimit = (uint8_t*)m_pStackLow + nativeStackReserveSize;
 }
@@ -84,17 +102,32 @@ void Thread::InitializeShadowStack()
 void Thread::DestroyShadowStack()
 {
     DestroyLlvmExceptionStack();
-    size_t stackSize = (uint8_t*)m_pStackHigh - (uint8_t*)m_pStackLow;
+    size_t nativeSize = (uint8_t*)m_pStackHigh - (uint8_t*)m_pStackLow;
+    size_t stackSize = GetShadowStackSize(nativeSize);
     PalVirtualFree(m_pShadowStackBottom, GetShadowStackMappingSize(stackSize));
     m_pShadowStackBottom = nullptr;
 }
 #endif // !HOST_WASM
 
-extern "C" NOINLINE void RhpFailFastForStackOverflow()
+extern "C" NOINLINE void F_CALL_CONV RhpFailFastForStackOverflow()
 {
     PalPrintFatalError("\nProcess is terminating due to StackOverflowException.\n");
     RhFailFast();
 }
+
+#ifdef HOST_WASM
+// Called in the prolog of managed methods with native frames, see "emitNativeFrameOverflowCheck" in the LLVM JIT.
+// The caller has already moved the native stack pointer to the end of its frame, and this function has no frame
+// of its own, so its frame address is the caller's stack pointer. A single call keeps the code of each caller
+// small. Before a thread is attached, the limit is null and the check passes.
+extern "C" NOINLINE void RhpCheckNativeStack()
+{
+    if ((uint8_t*)__builtin_frame_address(0) < (uint8_t*)RhpNativeStackLimit)
+    {
+        RhpFailFastForStackOverflow();
+    }
+}
+#endif // HOST_WASM
 
 // Whether the shadow stack has enough room left for "RuntimeHelpers.EnsureSufficientExecutionStack". The
 // native stack is checked by the managed code.

@@ -50,6 +50,7 @@ if /i "%1" == "x64"                                     (set __BuildArch=x64&shi
 if /i "%1" == "x86"                                     (set __BuildArch=x86&shift&goto Arg_Loop)
 if /i "%1" == "arm64"                                   (set __BuildArch=arm64&shift&goto Arg_Loop)
 if /i "%1" == "wasm"                                    (set __BuildArch=wasm&shift&goto Arg_Loop)
+REM TODO-LLVM: the test build and run scripts are patched to target WebAssembly and to forward build arguments; remove once the shared scripts support these targets. See issue #422.
 if /i "%1" == "wasi"                                    (set __TargetOS=wasi&shift&goto Arg_Loop)
 if /i "%1" == "browser"                                 (set __TargetOS=browser&shift&goto Arg_Loop)
 
@@ -114,6 +115,7 @@ if /i "%__BuildArch%" == "wasm" (
 
 :: Set default HostOS to browser when using wasm architecture
 if /i "%__BuildArch%" == "wasm" (
+    REM TODO-LLVM: the test build and run scripts are patched to target WebAssembly and to forward build arguments; remove once the shared scripts support these targets. See issue #422.
     @rem NAOT-LLVM: unless WASI was requested explicitly.
     if not defined __HostOS if /i "%__TargetOS%" == "wasi" set __HostOS=wasi
     if not defined __HostOS set __HostOS=browser

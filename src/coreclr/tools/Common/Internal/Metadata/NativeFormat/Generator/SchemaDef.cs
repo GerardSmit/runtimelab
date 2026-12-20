@@ -348,6 +348,7 @@ internal sealed class SchemaDef
                 new RecordDef(
                     name: "ConstantHandleArray",
                     members: new MemberDef[] {
+                        // TODO-LLVM: schema fix carried locally; remove once the upstream schema hashes the elements. See issue #405.
                         // NAOT-LLVM: hash the elements, as later versions of this schema do. Without them all arrays
                         // hash alike, and so do the custom attributes that take an array, which makes pooling them
                         // quadratic in large apps.
@@ -357,6 +358,7 @@ internal sealed class SchemaDef
                 new RecordDef(
                     name: "ConstantStringArray",
                     members: new MemberDef[] {
+                        // TODO-LLVM: as above. See issue #405.
                         // NAOT-LLVM: as above.
                         new MemberDef(name: "Value", typeName: new string[] { "ConstantStringValue", "ConstantReferenceValue" }, flags: MemberDefFlags.RecordRef | MemberDefFlags.List | MemberDefFlags.EnumerateForHashCode)
                     }

@@ -14,17 +14,24 @@ set "__repoRoot=%~dp0..\.."
 for %%i in ("%__repoRoot%") do set "__repoRoot=%%~fi"
 
 :: Set up the EMSDK environment before setlocal so that it propagates to the caller.
-:: NAOT-LLVM: unlike upstream, which provisions its own (differently laid out) Emscripten SDK and locates
-:: it via EMSDK_PATH, we use a regular emsdk installation, pointed to by the EMSDK environment variable.
+REM TODO-LLVM: Emscripten is located through EMSDK and its emsdk_env script; remove once the repo's provisioned Emscripten SDK is used. See issue #408.
+:: NAOT-LLVM: unlike upstream, which locates its Emscripten SDK via EMSDK_PATH, the EMSDK environment variable
+:: points to it: either a regular emsdk installation or the SDK that the provision.emsdk subset composes.
 if /i not "%__Os%" == "browser" goto :AfterEmsdkEnv
 if "%EMSDK%" == "" (
     echo Error: Should set EMSDK environment variable pointing to emsdk root.
     exit /B 1
 )
 set "EMSDK_QUIET=1"
+REM TODO-LLVM: clears MSYSTEM for a regular emsdk's env script; remove once the provisioned Emscripten SDK is used. See issue #408.
 :: NAOT-LLVM: under Git Bash, MSYSTEM makes emsdk_env.bat print bash commands and MSYS paths instead of setting the variables.
 set "MSYSTEM="
-call "%EMSDK%\emsdk_env.bat"
+:: A regular emsdk installation has "emsdk_env.bat", the composed SDK has "emsdk_env.cmd".
+if exist "%EMSDK%\emsdk_env.bat" (
+    call "%EMSDK%\emsdk_env.bat"
+) else (
+    call "%EMSDK%\emsdk_env.cmd"
+)
 
 :AfterEmsdkEnv
 
@@ -64,7 +71,10 @@ if /i "%__Arch%" == "wasm" (
             exit /B 1
         )
 
-        set __ExtraCmakeParams=%__ExtraCmakeParams% "-DCMAKE_TOOLCHAIN_FILE=%EMSDK%/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"
+        rem NAOT-LLVM: a regular emsdk installation has Emscripten under "upstream", the composed SDK at its root.
+        set "__EmscriptenRoot=%EMSDK%/emscripten"
+        if exist "%EMSDK%\upstream\emscripten" set "__EmscriptenRoot=%EMSDK%/upstream/emscripten"
+        set __ExtraCmakeParams=!__ExtraCmakeParams! "-DCMAKE_TOOLCHAIN_FILE=!__EmscriptenRoot!/cmake/Modules/Platform/Emscripten.cmake"
         set CMakeToolPrefix=emcmake
         rem Use WASM-specific tryrun cache to speed up CMake configure
         set __ExtraCmakeParams="-C %__repoRoot%/eng/native/tryrun.browser.cmake" !__ExtraCmakeParams!
@@ -119,6 +129,7 @@ shift
 goto loop
 :end_loop
 
+REM TODO-LLVM: swaps in our threads toolchain; remove once the WASI SDK's threads toolchain works. See issue #411.
 :: NAOT-LLVM: a threaded WASI build (WasmEnableThreads) needs the shared memory toolchain (wasm32-wasip1-threads).
 if /i "%__Os%" == "wasi" (
     set "__WasiThreads=0"
