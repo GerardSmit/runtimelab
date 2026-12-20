@@ -153,16 +153,7 @@ if (CLR_CMAKE_TARGET_UNIX OR CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI)
         add_compile_options(-Wno-cast-align)
         add_compile_options(-Wno-typedef-redefinition)
         add_compile_options(-Wno-thread-safety-analysis)
-        add_compile_options(-Wno-strict-prototypes)
-        add_compile_options(-Wno-null-conversion)
-        add_compile_options(-Wno-jump-misses-init)
-        add_compile_options(-Wno-c++-keyword)
-        add_compile_options(-Wno-implicit-int-enum-cast)
-        add_compile_options(-Wno-implicit-void-ptr-cast)
         add_compile_options($<$<CONFIG:Debug>:-glldb>) # NAOT-LLVM: LLDB debug info only for Debug builds
-
-        # TODO-LLVM: fix the reasons for this warning failure
-        add_compile_options(-Wno-unused-but-set-variable)
         add_compile_options(-Wno-c11-extensions)
 
         check_c_compiler_flag(-Wpre-c11-compat COMPILER_SUPPORTS_W_PRE_C11_COMPAT)
@@ -171,9 +162,17 @@ if (CLR_CMAKE_TARGET_UNIX OR CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI)
         endif()
 
         if (CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI)
+            # NAOT-LLVM: the Emscripten and WASI SDK compilers are newer than the ones the upstream list was tuned for.
+            # TODO-LLVM: fix the reasons for these warnings in the native libraries instead of disabling them.
             add_compile_options(-Wno-unsafe-buffer-usage)
             add_compile_options(-Wno-cast-function-type-strict)
+            add_compile_options(-Wno-strict-prototypes)
+            add_compile_options(-Wno-null-conversion)
+            add_compile_options(-Wno-jump-misses-init)
             add_compile_options(-Wno-c++-keyword)
+            add_compile_options(-Wno-implicit-int-enum-cast)
+            add_compile_options(-Wno-implicit-void-ptr-cast)
+            add_compile_options(-Wno-unused-but-set-variable)
         endif ()
     endif ()
 
