@@ -38,6 +38,25 @@ bool Llvm::IsHorizon() const
     return IsHorizonTarget(m_context->Module.getTargetTriple(), JitConfig.LlvmConsoleOz() != 0);
 }
 
+//------------------------------------------------------------------------
+// MustCopyForwardedStructArg: Must the last use of a local passed by implicit
+// reference still be copied before the call?
+//
+// Horizon marks by-value arguments as word aligned. A whole aligned local can
+// be forwarded as it is, but a field of a packed struct or an under-aligned
+// local needs a fresh, aligned copy.
+//
+bool Llvm::MustCopyForwardedStructArg(GenTreeCall* call, LclVarDsc* varDsc, bool implicitByRef, target_ssize_t offset)
+{
+    if (!IsHorizon() || call->IsUnmanaged())
+    {
+        return false;
+    }
+
+    return (offset != 0) || (!implicitByRef && !varTypeIsStruct(varDsc->TypeGet())) ||
+           (varDsc->GetLayout()->GetAlignmentRequirement(_compiler) < TARGET_POINTER_SIZE);
+}
+
 using AllocaMap = JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, llvm::AllocaInst*>;
 using InsertPoint = llvm::IRBuilderBase::InsertPoint;
 
