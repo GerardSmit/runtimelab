@@ -229,6 +229,8 @@ struct InlineeDebugInfo
     DIFile** Files; // Indexed by "CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO::DocumentIndex".
     unsigned LineNumberCount;
     CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* LineNumbers;
+    unsigned VariableCount;
+    CORINFO_LLVM_VARIABLE_DEBUG_INFO* Variables;
 };
 
 class TypeDebugInfoModule
@@ -700,7 +702,8 @@ private:
         {
             DIType* diType = m_diTypes[i];
             if ((diType != nullptr) &&
-                (diType->getTag() == DW_TAG_structure_type || diType->getTag() == DW_TAG_enumeration_type) &&
+                (diType->getTag() == DW_TAG_structure_type || diType->getTag() == DW_TAG_class_type ||
+                 diType->getTag() == DW_TAG_enumeration_type) &&
                 !diType->isForwardDecl())
             {
                 // We could optimize this by only including roots of strongly connected components.
@@ -867,6 +870,127 @@ void Llvm::initializeDebugVariables(CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo)
         }
         m_debugVariablesMap.Set(lclNum, debugVariable);
     }
+
+    initializeInlineeDebugVariables();
+}
+
+//------------------------------------------------------------------------
+// RecordInlineeLocals: Remember which locals of the root stand for the locals of an inlinee.
+//
+// Called by the inliner once an inline succeeded; the temporaries (and the arguments that got one) are described
+// for the debugger as variables of the inlined method, see "initializeInlineeDebugVariables".
+//
+// Arguments:
+//    inlineInfo - Information about the inline
+//
+void Llvm::RecordInlineeLocals(InlineInfo* inlineInfo)
+{
+    if (!_compiler->opts.compDbgInfo)
+    {
+        return;
+    }
+
+    if (m_inlineeLocals == nullptr)
+    {
+        m_inlineeLocals = new (_compiler->getAllocator(CMK_DebugInfo)) ArrayStack<InlineeLocalInfo>(
+            _compiler->getAllocator(CMK_DebugInfo));
+    }
+
+    InlineContext* inlineContext = inlineInfo->inlineContext;
+    for (unsigned argNum = 0; argNum < inlineInfo->argCnt; argNum++)
+    {
+        const InlArgInfo& argInfo = inlineInfo->inlArgInfo[argNum];
+        if (argInfo.argHasTmp)
+        {
+            m_inlineeLocals->Push({inlineContext, argNum, argInfo.argTmpNum, /* IsParameter */ true, 0});
+        }
+        else if (argInfo.argIsInvariant && (argInfo.arg != nullptr) && argInfo.arg->GetNode()->IsCnsIntOrI())
+        {
+            // The constant takes the place of the parameter in the body of the inlinee.
+            int64_t constant = argInfo.arg->GetNode()->AsIntConCommon()->IntegralValue();
+            m_inlineeLocals->Push({inlineContext, argNum, BAD_VAR_NUM, /* IsParameter */ true, constant});
+        }
+    }
+
+    unsigned localCount = inlineInfo->inlineCandidateInfo->methInfo.locals.numArgs;
+    for (unsigned localNum = 0; localNum < localCount; localNum++)
+    {
+        unsigned tmpNum = inlineInfo->lclTmpNum[localNum];
+        if (tmpNum != BAD_VAR_NUM)
+        {
+            m_inlineeLocals->Push({inlineContext, inlineInfo->argCnt + localNum, tmpNum, /* IsParameter */ false, 0});
+        }
+    }
+}
+
+//------------------------------------------------------------------------
+// initializeInlineeDebugVariables: Create the variables for the locals of inlined methods.
+//
+// The variables are scoped to the subprogram of the inlinee, and get located like those of the root: the locals
+// of the inlinee are locals of the root as far as the code is concerned.
+//
+void Llvm::initializeInlineeDebugVariables()
+{
+    if (m_inlineeLocals == nullptr)
+    {
+        return;
+    }
+
+    CompAllocator alloc = _compiler->getAllocator(CMK_DebugInfo);
+    m_inlineeLocalContextMap = new (alloc) InlineeLocalContextMap(alloc);
+
+    TypeDebugInfoModule* debugTypes = m_context->GetDebugTypes();
+    for (int i = 0; i < m_inlineeLocals->Height(); i++)
+    {
+        const InlineeLocalInfo& local = m_inlineeLocals->BottomRef(i);
+        InlineeDebugInfo* inlineeInfo = getInlineeDebugInfo(local.Context);
+        if (inlineeInfo == nullptr)
+        {
+            continue;
+        }
+
+        for (unsigned varIdx = 0; varIdx < inlineeInfo->VariableCount; varIdx++)
+        {
+            CORINFO_LLVM_VARIABLE_DEBUG_INFO* pVariableInfo = &inlineeInfo->Variables[varIdx];
+            if (pVariableInfo->VarNumber != local.VarNum)
+            {
+                continue;
+            }
+
+            DIType* debugType = debugTypes->GetEmittedType(pVariableInfo->Type);
+            DIFile* debugFile = inlineeInfo->Subprogram->getFile();
+            llvm::DILocalVariable* debugVariable;
+            if (local.IsParameter)
+            {
+                bool isThis = (local.VarNum == 0) && !strcmp(pVariableInfo->Name, "this");
+                DINode::DIFlags flags =
+                    isThis ? (DINode::FlagObjectPointer | DINode::FlagArtificial) : DINode::FlagZero;
+                debugVariable = m_diBuilder->createParameterVariable(
+                    inlineeInfo->Subprogram, pVariableInfo->Name, local.VarNum + 1, debugFile, 0, debugType, false, flags);
+            }
+            else
+            {
+                debugVariable = m_diBuilder->createAutoVariable(
+                    inlineeInfo->Subprogram, pVariableInfo->Name, debugFile, 0, debugType);
+            }
+
+            if (local.LclNum == BAD_VAR_NUM)
+            {
+                if (m_inlineeConstantParameters == nullptr)
+                {
+                    m_inlineeConstantParameters = new (alloc) ArrayStack<InlineeConstantParameter>(alloc);
+                }
+
+                m_inlineeConstantParameters->Push({debugVariable, local.Context, local.Constant});
+            }
+            else
+            {
+                m_debugVariablesMap.Set(local.LclNum, debugVariable);
+                m_inlineeLocalContextMap->Set(local.LclNum, local.Context);
+            }
+            break;
+        }
+    }
 }
 
 void Llvm::declareDebugVariables()
@@ -880,6 +1004,34 @@ void Llvm::declareDebugVariables()
     }
 
     declareDebugVariables(ROOT_FUNC_IDX, m_diFunction);
+    declareInlineeConstantParameters();
+}
+
+//------------------------------------------------------------------------
+// declareInlineeConstantParameters: Give the parameters of inlinees that were replaced by constants their values.
+//
+// The value holds in the whole of the inlined code: LLVM limits the range of the variable to that of its scope.
+//
+void Llvm::declareInlineeConstantParameters()
+{
+    if (m_inlineeConstantParameters == nullptr)
+    {
+        return;
+    }
+
+    llvm::Type* constantLlvmType = Type::getInt64Ty(m_context->Context);
+    for (int i = 0; i < m_inlineeConstantParameters->Height(); i++)
+    {
+        const InlineeConstantParameter& parameter = m_inlineeConstantParameters->BottomRef(i);
+        DISubprogram* inlineeFunction = getInlineeDebugInfo(parameter.Context)->Subprogram;
+        DILocation* callSite = getInlineeCallSiteLocation(parameter.Context);
+        DILocation* debugLocation = DILocation::get(m_context->Context, 0, 0, inlineeFunction,
+                                                    (callSite != nullptr) ? callSite : getArtificialDebugLocation());
+        llvm::DbgRecord* debugRecord = llvm::cast<llvm::DbgRecord*>(m_diBuilder->insertDbgValueIntrinsic(
+            llvm::ConstantInt::get(constantLlvmType, parameter.Constant, /* isSigned */ true), parameter.Variable,
+            m_diBuilder->createExpression(), debugLocation, _builder.GetInsertPoint()));
+        JITDUMPEXEC(displayValue(debugRecord));
+    }
 }
 
 //------------------------------------------------------------------------
@@ -887,12 +1039,9 @@ void Llvm::declareDebugVariables()
 //
 // Funclets can only see the locals that live on the shadow frame. We give
 // each funclet its own copies of the variables (scoped to its subprogram),
-// located via the shadow stack the funclet was called with.
-//
-// TODO-LLVM-DI: locals that live only in registers in the root method are not described in funclets, and the
-// filter shows no variables in optimized builds (its frame is the "original" shadow stack, which only holds the
-// locals that are always on the shadow frame). Describing them needs a location the funclet can compute from its
-// arguments.
+// located via the shadow stack the funclet was called with. The other locals
+// are described without a location: the funclet cannot know their values, but
+// the debugger lists them as optimized out.
 //
 void Llvm::declareDebugVariablesInFunclets()
 {
@@ -920,16 +1069,32 @@ void Llvm::declareDebugVariables(unsigned funcIdx, DISubprogram* diFunction)
     bool isFilter = isFunclet && (_compiler->funGetFunc(funcIdx)->funKind == FUNC_FILTER);
     Function* llvmFunc = getLlvmFunctionForIndex(funcIdx);
 
-    DILocation* debugLocation = DILocation::get(m_context->Context, 0, 0, diFunction);
+    DILocation* rootDebugLocation = DILocation::get(m_context->Context, 0, 0, diFunction);
     Value* spilledShadowStackAddr = nullptr;
     for (auto lcl : decltype(m_debugVariablesMap)::KeyValueIteration(&m_debugVariablesMap))
     {
         unsigned lclNum = lcl->GetKey();
         LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
-        if (_compiler->lvaInSsa(lclNum))
+        if (!isFunclet && _compiler->lvaInSsa(lclNum))
         {
-            // Managed with "assignDebugVariable".
+            // Managed with "assignDebugVariable". Funclets only see the locals with a home on the shadow frame,
+            // which includes the ones in SSA that the root spills to it.
             continue;
+        }
+
+        // The locals of inlinees belong to the root, and are located in the scope of the inlined call.
+        DILocation* debugLocation = rootDebugLocation;
+        InlineContext* inlineeContext;
+        if ((m_inlineeLocalContextMap != nullptr) && m_inlineeLocalContextMap->Lookup(lclNum, &inlineeContext))
+        {
+            if (isFunclet)
+            {
+                continue;
+            }
+
+            DILocation* callSite = getInlineeCallSiteLocation(inlineeContext);
+            debugLocation = DILocation::get(m_context->Context, 0, 0, getInlineeDebugInfo(inlineeContext)->Subprogram,
+                                            (callSite != nullptr) ? callSite : getArtificialDebugLocation());
         }
 
         Value* addressValue;
@@ -960,6 +1125,12 @@ void Llvm::declareDebugVariables(unsigned funcIdx, DISubprogram* diFunction)
                 spilledShadowStackAddr = _builder.CreateAlloca(getPtrLlvmType());
                 JITDUMPEXEC(displayValue(spilledShadowStackAddr));
                 Instruction* storeInst = _builder.CreateStore(shadowStackValue, spilledShadowStackAddr);
+                if (isFunclet)
+                {
+                    // The LLVM optimizations would otherwise promote the alloca to its value, the argument of the
+                    // funclet, which is not live in all of its code: the variables would have no location there.
+                    llvm::cast<llvm::StoreInst>(storeInst)->setVolatile(true);
+                }
                 JITDUMPEXEC(displayValue(storeInst));
             }
 
@@ -979,11 +1150,16 @@ void Llvm::declareDebugVariables(unsigned funcIdx, DISubprogram* diFunction)
         {
             addressValue = getLocalAddr(lclNum);
         }
+        else if (isFunclet)
+        {
+            // Not on the shadow frame: the local is out of reach of the funclet.
+            addressValue = nullptr;
+        }
         else
         {
             continue;
         }
-        if (_compiler->lvaIsImplicitByRefLocal(lclNum))
+        if ((addressValue != nullptr) && _compiler->lvaIsImplicitByRefLocal(lclNum))
         {
             diExpression.Push(DW_OP_deref);
         }
@@ -994,20 +1170,31 @@ void Llvm::declareDebugVariables(unsigned funcIdx, DISubprogram* diFunction)
             if (debugVariable->getArg() != 0)
             {
                 debugVariable = m_diBuilder->createParameterVariable(diFunction, debugVariable->getName(),
-                    debugVariable->getArg(), debugVariable->getFile(), 0, debugVariable->getType(), false,
-                    debugVariable->getFlags());
+                    debugVariable->getArg(), debugVariable->getFile(), 0, debugVariable->getType(),
+                    /* AlwaysPreserve */ true, debugVariable->getFlags());
             }
             else
             {
                 debugVariable = m_diBuilder->createAutoVariable(diFunction, debugVariable->getName(),
-                    debugVariable->getFile(), 0, debugVariable->getType(), false, debugVariable->getFlags());
+                    debugVariable->getFile(), 0, debugVariable->getType(), /* AlwaysPreserve */ true,
+                    debugVariable->getFlags());
             }
         }
 
         DIExpression* debugExpression = m_diBuilder->createExpression(AsRef(diExpression));
         llvm::DbgRecord* debugRecord;
-        debugRecord = llvm::cast<llvm::DbgRecord*>(m_diBuilder->insertDeclare(
-            addressValue, debugVariable, debugExpression, debugLocation, _builder.GetInsertPoint()));
+        if (addressValue == nullptr)
+        {
+            // A poison value is "optimized out" in the DWARF.
+            debugRecord = llvm::cast<llvm::DbgRecord*>(m_diBuilder->insertDbgValueIntrinsic(
+                llvm::PoisonValue::get(getPtrLlvmType()), debugVariable, debugExpression, debugLocation,
+                _builder.GetInsertPoint()));
+        }
+        else
+        {
+            debugRecord = llvm::cast<llvm::DbgRecord*>(m_diBuilder->insertDeclare(
+                addressValue, debugVariable, debugExpression, debugLocation, _builder.GetInsertPoint()));
+        }
         JITDUMP("Declaring V%02u:\n", lclNum);
         JITDUMPEXEC(displayValue(debugRecord));
     }
@@ -1025,11 +1212,35 @@ void Llvm::assignDebugVariable(unsigned lclNum, Value* value)
             ? m_diBuilder->createExpression({DW_OP_deref})
             : m_diBuilder->createExpression();
 
-        // The location must be in the same subprogram as the variable, not in an inlinee.
+        // The location must be in the same subprogram as the variable. That is the root, or the inlinee that the
+        // variable is a local of: its location is the one of the inlinee's code, if the current one is.
         DILocation* debugLocation = getCurrentOrArtificialDebugLocation();
-        while (debugLocation->getInlinedAt() != nullptr)
+        InlineContext* inlineeContext;
+        if ((m_inlineeLocalContextMap != nullptr) && m_inlineeLocalContextMap->Lookup(lclNum, &inlineeContext))
         {
-            debugLocation = debugLocation->getInlinedAt();
+            DISubprogram* inlineeFunction = getInlineeDebugInfo(inlineeContext)->Subprogram;
+            DILocation* callSite = getInlineeCallSiteLocation(inlineeContext);
+            callSite = (callSite != nullptr) ? callSite : getArtificialDebugLocation();
+            DILocation* inlineeLocation = nullptr;
+            for (DILocation* location = debugLocation; location != nullptr; location = location->getInlinedAt())
+            {
+                if ((location->getScope()->getSubprogram() == inlineeFunction) && (location->getInlinedAt() == callSite))
+                {
+                    inlineeLocation = location;
+                    break;
+                }
+            }
+
+            debugLocation = (inlineeLocation != nullptr)
+                ? inlineeLocation
+                : DILocation::get(m_context->Context, 0, 0, inlineeFunction, callSite);
+        }
+        else
+        {
+            while (debugLocation->getInlinedAt() != nullptr)
+            {
+                debugLocation = debugLocation->getInlinedAt();
+            }
         }
 
         llvm::DbgRecord* debugRecord;
@@ -1133,6 +1344,8 @@ InlineeDebugInfo* Llvm::getInlineeDebugInfo(InlineContext* inlineContext)
         pInlineeInfo->Files = debugFiles;
         pInlineeInfo->LineNumberCount = info.LineNumberCount;
         pInlineeInfo->LineNumbers = info.SortedLineNumbers;
+        pInlineeInfo->VariableCount = info.VariableCount;
+        pInlineeInfo->Variables = info.Variables;
     }
 
     m_inlineeDebugInfoMap->Set(inlineContext, pInlineeInfo);
@@ -1197,22 +1410,16 @@ DILocation* Llvm::getDebugLocation(const DebugInfo& debugInfo)
             lineNumber->LineNumber, getCurrentDebugFunction(), m_diFiles[lineNumber->DocumentIndex]);
     }
 
-    // Note that we use the location of the statement containing the call; the "actual call offset" is not
-    // reliably available in release builds of the Jit.
-    // TODO-LLVM-DI: locals of inlined methods are not described, only their code and line table are.
-    DebugInfo callSiteDebugInfo;
-    debugInfo.GetParent(&callSiteDebugInfo);
-
     InlineeDebugInfo* pInlineeInfo = getInlineeDebugInfo(inlineContext);
+    DILocation* callSiteLocation = getInlineeCallSiteLocation(inlineContext);
     if ((pInlineeInfo == nullptr) || !ilLocation.IsValid())
     {
-        return getDebugLocation(callSiteDebugInfo);
+        return callSiteLocation;
     }
 
-    // "inlinedAt" must be present for code in inlinees. The statement containing the call does not always have a
-    // valid location; in that case, use the current location if it is in the caller (it then usually is that of
-    // the enclosing statement), otherwise fall back to an artificial location.
-    DILocation* callSiteLocation = getDebugLocation(callSiteDebugInfo);
+    // "inlinedAt" must be present for code in inlinees. The call does not always have a valid location; in that
+    // case, use the current location if it is in the caller (it then usually is that of the enclosing statement),
+    // otherwise fall back to an artificial location.
     if (callSiteLocation == nullptr)
     {
         InlineContext* callerContext = inlineContext->GetParent();
@@ -1243,6 +1450,77 @@ DILocation* Llvm::getDebugLocation(const DebugInfo& debugInfo)
         getLineNumberForILOffset(pInlineeInfo->LineNumbers, pInlineeInfo->LineNumberCount, ilLocation.GetOffset());
     return getDebugLocation(lineNumber->LineNumber, pInlineeInfo->Subprogram, pInlineeInfo->Files[lineNumber->DocumentIndex],
                             callSiteLocation);
+}
+
+//------------------------------------------------------------------------
+// getInlineeCallSiteLocation: Get the DWARF location of the call that was inlined.
+//
+// This is the "inlinedAt" of the inlinee's code and variables. It is the location of the statement that contains
+// the call: the IL offset of the call itself that the inliner has is not reliably set (see "InlineCandidateInfo").
+//
+// Arguments:
+//    inlineContext - The (non-root) inline context
+//
+// Return Value:
+//    The location, or "nullptr" if the call has no meaningful location.
+//
+DILocation* Llvm::getInlineeCallSiteLocation(InlineContext* inlineContext)
+{
+    assert(!inlineContext->IsRoot());
+    return getDebugLocation(DebugInfo(inlineContext->GetParent(), inlineContext->GetLocation()));
+}
+
+//------------------------------------------------------------------------
+// getCallDebugLocation: Get the DWARF location of a call.
+//
+// Arguments:
+//    call - The call
+//
+// Return Value:
+//    The location of the call instruction, which can differ from the one of the statement containing it;
+//    "nullptr" if the call has none.
+//
+DILocation* Llvm::getCallDebugLocation(GenTreeCall* call)
+{
+    if ((m_diFunction == nullptr) || (call->gtCallILOffset == BAD_IL_OFFSET))
+    {
+        return nullptr;
+    }
+
+    return getDebugLocation(
+        DebugInfo(call->gtInlineContext, ILLocation(call->gtCallILOffset, ICorDebugInfo::CALL_INSTRUCTION)));
+}
+
+//------------------------------------------------------------------------
+// getDebugLocationForHandler: Get the DWARF location to use for the code that runs a handler.
+//
+// This is the location of the first code of the handler. It must not be line zero ("not user code"): when LLVM
+// inlines a funclet into the code that calls it, the call site is where the funclet's frame is attributed to.
+//
+// Arguments:
+//    ehDsc - The EH region
+//
+// Return Value:
+//    The location; artificial if the handler has none.
+//
+DILocation* Llvm::getDebugLocationForHandler(EHblkDsc* ehDsc)
+{
+    for (BasicBlock* block : _compiler->Blocks(ehDsc->ebdHndBeg, ehDsc->ebdHndLast))
+    {
+        for (GenTree* node : LIR::AsRange(block))
+        {
+            if (node->OperIs(GT_IL_OFFSET))
+            {
+                DILocation* location = getDebugLocation(node->AsILOffset()->gtStmtDI);
+                if (location != nullptr)
+                {
+                    return location;
+                }
+            }
+        }
+    }
+
+    return getArtificialDebugLocation();
 }
 
 //------------------------------------------------------------------------

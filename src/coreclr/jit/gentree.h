@@ -5963,6 +5963,10 @@ struct GenTreeCall final : public GenTree
     IL_OFFSET gtRawILOffset;
 #endif // defined(DEBUG)
 
+#ifdef TARGET_LLVM
+    IL_OFFSET gtCallILOffset; // NAOT-LLVM: the IL offset of the call, for its line in the DWARF line table.
+#endif // TARGET_LLVM
+
     class InlineContext* gtInlineContext;
 
     bool IsHelperCall() const
