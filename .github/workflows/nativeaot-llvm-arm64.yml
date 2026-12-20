@@ -77,7 +77,7 @@ jobs:
           gh run download "$RUN_ID" --name build-id --dir build-id
           version_arg=$(tr -d ' \r\n' < build-id/version-arg)
           echo "run-id=$RUN_ID" >> "$GITHUB_OUTPUT"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
           echo "build-id=$(tr -d ' \r\n' < build-id/build-id)" >> "$GITHUB_OUTPUT"
           echo "version-arg=$version_arg" >> "$GITHUB_OUTPUT"
           # The run of a tag has the tag as its branch.
