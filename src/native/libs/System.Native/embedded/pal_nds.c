@@ -12,6 +12,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "pal_compiler.h"
+
 // FileStatus and DirectoryEntry from pal_io.h.
 typedef struct
 {
@@ -40,7 +42,7 @@ static const struct { int code; int pal; } errors[] =
     {EROFS, 72}, {ESPIPE, 73}, {EXDEV, 79}
 };
 
-int32_t SystemNative_ConvertErrorPlatformToPal(int32_t code)
+PALEXPORT int32_t SystemNative_ConvertErrorPlatformToPal(int32_t code)
 {
     if (!code) return 0;
     for (size_t i = 0; i < sizeof(errors)/sizeof(errors[0]); i++)
@@ -48,7 +50,7 @@ int32_t SystemNative_ConvertErrorPlatformToPal(int32_t code)
     return 0x1ffff;
 }
 
-int32_t SystemNative_ConvertErrorPalToPlatform(int32_t pal)
+PALEXPORT int32_t SystemNative_ConvertErrorPalToPlatform(int32_t pal)
 {
     if (!pal) return 0;
     for (size_t i = 0; i < sizeof(errors)/sizeof(errors[0]); i++)
@@ -56,7 +58,7 @@ int32_t SystemNative_ConvertErrorPalToPlatform(int32_t pal)
     return EINVAL;
 }
 
-const char* SystemNative_StrErrorR(int32_t code, char* buffer, int32_t size)
+PALEXPORT const char* SystemNative_StrErrorR(int32_t code, char* buffer, int32_t size)
 {
     if (!buffer || size <= 0) return NULL;
     const char* text = strerror(code);
@@ -74,7 +76,7 @@ static int fail(int code)
     return -1;
 }
 
-intptr_t SystemNative_Open(const char* path, int32_t flags, int32_t mode)
+PALEXPORT intptr_t SystemNative_Open(const char* path, int32_t flags, int32_t mode)
 {
     // PAL_O_CLOEXEC and PAL_O_NOFOLLOW are implicit (no exec or symlinks).
     if ((flags & 15) > 2 || (flags & ~0x2ff)) return fail(EINVAL);
@@ -87,10 +89,10 @@ intptr_t SystemNative_Open(const char* path, int32_t flags, int32_t mode)
     return fd;
 }
 
-int32_t SystemNative_Close(intptr_t fd) { return close((int)fd); }
-int32_t SystemNative_Unlink(const char* path) { return unlink(path); }
+PALEXPORT int32_t SystemNative_Close(intptr_t fd) { return close((int)fd); }
+PALEXPORT int32_t SystemNative_Unlink(const char* path) { return unlink(path); }
 
-int32_t SystemNative_Read(intptr_t fd, void* buffer, int32_t size)
+PALEXPORT int32_t SystemNative_Read(intptr_t fd, void* buffer, int32_t size)
 {
     if (size < 0) return fail(EINVAL);
     ssize_t result;
@@ -98,12 +100,12 @@ int32_t SystemNative_Read(intptr_t fd, void* buffer, int32_t size)
     return (int32_t)result;
 }
 
-int32_t SystemNative_ReadFromNonblocking(intptr_t fd, void* buffer, int32_t size)
+PALEXPORT int32_t SystemNative_ReadFromNonblocking(intptr_t fd, void* buffer, int32_t size)
 {
     return SystemNative_Read(fd, buffer, size);
 }
 
-int32_t SystemNative_Write(intptr_t fd, const void* buffer, int32_t size)
+PALEXPORT int32_t SystemNative_Write(intptr_t fd, const void* buffer, int32_t size)
 {
     if (size < 0) return fail(EINVAL);
     ssize_t result;
@@ -111,14 +113,14 @@ int32_t SystemNative_Write(intptr_t fd, const void* buffer, int32_t size)
     return (int32_t)result;
 }
 
-int64_t SystemNative_LSeek(intptr_t fd, int64_t offset, int32_t whence)
+PALEXPORT int64_t SystemNative_LSeek(intptr_t fd, int64_t offset, int32_t whence)
 {
     if (whence < 0 || whence > 2) return fail(EINVAL);
     if ((off_t)offset != offset) return fail(EOVERFLOW);
     return lseek((int)fd, (off_t)offset, whence == 0 ? SEEK_SET : whence == 1 ? SEEK_CUR : SEEK_END);
 }
 
-int32_t SystemNative_PRead(intptr_t fd, void* buffer, int32_t size, int64_t offset)
+PALEXPORT int32_t SystemNative_PRead(intptr_t fd, void* buffer, int32_t size, int64_t offset)
 {
     if (offset < 0 || size < 0) return fail(EINVAL);
     off_t pos = lseek((int)fd, 0, SEEK_CUR);
@@ -130,7 +132,7 @@ int32_t SystemNative_PRead(intptr_t fd, void* buffer, int32_t size, int64_t offs
     return n;
 }
 
-int32_t SystemNative_FTruncate(intptr_t fd, int64_t length)
+PALEXPORT int32_t SystemNative_FTruncate(intptr_t fd, int64_t length)
 {
     if (length < 0) return fail(EINVAL);
     if ((off_t)length != length) return fail(EOVERFLOW);
@@ -144,7 +146,7 @@ static void status(FileStatus* output, const struct stat* s)
         .Dev = s->st_dev, .RDev = s->st_rdev, .Ino = s->st_ino, .HardLinkCount = s->st_nlink};
 }
 
-int32_t SystemNative_Stat(const char* path, FileStatus* output)
+PALEXPORT int32_t SystemNative_Stat(const char* path, FileStatus* output)
 {
     struct stat s;
     if (stat(path, &s)) return -1;
@@ -152,9 +154,9 @@ int32_t SystemNative_Stat(const char* path, FileStatus* output)
     return 0;
 }
 
-int32_t SystemNative_LStat(const char* path, FileStatus* output) { return SystemNative_Stat(path, output); }
+PALEXPORT int32_t SystemNative_LStat(const char* path, FileStatus* output) { return SystemNative_Stat(path, output); }
 
-int32_t SystemNative_FStat(intptr_t fd, FileStatus* output)
+PALEXPORT int32_t SystemNative_FStat(intptr_t fd, FileStatus* output)
 {
     struct stat s;
     if (fstat((int)fd, &s)) return -1;
@@ -162,10 +164,10 @@ int32_t SystemNative_FStat(intptr_t fd, FileStatus* output)
     return 0;
 }
 
-DIR* SystemNative_OpenDir(const char* path) { return opendir(path); }
-int32_t SystemNative_CloseDir(DIR* dir) { return closedir(dir); }
+PALEXPORT DIR* SystemNative_OpenDir(const char* path) { return opendir(path); }
+PALEXPORT int32_t SystemNative_CloseDir(DIR* dir) { return closedir(dir); }
 
-int32_t SystemNative_ReadDir(DIR* dir, DirectoryEntry* output)
+PALEXPORT int32_t SystemNative_ReadDir(DIR* dir, DirectoryEntry* output)
 {
     *output = (DirectoryEntry){0};
     errno = 0;
@@ -175,14 +177,14 @@ int32_t SystemNative_ReadDir(DIR* dir, DirectoryEntry* output)
     return 0;
 }
 
-char* SystemNative_GetCwd(char* buffer, int32_t size)
+PALEXPORT char* SystemNative_GetCwd(char* buffer, int32_t size)
 {
     if (size > 0) return getcwd(buffer, (size_t)size);
     errno = EINVAL;
     return NULL;
 }
 
-int32_t SystemNative_FcntlGetIsNonBlocking(intptr_t fd, int32_t* result)
+PALEXPORT int32_t SystemNative_FcntlGetIsNonBlocking(intptr_t fd, int32_t* result)
 {
     if (!result) return SystemNative_ConvertErrorPlatformToPal(EFAULT);
     *result = 0;
@@ -191,67 +193,67 @@ int32_t SystemNative_FcntlGetIsNonBlocking(intptr_t fd, int32_t* result)
 }
 
 // FAT and NitroFS have no POSIX locks, links, users or preallocation.
-uint32_t SystemNative_FileSystemSupportsLocking(intptr_t fd, int32_t operation, int32_t writeAccess)
+PALEXPORT uint32_t SystemNative_FileSystemSupportsLocking(intptr_t fd, int32_t operation, int32_t writeAccess)
 {
     (void)fd; (void)operation; (void)writeAccess;
     return 0;
 }
 
-int32_t SystemNative_FLock(intptr_t fd, int32_t operation)
+PALEXPORT int32_t SystemNative_FLock(intptr_t fd, int32_t operation)
 {
     (void)fd; (void)operation;
     return fail(ENOTSUP);
 }
 
-int32_t SystemNative_FAllocate(intptr_t fd, int64_t offset, int64_t length)
+PALEXPORT int32_t SystemNative_FAllocate(intptr_t fd, int64_t offset, int64_t length)
 {
     (void)fd; (void)offset; (void)length;
     return fail(EOPNOTSUPP);
 }
 
-int32_t SystemNative_PosixFAdvise(intptr_t fd, int64_t offset, int64_t length, int32_t advice)
+PALEXPORT int32_t SystemNative_PosixFAdvise(intptr_t fd, int64_t offset, int64_t length, int32_t advice)
 {
     (void)fd; (void)offset; (void)length; (void)advice;
     return ENOTSUP;
 }
 
-int32_t SystemNative_ReadLink(const char* path, char* buffer, int32_t size)
+PALEXPORT int32_t SystemNative_ReadLink(const char* path, char* buffer, int32_t size)
 {
     (void)buffer; (void)size;
     struct stat s;
     return stat(path, &s) ? -1 : fail(EINVAL);
 }
 
-int32_t SystemNative_CanGetHiddenFlag(void) { return 0; }
-int32_t SystemNative_LChflagsCanSetHiddenFlag(void) { return 0; }
-uint32_t SystemNative_GetEUid(void) { return 0; }
-uint32_t SystemNative_GetEGid(void) { return 0; }
-int32_t SystemNative_GetGroups(int32_t count, uint32_t* groups)
+PALEXPORT int32_t SystemNative_CanGetHiddenFlag(void) { return 0; }
+PALEXPORT int32_t SystemNative_LChflagsCanSetHiddenFlag(void) { return 0; }
+PALEXPORT uint32_t SystemNative_GetEUid(void) { return 0; }
+PALEXPORT uint32_t SystemNative_GetEGid(void) { return 0; }
+PALEXPORT int32_t SystemNative_GetGroups(int32_t count, uint32_t* groups)
 {
     (void)groups;
     return count < 0 ? fail(EINVAL) : 0;
 }
 
-char* SystemNative_GetProcessPath(void)
+PALEXPORT char* SystemNative_GetProcessPath(void)
 {
     errno = ENOTSUP;
     return NULL;
 }
 
 // No shared object loader. A host may supply a static symbol registry instead.
-__attribute__((weak)) void* SystemNative_LoadLibrary(const char* name)
+__attribute__((weak)) PALEXPORT void* SystemNative_LoadLibrary(const char* name)
 {
     (void)name;
     errno = ENOTSUP;
     return NULL;
 }
 
-__attribute__((weak)) void* SystemNative_GetProcAddress(void* handle, const char* name)
+__attribute__((weak)) PALEXPORT void* SystemNative_GetProcAddress(void* handle, const char* name)
 {
     (void)handle; (void)name;
     errno = ENOTSUP;
     return NULL;
 }
 
-__attribute__((weak)) void* SystemNative_GetLoadLibraryError(void) { return (void*)"DS supports static linking only"; }
-__attribute__((weak)) void SystemNative_FreeLibrary(void* handle) { (void)handle; }
+__attribute__((weak)) PALEXPORT void* SystemNative_GetLoadLibraryError(void) { return (void*)"DS supports static linking only"; }
+__attribute__((weak)) PALEXPORT void SystemNative_FreeLibrary(void* handle) { (void)handle; }
