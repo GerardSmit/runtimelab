@@ -55,7 +55,7 @@ try
 
     foreach ($Project in 'PInvoke', 'SharedLibrary', 'WasmThreads', 'WasmThreads/GcPollLoops',
              'Exceptions', 'UnitTests', 'Reflection', 'DynamicGenerics', 'FrameworkStrings/Baseline',
-             'StackTraceMetadata', 'Preinitialization', 'LlvmDiagnostics')
+             'StackTraceMetadata', 'Preinitialization', 'LlvmDiagnostics', 'LlvmCodegen')
     {
         Test-NativeProject $Project
     }
