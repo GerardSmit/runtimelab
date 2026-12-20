@@ -133,7 +133,7 @@ static void record(unsigned event)
 #ifndef OVERLAY_TEST
 static OVERLAY_THREAD owner GATE_DATA;
 
-static bool claim_context(void)
+static inline bool claim_context(void)
 {
     OVERLAY_THREAD current = overlay_current_thread();
     if (!overlay_thread_mode() || (owner && owner != current))
@@ -142,7 +142,7 @@ static bool claim_context(void)
     return true;
 }
 
-static bool owns_context(void)
+static inline bool owns_context(void)
 {
     return overlay_thread_mode() && owner == overlay_current_thread();
 }
