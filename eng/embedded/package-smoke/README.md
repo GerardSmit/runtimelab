@@ -60,9 +60,9 @@ The host ends its output with `PackageSmoke exit <code>`.
 generics, interface dispatch, strings, Int64 math and P/Invoke. For consoles
 with an emulator runner in [eng/embedded/emulator](../emulator) (the DS, with
 melonDS), one command builds, links and runs the tests that the runner lists
-and checks for exit code 100. On the DS that is Hello, linked with a 1152 KiB
-window (`emulator_link` in the runner); PackageSmoke does not fit in the DS
-RAM with its threads yet (#571). It needs the same ILC, SDK and console toolchain as above,
+and checks for exit code 100. On the DS those are Hello, with the host's
+default window of 960 KiB, and PackageSmoke, with a 1024 KiB window
+(`emulator_link` in the runner). It needs the same ILC, SDK and console toolchain as above,
 Xvfb, and the system packages that `emulator_packages` in the runner lists.
 CI runs it after the SDK build.
 
