@@ -35,7 +35,7 @@ class Publish(unittest.TestCase):
     def publish(self, mode, error=None, **options):
         before = self.rom.read_bytes() if self.rom.exists() else None
         env = dict(os.environ, OUT=str(self.out), NDS_CODE_MODE=mode, ISA_STRICT='ON',
-                   NDS_DRIVER='', NDS_NITROFS='', NDS_WINDOW_KB='',
+                   NDS_DRIVER='', NDS_NITROFS='', NDS_WINDOW_KB='', NDS_ROM_FILENAME='',
                    NDS_OVERLAY_RULES=str(self.rules), CONCURRENCY='OFF', SMOKE_THREAD_STRESS='OFF',
                    NDS_RUNTIME_RESERVE='16384', NDSTOOL='ndstool')
         env.update(options)
@@ -59,6 +59,7 @@ class Publish(unittest.TestCase):
 
     def test_planning(self):
         self.publish('Plan')
+        self.publish('Overlay', 'NDS140', NDS_ROM_FILENAME='../app.nds')
         self.publish('Overlay', 'NDS150', CONCURRENCY='ON')
         self.publish('Plan', 'NDS150', SMOKE_THREAD_STRESS='ON')
         for error, changes in [

@@ -120,7 +120,11 @@ case $os in
                     arm-none-eabi-gcc "${flags[@]}" -c "$overlay/gate.S" -o banks/gate.o
                     arm-none-eabi-gcc "${flags[@]}" -c banks/entries.S -o banks/entries.o
                     libs=(banks/entries.o banks/gate.o banks/loader.o "${libs[@]}")
-                    defines+=(-DNDS_OVERLAYS)
+                    image=${NDS_ROM_FILENAME:-app.nds}
+                    [[ $image =~ ^[[:alnum:]_-][[:alnum:]_.-]*\.[nN][dD][sS]$ && ${#image} -le 127 ]] ||
+                        { echo "NDS140 expected a root .nds filename in NDS_ROM_FILENAME" >&2; exit 1; }
+                    defines+=(-DNDS_OVERLAYS "-DNDS_ROM_PATH=\"fat:/$image\"")
+                    if [[ -z ${NDS_DRIVER:-} ]]; then libs+=(-lfat); fi
                     rom=(-d banks/rom)
                     ;;
                 *) echo "NDS_CODE_MODE must be Static, Plan or Overlay" >&2; exit 1 ;;

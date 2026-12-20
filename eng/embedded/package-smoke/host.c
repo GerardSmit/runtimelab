@@ -157,7 +157,13 @@ int main(void)
     consoleDemoInit();
     tickInit();
 #ifdef NDS_OVERLAYS
+    extern int nds_prepare_storage(const char*);
     extern void nds_preload(void);
+    if (!nds_prepare_storage(NDS_ROM_PATH))
+    {
+        smoke_result = -3;
+        for (;;) swiWaitForVBlank();
+    }
     nds_preload();
 #endif
 #elif defined(WUT) && !defined(WIIU_HEADLESS)

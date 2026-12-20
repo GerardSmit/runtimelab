@@ -9,6 +9,11 @@
 #include <calico/system/tick.h>
 #include <calico/nds/nitrorom.h>
 #include <calico/arm/cache.h>
+#include <dvm.h>
+#include <stdio.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include "storage.h"
 #define PROFILE_CLOCK() ((unsigned)tickGetCount())
 #else
 #define PROFILE_CLOCK() 0u

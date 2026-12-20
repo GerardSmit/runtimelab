@@ -183,6 +183,13 @@ class TestPlanner(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'NDS110'):
                 banks.prefetch_layout(hints, entries, names)
 
+    def test_storage_boot(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/('storage.exe' if sys.platform == 'win32' else 'storage')
+            cc = shutil.which('cc') or shutil.which('clang') or 'cc'
+            subprocess.run([cc, '-Wall', '-Wextra', '-Werror', HERE/'storage.c', '-o', path], check=True)
+            subprocess.run([path], check=True, stdout=subprocess.PIPE)
+
     def test_native_loader(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/('cache.exe' if sys.platform == 'win32' else 'cache')
