@@ -722,6 +722,11 @@ bool Compiler::fgExpandThreadLocalAccessForCallNativeAOT(BasicBlock** pBlock, St
 
     // See comments near finalLclNum above regarding TYP_REF
     GenTree* tlsRootVal = gtNewIndir(TYP_REF, tlsRootAddrUse, GTF_IND_NONFAULTING | GTF_IND_INVARIANT);
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: the slow helper stores the root, so LLVM must not keep an earlier load of it ("!invariant.load") across
+    // the helper call: a later access would call the helper again and register the same root twice.
+    tlsRootVal->gtFlags &= ~GTF_IND_INVARIANT;
+#endif // TARGET_LLVM
 
     GenTree* tlsRootDef = gtNewStoreLclVarNode(finalLclNum, tlsRootVal);
 
