@@ -308,6 +308,25 @@ struct LlvmBlockRange;
 struct EHRegionInfo;
 struct FunctionInfo;
 struct InlineeDebugInfo;
+struct InlineInfo;
+
+// A local of an inlined method that has a temporary in the root: the IL variable number is that of the inlinee.
+struct InlineeLocalInfo
+{
+    InlineContext* Context;
+    unsigned VarNum;
+    unsigned LclNum; // BAD_VAR_NUM for a constant parameter, which has no local.
+    bool IsParameter;
+    int64_t Constant;
+};
+
+// A parameter of an inlined method that the inliner replaced by a constant.
+struct InlineeConstantParameter
+{
+    llvm::DILocalVariable* Variable;
+    InlineContext* Context;
+    int64_t Constant;
+};
 
 class TypeDebugInfoModule;
 // The regions of memory that LLVM is told apart by type-based alias metadata. Two accesses tagged with different
@@ -435,6 +454,10 @@ private:
     JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, llvm::DILocalVariable*> m_debugVariablesMap;
     using InlineeDebugInfoMap = JitHashTable<InlineContext*, JitPtrKeyFuncs<InlineContext>, InlineeDebugInfo*>;
     InlineeDebugInfoMap* m_inlineeDebugInfoMap = nullptr;
+    ArrayStack<InlineeLocalInfo>* m_inlineeLocals = nullptr; // Recorded by the inliner, see "RecordInlineeLocals".
+    using InlineeLocalContextMap = JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, InlineContext*>;
+    InlineeLocalContextMap* m_inlineeLocalContextMap = nullptr; // Root local number -> the inline context of the local.
+    ArrayStack<InlineeConstantParameter>* m_inlineeConstantParameters = nullptr;
     unsigned m_lineNumberCount;
     CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* m_lineNumbers;
     llvm::DIFile** m_diFiles = nullptr; // Indexed by "CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO::DocumentIndex".
@@ -567,6 +590,7 @@ private:
 public:
     void AddUnhandledExceptionHandler();
     bool NeedsSingleEntryTryRegions() const;
+    void RecordInlineeLocals(InlineInfo* inlineInfo);
     void MarkLoopsForGcPolls();
     bool isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree);
     void InsertEntryGcPoll();
@@ -946,6 +970,8 @@ private:
     void initializeDebugInfo();
     void initializeDebugFunclets();
     void initializeDebugVariables(CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo);
+    void initializeInlineeDebugVariables();
+    void declareInlineeConstantParameters();
 
     void declareDebugVariables();
     void declareDebugVariablesInFunclets();
@@ -957,6 +983,9 @@ private:
     static CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* getLineNumberForILOffset(
         CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* lineNumbers, unsigned lineNumberCount, unsigned ilOffset);
     InlineeDebugInfo* getInlineeDebugInfo(InlineContext* inlineContext);
+    llvm::DILocation* getInlineeCallSiteLocation(InlineContext* inlineContext);
+    llvm::DILocation* getCallDebugLocation(GenTreeCall* call);
+    llvm::DILocation* getDebugLocationForHandler(EHblkDsc* ehDsc);
     llvm::DISubprogram* getCurrentDebugFunction();
     llvm::DILocation* getDebugLocation(const DebugInfo& debugInfo);
     llvm::DILocation* getDebugLocation(

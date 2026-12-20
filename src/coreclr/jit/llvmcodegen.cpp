@@ -1058,8 +1058,9 @@ void Llvm::generateUnwindBlocks()
         LlvmBlockRange unwindLlvmBlocks(unwindLlvmBlock);
         setCurrentEmitContext(funcIdx, ehDsc->ebdEnclosingTryIndex, ehIndex, &unwindLlvmBlocks);
 
-        // There is no meaningful source location we can attach to the unwind blocks. None of them are "user" code.
-        _builder.SetCurrentDebugLocation(getArtificialDebugLocation());
+        // The unwind blocks are not "user" code, but when LLVM inlines the funclets they call, the frames of the
+        // funclets show the line of the call: use the one of the handler, not line zero.
+        _builder.SetCurrentDebugLocation(m_diFunction != nullptr ? getDebugLocationForHandler(ehDsc) : nullptr);
 
         // Set up entry to the native "catch".
         if (model == CORINFO_LLVM_EH_NATIVE)
@@ -1634,8 +1635,23 @@ void Llvm::visitNode(GenTree* node)
             buildRotate(node->AsOp());
             break;
         case GT_CALL:
+        {
+            // A call can be on another line than the statement containing it.
+            llvm::DebugLoc statementLocation = _builder.getCurrentDebugLocation();
+            llvm::DILocation* callLocation = getCallDebugLocation(node->AsCall());
+            if (callLocation != nullptr)
+            {
+                _builder.SetCurrentDebugLocation(callLocation);
+            }
+
             buildCall(node->AsCall());
-            break;
+
+            if (callLocation != nullptr)
+            {
+                _builder.SetCurrentDebugLocation(statementLocation);
+            }
+        }
+        break;
         case GT_CAST:
             buildCast(node->AsCast());
             break;

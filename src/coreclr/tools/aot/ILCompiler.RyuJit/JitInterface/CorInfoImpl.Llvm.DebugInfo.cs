@@ -58,9 +58,13 @@ namespace Internal.JitInterface
                 return;
             }
 
-            MethodIL methodIL = (MethodIL)HandleToObject(_methodScope);
+            GetVariableDebugInfo(method, (MethodIL)HandleToObject(_methodScope), _debugInfo, pInfo);
+        }
+
+        private void GetVariableDebugInfo(MethodDesc method, MethodIL methodIL, MethodDebugInformation debugInfo, CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo)
+        {
             IEnumerable<DebugVarInfoMetadata> debugVars =
-                GetDebugVarsForMethod(method, methodIL.GetLocals(), static l => l.Type, _debugInfo, out uint variableCount);
+                GetDebugVarsForMethod(method, methodIL.GetLocals(), static l => l.Type, debugInfo, out uint variableCount);
 
             int i = 0;
             CORINFO_LLVM_VARIABLE_DEBUG_INFO[] variables = new CORINFO_LLVM_VARIABLE_DEBUG_INFO[variableCount];
@@ -74,7 +78,7 @@ namespace Internal.JitInterface
                 if (info.VarNumber == 0 && !method.Signature.IsStatic)
                 {
                     // We emit special types for async state machines (see also "ObjectWriter.EmitDebugVar").
-                    variableTypeIndex = _debugInfo.IsStateMachineMoveNextMethod
+                    variableTypeIndex = debugInfo.IsStateMachineMoveNextMethod
                         ? DebugTypes.GetStateMachineThisVariableTypeIndex(method.OwningType)
                         : DebugTypes.GetThisTypeIndex(method.OwningType);
                 }
@@ -90,7 +94,6 @@ namespace Internal.JitInterface
             pInfo->Variables = (CORINFO_LLVM_VARIABLE_DEBUG_INFO*)GetPin(variables);
         }
 
-        // Unlike for the root method, we only provide the location information (no variables) for inlinees.
         private void GetDebugInfoForInlinee(CORINFO_METHOD_STRUCT_* inlinee, CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo)
         {
             *pInfo = default;
@@ -108,7 +111,11 @@ namespace Internal.JitInterface
 
             try
             {
-                GetLineNumberDebugInfo(method, _compilation.GetDebugInfo(methodIL), pInfo);
+                MethodDebugInformation debugInfo = _compilation.GetDebugInfo(methodIL);
+                if (GetLineNumberDebugInfo(method, debugInfo, pInfo))
+                {
+                    GetVariableDebugInfo(method, methodIL, debugInfo, pInfo);
+                }
             }
             catch (Exception ex) when (ex is TypeSystemException or BadImageFormatException)
             {

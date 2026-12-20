@@ -195,6 +195,11 @@ GenTree* Compiler::fgMorphIntoHelperCall(GenTree* tree, int helper, bool morphAr
     INDEBUG(call->gtCallDebugFlags = GTF_CALL_MD_EMPTY);
     call->gtControlExpr = nullptr;
     call->ClearInlineInfo();
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: the helper call has no IL offset of its own, and its debug info is that of its statement.
+    call->gtCallILOffset  = BAD_IL_OFFSET;
+    call->gtInlineContext = compInlineContext;
+#endif // TARGET_LLVM
 #ifdef UNIX_X86_ABI
     call->gtFlags |= GTF_CALL_POP_ARGS;
 #endif // UNIX_X86_ABI
