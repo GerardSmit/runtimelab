@@ -2,7 +2,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 // Serves the published application and drives it in a headless Chrome, through the DevTools protocol:
-// the page must render, a click must update the counter and the fetched JSON must show up.
+// the page must render, a click must update the counter and the fetched JSON must show up, and the Blazor
+// features of the other pages (JavaScript interop, forms, route and query parameters, cascading values,
+// generic components, JavaScript initializers) must work.
 // Set "CHROME_PATH" if Chrome is not found.
 
 import { spawn } from "node:child_process";
@@ -137,6 +139,35 @@ try {
     await click('a[href="weather"]');
     await waitFor("the fetched forecasts", "document.querySelectorAll('tbody tr').length === 3");
     await waitFor("the forecast content", `${textOf("tbody tr")}.includes('Freezing')`);
+
+    // JavaScript interop in both directions, with static, instance and generic calls.
+    await click('a[href="interop"]');
+    await waitFor("the .NET to JavaScript calls", `${textOf("#add")} === 'add=5' && ${textOf("#generic")} === 'items=item0,item1,item2'`);
+    await waitFor("the JavaScript to .NET static calls", `${textOf("#from-js-static")} === 'static=42/abab'`);
+    await waitFor("the JavaScript to .NET instance calls", `${textOf("#from-js-instance")} === 'instance=x:2'`);
+
+    // A form with validation: an invalid submit shows the messages, a valid one the model.
+    await click('a[href="forms"]');
+    await waitFor("the form page", `${textOf("h1")} === 'Forms'`);
+    await click("button[type=submit]");
+    await waitFor("the validation messages", `${textOf("#result")} === 'invalid' && document.body.innerText.includes('The name is required.') && document.body.innerText.includes('The age is out of range.')`);
+    await evaluate(`(() => {
+        for (const [selector, value] of [['#name', 'Ada'], ['#age', '36']]) {
+            const input = document.querySelector(selector);
+            input.value = value;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    })()`);
+    await click("button[type=submit]");
+    await waitFor("the valid submit", `${textOf("#result")} === 'valid:Ada:36'`);
+
+    // A route parameter, a query string parameter, a cascading value and a generic component.
+    await click('a[href="route/7?name=query"]');
+    await waitFor("the route, the query string, the cascading value and the generic components",
+        "JSON.stringify([...document.querySelectorAll('p.box')].map(p => p.textContent)) === JSON.stringify(['7:Int32:dark', 'query:String:dark'])");
+
+    // The JavaScript initializer of the application ran around the start.
+    await waitFor("the JavaScript initializer", "JSON.stringify(window.initializerEvents) === JSON.stringify(['before', 'after'])");
 
     console.log("PASSED");
     exitCode = 100;
