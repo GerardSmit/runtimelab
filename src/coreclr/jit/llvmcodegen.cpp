@@ -52,6 +52,10 @@ struct EHRegionInfo
     Value* CatchArgValue;
 };
 
+// The shadow stack of each thread is followed by a no-access region larger than this (see "StackOverflow.cpp" in the
+// runtime), so a store this far from the start of a frame that does not fit faults inside it.
+static const unsigned SHADOW_STACK_PROBE_MAX_OFFSET = 4096;
+
 struct FunctionInfo
 {
     Function* LlvmFunction;
@@ -64,6 +68,8 @@ struct FunctionInfo
     Value* ExceptionFlagAddress;
     Function* GcPoll;
     Value* FirstNullCheck;
+    llvm::BranchInst* ShadowOverflowBranch;
+    unsigned ShadowProbeOffset;
     llvm::BasicBlock* BoundedLoopBody;
     bool HasLoweredIntrinsic;
     llvm::BasicBlock* ResumeLlvmBlock;
@@ -380,6 +386,10 @@ void Llvm::Compile()
         (root.ShadowLimitLoad != nullptr))
     {
         optimizeIntrinsicFrame(root, root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX), m_context->ImplicitChecks);
+    }
+    else
+    {
+        convertShadowStackCheckToProbe();
     }
     emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
@@ -2403,6 +2413,49 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, 
         isOverflowValue = _builder.CreateOr(isOverflowValue, _builder.CreateICmpUGT(shadowStackValue, limitValue));
     }
     emitStackOverflowFailFast(isOverflowValue);
+
+    // NAOT-LLVM: see "convertShadowStackCheckToProbe".
+    unsigned probeOffset = frameSize + alignment - 1;
+    if (!mayStartAboveLimit && m_context->ImplicitChecks && !isWasm() && (probeOffset < SHADOW_STACK_PROBE_MAX_OFFSET))
+    {
+        FunctionInfo& root = getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX);
+        root.ShadowOverflowBranch =
+            llvm::cast<llvm::BranchInst>(_builder.GetInsertBlock()->getSinglePredecessor()->getTerminator());
+        root.ShadowProbeOffset = probeOffset;
+    }
+}
+
+//------------------------------------------------------------------------
+// convertShadowStackCheckToProbe: Replace the comparison with the limit in the
+// prolog of a method with a small frame by a store at the end of the frame.
+//
+// Notes:
+//    The runtime leaves a no-access region beyond the end of the shadow stack
+//    that is larger than any frame this applies to, so a frame that does not
+//    fit stores into it and faults, which the runtime reports as a stack
+//    overflow. A frame that fits has no frame before it that did not. This
+//    saves the loads of the thread local limit and the comparison in every
+//    call. The store is volatile so that it stays, but it may be scheduled
+//    after other stores to the frame, which fault as well.
+//
+void Llvm::convertShadowStackCheckToProbe()
+{
+    FunctionInfo& root = getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX);
+    llvm::BranchInst* branch = root.ShadowOverflowBranch;
+    if (branch == nullptr)
+    {
+        return;
+    }
+
+    llvm::BasicBlock* continueBlock = branch->getSuccessor(1);
+    branch->setCondition(llvm::ConstantInt::getFalse(m_context->Context));
+    _builder.SetInsertPoint(continueBlock, continueBlock->getFirstInsertionPt());
+    _builder.SetCurrentDebugLocation(nullptr);
+    Value* shadowStack = getRootLlvmFunction()->getArg(SHADOW_STACK_ARG_INDEX);
+    Value* probeAddress = _builder.CreateConstInBoundsGEP1_32(Type::getInt8Ty(m_context->Context), shadowStack,
+                                                              root.ShadowProbeOffset);
+    llvm::StoreInst* probe = _builder.CreateStore(_builder.getInt8(0), probeAddress, /* isVolatile */ true);
+    probe->setAlignment(llvm::Align(1));
 }
 
 //------------------------------------------------------------------------
