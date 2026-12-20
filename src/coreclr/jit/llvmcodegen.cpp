@@ -3221,7 +3221,9 @@ void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
 
     llvm::LLVMContext& context = m_context->Context;
     bool isLoadInst = llvm::isa<llvm::LoadInst>(load);
-    if (isLoadInst && indir->IsInvariantLoad())
+    bool isArrayLength   = false;
+    bool isArrayMetadata = m_arrayLengthLoads.Lookup(indir, &isArrayLength);
+    if (isLoadInst && (indir->IsInvariantLoad() || isArrayMetadata))
     {
         load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(context, {}));
     }
@@ -3229,7 +3231,7 @@ void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
     {
         load->setMetadata(llvm::LLVMContext::MD_nonnull, llvm::MDNode::get(context, {}));
     }
-    if (load->getType()->isIntegerTy(32) && m_arrayLengthLoads.Lookup(indir))
+    if (load->getType()->isIntegerTy(32) && isArrayLength)
     {
         llvm::APInt zero(32, 0);
         llvm::APInt limit = llvm::APInt::getSignedMinValue(32);
