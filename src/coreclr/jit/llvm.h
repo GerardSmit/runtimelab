@@ -553,6 +553,7 @@ public:
     void AddUnhandledExceptionHandler();
     bool NeedsSingleEntryTryRegions() const;
     void MarkLoopsForGcPolls();
+    bool isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree);
     void InsertEntryGcPoll();
     void Lower();
 
