@@ -562,6 +562,85 @@ public:
     {
     }
 
+    // The array element store helper ("TypeCast.StelemRef") tests for a null store and for an element type that
+    // matches the type of the stored object exactly, before it falls back to the cast cache. Do the same inline,
+    // so that the common stores need neither a call nor a frame, and let the helper handle everything else,
+    // including the null array and the index out of range that it throws for.
+    // TODO-LLVM: IR copy of the fast paths of the managed helper, kept in sync by hand; remove once the helper
+    // bitcode can be inlined directly. See issue #400.
+    // Keep in sync with "StelemRef" in Runtime.Base\src\System\Runtime\TypeCast.cs.
+    void arrayElementStore()
+    {
+        Function* helper = module.getFunction("S_P_CoreLib_System_Runtime_TypeCast__StelemRef");
+        Function* assign = module.getFunction("RhpAssignRef.inline");
+        // The inlined fast path adds code to every array element store, which a WebAssembly module pays for
+        // in size, while its call is cheap there.
+        if (module.getTargetTriple().isWasm() || (helper == nullptr) || (assign == nullptr) || (helper->arg_size() != 4) ||
+            !helper->getReturnType()->isVoidTy() || !helper->getArg(0)->getType()->isPointerTy() ||
+            !helper->getArg(1)->getType()->isPointerTy() || (helper->getArg(2)->getType() != sizeType) ||
+            !helper->getArg(3)->getType()->isPointerTy())
+        {
+            return;
+        }
+
+        // The method table of "object[]" of this image, which any object can be stored into.
+        Value* objectArrayType = module.getOrInsertGlobal("__MethodTable___Array<Object>", ir.getInt8Ty());
+        Function* fn = redirect(helper);
+        fn->setAttributes(helper->getAttributes());
+        fn->addFnAttr(llvm::Attribute::AlwaysInline);
+        fn->setCallingConv(helper->getCallingConv());
+        Value* shadowStack = fn->getArg(0);
+        Value* array = fn->getArg(1);
+        Value* index = fn->getArg(2);
+        Value* obj = fn->getArg(3);
+
+        auto* slow = block(fn, "slow");
+        auto* bounds = block(fn, "bounds");
+        auto* storeNull = block(fn, "storenull");
+        auto* typed = block(fn, "typed");
+        auto* notExact = block(fn, "notexact");
+        auto* write = block(fn, "write");
+        llvm::MDNode* likely = llvm::MDBuilder(module.getContext()).createLikelyBranchWeights();
+        llvm::Align align(TARGET_POINTER_SIZE);
+
+        ir.CreateCondBr(ir.CreateIsNotNull(array), bounds, slow, likely);
+        ir.SetInsertPoint(bounds);
+        Value* length = inRegion(ir.CreateLoad(ir.getInt32Ty(), offset(array, Array_m_Length)), LlvmMemoryRegion::Heap);
+        Value* element = ir.CreateGEP(ptr, offset(array, 2 * TARGET_POINTER_SIZE), index);
+        auto* nullCheck = block(fn, "nullcheck");
+        ir.CreateCondBr(ir.CreateICmpULT(index, ir.CreateZExt(length, sizeType)), nullCheck, slow, likely);
+        ir.SetInsertPoint(nullCheck);
+        ir.CreateCondBr(ir.CreateIsNull(obj), storeNull, typed);
+
+        ir.SetInsertPoint(storeNull);
+        inRegion(ir.CreateAlignedStore(llvm::Constant::getNullValue(ptr), element, align), LlvmMemoryRegion::Heap);
+        ir.CreateRetVoid();
+
+        ir.SetInsertPoint(typed);
+        // The method table of an object, and what it refers to, never change.
+        auto invariant = [this](llvm::LoadInst* load) {
+            load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(module.getContext(), {}));
+            return inRegion(load, LlvmMemoryRegion::Heap);
+        };
+        Value* arrayType = invariant(ir.CreateLoad(ptr, array));
+        // "RelatedParameterType" follows the flags and the base size of the method table.
+        Value* elementType = invariant(ir.CreateLoad(ptr, offset(arrayType, 8)));
+        Value* objType = invariant(ir.CreateLoad(ptr, obj));
+        ir.CreateCondBr(ir.CreateICmpEQ(elementType, objType), write, notExact, likely);
+
+        ir.SetInsertPoint(notExact);
+        ir.CreateCondBr(ir.CreateICmpEQ(arrayType, objectArrayType), write, slow);
+
+        ir.SetInsertPoint(write);
+        ir.CreateCall(assign, {element, obj});
+        ir.CreateRetVoid();
+
+        ir.SetInsertPoint(slow);
+        llvm::CallInst* call = ir.CreateCall(helper, {shadowStack, array, index, obj});
+        call->setCallingConv(helper->getCallingConv());
+        ir.CreateRetVoid();
+    }
+
     void emit()
     {
         dispatch();
@@ -572,8 +651,15 @@ public:
             reverseTransitionReturn();
         }
 #endif
+        Function* elementStore = module.getFunction("S_P_CoreLib_System_Runtime_TypeCast__StelemRef");
+        if (elementStore != nullptr)
+        {
+            // The inline element store needs the inline barrier even where nothing else calls it.
+            module.getOrInsertFunction("RhpAssignRef", FunctionType::get(ir.getVoidTy(), {ptr, ptr}, false));
+        }
         barrier("RhpAssignRef", false);
         barrier("RhpCheckedAssignRef", true);
+        arrayElementStore();
         // The Windows x86 runtime uses fastcall for the GC wait helper.
         if (!(module.getTargetTriple().isOSWindows() && (TARGET_POINTER_SIZE == 4)))
         {
