@@ -30,6 +30,9 @@
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/CFG.h"
+#include "llvm/IR/ProfDataUtils.h"
+#include "llvm/ADT/PostOrderIterator.h"
+#include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Local.h"
 #pragma warning(pop)
@@ -369,6 +372,339 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
 }
 
 //------------------------------------------------------------------------
+// shrinkWrapShadowFrame: Move stores to the shadow frame from the hot
+// paths to the paths that use the frame.
+//
+// Arguments:
+//    function  - The root function, without EH
+//    shadow    - Its shadow stack argument
+//    frameSize - The size of its shadow frame
+//    mayCopy   - Whether the stores may be copied to several blocks, which
+//                makes the code larger
+//
+// Notes:
+//    Only this method, its callees and the runtime, while a callee runs,
+//    look at the shadow frame. There is no asynchronous suspension, and GC
+//    and EH start from calls (a faulting check calls the throw helper in
+//    its recovery block). So a store to the frame (the unwind info, the
+//    zeroing, a spill, a pinned local) only has to happen before the next
+//    instruction that may look at the frame or store to the same bytes.
+//    The stores at the end of a block move to the start of the blocks with
+//    the first such instructions, or to their nearest common dominator, so
+//    that a path that returns without a call does not store at all. LLVM
+//    cannot do this, as the frame is memory its caller can see.
+//
+static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned frameSize, bool mayCopy)
+{
+    // The overflow check only compares the address of the frame, it does not let it escape.
+    std::function<bool(Value*)> isOnlyCompared = [&](Value* value) {
+        if (!llvm::isa<llvm::PtrToIntInst, llvm::BinaryOperator>(value))
+        {
+            return false;
+        }
+        return llvm::all_of(value->users(), [&](llvm::User* user) {
+            return llvm::isa<llvm::ICmpInst>(user) || isOnlyCompared(user);
+        });
+    };
+
+    // Copies at more blocks than this go to their common dominator instead.
+    const unsigned MAX_COPIES = mayCopy ? 4 : 1;
+    static const unsigned MAX_BLOCKS = 1000;
+    if (function->size() > MAX_BLOCKS)
+    {
+        return;
+    }
+
+    // Find the addresses that may point into the frame. The shadow stack of the callees starts at its end. If
+    // an address escapes, any access to memory may be one to the frame.
+    const llvm::DataLayout& dataLayout = function->getParent()->getDataLayout();
+    auto getFrameOffset = [&](Value* address, uint64_t* offset) {
+        llvm::APInt value(dataLayout.getIndexTypeSizeInBits(address->getType()), 0);
+        Value* base = address->stripAndAccumulateInBoundsConstantOffsets(dataLayout, value);
+        if ((base != shadow) || value.isNegative())
+        {
+            return false;
+        }
+        *offset = value.getZExtValue();
+        return true;
+    };
+    llvm::SmallPtrSet<Value*, 16> addresses{shadow};
+    llvm::SmallVector<Value*, 16> worklist{shadow};
+    bool escaped = false;
+    while (!worklist.empty())
+    {
+        for (llvm::Use& use : worklist.pop_back_val()->uses())
+        {
+            llvm::User* user = use.getUser();
+            uint64_t offset;
+            if (llvm::isa<llvm::GetElementPtrInst>(user))
+            {
+                if ((!getFrameOffset(user, &offset) || (offset < frameSize)) && addresses.insert(user).second)
+                {
+                    worklist.push_back(user);
+                }
+            }
+            else if (!llvm::isa<llvm::LoadInst>(user) && !isOnlyCompared(user) &&
+                     !(llvm::isa<llvm::StoreInst>(user) && (use.getOperandNo() == 1)) &&
+                     !(llvm::isa<llvm::MemSetInst>(user) && (use.getOperandNo() == 0)))
+            {
+                escaped = true;
+            }
+        }
+    }
+
+    // A store to known bytes of the frame.
+    auto getFrameStoreRange = [&](Instruction& inst, uint64_t* start, uint64_t* end) {
+        Value* address;
+        uint64_t size;
+        if (auto* store = llvm::dyn_cast<llvm::StoreInst>(&inst))
+        {
+            if (!store->isSimple())
+            {
+                return false;
+            }
+            address = store->getPointerOperand();
+            size = dataLayout.getTypeStoreSize(store->getValueOperand()->getType());
+        }
+        else if (auto* memset = llvm::dyn_cast<llvm::MemSetInst>(&inst))
+        {
+            auto* length = llvm::dyn_cast<llvm::ConstantInt>(memset->getLength());
+            if ((length == nullptr) || memset->isVolatile())
+            {
+                return false;
+            }
+            address = memset->getDest();
+            size = length->getZExtValue();
+        }
+        else
+        {
+            return false;
+        }
+
+        if (!getFrameOffset(address, start) || (*start + size > frameSize))
+        {
+            return false;
+        }
+        *end = *start + size;
+        return true;
+    };
+    auto mayObserveFrame = [&](Instruction& inst) {
+        if (auto* call = llvm::dyn_cast<llvm::CallBase>(&inst))
+        {
+            if (!call->isInlineAsm() && !llvm::isa<llvm::IntrinsicInst>(call))
+            {
+                return true;
+            }
+        }
+        if (escaped && inst.mayReadOrWriteMemory())
+        {
+            return true;
+        }
+        if (llvm::isa<llvm::GetElementPtrInst>(inst) && addresses.contains(&inst))
+        {
+            return false;
+        }
+        uint64_t start;
+        uint64_t end;
+        return !getFrameStoreRange(inst, &start, &end) &&
+               llvm::any_of(inst.operands(), [&](Value* operand) { return addresses.contains(operand); });
+    };
+
+    // Locals that live on the frame, such as pinned ones, are reloaded after each store. Forward the stored
+    // value within the block, so that the load does not keep the store in place.
+    for (llvm::BasicBlock& block : *function)
+    {
+        llvm::SmallVector<llvm::StoreInst*, 8> stored;
+        for (Instruction& inst : llvm::make_early_inc_range(block))
+        {
+            uint64_t start;
+            uint64_t end;
+            if (getFrameStoreRange(inst, &start, &end))
+            {
+                llvm::erase_if(stored, [&](llvm::StoreInst* store) {
+                    uint64_t storeStart;
+                    uint64_t storeEnd;
+                    getFrameStoreRange(*store, &storeStart, &storeEnd);
+                    return (storeStart < end) && (start < storeEnd);
+                });
+                if (auto* store = llvm::dyn_cast<llvm::StoreInst>(&inst))
+                {
+                    stored.push_back(store);
+                }
+                continue;
+            }
+
+            auto* load = llvm::dyn_cast<llvm::LoadInst>(&inst);
+            if ((load != nullptr) && load->isSimple())
+            {
+                auto match = llvm::find_if(stored, [&](llvm::StoreInst* store) {
+                    return (store->getPointerOperand() == load->getPointerOperand()) &&
+                           (store->getValueOperand()->getType() == load->getType());
+                });
+                if (match != stored.end())
+                {
+                    load->replaceAllUsesWith((*match)->getValueOperand());
+                    load->eraseFromParent();
+                }
+                continue;
+            }
+            if (inst.mayWriteToMemory() || mayObserveFrame(inst))
+            {
+                stored.clear();
+            }
+        }
+    }
+
+    llvm::DominatorTree dominators(*function);
+    llvm::LoopInfo loops(dominators);
+    llvm::ReversePostOrderTraversal<Function*> order(function);
+    for (llvm::BasicBlock* block : order)
+    {
+        if (loops.getLoopFor(block) != nullptr)
+        {
+            continue;
+        }
+
+        // The stores after the last instruction of the block that may look at the frame.
+        llvm::SmallVector<Instruction*, 8> stores;
+        uint64_t start = UINT64_MAX;
+        uint64_t end = 0;
+        for (Instruction& inst : llvm::reverse(*block))
+        {
+            uint64_t storeStart;
+            uint64_t storeEnd;
+            if (getFrameStoreRange(inst, &storeStart, &storeEnd))
+            {
+                stores.push_back(&inst);
+                start = std::min(start, storeStart);
+                end = std::max(end, storeEnd);
+            }
+            else if (mayObserveFrame(inst))
+            {
+                break;
+            }
+        }
+        if (stores.empty())
+        {
+            continue;
+        }
+        std::reverse(stores.begin(), stores.end());
+
+        // Find the blocks with the first instructions after these stores that look at the frame or store
+        // to the same bytes ("targets"), and the blocks on the way there ("region").
+        auto isUse = [&](Instruction& inst) {
+            uint64_t storeStart;
+            uint64_t storeEnd;
+            if (getFrameStoreRange(inst, &storeStart, &storeEnd))
+            {
+                return (storeStart < end) && (start < storeEnd);
+            }
+            return mayObserveFrame(inst);
+        };
+        llvm::SmallPtrSet<llvm::BasicBlock*, 16> region;
+        llvm::SmallVector<llvm::BasicBlock*, 4> targets;
+        llvm::SmallVector<llvm::BasicBlock*, 16> blocks(llvm::successors(block));
+        while (!blocks.empty())
+        {
+            llvm::BasicBlock* next = blocks.pop_back_val();
+            if (region.contains(next) || llvm::is_contained(targets, next))
+            {
+                continue;
+            }
+            // The block is not in a loop, so it cannot be reached again.
+            assert(next != block);
+            if (llvm::any_of(*next, isUse))
+            {
+                targets.push_back(next);
+            }
+            else
+            {
+                region.insert(next);
+                blocks.append(llvm::succ_begin(next), llvm::succ_end(next));
+            }
+        }
+        if (targets.empty())
+        {
+            continue;
+        }
+
+        // A copy at each target is right if every path to the target comes from these stores: no other path
+        // gets the stores, and the target sees what it saw before. A path may pass another target first if no
+        // target stores to these bytes and no address of the frame escapes, as storing the same values again
+        // then changes nothing. The values are the same, since this block is not in a loop. Copies in loops
+        // would run on each iteration, so only cold blocks (throws, polls) get them.
+        auto isPure = [&](llvm::BasicBlock* target) {
+            return llvm::none_of(*target, [&](Instruction& inst) {
+                uint64_t storeStart;
+                uint64_t storeEnd;
+                if (getFrameStoreRange(inst, &storeStart, &storeEnd))
+                {
+                    return (storeStart < end) && (start < storeEnd);
+                }
+                return !llvm::isa<llvm::CallBase>(inst) && inst.mayWriteToMemory() &&
+                       llvm::any_of(inst.operands(), [&](Value* operand) { return addresses.contains(operand); });
+            });
+        };
+        bool pure = !escaped && llvm::all_of(targets, isPure);
+        auto isEnteredFromStores = [&](llvm::BasicBlock* target) {
+            return llvm::all_of(llvm::predecessors(target), [&](llvm::BasicBlock* pred) {
+                return (pred == block) || region.contains(pred) || (pure && llvm::is_contained(targets, pred));
+            });
+        };
+        auto isCold = [&](llvm::BasicBlock* target) {
+            if (llvm::isa<llvm::UnreachableInst>(target->getTerminator()))
+            {
+                return true;
+            }
+            return llvm::all_of(llvm::predecessors(target), [&](llvm::BasicBlock* pred) {
+                llvm::SmallVector<uint32_t, 2> weights;
+                auto* branch = llvm::dyn_cast<llvm::BranchInst>(pred->getTerminator());
+                if ((branch == nullptr) || !branch->isConditional() || !llvm::extractBranchWeights(*branch, weights))
+                {
+                    return false;
+                }
+                uint64_t weight = (branch->getSuccessor(0) == target) ? weights[0] : weights[1];
+                return weight * 16 <= uint64_t(weights[0]) + weights[1];
+            });
+        };
+        bool copy = (targets.size() <= MAX_COPIES) && llvm::all_of(region, isEnteredFromStores) &&
+                    llvm::all_of(targets, [&](llvm::BasicBlock* target) {
+                        return isEnteredFromStores(target) && ((loops.getLoopFor(target) == nullptr) || isCold(target));
+                    });
+        if (!copy)
+        {
+            // Otherwise, the nearest common dominator of the targets comes before each of them on every path
+            // from these stores, which it must be dominated by.
+            llvm::BasicBlock* dominator = targets[0];
+            for (llvm::BasicBlock* target : targets)
+            {
+                dominator = dominators.findNearestCommonDominator(dominator, target);
+            }
+            if ((dominator == block) || !dominators.dominates(block, dominator) ||
+                (loops.getLoopFor(dominator) != nullptr))
+            {
+                continue;
+            }
+            targets.clear();
+            targets.push_back(dominator);
+        }
+
+        for (llvm::BasicBlock* target : targets)
+        {
+            Instruction* insertionPoint = &*target->getFirstInsertionPt();
+            for (Instruction* store : stores)
+            {
+                store->clone()->insertBefore(insertionPoint->getIterator());
+            }
+        }
+        for (Instruction* store : stores)
+        {
+            store->eraseFromParent();
+        }
+    }
+}
+
+//------------------------------------------------------------------------
 // Compile: Compile IR to LLVM, adding to the LLVM Module
 //
 void Llvm::Compile()
@@ -402,6 +738,13 @@ void Llvm::Compile()
         }
     }
     elideShadowStackOverflowCheck();
+    if (m_context->ShrinkWrapShadowFrame && _compiler->opts.OptimizationEnabled() && (_compiler->compHndBBtabCount == 0) &&
+        _compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam && (getShadowFrameSize(ROOT_FUNC_IDX) != 0))
+    {
+        // Code optimized for size does not get copies of the stores.
+        shrinkWrapShadowFrame(root.LlvmFunction, root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX),
+                              getShadowFrameSize(ROOT_FUNC_IDX), _compiler->opts.compCodeOpt != Compiler::SMALL_CODE);
+    }
     emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
     generateAuxiliaryArtifacts();

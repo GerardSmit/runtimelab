@@ -326,6 +326,8 @@ public:
     // The shadow stack of each thread ends in a no-access page, and the runtime reports a fault in it as a stack
     // overflow (see "Thread::InitializeShadowStack" and "IsStackFault"), so small frames need no explicit check.
     bool ShadowStackGuardPage = false;
+    // Move the initialization of shadow frames from the prolog to the paths that use them.
+    bool ShrinkWrapShadowFrame = true;
     // Poll on entry to recursive methods only on the paths that call.
     bool SinkEntryGcPoll = true;
     // The CPU and the features that all of the functions are compiled for. Empty for the target's default.
