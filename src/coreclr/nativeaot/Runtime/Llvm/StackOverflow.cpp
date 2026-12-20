@@ -14,8 +14,9 @@
 // "localloc" and locals that are not GC references, and the shadow stack, which grows up and holds the GC
 // references, so that the GC can scan it. Code generated for managed methods checks both against these limits
 // and calls "RhpFailFastForStackOverflow" when one would overflow, see "emitShadowStackOverflowCheck" and
-// "emitNativeStackOverflowCheck" in the LLVM JIT. Code that runs before a thread is attached does not use the
-// shadow stack, so the limits are always set when generated code reads them.
+// "emitNativeStackOverflowCheck" in the LLVM JIT. On native targets, small shadow frames rely on the no-access
+// page at the end of the shadow stack instead, see "isShadowFrameProbedByGuardPage". Code that runs before a
+// thread is attached does not use the shadow stack, so the limits are always set when generated code reads them.
 //
 extern "C" thread_local void* RhpShadowStackLimit = nullptr;
 extern "C" thread_local void* RhpNativeStackLimit = nullptr;
@@ -126,7 +127,12 @@ extern "C" NOINLINE void RhpCheckNativeStack()
 // native stack is checked by the managed code.
 FCIMPL0(FC_BOOL_RET, RhpHasSufficientShadowStack)
 {
-    // "pShadowStack" is the shadow stack of the managed caller's callees. It is never above the limit.
+    // "pShadowStack" is the shadow stack of the managed caller's callees. On native targets, frames that rely on
+    // the guard page instead of a check may leave it in the guard zone above the limit.
+    if ((uint8_t*)pShadowStack > (uint8_t*)RhpShadowStackLimit)
+    {
+        FC_RETURN_BOOL(false);
+    }
     size_t remaining = (uint8_t*)RhpShadowStackLimit - (uint8_t*)pShadowStack;
     FC_RETURN_BOOL(remaining >= SUFFICIENT_SHADOW_STACK_SIZE);
 }

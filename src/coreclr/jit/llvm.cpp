@@ -997,6 +997,14 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
         context->ImplicitChecks = g_jitHost->getIntConfigValue("JitLlvmImplicitChecks", 1) != 0;
     }
 
+    // The runtime maps a guard page after the shadow stack on Windows, Linux and macOS, for 32 and 64 bit
+    // targets alike. The embedded targets and WASM have neither guard pages nor a fault handler.
+    if (!target.isWasm() && (target.isOSWindows() || target.isOSLinux() || target.isOSDarwin()))
+    {
+        extern ICorJitHost* g_jitHost;
+        context->ShadowStackGuardPage = g_jitHost->getIntConfigValue("JitLlvmShadowStackGuardPage", 1) != 0;
+    }
+
     extern ICorJitHost* g_jitHost;
     context->Executable = g_jitHost->getIntConfigValue("JitLlvmExecutable", 0) != 0;
 

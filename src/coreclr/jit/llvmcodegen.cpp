@@ -29,6 +29,9 @@
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/MDBuilder.h"
+#include "llvm/IR/CFG.h"
+#include "llvm/Transforms/Utils/BasicBlockUtils.h"
+#include "llvm/Transforms/Utils/Local.h"
 #pragma warning(pop)
 
 #define BBNAME(prefix, index) Twine(prefix) + ((index < 10) ? "0" : "") + Twine(index)
@@ -62,6 +65,7 @@ struct FunctionInfo
     };
     Instruction* LastEarlyPrologInst;
     llvm::LoadInst* ShadowLimitLoad;
+    llvm::BranchInst* ShadowLimitCheck;
     Value* ExceptionFlagAddress;
     Function* GcPoll;
     Value* FirstNullCheck;
@@ -397,6 +401,7 @@ void Llvm::Compile()
             }
         }
     }
+    elideShadowStackOverflowCheck();
     emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
     generateAuxiliaryArtifacts();
@@ -2424,12 +2429,86 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, 
     }
     Value* availableValue = _builder.CreateSub(limitValue, shadowStackValue);
     Value* isOverflowValue = _builder.CreateICmpULT(availableValue, sizeValue);
-    if (mayStartAboveLimit)
+    // Frames probed by the guard page pass on a pointer that may be above the limit, see
+    // "isShadowFrameProbedByGuardPage".
+    if (mayStartAboveLimit || m_context->ShadowStackGuardPage)
     {
         // "limit - shadowStack" wraps in this case.
         isOverflowValue = _builder.CreateOr(isOverflowValue, _builder.CreateICmpUGT(shadowStackValue, limitValue));
     }
     emitStackOverflowFailFast(isOverflowValue);
+    if (!mayStartAboveLimit)
+    {
+        llvm::BasicBlock* checkLlvmBlock = _builder.GetInsertBlock()->getSinglePredecessor();
+        getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).ShadowLimitCheck =
+            llvm::cast<llvm::BranchInst>(checkLlvmBlock->getTerminator());
+    }
+}
+
+//------------------------------------------------------------------------
+// isShadowFrameProbedByGuardPage: Does the guard page at the end of the
+// shadow stack catch an overflow of this method's frame?
+//
+// Notes:
+//    The shadow stack of a native thread ends in a no-access page, and the
+//    runtime reports a fault in it as a stack overflow. A frame that starts
+//    at or below the end of the stack and is no larger than that page can
+//    only write to the stack or fault in the page. The prolog stores the
+//    precise virtual unwind info in the last slot of the frame before the
+//    method calls anything, so a callee is only reached when the whole
+//    frame fits, and its own frame starts at or below the end as well.
+//
+//    Such a frame may end above the limit, in the guard zone of the stack,
+//    so the frames that still check compare the start with the limit too.
+//
+bool Llvm::isShadowFrameProbedByGuardPage()
+{
+    // The smallest page size of the targets with a guard page.
+    static const unsigned GUARD_PAGE_SIZE = 4096;
+
+    if (!m_context->ShadowStackGuardPage || !_compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam)
+    {
+        return false;
+    }
+
+    unsigned frameSize = getShadowFrameSize(ROOT_FUNC_IDX);
+    unsigned frameLclNum = m_preciseVirtualUnwindFrameLclNum;
+    if ((frameSize + m_shadowFrameAlignment - TARGET_POINTER_SIZE > GUARD_PAGE_SIZE) || (frameLclNum == BAD_VAR_NUM))
+    {
+        return false;
+    }
+
+    // The unwind info is the last field of the precise virtual unwind frame.
+    LclVarDsc* frameVarDsc = _compiler->lvaGetDesc(frameLclNum);
+    return (frameVarDsc->GetRegNum() == REG_STK) &&
+           (frameVarDsc->GetStackOffset() + _compiler->lvaLclStackHomeSize(frameLclNum) == frameSize);
+}
+
+//------------------------------------------------------------------------
+// elideShadowStackOverflowCheck: Drop the shadow stack overflow check of
+// the prolog if the guard page catches the overflow instead.
+//
+void Llvm::elideShadowStackOverflowCheck()
+{
+    FunctionInfo& root = getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX);
+    llvm::BranchInst* check = root.ShadowLimitCheck;
+    if ((check == nullptr) || !isShadowFrameProbedByGuardPage())
+    {
+        return;
+    }
+
+    // Remove the check now, so that later passes do not see the load of the limit or the call of the failure.
+    Value* isOverflowValue = check->getCondition();
+    llvm::BasicBlock* overflowLlvmBlock = check->getSuccessor(0);
+    llvm::BranchInst::Create(check->getSuccessor(1), check->getIterator());
+    check->eraseFromParent();
+    llvm::RecursivelyDeleteTriviallyDeadInstructions(isOverflowValue);
+    if (llvm::pred_empty(overflowLlvmBlock))
+    {
+        llvm::DeleteDeadBlock(overflowLlvmBlock);
+    }
+    root.ShadowLimitCheck = nullptr;
+    root.ShadowLimitLoad = nullptr;
 }
 
 //------------------------------------------------------------------------

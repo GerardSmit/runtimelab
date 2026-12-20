@@ -323,6 +323,9 @@ public:
     llvm::DenseMap<llvm::Value*, unsigned> CompactAllocationSizes;
     TypeDebugInfoModule* DebugTypes = nullptr;
     bool ImplicitChecks = false;
+    // The shadow stack of each thread ends in a no-access page, and the runtime reports a fault in it as a stack
+    // overflow (see "Thread::InitializeShadowStack" and "IsStackFault"), so small frames need no explicit check.
+    bool ShadowStackGuardPage = false;
     // The CPU and the features that all of the functions are compiled for. Empty for the target's default.
     std::string TargetCpu;
     std::string TargetFeatures;
@@ -701,6 +704,8 @@ private:
     void buildLclHeap(GenTreeUnOp* lclHeap);
     void emitNativeStackOverflowCheck(Value* sizeValue);
     void emitNativeFrameOverflowCheck();
+    bool isShadowFrameProbedByGuardPage();
+    void elideShadowStackOverflowCheck();
     static bool mayStayInMemory(llvm::AllocaInst* allocaInst);
     void emitStackOverflowFailFast(Value* isOverflowValue);
     void buildCmp(GenTreeOp* node);
