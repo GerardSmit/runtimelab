@@ -23,6 +23,8 @@ MACHINE, MACHINE_NAME = 40, 'ARM'
 UNWIND_SECTION = 0x70000001
 # R_ARM_THM_CALL, R_ARM_CALL, R_ARM_JUMP24 and R_ARM_THM_JUMP24.
 CALL_RELOCATIONS = (10, 28, 29, 30)
+# R_ARM_ABS32, the relocation of literal tokens and frozen object pointers.
+ABSOLUTE_RELOCATION = 2
 
 # Cache geometry for rules that leave it out. Keep the slots and the runtime
 # reserve (GC window, stacks and native allocations) within main RAM.

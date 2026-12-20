@@ -24,7 +24,8 @@ def pack_records(strings, order):
     return records, targets
 
 
-def split_literals(objects, out, read_elf, require, order=()):
+def split_literals(objects, out, read_elf, require, order=(), absolute=2):
+    """absolute is the backend's 32-bit absolute data relocation (R_ARM_ABS32 by default)."""
     tokens, pinned = set(), set()
     frozen = header = None
     for path in objects:
@@ -33,13 +34,13 @@ def split_literals(objects, out, read_elf, require, order=()):
             for pos, ref in struct.iter_unpack('<II', elf.data(table)):
                 name = elf.symbols[ref >> 8][0]
                 if name.startswith('__Rom_'):
-                    require(ref & 255 == 2 and elf.read('I', elf.headers[src][4]+pos)[0] == 0,
+                    require(ref & 255 == absolute and elf.read('I', elf.headers[src][4]+pos)[0] == 0,
                             'OVL140 invalid literal token relocation')
                     tokens.add('__Str_' + name[6:])
                 elif name.startswith('__Str_'):
                     pinned.add(name)
                 elif name == '__FrozenSegmentStart':
-                    require(header is None and elf.names[src] == '.data.__ReadyToRunHeader' and ref & 255 == 2,
+                    require(header is None and elf.names[src] == '.data.__ReadyToRunHeader' and ref & 255 == absolute,
                             'OVL140 unexpected frozen region reference')
                     header = path, elf.headers[src][4]+pos
         if '.data.__FrozenSegmentStart' in elf.names:
@@ -72,7 +73,7 @@ def split_literals(objects, out, read_elf, require, order=()):
                 length, = struct.unpack_from('<I', data, addr+4)
                 size = (length+1)*2
                 ref = refs.pop(addr, 0)
-                require(ref & 255 == 2 and elf.symbols[ref >> 8][0] == '__MethodTable_String' and
+                require(ref & 255 == absolute and elf.symbols[ref >> 8][0] == '__MethodTable_String' and
                         not any(data[start:addr+4]) and end-start == ((14+length*2+3) & ~3) and
                         not any(data[addr+8+size-2:end]), 'OVL140 invalid frozen string')
                 text = data[addr+8:addr+8+size]

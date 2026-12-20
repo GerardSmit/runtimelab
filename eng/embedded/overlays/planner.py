@@ -603,7 +603,8 @@ def plan(args, backend):
     if args.emit and has_tokens:
         from literals import split_literals
         info, assignments = split_literals([args.out/name for name in objects], args.out,
-                                           lambda path, kind: Elf(path, kind, backend), require, literal_order)
+                                           lambda path, kind: Elf(path, kind, backend), require, literal_order,
+                                           backend.ABSOLUTE_RELOCATION)
         if info:
             info['sha256'] = hashlib.sha256((args.out/'literals.bin').read_bytes()).hexdigest()
             report['literals'] = info

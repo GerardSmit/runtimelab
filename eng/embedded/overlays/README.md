@@ -23,7 +23,7 @@ image (nds/overlays/storage.c) and enters bodies through ARM9 Thumb gates (nds/o
 ### Add a console
 
 Write eng/embedded/<os>/overlays/backend.py with the names that planner.py uses from the DS
-backend: the ELF machine, call relocations, `relocate`, `gate_bytes`, `gate_source`,
+backend: the ELF machine, call and absolute relocations, `relocate`, `gate_bytes`, `gate_source`,
 `link_script`, `check_gate`, `check_veneers`, the storage and RAM layout, `DEFAULTS` and
 `COMMANDS` for the image checks. Write overlay-backend.h with the macros listed in
 [overlays.h](overlays.h), a storage reader implementing `overlay_read` and `overlay_fail`,
