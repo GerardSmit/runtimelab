@@ -4173,6 +4173,21 @@ Value* Llvm::consumeAddressAndEmitNullCheck(GenTreeIndir* indir)
 
 void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenTree* indir))
 {
+    // NAOT-LLVM: The address of a symbol, or of an offset into one, is never null, but LLVM cannot tell, as the
+    // address of a symbol is only known at link time. Each such check would stay in the code.
+    if (!isWasm())
+    {
+        Value* base = addrValue;
+        while (auto* gep = llvm::dyn_cast<llvm::GEPOperator>(base))
+        {
+            base = gep->getPointerOperand();
+        }
+        if (llvm::isa<llvm::GlobalValue>(base))
+        {
+            return;
+        }
+    }
+
     // The frontend's contract with the backend is that it will not insert null checks for accesses which
     // are inside the "[0..compMaxUncheckedOffsetForNullObject]" range. Thus, we usually need to check not
     // just for "null", but "null + small offset". However, for certain addresses, we know it will either
