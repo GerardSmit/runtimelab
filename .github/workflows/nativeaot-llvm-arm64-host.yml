@@ -97,6 +97,44 @@ jobs:
         if: inputs.host-run-id == ''
         run: ./build.sh nativeaot.packages -a arm64 -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
 
+      # NAOT-LLVM: the native LLVM runtime flavor of this RID goes into the same runtime package as the compiler.
+      # Apple's clang cannot read the bitcode of the JIT's LLVM version, so macOS takes clang from Homebrew.
+      - name: Install clang matching the JIT's LLVM bitcode version
+        if: inputs.host-run-id == ''
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            ./eng/pipelines/runtimelab/install-native-llvm-tools.sh
+          else
+            major=$(python3 -c "import json; print(json.load(open('eng/pipelines/runtimelab/tools.json'))['llvm']['tag'].removeprefix('llvmorg-').split('.')[0])")
+            brew install "llvm@$major" "lld@$major" || brew install "llvm@$major"
+            echo "$(brew --prefix "llvm@$major")/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Build and pack the native LLVM runtime
+        if: inputs.host-run-id == ''
+        run: |
+          set -euo pipefail
+          for subset in libs clr.nativeaotruntime+clr.nativeaotlibs+nativeaot.build nativeaot.packages; do
+            properties="/p:OfficialBuildId=$OFFICIAL_BUILD_ID"
+            if [ "$subset" != libs ]; then properties="$properties /p:NativeAotLlvm=true"; fi
+            ./build.sh "$subset" -a arm64 -c $BUILD_CONFIG $properties $VERSION_ARG
+          done
+
+      - name: Publish and run an application from the native packages
+        if: inputs.host-run-id == ''
+        shell: pwsh
+        run: |
+          $os = '${{ inputs.rid }}'.Split('-')[0]
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $os -Config $env:BUILD_CONFIG
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $os -Config $env:BUILD_CONFIG -Test runtime-async-test -AppConfig Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Run the native LLVM smoke tests
+        if: inputs.host-run-id == ''
+        shell: pwsh
+        run: ./eng/pipelines/runtimelab/test-native.ps1 -Config $env:BUILD_CONFIG -Arch arm64
+
       - name: Collect the host and integration packages
         if: inputs.host-run-id == ''
         run: |
