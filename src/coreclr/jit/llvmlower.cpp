@@ -1126,7 +1126,7 @@ void Llvm::lowerCall(GenTreeCall* callNode)
         const llvm::Triple& triple = m_context->Module.getTargetTriple();
         if (((triple.getArch() != llvm::Triple::x86_64) && !triple.isAArch64()) ||
             ((m_ehModel != CORINFO_LLVM_EH_EMULATED) && (m_ehModel != CORINFO_LLVM_EH_NATIVE)) ||
-            JitConfig.JitGcStress() || _compiler->opts.compDbgCode)
+            _compiler->opts.compDbgCode)
         {
             callNode->gtCallMoreFlags &= ~GTF_CALL_M_LLVM_TAILCALL;
         }

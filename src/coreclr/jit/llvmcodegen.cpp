@@ -3086,17 +3086,21 @@ void Llvm::buildCall(GenTreeCall* call)
     }
     if (ffr != nullptr)
         _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), sveFfrTransfer(_builder)), ffr);
+    bool isTailCall = false;
     if (((call->gtCallMoreFlags & GTF_CALL_M_LLVM_TAILCALL) != 0) &&
         ffr == nullptr && canEmitMustTail(call, llvmFuncCallee.getFunctionType()) && llvm::isa<llvm::CallInst>(callValue))
     {
         m_tailCalls.push_back({llvm::cast<llvm::CallInst>(callValue), _builder.GetInsertBlock()});
+        isTailCall = true;
     }
     if (call->IsUnmanaged())
     {
         annotateNativeSignature(callValue, call);
     }
 
-    if (JitConfig.JitGcStress())
+    // A stress collection after an explicit tail call would take it out of the tail position, and recursion through
+    // such calls would then overflow the stack. The safe points of the callee are stressed instead.
+    if (JitConfig.JitGcStress() && !isTailCall)
     {
         // For async calls, this must come before the continuation is taken out of its slot below: the stress
         // helper protects the slot, while it can only keep alive one GC value passed to it (the return value).
@@ -4871,6 +4875,15 @@ llvm::CallBase* Llvm::emitGcStressCall(GenTreeCall* call, llvm::CallBase* callVa
         new llvm::GlobalVariable(m_context->Module, llvmType, false, linkage, initValue, "RhpGcStressOnceFlag");
 
     llvm::CallBase* helperCallValue = emitHelperCall(CORINFO_HELP_LLVM_STRESS_GC, {objValue, flagValue});
+
+    // The callee of a shadow tail call reuses this method's shadow frame and overwrites its header, so the frame is
+    // gone once the call returns. Collect with the shadow stack ending at the frame's start: a walk from the frame's
+    // end would read the callee's leftovers as this frame's unwind info and skip the frames of the callers.
+    if ((callValue->arg_size() > 0) && (callValue->getArgOperand(0) == getShadowStack()))
+    {
+        helperCallValue->setArgOperand(0, getShadowStackForCallee(/* isTailCall */ true));
+    }
+
     if (objValue == callValue)
     {
         callValue = helperCallValue;
