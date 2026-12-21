@@ -2039,6 +2039,9 @@ jobs:
           - { name: System.Globalization.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Globalization.Tests/System.Globalization.Tests.csproj }
           - { name: Invariant.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Globalization.Tests/Invariant/Invariant.Tests.csproj }
           - { name: Microsoft.XmlSerializer.Generator.Tests, target_os: wasi, engine: wasmtime, project: Microsoft.XmlSerializer.Generator/tests/Microsoft.XmlSerializer.Generator.Tests.csproj }
+          - { name: System.Collections.Tests, target_os: wasi, engine: wasmtime, project: System.Collections/tests/System.Collections.Tests.csproj }
+          - { name: System.Memory.Tests, target_os: wasi, engine: wasmtime, project: System.Memory/tests/System.Memory.Tests.csproj }
+          - { name: System.Runtime.Numerics.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime.Numerics/tests/System.Runtime.Numerics.Tests.csproj }
     env:
       TARGET_OS: ${{ matrix.target_os }}
       TEST_PROJECT: src/libraries/${{ matrix.project }}

@@ -130,6 +130,8 @@
        returns to the browser's event loop between tests, and XHarness gets each test's result. -->
   <PropertyGroup>
     <_UseWasmTestRunner Condition="'$(TargetsSingleThreadedWasm)' == 'true' or ('$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true')">true</_UseWasmTestRunner>
+    <!-- NAOT-LLVM: the runner's source is compiled into the test, and its WASI entry point uses unsafe code. -->
+    <AllowUnsafeBlocks Condition="'$(_UseWasmTestRunner)' == 'true'">true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
