@@ -22,6 +22,12 @@
     <HttpActivityPropagationSupport Condition="'$(HttpActivityPropagationSupport)' == ''">false</HttpActivityPropagationSupport>
     <NullabilityInfoContextSupport Condition="'$(NullabilityInfoContextSupport)' == ''">false</NullabilityInfoContextSupport>
     <XmlResolverIsNetworkingEnabledByDefault Condition="'$(XmlResolverIsNetworkingEnabledByDefault)' == ''">false</XmlResolverIsNetworkingEnabledByDefault>
+    <!-- With culture data (InvariantGlobalization=false), the ICU data is one file with all of it: a Worker serves the
+         cultures of its users, not the one of its isolate, by which the loader would pick a shard. Set
+         WasmIcuDataFileName (for example to icudt_EFIGS.dat) for a smaller file with fewer cultures. The file is a
+         "Data" module of the Worker, which gives its bytes, while a ".wasm" file only gives a compiled module. -->
+    <WasmIncludeFullIcuData Condition="'$(WasmIncludeFullIcuData)' == '' and '$(WasmIcuDataFileName)' == '' and '$(BlazorIcuDataFileName)' == ''">true</WasmIncludeFullIcuData>
+    <DotNetJsIcuWrapInWasm>false</DotNetJsIcuWrapInWasm>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -51,6 +57,12 @@
   <ItemGroup Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">
     <IlcArg Condition="'$(NativeLib)' == ''" Include="--nativelib" />
     <Compile Include="$(MSBuildThisFileDirectory)AsyncEntryPointThunkClass.cs" Visible="false" />
+  </ItemGroup>
+
+  <!-- NAOT-LLVM: The ASP.NET Core server of an application that gets its requests from the JS host (Node.js, Cloudflare
+       Workers), and "dotnet.aspnetcore.js", which hands them in. See docs/using-nativeaot/aspnetcore-server.md. -->
+  <ItemGroup Condition="'$(DotNetJsAspNetCoreServer)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)JSHostServer.cs" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -235,6 +247,8 @@
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet*.map" Condition="'$(WasmEmitSourceMap)' == 'true'" />
       <!-- NAOT-LLVM: Starts the runtime on Cloudflare Workers (workerd), see the file. -->
       <_FilesToCopyToNative Include="$(MSBuildThisFileDirectory)dotnet.workers.js" Condition="'$(WasmCloudflareWorkers)' == 'true'" />
+      <!-- NAOT-LLVM: Hands the requests of the JS host to the ASP.NET Core server of the application (JSHostServer.cs). -->
+      <_FilesToCopyToNative Include="$(MSBuildThisFileDirectory)dotnet.aspnetcore.js" Condition="'$(DotNetJsAspNetCoreServer)' == 'true'" />
       <_FilesToCopyToNative Include="@(WasmExtraFilesToDeploy)" /><!-- User defined extra files to be included in the build output -->
     </ItemGroup>
     <WriteDotNetJsLoader SourcePath="$(_DotNetJsLoader)" DestinationPath="$(NativeOutputPath)dotnet.js" BootConfig="$(_DotNetJsBootConfig)"
@@ -250,6 +264,12 @@
        application publishes itself. -->
   <Target Name="_WriteWorkersConfig" AfterTargets="CopyDotnetJsAfterLinking"
           Condition="'$(WasmCloudflareWorkers)' == 'true' and '$(WasmWorkersGenerateConfig)' != 'false' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true'">
+    <ItemGroup>
+      <!-- The modules of the Worker besides the ones of the runtime, by their kind of module in workerd: the ICU data
+           files are "Data" modules, which give their bytes. -->
+      <_WorkersExtraModule Include="@(_DotNetJsIcuFile->'%(Filename)%(Extension)')" Kind="data" />
+      <_WorkersExtraModule Include="dotnet.aspnetcore.js" Kind="esModule" Condition="'$(DotNetJsAspNetCoreServer)' == 'true'" />
+    </ItemGroup>
     <PropertyGroup>
       <WasmWorkersEntry Condition="'$(WasmWorkersEntry)' == ''">workers-entry.mjs</WasmWorkersEntry>
       <WasmWorkersName Condition="'$(WasmWorkersName)' == ''">$(AssemblyName.ToLowerInvariant().Replace('.', '-').Replace('_', '-'))</WasmWorkersName>
@@ -258,8 +278,9 @@
       <_WorkersHasWorkerdConfig Condition="Exists('$(MSBuildProjectDirectory)/workerd.capnp')">true</_WorkersHasWorkerdConfig>
       <_WorkersWrangler>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)dotnet.workers.wrangler.jsonc'))</_WorkersWrangler>
       <_WorkersWrangler>$(_WorkersWrangler.Replace('@@NAME@@', '$(WasmWorkersName)').Replace('@@ENTRY@@', '$(WasmWorkersEntry)').Replace('@@DATE@@', '$(WasmWorkersCompatibilityDate)'))</_WorkersWrangler>
+      <_WorkersExtraModules>@(_WorkersExtraModule->'    (name = "%(Identity)", %(Kind) = embed "%(Identity)"),', ' ')</_WorkersExtraModules>
       <_WorkersCapnp>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)dotnet.workers.capnp'))</_WorkersCapnp>
-      <_WorkersCapnp>$(_WorkersCapnp.Replace('@@ENTRY@@', '$(WasmWorkersEntry)').Replace('@@DATE@@', '$(WasmWorkersCompatibilityDate)'))</_WorkersCapnp>
+      <_WorkersCapnp>$(_WorkersCapnp.Replace('@@ENTRY@@', '$(WasmWorkersEntry)').Replace('@@DATE@@', '$(WasmWorkersCompatibilityDate)').Replace('@@EXTRA_MODULES@@', '$(_WorkersExtraModules)'))</_WorkersCapnp>
     </PropertyGroup>
     <!-- The text has semicolons, which would split it into lines. -->
     <WriteLinesToFile File="$(NativeOutputPath)wrangler.jsonc" Lines="$([MSBuild]::Escape($(_WorkersWrangler)))" Overwrite="true" WriteOnlyWhenDifferent="true"

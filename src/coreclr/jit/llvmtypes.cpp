@@ -279,6 +279,71 @@ Type* Llvm::getLlvmTypeForLclVar(LclVarDsc* varDsc)
     return getLlvmTypeForVarType(varDsc->TypeGet());
 }
 
+//------------------------------------------------------------------------
+// getParamClass: Get the class of a struct parameter in the method's signature.
+//
+// Arguments:
+//    lclNum - The parameter, a TYP_STRUCT local
+//
+// Return Value:
+//    The class handle of the parameter's type.
+//
+// Notes:
+//    Object stack allocation replaces the layout of a struct local that points
+//    to objects on the stack with a layout without GC pointers, which has no
+//    class. The LLVM signature of the function must still use the type of the
+//    parameter in the signature: callers, also in other LLVM modules, derive it
+//    from their call's signature.
+//
+CORINFO_CLASS_HANDLE Llvm::getParamClass(unsigned lclNum)
+{
+    LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
+    assert(varDsc->lvIsParam && varDsc->TypeIs(TYP_STRUCT));
+
+    ClassLayout* layout = varDsc->GetLayout();
+    if (layout->IsValueClass())
+    {
+        return layout->GetClassHandle();
+    }
+
+    CORINFO_SIG_INFO* sig = &m_info->compMethodInfo->args;
+    CORINFO_ARG_LIST_HANDLE arg = sig->args;
+    unsigned ilArgNum = sig->hasThis() ? 1 : 0;
+    for (unsigned i = 0; i < sig->numArgs; i++, ilArgNum++, arg = m_info->compCompHnd->getArgNext(arg))
+    {
+        if (_compiler->compMapILargNum(ilArgNum) == lclNum)
+        {
+            CORINFO_CLASS_HANDLE cls = NO_CLASS_HANDLE;
+            m_info->compCompHnd->getArgType(sig, arg, &cls);
+            assert(cls != NO_CLASS_HANDLE);
+            return cls;
+        }
+    }
+
+    unreached();
+}
+
+//------------------------------------------------------------------------
+// getLlvmTypeForParam: Get the LLVM type of a parameter in the function's signature.
+//
+// Arguments:
+//    lclNum - The parameter
+//
+// Return Value:
+//    The type of the parameter in the LLVM signature, which can differ from
+//    the type of the local (see "getParamClass").
+//
+Type* Llvm::getLlvmTypeForParam(unsigned lclNum)
+{
+    LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
+    if (varDsc->TypeIs(TYP_STRUCT))
+    {
+        return getLlvmTypeForStruct(getParamClass(lclNum));
+    }
+
+    return getLlvmTypeForLclVar(varDsc);
+}
+
 Type* Llvm::getLlvmTypeForCorInfoType(CorInfoType corInfoType, CORINFO_CLASS_HANDLE classHnd)
 {
     switch (corInfoType)
