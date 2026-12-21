@@ -813,9 +813,20 @@ void Llvm::InsertEntryGcPoll()
     if (_compiler->opts.OptimizationEnabled())
     {
         // Check the trap flag inline, like the loop polls, rather than call the poll helper on every entry:
-        // a new first block ends in the check, which runs before the rest of the method.
-        _compiler->fgCreateNewInitBB();
-        _compiler->fgCreateGCPoll(Compiler::GCPOLL_INLINE, _compiler->fgFirstBB);
+        // a block that ends in the check runs before the rest of the method, or before the block that
+        // dominates the calls, so that the paths without calls do not poll.
+        BasicBlock* block = getEntryGcPollBlock(callBlocks);
+        if (block == _compiler->fgFirstBB)
+        {
+            _compiler->fgCreateNewInitBB();
+            block = _compiler->fgFirstBB;
+        }
+        else
+        {
+            // The statements move to a new block after "block", which then holds only the check.
+            _compiler->fgSplitBlockAtBeginning(block);
+        }
+        _compiler->fgCreateGCPoll(Compiler::GCPOLL_INLINE, block);
         return;
     }
 

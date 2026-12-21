@@ -13,6 +13,8 @@ success &= RunTest(Generics.Run);
 success &= RunTest(Interfaces.Run);
 #if !CODEGEN_WASM || WASM_THREADS
 success &= RunTest(Threading.Run);
+#else
+success &= RunTest(Threading.RunWithoutThreads);
 #endif
 success &= RunTest(Devirtualization.Run);
 success &= RunTest(StackTraces.Run);
