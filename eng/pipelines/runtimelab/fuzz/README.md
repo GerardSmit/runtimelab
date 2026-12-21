@@ -44,6 +44,11 @@ python eng/pipelines/runtimelab/fuzz/fuzz.py --fuzzlyn <dir>/bin/Fuzzlyn.exe --r
 - A Debug variant that differs from the Release reference is checked against NativeAOT in Debug
   (`ryujit-debug`, built only then): the C# compiler emits different IL for some code in Debug, so such a
   program can compute other values in Debug with any compiler.
+- NativeAOT throws `PlatformNotSupportedException` from `RuntimeHelpers.InitializeArray` when the JIT
+  doesn't expand the call, which depends on the IL and on the JIT (RyuJIT on x86 misses some that the LLVM
+  JIT expands). Where the reference throws it and a variant runs on, the variant only has to agree with the
+  reference on every checksum site before the exception; the harness reruns that program with `--sites`
+  to check.
 - `--llvm-props=-p:IlcToolsPath=<repo>/artifacts/bin/coreclr/windows.x64.Release/ilc-published/`
   tests the compiler of a checkout without packing it.
 

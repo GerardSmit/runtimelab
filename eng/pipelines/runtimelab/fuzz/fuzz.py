@@ -229,6 +229,20 @@ class Builder:
         return results, "".join(outputs)
 
 
+def sites_agree_before_exception(builder, reference_command, variant_command, index):
+    """Whether a variant computes every checksum site of a program that the reference reached before it threw."""
+    def sites(command):
+        try:
+            result = subprocess.run(command + [str(index), "--sites", "--only"], env=builder.env, capture_output=True,
+                                    text=True, encoding="utf-8", errors="replace", timeout=builder.args.timeout)
+        except subprocess.TimeoutExpired:
+            return None
+        return [line for line in result.stdout.splitlines() if line.startswith("site ")]
+
+    expected, actual = sites(reference_command), sites(variant_command)
+    return expected is not None and actual is not None and actual[:len(expected)] == expected
+
+
 def batch_variants(args, number):
     """The variants of a batch: all of them, or with --rotate the first LLVM variant and the ones before it, and one
     of the others in turn."""
@@ -243,7 +257,7 @@ def run_batch(args, builder, batch_name, programs, slot=0, variants=None):
     src_dir = os.path.join(args.work, "batches", batch_name)
     write_batch(src_dir, programs)
     seeds = [seed for seed, _ in programs]
-    results, outputs, failures = {}, {}, {}
+    results, outputs, failures, commands = {}, {}, {}, {}
     variants = variants or args.variants
     for variant in variants:
         command, elapsed, error = builder.build(variant, src_dir, slot)
@@ -251,6 +265,7 @@ def run_batch(args, builder, batch_name, programs, slot=0, variants=None):
             failures[variant] = error
             log(f"  {batch_name} {variant}: build failed after {elapsed:.0f} s")
             continue
+        commands[variant] = command
         start = time.time()
         results[variant], outputs[variant] = builder.run(command, len(programs), ["--sites"] if args.sites else [])
         log(f"  {batch_name} {variant}: built in {elapsed:.0f} s, ran in {time.time() - start:.1f} s")
@@ -259,8 +274,13 @@ def run_batch(args, builder, batch_name, programs, slot=0, variants=None):
     # differences from CoreCLR such as which vector APIs are supported. CoreCLR is compared with NativeAOT
     # too, which tells whether NativeAOT itself is right; those differences are reported but not counted.
     # Where NativeAOT differs from CoreCLR, an LLVM variant that gets CoreCLR's result isn't counted either.
-    # For example, NativeAOT throws PlatformNotSupportedException from RuntimeHelpers.InitializeArray when
-    # the JIT doesn't expand it, which depends on the IL that Debug and Release builds of a program have.
+    #
+    # NativeAOT has no implementation of RuntimeHelpers.InitializeArray: it throws PlatformNotSupportedException
+    # unless the JIT's importer recognizes the IL sequence of an array initializer and expands the call. That
+    # depends on how the importer saw the evaluation stack, so it differs between Debug and Release IL and
+    # between RyuJIT for one architecture and the LLVM JIT. Where the reference throws it and a variant runs
+    # on, as CoreCLR would, nothing after the reference's exception can be compared. The variant then only has
+    # to agree with the reference on every checksum site before the exception.
     reference = "ryujit" if "ryujit" in results else variants[0]
     coreclr = next((v for v in variants if VARIANTS[v]["codegen"] == "jit" and v in results), None)
     mismatches, oracle = [], []
@@ -276,10 +296,9 @@ def run_batch(args, builder, batch_name, programs, slot=0, variants=None):
                         oracle.append(entry)
                     elif coreclr is not None and reference != coreclr and results[coreclr].get(i) == actual:
                         log(f"  {batch_name} {variant} matches CoreCLR where NativeAOT differs: {seed}")
-                    elif (expected or "").endswith(PNSE) and coreclr is None:
-                        # Without a CoreCLR result (another architecture), the InitializeArray case above shows
-                        # as the reference throwing where the variant does not, in either configuration.
-                        log(f"  {batch_name} {variant} differs where NativeAOT throws PlatformNotSupportedException: {seed}")
+                    elif (expected or "").endswith(PNSE) and sites_agree_before_exception(builder, commands[reference],
+                                                                                         commands[variant], i):
+                        log(f"  {batch_name} {variant} agrees with {reference} up to its PlatformNotSupportedException: {seed}")
                     else:
                         mismatches.append(entry)
 
