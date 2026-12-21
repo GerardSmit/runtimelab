@@ -1042,6 +1042,9 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     {
         extern ICorJitHost* g_jitHost;
         context->ShadowStackGuardPage = g_jitHost->getIntConfigValue("JitLlvmShadowStackGuardPage", 1) != 0;
+        // These systems also keep the top of the address space out of reach, so a small step up from an
+        // address that was accessed cannot wrap around into the null region.
+        context->ProvenAddressChecks = g_jitHost->getIntConfigValue("JitLlvmProvenAddressChecks", 1) != 0;
     }
 
     extern ICorJitHost* g_jitHost;
@@ -1049,6 +1052,7 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     context->SinkEntryGcPoll = g_jitHost->getIntConfigValue("JitLlvmSinkEntryGcPoll", 1) != 0;
     context->GuardGcPolls = g_jitHost->getIntConfigValue("JitLlvmGuardGcPolls", 1) != 0;
     context->SinkShadowStackCheck = g_jitHost->getIntConfigValue("JitLlvmSinkShadowStackCheck", 1) != 0;
+    context->AlignLoopsWithRareCalls = g_jitHost->getIntConfigValue("JitLlvmAlignLoopsWithRareCalls", 1) != 0;
     context->InlineDispatchCheck = g_jitHost->getIntConfigValue("JitLlvmInlineDispatchCheck", 1) != 0;
     context->Executable = g_jitHost->getIntConfigValue("JitLlvmExecutable", 0) != 0;
 
