@@ -903,6 +903,20 @@ private:
     bool canEmitHelperCallAsShadowTailCall(CorInfoHelpFunc helperFunc);
     llvm::CallBase* emitCallOrInvoke(llvm::FunctionCallee callee, ArrayRef<Value*> args, CallSiteFacts facts);
 
+    // A WebAssembly function type has at most this many parameters. A managed signature with more passes the
+    // parameters from the last fitting one on in a block, see "packOversizedArgs".
+    static const unsigned MaxWasmFunctionParams = 1000;
+    bool hasStackArgBlock(unsigned llvmParamCount) const
+    {
+        return isWasm() && (llvmParamCount > MaxWasmFunctionParams);
+    }
+    bool isStackBlockArg(unsigned llvmArgNum) const
+    {
+        return hasStackArgBlock(_llvmArgCount) && (llvmArgNum >= (MaxWasmFunctionParams - 1));
+    }
+    void foldOversizedParamTypes(ArrayStack<Type*>& paramTypes);
+    void packOversizedArgs(ArrayStack<Value*>& args);
+    Value* loadStackBlockArg(unsigned llvmArgNum, Type* type);
     FunctionType* createFunctionType();
     llvm::FunctionCallee consumeCallTarget(GenTreeCall* call);
     FunctionType* createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig, CorInfoCallConvExtension convention);

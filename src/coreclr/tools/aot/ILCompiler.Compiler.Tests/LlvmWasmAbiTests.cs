@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using ILCompiler.DependencyAnalysis.Wasm;
@@ -127,6 +128,26 @@ namespace ILCompiler.Compiler.Tests
             Assert.Null(LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(int128));
             Assert.Equal(TypeFlags.UInt64, LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(vector64)?.Category);
             Assert.Null(LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(vector128));
+        }
+
+        [Fact]
+        public void ParameterLimit()
+        {
+            string fits = GetSignature(TargetArchitecture.Wasm32, "FitsParameterLimit", native: false);
+            Assert.Equal(1000, fits.Split(" -> ")[0].Split(' ').Length);
+
+            // The parameters from the last fitting one on go in a block, which the last parameter points to.
+            string[] folded = GetSignature(TargetArchitecture.Wasm32, "ExceedsParameterLimit", native: false).Split(" -> ")[0].Split(' ');
+            Assert.Equal(1000, folded.Length);
+            Assert.All(folded, t => Assert.Equal("i32", t));
+            string[] folded64 = GetSignature(TargetArchitecture.Wasm64, "ExceedsParameterLimit", native: false).Split(" -> ")[0].Split(' ');
+            Assert.Equal(1000, folded64.Length);
+            Assert.Equal("i64", folded64[999]);
+
+            // A native signature has no place for a block, and fails the compilation with the name of the method.
+            NotSupportedException e = Assert.Throws<NotSupportedException>(
+                () => GetSignature(TargetArchitecture.Wasm32, "ExceedsNativeParameterLimit", native: true));
+            Assert.Contains("ExceedsNativeParameterLimit", e.Message);
         }
 
         private static string GetSignature(TargetArchitecture architecture, string name, bool native, bool int128ByValue = false)

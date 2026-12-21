@@ -27,6 +27,7 @@
     <Compile Include="Devirtualization.cs" />
     <Compile Include="Generics.cs" />
     <Compile Include="Interfaces.cs" />
+    <Compile Include="ManyParameters.cs" />
     <!-- NAOT-LLVM: Keep the backend regression cases separate from the shared tests. -->
     <Compile Include="LlvmCodegenTests.cs" />
     <Compile Include="MiscTests.cs" />

@@ -78,6 +78,9 @@ namespace ILCompiler.DependencyAnalysis.Wasm
             return null;
         }
 
+        // The limit of the WebAssembly specification (and of the engines) on the parameters of a function type.
+        private const int MaxWasmFunctionParameters = 1000;
+
         private static void GetWasmFunctionTypeImpl(
             ref WasmFunctionType? expectedType, MethodDesc method, LlvmFunctionAbiOptions options = 0)
         {
@@ -151,6 +154,22 @@ namespace ILCompiler.DependencyAnalysis.Wasm
             }
 
             wasmParamTypes = wasmParamTypes.Slice(0, index);
+
+            // A managed signature with more parameters than a function type can have keeps the first
+            // "MaxWasmFunctionParameters - 1" of them, and the last one points to a block with the rest. This must agree
+            // with "Llvm::foldOversizedParamTypes" of the Jit, which lays out the block.
+            if (signature.Context.Target.IsWasm && index > MaxWasmFunctionParameters)
+            {
+                if (isNative)
+                {
+                    throw new NotSupportedException(
+                        $"The method '{method}' needs {index} WebAssembly parameters, but a function type has at most {MaxWasmFunctionParameters}.");
+                }
+
+                wasmParamTypes = wasmParamTypes.Slice(0, MaxWasmFunctionParameters);
+                wasmParamTypes[MaxWasmFunctionParameters - 1] = wasmPointerType;
+            }
+
             if (expectedType is null)
             {
                 expectedType = new WasmFunctionType(wasmReturnType, wasmParamTypes.ToArray());
