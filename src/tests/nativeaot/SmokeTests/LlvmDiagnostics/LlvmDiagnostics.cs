@@ -225,6 +225,7 @@ internal static class Program
             UseShellExecute = false,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
+            RedirectStandardError = true,
         };
         using Process tracer = Process.Start(startInfo);
         try
@@ -235,6 +236,7 @@ internal static class Program
                 PR_SET_PTRACER, (nuint)tracer.Id, 0, 0, 0);
             tracer.StandardInput.WriteLine("go");
             tracer.StandardInput.Flush();
+            Console.WriteLine("Waiting for the tracer to attach");
             string state = ReadTracerLine(tracer);
             if (state == "unavailable")
             {
@@ -246,7 +248,9 @@ internal static class Program
 
             var raise = (delegate* unmanaged<int, int>)LibcExport("raise");
             // Forwarded to SIG_DFL and suppressed by the tracer, so the call returns.
+            Console.WriteLine("Raising SIGSEGV");
             raise(11 /* SIGSEGV */);
+            Console.WriteLine("Raised SIGSEGV");
             ExpectTracerLine(tracer, "pass");
             ExpectTracerLine(tracer, "suppress");
 
@@ -256,6 +260,7 @@ internal static class Program
             if (*(nint*)action == 0)
                 throw new Exception("The fault handler was uninstalled by a forwarded signal.");
 
+            Console.WriteLine("Probing a null dereference");
             Expect<NullReferenceException>(() => Probe(null));
             ExpectTracerLine(tracer, "pass");
             Console.WriteLine("Forwarded faults passed");
@@ -271,7 +276,11 @@ internal static class Program
     {
         var line = tracer.StandardOutput.ReadLineAsync();
         if (!line.Wait(30000))
-            throw new TimeoutException("Tracer did not respond.");
+        {
+            tracer.Kill();
+            tracer.WaitForExit();
+            throw new TimeoutException($"Tracer did not respond. Tracer stderr: '{tracer.StandardError.ReadToEnd()}'.");
+        }
         return line.Result;
     }
 
