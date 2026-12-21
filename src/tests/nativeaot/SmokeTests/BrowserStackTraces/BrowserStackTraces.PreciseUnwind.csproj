@@ -10,7 +10,7 @@
     <RequiresProcessIsolation>true</RequiresProcessIsolation>
     <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
     <CLRTestTargetUnsupported Condition="'$(TargetsBrowser)' != 'true'">true</CLRTestTargetUnsupported>
-    <IlcWasmMethodLevelVirtualUnwindModel>precise</IlcWasmMethodLevelVirtualUnwindModel>
+    <IlcLlvmMethodLevelVirtualUnwindModel>precise</IlcLlvmMethodLevelVirtualUnwindModel>
     <DefineConstants>$(DefineConstants);PRECISE_UNWIND</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
