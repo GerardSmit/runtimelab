@@ -1049,6 +1049,8 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     context->SinkEntryGcPoll = g_jitHost->getIntConfigValue("JitLlvmSinkEntryGcPoll", 1) != 0;
     context->GuardGcPolls = g_jitHost->getIntConfigValue("JitLlvmGuardGcPolls", 1) != 0;
     context->SinkShadowStackCheck = g_jitHost->getIntConfigValue("JitLlvmSinkShadowStackCheck", 1) != 0;
+    context->AlignLoopsWithRareCalls = g_jitHost->getIntConfigValue("JitLlvmAlignLoopsWithRareCalls", 1) != 0;
+    context->InlineDispatchCheck = g_jitHost->getIntConfigValue("JitLlvmInlineDispatchCheck", 1) != 0;
     context->Executable = g_jitHost->getIntConfigValue("JitLlvmExecutable", 0) != 0;
 
     return context;
@@ -1266,6 +1268,10 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     context->FinishDebugInfo();
 
     Module& module = context->Module;
+    if (context->InlineDispatchCheck)
+    {
+        context->InlineInterfaceDispatch();
+    }
     if (!module.getTargetTriple().isWasm())
     {
         context->InlineRuntimeHelpers();
