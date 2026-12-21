@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html>
+<head><title>NativeAOT-LLVM ASP.NET Core SSR</title></head>
+<body>
+    <Router AppAssembly="typeof(App).Assembly">
+        <Found Context="routeData">
+            <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+        </Found>
+        <NotFound>
+            <p>not found</p>
+        </NotFound>
+    </Router>
+</body>
+</html>

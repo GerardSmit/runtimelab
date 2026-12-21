@@ -45,3 +45,12 @@ foreach(target embeddedwindow_tests embeddedwindow_nds_tests)
   add_test(NAME ${target} COMMAND ${target})
 endforeach()
 target_compile_definitions(embeddedwindow_nds_tests PRIVATE TARGET_NDS)
+
+# The DS file services of System.Native (pal_io.c and pal_nds.c) on the host's POSIX file system. The test
+# creates its file exclusively in an empty working directory.
+add_executable(pal_nds_tests "${repo}/eng/embedded/nds/test-pal.c")
+target_include_directories(pal_nds_tests PRIVATE "${native}" "${native}/libs/Common")
+target_compile_options(pal_nds_tests PRIVATE -Wall -Wextra -Werror)
+set(pal_nds_work "${CMAKE_CURRENT_BINARY_DIR}/pal_nds_work")
+add_test(NAME pal_nds_tests
+  COMMAND sh -c "rm -rf '${pal_nds_work}' && mkdir -p '${pal_nds_work}' && cd '${pal_nds_work}' && exec '$<TARGET_FILE:pal_nds_tests>'")

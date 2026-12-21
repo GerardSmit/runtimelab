@@ -2035,7 +2035,16 @@ size_t get_valid_segment_size (BOOL large_seg)
         if ((seg_size >> 1) && !(seg_size >> 22))
             seg_size = 1024*1024*4;
         else
+#ifdef NAOT_EMBEDDED_GC_SOH_SIZE_KB
+            // TODO-LLVM: tunes the collector for a small, fixed embedded segment; remove once
+            //   upstream regions or segments support small heaps without reserved virtual
+            //   memory. See issue #430.
+            // NAOT-LLVM: Embedded toolchains validate segment alignment. Keep
+            // the configured initial size even if it is not a power of two.
+            return initial_seg_size;
+#else
             seg_size = initial_seg_size;
+#endif
     }
 
 #ifdef HOST_64BIT

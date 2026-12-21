@@ -351,7 +351,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                 parameters[index] = GetAbiType(type, classifier, vectorCall, isReturn: false, out bool byRefStruct);
                 if (nativeAbi)
                 {
-                    if (vectorCall && parameters[index] > LlvmValueType.Ptr && parameters[index] != LlvmValueType.Vector128)
+                    if (vectorCall && parameters[index] > LlvmValueType.Ptr && parameters[index] is not (LlvmValueType.Vector128 or LlvmValueType.I128))
                     {
                         int count = GetStructFields(parameters[index]).Length;
                         if (count <= vectorRegisters)
@@ -408,6 +408,13 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                     sseLeft = Math.Max(0, sseLeft - 1);
                 else
                     gpLeft = Math.Max(0, gpLeft - 1);
+                return true;
+            }
+
+            if (type == LlvmValueType.I128) // NAOT-LLVM: two general registers, or the stack as a whole.
+            {
+                if (gpLeft >= 2)
+                    gpLeft -= 2;
                 return true;
             }
 

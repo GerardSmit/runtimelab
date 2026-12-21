@@ -1,0 +1,12 @@
+{
+  "slots": 2,
+  "bytes": 512,
+  "depth": 8,
+  "reserve": 1114112,
+  "banks": {
+    "visitor": ["Entities_Entities_Group__Visit"],
+    "first": ["Entities_Entities_First__Update"],
+    "second": ["Entities_Entities_Second__Update"],
+    "third": ["Entities_Entities_Third__Update"]
+  }
+}

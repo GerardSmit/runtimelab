@@ -21,6 +21,13 @@
 #include "llvm/Support/Signals.h"
 #include "llvm/IR/Verifier.h"
 #pragma warning(pop)
+#include "llvmjitassert.h"
+
+// PAL annotations collide with identifiers in the standard library.
+#pragma push_macro("__valid")
+#undef __valid
+#include <mutex>
+#pragma pop_macro("__valid")
 
 void* g_callbacks[EEAI_Count];
 
@@ -120,6 +127,17 @@ llvm::MDNode* GetMemoryRegionTag(llvm::LLVMContext& context, LlvmMemoryRegion re
     llvm::MDNode* root = builder.createTBAARoot("NAOT-LLVM memory regions");
     llvm::MDNode* type = builder.createTBAANode(regionNames[static_cast<size_t>(region)], root);
     return builder.createTBAAStructTagNode(type, type, 0);
+}
+
+CodeGenInterface::CodeGenInterface(Compiler* theCompiler)
+{
+    // Other backends initialize this in their CodeGen.
+    theCompiler->genCallSite2DebugInfoMap = nullptr;
+}
+
+CodeGenInterface* getCodeGenerator(Compiler* comp)
+{
+    return new (comp, CMK_Codegen) CodeGenInterface(comp);
 }
 
 Llvm::Llvm(Compiler* compiler)
@@ -616,9 +634,8 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
     static_assert(ArrLen(s_infos) == CORINFO_HELP_COUNT);
 
 #ifdef DEBUG
-    static bool s_infosVerified = false;
-    if (!s_infosVerified)
-    {
+    // Methods are compiled in parallel; the initialization of a local static runs exactly once.
+    static const bool s_infosVerified = []() {
         for (const HelperFuncInfo& info : s_infos)
         {
             if (info.IsInitialized())
@@ -630,8 +647,9 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
             }
         }
 
-        s_infosVerified = true;
-    }
+        return true;
+    }();
+    assert(s_infosVerified);
 #endif // DEBUG
 
     assert(helperFunc < CORINFO_HELP_COUNT);
@@ -777,6 +795,7 @@ CORINFO_GENERIC_HANDLE Llvm::getSymbolHandleForClassToken(mdToken token)
 template <EEApiId Func, typename TReturn, typename... TArgs>
 TReturn CallEEApi(TArgs... args)
 {
+    assert(g_callbacks[static_cast<int>(Func)] != nullptr); // See "registerLlvmCallbacks".
     return reinterpret_cast<TReturn (*)(TArgs...)>(g_callbacks[static_cast<int>(Func)])(args...);
 }
 
@@ -1024,7 +1043,19 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
         context->ImplicitChecks = g_jitHost->getIntConfigValue("JitLlvmImplicitChecks", 1) != 0;
     }
 
+    // The runtime maps a guard page after the shadow stack on Windows, Linux and macOS, for 32 and 64 bit
+    // targets alike. The embedded targets and WASM have neither guard pages nor a fault handler.
+    if (!target.isWasm() && (target.isOSWindows() || target.isOSLinux() || target.isOSDarwin()))
+    {
+        extern ICorJitHost* g_jitHost;
+        context->ShadowStackGuardPage = g_jitHost->getIntConfigValue("JitLlvmShadowStackGuardPage", 1) != 0;
+    }
+
     extern ICorJitHost* g_jitHost;
+    context->ShrinkWrapShadowFrame = g_jitHost->getIntConfigValue("JitLlvmShrinkWrapShadowFrame", 1) != 0;
+    context->SinkEntryGcPoll = g_jitHost->getIntConfigValue("JitLlvmSinkEntryGcPoll", 1) != 0;
+    context->GuardGcPolls = g_jitHost->getIntConfigValue("JitLlvmGuardGcPolls", 1) != 0;
+    context->SinkShadowStackCheck = g_jitHost->getIntConfigValue("JitLlvmSinkShadowStackCheck", 1) != 0;
     context->Executable = g_jitHost->getIntConfigValue("JitLlvmExecutable", 0) != 0;
 
     return context;
@@ -1099,7 +1130,8 @@ static std::string WriteModuleOutput(Module& module, StringRef path)
     {
         std::string error = EmitConsoleObject(module, bitCodeStream, JitConfig.LlvmConsoleOz() != 0,
                                               JitConfig.LlvmNdsThumb() != 0, JitConfig.LlvmPpcDisableCrBits() != 0,
-                                              JitConfig.LlvmHorizonThumb() != 0, JitConfig.LlvmConsoleMergeFunctions() != 0);
+                                              JitConfig.LlvmHorizonThumb() != 0, JitConfig.LlvmConsoleMergeFunctions() != 0,
+                                              JitConfig.LlvmMovableCode() != 0);
         if (!error.empty())
             return error;
     }
@@ -1245,6 +1277,7 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     {
         context->InlineRuntimeHelpers();
     }
+    context->AlignTightLoops();
     if (methodOrder != nullptr)
     {
         // Move definitions to the start in --order sequence. Leave unlisted methods in
@@ -1363,7 +1396,15 @@ extern "C" DLLEXPORT int registerLlvmCallbacks(void** jitImports, void** jitExpo
     assert((jitImports != nullptr) && (jitImports[EEAI_Count] == (void*)0x1234));
     assert(jitExports != nullptr);
 
-    memcpy(g_callbacks, jitImports, static_cast<int>(EEAI_Count) * sizeof(void*));
+    // The host registers its callbacks once per process, before it starts compiling methods (on several threads).
+    // Compilations read the callbacks without synchronization, so they must never change once registered.
+    static std::once_flag s_callbacksRegistered;
+    bool isFirstRegistration = false;
+    std::call_once(s_callbacksRegistered, [jitImports, &isFirstRegistration]() {
+        memcpy(g_callbacks, jitImports, static_cast<int>(EEAI_Count) * sizeof(void*));
+        isFirstRegistration = true;
+    });
+    assert(isFirstRegistration && "The LLVM callbacks must be registered exactly once");
 
     jitExports[CJAI_StartSingleThreadedCompilation] = (void*)&StartSingleThreadedCompilation;
     jitExports[CJAI_FinishSingleThreadedCompilation] = (void*)&FinishSingleThreadedCompilation;

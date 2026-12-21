@@ -1,0 +1,13 @@
+@page "/hello/{Name}"
+<h1>Hello, @Name</h1>
+<ul>
+    @foreach (var item in Items)
+    {
+        <li>@item &amp; escaped &lt;@(item.Length)&gt;</li>
+    }
+</ul>
+@code {
+    [Parameter] public string Name { get; set; } = "";
+
+    private readonly string[] Items = { "alpha", "beta", "gamma <b>" };
+}

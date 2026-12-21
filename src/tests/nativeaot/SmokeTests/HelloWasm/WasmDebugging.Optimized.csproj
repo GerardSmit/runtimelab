@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- WasmDebugging in optimized code, where "InlinedCallee" really is inlined and the funclets are LLVM's to inline. -->
+  <PropertyGroup>
+    <Optimize>true</Optimize>
+    <NativeDebugSymbols>true</NativeDebugSymbols>
+    <WasmDebuggingOptimized>true</WasmDebuggingOptimized>
+  </PropertyGroup>
+  <Import Project="WasmDebugging.props" />
+</Project>
