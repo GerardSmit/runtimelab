@@ -13,6 +13,7 @@ using AspNetSsrSmokeTest.Components;
 
 namespace AspNetSsrSmokeTest;
 
+#if !JS_HOST
 // A WebApplication with MapRazorComponents on a server that does not listen: the host hands each request in
 // and reads the response, like the fetch handler of a Worker would.
 internal static class Program
@@ -56,6 +57,8 @@ internal static class Program
     }
 }
 
+#endif
+
 // The pages have no form, so no token is ever needed.
 internal sealed class NoAntiforgery : IAntiforgery
 {
@@ -72,6 +75,7 @@ internal sealed class NoAntiforgery : IAntiforgery
     public void SetCookieTokenAndHeader(HttpContext httpContext) { }
 }
 
+#if !JS_HOST
 internal sealed class InProcessServer : IServer
 {
     private Func<IFeatureCollection, Task>? _handler;
@@ -114,3 +118,4 @@ internal sealed class InProcessServer : IServer
         return (response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
     }
 }
+#endif

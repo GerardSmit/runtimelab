@@ -59,6 +59,12 @@
     <Compile Include="$(MSBuildThisFileDirectory)AsyncEntryPointThunkClass.cs" Visible="false" />
   </ItemGroup>
 
+  <!-- NAOT-LLVM: The ASP.NET Core server of an application that gets its requests from the JS host (Node.js, Cloudflare
+       Workers), and "dotnet.aspnetcore.js", which hands them in. See docs/using-nativeaot/aspnetcore-server.md. -->
+  <ItemGroup Condition="'$(DotNetJsAspNetCoreServer)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)JSHostServer.cs" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- Emscripten methods used by the JS runtime. Keep in sync with the same lists in "eng/native.wasm.targets". -->
     <EmccExportedFunction Include="_free" />
@@ -241,6 +247,8 @@
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet*.map" Condition="'$(WasmEmitSourceMap)' == 'true'" />
       <!-- NAOT-LLVM: Starts the runtime on Cloudflare Workers (workerd), see the file. -->
       <_FilesToCopyToNative Include="$(MSBuildThisFileDirectory)dotnet.workers.js" Condition="'$(WasmCloudflareWorkers)' == 'true'" />
+      <!-- NAOT-LLVM: Hands the requests of the JS host to the ASP.NET Core server of the application (JSHostServer.cs). -->
+      <_FilesToCopyToNative Include="$(MSBuildThisFileDirectory)dotnet.aspnetcore.js" Condition="'$(DotNetJsAspNetCoreServer)' == 'true'" />
       <_FilesToCopyToNative Include="@(WasmExtraFilesToDeploy)" /><!-- User defined extra files to be included in the build output -->
     </ItemGroup>
     <WriteDotNetJsLoader SourcePath="$(_DotNetJsLoader)" DestinationPath="$(NativeOutputPath)dotnet.js" BootConfig="$(_DotNetJsBootConfig)"
@@ -260,6 +268,7 @@
       <!-- The modules of the Worker besides the ones of the runtime, by their kind of module in workerd: the ICU data
            files are "Data" modules, which give their bytes. -->
       <_WorkersExtraModule Include="@(_DotNetJsIcuFile->'%(Filename)%(Extension)')" Kind="data" />
+      <_WorkersExtraModule Include="dotnet.aspnetcore.js" Kind="esModule" Condition="'$(DotNetJsAspNetCoreServer)' == 'true'" />
     </ItemGroup>
     <PropertyGroup>
       <WasmWorkersEntry Condition="'$(WasmWorkersEntry)' == ''">workers-entry.mjs</WasmWorkersEntry>
