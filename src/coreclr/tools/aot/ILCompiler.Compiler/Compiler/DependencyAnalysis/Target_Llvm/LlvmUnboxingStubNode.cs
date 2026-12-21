@@ -31,7 +31,7 @@ namespace ILCompiler.DependencyAnalysis
             encoder.DefineNaturalLocals(0);
 
             uint argCount = factory.Target.IsWasm
-                ? (uint)LlvmMethodAbi.GetWasmFunctionType(target.Method).Parameters.Length
+                ? (uint)LlvmMethodAbi.GetFunctionSignature(target.Method).Parameters.Length
                 : (uint)LlvmAbi.GetFunctionType(factory, target.Method).Parameters.Length;
             for (uint argIndex = 0; argIndex < argCount; argIndex++)
             {

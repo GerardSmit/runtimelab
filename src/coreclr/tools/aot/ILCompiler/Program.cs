@@ -508,6 +508,7 @@ namespace ILCompiler
             var flowAnnotations = new ILLink.Shared.TrimAnalysis.FlowAnnotations(logger, ilProvider, compilerGeneratedState);
 
             MetadataManagerOptions metadataOptions = default;
+            metadataOptions |= GetLlvmMetadataOptions(typeSystemContext, featureSwitches); // NAOT-LLVM: closed-world embedded images.
             if (Get(_command.Dehydrate))
             {
                 // TODO-LLVM: rejects dehydration on big-endian targets; remove once ILC and the type system support
@@ -647,7 +648,8 @@ namespace ILCompiler
                 // If we have a scanner, we can inline threadstatics storage using the information we collected at scanning time.
                 if (!Get(_command.NoInlineTls) &&
                     ((targetOS == TargetOS.Linux && targetArchitecture is TargetArchitecture.X64 or TargetArchitecture.ARM64) ||
-                     (targetOS == TargetOS.Windows && targetArchitecture is TargetArchitecture.X64 or TargetArchitecture.ARM64)))
+                     (targetOS == TargetOS.Windows && targetArchitecture is TargetArchitecture.X64 or TargetArchitecture.ARM64) ||
+                     ILCompiler.DependencyAnalysis.Llvm.LlvmAbi.InlinesThreadStatics(targetDetails))) // NAOT-LLVM
                 {
                     builder.UseInlinedThreadStatics(scanResults.GetInlinedThreadStatics());
                 }

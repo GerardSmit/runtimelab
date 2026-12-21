@@ -195,6 +195,11 @@ GenTree* Compiler::fgMorphIntoHelperCall(GenTree* tree, int helper, bool morphAr
     INDEBUG(call->gtCallDebugFlags = GTF_CALL_MD_EMPTY);
     call->gtControlExpr = nullptr;
     call->ClearInlineInfo();
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: the helper call has no IL offset of its own, and its debug info is that of its statement.
+    call->gtCallILOffset  = BAD_IL_OFFSET;
+    call->gtInlineContext = compInlineContext;
+#endif // TARGET_LLVM
 #ifdef UNIX_X86_ABI
     call->gtFlags |= GTF_CALL_POP_ARGS;
 #endif // UNIX_X86_ABI
@@ -2657,6 +2662,12 @@ void Compiler::fgMakeOutgoingStructArgCopy(GenTreeCall* call, CallArg* arg)
                            !varDsc->lvPromoted && !varDsc->lvIsStructField && ((lcl->gtFlags & GTF_VAR_DEATH) != 0);
             }
 
+#ifdef TARGET_LLVM
+            // NAOT-LLVM: a target can require an aligned copy of a forwarded argument.
+            omitCopy = omitCopy && !m_llvm->MustCopyForwardedStructArg(call, varDsc, implicitByRefLcl != nullptr,
+                                                                       implicitByRefLclOffs);
+#endif
+
             // Disallow the argument from potentially aliasing the return
             // buffer.
             if (omitCopy)
@@ -2863,7 +2874,9 @@ void Compiler::fgMoveOpsLeft(GenTree* tree)
         //
         if (varTypeIsGC(op1->TypeGet()) && op2->TypeIs(TYP_I_IMPL))
         {
-            assert(varTypeIsGC(tree->TypeGet()) && (oper == GT_ADD));
+            // NAOT-LLVM: morph turns the address of an implicit byref parameter taken as a native int (as in the
+            // software fallbacks of Vector128 on WASM) into the byref parameter under the native int ADD.
+            assert((varTypeIsGC(tree->TypeGet()) || tree->TypeIs(TYP_I_IMPL)) && (oper == GT_ADD));
             break;
         }
 
@@ -14622,7 +14635,6 @@ void Compiler::fgMergeBlockReturn(BasicBlock* block)
     }
 }
 
-#ifndef TARGET_LLVM
 /*****************************************************************************
  *
  *  Make some decisions about the kind of code to generate.
@@ -14713,7 +14725,6 @@ void Compiler::fgSetOptions()
 
     // printf("method will %s be fully interruptible\n", GetInterruptible() ? "   " : "not");
 }
-#endif // !TARGET_LLVM
 
 /*****************************************************************************/
 

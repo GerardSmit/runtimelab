@@ -1729,6 +1729,15 @@ void gc_heap::init_static_data()
         static_data_table[i][0].min_size = gen0_min_size;
         static_data_table[i][0].max_size = gen0_max_size;
         static_data_table[i][1].max_size = gen1_max_size;
+#if defined(FEATURE_EMBEDDED_GC_SINGLE_NURSERY) && !defined(SERVER_GC)
+        // TODO-LLVM: tunes the collector for a small, fixed embedded segment; remove once
+        //   upstream regions or segments support small heaps without reserved virtual
+        //   memory. See issue #430.
+        // NAOT-LLVM: leave one nursery in the fixed segment. The desktop
+        // promotion budget otherwise tenures the startup live set twice.
+        if (!gen1_max_size_config && gen0_min_size < soh_segment_size)
+            static_data_table[i][1].min_size = min (gen1_max_size, soh_segment_size - gen0_min_size);
+#endif
     }
 
 #ifdef DYNAMIC_HEAP_COUNT
@@ -1930,6 +1939,10 @@ size_t gc_heap::desired_new_allocation (dynamic_data* dd,
                 new_allocation = linear_allocation_model (allocation_fraction, new_allocation,
                                                           dd_desired_allocation (dd), time_since_previous_collection_secs);
 
+#ifdef WASM_UOH_MAX_BUDGET
+                // NAOT-LLVM: see WASM_UOH_MAX_BUDGET.
+                new_allocation = min (new_allocation, max (WASM_UOH_MAX_BUDGET, max (current_size / 4, min_gc_size)));
+#endif // WASM_UOH_MAX_BUDGET
             }
         }
         else

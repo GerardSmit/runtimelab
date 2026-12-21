@@ -30,6 +30,7 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #pragma warning(pop)
+#include "llvmjitassert.h"
 
 // Forward-declare some LLVM types to avoid including the corresponding header into each compilation unit.
 namespace llvm
@@ -308,6 +309,25 @@ struct LlvmBlockRange;
 struct EHRegionInfo;
 struct FunctionInfo;
 struct InlineeDebugInfo;
+struct InlineInfo;
+
+// A local of an inlined method that has a temporary in the root: the IL variable number is that of the inlinee.
+struct InlineeLocalInfo
+{
+    InlineContext* Context;
+    unsigned VarNum;
+    unsigned LclNum; // BAD_VAR_NUM for a constant parameter, which has no local.
+    bool IsParameter;
+    int64_t Constant;
+};
+
+// A parameter of an inlined method that the inliner replaced by a constant.
+struct InlineeConstantParameter
+{
+    llvm::DILocalVariable* Variable;
+    InlineContext* Context;
+    int64_t Constant;
+};
 
 class TypeDebugInfoModule;
 // The regions of memory that LLVM is told apart by type-based alias metadata. Two accesses tagged with different
@@ -337,6 +357,28 @@ public:
     llvm::DenseMap<llvm::Value*, unsigned> CompactAllocationSizes;
     TypeDebugInfoModule* DebugTypes = nullptr;
     bool ImplicitChecks = false;
+    // The shadow stack of each thread ends in a no-access page, and the runtime reports a fault in it as a stack
+    // overflow (see "Thread::InitializeShadowStack" and "IsStackFault"), so small frames need no explicit check.
+    bool ShadowStackGuardPage = false;
+    // Move the initialization of shadow frames from the prolog to the paths that use them.
+    bool ShrinkWrapShadowFrame = true;
+    // Poll on entry to recursive methods only on the paths that call.
+    bool SinkEntryGcPoll = true;
+    // Test the trap flag before calling the GC poll helper on entry to recursive methods, like loops do.
+    bool GuardGcPolls = false;
+    // Check the shadow stack only on the paths that pass it on, see "sinkShadowStackOverflowCheck".
+    bool SinkShadowStackCheck = true;
+    // Remove the null checks of addresses that are proved to stay above the null region, see "ProvenAddressChecks".
+    bool ProvenAddressChecks = false;
+    // Also use the checks that passed, and check the pointer of a loop only on entry, see "ProvenAddressChecks".
+    bool ProvenAddressLoopEntry = false;
+    // On 32-bit targets, also treat loops that step the address of an access by small steps as bounded, see
+    // "isBoundedLoopWithoutCalls".
+    bool BoundedAddressLoops = false;
+    // Also align the loops whose calls are on conditional paths, see "AlignTightLoops".
+    bool AlignLoopsWithRareCalls = true;
+    // Test the cache of a dispatch cell inline and call the resolver only on a miss, see "inlineDispatch".
+    bool InlineDispatchCheck = true;
     // The CPU and the features that all of the functions are compiled for. Empty for the target's default.
     std::string TargetCpu;
     std::string TargetFeatures;
@@ -358,6 +400,8 @@ public:
     void FinishDebugInfo();
     static void EmitObjectDebugInfo(llvm::Module& module, StringRef fileName);
     void InlineRuntimeHelpers();
+    void InlineInterfaceDispatch();
+    void AlignTightLoops();
 };
 
 class Llvm
@@ -435,6 +479,10 @@ private:
     JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, llvm::DILocalVariable*> m_debugVariablesMap;
     using InlineeDebugInfoMap = JitHashTable<InlineContext*, JitPtrKeyFuncs<InlineContext>, InlineeDebugInfo*>;
     InlineeDebugInfoMap* m_inlineeDebugInfoMap = nullptr;
+    ArrayStack<InlineeLocalInfo>* m_inlineeLocals = nullptr; // Recorded by the inliner, see "RecordInlineeLocals".
+    using InlineeLocalContextMap = JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, InlineContext*>;
+    InlineeLocalContextMap* m_inlineeLocalContextMap = nullptr; // Root local number -> the inline context of the local.
+    ArrayStack<InlineeConstantParameter>* m_inlineeConstantParameters = nullptr;
     unsigned m_lineNumberCount;
     CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* m_lineNumbers;
     llvm::DIFile** m_diFiles = nullptr; // Indexed by "CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO::DocumentIndex".
@@ -518,7 +566,7 @@ private:
     NativeCallInfo getNativeCallInfo(GenTreeCall* call);
     CorInfoType GetStructAbiType(CORINFO_CLASS_HANDLE structHandle, CorInfoLlvmStructUse use,
                                   CorInfoType* fields = nullptr);
-    Type* getLlvmAbiType(CorInfoType type, CORINFO_CLASS_HANDLE cls, bool vectorCall = false);
+    Type* getLlvmAbiType(CorInfoType type, CORINFO_CLASS_HANDLE cls, bool vectorCall = false, bool isReturn = false);
     void GetTypeDescriptor(CORINFO_CLASS_HANDLE typeHandle, TypeDescriptor* pTypeDescriptor);
     const char* GetAlternativeFunctionName(int* isExported);
     bool GetExternalMethodAddress(CORINFO_METHOD_HANDLE methodHandle, CORINFO_CONST_LOOKUP* pLookup);
@@ -552,6 +600,8 @@ private:
     Type* getLlvmTypeForStruct(CORINFO_CLASS_HANDLE structHandle);
     Type* getLlvmTypeForVarType(var_types type);
     Type* getLlvmTypeForLclVar(LclVarDsc* varDsc);
+    CORINFO_CLASS_HANDLE getParamClass(unsigned lclNum);
+    Type* getLlvmTypeForParam(unsigned lclNum);
     Type* getLlvmTypeForCorInfoType(CorInfoType corInfoType, CORINFO_CLASS_HANDLE classHnd);
 
     unsigned getElementSize(CORINFO_CLASS_HANDLE fieldClassHandle, CorInfoType corInfoType);
@@ -567,9 +617,11 @@ private:
 public:
     void AddUnhandledExceptionHandler();
     bool NeedsSingleEntryTryRegions() const;
+    void RecordInlineeLocals(InlineInfo* inlineInfo);
     void MarkLoopsForGcPolls();
     bool isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree);
     void InsertEntryGcPoll();
+    BasicBlock* getEntryGcPollBlock(ArrayStack<BasicBlock*>& callBlocks);
     void Lower();
 
 private:
@@ -584,6 +636,7 @@ private:
     void lowerStoreLcl(GenTreeLclVarCommon* storeLclNode);
     void lowerFieldOfDependentlyPromotedStruct(GenTree* node);
     void lowerCall(GenTreeCall* callNode);
+    bool tryUnrollSpanHelper(GenTreeCall* callNode);
     void lowerRethrow(GenTreeCall* callNode);
     void lowerIndir(GenTreeIndir* indirNode);
     void lowerIndirAlignment(GenTreeIndir* indir);
@@ -718,6 +771,8 @@ private:
     void buildLclHeap(GenTreeUnOp* lclHeap);
     void emitNativeStackOverflowCheck(Value* sizeValue);
     void emitNativeFrameOverflowCheck();
+    bool isShadowFrameProbedByGuardPage();
+    void elideShadowStackOverflowCheck();
     static bool mayStayInMemory(llvm::AllocaInst* allocaInst);
     void emitStackOverflowFailFast(Value* isOverflowValue);
     void buildCmp(GenTreeOp* node);
@@ -774,6 +829,10 @@ private:
     bool isWasm() const
     {
         return m_context->Module.getTargetTriple().isWasm();
+    }
+    bool isI386() const
+    {
+        return m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86;
     }
     llvm::Align getAddressAlignment(GenTree* addr);
     void setLocalFieldAccessAlignment(Value* lclAddrValue, unsigned lclOffs, Instruction* loadOrStore);
@@ -929,6 +988,8 @@ public:
     bool KeepIntrinsicCall(GenTreeCall* call);
     void* GetArrayInitializationData(CORINFO_FIELD_HANDLE field, unsigned size, unsigned elementSize);
     bool IsUnsupportedPInvokeCallConv(CorInfoCallConvExtension callConv) const;
+    bool IsHorizon() const;
+    bool MustCopyForwardedStructArg(GenTreeCall* call, LclVarDsc* varDsc, bool implicitByRef, target_ssize_t offset);
     bool IsMustTailCandidate(GenTreeCall* call);
     bool IsLlvmIntrinsic(NamedIntrinsic intrinsicName) const;
 
@@ -946,6 +1007,8 @@ private:
     void initializeDebugInfo();
     void initializeDebugFunclets();
     void initializeDebugVariables(CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo);
+    void initializeInlineeDebugVariables();
+    void declareInlineeConstantParameters();
 
     void declareDebugVariables();
     void declareDebugVariablesInFunclets();
@@ -957,6 +1020,9 @@ private:
     static CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* getLineNumberForILOffset(
         CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* lineNumbers, unsigned lineNumberCount, unsigned ilOffset);
     InlineeDebugInfo* getInlineeDebugInfo(InlineContext* inlineContext);
+    llvm::DILocation* getInlineeCallSiteLocation(InlineContext* inlineContext);
+    llvm::DILocation* getCallDebugLocation(GenTreeCall* call);
+    llvm::DILocation* getDebugLocationForHandler(EHblkDsc* ehDsc);
     llvm::DISubprogram* getCurrentDebugFunction();
     llvm::DILocation* getDebugLocation(const DebugInfo& debugInfo);
     llvm::DILocation* getDebugLocation(

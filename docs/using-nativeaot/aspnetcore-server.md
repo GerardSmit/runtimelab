@@ -1,0 +1,90 @@
+# ASP.NET Core on a JavaScript host
+
+Kestrel does not run on the WebAssembly targets: the runtime has one thread, and the host owns the connections. A Cloudflare Worker gets its requests from its `fetch` handler, and a Node.js program from its `http` module. An application that is started through the JS runtime (`DotNetJsApi`) can use a server that gets its requests from the host instead: set `DotNetJsAspNetCoreServer` to `true`.
+
+```xml
+<PropertyGroup>
+  <OutputType>Exe</OutputType>
+  <DotNetJsApi>true</DotNetJsApi>
+  <DotNetJsAspNetCoreServer>true</DotNetJsAspNetCoreServer>
+</PropertyGroup>
+```
+
+The project also references the ASP.NET Core assemblies. There is no ASP.NET Core runtime pack for `browser-wasm` yet, so the project takes the portable assemblies of another one; see [Server-side rendering of Blazor components](blazor-ssr.md) and `eng/pipelines/runtimelab/smoke-test-aspnet-ssr`.
+
+The property compiles the server (`DotNetJs.AspNetCore.JSHostServer`, an internal `IServer`) into the application and publishes `dotnet.aspnetcore.js` next to it. `Main` builds the host with the server, starts it and returns:
+
+```csharp
+using DotNetJs.AspNetCore;
+
+WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+builder.WebHost.UseJSHostServer();
+builder.Services.AddRouting();
+builder.Services.AddRazorComponents();
+WebApplication app = builder.Build();
+app.MapRazorComponents<App>();
+app.MapPost("/echo", async context => await context.Request.Body.CopyToAsync(context.Response.Body));
+await app.StartAsync();
+```
+
+Use `CreateEmptyBuilder`: `CreateBuilder` and `CreateSlimBuilder` add Kestrel. Do not call `app.Run()`, which waits for the host to stop; the JS side starts handing in requests once `Main` has returned.
+
+## Node.js
+
+```js
+import { createServer } from "node:http";
+import { dotnet } from "./dotnet.js";
+import { createNodeRequestListener } from "./dotnet.aspnetcore.js";
+
+const { runMain, getAssemblyExports } = await dotnet.withMainAssembly("MyApp").create();
+await runMain("MyApp", []);
+createServer(createNodeRequestListener(await getAssemblyExports("MyApp.dll"))).listen(8080);
+```
+
+## Cloudflare Workers
+
+With `WasmCloudflareWorkers`, the generated `workerd.capnp` lists `dotnet.aspnetcore.js` as a module. The ASP.NET Core host generates random values when it starts, which the global scope of a Worker may not, so start the runtime in the first request:
+
+```js
+import { dotnet } from "./dotnet.js";
+import * as nativeModule from "./dotnet.native.js";
+import * as runtimeModule from "./dotnet.runtime.js";
+import wasmModule from "./dotnet.native.wasm";
+import { startDotnetOnWorkers, runWithRuntimeJobs } from "./dotnet.workers.js";
+import { createFetchHandler } from "./dotnet.aspnetcore.js";
+
+let handle;
+export default {
+    fetch: (request, env, ctx) => runWithRuntimeJobs(ctx, async keepUntil => {
+        handle ??= createFetchHandler(await startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName: "MyApp" }));
+        return handle(request, keepUntil);
+    })
+};
+```
+
+`createFetchHandler` works with any host that has the `Request` and `Response` of the Fetch API. The body of the response streams after the handler has returned; `keepUntil` keeps the timers of the runtime working in the request until the body has been read.
+
+## How requests are handled
+
+- The request headers and body are handed in when the request starts. The body is read completely first, so a request body is not streamed.
+- The status and headers are handed back when the response starts: on its first write or flush, or when the request ends. The callbacks of `Response.OnStarting` run before that and can still set headers.
+- The body is handed back as it is written, as Kestrel sends it; what was written while the host had not read yet comes as one chunk. Streaming rendering (`[StreamRendering]`) sends the first markup at once and the rest when the page is done. Nothing waits for the client to read a chunk, so a large body that the client reads slowly is buffered.
+- A request that fails before its response starts gets an empty 500, as with Kestrel. One that fails later ends its body with an error.
+- When the client goes away, `HttpContext.RequestAborted` is cancelled.
+- Synchronous writes are refused unless `AllowSynchronousIO` is set.
+
+## Interactive server components
+
+Blazor Server runs on this server in Node.js: `AddInteractiveServerComponents`, `AddInteractiveServerRenderMode` and pages with `@rendermode InteractiveServer`. `blazor.web.js` connects the circuit to the SignalR hub of Blazor over long polling (WebSockets are not supported, see below), so each event is a request. The smoke test `eng/pipelines/runtimelab/smoke-test-blazor-server` prerenders a counter page, connects its circuit from a headless Chrome and clicks it three times: the circuit connects in about 1 s and a click takes 40-120 ms locally.
+
+- **Data protection**: the circuit ids and the markers of prerendered components are protected with ASP.NET Core data protection, which needs AES, which the browser build lacks (issue #537). Until then an application has to register an `IDataProtectionProvider` of its own; the smoke test registers one that leaves the data unprotected, which is not safe outside of a test.
+- **JSON**: Blazor Server serializes with reflection based `System.Text.Json` (the JS initializers of the circuit, JS interop). Set `JsonSerializerIsReflectionEnabledByDefault` to `true`, as the Blazor WebAssembly SDK does; a trimmed application turns it off.
+- **blazor.web.js** comes from the `Microsoft.AspNetCore.App.Internal.Assets` package, which the Web SDK serves as a static web asset; the host serves it as a file.
+- **Size**: the module of the smoke test is 20.8 MiB raw (7.0 MiB with gzip), against 15.6 MiB for the same host with Razor components only.
+- **Cloudflare Workers**: the requests of a circuit must reach the same isolate, which only a Durable Object gives.
+
+## Not supported
+
+- WebSockets and other upgraded connections (`IHttpUpgradeFeature`, `IHttpWebSocketFeature`).
+- A streamed request body, HTTP/2 and trailers.
+- Several hosts in one application: the last server started gets the requests.

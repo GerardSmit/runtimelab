@@ -176,6 +176,20 @@ namespace System.Runtime.InteropServices.JavaScript
             awaiter.UnsafeOnCompleted(_ScheduleJSPump);
         }
 
+#if CORECLR
+        // NAOT-LLVM: counts the work items, so that a turn of the pump can leave out those which are queued during the turn.
+        private long _enqueuedCount;
+        private long _dequeuedCount;
+#endif
+
+        private bool TryEnqueue(WorkItem workItem)
+        {
+#if CORECLR
+            Interlocked.Increment(ref _enqueuedCount);
+#endif
+            return Queue.Writer.TryWrite(workItem);
+        }
+
         private unsafe void ScheduleJSPump()
         {
             // While we COULD pump here, we don't want to. We want the pump to happen on the next event loop turn.
@@ -193,7 +207,7 @@ namespace System.Runtime.InteropServices.JavaScript
             }
 
             var workItem = new WorkItem(d, state, null);
-            if (!Queue.Writer.TryWrite(workItem))
+            if (!TryEnqueue(workItem))
             {
                 if (_isCancellationRequested)
                 {
@@ -223,7 +237,7 @@ namespace System.Runtime.InteropServices.JavaScript
             using (var signal = new ManualResetEventSlim(false))
             {
                 var workItem = new WorkItem(d, state, signal);
-                if (!Queue.Writer.TryWrite(workItem))
+                if (!TryEnqueue(workItem))
                 {
                     if (_isCancellationRequested)
                     {
@@ -277,8 +291,18 @@ namespace System.Runtime.InteropServices.JavaScript
                 {
                     SetSynchronizationContext(this);
                 }
+#if CORECLR
+                // NAOT-LLVM: run only the work items which were queued before this turn. Work which the callbacks queue
+                // waits for the next turn of the event loop, so that Task.Yield gives the browser time to run its tasks.
+                long turnEnd = Volatile.Read(ref _enqueuedCount);
+                while (_dequeuedCount < turnEnd && Queue.Reader.TryRead(out var item))
+#else
                 while (Queue.Reader.TryRead(out var item))
+#endif
                 {
+#if CORECLR
+                    _dequeuedCount++;
+#endif
                     try
                     {
                         item.Callback(item.Data);

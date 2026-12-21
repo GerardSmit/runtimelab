@@ -14,7 +14,9 @@
 //   time changes, whichever request that is in. With concurrent requests, the timer a request waits for can belong to a
 //   request that has ended (or that replaced it), so the request waits for a timer that never fires and Workers cancel it
 //   as hung. The timers of the runtime are therefore shared: "runWithRuntimeJobs" gives each request its own timers for
-//   them, and the first to fire runs the job.
+//   them, and the first to fire runs the job. A timer that is due when no request is in progress runs at the start of the
+//   next request; Workers run no code between requests, so work that must run then needs "ctx.waitUntil" or a Durable
+//   Object alarm.
 //
 // The runtime can start in the global scope, while Workers evaluate the module (a top-level await), or in the first
 // request. In the global scope, the CPU time of the start counts towards the Worker's startup and not towards the first
@@ -69,9 +71,13 @@ export async function startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule
             })
             // The bytes of the module are not used: an empty response stands in for them. It is not a Response, which
             // the global scope may not create; the loader then reads its bytes, and compiling them gives the module.
-            .withResourceLoader((type, name, defaultUri) => name.endsWith(".wasm")
-                ? { ok: true, arrayBuffer: async () => new ArrayBuffer(0) }
-                : defaultUri)
+            // The ICU data files of an application with culture data are "Data" modules of the Worker, which give
+            // their bytes; a Worker cannot fetch its own files.
+            .withResourceLoader((type, name, defaultUri) => {
+                if (type === "dotnetwasm") return { ok: true, arrayBuffer: async () => new ArrayBuffer(0) };
+                if (type === "globalization") return import(`./${name}`).then(data => ({ ok: true, arrayBuffer: async () => data.default }));
+                return defaultUri;
+            })
             .create();
         Object.assign(WebAssembly, { Module, validate, compile });
         await runMain(mainAssemblyName, args);
@@ -97,12 +103,14 @@ export function keepAliveForRuntimeJobs(ctx) {
 // request that is, so a job waits for no request but any request that is still in progress. Without this, a request
 // that awaits a .NET timer (Task.Delay, a timeout) is cancelled as hung when the timer was set from a request that has
 // ended. When the work is done, the request stays alive until the jobs due right away have run (see above).
+// The work is given "keepUntil": for work that goes on after it has returned the response, such as a body that the
+// runtime streams, the request keeps its timers for the runtime until the promise given to keepUntil settles.
 export async function runWithRuntimeJobs(ctx, work) {
     shareTimers();
     const pump = new RequestTimers();
     requests.add(pump);
     try {
-        return await work();
+        return await work(promise => ctx.waitUntil(runWithRuntimeJobs(ctx, () => promise)));
     } finally {
         requests.delete(pump);
         pump.stop();
@@ -126,22 +134,24 @@ function shareTimers() {
 
     globalThis.setTimeout = function (callback, delay, ...args) {
         if (typeof callback !== "function") return setTimer.call(globalThis, callback, delay, ...args);
-        const timer = { callback, args, delay, fired: false };
-        // The id is the id of the timer of the request that set it.
-        timer.id = setTimer.call(globalThis, () => fire(timer), delay);
+        const timer = { callback, args, due: Date.now() + (Number(delay) || 0), fired: false };
+        // The id is the id of the timer of the request that set it. With the Node.js timers of newer compatibility dates,
+        // setTimeout returns a Timeout object, which converts to its numeric id; the runtime keeps the number.
+        timer.handle = setTimer.call(globalThis, () => fire(timer), delay);
+        timer.id = Number(timer.handle);
         sharedTimers.set(timer.id, timer);
         for (const request of requests) request.wake();
         return timer.id;
     };
 
     globalThis.clearTimeout = function (id) {
-        const timer = sharedTimers.get(id);
+        const timer = id === undefined || id === null ? undefined : sharedTimers.get(Number(id));
         if (timer === undefined) return clearTimer.call(globalThis, id);
         // The timers that other requests set for it do nothing once it has fired or has been cancelled.
-        sharedTimers.delete(id);
+        sharedTimers.delete(timer.id);
         timer.fired = true;
         try {
-            clearTimer.call(globalThis, id);
+            clearTimer.call(globalThis, timer.handle);
         } catch {
             // The timer belongs to another request.
         }
@@ -189,7 +199,8 @@ class RequestTimers {
             }
             for (const timer of sharedTimers.values()) {
                 if (!this.#timers.has(timer)) {
-                    this.#timers.set(timer, setTimer.call(globalThis, () => fire(timer), timer.delay));
+                    // The time that is left; a timer that became due between requests runs at the start of the next one.
+                    this.#timers.set(timer, setTimer.call(globalThis, () => fire(timer), Math.max(0, timer.due - Date.now())));
                 }
             }
             await new Promise(resolve => this.#resolve = resolve);

@@ -2722,7 +2722,6 @@ enum class IPmappingDscKind
     Normal,    // The mapping maps to an IL offset.
 };
 
-#ifndef TARGET_LLVM
 struct IPmappingDsc
 {
     emitLocation     ipmdNativeLoc; // the emitter location of the native code corresponding to the IL offset
@@ -2736,7 +2735,6 @@ struct RichIPMapping
     emitLocation nativeLoc;
     DebugInfo    debugInfo;
 };
-#endif
 
 // Current kind of node threading stored in GenTree::gtPrev and GenTree::gtNext.
 // See fgNodeThreading for more information.
@@ -9966,14 +9964,12 @@ public:
     void compCompileLlvm();
 #endif // TARGET_LLVM
 
-#ifndef TARGET_LLVM
     CodeGenInterface* codeGen = nullptr;
 
     // Record the instr offset mapping to the generated code
 
     jitstd::list<IPmappingDsc>  genIPmappings;
     jitstd::list<RichIPMapping> genRichIPmappings;
-#endif // !TARGET_LLVM
 
     jitstd::vector<ICorDebugInfo::AsyncSuspensionPoint>*     compSuspensionPoints = nullptr;
     jitstd::vector<ICorDebugInfo::AsyncContinuationVarInfo>* compAsyncVars        = nullptr;
@@ -10003,7 +9999,6 @@ public:
     // convenience and backward compatibility, but the properties can only be set by invoking
     // the setter on CodeGenContext directly.
 
-#ifndef TARGET_LLVM
     emitter* GetEmitter() const
     {
         return codeGen->GetEmitter();
@@ -10013,21 +10008,14 @@ public:
     {
         return codeGen->isFramePointerUsed();
     }
-#endif
+
     bool GetInterruptible()
     {
-#ifdef TARGET_LLVM
-        return false;
-#else
         return codeGen->GetInterruptible();
-#endif
     }
     void SetInterruptible(bool value)
     {
-#ifndef TARGET_LLVM
         codeGen->SetInterruptible(value);
-#else
-#endif // !TARGET_LLVM
     }
 
 #if DOUBLE_ALIGN
@@ -10045,18 +10033,11 @@ public:
 
     bool IsFullPtrRegMapRequired()
     {
-#ifndef TARGET_LLVM
         return codeGen->IsFullPtrRegMapRequired();
-#else
-        return false; // For GCInfo TODO: sensible default?
-#endif // TARGET_LLVM
     }
     void SetFullPtrRegMapRequired(bool value)
     {
-#ifndef TARGET_LLVM
         codeGen->SetFullPtrRegMapRequired(value);
-#else
-#endif // TARGET_LLVM
     }
 
     // Things that MAY belong either in CodeGen or CodeGenContext

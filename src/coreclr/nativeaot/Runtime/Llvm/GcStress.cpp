@@ -10,13 +10,14 @@
 #include "gchandleutilities.h"
 
 #include "thread.h"
+#include "ThreadLocal.h"
 #include "threadstore.h"
 #include "threadstore.inl"
 #include "thread.inl"
 
 #include "VirtualUnwind.h"
 
-extern "C" thread_local void* RhpAsyncContinuation;
+extern "C" LLVM_RUNTIME_THREAD_LOCAL void* RhpAsyncContinuation;
 
 // Each safe point is stressed once. Threads can reach one safe point together, so the first of them to get
 // here claims it; the others go on without a collection.

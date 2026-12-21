@@ -21,8 +21,14 @@
     <Compile Include="PInvoke.Llvm.cs" />
     <!-- NAOT-LLVM: Native LLVM supports C variadic call sites in addition to the portable ABI cases. -->
     <Compile Include="PInvoke.Llvm.Native.cs" Condition="'$(NativeCodeGen)' == 'llvm' and '$(TargetArchitecture)' != 'wasm'" />
+    <!-- NAOT-LLVM: MSVC has no __int128, so PInvokeNative.Llvm.h uses a 16-byte vector (x64) or struct (x86) of the same ABI there. -->
+    <Compile Include="PInvoke.Llvm.Int128.cs" Condition="'$(NativeCodeGen)' == 'llvm' and '$(TargetArchitecture)' != 'wasm'" />
     <!-- NAOT-LLVM: Only the Windows x86 and x64 ABIs define vectorcall. -->
     <Compile Include="PInvoke.Llvm.Windows.cs" Condition="'$(NativeCodeGen)' == 'llvm' and '$(TargetOS)' == 'windows' and ('$(TargetArchitecture)' == 'x64' or '$(TargetArchitecture)' == 'x86')" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(NativeCodeGen)' == 'llvm' and '$(TargetArchitecture)' != 'wasm'">
+    <!-- NAOT-LLVM: pass Int128 like "__int128" (PInvoke.Llvm.Int128.cs). -->
+    <IlcArg Include="--codegenopt:LlvmInt128ByValue=1" />
   </ItemGroup>
   <ItemGroup>
     <CMakeProjectReference Include="CMakeLists.txt" />

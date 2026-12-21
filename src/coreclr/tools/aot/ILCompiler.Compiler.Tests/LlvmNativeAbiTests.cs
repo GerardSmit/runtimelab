@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Generic;
+using System.Linq;
 using ILCompiler.DependencyAnalysis.Llvm;
 using Internal.IL;
 using Internal.JitInterface;
@@ -71,13 +72,30 @@ namespace ILCompiler.Compiler.Tests
             ModuleDesc module = GetTypes(architecture, os);
             TypeDesc int128 = module.Context.SystemModule.GetType("System"u8, "Int128"u8);
             ILlvmStructClassifier classifier = LlvmStructClassifiers.Create(module.Context.Target, int128ByValue: true);
-            LlvmValueType expected = byValue ? I128 : LlvmNativeAbi.ClassifyStruct(int128, isReturn: false);
+            // Windows x64 passes "__int128" by reference and returns it in XMM0.
+            bool windows = os == TargetOS.Windows;
+            LlvmValueType expected = byValue && !windows ? I128 : LlvmNativeAbi.ClassifyStruct(int128, isReturn: false);
+            LlvmValueType expectedReturn = byValue ? (windows ? Vector128 : I128) : LlvmNativeAbi.ClassifyStruct(int128, isReturn: true);
             Assert.Equal(expected, classifier.ClassifyNativeStruct(int128, isReturn: false, vectorCall: false));
+            Assert.Equal(expectedReturn, classifier.ClassifyNativeStruct(int128, isReturn: true, vectorCall: false));
             Assert.Equal(LlvmNativeAbi.ClassifyStruct(int128, isReturn: false),
                 LlvmStructClassifiers.Create(module.Context.Target).ClassifyNativeStruct(int128, isReturn: false, vectorCall: false));
 
             TypeDesc pair = module.GetType("ILCompiler.Compiler.Tests.Assets.LlvmTypes"u8, "IntPair"u8);
             Assert.Equal(LlvmNativeAbi.ClassifyStruct(pair, isReturn: false), classifier.ClassifyNativeStruct(pair, isReturn: false, vectorCall: false));
+        }
+
+        [Theory]
+        [InlineData(TargetArchitecture.X64, TargetOS.Linux, "i128", "i32 i128 i128 i128 i128")]
+        [InlineData(TargetArchitecture.ARM64, TargetOS.Linux, "i128", "i32 i128 i128 i128 i128")]
+        [InlineData(TargetArchitecture.X64, TargetOS.Windows, "<4 x i32>", "i32 ptr ptr ptr ptr")]
+        public void Int128ByValueFollowsTheCAbi(TargetArchitecture architecture, TargetOS os, string result, string parameters)
+        {
+            ModuleDesc module = GetTypes(architecture, os, int128ByValue: true);
+            TypeDesc methods = module.GetType("ILCompiler.Compiler.Tests.Assets.LlvmTypes"u8, "NativeMethods"u8);
+            LlvmFunctionType type = LlvmAbi.GetFunctionType(null, methods.GetMethod("Wide"u8, null));
+            Assert.Equal(result, type.ReturnSignature);
+            Assert.Equal(parameters, string.Join(' ', Enumerable.Range(0, type.Parameters.Length).Select(type.ParameterSignature)));
         }
 
         [Fact]
@@ -269,7 +287,8 @@ namespace ILCompiler.Compiler.Tests
             Assert.Equal(expectedReturn ?? expected, LlvmNativeAbi.ClassifyStruct(type, isReturn: true));
         }
 
-        private static ModuleDesc GetTypes(TargetArchitecture architecture, TargetOS os, TargetAbi abi = TargetAbi.NativeAot)
+        private static ModuleDesc GetTypes(TargetArchitecture architecture, TargetOS os, TargetAbi abi = TargetAbi.NativeAot,
+                                           bool int128ByValue = false)
         {
             var target = new TargetDetails(architecture, os, abi, llvmCodegen: true);
             var context = new CompilerTypeSystemContext(target, SharedGenericsMode.CanonicalReferenceTypes, DelegateFeature.All);
@@ -280,7 +299,7 @@ namespace ILCompiler.Compiler.Tests
             };
             context.ReferenceFilePaths = new Dictionary<string, string>();
             context.SetSystemModule(context.GetModuleForSimpleName("Test.CoreLib"));
-            context.LlvmStructClassifier = LlvmStructClassifiers.Create(target);
+            context.LlvmStructClassifier = LlvmStructClassifiers.Create(target, int128ByValue);
             return context.GetModuleForSimpleName("ILCompiler.Compiler.Tests.Assets");
         }
     }

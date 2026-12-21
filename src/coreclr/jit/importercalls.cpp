@@ -1246,6 +1246,9 @@ DEVIRT:
             {
                 // Keep track of the raw IL offset of the call
                 INDEBUG(call->AsCall()->gtRawILOffset = rawILOffset);
+#ifdef TARGET_LLVM
+                call->AsCall()->gtCallILOffset = rawILOffset; // NAOT-LLVM: for the line of the call.
+#endif // TARGET_LLVM
 
                 // Is it an inline candidate?
                 impMarkInlineCandidate(call, exactContextHnd, callInfo, compInlineContext);
@@ -1473,6 +1476,9 @@ DONE:
 
         // Keep track of the raw IL offset of the call
         INDEBUG(call->AsCall()->gtRawILOffset = rawILOffset);
+#ifdef TARGET_LLVM
+        call->AsCall()->gtCallILOffset = rawILOffset; // NAOT-LLVM: for the line of the call.
+#endif // TARGET_LLVM
 
         // Is it an inline candidate?
         impMarkInlineCandidate(call, exactContextHnd, callInfo, compInlineContext);

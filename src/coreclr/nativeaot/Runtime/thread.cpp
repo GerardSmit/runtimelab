@@ -434,7 +434,7 @@ void Thread::Destroy()
 }
 
 #ifdef TARGET_LLVM
-void Thread::GcScanRootsWorker_Wasm(ScanFunc * pfnEnumCallback, ScanContext * pvCallbackData)
+void Thread::GcScanRootsWorker_Llvm(ScanFunc * pfnEnumCallback, ScanContext * pvCallbackData)
 {
     PTR_OBJECTREF pShadowStackBottom = (PTR_OBJECTREF)GetShadowStackBottom();
     PTR_OBJECTREF pShadowStackTop = (PTR_OBJECTREF)GetShadowStackTop(GetTransitionFrame());
@@ -471,7 +471,7 @@ void Thread::GcScanRoots(ScanFunc * pfnEnumCallback, ScanContext * pvCallbackDat
     this->CrossThreadUnhijack();
 
 #ifdef TARGET_LLVM
-    GcScanRootsWorker_Wasm(pfnEnumCallback, pvCallbackData);
+    GcScanRootsWorker_Llvm(pfnEnumCallback, pvCallbackData);
 #else
     StackFrameIterator frameIterator(this, GetTransitionFrame());
     GcScanRootsWorker(pfnEnumCallback, pvCallbackData, frameIterator);

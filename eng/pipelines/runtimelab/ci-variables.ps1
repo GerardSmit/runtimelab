@@ -61,26 +61,31 @@ function Get-ToolsConfig
 # -NoVerify skips the check, for downloads that cannot be pinned (e.g. a pre-release build).
 function Save-VerifiedDownload([string]$Uri, [string]$OutFile, [switch]$NoVerify)
 {
-    $RetryCount = 10
-    $RetryInterval = 10
-
-    while ($true)
+    # NAOT-LLVM: PowerShell 7 retries by itself; Windows PowerShell 5.1 has no such parameter and retries in a loop.
+    if ($PSVersionTable.PSVersion.Major -ge 7)
     {
-        try
+        Invoke-WebRequest -Uri $Uri -OutFile $OutFile -MaximumRetryCount 10 -RetryIntervalSec 10
+    }
+    else
+    {
+        $RetryCount = 10
+        while ($true)
         {
-            $RetryCount--
-            Invoke-WebRequest -Uri $Uri -OutFile $OutFile
-            break
-        }
-        catch
-        {
-            if ($RetryCount -le 0)
+            try
             {
-                throw "Downloading '$Uri' failed, all retries exhausted: $_"
+                $RetryCount--
+                Invoke-WebRequest -Uri $Uri -OutFile $OutFile
+                break
             }
-            Write-Host "Invoke-WebRequest failed with: $_"
-            Write-Host "Retrying in $RetryInterval seconds; $RetryCount retries remaining"
-            Start-Sleep -Seconds $RetryInterval
+            catch
+            {
+                if ($RetryCount -le 0)
+                {
+                    throw "Downloading '$Uri' failed, all retries exhausted: $_"
+                }
+                Write-Host "Invoke-WebRequest failed with: $_"
+                Start-Sleep -Seconds 10
+            }
         }
     }
 

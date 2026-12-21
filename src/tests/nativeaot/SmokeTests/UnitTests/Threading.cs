@@ -13,6 +13,34 @@ internal static class Threading
 {
     private const int Pass = 100;
 
+    // NAOT-LLVM: the tests of the wait subsystem which never start a thread. A build without threads runs them in
+    // place of "Run". A browser cannot block its only thread, so the tests that wait are left out there.
+    public static int RunWithoutThreads()
+    {
+        if (OperatingSystem.IsBrowser())
+        {
+            // TODO-LLVM: run these with a blocking wait that a browser supports; see issue #46.
+            return Pass;
+        }
+
+        Console.WriteLine("    WaitSubsystemTests.ManualResetEventTest");
+        WaitSubsystemTests.ManualResetEventTest();
+
+        Console.WriteLine("    WaitSubsystemTests.AutoResetEventTest");
+        WaitSubsystemTests.AutoResetEventTest();
+
+        Console.WriteLine("    WaitSubsystemTests.SemaphoreTest");
+        WaitSubsystemTests.SemaphoreTest();
+
+        Console.WriteLine("    WaitSubsystemTests.MutexTest");
+        WaitSubsystemTests.MutexTest();
+
+        Console.WriteLine("    WaitSubsystemTests.WaitDurationTest");
+        WaitSubsystemTests.WaitDurationTest();
+
+        return Pass;
+    }
+
     public static int Run()
     {
         Console.WriteLine("    WaitSubsystemTests.DoubleSetOnEventWithTimedOutWaiterShouldNotStayInWaitersList");

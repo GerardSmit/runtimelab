@@ -1,0 +1,13 @@
+@page "/slow"
+@attribute [StreamRendering]
+<p>@(_done ? "Delay finished" : "Loading...")</p>
+@code {
+    private bool _done;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Long enough for the first markup to be flushed before the page finishes, even on a slow first render.
+        await Task.Delay(200);
+        _done = true;
+    }
+}
