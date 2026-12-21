@@ -210,8 +210,9 @@ void Llvm::annotateNativeSignature(T* value, GenTreeCall* call, CORINFO_SIG_INFO
             LclVarDsc* varDsc = _compiler->lvaGetDesc(i);
             addParam(varDsc->lvLlvmArgNum, varDsc->lvCorInfoType,
                      i == m_info->compRetBuffArg ? sig.retTypeClass : NO_CLASS_HANDLE,
-                     _compiler->lvaIsImplicitByRefLocal(i) || varDsc->TypeIs(TYP_STRUCT)
-                         ? varDsc->GetLayout()->GetClassHandle() : NO_CLASS_HANDLE);
+                     varDsc->TypeIs(TYP_STRUCT)            ? getParamClass(i)
+                     : _compiler->lvaIsImplicitByRefLocal(i) ? varDsc->GetLayout()->GetClassHandle()
+                                                             : NO_CLASS_HANDLE);
         }
     }
 

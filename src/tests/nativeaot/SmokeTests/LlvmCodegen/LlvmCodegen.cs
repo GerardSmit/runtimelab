@@ -16,6 +16,7 @@ internal static class Program
     {
         WideVectorNextToReference();
         FinallyAtEndOfLoop();
+        StackObjectInStructParameter();
 
         Console.WriteLine(s_failures == 0 ? "PASSED" : $"{s_failures} checks FAILED");
         return s_failures == 0 ? 100 : 1;
@@ -111,5 +112,65 @@ internal static class Program
         }
 
         Check(s_touched == 3, $"sum of the touched values: {s_touched}");
+    }
+
+    // Object stack allocation gives a struct parameter that may point to a stack object a layout without GC
+    // pointers. The LLVM signature of the method was built from that layout ("[8 x i8]" instead of "ptr"), while
+    // callers use the signature of the call, so every later argument was read from the wrong place. The call is
+    // virtual so that the method's module has no direct call that declares it first.
+    private sealed class Box
+    {
+        public uint Value;
+        public Box(uint value) => Value = value;
+    }
+
+    private struct BoxHolder
+    {
+        public Box Box;
+        public BoxHolder(Box box) => Box = box;
+    }
+
+    private abstract class Replacer
+    {
+        public Box First;
+        public Vector128<ushort> Result;
+
+        public abstract Vector128<ushort> Replace(BoxHolder[] holders, BoxHolder holder, ref Box[][] boxes, ref sbyte value);
+    }
+
+    private sealed class StackReplacer : Replacer
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public override Vector128<ushort> Replace(BoxHolder[] holders, BoxHolder holder, ref Box[][] boxes, ref sbyte value)
+        {
+            if (First.Value == holders.Length)
+            {
+                s_replacedVector = Vector128.Create(-5690548393415364336L, (long)((ushort)(byte)(125 | value) * 0));
+            }
+
+            holder.Box = new Box(906029638U);
+            s_replacedLength = boxes[0].Length;
+            return Result;
+        }
+    }
+
+    private sealed class OtherReplacer : Replacer
+    {
+        public override Vector128<ushort> Replace(BoxHolder[] holders, BoxHolder holder, ref Box[][] boxes, ref sbyte value) => default;
+    }
+
+    private static Vector128<long> s_replacedVector;
+    private static int s_replacedLength;
+    private static Box[][] s_boxes = new Box[][] { new Box[] { new Box(1), new Box(2) } };
+    private static sbyte s_replacedValue = 4;
+    private static Replacer[] s_replacers =
+        { new OtherReplacer(), new StackReplacer { First = new Box(5), Result = Vector128.Create((ushort)7) } };
+
+    private static void StackObjectInStructParameter()
+    {
+        Vector128<ushort> result =
+            s_replacers[1].Replace(new BoxHolder[1], new BoxHolder(new Box(0)), ref s_boxes, ref s_replacedValue);
+        Check(s_replacedLength == 2, $"length of the array behind the argument after the struct: {s_replacedLength}");
+        Check(result == Vector128.Create((ushort)7), $"result: {result}");
     }
 }
