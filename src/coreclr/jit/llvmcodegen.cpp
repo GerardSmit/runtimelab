@@ -706,8 +706,13 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
             {
                 continue;
             }
-            // The block is not in a loop, so it cannot be reached again.
-            assert(next != block);
+            // "LoopInfo" only finds natural loops, so an irreducible cycle can still lead back to this block.
+            // No copy or common dominator would then see the stores on every path; leave them in place.
+            if (next == block)
+            {
+                targets.clear();
+                break;
+            }
             if (llvm::any_of(*next, isUse))
             {
                 targets.push_back(next);
@@ -4164,6 +4169,29 @@ static bool isImmutableMemory(GenTreeIndir* indir)
 }
 
 //------------------------------------------------------------------------
+// isHeapObjectAccess: Is the base of an indirection's address an object
+//    reference, i. e. an object on the GC heap?
+//
+// Notes:
+//    An object that the JIT allocates on the stack is a local of the
+//    method, addressed by a native int or a byref. The method itself
+//    writes its header, and in a loop it writes it again for every new
+//    object, so its length is not immutable memory for LLVM.
+//
+static bool isHeapObjectAccess(Compiler* compiler, GenTreeIndir* indir)
+{
+    GenTree* base = indir->Addr();
+    if (base->OperIs(GT_LEA))
+    {
+        base = base->AsAddrMode()->Base();
+    }
+
+    target_ssize_t offset;
+    compiler->gtPeelOffsets(&base, &offset);
+    return (base != nullptr) && base->TypeIs(TYP_REF);
+}
+
+//------------------------------------------------------------------------
 // annotateIndirLoad: Describe what the JIT knows about the loaded value.
 //
 // Arguments:
@@ -4193,7 +4221,8 @@ void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
     bool isLoadInst = llvm::isa<llvm::LoadInst>(load);
     bool isArrayLength   = false;
     bool isArrayMetadata = m_arrayLengthLoads.Lookup(indir, &isArrayLength);
-    if (isLoadInst && ((indir->IsInvariantLoad() && isImmutableMemory(indir)) || isArrayMetadata))
+    if (isLoadInst && ((indir->IsInvariantLoad() && isImmutableMemory(indir)) ||
+                       (isArrayMetadata && isHeapObjectAccess(_compiler, indir))))
     {
         load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(context, {}));
     }

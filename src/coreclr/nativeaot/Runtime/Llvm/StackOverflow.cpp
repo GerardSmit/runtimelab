@@ -9,6 +9,7 @@
 #include "Pal.h"
 #include "rhassert.h"
 #include "thread.h"
+#include "ThreadLocal.h"
 
 // Each thread has two stacks: the native (LLVM) stack, which grows down and holds native frames, the data of
 // "localloc" and locals that are not GC references, and the shadow stack, which grows up and holds the GC
@@ -18,8 +19,8 @@
 // region at the end of the shadow stack instead, see "isShadowFrameProbedByGuardPage". Code that runs before a
 // thread is attached does not use the shadow stack, so the limits are always set when generated code reads them.
 //
-extern "C" thread_local void* RhpShadowStackLimit = nullptr;
-extern "C" thread_local void* RhpNativeStackLimit = nullptr;
+extern "C" LLVM_RUNTIME_THREAD_LOCAL void* RhpShadowStackLimit = nullptr;
+extern "C" LLVM_RUNTIME_THREAD_LOCAL void* RhpNativeStackLimit = nullptr;
 
 // Above the shadow stack limit: room for what is stored before a frame is checked, the transition frames of the
 // reverse P/Invoke helpers and the alignment padding before them.
