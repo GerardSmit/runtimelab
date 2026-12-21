@@ -1,19 +1,23 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-#if JS_HOST
+#if JS_HOST || WASI_HOST
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using AspNetSsrSmokeTest.Components;
+#if JS_HOST
 using DotNetJs.AspNetCore;
+#else
+using Wasi.AspNetCore;
+#endif
 
 namespace AspNetSsrSmokeTest;
 
 // The same application on the server of the JS host (DotNetJsAspNetCoreServer): Main starts it, and the JS side hands
 // it the requests of Node.js ("run-in-node.mjs") or of a Worker ("workers-entry.mjs", run by "run-in-workerd.mjs"),
-// which also check the responses.
+// which also check the responses. With WasiAspNetCoreServer, the host is "wasmtime serve" ("run-in-wasmtime.mjs").
 internal static partial class Program
 {
     private static WebApplication? s_app;
@@ -21,7 +25,11 @@ internal static partial class Program
     private static async Task<int> Main()
     {
         WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+#if JS_HOST
         builder.WebHost.UseJSHostServer();
+#else
+        builder.WebHost.UseWasiHttpServer();
+#endif
         // TODO-LLVM: replaces the antiforgery service, whose data protection needs AES, which WASI and the browser build lack;
         // remove once they support it. See issue #537.
         builder.Services.AddSingleton<IAntiforgery, NoAntiforgery>();
@@ -50,8 +58,37 @@ internal static partial class Program
             }
         });
         app.MapGet("/api/fail", context => throw new InvalidOperationException("The endpoint failed"));
+#if JS_HOST
         await app.StartAsync();
         s_app = app;
+#else
+        // Answers each part of the request body as it arrives.
+        app.MapPost("/api/upload", async context =>
+        {
+            byte[] buffer = new byte[64 * 1024];
+            long total = 0;
+            int count;
+            while ((count = await context.Request.Body.ReadAsync(buffer)) != 0)
+            {
+                total += count;
+                await context.Response.WriteAsync($"{total}\n");
+            }
+            await context.Response.WriteAsync("end");
+        });
+        app.MapPost("/api/copy", context => context.Request.Body.CopyToAsync(context.Response.Body));
+        app.MapMethods("/api/head", ["HEAD"], context =>
+        {
+            context.Response.ContentLength = 1234;
+            return Task.CompletedTask;
+        });
+        app.MapGet("/api/fail-late", async context =>
+        {
+            await context.Response.WriteAsync("started");
+            throw new InvalidOperationException("The endpoint failed after its response had started");
+        });
+        s_app = app;
+        await app.RunAsync();
+#endif
         return 0;
     }
 }

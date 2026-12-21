@@ -37,6 +37,15 @@
     <Content Include="check-routes.mjs;run-in-node.mjs;run-in-workerd.mjs;workers-entry.mjs" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- With WasiAspNetCoreServer (wasi-wasm only), it runs on the server of the WASI host: "wasmtime serve" ("run-in-wasmtime.mjs"). -->
+  <PropertyGroup Condition="'$(WasiAspNetCoreServer)' == 'true'">
+    <DefineConstants>$(DefineConstants);WASI_HOST</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(WasiAspNetCoreServer)' == 'true'">
+    <Content Include="check-routes.mjs;run-in-wasmtime.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The pages are found by reflection over the assembly, and a layout is created from its Type. -->
     <TrimmerRootAssembly Include="AspNetSsrSmokeTest" />

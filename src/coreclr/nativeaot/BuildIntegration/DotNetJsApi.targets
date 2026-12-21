@@ -57,11 +57,13 @@
   <ItemGroup Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">
     <IlcArg Condition="'$(NativeLib)' == ''" Include="--nativelib" />
     <Compile Include="$(MSBuildThisFileDirectory)AsyncEntryPointThunkClass.cs" Visible="false" />
+    <Compile Include="$(MSBuildThisFileDirectory)EntryPointInvoker.cs" Visible="false" />
   </ItemGroup>
 
   <!-- NAOT-LLVM: The ASP.NET Core server of an application that gets its requests from the JS host (Node.js, Cloudflare
        Workers), and "dotnet.aspnetcore.js", which hands them in. See docs/using-nativeaot/aspnetcore-server.md. -->
   <ItemGroup Condition="'$(DotNetJsAspNetCoreServer)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)AspNetCoreHostRequest.cs" Visible="false" />
     <Compile Include="$(MSBuildThisFileDirectory)JSHostServer.cs" Visible="false" />
   </ItemGroup>
 

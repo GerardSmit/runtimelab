@@ -10,6 +10,9 @@
 
   <ItemGroup>
     <Content Include="*.*" Exclude="$(MSBuildProjectFile)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- NAOT-LLVM: the bindings of the HttpClient handler, which "WasiHttpServer.cs" uses too. -->
+    <Content Include="$(LibrariesProjectRoot)System.Net.Http\src\System\Net\Http\WasiHttpHandler\WasiHttp.cs" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(LibrariesProjectRoot)System.Net.Http\src\System\Net\Http\WasiHttpHandler\WasiHttpWorld.wit.Imports.*.cs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- NAOT-LLVM: build a private generator without replacing the framework's analyzer. -->

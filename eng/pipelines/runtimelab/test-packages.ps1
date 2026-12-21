@@ -152,6 +152,14 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
             Write-Host "Running: $Node $NodeArgs $FileToRun"
             $Output = & $Node @NodeArgs $FileToRun 2>&1 | ForEach-Object { "$_" }
         }
+        elseif ($EntryFile)
+        {
+            # A component that the host calls: the JS file starts the host and sends the requests.
+            $Node = Get-NodeExecutable
+            $FileToRun = Join-Path $PublishDir $EntryFile
+            Write-Host "Running: $Node $FileToRun"
+            $Output = & $Node $FileToRun 2>&1 | ForEach-Object { "$_" }
+        }
         else
         {
             # WebAssembly exceptions are off by default in wasmtime.
@@ -306,6 +314,11 @@ else
     {
         # A WebApplication with MapRazorComponents on a server that takes the requests in process instead of listening.
         Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" -WasiArgs @("--dir", "${WorkDir}::/")
+    }
+    if ($TargetOS -eq "wasi")
+    {
+        # The same application on the server of the WASI host (WasiAspNetCoreServer), in "wasmtime serve".
+        Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-wasmtime.mjs" -Variant "-serve" -PublishArgs "-p:WasiAspNetCoreServer=true"
     }
     if ($IsNative)
     {

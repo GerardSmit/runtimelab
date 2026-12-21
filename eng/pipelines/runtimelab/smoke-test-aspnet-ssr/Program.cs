@@ -13,7 +13,7 @@ using AspNetSsrSmokeTest.Components;
 
 namespace AspNetSsrSmokeTest;
 
-#if !JS_HOST
+#if !JS_HOST && !WASI_HOST
 // A WebApplication with MapRazorComponents on a server that does not listen: the host hands each request in
 // and reads the response, like the fetch handler of a Worker would.
 internal static class Program
@@ -75,7 +75,7 @@ internal sealed class NoAntiforgery : IAntiforgery
     public void SetCookieTokenAndHeader(HttpContext httpContext) { }
 }
 
-#if !JS_HOST
+#if !JS_HOST && !WASI_HOST
 internal sealed class InProcessServer : IServer
 {
     private Func<IFeatureCollection, Task>? _handler;

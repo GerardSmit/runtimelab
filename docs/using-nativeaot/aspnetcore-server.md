@@ -1,6 +1,13 @@
-# ASP.NET Core on a JavaScript host
+# ASP.NET Core on a WebAssembly host
 
-Kestrel does not run on the WebAssembly targets: the runtime has one thread, and the host owns the connections. A Cloudflare Worker gets its requests from its `fetch` handler, and a Node.js program from its `http` module. An application that is started through the JS runtime (`DotNetJsApi`) can use a server that gets its requests from the host instead: set `DotNetJsAspNetCoreServer` to `true`.
+Kestrel does not run on the WebAssembly targets: the runtime has one thread, and the host owns the connections. An application can use a server that gets its requests from the host instead:
+
+- `browser-wasm`, in [a JavaScript host](#javascript-hosts) (Node.js, Cloudflare Workers): `DotNetJsAspNetCoreServer`
+- `wasi-wasm`, in [a WASI host](#wasi-hosts) (`wasmtime serve`): `WasiAspNetCoreServer`
+
+## JavaScript hosts
+
+A Cloudflare Worker gets its requests from its `fetch` handler, and a Node.js program from its `http` module. An application that is started through the JS runtime (`DotNetJsApi`) can use a server that gets its requests from the host instead: set `DotNetJsAspNetCoreServer` to `true`.
 
 ```xml
 <PropertyGroup>
@@ -29,7 +36,7 @@ await app.StartAsync();
 
 Use `CreateEmptyBuilder`: `CreateBuilder` and `CreateSlimBuilder` add Kestrel. Do not call `app.Run()`, which waits for the host to stop; the JS side starts handing in requests once `Main` has returned.
 
-## Node.js
+### Node.js
 
 ```js
 import { createServer } from "node:http";
@@ -41,7 +48,7 @@ await runMain("MyApp", []);
 createServer(createNodeRequestListener(await getAssemblyExports("MyApp.dll"))).listen(8080);
 ```
 
-## Cloudflare Workers
+### Cloudflare Workers
 
 With `WasmCloudflareWorkers`, the generated `workerd.capnp` lists `dotnet.aspnetcore.js` as a module. The ASP.NET Core host generates random values when it starts, which the global scope of a Worker may not, so start the runtime in the first request:
 
@@ -64,7 +71,7 @@ export default {
 
 `createFetchHandler` works with any host that has the `Request` and `Response` of the Fetch API. The body of the response streams after the handler has returned; `keepUntil` keeps the timers of the runtime working in the request until the body has been read.
 
-## How requests are handled
+### How requests are handled
 
 - The request headers and body are handed in when the request starts. The body is read completely first, so a request body is not streamed.
 - The status and headers are handed back when the response starts: on its first write or flush, or when the request ends. The callbacks of `Response.OnStarting` run before that and can still set headers.
@@ -73,7 +80,7 @@ export default {
 - When the client goes away, `HttpContext.RequestAborted` is cancelled.
 - Synchronous writes are refused unless `AllowSynchronousIO` is set.
 
-## Interactive server components
+### Interactive server components
 
 Blazor Server runs on this server in Node.js: `AddInteractiveServerComponents`, `AddInteractiveServerRenderMode` and pages with `@rendermode InteractiveServer`. `blazor.web.js` connects the circuit to the SignalR hub of Blazor over long polling (WebSockets are not supported, see below), so each event is a request. The smoke test `eng/pipelines/runtimelab/smoke-test-blazor-server` prerenders a counter page, connects its circuit from a headless Chrome and clicks it three times: the circuit connects in about 1 s and a click takes 40-120 ms locally.
 
@@ -83,8 +90,51 @@ Blazor Server runs on this server in Node.js: `AddInteractiveServerComponents`, 
 - **Size**: the module of the smoke test is 20.8 MiB raw (7.0 MiB with gzip), against 15.6 MiB for the same host with Razor components only.
 - **Cloudflare Workers**: the requests of a circuit must reach the same isolate, which only a Durable Object gives.
 
-## Not supported
+### Not supported
 
 - WebSockets and other upgraded connections (`IHttpUpgradeFeature`, `IHttpWebSocketFeature`).
 - A streamed request body, HTTP/2 and trailers.
 - Several hosts in one application: the last server started gets the requests.
+
+## WASI hosts
+
+A WASI host such as `wasmtime serve` runs a component that exports the `wasi:http/incoming-handler` interface of WASI preview 2, and calls it with each request. Set `WasiAspNetCoreServer` to `true` to get such a component:
+
+```xml
+<PropertyGroup>
+  <OutputType>Exe</OutputType>
+  <WasiAspNetCoreServer>true</WasiAspNetCoreServer>
+</PropertyGroup>
+```
+
+The property compiles the server (`Wasi.AspNetCore.WasiHttpServer`, an internal `IServer`) into the application and links a component without a `wasi:cli/run` export, so `wasmtime run` cannot start it. The ASP.NET Core assemblies come from the runtime pack of another target, as above. `Main` is the usual one, with the server of the host:
+
+```csharp
+using Wasi.AspNetCore;
+
+WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+builder.WebHost.UseWasiHttpServer();
+builder.Services.AddRouting();
+WebApplication app = builder.Build();
+app.MapGet("/", () => "Hello from WASI");
+await app.RunAsync();
+```
+
+```
+wasmtime serve -S cli MyApp.wasm
+```
+
+- `-S cli` gives the component the interfaces of `wasi:cli`, which the C library uses. Add `-S http` options, `--env` and `--dir` as for `wasmtime run`.
+- The runtime starts when the host creates an instance, and the first request of the instance runs `Main` until it has started the server. By default, `wasmtime serve` creates an instance for each request, so nothing the application keeps in memory is there for the next one.
+- Await `RunAsync` (or `StartAsync`, and return). `app.Run()` blocks the only thread and fails.
+- If `Main` fails or returns without starting the server, the component traps, and the host answers the request with an error.
+
+Requests are handled as on a JavaScript host, except that bodies stream both ways:
+
+- The request body is read from the host as the application reads it. The host does not tell whether a request without a `Content-Length` has a body, so `IHttpRequestBodyDetectionFeature.CanHaveBody` is then true for the methods that usually have one (`POST`, `PUT`, `PATCH`).
+- A write to the response waits until the host takes more, so a slow client does not make the application buffer the response.
+- A preview 2 handler returns when the response has been written, and an instance handles one request at a time. Concurrent requests get instances of their own.
+- When the client goes away, the next read or write notices it and cancels `HttpContext.RequestAborted`.
+- `Connection`, `Transfer-Encoding` and the other headers of the connection are the host's, and are left out of the response.
+
+WebSockets, trailers and WASI preview 3 are not supported. Threaded WASI applications (`WasmEnableThreads`) use WASI preview 1, which has no `wasi:http`.

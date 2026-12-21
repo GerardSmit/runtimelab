@@ -1,0 +1,516 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+// The ASP.NET Core server of a WASI application, compiled into the application when it sets WasiAspNetCoreServer to
+// true. The application is then a component that exports the "wasi:http" incoming handler of WASI preview 2, which hosts
+// such as "wasmtime serve" call for each request. Kestrel cannot run there: the host has the connections. The bindings
+// are the ones of the HttpClient handler (System.Net.Http). See docs/using-nativeaot/aspnetcore-server.md.
+
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.JavaScript;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Primitives;
+using NativeAot.AspNetCore;
+using WasiHttpWorld;
+using static WasiHttpWorld.wit.Imports.wasi.http.v0_2_8.ITypesImports;
+using static WasiHttpWorld.wit.Imports.wasi.io.v0_2_8.IPollImports;
+using static WasiHttpWorld.wit.Imports.wasi.io.v0_2_8.IStreamsImports;
+
+namespace Wasi.AspNetCore
+{
+    internal static class WasiHttpServerExtensions
+    {
+        /// <summary>Serves the application to the requests of the WASI host ("wasi:http/incoming-handler").</summary>
+        public static IWebHostBuilder UseWasiHttpServer(this IWebHostBuilder builder)
+            => builder.ConfigureServices(services => services.AddSingleton<IServer, WasiHttpServer>());
+    }
+
+    /// <summary>
+    /// A server that does not listen: the WASI host calls the exported handler with each request. The first call of an
+    /// instance runs Main, up to where it starts the server.
+    /// </summary>
+    internal sealed class WasiHttpServer : IServer
+    {
+        private static readonly TaskCompletionSource s_started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private static WasiHttpServer? s_current;
+        private static bool s_mainStarted;
+
+        private Func<HostRequest, Task>? _process;
+
+        public IFeatureCollection Features { get; } = new FeatureCollection();
+
+        public Task StartAsync<TContext>(IHttpApplication<TContext> application, CancellationToken cancellationToken) where TContext : notnull
+        {
+            _process = request => request.ProcessAsync(application);
+            s_current = this;
+            s_started.TrySetResult();
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            if (s_current == this)
+            {
+                s_current = null;
+            }
+            return Task.CompletedTask;
+        }
+
+        public void Dispose() => StopAsync(CancellationToken.None);
+
+        // The host does not call into the instance again before this returns, so it returns once the response has been
+        // written. Work that the application leaves running continues during the next request of the instance.
+        [UnmanagedCallersOnly(EntryPoint = "wasi:http/incoming-handler@0.2.8#handle")]
+        private static void Handle(int request, int responseOutparam)
+            => PollWasiEventLoopUntilResolvedVoid(null, HandleAsync(
+                new IncomingRequest(new IncomingRequest.THandle(request)),
+                new ResponseOutparam(new ResponseOutparam.THandle(responseOutparam))));
+
+        private static async Task HandleAsync(IncomingRequest request, ResponseOutparam responseOutparam)
+        {
+            if (!s_mainStarted)
+            {
+                s_mainStarted = true;
+                await StartApplicationAsync();
+            }
+
+            using (request)
+            {
+                WasiHttpServer? server = s_current;
+                WasiHttpRequest? hostRequest = null;
+                if (server is not null)
+                {
+                    try
+                    {
+                        hostRequest = WasiHttpRequest.Create(request, responseOutparam);
+                    }
+                    catch (UriFormatException)
+                    {
+                    }
+                }
+                if (hostRequest is null)
+                {
+                    // The application has stopped its host, or the request has no valid address.
+                    OutgoingResponse response = new(new Fields());
+                    response.SetStatusCode((ushort)(server is null ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status400BadRequest));
+                    ResponseOutparam.Set(responseOutparam, Result<OutgoingResponse, ErrorCode>.Ok(response));
+                    return;
+                }
+                using (hostRequest)
+                {
+                    await server!._process!(hostRequest);
+                }
+            }
+        }
+
+        // Runs Main until it has started the server. It can go on after that, waiting for the host to stop (RunAsync).
+        private static async Task StartApplicationAsync()
+        {
+            Task<int> main = GeneratedAsyncEntryPointThunkClass.InvokeEntryPoint(Array.Empty<string>());
+            if (await Task.WhenAny(main, s_started.Task) == main)
+            {
+                await main;
+                if (!s_started.Task.IsCompleted)
+                {
+                    throw new InvalidOperationException("Main returned without starting an ASP.NET Core host with UseWasiHttpServer.");
+                }
+            }
+            else
+            {
+                _ = main.ContinueWith(static task => Environment.FailFast("Main failed after it had started the server.", task.Exception!.InnerException),
+                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            }
+        }
+
+        [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "PollWasiEventLoopUntilResolvedVoid")]
+        private static extern void PollWasiEventLoopUntilResolvedVoid(Thread? thread, Task mainTask);
+    }
+
+    internal sealed class WasiHttpRequest : HostRequest, IDisposable
+    {
+        private readonly ResponseOutparam _responseOutparam;
+        private readonly RequestStream? _requestBody;
+        private readonly bool _isHead;
+        // Cancels the waits on the streams, whose pollables have to be dropped before the streams.
+        private readonly CancellationTokenSource _closed = new();
+        private OutgoingBody? _body;
+        private OutputStream? _output;
+
+        private WasiHttpRequest(string method, Uri uri, HeaderDictionary headers, RequestStream? body, ResponseOutparam responseOutparam)
+            : base(method, uri, headers, body)
+        {
+            _responseOutparam = responseOutparam;
+            _isHead = HttpMethods.IsHead(method);
+            _requestBody = body;
+            if (body is not null)
+            {
+                body.Request = this;
+            }
+        }
+
+        public static WasiHttpRequest Create(IncomingRequest request, ResponseOutparam responseOutparam)
+        {
+            string method = GetMethod(request.Method());
+            HeaderDictionary headers = new();
+            using (Fields fields = request.Headers())
+            {
+                foreach ((string name, byte[] value) in fields.Entries())
+                {
+                    headers.Append(name, Encoding.UTF8.GetString(value));
+                }
+            }
+
+            string scheme = request.Scheme() is { } s ? s.Tag switch
+            {
+                Scheme.Tags.Http => "http",
+                Scheme.Tags.Https => "https",
+                _ => s.AsOther
+            } : "http";
+            string? authority = request.Authority();
+            if (string.IsNullOrEmpty(authority))
+            {
+                authority = headers.TryGetValue("Host", out StringValues host) && host.Count > 0 ? host.ToString() : "localhost";
+            }
+            string path = request.PathWithQuery() ?? "/";
+            Uri uri = new($"{scheme}://{authority}{(path.StartsWith('/') ? path : "/")}");
+
+            // The host tells no request without a body apart from one with an empty body: without a length, the methods
+            // that usually have one are taken to have one. The body can be read in any case.
+            bool canHaveBody = headers.ContentLength is long length ? length != 0
+                : !(HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsDelete(method)
+                    || HttpMethods.IsOptions(method) || HttpMethods.IsTrace(method) || HttpMethods.IsConnect(method));
+            return new WasiHttpRequest(method, uri, headers, canHaveBody ? new RequestStream(request) : null, responseOutparam);
+        }
+
+        private static string GetMethod(Method method) => method.Tag switch
+        {
+            Method.Tags.Get => HttpMethods.Get,
+            Method.Tags.Head => HttpMethods.Head,
+            Method.Tags.Post => HttpMethods.Post,
+            Method.Tags.Put => HttpMethods.Put,
+            Method.Tags.Delete => HttpMethods.Delete,
+            Method.Tags.Connect => HttpMethods.Connect,
+            Method.Tags.Options => HttpMethods.Options,
+            Method.Tags.Trace => HttpMethods.Trace,
+            Method.Tags.Patch => HttpMethods.Patch,
+            _ => method.AsOther
+        };
+
+        protected override void OnStarted()
+        {
+            Fields fields = new();
+            foreach (KeyValuePair<string, StringValues> header in Headers)
+            {
+                foreach (string? value in header.Value)
+                {
+                    try
+                    {
+                        fields.Append(header.Key, Encoding.UTF8.GetBytes(value ?? ""));
+                    }
+                    catch (WitException ex) when (ex.Value is HeaderError { Tag: HeaderError.Tags.Forbidden })
+                    {
+                        // A header of the connection (Connection, Transfer-Encoding), which is the host's.
+                    }
+                    catch (WitException ex)
+                    {
+                        fields.Dispose();
+                        throw new InvalidOperationException($"The host does not accept the response header '{header.Key}'.", ex);
+                    }
+                }
+            }
+
+            OutgoingResponse response = new(fields);
+            try
+            {
+                response.SetStatusCode(checked((ushort)StatusCode));
+            }
+            catch (Exception ex) when (ex is WitException or OverflowException)
+            {
+                response.Dispose();
+                throw new InvalidOperationException($"The host does not accept the status code {StatusCode}.", ex);
+            }
+            // A response that never has a body can still tell the length of one, which the host would check.
+            if (!_isHead && StatusCode is not (StatusCodes.Status204NoContent or StatusCodes.Status304NotModified))
+            {
+                _body = response.Body();
+                _output = _body.Write();
+            }
+            ResponseOutparam.Set(_responseOutparam, Result<OutgoingResponse, ErrorCode>.Ok(response));
+        }
+
+        protected override async ValueTask WriteBodyAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+        {
+            // Like Kestrel, a write to a client that went away does nothing.
+            while (!data.IsEmpty && _output is not null)
+            {
+                int count = await WaitForWriteAsync(cancellationToken);
+                if (count == 0)
+                {
+                    return;
+                }
+                count = Math.Min(count, data.Length);
+                try
+                {
+                    _output.Write(AsSpan(data.Span.Slice(0, count)));
+                    data = data.Slice(count);
+                    if (data.IsEmpty)
+                    {
+                        // The next write waits for it.
+                        _output.Flush();
+                    }
+                }
+                catch (WitException ex)
+                {
+                    OnClientGone(ex);
+                }
+            }
+        }
+
+        protected override void WriteBody(ReadOnlySpan<byte> data)
+        {
+            // The host takes at most this much in one blocking write.
+            const int MaxBlockingWrite = 4096;
+            while (!data.IsEmpty && _output is not null)
+            {
+                int count = Math.Min(MaxBlockingWrite, data.Length);
+                try
+                {
+                    _output.BlockingWriteAndFlush(AsSpan(data.Slice(0, count)));
+                    data = data.Slice(count);
+                }
+                catch (WitException ex)
+                {
+                    OnClientGone(ex);
+                }
+            }
+        }
+
+        protected override async ValueTask EndBodyAsync(Exception? error)
+        {
+            if (error is null && _output is not null)
+            {
+                // The last flush.
+                await WaitForWriteAsync(CancellationToken.None);
+            }
+            if (error is not null || _output is null)
+            {
+                // The host aborts the response when its body is dropped without being finished.
+                CloseBody();
+                return;
+            }
+            _output.Dispose();
+            _output = null;
+            OutgoingBody body = _body!;
+            _body = null;
+            try
+            {
+                OutgoingBody.Finish(body, null);
+            }
+            catch (WitException ex)
+            {
+                // The body does not have the length its header says. The response has already been sent, so tell the log.
+                Console.Error.WriteLine($"The host could not finish the response: {(ex.Value is ErrorCode { Tag: ErrorCode.Tags.HttpResponseBodySize } ? "its body does not have the length of the Content-Length header" : ex.Value)}.");
+            }
+        }
+
+        // The number of bytes the host takes now, or 0 when the client went away.
+        private async ValueTask<int> WaitForWriteAsync(CancellationToken cancellationToken)
+        {
+            while (_output is not null)
+            {
+                Pollable pollable;
+                try
+                {
+                    ulong count = _output.CheckWrite();
+                    if (count != 0)
+                    {
+                        return (int)Math.Min(count, int.MaxValue);
+                    }
+                    pollable = _output.Subscribe();
+                }
+                catch (WitException ex)
+                {
+                    OnClientGone(ex);
+                    return 0;
+                }
+                try
+                {
+                    await WaitAsync(pollable, cancellationToken);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // The application aborted the request.
+                    return 0;
+                }
+            }
+            return 0;
+        }
+
+        // The import does not write to the data.
+        private static Span<byte> AsSpan(ReadOnlySpan<byte> data) => MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(data), data.Length);
+
+        private void OnClientGone(WitException exception)
+        {
+            DisposeError(exception);
+            Abort();
+        }
+
+        // The error resource of a failed stream is a child of it.
+        private static void DisposeError(WitException exception)
+        {
+            if (exception.Value is StreamError { Tag: StreamError.Tags.LastOperationFailed } error)
+            {
+                error.AsLastOperationFailed.Dispose();
+            }
+        }
+
+        public override void Abort()
+        {
+            CloseBody();
+            base.Abort();
+        }
+
+        private void CloseBody()
+        {
+            _closed.Cancel();
+            _output?.Dispose();
+            _output = null;
+            _body?.Dispose();
+            _body = null;
+        }
+
+        public void Dispose()
+        {
+            CloseBody();
+            _requestBody?.Close();
+        }
+
+        private async Task WaitAsync(Pollable pollable, CancellationToken cancellationToken)
+        {
+            // The event loop takes over the pollable.
+            int handle = pollable.Handle;
+            pollable.Handle = 0;
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closed.Token);
+            await RegisterWasiPollableHandle(null, handle, true, linked.Token);
+        }
+
+        [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "RegisterWasiPollableHandle")]
+        private static extern Task RegisterWasiPollableHandle(Thread? thread, int handle, bool ownsPollable, CancellationToken cancellationToken);
+
+        // The body of the request, read from the host as the application reads it.
+        private sealed class RequestStream : Stream
+        {
+            private readonly IncomingRequest _incomingRequest;
+            private IncomingBody? _body;
+            private InputStream? _input;
+            private bool _ended;
+
+            public RequestStream(IncomingRequest incomingRequest) => _incomingRequest = incomingRequest;
+
+            public WasiHttpRequest Request { get; set; } = null!;
+
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (buffer.IsEmpty || !TryRead(buffer.Span, blocking: false, out int count))
+                    {
+                        return 0;
+                    }
+                    if (count != 0)
+                    {
+                        return count;
+                    }
+                    await Request.WaitAsync(_input!.Subscribe(), cancellationToken);
+                }
+            }
+
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+                => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+            public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+            public override int Read(Span<byte> buffer)
+            {
+                if (!Request.AllowSynchronousIO)
+                {
+                    throw new InvalidOperationException("Synchronous operations are disallowed. Call ReadAsync or set AllowSynchronousIO to true instead.");
+                }
+                int count = 0;
+                while (!buffer.IsEmpty && TryRead(buffer, blocking: true, out count) && count == 0)
+                {
+                }
+                return count;
+            }
+
+            // False at the end of the body. A read that does not block can have no data yet.
+            private bool TryRead(Span<byte> buffer, bool blocking, out int count)
+            {
+                const int MaxRead = 64 * 1024;
+                count = 0;
+                if (_ended)
+                {
+                    return false;
+                }
+                if (_input is null)
+                {
+                    _body = _incomingRequest.Consume();
+                    _input = _body.Stream();
+                }
+                try
+                {
+                    ulong length = (ulong)Math.Min(buffer.Length, MaxRead);
+                    byte[] data = blocking ? _input.BlockingRead(length) : _input.Read(length);
+                    data.CopyTo(buffer);
+                    count = data.Length;
+                    return true;
+                }
+                catch (WitException ex)
+                {
+                    _ended = true;
+                    if (ex.Value is StreamError { Tag: StreamError.Tags.Closed })
+                    {
+                        return false;
+                    }
+                    Request.OnClientGone(ex);
+                    throw new IOException("The client closed the connection before the end of the request body.", ex);
+                }
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                _ended = true;
+                _input?.Dispose();
+                _input = null;
+                _body?.Dispose();
+                _body = null;
+                base.Dispose(disposing);
+            }
+
+            public override void Flush() { }
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+        }
+    }
+}
