@@ -313,6 +313,11 @@ static void collectLinearAddressLocals(GenTree* address, ArrayStack<unsigned>* l
 //    that does not store to memory. Another thread can still change it, but
 //    that thread polls too, and the loop ends once the GC stops it.
 //
+//    The calls of the helpers that run static constructors do not count: such
+//    a helper runs the constructor once, and then returns at once. The access
+//    to a static field of a type with a constructor checks for it on every
+//    iteration of a loop.
+//
 bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree)
 {
     if (loop->GetChild() != nullptr)
@@ -362,6 +367,15 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
                     LoopScan* data = static_cast<LoopScan*>(walkData->pCallbackData);
                     if (node->IsCall())
                     {
+                        // A helper that may run a static constructor returns at once after the first call for its
+                        // type, but the constructor can store to memory.
+                        if (node->AsCall()->IsHelperCall() &&
+                            Compiler::s_helperCallProperties.MayRunCctor(
+                                data->Comp->eeGetHelperNum(node->AsCall()->gtCallMethHnd)))
+                        {
+                            data->HasMemoryStore = true;
+                            return Compiler::WALK_CONTINUE;
+                        }
                         data->HasCall = true;
                         return Compiler::WALK_ABORT;
                     }
