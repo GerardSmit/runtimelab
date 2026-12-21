@@ -73,6 +73,16 @@ export default {
 - When the client goes away, `HttpContext.RequestAborted` is cancelled.
 - Synchronous writes are refused unless `AllowSynchronousIO` is set.
 
+## Interactive server components
+
+Blazor Server runs on this server in Node.js: `AddInteractiveServerComponents`, `AddInteractiveServerRenderMode` and pages with `@rendermode InteractiveServer`. `blazor.web.js` connects the circuit to the SignalR hub of Blazor over long polling (WebSockets are not supported, see below), so each event is a request. The smoke test `eng/pipelines/runtimelab/smoke-test-blazor-server` prerenders a counter page, connects its circuit from a headless Chrome and clicks it three times: the circuit connects in about 1 s and a click takes 40-120 ms locally.
+
+- **Data protection**: the circuit ids and the markers of prerendered components are protected with ASP.NET Core data protection, which needs AES, which the browser build lacks (issue #537). Until then an application has to register an `IDataProtectionProvider` of its own; the smoke test registers one that leaves the data unprotected, which is not safe outside of a test.
+- **JSON**: Blazor Server serializes with reflection based `System.Text.Json` (the JS initializers of the circuit, JS interop). Set `JsonSerializerIsReflectionEnabledByDefault` to `true`, as the Blazor WebAssembly SDK does; a trimmed application turns it off.
+- **blazor.web.js** comes from the `Microsoft.AspNetCore.App.Internal.Assets` package, which the Web SDK serves as a static web asset; the host serves it as a file.
+- **Size**: the module of the smoke test is 20.8 MiB raw (7.0 MiB with gzip), against 15.6 MiB for the same host with Razor components only.
+- **Cloudflare Workers**: the requests of a circuit must reach the same isolate, which only a Durable Object gives.
+
 ## Not supported
 
 - WebSockets and other upgraded connections (`IHttpUpgradeFeature`, `IHttpWebSocketFeature`).
