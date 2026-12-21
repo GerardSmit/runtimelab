@@ -1052,6 +1052,9 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
         // These systems also keep the top of the address space out of reach, so a small step up from an
         // address that was accessed cannot wrap around into the null region.
         context->ProvenAddressChecks = g_jitHost->getIntConfigValue("JitLlvmProvenAddressChecks", 1) != 0;
+        // For the same reason, an address that keeps moving by small steps reaches unmapped memory before its
+        // 32-bit counter can wrap around, so such a loop ends or faults.
+        context->BoundedAddressLoops = g_jitHost->getIntConfigValue("JitLlvmBoundedAddressLoops", 1) != 0;
     }
 
     extern ICorJitHost* g_jitHost;
