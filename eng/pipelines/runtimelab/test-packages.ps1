@@ -92,7 +92,8 @@ function Get-NodeExecutable
 # Publishes the application in the directory "$SourceName" next to this script and runs it.
 # "$EntryFile" is the JS file to run for an application which is started from JS.
 # "$Dehydrated" tells whether the compiler should dehydrate the data of the application (IlcDehydrate).
-function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @(), [string]$Variant = "", [string[]]$WasiArgs = @())
+# "$EhModel" is the exception handling model that the compiler must have been asked for, when it is not the default.
+function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @(), [string]$Variant = "", [string]$EhModel = "", [string[]]$WasiArgs = @())
 {
     # The project lives in a subdirectory so that the package cache (see NuGet.config above) is not
     # picked up by the default item globs of the project.
@@ -115,6 +116,11 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
         if ($IsDehydrated -ne $Dehydrated)
         {
             Write-Error "Publishing '$ProjectName' $($Dehydrated ? 'did not dehydrate' : 'dehydrated') its data"
+        }
+
+        if ($EhModel -and !(Get-ChildItem (Join-Path $AppDir 'obj') -Recurse -Filter "$ProjectName.ilc.rsp" -File | Select-String "^--codegenopt:LlvmExceptionHandlingModel=$EhModel$"))
+        {
+            Write-Error "Publishing '$ProjectName' did not use the '$EhModel' exception handling model"
         }
 
         if ($IsNative)
@@ -148,8 +154,10 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
         }
         else
         {
-            Write-Host "Running: wasmtime run -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 $WasiArgs $(Join-Path $PublishDir "$ProjectName.wasm")"
-            $Output = & wasmtime run -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 @WasiArgs (Join-Path $PublishDir "$ProjectName.wasm") 2>&1 | ForEach-Object { "$_" }
+            # WebAssembly exceptions are off by default in wasmtime.
+            $EngineArgs = $EhModel -eq "wasm" ? @("-W", "exceptions=y") : @()
+            Write-Host "Running: wasmtime run $EngineArgs -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 $WasiArgs $(Join-Path $PublishDir "$ProjectName.wasm")"
+            $Output = & wasmtime run @EngineArgs -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 @WasiArgs (Join-Path $PublishDir "$ProjectName.wasm") 2>&1 | ForEach-Object { "$_" }
         }
         $ExitCode = $LastExitCode
 
@@ -225,6 +233,16 @@ else
     }
     # Native LLVM targets dehydrate data like regular NativeAOT: on Windows only when the project asks for it, which this one does.
     Test-Application "smoke-test" "SmokeTest" -Dehydrated $IsNative
+    if ($TargetOS -eq "browser")
+    {
+        # WasmEnableExceptionHandling=false selects the C++ exception model of Emscripten instead of the default, WebAssembly exceptions.
+        Test-Application "smoke-test" "SmokeTest" -Variant "-cpp-eh" -PublishArgs "-p:WasmEnableExceptionHandling=false" -EhModel "cpp"
+    }
+    elseif ($TargetOS -eq "wasi")
+    {
+        # WASI emulates exceptions by default; WasmEnableExceptionHandling=true selects WebAssembly exceptions.
+        Test-Application "smoke-test" "SmokeTest" -Variant "-wasm-eh" -PublishArgs "-p:WasmEnableExceptionHandling=true" -EhModel "wasm"
+    }
     if (!$IsNative -and $AppConfig -eq "Release")
     {
         # Publish each mode from scratch so the test exercises the linked runtime callback table.
