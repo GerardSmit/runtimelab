@@ -29,9 +29,9 @@ namespace ILCompiler.DependencyAnalysis.Wasm
 
         public void EmitReturnAfterAlwaysThrowCall(ISymbolNode caller, bool isEnd)
         {
-            WasmFunctionType signature = caller is IWasmFunctionNode function
-                ? function.GetWasmFunctionType(_factory)
-                : LlvmMethodAbi.GetWasmFunctionType(((IMethodNode)caller).Method);
+            LlvmFunctionSignature signature = caller is ILlvmFunctionSignatureNode function
+                ? function.GetFunctionSignature(_factory)
+                : LlvmMethodAbi.GetFunctionSignature(((IMethodNode)caller).Method);
             bool mismatch = !signature.Results.IsEmpty;
             if (_factory.TargetsEmulatedEH())
             {
@@ -164,7 +164,7 @@ namespace ILCompiler.DependencyAnalysis.Wasm
 
         public void EmitNaturalConst(ISymbolNode target, int delta = 0)
         {
-            bool isFunc = WasmFunctionType.IsFunction(target);
+            bool isFunc = LlvmFunctionSignature.IsFunction(target);
             Debug.Assert(!isFunc || delta == 0);
             if (_is64Bit)
             {
