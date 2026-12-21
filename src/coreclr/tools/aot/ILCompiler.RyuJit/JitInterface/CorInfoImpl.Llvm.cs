@@ -403,6 +403,7 @@ namespace Internal.JitInterface
 
                     // Note how this is little endian, so the format metadata will always be in the first byte.
                     builder.EmitUInt(metadata);
+                    builder.EmitZeros(builder.TargetPointerSize - sizeof(uint)); // Keeps the pointer that follows aligned.
                 }
                 else
                 {

@@ -95,12 +95,15 @@ namespace ILCompiler.DependencyAnalysis
             if (alignPointers && !_hasStackTraceIp && _ehInfo != null)
             {
                 // Outlined records are addressed by symbol, so pad before the
-                // symbol to preserve the runtime layout. Both headers occupy
-                // one byte modulo four, including their optional uint extensions.
+                // symbol to preserve the runtime layout. Each header is one byte
+                // plus an optional uint extension.
                 Debug.Assert(!_hasStackTraceIp && CallSiteTable == null);
                 builder.RequireInitialPointerAlignment();
-                int firstPointer = builder.CountBytes + 2 + (gcMap?.Length ?? 0) + _ehInfo.Relocs[0].Offset;
-                builder.EmitZeros((-firstPointer) & 3);
+                int slotCount = (int)(_shadowFrameSize / (uint)builder.TargetPointerSize);
+                int headers = 2 + (slotCount >= SmallShadowFrameSizeInSlotsLimit ? sizeof(uint) : 0) +
+                    (_ehInfo.Data.Length >= SmallEHInfoSizeLimit ? sizeof(uint) : 0);
+                int firstPointer = builder.CountBytes + headers + (gcMap?.Length ?? 0) + _ehInfo.Relocs[0].Offset;
+                builder.EmitZeros((-firstPointer) & (builder.TargetPointerSize - 1));
             }
 
             _offset = builder.CountBytes;
@@ -145,7 +148,7 @@ namespace ILCompiler.DependencyAnalysis
             // with a bit that cannot occur in a 32-bit frame's pointer slot count.
             // Keep the compact encoding when the only pointer already falls on a word.
             bool padded = alignPointers && _hasStackTraceIp &&
-                (hasExtendedInfo || ((builder.CountBytes + 1 + (gcMap?.Length ?? 0)) & 3) != 0);
+                (hasExtendedInfo || ((builder.CountBytes + 1 + (gcMap?.Length ?? 0)) & (builder.TargetPointerSize - 1)) != 0);
             if (!padded && shadowFrameSizeInSlots < SmallShadowFrameSizeInSlotsLimit)
             {
                 smallShadowFrameSizeAndFlags |= shadowFrameSizeInSlots;
@@ -167,7 +170,7 @@ namespace ILCompiler.DependencyAnalysis
             }
             if (padded)
             {
-                builder.PadAlignment(4);
+                builder.PadAlignment(builder.TargetPointerSize);
             }
             if (hasFunctionPointer)
             {
@@ -215,7 +218,7 @@ namespace ILCompiler.DependencyAnalysis
                 if (padded)
                 {
                     // Inline clauses use the wide format so a following call site pointer stays aligned.
-                    builder.PadAlignment(4);
+                    builder.PadAlignment(builder.TargetPointerSize);
                 }
                 if (ehInfoSize != 0)
                 {

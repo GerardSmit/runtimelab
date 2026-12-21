@@ -740,7 +740,7 @@ namespace System.Runtime
             public readonly nuint GetClauseInfo(nuint index, EHClause* pClause = null)
             {
                 Debug.Assert(IsCatchUnwindIndex(index));
-                nuint largeFormatEntrySize = (nuint)(sizeof(uint) + sizeof(void*));
+                nuint largeFormatEntrySize = (nuint)(sizeof(void*) + sizeof(void*));
                 nuint smallFormatEntrySize = (nuint)(sizeof(byte) + sizeof(void*));
 
                 nuint zeroBasedIndex = index - UnwindIndexBase;
@@ -751,7 +751,7 @@ namespace System.Runtime
                 if (pClause != null)
                 {
                     nuint value = _isLargeFormat
-                        ? Unsafe.ReadUnaligned<nuint>(_pEHTable + zeroBasedIndex * largeFormatEntrySize + sizeof(uint))
+                        ? Unsafe.ReadUnaligned<nuint>(_pEHTable + zeroBasedIndex * largeFormatEntrySize + sizeof(void*))
                         : Unsafe.ReadUnaligned<nuint>(_pEHTable + zeroBasedIndex * smallFormatEntrySize + sizeof(byte));
 
                     if ((metadata & MetadataFilter) != 0)
@@ -933,8 +933,8 @@ namespace System.Runtime
                 shadowFrameSizeInSlots = Unsafe.ReadUnaligned<uint>(pCurrent);
                 pCurrent += sizeof(uint);
             }
-#if TARGET_ARM
-            // NAOT-LLVM: 3DS inline unwind records can carry word-aligned pointers.
+#if !TARGET_WASM
+            // NAOT-LLVM: inline unwind records can carry pointer-aligned pointers (3DS, Mach-O).
             bool padded = (shadowFrameSizeInSlots & 0x80000000u) != 0;
             shadowFrameSizeInSlots &= 0x7fffffffu;
 #endif
@@ -948,9 +948,9 @@ namespace System.Runtime
             pCurrent += (shadowFrameSizeInSlots + 7) / 8;
 #endif
 
-#if TARGET_ARM
+#if !TARGET_WASM
             if (padded)
-                pCurrent = (byte*)(((nuint)pCurrent + 3) & ~(nuint)3);
+                pCurrent = (byte*)(((nuint)pCurrent + (nuint)sizeof(void*) - 1) & ~((nuint)sizeof(void*) - 1));
 #endif
             void* functionPointer = null;
             if ((smallShadowFrameSizeAndFlags & HasFunctionPointerFlag) != 0)
@@ -975,9 +975,9 @@ namespace System.Runtime
                     ehInfoSize = Unsafe.ReadUnaligned<uint>(pCurrent);
                     pCurrent += sizeof(uint);
                 }
-#if TARGET_ARM
+#if !TARGET_WASM
                 if (padded)
-                    pCurrent = (byte*)(((nuint)pCurrent + 3) & ~(nuint)3);
+                    pCurrent = (byte*)(((nuint)pCurrent + (nuint)sizeof(void*) - 1) & ~((nuint)sizeof(void*) - 1));
 #endif
                 if (ehInfoSize != 0)
                 {
