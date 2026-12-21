@@ -18,14 +18,14 @@ using Internal.TypeSystem;
 // of time, in fixed-size pools. A pool belongs to one thunk target - a method that reads its context with
 // "RhGetCurrentThunkContext" - and its thunks have the signature of the target. Thunk N loads the context from
 // slot N of its pool, stores it with "RhpSetThunkContext" and calls the target, forwarding all its arguments.
-// The runtime (see "ThunkPool.Wasm.cs") finds the pools through the "BlobIdLlvmThunkPools" blob and hands out
+// The runtime (see "ThunkPool.Llvm.cs") finds the pools through the "BlobIdLlvmThunkPools" blob and hands out
 // the slots.
 //
 // The thunk targets are the reverse delegate marshalling stubs ("Marshal.GetFunctionPointerForDelegate") and the
 // instantiating stubs of shared default interface methods on IDynamicInterfaceCastable implementations, which
 // get their generic context from the runtime.
 //
-// The pool layout (keep in sync with "ThunkPool.Wasm.cs"):
+// The pool layout (keep in sync with "ThunkPool.Llvm.cs"):
 //   nint Target;           // The function pointer of the target.
 //   nint Count;            // The number of thunks in the pool.
 //   nint Thunks[Count];    // The function pointers of the thunks.
