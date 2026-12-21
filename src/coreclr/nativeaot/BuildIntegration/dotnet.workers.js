@@ -103,12 +103,14 @@ export function keepAliveForRuntimeJobs(ctx) {
 // request that is, so a job waits for no request but any request that is still in progress. Without this, a request
 // that awaits a .NET timer (Task.Delay, a timeout) is cancelled as hung when the timer was set from a request that has
 // ended. When the work is done, the request stays alive until the jobs due right away have run (see above).
+// The work is given "keepUntil": for work that goes on after it has returned the response, such as a body that the
+// runtime streams, the request keeps its timers for the runtime until the promise given to keepUntil settles.
 export async function runWithRuntimeJobs(ctx, work) {
     shareTimers();
     const pump = new RequestTimers();
     requests.add(pump);
     try {
-        return await work();
+        return await work(promise => ctx.waitUntil(runWithRuntimeJobs(ctx, () => promise)));
     } finally {
         requests.delete(pump);
         pump.stop();
