@@ -5,6 +5,7 @@
 // compiled wrongly with LLVM. Each case is the reduced program of one bug.
 
 using System;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
@@ -17,6 +18,7 @@ internal static class Program
         WideVectorNextToReference();
         FinallyAtEndOfLoop();
         StackObjectInStructParameter();
+        StackArrayLength();
 
         Console.WriteLine(s_failures == 0 ? "PASSED" : $"{s_failures} checks FAILED");
         return s_failures == 0 ? 100 : 1;
@@ -172,5 +174,69 @@ internal static class Program
             s_replacers[1].Replace(new BoxHolder[1], new BoxHolder(new Box(0)), ref s_boxes, ref s_replacedValue);
         Check(s_replacedLength == 2, $"length of the array behind the argument after the struct: {s_replacedLength}");
         Check(result == Vector128.Create((ushort)7), $"result: {result}");
+    }
+
+    // The JIT allocates both byte arrays on the stack, where the method itself stores their lengths. The length load
+    // of the bounds check was marked as a load of immutable memory, as for an array on the GC heap, so LLVM removed
+    // the store of the length and the check read what was on the stack before.
+    private static int s_checksum;
+    private static Vector<uint>[] s_vectors = new Vector<uint>[] { Vector128.CreateScalar(1802932878U).AsVector() };
+    private static sbyte[][][][] s_jagged = new sbyte[][][][] { new sbyte[][][] { new sbyte[][] { new sbyte[] { -128 } } } };
+    private static uint s_value1 = 3239805871U;
+    private static uint s_value2 = 1U;
+    private static bool s_replaceArray = true;
+    private static sbyte s_value3 = 126;
+    private static Vector128<long> s_result = Vector128.Create(9157568141577812520L, -8590881765712150914L);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Checksum<T>(T value) => s_checksum++;
+
+    // Overwrites the stack below the caller, so that an unwritten array length reads as 0.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ClearStack()
+    {
+        Span<int> span = stackalloc int[512];
+        span.Clear();
+        return span[3];
+    }
+
+    private static void StackArrayLength()
+    {
+        ClearStack();
+        try
+        {
+            CreateStackArrays(ref s_vectors[0]);
+        }
+        catch (IndexOutOfRangeException)
+        {
+            Check(false, "the length of the array was not stored");
+        }
+    }
+
+    private static Vector128<long> CreateStackArrays(ref Vector<uint> vector)
+    {
+        if (!(s_jagged[0][0][0][0] != (ushort)0))
+        {
+            s_value1 = (uint)(-s_value2++);
+            int[][][,] arrays = new int[][][,]
+            {
+                new int[][,] { new int[,] { { -2 } }, new int[,] { { 871971236 } } },
+                new int[][,] { new int[,] { { 1513663116 - 1707483991 }, { 1290113970 } } }
+            };
+            Checksum(arrays[0][0][0, 0]);
+        }
+
+        byte[] bytes = new byte[] { 146, 1, 100 };
+        if (s_replaceArray)
+        {
+            s_value3 = s_value3++;
+            bytes = new byte[] { 0 };
+            bytes[0] = 1;
+            bytes[0] = bytes[0];
+        }
+
+        Checksum(vector);
+        Checksum(bytes[0]);
+        return s_result;
     }
 }

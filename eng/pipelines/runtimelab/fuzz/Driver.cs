@@ -87,9 +87,10 @@ public static class FuzzDriver
     {
         int first = args.Length > 0 ? int.Parse(args[0]) : 0;
         bool printSites = Array.IndexOf(args, "--sites") >= 0;
+        bool only = Array.IndexOf(args, "--only") >= 0;
 
         var programs = FuzzPrograms.All;
-        for (int i = first; i < programs.Length; i++)
+        for (int i = first; i < (only ? Math.Min(first + 1, programs.Length) : programs.Length); i++)
         {
             (string seed, Action<Fuzzlyn.ExecutionServer.IRuntime> main) = programs[i];
             var runtime = new Fuzzlyn.ExecutionServer.Runtime(printSites);

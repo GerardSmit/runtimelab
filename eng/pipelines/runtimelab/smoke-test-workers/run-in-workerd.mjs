@@ -11,7 +11,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { connect } from "node:net";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const workerd = process.argv[2] ?? process.env.WORKERD ?? "workerd";
@@ -25,6 +25,8 @@ const upstream = createServer((req, res) => res.end("x".repeat(1234)));
 await new Promise(resolve => upstream.listen(0, "127.0.0.1", resolve));
 const upstreamUrl = `http://127.0.0.1:${upstream.address().port}/data`;
 const median = values => values.sort((a, b) => a - b)[values.length >> 1];
+// An application published with culture data (InvariantGlobalization=false) has the ICU data next to it.
+const withCultureData = existsSync(root + "icudt.dat");
 
 async function run(entry) {
     // The same configuration, with the Worker started from another module.
@@ -65,6 +67,15 @@ async function run(entry) {
         const result = await request("/");
         ok &&= result.status === 200 && result.text === "Hello from .NET";
         hello.push(result.ms);
+    }
+    // Invariant globalization finds no other cultures; with culture data, the values are formatted for them.
+    const culture = await request("/culture");
+    console.log(`Culture: ${culture.text}`);
+    if (culture.status !== 200 || (withCultureData
+        ? !culture.text.endsWith("|1.234,50|2026\u5e7412\u670821\u65e5\u6708\u66dc\u65e5")
+        : culture.text !== "|invariant")) {
+        console.log(`Failed: unexpected result of /culture ${withCultureData ? "with" : "without"} culture data: ${culture.status} ${culture.text}`);
+        ok = false;
     }
     const fetches = [];
     let summary = "";

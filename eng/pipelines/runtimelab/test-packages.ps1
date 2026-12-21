@@ -370,6 +370,13 @@ else
                     }
                 }
             }
+            # The same with culture data: the ICU data is a "Data" module of the Worker, one file with all cultures.
+            Test-Application "smoke-test-workers" "WorkersSmokeTest" "run-in-workerd.mjs" -Variant "-icu" -PublishArgs "-p:InvariantGlobalization=false"
+            $IcuFiles = Get-ChildItem (Join-Path $WorkDir "publish" "smoke-test-workers-icu") -Filter "icudt*" | ForEach-Object Name
+            if ("$IcuFiles" -ne "icudt.dat")
+            {
+                Write-Error "Publishing a Cloudflare Workers application with culture data published '$IcuFiles' instead of icudt.dat"
+            }
         }
         else
         {
