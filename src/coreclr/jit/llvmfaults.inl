@@ -346,3 +346,274 @@ static void removeRedundantFaultingAccesses(llvm::Function* function)
         dead.append(successors.begin(), successors.end());
     }
 }
+
+// Splits an address into a base and a constant byte offset, also through the native integer form of the address
+// that unsafe code computes with.
+static Value* splitAddressOffset(Value* address, int64_t* offset, const llvm::DataLayout& layout)
+{
+    *offset = 0;
+    unsigned pointerBits = layout.getPointerSizeInBits();
+    for (unsigned depth = 0; depth < 16; depth++)
+    {
+        if (auto* gep = llvm::dyn_cast<llvm::GEPOperator>(address))
+        {
+            llvm::APInt bytes(layout.getIndexTypeSizeInBits(gep->getType()), 0);
+            if (!gep->accumulateConstantOffset(layout, bytes))
+                break;
+            *offset += bytes.getSExtValue();
+            address = gep->getPointerOperand();
+        }
+        else if (llvm::isa<llvm::IntToPtrInst, llvm::PtrToIntInst>(address))
+        {
+            Value* source = llvm::cast<llvm::CastInst>(address)->getOperand(0);
+            Type* integer = source->getType()->isPointerTy() ? address->getType() : source->getType();
+            if (integer->getIntegerBitWidth() != pointerBits)
+                break;
+            address = source;
+        }
+        else if (auto* add = llvm::dyn_cast<llvm::BinaryOperator>(address);
+                 add && (add->getOpcode() == llvm::Instruction::Add) && llvm::isa<llvm::ConstantInt>(add->getOperand(1)))
+        {
+            *offset += llvm::cast<llvm::ConstantInt>(add->getOperand(1))->getSExtValue();
+            address = add->getOperand(0);
+        }
+        else
+        {
+            break;
+        }
+    }
+    return address;
+}
+
+// The null checks of native integer addresses test for the whole null region ("address < threshold", see
+// "emitNullCheckForAddress"). Unsafe code that walks a pointer through an object, like the hash of a string,
+// tests it on every step. Remove the tests of addresses that are proved to stay above the null region:
+//  - a valid object or byref, which a null check or a faulting access has proved, is above it, since no
+//    mapping reaches into the null region;
+//  - so is an address a little above one that is above it and that the code has read or written: the access
+//    proves that the address is mapped, so below the reserved top of the address space, and the small step
+//    cannot wrap around;
+//  - and so is a phi of such addresses, like the pointer of a loop that starts in an object and moves up from
+//    there by small steps, reading on the way;
+//  - the value of a shadow frame slot just stored in the same block is the value stored.
+//
+class ProvenAddressChecks
+{
+    // The largest step that keeps an accessed address below the end of the address space. The reserved top of
+    // the address space is larger on every native target.
+    static const int64_t STEP_LIMIT = 4096;
+
+    Function* m_function;
+    Value* m_shadowStack;
+    const llvm::DataLayout& m_layout;
+    llvm::DominatorTree m_dominators;
+    // Addresses proved valid, with the blocks where they are.
+    llvm::DenseMap<Value*, llvm::SmallVector<llvm::BasicBlock*, 2>> m_valid;
+    // The accesses through each base address, at a small nonnegative offset.
+    llvm::DenseMap<Value*, llvm::SmallVector<Instruction*, 4>> m_accesses;
+    // Whether each value was proved to be above the null region. Phis under evaluation are assumed to be.
+    llvm::DenseMap<Value*, bool> m_above;
+    llvm::SmallVector<Value*, 16> m_aboveOrder;
+
+    void addAccess(Value* address, Instruction* point)
+    {
+        int64_t offset;
+        Value* base = splitAddressOffset(address, &offset, m_layout);
+        if ((offset >= 0) && (offset < STEP_LIMIT))
+            m_accesses[base].push_back(point);
+    }
+
+    bool isValidAt(Value* address, Instruction* point)
+    {
+        auto it = m_valid.find(address);
+        if (it == m_valid.end())
+            return false;
+        for (llvm::BasicBlock* block : it->second)
+        {
+            if (m_dominators.dominates(block, point->getParent()))
+                return true;
+        }
+        return false;
+    }
+
+    bool isAccessedBefore(Value* base, Instruction* point)
+    {
+        auto it = m_accesses.find(base);
+        if (it == m_accesses.end())
+            return false;
+        for (Instruction* access : it->second)
+        {
+            if ((access != point) && m_dominators.dominates(access, point))
+                return true;
+        }
+        return false;
+    }
+
+    // Whether "value" is above the null region at "point", where it is used.
+    bool isAboveAt(Value* value, Instruction* point)
+    {
+        return isValidAt(value, point) || isAbove(value);
+    }
+
+    bool isAbove(Value* value)
+    {
+        if (auto it = m_above.find(value); it != m_above.end())
+            return it->second;
+
+        size_t mark = m_aboveOrder.size();
+        m_above[value] = true;
+        m_aboveOrder.push_back(value);
+        bool above = computeAbove(value);
+        if (!above)
+        {
+            // Forget what was concluded from the assumption about this value.
+            while (m_aboveOrder.size() > mark)
+            {
+                m_above.erase(m_aboveOrder.pop_back_val());
+            }
+            m_above[value] = false;
+        }
+        return above;
+    }
+
+    bool computeAbove(Value* value)
+    {
+        auto* inst = llvm::dyn_cast<Instruction>(value);
+        if ((inst == nullptr) || (inst->getFunction() != m_function))
+            return false;
+
+        int64_t offset;
+        Value* base = splitAddressOffset(value, &offset, m_layout);
+        if (base != value)
+        {
+            if ((offset < 0) || (offset > STEP_LIMIT))
+                return false;
+            if (isValidAt(base, inst))
+                return true;
+            return isAbove(base) && ((offset == 0) || isAccessedBefore(base, inst));
+        }
+
+        if (auto* phi = llvm::dyn_cast<llvm::PHINode>(inst))
+        {
+            for (unsigned i = 0; i < phi->getNumIncomingValues(); i++)
+            {
+                if (!isAboveAt(phi->getIncomingValue(i), phi->getIncomingBlock(i)->getTerminator()))
+                    return false;
+            }
+            return true;
+        }
+
+        if (auto* select = llvm::dyn_cast<llvm::SelectInst>(inst))
+        {
+            return isAboveAt(select->getTrueValue(), select) && isAboveAt(select->getFalseValue(), select);
+        }
+
+        if (auto* load = llvm::dyn_cast<llvm::LoadInst>(inst); load && load->isSimple())
+        {
+            int64_t slot;
+            if (splitAddressOffset(load->getPointerOperand(), &slot, m_layout) != m_shadowStack)
+                return false;
+            for (Instruction* prev = load->getPrevNode(); prev != nullptr; prev = prev->getPrevNode())
+            {
+                if (auto* store = llvm::dyn_cast<llvm::StoreInst>(prev))
+                {
+                    int64_t storeSlot;
+                    Value* storeBase = splitAddressOffset(store->getPointerOperand(), &storeSlot, m_layout);
+                    if ((storeBase == m_shadowStack) && (storeSlot == slot) && store->isSimple() &&
+                        (store->getValueOperand()->getType() == load->getType()))
+                    {
+                        return isAboveAt(store->getValueOperand(), store);
+                    }
+                    if ((storeBase != m_shadowStack) || ((storeSlot < slot + TARGET_POINTER_SIZE) &&
+                                                          (slot < storeSlot + TARGET_POINTER_SIZE)))
+                    {
+                        return false;
+                    }
+                }
+                else if (prev->mayWriteToMemory())
+                {
+                    return false;
+                }
+            }
+        }
+
+        return false;
+    }
+
+public:
+    ProvenAddressChecks(Function* function, Value* shadowStack)
+        : m_function(function), m_shadowStack(shadowStack), m_layout(function->getDataLayout()),
+          m_dominators(*function)
+    {
+        for (llvm::BasicBlock& block : *function)
+        {
+            // The null checks of addresses that are null or valid (see "emitNullCheckForAddress").
+            auto* branch = llvm::dyn_cast<llvm::BranchInst>(block.getTerminator());
+            auto* test = (branch != nullptr) && branch->isConditional()
+                             ? llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition())
+                             : nullptr;
+            if ((test != nullptr) && (test->getMetadata("naot.valid") != nullptr) &&
+                (test->getPredicate() == llvm::ICmpInst::ICMP_EQ) &&
+                (branch->getSuccessor(1)->getSinglePredecessor() == &block))
+            {
+                m_valid[test->getOperand(0)].push_back(branch->getSuccessor(1));
+            }
+
+            for (Instruction& inst : block)
+            {
+                if (auto* load = llvm::dyn_cast<llvm::LoadInst>(&inst))
+                {
+                    addAccess(load->getPointerOperand(), load);
+                }
+                else if (auto* store = llvm::dyn_cast<llvm::StoreInst>(&inst))
+                {
+                    addAccess(store->getPointerOperand(), store);
+                }
+                else if (auto* access = llvm::dyn_cast<llvm::CallBrInst>(&inst); access && isFaultingObjectAccess(access))
+                {
+                    // The access is done once its normal destination is reached, and the object it reads is valid.
+                    llvm::BasicBlock* done = access->getDefaultDest();
+                    if (done->getSinglePredecessor() == &block)
+                    {
+                        addAccess(access->getArgOperand(0), &*done->getFirstInsertionPt());
+                        m_valid[getFaultingBase(access->getArgOperand(0))].push_back(done);
+                    }
+                }
+            }
+        }
+    }
+
+    // Returns whether any check was removed.
+    bool Remove(uint64_t threshold)
+    {
+        using namespace llvm::PatternMatch;
+        llvm::SmallVector<llvm::BranchInst*, 4> removable;
+        for (llvm::BasicBlock& block : *m_function)
+        {
+            auto* branch = llvm::dyn_cast<llvm::BranchInst>(block.getTerminator());
+            auto* test = (branch != nullptr) && branch->isConditional()
+                             ? llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition())
+                             : nullptr;
+            if ((test != nullptr) && (test->getPredicate() == llvm::ICmpInst::ICMP_ULT) &&
+                match(test->getOperand(1), m_IntToPtr(m_SpecificInt(threshold))) &&
+                isAboveAt(test->getOperand(0), branch))
+            {
+                removable.push_back(branch);
+            }
+        }
+
+        for (llvm::BranchInst* branch : removable)
+        {
+            llvm::BasicBlock* block = branch->getParent();
+            llvm::BasicBlock* fail = branch->getSuccessor(0);
+            llvm::BranchInst::Create(branch->getSuccessor(1), branch->getIterator());
+            fail->removePredecessor(block);
+            branch->eraseFromParent();
+            if (llvm::pred_empty(fail))
+            {
+                llvm::DeleteDeadBlock(fail);
+            }
+        }
+        return !removable.empty();
+    }
+};
