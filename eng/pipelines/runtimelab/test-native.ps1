@@ -25,7 +25,7 @@ try
     & "./src/tests/build.$Script" nativeaot $Config $Arch skipmanaged skipgeneratelayout tree nativeaot cmakeargs @SmokeTestsDefine /p:NativeCodeGen=llvm
     if ($LASTEXITCODE) { throw 'Building native test dependencies failed' }
 
-    function Test-NativeProject([string]$Project, [string[]]$BuildOptions = @())
+    function Test-NativeProject([string]$Project, [string[]]$BuildOptions = @(), [int]$Copies = 1)
     {
         $Name = Split-Path $Project -Leaf
         $Directory = $Project.Contains('/') ? (Split-Path $Project -Parent) : $Project
@@ -44,8 +44,32 @@ try
         Push-Location "$TestDir/$Path"
         try
         {
-            & "./native/$Name$ExeExt"
-            if ($LASTEXITCODE -ne 100) { throw "$Project exited with $LASTEXITCODE (expected 100)" }
+            if ($Copies -eq 1)
+            {
+                & "./native/$Name$ExeExt"
+                if ($LASTEXITCODE -ne 100) { throw "$Project exited with $LASTEXITCODE (expected 100)" }
+            }
+            else
+            {
+                # Run the copies at the same time. Each writes to its own log, which is shown if it fails.
+                $Runs = foreach ($Copy in 1..$Copies)
+                {
+                    $Log = "$TestDir/$Path/native/$Name.$Copy.log"
+                    $Process = Start-Process "./native/$Name$ExeExt" -WorkingDirectory "$TestDir/$Path" -NoNewWindow -PassThru `
+                        -RedirectStandardOutput $Log -RedirectStandardError "$Log.err"
+                    $null = $Process.Handle # Keeps the exit code available after the process ends.
+                    @{ Process = $Process; Log = $Log }
+                }
+                foreach ($Run in $Runs)
+                {
+                    $Run.Process.WaitForExit()
+                    if ($Run.Process.ExitCode -ne 100)
+                    {
+                        Get-Content $Run.Log, "$($Run.Log).err" | Write-Host
+                        throw "$Project exited with $($Run.Process.ExitCode) (expected 100)"
+                    }
+                }
+            }
         }
         finally
         {
@@ -107,6 +131,22 @@ try
     foreach ($Project in 'SharedLibrary', 'WasmThreads/GcPollLoops', 'Exceptions', 'LlvmDiagnostics')
     {
         Test-NativeProject $Project @('-p:IlcLlvmExceptionHandlingModel=emulated', '-p:NativeDebugSymbols=false')
+    }
+
+    # The JIT's GC stress collects at each safe point the first time a thread reaches it; heap verification then
+    # checks the heap. A root that the shadow stack walk misses frees a live object in some runs only, depending
+    # on which thread reaches a safe point first, so run several copies at once, twice.
+    $env:DOTNET_HeapVerify = '1'
+    try
+    {
+        foreach ($Round in 1..2)
+        {
+            Test-NativeProject 'WasmThreads' @('-p:IlcJitGcStress=true') -Copies 8
+        }
+    }
+    finally
+    {
+        Remove-Item Env:DOTNET_HeapVerify
     }
 
     # The release builds above have no native debug info. Build one app with it and check that the PDB lists managed sources.

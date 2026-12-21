@@ -129,21 +129,23 @@ function shareTimers() {
     globalThis.setTimeout = function (callback, delay, ...args) {
         if (typeof callback !== "function") return setTimer.call(globalThis, callback, delay, ...args);
         const timer = { callback, args, due: Date.now() + (Number(delay) || 0), fired: false };
-        // The id is the id of the timer of the request that set it.
-        timer.id = setTimer.call(globalThis, () => fire(timer), delay);
+        // The id is the id of the timer of the request that set it. With the Node.js timers of newer compatibility dates,
+        // setTimeout returns a Timeout object, which converts to its numeric id; the runtime keeps the number.
+        timer.handle = setTimer.call(globalThis, () => fire(timer), delay);
+        timer.id = Number(timer.handle);
         sharedTimers.set(timer.id, timer);
         for (const request of requests) request.wake();
         return timer.id;
     };
 
     globalThis.clearTimeout = function (id) {
-        const timer = sharedTimers.get(id);
+        const timer = id === undefined || id === null ? undefined : sharedTimers.get(Number(id));
         if (timer === undefined) return clearTimer.call(globalThis, id);
         // The timers that other requests set for it do nothing once it has fired or has been cancelled.
-        sharedTimers.delete(id);
+        sharedTimers.delete(timer.id);
         timer.fired = true;
         try {
-            clearTimer.call(globalThis, id);
+            clearTimer.call(globalThis, timer.handle);
         } catch {
             // The timer belongs to another request.
         }

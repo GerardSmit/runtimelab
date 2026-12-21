@@ -4,7 +4,9 @@
 import type { VoidPtr, CharPtr, NativePointer } from "../types";
 
 export const globalThisAny = globalThis as any;
-export const ENVIRONMENT_IS_NODE = typeof process === "object" && typeof process.versions === "object" && typeof process.versions.node === "string";
+// NAOT-LLVM: Cloudflare Workers expose a Node.js "process" global with newer compatibility dates, but are not Node.js.
+export const ENVIRONMENT_IS_NODE = typeof process === "object" && typeof process.versions === "object" && typeof process.versions.node === "string"
+    && globalThisAny.navigator?.userAgent !== "Cloudflare-Workers";
 export const ENVIRONMENT_IS_WEB_WORKER = typeof importScripts === "function";
 export const ENVIRONMENT_IS_SIDECAR = ENVIRONMENT_IS_WEB_WORKER && typeof globalThisAny.dotnetSidecar !== "undefined"; // sidecar is emscripten main running in a web worker
 export const ENVIRONMENT_IS_WORKER = ENVIRONMENT_IS_WEB_WORKER && !ENVIRONMENT_IS_SIDECAR; // we redefine what ENVIRONMENT_IS_WORKER, we replace it in emscripten internals, so that sidecar works
