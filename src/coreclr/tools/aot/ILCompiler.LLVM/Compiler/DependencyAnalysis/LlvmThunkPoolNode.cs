@@ -99,7 +99,7 @@ namespace ILCompiler.DependencyAnalysis
         }
     }
 
-    internal sealed class LlvmThunkNode : ObjectNode, ISymbolDefinitionNode, IWasmFunctionNode, ILlvmFunctionNode, ILlvmIrFunctionNode
+    internal sealed class LlvmThunkNode : ObjectNode, ISymbolDefinitionNode, ILlvmFunctionSignatureNode, ILlvmFunctionNode, ILlvmIrFunctionNode
     {
         private readonly LlvmThunkPoolNode _pool;
         private readonly int _index;
@@ -117,10 +117,10 @@ namespace ILCompiler.DependencyAnalysis
 
         public override ObjectNodeSection GetSection(NodeFactory factory) => ObjectNodeSection.TextSection;
 
-        public WasmFunctionType GetWasmFunctionType(NodeFactory factory)
+        public LlvmFunctionSignature GetFunctionSignature(NodeFactory factory)
         {
             MethodDesc target = _pool.Target;
-            return LlvmMethodAbi.GetWasmFunctionType(target, target.IsUnmanagedCallersOnly ? LlvmFunctionAbiOptions.IsNative : 0);
+            return LlvmMethodAbi.GetFunctionSignature(target, target.IsUnmanagedCallersOnly ? LlvmFunctionAbiOptions.IsNative : 0);
         }
 
         public void AppendMangledName(NameMangler nameMangler, Utf8StringBuilder sb)
@@ -147,7 +147,7 @@ namespace ILCompiler.DependencyAnalysis
             }
 
             LlvmWasmEmitter encoder = new LlvmWasmEmitter(factory, relocsOnly);
-            EmitThunk(factory, ref encoder, GetWasmFunctionType(factory).Parameters.Length, relocsOnly);
+            EmitThunk(factory, ref encoder, GetFunctionSignature(factory).Parameters.Length, relocsOnly);
             encoder.Builder.AddSymbol(this);
             return encoder.Builder.ToObjectData();
         }
@@ -194,11 +194,11 @@ namespace ILCompiler.DependencyAnalysis
     /// <summary>
     /// The native "void RhpSetThunkContext(intptr_t context)" runtime helper, called by <see cref="LlvmThunkNode"/>.
     /// </summary>
-    internal sealed class WasmSetThunkContextHelperNode() : ExternFunctionSymbolNode(new Utf8String("RhpSetThunkContext")), IWasmFunctionNode, ILlvmFunctionNode
+    internal sealed class WasmSetThunkContextHelperNode() : ExternFunctionSymbolNode(new Utf8String("RhpSetThunkContext")), ILlvmFunctionSignatureNode, ILlvmFunctionNode
     {
-        public WasmFunctionType GetWasmFunctionType(NodeFactory factory)
+        public LlvmFunctionSignature GetFunctionSignature(NodeFactory factory)
         {
-            return new WasmFunctionType(WasmValueType.Invalid, [LlvmMethodAbi.GetNaturalIntType(factory.Target)]);
+            return new LlvmFunctionSignature(WasmValueType.Invalid, [LlvmMethodAbi.GetNaturalIntType(factory.Target)]);
         }
 
         public LlvmFunctionType GetLlvmFunctionType(NodeFactory factory)

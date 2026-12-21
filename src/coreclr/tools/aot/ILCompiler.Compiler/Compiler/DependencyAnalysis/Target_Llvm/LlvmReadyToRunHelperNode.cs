@@ -17,9 +17,9 @@ using WasmEmitter = ILCompiler.DependencyAnalysis.Wasm.LlvmWasmEmitter;
 
 namespace ILCompiler.DependencyAnalysis
 {
-    public partial class ReadyToRunHelperNode : IWasmFunctionNode, ILlvmFunctionNode
+    public partial class ReadyToRunHelperNode : ILlvmFunctionSignatureNode, ILlvmFunctionNode
     {
-        public WasmFunctionType GetWasmFunctionType(NodeFactory factory)
+        public LlvmFunctionSignature GetFunctionSignature(NodeFactory factory)
         {
             WasmValueType wasmPointerType = LlvmMethodAbi.GetNaturalIntType(factory.Target);
             switch (_id)
@@ -27,12 +27,12 @@ namespace ILCompiler.DependencyAnalysis
                 case ReadyToRunHelperId.GetNonGCStaticBase:
                 case ReadyToRunHelperId.GetThreadStaticBase:
                 case ReadyToRunHelperId.GetGCStaticBase:
-                    return new WasmFunctionType(wasmPointerType, [wasmPointerType]);
+                    return new LlvmFunctionSignature(wasmPointerType, [wasmPointerType]);
                 case ReadyToRunHelperId.DelegateCtor:
                     // (Shadow stack, this, targetObj).
-                    return new WasmFunctionType(WasmValueType.Invalid, [wasmPointerType, wasmPointerType, wasmPointerType]);
+                    return new LlvmFunctionSignature(WasmValueType.Invalid, [wasmPointerType, wasmPointerType, wasmPointerType]);
                 case ReadyToRunHelperId.ResolveVirtualFunction:
-                    return new WasmFunctionType(wasmPointerType, [wasmPointerType, wasmPointerType]);
+                    return new LlvmFunctionSignature(wasmPointerType, [wasmPointerType, wasmPointerType]);
                 default:
                     throw new NotImplementedException();
             }
