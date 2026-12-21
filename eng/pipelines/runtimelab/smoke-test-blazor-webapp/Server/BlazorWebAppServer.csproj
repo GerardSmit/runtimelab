@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="11.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The files of the client, compiled by NativeAOT-LLVM, become static web assets of the server. -->
+    <ProjectReference Include="../Client/BlazorWebAppClient.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The test, which starts the server and drives the page in a headless browser. -->
+    <Content Include="run-in-browser.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
