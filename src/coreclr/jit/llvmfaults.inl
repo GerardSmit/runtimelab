@@ -395,7 +395,10 @@ static Value* splitAddressOffset(Value* address, int64_t* offset, const llvm::Da
 //    cannot wrap around;
 //  - and so is a phi of such addresses, like the pointer of a loop that starts in an object and moves up from
 //    there by small steps, reading on the way;
-//  - the value of a shadow frame slot just stored in the same block is the value stored.
+//  - the value of a shadow frame slot just stored in the same block is the value stored;
+//  - an address is above it where a check of it has passed.
+// A check of a loop pointer that only its value on entry needs, such as one that starts at an address from the
+// caller and then moves up from where it was checked and accessed, is done on entry only.
 //
 class ProvenAddressChecks
 {
@@ -409,6 +412,8 @@ class ProvenAddressChecks
     llvm::DominatorTree m_dominators;
     // Addresses proved valid, with the blocks where they are.
     llvm::DenseMap<Value*, llvm::SmallVector<llvm::BasicBlock*, 2>> m_valid;
+    // Addresses that a null region check has passed, with the blocks where they are known to be above the region.
+    llvm::DenseMap<Value*, llvm::SmallVector<llvm::BasicBlock*, 2>> m_checked;
     // The accesses through each base address, at a small nonnegative offset.
     llvm::DenseMap<Value*, llvm::SmallVector<Instruction*, 4>> m_accesses;
     // Whether each value was proved to be above the null region. Phis under evaluation are assumed to be.
@@ -423,10 +428,11 @@ class ProvenAddressChecks
             m_accesses[base].push_back(point);
     }
 
-    bool isValidAt(Value* address, Instruction* point)
+    bool isInBlocksAt(const llvm::DenseMap<Value*, llvm::SmallVector<llvm::BasicBlock*, 2>>& map, Value* address,
+                      Instruction* point)
     {
-        auto it = m_valid.find(address);
-        if (it == m_valid.end())
+        auto it = map.find(address);
+        if (it == map.end())
             return false;
         for (llvm::BasicBlock* block : it->second)
         {
@@ -434,6 +440,18 @@ class ProvenAddressChecks
                 return true;
         }
         return false;
+    }
+
+    bool isValidAt(Value* address, Instruction* point)
+    {
+        return isInBlocksAt(m_valid, address, point);
+    }
+
+    // Whether a null region check of "address" has passed at "point". Unlike a valid address, a checked one need
+    // not be mapped, so a step from it needs an access too.
+    bool isCheckedAt(Value* address, Instruction* point)
+    {
+        return isInBlocksAt(m_checked, address, point);
     }
 
     bool isAccessedBefore(Value* base, Instruction* point)
@@ -452,7 +470,7 @@ class ProvenAddressChecks
     // Whether "value" is above the null region at "point", where it is used.
     bool isAboveAt(Value* value, Instruction* point)
     {
-        return isValidAt(value, point) || isAbove(value);
+        return isValidAt(value, point) || isCheckedAt(value, point) || isAbove(value);
     }
 
     bool isAbove(Value* value)
@@ -490,7 +508,7 @@ class ProvenAddressChecks
                 return false;
             if (isValidAt(base, inst))
                 return true;
-            return isAbove(base) && ((offset == 0) || isAccessedBefore(base, inst));
+            return (isCheckedAt(base, inst) || isAbove(base)) && ((offset == 0) || isAccessedBefore(base, inst));
         }
 
         if (auto* phi = llvm::dyn_cast<llvm::PHINode>(inst))
@@ -583,22 +601,97 @@ public:
         }
     }
 
-    // Returns whether any check was removed.
-    bool Remove(uint64_t threshold)
+    // Returns whether any check was removed. With "loopEntry", a check that passes also proves its address above
+    // the region where the check dominates, and a check of a phi that only some of its inputs need, such as the
+    // pointer of a loop that starts at an address from the caller, is done on the edges of those inputs only.
+    bool Remove(uint64_t threshold, bool loopEntry)
     {
         using namespace llvm::PatternMatch;
-        llvm::SmallVector<llvm::BranchInst*, 4> removable;
-        for (llvm::BasicBlock& block : *m_function)
-        {
+        auto getCheck = [threshold](llvm::BasicBlock& block) -> llvm::ICmpInst* {
             auto* branch = llvm::dyn_cast<llvm::BranchInst>(block.getTerminator());
             auto* test = (branch != nullptr) && branch->isConditional()
                              ? llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition())
                              : nullptr;
             if ((test != nullptr) && (test->getPredicate() == llvm::ICmpInst::ICMP_ULT) &&
-                match(test->getOperand(1), m_IntToPtr(m_SpecificInt(threshold))) &&
-                isAboveAt(test->getOperand(0), branch))
+                match(test->getOperand(1), m_IntToPtr(m_SpecificInt(threshold))))
+            {
+                return test;
+            }
+            return nullptr;
+        };
+
+        if (loopEntry)
+        {
+            for (llvm::BasicBlock& block : *m_function)
+            {
+                llvm::ICmpInst* test = getCheck(block);
+                llvm::BasicBlock* passed = (test != nullptr) ? block.getTerminator()->getSuccessor(1) : nullptr;
+                if ((passed != nullptr) && (passed->getSinglePredecessor() == &block))
+                {
+                    m_checked[test->getOperand(0)].push_back(passed);
+                }
+            }
+        }
+
+        llvm::SmallVector<llvm::BranchInst*, 4> removable;
+        llvm::SmallVector<llvm::BranchInst*, 4> partial;
+        for (llvm::BasicBlock& block : *m_function)
+        {
+            llvm::ICmpInst* test = getCheck(block);
+            if (test == nullptr)
+                continue;
+
+            auto* branch = llvm::cast<llvm::BranchInst>(block.getTerminator());
+            if (isAboveAt(test->getOperand(0), branch))
             {
                 removable.push_back(branch);
+            }
+            else if (auto* phi = llvm::dyn_cast<llvm::PHINode>(test->getOperand(0)); loopEntry && (phi != nullptr))
+            {
+                for (unsigned i = 0; i < phi->getNumIncomingValues(); i++)
+                {
+                    if (isAboveAt(phi->getIncomingValue(i), phi->getIncomingBlock(i)->getTerminator()))
+                    {
+                        partial.push_back(branch);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // "address < threshold" on a phi is the phi of the same test of its inputs, which is false for the inputs
+        // that are above the region. Jump threading then skips the check on their edges, like the back edge of a loop
+        // whose pointer only moves up from where it was checked and accessed.
+        for (llvm::BranchInst* branch : partial)
+        {
+            auto* test = llvm::cast<llvm::ICmpInst>(branch->getCondition());
+            auto* phi = llvm::cast<llvm::PHINode>(test->getOperand(0));
+            llvm::PHINode* tests = llvm::PHINode::Create(test->getType(), phi->getNumIncomingValues(), "",
+                                                         phi->getParent()->getFirstNonPHIIt());
+            llvm::DenseMap<llvm::BasicBlock*, Value*> edgeTests;
+            for (unsigned i = 0; i < phi->getNumIncomingValues(); i++)
+            {
+                llvm::BasicBlock* incoming = phi->getIncomingBlock(i);
+                Value*& edgeTest = edgeTests[incoming];
+                if (edgeTest == nullptr)
+                {
+                    Value* address = phi->getIncomingValue(i);
+                    if (isAboveAt(address, incoming->getTerminator()))
+                    {
+                        edgeTest = llvm::ConstantInt::getFalse(test->getContext());
+                    }
+                    else
+                    {
+                        edgeTest = new llvm::ICmpInst(incoming->getTerminator()->getIterator(), test->getPredicate(),
+                                                      address, test->getOperand(1));
+                    }
+                }
+                tests->addIncoming(edgeTest, incoming);
+            }
+            branch->setCondition(tests);
+            if (test->use_empty())
+            {
+                test->eraseFromParent();
             }
         }
 
@@ -614,6 +707,6 @@ public:
                 llvm::DeleteDeadBlock(fail);
             }
         }
-        return !removable.empty();
+        return !removable.empty() || !partial.empty();
     }
 };

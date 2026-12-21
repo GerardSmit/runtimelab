@@ -1045,7 +1045,7 @@ void Llvm::Compile()
                                  ? root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX)
                                  : nullptr;
         uint64_t threshold = _compiler->compMaxUncheckedOffsetForNullObject + 1;
-        ProvenAddressChecks(root.LlvmFunction, shadowStack).Remove(threshold);
+        ProvenAddressChecks(root.LlvmFunction, shadowStack).Remove(threshold, m_context->ProvenAddressLoopEntry);
     }
     if (m_context->GuardGcPolls)
     {

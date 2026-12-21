@@ -370,6 +370,8 @@ public:
     bool SinkShadowStackCheck = true;
     // Remove the null checks of addresses that are proved to stay above the null region, see "ProvenAddressChecks".
     bool ProvenAddressChecks = false;
+    // Also use the checks that passed, and check the pointer of a loop only on entry, see "ProvenAddressChecks".
+    bool ProvenAddressLoopEntry = false;
     // On 32-bit targets, also treat loops that step the address of an access by small steps as bounded, see
     // "isBoundedLoopWithoutCalls".
     bool BoundedAddressLoops = false;
