@@ -58,6 +58,10 @@ namespace ILCompiler
                 if (option.Equals("EnableHWIntrinsic=0", System.StringComparison.OrdinalIgnoreCase))
                     hardwareIntrinsics = false;
             }
+            // NAOT-LLVM: the Mach-O linker rejects relocated pointers that are not naturally aligned.
+            if (context.Target.IsApplePlatform &&
+                context.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise)
+                context.LlvmAlignUnwindPointers = true;
             context.LlvmInt128ByValue = int128ByValue;
             context.LlvmPairedSingles = context.Target.Architecture == TargetArchitecture.PowerPC && console && hardwareIntrinsics;
             context.LlvmStructClassifier = LlvmStructClassifiers.Create(context.Target, int128ByValue);
