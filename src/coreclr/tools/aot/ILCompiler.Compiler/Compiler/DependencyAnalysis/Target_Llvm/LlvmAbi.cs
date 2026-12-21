@@ -65,7 +65,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
         public string ReturnSignature => returnPrefix + LlvmAbi.GetTypeName(Result);
         public string ParameterSignature(int index) => LlvmAbi.GetTypeName(parameters[index]) + parameterAttributes?[index];
 
-        public static LlvmFunctionType FromWasm(WasmFunctionType type)
+        public static LlvmFunctionType FromSignature(LlvmFunctionSignature type)
         {
             static LlvmValueType Convert(WasmValueType type) => type switch
             {
@@ -87,7 +87,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
             return new LlvmFunctionType(type.Results.Length == 0 ? LlvmValueType.Void : Convert(type.Results[0]), parameters);
         }
 
-        public WasmFunctionType ToWasm(TargetDetails target)
+        public LlvmFunctionSignature ToSignature(TargetDetails target)
         {
             WasmValueType Convert(LlvmValueType type) => type switch
             {
@@ -107,7 +107,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                 wasmParameters[i] = Convert(llvmParameters[i]);
             }
 
-            return new WasmFunctionType(Convert(Result), wasmParameters);
+            return new LlvmFunctionSignature(Convert(Result), wasmParameters);
         }
     }
 
@@ -463,7 +463,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
                 case IMethodNode { Offset: 0 } methodNode:
                     type = GetFunctionType(factory, methodNode.Method);
                     return true;
-                case ExternFunctionSymbolNode externFunctionNode and not IWasmFunctionNode:
+                case ExternFunctionSymbolNode externFunctionNode and not ILlvmFunctionSignatureNode:
                     return factory.ExternFunctionSignatures.TryGetLlvmFunctionType(factory, externFunctionNode.Utf8Name, out type);
                 default:
                     type = default;

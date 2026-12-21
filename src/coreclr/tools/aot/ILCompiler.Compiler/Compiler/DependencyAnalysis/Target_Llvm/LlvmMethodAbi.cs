@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System;
 using Internal.TypeSystem;
+using ILCompiler.DependencyAnalysis.Llvm;
 
 namespace ILCompiler.DependencyAnalysis.Wasm
 {
@@ -12,16 +13,16 @@ namespace ILCompiler.DependencyAnalysis.Wasm
         public static WasmValueType GetNaturalIntType(TargetDetails target) =>
             target.PointerSize == 4 ? WasmValueType.I32 : WasmValueType.I64;
 
-        public static bool HasWasmFunctionType(MethodDesc method, WasmFunctionType type, LlvmFunctionAbiOptions options = 0)
+        public static bool HasFunctionSignature(MethodDesc method, LlvmFunctionSignature type, LlvmFunctionAbiOptions options = 0)
         {
-            WasmFunctionType? expectedType = type;
+            LlvmFunctionSignature? expectedType = type;
             GetWasmFunctionTypeImpl(ref expectedType, method, options);
             return expectedType != null;
         }
 
-        public static WasmFunctionType GetWasmFunctionType(MethodDesc method, LlvmFunctionAbiOptions options = 0)
+        public static LlvmFunctionSignature GetFunctionSignature(MethodDesc method, LlvmFunctionAbiOptions options = 0)
         {
-            WasmFunctionType? type = null;
+            LlvmFunctionSignature? type = null;
             GetWasmFunctionTypeImpl(ref type, method, options);
             return type.Value;
         }
@@ -79,7 +80,7 @@ namespace ILCompiler.DependencyAnalysis.Wasm
         }
 
         private static void GetWasmFunctionTypeImpl(
-            ref WasmFunctionType? expectedType, MethodDesc method, LlvmFunctionAbiOptions options = 0)
+            ref LlvmFunctionSignature? expectedType, MethodDesc method, LlvmFunctionAbiOptions options = 0)
         {
             MethodSignature signature = method.Signature;
             WasmValueType wasmPointerType = GetNaturalIntType(signature.Context.Target);
@@ -153,9 +154,9 @@ namespace ILCompiler.DependencyAnalysis.Wasm
             wasmParamTypes = wasmParamTypes.Slice(0, index);
             if (expectedType is null)
             {
-                expectedType = new WasmFunctionType(wasmReturnType, wasmParamTypes.ToArray());
+                expectedType = new LlvmFunctionSignature(wasmReturnType, wasmParamTypes.ToArray());
             }
-            else if (!WasmFunctionType.Equals(expectedType.Value, wasmReturnType, wasmParamTypes))
+            else if (!LlvmFunctionSignature.Equals(expectedType.Value, wasmReturnType, wasmParamTypes))
             {
                 expectedType = null;
             }

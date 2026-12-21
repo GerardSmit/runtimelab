@@ -263,7 +263,7 @@ private:
     PInvokeTransitionFrame* GetTransitionFrame();
 
 #ifdef TARGET_LLVM
-    void GcScanRootsWorker_Wasm(ScanFunc* pfnEnumCallback, ScanContext* pvCallbackData);
+    void GcScanRootsWorker_Llvm(ScanFunc* pfnEnumCallback, ScanContext* pvCallbackData);
 #endif // TARGET_LLVM
 
     void GcScanRootsWorker(ScanFunc* pfnEnumCallback, ScanContext* pvCallbackData, StackFrameIterator & sfIter);
@@ -416,8 +416,8 @@ public:
     }
     void*               GetShadowStackBottom();
     void*               GetShadowStackTop(PInvokeTransitionFrame* pTransitionFrame);
-    void*               InlineTryFastReversePInvoke_Wasm(size_t alignment);
-    void*               ReversePInvokeAttachOrTrapThread_Wasm(size_t alignment);
+    void*               InlineTryFastReversePInvoke_Llvm(size_t alignment);
+    void*               ReversePInvokeAttachOrTrapThread_Llvm(size_t alignment);
 #endif // TARGET_LLVM
 #ifdef FEATURE_WASM_MANAGED_THREADS
     // NAOT-LLVM: see wasm/ProcessWideBarrier.cpp.

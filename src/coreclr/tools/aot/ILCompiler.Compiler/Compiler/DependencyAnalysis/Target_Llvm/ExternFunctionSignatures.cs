@@ -66,17 +66,17 @@ namespace ILCompiler.DependencyAnalysis.Llvm
             return false;
         }
 
-        public bool TryGetWasmFunctionType(NodeFactory factory, Utf8String name, out WasmFunctionType type)
+        public bool TryGetFunctionSignature(NodeFactory factory, Utf8String name, out LlvmFunctionSignature type)
         {
             if (_knownTypes.TryGetValue(name, out LlvmFunctionType llvmType))
             {
-                type = llvmType.ToWasm(factory.Target);
+                type = llvmType.ToSignature(factory.Target);
                 return true;
             }
 
             if (TryGetRuntimeImport(factory, name, out MethodDesc method))
             {
-                type = LlvmMethodAbi.GetWasmFunctionType(method);
+                type = LlvmMethodAbi.GetFunctionSignature(method);
                 return true;
             }
 
