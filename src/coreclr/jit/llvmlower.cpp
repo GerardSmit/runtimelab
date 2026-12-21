@@ -1855,6 +1855,12 @@ void Llvm::lowerCallToShadowStack(GenTreeCall* callNode)
                     NO_WAY("A synthesized call passes an argument of the wrong type");
                 }
             }
+            else if ((callNode->gtCallType == CT_INDIRECT) && (callArg.GetSignatureType() == TYP_I_IMPL))
+            {
+                // The indirect calls the Jit synthesizes, such as the slow path of an inlined thread static access,
+                // only have the "var_types" of their arguments. Their native integers are addresses.
+                argSigType = CORINFO_TYPE_PTR;
+            }
             else
             {
                 assert(callArg.GetSignatureType() != TYP_I_IMPL);
