@@ -343,6 +343,8 @@ else
         Test-Application "smoke-test-js" "JsSmokeTest" "run-in-browser.mjs"
         # The same, with blocking waits in Main that return to the event loop through JSPI.
         Test-Application "smoke-test-js-jspi" "JsSmokeTestJspi" "main.mjs"
+        # The ASP.NET Core application of smoke-test-aspnet-ssr on the server of the JS host (DotNetJsAspNetCoreServer), in Node.js.
+        Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-node.mjs" -Variant "-js" -PublishArgs "-p:DotNetJsApi=true"
         # A request handler on Cloudflare Workers, in workerd ("npm install workerd"), when it is found.
         if ($env:WORKERD -or (Get-Command workerd -ErrorAction SilentlyContinue))
         {
@@ -370,6 +372,8 @@ else
                     }
                 }
             }
+            # The ASP.NET Core application on the server of the JS host, in a Worker.
+            Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-workerd.mjs" -Variant "-workers" -PublishArgs @("-p:DotNetJsApi=true", "-p:WasmCloudflareWorkers=true")
             # The same with culture data: the ICU data is a "Data" module of the Worker, one file with all cultures.
             Test-Application "smoke-test-workers" "WorkersSmokeTest" "run-in-workerd.mjs" -Variant "-icu" -PublishArgs "-p:InvariantGlobalization=false"
             $IcuFiles = Get-ChildItem (Join-Path $WorkDir "publish" "smoke-test-workers-icu") -Filter "icudt*" | ForEach-Object Name

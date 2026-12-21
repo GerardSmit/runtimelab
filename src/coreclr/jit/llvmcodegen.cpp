@@ -1045,7 +1045,7 @@ void Llvm::Compile()
                                  ? root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX)
                                  : nullptr;
         uint64_t threshold = _compiler->compMaxUncheckedOffsetForNullObject + 1;
-        ProvenAddressChecks(root.LlvmFunction, shadowStack).Remove(threshold);
+        ProvenAddressChecks(root.LlvmFunction, shadowStack).Remove(threshold, m_context->ProvenAddressLoopEntry);
     }
     if (m_context->GuardGcPolls)
     {
@@ -1469,6 +1469,11 @@ void Llvm::initializeLocals()
                     {
                         initValue = reinterpretStructValue(initValue, lclLlvmType);
                     }
+                }
+                else if (initValue->getType() != lclLlvmType)
+                {
+                    // A struct local whose layout object stack allocation replaced (see "getParamClass").
+                    initValue = reinterpretStructValue(initValue, lclLlvmType);
                 }
                 break;
             case ValueInitKind::Zero:
@@ -5828,10 +5833,10 @@ FunctionType* Llvm::createFunctionType()
         if (varDsc->lvIsParam)
         {
             assert(varDsc->lvLlvmArgNum != BAD_LLVM_ARG_NUM);
-            Type* type = getLlvmTypeForLclVar(varDsc);
+            Type* type = getLlvmTypeForParam(i);
             if (_compiler->opts.IsReversePInvoke() && varDsc->TypeIs(TYP_STRUCT))
             {
-                CORINFO_CLASS_HANDLE cls = varDsc->GetLayout()->GetClassHandle();
+                CORINFO_CLASS_HANDLE cls = getParamClass(i);
                 CorInfoType abi = GetStructAbiType(cls, vectorCall ? CORINFO_LLVM_VECTORCALL_ARG : CORINFO_LLVM_NATIVE_ARG);
                 type = getLlvmAbiType(abi, cls, vectorCall);
             }
