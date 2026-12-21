@@ -706,8 +706,13 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
             {
                 continue;
             }
-            // The block is not in a loop, so it cannot be reached again.
-            assert(next != block);
+            // "LoopInfo" only finds natural loops, so an irreducible cycle can still lead back to this block.
+            // No copy or common dominator would then see the stores on every path; leave them in place.
+            if (next == block)
+            {
+                targets.clear();
+                break;
+            }
             if (llvm::any_of(*next, isUse))
             {
                 targets.push_back(next);
@@ -1033,6 +1038,14 @@ void Llvm::Compile()
                     removeRedundantFaultingAccesses(llvmFunc);
             }
         }
+    }
+    if (m_context->ProvenAddressChecks && _compiler->opts.OptimizationEnabled())
+    {
+        Value* shadowStack = _compiler->lvaGetDesc(m_shadowStackLclNum)->lvIsParam
+                                 ? root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX)
+                                 : nullptr;
+        uint64_t threshold = _compiler->compMaxUncheckedOffsetForNullObject + 1;
+        ProvenAddressChecks(root.LlvmFunction, shadowStack).Remove(threshold);
     }
     if (m_context->GuardGcPolls)
     {
@@ -5198,7 +5211,8 @@ void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenT
     // just for "null", but "null + small offset". However, for certain addresses, we know it will either
     // be a valid address, or null.
     Value* isNullValue;
-    if (isAddressNullOrValid(addr))
+    bool isNullOrValid = isAddressNullOrValid(addr);
+    if (isNullOrValid)
     {
         // LLVM's FastISel, used for unoptimized code, is not able to generate sensible WASM unless we do
         // a comparison using an integer zero here. This workaround saves 5+% on debug code size.
@@ -5224,6 +5238,11 @@ void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenT
     if (!root.FirstNullCheck)
         root.FirstNullCheck = isNullValue;
     emitJumpToThrowHelper(isNullValue, CORINFO_HELP_THROWNULLREF DEBUGARG(indir));
+    if (isNullOrValid && m_context->ProvenAddressChecks && llvm::isa<Instruction>(isNullValue))
+    {
+        // An address that passes this check is valid, see "ProvenAddressChecks".
+        llvm::cast<Instruction>(isNullValue)->setMetadata("naot.valid", llvm::MDNode::get(m_context->Context, {}));
+    }
 }
 
 //------------------------------------------------------------------------

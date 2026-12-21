@@ -915,6 +915,19 @@ jobs:
           run-id: ${{ needs.build-id.outputs.target-run || github.run_id }}
           path: packages
 
+      # NAOT-LLVM: workerd, the runtime of Cloudflare Workers, for the Workers smoke tests of test-packages.ps1, which
+      # run only when WORKERD names it. The version is the one of the Wrangler the generated configuration is tested with.
+      - name: Install workerd
+        if: matrix.target_os == 'browser'
+        run: |
+          npm install --no-save --prefix "$env:RUNNER_TEMP/workerd" workerd@1.20261208.1
+          if ($LastExitCode -ne 0) { exit $LastExitCode }
+          $Platform = $IsWindows ? "windows-64" : "linux-64"
+          $Workerd = Join-Path $env:RUNNER_TEMP "workerd" "node_modules" "@cloudflare" "workerd-$Platform" "bin" ($IsWindows ? "workerd.exe" : "workerd")
+          & $Workerd --version
+          if ($LastExitCode -ne 0) { exit $LastExitCode }
+          "WORKERD=$Workerd" >> $env:GITHUB_ENV
+
       - name: Smoke test the packages
         run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages
 
@@ -976,6 +989,19 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ needs.build-id.outputs.target-run || github.run_id }}
           path: packages
+
+      # NAOT-LLVM: workerd, the runtime of Cloudflare Workers, for the Workers smoke tests of test-packages.ps1, which
+      # run only when WORKERD names it. The version is the one of the Wrangler the generated configuration is tested with.
+      - name: Install workerd
+        if: matrix.target_os == 'browser'
+        run: |
+          npm install --no-save --prefix "$env:RUNNER_TEMP/workerd" workerd@1.20261208.1
+          if ($LastExitCode -ne 0) { exit $LastExitCode }
+          $Platform = $IsWindows ? "windows-64" : "linux-64"
+          $Workerd = Join-Path $env:RUNNER_TEMP "workerd" "node_modules" "@cloudflare" "workerd-$Platform" "bin" ($IsWindows ? "workerd.exe" : "workerd")
+          & $Workerd --version
+          if ($LastExitCode -ne 0) { exit $LastExitCode }
+          "WORKERD=$Workerd" >> $env:GITHUB_ENV
 
       - name: Smoke test the packages
         run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages

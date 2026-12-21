@@ -406,7 +406,7 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
         { FUNC(CORINFO_HELP_ARRADDR_ST) CORINFO_TYPE_VOID, { CORINFO_TYPE_CLASS, CORINFO_TYPE_NATIVEINT, CORINFO_TYPE_CLASS }, HFIF_SS_ARG },
         { FUNC(CORINFO_HELP_LDELEMA_REF) CORINFO_TYPE_BYREF, { CORINFO_TYPE_CLASS, CORINFO_TYPE_NATIVEINT, CORINFO_TYPE_PTR }, HFIF_SS_ARG },
 
-        // Runtime exports implemented in "Runtime.Base\src\System\Runtime\ExceptionHandling.wasm.cs".
+        // Runtime exports implemented in "Runtime.Base\src\System\Runtime\ExceptionHandling.Llvm.cs".
         { FUNC(CORINFO_HELP_THROW) CORINFO_TYPE_VOID, { CORINFO_TYPE_CLASS }, HFIF_SS_ARG },
         { FUNC(CORINFO_HELP_RETHROW) CORINFO_TYPE_VOID, { CORINFO_TYPE_PTR }, HFIF_SS_ARG },
         { FUNC(CORINFO_HELP_THROWEXACT) CORINFO_TYPE_VOID, { CORINFO_TYPE_CLASS }, HFIF_SS_ARG },
@@ -1042,6 +1042,9 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     {
         extern ICorJitHost* g_jitHost;
         context->ShadowStackGuardPage = g_jitHost->getIntConfigValue("JitLlvmShadowStackGuardPage", 1) != 0;
+        // These systems also keep the top of the address space out of reach, so a small step up from an
+        // address that was accessed cannot wrap around into the null region.
+        context->ProvenAddressChecks = g_jitHost->getIntConfigValue("JitLlvmProvenAddressChecks", 1) != 0;
     }
 
     extern ICorJitHost* g_jitHost;
@@ -1049,6 +1052,8 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     context->SinkEntryGcPoll = g_jitHost->getIntConfigValue("JitLlvmSinkEntryGcPoll", 1) != 0;
     context->GuardGcPolls = g_jitHost->getIntConfigValue("JitLlvmGuardGcPolls", 1) != 0;
     context->SinkShadowStackCheck = g_jitHost->getIntConfigValue("JitLlvmSinkShadowStackCheck", 1) != 0;
+    context->AlignLoopsWithRareCalls = g_jitHost->getIntConfigValue("JitLlvmAlignLoopsWithRareCalls", 1) != 0;
+    context->InlineDispatchCheck = g_jitHost->getIntConfigValue("JitLlvmInlineDispatchCheck", 1) != 0;
     context->Executable = g_jitHost->getIntConfigValue("JitLlvmExecutable", 0) != 0;
 
     return context;
@@ -1266,6 +1271,10 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     context->FinishDebugInfo();
 
     Module& module = context->Module;
+    if (context->InlineDispatchCheck)
+    {
+        context->InlineInterfaceDispatch();
+    }
     if (!module.getTargetTriple().isWasm())
     {
         context->InlineRuntimeHelpers();
