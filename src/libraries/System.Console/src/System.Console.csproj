@@ -73,6 +73,8 @@
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'wasi'">
     <Compile Include="System\ConsolePal.Wasi.cs" />
     <Compile Include="System\ConsolePal.Unix.ConsoleStream.cs" />
+    <!-- NAOT-LLVM: asynchronous reads of stdin wait on the event loop. -->
+    <Compile Include="System\ConsolePal.Wasi.Stdin.Llvm.cs" />
     <!-- NAOT-LLVM: Console.IsOutputRedirected and its siblings ask isatty. -->
     <Compile Include="$(CommonPath)Interop\Unix\System.Native\Interop.IsATty.cs"
              Link="Common\Interop\Unix\Interop.IsATty.cs" />

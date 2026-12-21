@@ -38,6 +38,9 @@ static const Entry s_sysNative[] =
     DllImportEntry(SystemNative_FStat)
     DllImportEntry(SystemNative_GetWindowSize)
     DllImportEntry(SystemNative_IsATty)
+#if defined(TARGET_WASI) // NAOT-LLVM: asynchronous reads of stdin wait on a pollable.
+    DllImportEntry(SystemNative_SubscribeStdin)
+#endif
     DllImportEntry(SystemNative_InitializeTerminalAndSignalHandling)
     DllImportEntry(SystemNative_UninitializeTerminal)
     DllImportEntry(SystemNative_SetKeypadXmit)

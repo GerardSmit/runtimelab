@@ -92,11 +92,29 @@ internal static class Program
         Check(float.IsNaN(MathF.Acos(y)), "Acos domain error");
     }
 
+#if !EMBEDDED_LLVM
+    // The host writes to stdin only after it has read "TIMER", so a read which blocks the event loop never ends.
+    private static async Task<int> ReadStdinAsynchronously()
+    {
+        Task<string> line = Console.In.ReadLineAsync();
+        await Task.Delay(20);
+        Check(!line.IsCompleted, "ReadLineAsync of stdin must not complete before there is input");
+        Console.WriteLine("TIMER");
+        Check(await line == "hello", "ReadLineAsync of piped stdin");
+        Console.WriteLine("PASSED");
+        return Pass;
+    }
+
+#endif
     private static async Task<int> Main(string[] args)
     {
 #if !EMBEDDED_LLVM
         Console.WriteLine($"Hello from NativeAOT-LLVM on {Environment.Version} ({RuntimeInformationText()})");
 
+        if (args is ["stdin"])
+        {
+            return await ReadStdinAsynchronously();
+        }
 #endif
         CheckMathImports(8, -3);
         Check(!RuntimeFeature.IsDynamicCodeSupported, "dynamic code must not be supported");
