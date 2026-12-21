@@ -595,7 +595,7 @@ bool Compiler::fgExpandThreadLocalAccessForCallNativeAOT(BasicBlock** pBlock, St
         newFirstStmt = newFirstStmt->GetNextStmt();
     }
 
-#ifdef TARGET_64BIT
+#if defined(TARGET_64BIT) || defined(TARGET_LLVM) // NAOT-LLVM: LLVM emits the TLS access of 32-bit targets too.
     // prevBb (BBJ_NONE):                                               [weight: 1.0]
     //      ...
     //
