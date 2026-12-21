@@ -35,7 +35,9 @@
 
   <ItemGroup Condition="'$(Codegen)' == 'llvm'">
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
-    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <PackageReference Include="runtime.$(RuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <!-- The compiler itself runs on the host. -->
+    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" Condition="'$(NETCoreSdkPortableRuntimeIdentifier)' != '$(RuntimeIdentifier)'" />
   </ItemGroup>
 
 </Project>
