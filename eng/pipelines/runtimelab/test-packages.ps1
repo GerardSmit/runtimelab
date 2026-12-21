@@ -298,6 +298,11 @@ else
             Test-Application "smoke-test" "SmokeTest" -Variant "-$Mode" -PublishArgs "-p:IlcLlvmLto=$Mode"
         }
     }
+    if ($TargetOS -eq "wasi")
+    {
+        # AddWasiConfig(), which reads wasi:config/store. The other applications run without "-S config", so they must not import it.
+        Test-Application "smoke-test-wasi-config" "SmokeTestWasiConfig" -WasiArgs @("-S", "config", "-S", "config-var=Key=Value", "-S", "config-var=Section__Name=a b=c")
+    }
     # The reflection-based JSON resolver with TrimUnusedJsonConverters.
     Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $DehydratesByDefault
     # Server-side rendering of Razor components to HTML (HtmlRenderer), without a web server.

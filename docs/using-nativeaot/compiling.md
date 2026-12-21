@@ -107,6 +107,16 @@ And item groups:
 
 Threaded builds (`WasmEnableThreads`) use the workstation GC with background GC, as on other platforms: a full collection marks the heap on a background thread while the app's threads keep running, so they pause only briefly. The background GC thread needs a thread of its own (a web worker on the browser), and while a background GC runs, reference stores also record the pages they change. Set the [`ConcurrentGarbageCollection`](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector#background-gc) MSBuild property to `false` (or `DOTNET_gcConcurrent=0`) to make all full collections blocking. There is no server GC on WebAssembly: `ServerGarbageCollection` is ignored.
 
+## Host configuration on WASI
+
+A host can pass configuration to a component through `wasi:config/store` (in Wasmtime: `-S config -S config-var=Key=Value`). Set `WasiConfig=true` and reference `Microsoft.Extensions.Configuration` to add a provider for it:
+
+```csharp
+IConfiguration configuration = new ConfigurationBuilder().AddWasiConfig().Build();
+```
+
+A `__` in a key separates configuration sections, as in the environment variable provider. Only an application with `WasiConfig=true` imports `wasi:config`. The interface is experimental: the provider uses `wasi:config/store@0.2.0-rc.1`, and it needs preview 2.
+
 ## WebAssembly native libraries
 
 To compile a WebAssembly native library that exports a function `Answer`:
