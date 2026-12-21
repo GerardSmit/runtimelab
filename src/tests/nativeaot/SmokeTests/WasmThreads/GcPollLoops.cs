@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using GcPollLoops;
@@ -43,6 +44,12 @@ public static class Program
         Run(nameof(MutualRecursion), MutualRecursion, Progress, SetStop);
         Run(nameof(VirtualRecursion), VirtualRecursion, Progress, SetStop);
         Run(nameof(DelegateRecursion), DelegateRecursion, Progress, SetStop);
+
+        // Counted loops with a limit the compiler cannot bound, such as the vector loops of span helpers, poll once per
+        // chunk of iterations. A collection must not wait for the rest of such a loop.
+        RunLatency(nameof(UIntCounted), UIntCounted);
+        RunLatency(nameof(NuintCounted), NuintCounted);
+        RunLatency(nameof(NuintCountedDown), NuintCountedDown);
 
         Console.WriteLine(s_failed == 0 ? "All passed" : $"{s_failed} failed");
         return s_failed == 0 ? 100 : 1;
@@ -86,6 +93,97 @@ public static class Program
         {
             s_failed++;
         }
+    }
+
+    // Runs "loop" on another thread, which stays in it for a few hundred milliseconds without a call. A collection
+    // that starts meanwhile has to complete long before the loop ends.
+    private static void RunLatency(string name, Func<int[], int> loop)
+    {
+        bool passed;
+        try
+        {
+            Volatile.Write(ref s_started, 0);
+            int[] arr = [1, 2, 3, 4, 5, 6, 7, 8];
+            long loopMs = 0;
+            var spinner = new Thread(() =>
+            {
+                long begin = Stopwatch.GetTimestamp();
+                loop(arr);
+                loopMs = (long)Stopwatch.GetElapsedTime(begin).TotalMilliseconds;
+            });
+            spinner.Start();
+            while (Volatile.Read(ref s_started) == 0)
+            {
+                Thread.Sleep(1);
+            }
+            Thread.Sleep(20);
+
+            long worst = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                long start = Stopwatch.GetTimestamp();
+                GC.Collect();
+                worst = Math.Max(worst, (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            }
+            spinner.Join();
+            // A loop that ends before the collections have run would pass without testing anything.
+            passed = (worst < 100) && (loopMs > 200);
+            Console.WriteLine($"{name}: slowest collection {worst} ms, loop {loopMs} ms");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"{name}: exception: {e}");
+            passed = false;
+        }
+
+        Console.WriteLine($"{name}: {(passed ? "Ok" : "FAILED")}");
+        if (!passed)
+        {
+            s_failed++;
+        }
+    }
+
+    private static int s_started;
+
+    // About 2^28 to 2^29 iterations on a 32-bit and a 64-bit target.
+    private static nuint Limit => (nuint)(IntPtr.Size == 8 ? 8_000_000_000L : 0xF000_0000L);
+
+    // Mixing the sum keeps the compiler from computing the loop in closed form. The counters of these loops go
+    // up (or down) by a constant to a limit that does not change.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int UIntCounted(int[] arr)
+    {
+        int sum = 0;
+        Volatile.Write(ref s_started, 1);
+        for (uint i = 0; i < 0x5000_0000u; i += 3)
+        {
+            sum = sum * 31 + arr[(int)(i & 7)];
+        }
+        return sum;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int NuintCounted(int[] arr)
+    {
+        int sum = 0;
+        Volatile.Write(ref s_started, 1);
+        for (nuint i = 0; i < Limit; i += 16)
+        {
+            sum = sum * 31 + arr[(int)(i & 7)];
+        }
+        return sum;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int NuintCountedDown(int[] arr)
+    {
+        int sum = 0;
+        Volatile.Write(ref s_started, 1);
+        for (nuint i = Limit; i > 0x40; i -= 16)
+        {
+            sum = sum * 31 + arr[(int)(i & 7)];
+        }
+        return sum;
     }
 
     private static int s_stop;

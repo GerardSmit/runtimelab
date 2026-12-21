@@ -21,6 +21,13 @@
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/Transforms/InstCombine/InstCombine.h"
 #pragma pop_macro("__valid")
+#include "llvm/ADT/MapVector.h"
+#include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/Analysis/AssumptionCache.h"
+#include "llvm/Analysis/LoopInfo.h"
+#include "llvm/Analysis/ScalarEvolution.h"
+#include "llvm/Analysis/ScalarEvolutionExpressions.h"
+#include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/IR/PatternMatch.h"
@@ -205,6 +212,360 @@ static llvm::LoadInst* boundedLoopPoll(llvm::CallInst* poll, Value* base,
         return nullptr;
 
     return load;
+}
+
+// Whether a loop makes no calls (other than the polls themselves).
+static bool isLoopWithoutCalls(llvm::Loop* loop)
+{
+    for (llvm::BasicBlock* block : loop->blocks())
+    {
+        for (llvm::Instruction& inst : *block)
+        {
+            if (auto* call = llvm::dyn_cast<llvm::CallBase>(&inst))
+            {
+                llvm::Function* callee = call->getCalledFunction();
+                if (llvm::isa<llvm::InvokeInst>(call) ||
+                    (!llvm::isa<llvm::IntrinsicInst>(call) && ((callee == nullptr) || (callee->getName() != "RhpGcPoll"))))
+                {
+                    return false;
+                }
+            }
+            else if (inst.isAtomic())
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// The test of a loop that steps an integer counter by a constant towards a limit that does not change.
+struct CountedLoopTest
+{
+    llvm::BranchInst* Branch;   // The exit test, which every iteration passes through.
+    llvm::ICmpInst* Compare;    // Its condition, which keeps the loop going when "Continues".
+    unsigned CounterIndex;      // The operand of "Compare" with the counter.
+    bool Continues;             // Whether the loop goes on when "Compare" is true.
+    bool Increasing;            // Whether the counter goes up towards the limit.
+    llvm::APInt Step;           // The change of the counter.
+};
+
+static bool matchCountedLoopTest(llvm::Loop* loop,
+                                 llvm::DominatorTree& domTree,
+                                 llvm::ScalarEvolution& scev,
+                                 CountedLoopTest* result)
+{
+    llvm::BasicBlock* latch = loop->getLoopLatch();
+    if ((latch == nullptr) || (loop->getLoopPredecessor() == nullptr))
+        return false;
+
+    llvm::SmallVector<llvm::BasicBlock*, 4> exiting;
+    loop->getExitingBlocks(exiting);
+    for (llvm::BasicBlock* exitingBlock : exiting)
+    {
+        auto* branch = llvm::dyn_cast<llvm::BranchInst>(exitingBlock->getTerminator());
+        if (!domTree.dominates(exitingBlock, latch) || (branch == nullptr) || !branch->isConditional() ||
+            (loop->contains(branch->getSuccessor(0)) == loop->contains(branch->getSuccessor(1))))
+        {
+            continue;
+        }
+        auto* compare = llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
+        if ((compare == nullptr) || !compare->getOperand(0)->getType()->isIntOrPtrTy())
+            continue;
+
+        bool continues = loop->contains(branch->getSuccessor(0));
+        llvm::CmpInst::Predicate continuing = continues ? compare->getPredicate() : compare->getInversePredicate();
+        for (unsigned i = 0; i < 2; i++)
+        {
+            // As "counter relation limit".
+            llvm::CmpInst::Predicate relation = (i == 0) ? continuing : llvm::CmpInst::getSwappedPredicate(continuing);
+            if (!llvm::CmpInst::isRelational(relation))
+                continue;
+
+            auto* recurrence = llvm::dyn_cast<llvm::SCEVAddRecExpr>(scev.getSCEV(compare->getOperand(i)));
+            if ((recurrence == nullptr) || (recurrence->getLoop() != loop) || !recurrence->isAffine() ||
+                !scev.isLoopInvariant(scev.getSCEV(compare->getOperand(1 - i)), loop))
+            {
+                continue;
+            }
+            auto* stepValue = llvm::dyn_cast<llvm::SCEVConstant>(recurrence->getStepRecurrence(scev));
+            if (stepValue == nullptr)
+                continue;
+
+            // The counter goes towards the limit, and the chunk of iterations, below, fits in the counter.
+            llvm::APInt step = stepValue->getAPInt();
+            unsigned width = step.getBitWidth();
+            bool below = llvm::ICmpInst::isLT(relation) || llvm::ICmpInst::isLE(relation);
+            if ((width < 16) || step.isZero() || (below != step.isStrictlyPositive()) ||
+                step.abs().ugt(llvm::APInt::getSignedMaxValue(width).udiv(llvm::APInt(width, 4096))))
+            {
+                continue;
+            }
+            *result = {branch, compare, i, continues, below, step};
+            return true;
+        }
+    }
+    return false;
+}
+
+// Strip-mine the polls of the loops that make no calls and count towards a fixed limit. A poll on every iteration
+// costs a load and a branch and keeps LLVM from unrolling and vectorizing the loop. Instead the loop tests its
+// counter against the end of a chunk of at most "chunk" iterations, and a test that fails because the chunk is
+// over goes to a block that polls and moves the end of the chunk, or leaves the loop if the real limit was reached:
+//
+//      do { if (counter >= end) { if (counter >= limit) break; poll(); end = min(limit, counter + chunk * step); }
+//           body; counter += step } while (...)
+//
+// The code between two polls runs at most "chunk" iterations, so a GC waits for a loop no longer than a few
+// thousand iterations of its body. "isBoundedLoopWithoutCalls" and "boundedLoopPoll" do without any poll for loops
+// of fewer iterations. The chunk end starts at a value that makes the first test fail, so the loop polls on entry.
+//
+// A counter that wraps around past the limit, which needs a limit within one step of the largest value of the
+// counter, still never reaches a poll, as it never reaches the end of the loop of the source code.
+static void stripMineLoopPolls(llvm::Function* function)
+{
+    llvm::SmallVector<llvm::CallInst*, 4> polls;
+    for (llvm::BasicBlock& block : *function)
+    {
+        for (llvm::Instruction& inst : block)
+        {
+            auto* call = llvm::dyn_cast<llvm::CallInst>(&inst);
+            if ((call != nullptr) && (call->getCalledFunction() != nullptr) &&
+                (call->getCalledFunction()->getName() == "RhpGcPoll"))
+            {
+                polls.push_back(call);
+            }
+        }
+    }
+    if (polls.empty())
+        return;
+
+    llvm::DominatorTree domTree(*function);
+    llvm::LoopInfo loopInfo(domTree);
+    llvm::AssumptionCache assumptions(*function);
+    llvm::TargetLibraryInfoImpl libraryInfoImpl(function->getParent()->getTargetTriple());
+    llvm::TargetLibraryInfo libraryInfo(libraryInfoImpl);
+    llvm::ScalarEvolution scev(*function, libraryInfo, assumptions, domTree, loopInfo);
+
+    // The diamond of "fgCreateGCPoll": "if (RhpTrapThreads == 0) goto next; poll(); next:".
+    struct Diamond
+    {
+        llvm::BranchInst* Check;
+        llvm::BasicBlock* Slow;
+        llvm::BasicBlock* Next;
+        llvm::CallInst* Poll;
+    };
+    llvm::MapVector<llvm::Loop*, llvm::SmallVector<Diamond, 2>> candidates;
+    llvm::SmallPtrSet<llvm::Loop*, 4> rejected;
+    for (llvm::CallInst* poll : polls)
+    {
+        llvm::BasicBlock* slow = poll->getParent();
+        llvm::BasicBlock* check = slow->getSinglePredecessor();
+        llvm::BasicBlock* next = slow->getSingleSuccessor();
+        llvm::Loop* loop = loopInfo.getLoopFor(slow);
+        if (loop == nullptr)
+            continue;
+
+        auto* branch = (check != nullptr) ? llvm::dyn_cast<llvm::BranchInst>(check->getTerminator()) : nullptr;
+        auto* trap = (branch != nullptr) && branch->isConditional()
+                         ? llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition())
+                         : nullptr;
+        auto* load = (trap != nullptr) ? llvm::dyn_cast<llvm::LoadInst>(trap->getOperand(0)) : nullptr;
+        if ((next == nullptr) || (load == nullptr) || !load->isVolatile() || (branch->getSuccessor(0) != next) ||
+            (branch->getSuccessor(1) != slow) || (slow->size() != 3))
+        {
+            rejected.insert(loop);
+            continue;
+        }
+        bool samePhis = true;
+        for (llvm::PHINode& phi : next->phis())
+        {
+            samePhis &= phi.getIncomingValueForBlock(slow) == phi.getIncomingValueForBlock(check);
+        }
+        if (!samePhis)
+        {
+            rejected.insert(loop);
+            continue;
+        }
+        candidates[loop].push_back({branch, slow, next, poll});
+    }
+
+    struct Transform
+    {
+        llvm::Loop* Loop;
+        CountedLoopTest Test;
+    };
+    llvm::SmallVector<Transform, 2> transforms;
+    for (auto& [loop, diamonds] : candidates)
+    {
+        CountedLoopTest test;
+        // The inner loops, which are not candidates themselves, poll too: strip-mine innermost loops only.
+        if (loop->isInnermost() && !rejected.contains(loop) && isLoopWithoutCalls(loop) &&
+            matchCountedLoopTest(loop, domTree, scev, &test))
+        {
+            // The new phi nodes need a single edge into the body and a body that every iteration passes through.
+            llvm::BasicBlock* body = test.Continues ? test.Branch->getSuccessor(0) : test.Branch->getSuccessor(1);
+            llvm::BasicBlock* exiting = test.Branch->getParent();
+            if ((body != loop->getHeader()) &&
+                ((body->getSinglePredecessor() != exiting) || !domTree.dominates(body, loop->getLoopLatch())))
+            {
+                continue;
+            }
+            transforms.push_back({loop, test});
+        }
+    }
+
+    for (const Transform& transform : transforms)
+    {
+        const CountedLoopTest& test = transform.Test;
+        llvm::Loop* loop = transform.Loop;
+        llvm::BasicBlock* exiting = test.Branch->getParent();
+        llvm::BasicBlock* header = loop->getHeader();
+        llvm::BasicBlock* preheader = loop->getLoopPredecessor();
+        llvm::BasicBlock* latch = loop->getLoopLatch();
+        unsigned bodyIndex = test.Continues ? 0 : 1;
+        llvm::BasicBlock* body = test.Branch->getSuccessor(bodyIndex);
+        llvm::BasicBlock* exit = test.Branch->getSuccessor(1 - bodyIndex);
+        llvm::LLVMContext& context = function->getContext();
+        llvm::Value* limit = test.Compare->getOperand(1 - test.CounterIndex);
+        llvm::Value* counter = test.Compare->getOperand(test.CounterIndex);
+        unsigned width = test.Step.getBitWidth();
+        // A pointer counter is compared as an integer of the width of the pointer.
+        bool pointer = counter->getType()->isPointerTy();
+        llvm::Type* type = pointer ? llvm::Type::getIntNTy(context, width) : limit->getType();
+        llvm::CmpInst::Predicate relation = test.Compare->getPredicate();
+        bool isSigned = llvm::CmpInst::isSigned(relation);
+        const Diamond& first = candidates[loop][0];
+        llvm::LoadInst* trapLoad = llvm::cast<llvm::LoadInst>(llvm::cast<llvm::ICmpInst>(first.Check->getCondition())->getOperand(0));
+        llvm::DebugLoc debugLoc = test.Compare->getDebugLoc();
+
+        // The end of the chunk before the first iteration makes the test fail.
+        llvm::APInt start = test.Increasing ? (isSigned ? llvm::APInt::getSignedMinValue(width) : llvm::APInt::getZero(width))
+                                      : (isSigned ? llvm::APInt::getSignedMaxValue(width) : llvm::APInt::getAllOnes(width));
+
+        // Where the exit test fails because the chunk is over, and where the next chunk is set up.
+        llvm::BasicBlock* chunkEnd = llvm::BasicBlock::Create(context, "chunk.end", function, exit);
+        llvm::BasicBlock* pollCheck = llvm::BasicBlock::Create(context, "chunk.poll", function, exit);
+        llvm::BasicBlock* pollCall = llvm::BasicBlock::Create(context, "chunk.call", function, exit);
+        llvm::BasicBlock* nextChunk = llvm::BasicBlock::Create(context, "chunk.next", function, exit);
+
+        // The end of the chunk, which "body" receives from the exit test or from the new chunk.
+        llvm::PHINode* endAtBody = llvm::PHINode::Create(type, 2, "chunk.limit", body->begin());
+        llvm::PHINode* endAtHeader = nullptr;
+        if (body == header)
+        {
+            // The exit test is the last test of the loop: the header receives the end from the test as well.
+            endAtBody->addIncoming(llvm::ConstantInt::get(type, start), preheader);
+            endAtBody->addIncoming(endAtBody, latch);
+        }
+        else
+        {
+            endAtHeader = llvm::PHINode::Create(type, 2, "chunk.header", header->begin());
+            endAtHeader->addIncoming(llvm::ConstantInt::get(type, start), preheader);
+            endAtHeader->addIncoming(endAtBody, latch);
+            endAtBody->addIncoming(endAtHeader, exiting);
+        }
+        llvm::Value* endAtTest = (endAtHeader != nullptr) ? static_cast<llvm::Value*>(endAtHeader) : endAtBody;
+
+        // The test against the end of the chunk.
+        llvm::IRBuilder<> before(test.Branch);
+        before.SetCurrentDebugLocation(debugLoc);
+        llvm::Value* counterAtTest = pointer ? before.CreatePtrToInt(counter, type) : counter;
+        llvm::Value* chunkTest = (test.CounterIndex == 0)
+                                     ? before.CreateICmp(test.Compare->getPredicate(), counterAtTest, endAtTest)
+                                     : before.CreateICmp(test.Compare->getPredicate(), endAtTest, counterAtTest);
+        test.Branch->setCondition(chunkTest);
+        test.Branch->setSuccessor(1 - bodyIndex, chunkEnd);
+
+        llvm::IRBuilder<> ir(chunkEnd);
+        ir.SetCurrentDebugLocation(debugLoc);
+        // The test against the limit: whether the loop is over, or only the chunk.
+        llvm::Value* more = ir.Insert(test.Compare->clone());
+        if (test.Continues)
+            ir.CreateCondBr(more, pollCheck, exit);
+        else
+            ir.CreateCondBr(more, exit, pollCheck);
+
+        ir.SetInsertPoint(pollCheck);
+        auto* trap = llvm::cast<llvm::LoadInst>(trapLoad->clone());
+        ir.Insert(trap);
+        ir.CreateCondBr(ir.CreateICmpEQ(trap, llvm::ConstantInt::get(trap->getType(), 0)), nextChunk, pollCall);
+
+        ir.SetInsertPoint(pollCall);
+        for (llvm::Instruction& inst : *first.Slow)
+        {
+            if (!inst.isTerminator() && (&inst != first.Poll))
+                ir.Insert(inst.clone());
+        }
+        ir.Insert(first.Poll->clone());
+        ir.CreateBr(nextChunk);
+        // The clones use the clone of the address of the poll frame, which "first.Slow" defines.
+        {
+            llvm::DenseMap<llvm::Value*, llvm::Value*> remap;
+            for (auto sourceIt = first.Slow->begin(), targetIt = pollCall->begin(); targetIt != pollCall->end();
+                 ++sourceIt, ++targetIt)
+            {
+                remap[&*sourceIt] = &*targetIt;
+            }
+            for (llvm::Instruction& inst : *pollCall)
+            {
+                for (llvm::Use& use : inst.operands())
+                {
+                    auto found = remap.find(use.get());
+                    if (found != remap.end())
+                        use.set(found->second);
+                }
+            }
+        }
+
+        ir.SetInsertPoint(nextChunk);
+        // The next end is "chunk" steps further, but not past the limit.
+        uint64_t chunk = 1024;
+        llvm::Constant* distance = llvm::ConstantInt::get(type, test.Step.abs() * llvm::APInt(width, chunk));
+        llvm::Value* end;
+        llvm::Value* counterNow = pointer ? ir.CreatePtrToInt(counter, type) : counter;
+        llvm::Value* limitNow = pointer ? ir.CreatePtrToInt(limit, type) : limit;
+        if (test.Increasing)
+        {
+            llvm::Value* reach = ir.CreateBinaryIntrinsic(isSigned ? llvm::Intrinsic::sadd_sat : llvm::Intrinsic::uadd_sat, counterNow, distance);
+            end = ir.CreateBinaryIntrinsic(isSigned ? llvm::Intrinsic::smin : llvm::Intrinsic::umin, reach, limitNow);
+        }
+        else
+        {
+            llvm::Value* reach = ir.CreateBinaryIntrinsic(isSigned ? llvm::Intrinsic::ssub_sat : llvm::Intrinsic::usub_sat, counterNow, distance);
+            end = ir.CreateBinaryIntrinsic(isSigned ? llvm::Intrinsic::smax : llvm::Intrinsic::umax, reach, limitNow);
+        }
+        ir.CreateBr(body);
+        endAtBody->addIncoming(end, nextChunk);
+
+        for (llvm::PHINode& phi : body->phis())
+        {
+            if (&phi != endAtBody)
+                phi.addIncoming(phi.getIncomingValueForBlock(exiting), nextChunk);
+        }
+        exit->replacePhiUsesWith(exiting, chunkEnd);
+
+        for (const Diamond& diamond : candidates[loop])
+        {
+            for (llvm::PHINode& phi : diamond.Next->phis())
+            {
+                phi.removeIncomingValue(diamond.Slow, /* DeletePHIIfEmpty */ false);
+            }
+            auto* condition = llvm::dyn_cast<llvm::Instruction>(diamond.Check->getCondition());
+            llvm::BranchInst::Create(diamond.Next, diamond.Check->getIterator());
+            diamond.Check->eraseFromParent();
+            diamond.Slow->eraseFromParent();
+            if ((condition != nullptr) && condition->use_empty())
+            {
+                auto* load = llvm::dyn_cast<llvm::LoadInst>(condition->getOperand(0));
+                condition->eraseFromParent();
+                if ((load != nullptr) && load->use_empty())
+                    load->eraseFromParent();
+            }
+        }
+        if (test.Compare->use_empty())
+            test.Compare->eraseFromParent();
+    }
 }
 
 // Lowering the last managed calls to instructions can leave an entry
@@ -404,6 +765,17 @@ void Llvm::Compile()
             {
                 if (!llvmFunc->isDeclaration())
                     removeRedundantFaultingAccesses(llvmFunc);
+            }
+        }
+    }
+    if (_compiler->opts.OptimizationEnabled())
+    {
+        for (unsigned funcIdx = 0; funcIdx < _compiler->compFuncCount(); funcIdx++)
+        {
+            if (Function* llvmFunc = getLlvmFunctionInfoForIndex(funcIdx).LlvmFunction)
+            {
+                if (!llvmFunc->isDeclaration())
+                    stripMineLoopPolls(llvmFunc);
             }
         }
     }
