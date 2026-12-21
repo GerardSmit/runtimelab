@@ -706,8 +706,13 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
             {
                 continue;
             }
-            // The block is not in a loop, so it cannot be reached again.
-            assert(next != block);
+            // "LoopInfo" only finds natural loops, so an irreducible cycle can still lead back to this block.
+            // No copy or common dominator would then see the stores on every path; leave them in place.
+            if (next == block)
+            {
+                targets.clear();
+                break;
+            }
             if (llvm::any_of(*next, isUse))
             {
                 targets.push_back(next);
