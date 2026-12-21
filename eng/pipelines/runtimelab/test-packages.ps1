@@ -183,6 +183,53 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     }
 }
 
+# Publishes the server project of a Blazor Web App, on the .NET of the host. The client project, which it references, is
+# compiled by NativeAOT-LLVM, and the server prerenders the components of the client and serves it. The test of the
+# server (run-in-browser.mjs) starts it and drives the page in a headless Chrome.
+function Test-BlazorWebApp
+{
+    $AppDir = Join-Path $WorkDir "smoke-test-blazor-webapp"
+    $PublishDir = Join-Path $WorkDir "publish" "smoke-test-blazor-webapp"
+    New-Item -ItemType Directory -Force $AppDir | Out-Null
+    Copy-Item -Recurse -Force (Join-Path $PSScriptRoot "smoke-test-blazor-webapp" "*") $AppDir
+
+    Push-Location (Join-Path $AppDir "Server")
+    try
+    {
+        & $Dotnet publish "BlazorWebAppServer.csproj" -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" -bl:publish.binlog
+        if ($LastExitCode -ne 0)
+        {
+            Write-Error "Publishing 'BlazorWebAppServer' failed"
+        }
+
+        # The SDK also restores its own compiler. A successful publish can silently use that one.
+        if (!(Get-ChildItem (Join-Path $AppDir "Client" "obj") -Recurse -Filter "BlazorWebAppClient.ilc.rsp" -File))
+        {
+            Write-Error "Publishing 'BlazorWebAppServer' did not compile the client with NativeAOT-LLVM"
+        }
+
+        $LocalDotnet = Join-Path $RepoRoot ".dotnet" ($IsWindows ? "dotnet.exe" : "dotnet")
+        $env:BLAZOR_WEBAPP_DOTNET = (Test-Path $LocalDotnet) ? $LocalDotnet : (Get-Command dotnet).Source
+        $FileToRun = Join-Path $PublishDir "run-in-browser.mjs"
+        $Node = Get-NodeExecutable
+        Write-Host "Running: $Node $FileToRun"
+        $Output = & $Node $FileToRun 2>&1 | ForEach-Object { "$_" }
+        $ExitCode = $LastExitCode
+
+        $Output | Write-Host
+        Write-Host "Exit code: $ExitCode"
+        if (($Output -notcontains "PASSED") -or ($ExitCode -ne 100))
+        {
+            Write-Error "'BlazorWebAppServer' failed (expected the output to contain 'PASSED' and the exit code to be 100)"
+        }
+        Write-Host "The $TargetRid test 'BlazorWebAppServer' ($AppConfig) passed"
+    }
+    finally
+    {
+        Pop-Location
+    }
+}
+
 # Publishes an application the way a user's project does, with extra properties, and checks which files the publish
 # directory has: the output of the linker, with the files next to it that it links.
 function Test-PublishedFiles([string]$SourceName, [string]$ProjectName, [string[]]$PublishArgs, [string[]]$ExpectedFiles)
@@ -330,6 +377,8 @@ else
         }
         # A Blazor application, driven in a headless Chrome.
         Test-Application "smoke-test-blazor" "BlazorSmokeTest" "run-in-browser.mjs"
+        # The client project of a Blazor Web App, with the server prerendering it.
+        Test-BlazorWebApp
     }
 }
 
