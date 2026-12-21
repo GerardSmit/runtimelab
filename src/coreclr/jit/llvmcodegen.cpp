@@ -114,6 +114,22 @@ struct FunctionInfo
 #include "llvmfaults.inl"
 #include "llvmvectorloop.inl"
 
+// Whether "block" can be reached from itself, through a natural loop or an irreducible cycle.
+static bool isInCycle(llvm::BasicBlock* block)
+{
+    llvm::SmallPtrSet<llvm::BasicBlock*, 16> visited;
+    llvm::SmallVector<llvm::BasicBlock*, 16> work(llvm::successors(block));
+    while (!work.empty())
+    {
+        llvm::BasicBlock* next = work.pop_back_val();
+        if (next == block)
+            return true;
+        if (visited.insert(next).second)
+            work.append(llvm::succ_begin(next), llvm::succ_end(next));
+    }
+    return false;
+}
+
 // A successful faulting read of base on Windows x64 puts it outside the
 // low 64 KiB and below the high reserved address range. Adding a small
 // nonnegative byte offset cannot wrap it back into the null region.
@@ -301,7 +317,8 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
                 auto* poll = llvm::dyn_cast<llvm::CallInst>(call);
                 if (!info.GcPoll || !poll || (poll->getCalledFunction() != info.GcPoll))
                     return;
-                if ((block == prolog) && !entryPoll)
+                // The entry poll is in the prolog, or in the block before the calls ("getEntryGcPollBlock").
+                if (!entryPoll && ((block == prolog) || !isInCycle(block)))
                     entryPoll = poll;
                 else if (!loopPoll && block != prolog)
                     loopPoll = poll;
