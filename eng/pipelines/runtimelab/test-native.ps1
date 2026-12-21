@@ -55,7 +55,7 @@ try
 
     foreach ($Project in 'PInvoke', 'SharedLibrary', 'WasmThreads', 'WasmThreads/GcPollLoops',
              'Exceptions', 'UnitTests', 'Reflection', 'DynamicGenerics', 'FrameworkStrings/Baseline',
-             'StackTraceMetadata', 'Preinitialization', 'LlvmDiagnostics', 'LlvmCodegen')
+             'StackTraceMetadata', 'Preinitialization', 'LlvmDiagnostics', 'LlvmCodegen', 'LlvmCodegen/ShadowStackStaleRoots')
     {
         Test-NativeProject $Project
     }
@@ -104,7 +104,7 @@ try
     }
 
     # Exercise the fallback unwinder too, including a library with suppressed stack traces.
-    foreach ($Project in 'SharedLibrary', 'WasmThreads/GcPollLoops', 'Exceptions', 'LlvmDiagnostics')
+    foreach ($Project in 'SharedLibrary', 'WasmThreads/GcPollLoops', 'Exceptions', 'LlvmDiagnostics', 'LlvmCodegen/ShadowStackStaleRoots')
     {
         Test-NativeProject $Project @('-p:IlcLlvmExceptionHandlingModel=emulated', '-p:NativeDebugSymbols=false')
     }
