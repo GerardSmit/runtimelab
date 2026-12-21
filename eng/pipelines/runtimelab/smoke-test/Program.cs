@@ -232,6 +232,8 @@ internal static class Program
         }
         bool isWasm = OperatingSystem.IsBrowser() || OperatingSystem.IsWasi();
         Check(brotliUnsupported == isWasm, isWasm ? "BrotliStream must throw PlatformNotSupportedException" : "BrotliStream");
+        // The smoke tests run with piped output and error, which is not a terminal.
+        Check(!OperatingSystem.IsWasi() || (Console.IsOutputRedirected && Console.IsErrorRedirected), "Console.IsOutputRedirected and IsErrorRedirected with piped output");
 
 #endif
         // The entry point has to return to the event loop and be resumed by it: timers, yields and
