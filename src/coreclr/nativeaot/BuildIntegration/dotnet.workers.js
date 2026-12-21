@@ -71,9 +71,13 @@ export async function startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule
             })
             // The bytes of the module are not used: an empty response stands in for them. It is not a Response, which
             // the global scope may not create; the loader then reads its bytes, and compiling them gives the module.
-            .withResourceLoader((type, name, defaultUri) => name.endsWith(".wasm")
-                ? { ok: true, arrayBuffer: async () => new ArrayBuffer(0) }
-                : defaultUri)
+            // The ICU data files of an application with culture data are "Data" modules of the Worker, which give
+            // their bytes; a Worker cannot fetch its own files.
+            .withResourceLoader((type, name, defaultUri) => {
+                if (type === "dotnetwasm") return { ok: true, arrayBuffer: async () => new ArrayBuffer(0) };
+                if (type === "globalization") return import(`./${name}`).then(data => ({ ok: true, arrayBuffer: async () => data.default }));
+                return defaultUri;
+            })
             .create();
         Object.assign(WebAssembly, { Module, validate, compile });
         await runMain(mainAssemblyName, args);
