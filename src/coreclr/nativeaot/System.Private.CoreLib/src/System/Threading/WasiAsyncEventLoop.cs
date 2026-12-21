@@ -160,14 +160,10 @@ namespace System.Threading
         // The callee side of a call to an async import that has not returned yet.
         private sealed class Subtask : Waitable
         {
-            // What subtask.cancel returns when the callee has not confirmed the cancellation yet.
-            private const int Blocked = -1;
-
             private readonly TaskCompletionSource _completion = new();
             private CancellationToken _cancellationToken;
             private CancellationTokenRegistration _cancellationRegistration;
             private bool _completed;
-            private bool _cancelling;
             private bool _abandoned;
 
             internal Subtask(int handle)
@@ -203,22 +199,15 @@ namespace System.Threading
 
             private void Cancel()
             {
-                if (_completed || _cancelling)
+                if (_completed)
                 {
                     return;
                 }
 
-                _cancelling = true;
+                // This waits until the callee confirms the cancellation, or returns in spite of it. The variant that does
+                // not wait is not part of WASI 0.3 (wasmtime has it behind "component-model-more-async-builtins").
                 Leave();
-                int state = Interop.SubtaskCancel(Handle);
-                if (state == Blocked)
-                {
-                    // The callee still runs, and may return in spite of the cancellation: its state comes with an event.
-                    Join();
-                    return;
-                }
-
-                Complete((SubtaskState)state);
+                Complete((SubtaskState)Interop.SubtaskCancel(Handle));
             }
 
             private void OnState(SubtaskState state)
@@ -275,7 +264,7 @@ namespace System.Threading
             [DllImport(Root, EntryPoint = "[waitable-join]"), WasmImportLinkage]
             internal static extern void WaitableJoin(int waitable, int set);
 
-            [DllImport(Root, EntryPoint = "[async-lower][subtask-cancel]"), WasmImportLinkage]
+            [DllImport(Root, EntryPoint = "[subtask-cancel]"), WasmImportLinkage]
             internal static extern int SubtaskCancel(int subtask);
 
             [DllImport(Root, EntryPoint = "[subtask-drop]"), WasmImportLinkage]
