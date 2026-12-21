@@ -595,6 +595,8 @@ private:
     Type* getLlvmTypeForStruct(CORINFO_CLASS_HANDLE structHandle);
     Type* getLlvmTypeForVarType(var_types type);
     Type* getLlvmTypeForLclVar(LclVarDsc* varDsc);
+    CORINFO_CLASS_HANDLE getParamClass(unsigned lclNum);
+    Type* getLlvmTypeForParam(unsigned lclNum);
     Type* getLlvmTypeForCorInfoType(CorInfoType corInfoType, CORINFO_CLASS_HANDLE classHnd);
 
     unsigned getElementSize(CORINFO_CLASS_HANDLE fieldClassHandle, CorInfoType corInfoType);
