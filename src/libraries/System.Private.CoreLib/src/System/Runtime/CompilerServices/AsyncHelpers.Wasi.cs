@@ -23,6 +23,14 @@ namespace System.Runtime.CompilerServices
         [StackTraceHidden]
         public static void HandleAsyncEntryPoint(Task task)
         {
+#if NATIVEAOT && !FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: preview 3 has its own event loop.
+            if (WasiAsyncEventLoop.IsSupported)
+            {
+                WasiAsyncEventLoop.RunUntilCompleted(task);
+                return;
+            }
+#endif
             WasiEventLoop.PollWasiEventLoopUntilResolvedVoid(task);
         }
 
@@ -33,6 +41,13 @@ namespace System.Runtime.CompilerServices
         [StackTraceHidden]
         public static int HandleAsyncEntryPoint(Task<int> task)
         {
+#if NATIVEAOT && !FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: preview 3 has its own event loop.
+            if (WasiAsyncEventLoop.IsSupported)
+            {
+                return WasiAsyncEventLoop.RunUntilCompleted(task);
+            }
+#endif
             return WasiEventLoop.PollWasiEventLoopUntilResolved(task);
         }
     }

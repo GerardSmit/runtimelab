@@ -36,7 +36,10 @@ The .NET Foundation licenses this file to you under the MIT license.
        p3 (an experimental component). The LLVM triple follows it, and with that the C library of the WASI SDK that the app
        links and the linker: wasm-ld for p1, which makes a core module, and wasm-component-ld otherwise. The runtime, the native
        libraries and the framework are the same for all versions; "libWasiPreview1.a" implements the preview 2 functions that
-       they call for a single-threaded p1 app. Threads (wasi-threads) only exist in preview 1. -->
+       they call for a single-threaded p1 app. Threads (wasi-threads) only exist in preview 1.
+       A p3 app uses the triple and the C library of preview 2 too: its event loop (WasiAsyncEventLoop.cs) and its entry point
+       (libWasiPreview3Command.o) call the preview 3 interfaces themselves. The wasm32-wasip3 C library has another ABI
+       (cooperative threads), so it would need native libraries of its own. -->
   <PropertyGroup Condition="'$(_targetOS)' == 'wasi'">
     <WasiVersion Condition="'$(WasiVersion)' == '' and '$(WasmEnableThreads)' == 'true'">p1</WasiVersion>
     <WasiVersion Condition="'$(WasiVersion)' == ''">p2</WasiVersion>
@@ -45,7 +48,20 @@ The .NET Foundation licenses this file to you under the MIT license.
   <!-- ILC derives the triple of preview 2, and of preview 1 with threads, by itself. -->
   <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' != 'true'">
     <IlcArg Include="--codegenopt:Target=wasm32-unknown-wasip1" Condition="'$(WasiVersion)' == 'p1'" />
-    <IlcArg Include="--codegenopt:Target=wasm32-unknown-wasip3" Condition="'$(WasiVersion)' == 'p3'" />
+  </ItemGroup>
+  <!-- The switch is always passed: the compiler removes the event loop of the other version, with its imports. -->
+  <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' != 'true'">
+    <IlcArg Include="--feature:System.Threading.WasiAsyncEventLoop.IsSupported=$([System.String]::Equals('$(WasiVersion)', 'p3'))" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3'">
+    <!-- Connects the async functions of the component model to tasks, for the imports of the application. -->
+    <Compile Include="$(MSBuildThisFileDirectory)WasiAsync.cs" Visible="false" />
+    <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiPreview3.wit" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3' and '$(NativeLib)' == ''">
+    <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiPreview3Command.wit" />
+    <!-- Without the preview 2 entry point of the C library, see WasiPreview3Command.cpp. -->
+    <LinkerArg Include="-mexec-model=reactor" />
   </ItemGroup>
 
   <Target Name="_InitializeEmsdk"
@@ -92,10 +108,6 @@ The .NET Foundation licenses this file to you under the MIT license.
            Text="WasiVersion must be 'p1', 'p2' or 'p3'." />
     <Error Condition="'$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' != 'p1'"
            Text="WasmEnableThreads needs WasiVersion=p1: wasi-threads is only defined for WASI preview 1." />
-    <Error Condition="'$(WasiVersion)' == 'p3' and !Exists('$(WASI_SDK_PATH)/share/wasi-sysroot/lib/wasm32-wasip3')"
-           Text="WasiVersion=p3 needs a WASI SDK with the wasm32-wasip3 C library (WASI SDK 35 or later). The WASI SDK at '$(WASI_SDK_PATH)' (version $(_ActualWasiSdkVersion)) has none." />
-    <Warning Condition="'$(WasiVersion)' == 'p3'"
-             Text="WasiVersion=p3 is experimental and untested: WASI preview 3 is not final, and the runtime is built for preview 2." />
 
     <PropertyGroup>
       <_NativeWasmSdkBinPath>$([MSBuild]::NormalizeDirectory('$(WASI_SDK_PATH)', 'bin'))</_NativeWasmSdkBinPath>
@@ -128,6 +140,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     </ItemGroup>
     <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p1' and '$(WasmEnableThreads)' != 'true'">
       <NativeLibrary Include="$(IlcSdkPath)libWasiPreview1.a" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3' and '$(NativeLib)' == ''">
+      <NativeLibrary Include="$(IlcSdkPath)libWasiPreview3Command.o" />
     </ItemGroup>
   </Target>
 

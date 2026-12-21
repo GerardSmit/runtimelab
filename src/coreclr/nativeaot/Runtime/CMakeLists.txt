@@ -466,6 +466,10 @@ else()
   if(CLR_CMAKE_TARGET_WASI AND NOT CMAKE_USE_PTHREADS)
     add_library(WasiPreview1 STATIC wasm/WasiPreview1.cpp)
     install_static_library(WasiPreview1 aotsdk nativeaot)
+    # The entry point of WASI preview 3 apps (WasiVersion=p3), an object file: nothing refers to the export.
+    add_library(WasiPreview3Command OBJECT wasm/WasiPreview3Command.cpp)
+    add_dependencies(nativeaot WasiPreview3Command)
+    install(FILES $<TARGET_OBJECTS:WasiPreview3Command> DESTINATION aotsdk COMPONENT nativeaot RENAME libWasiPreview3Command.o)
   endif()
 endif()
 

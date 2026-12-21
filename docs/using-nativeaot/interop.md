@@ -55,3 +55,27 @@ Examples:
 The native AOT compiler will export methods annotated with `UnmanagedCallersOnlyAttribute` and explicitly specified name as
 public C entrypoints. It makes it possible to either dynamically or statically link the AOT compiled modules into external
 programs. More details are in [NativeLibrary Sample](../../samples/NativeLibrary).
+
+## Async imports on WASI preview 3
+
+An app with `WasiVersion=p3` can await the async functions (`async func` in WIT) that it imports. Declare the import with its
+async ABI, whose name has the prefix `[async-lower]`, and turn what it returns into a task with `WasiAsync.FromSubtask`. The
+class is compiled into the app.
+
+```csharp
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Wasi;
+
+[WasmImportLinkage]
+[DllImport("wasi:clocks/monotonic-clock@0.3.0", EntryPoint = "[async-lower]wait-until")]
+static extern int WaitUntil(ulong when);
+
+await WasiAsync.FromSubtask(WaitUntil(when), cancellationToken);
+```
+
+- The app's WIT world, in `WasmComponentTypeWit`, imports the interface. Definitions of the same interface in several WIT files
+  are merged, and have to use the same types.
+- A function with a result, or with more than four flat parameters, takes pointers to memory for them. That memory has to stay
+  valid until the task completes, so allocate it with `NativeMemory`. Read the result after the `await`.
+- Cancelling the token cancels the call. The task is cancelled once the function confirms it, or completes when the function
+  returned anyway.
