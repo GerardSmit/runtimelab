@@ -19,6 +19,7 @@ const worker :Workerd.Worker = (
     (name = "dotnet.native.js", esModule = embed "dotnet.native.js"),
     (name = "dotnet.runtime.js", esModule = embed "dotnet.runtime.js"),
     (name = "dotnet.native.wasm", wasm = embed "dotnet.native.wasm"),
+@@EXTRA_MODULES@@
   ],
   compatibilityDate = "@@DATE@@",
   globalOutbound = "internet",

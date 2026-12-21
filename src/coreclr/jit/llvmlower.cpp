@@ -344,6 +344,9 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
         bool           HasMemoryStore;
         // The locals that the addresses of the indirections of the loop are linear in.
         ArrayStack<unsigned>* AddressLocals = nullptr;
+        // The indirections of the loop and their blocks.
+        ArrayStack<GenTreeIndir*>* Indirs      = nullptr;
+        ArrayStack<BasicBlock*>*   IndirBlocks = nullptr;
     };
 
     auto scan = [this, loop](LoopScan* data) {
@@ -368,6 +371,11 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
                     if (node->OperIsIndir() && (data->AddressLocals != nullptr))
                     {
                         collectLinearAddressLocals(node->AsIndir()->Addr(), data->AddressLocals);
+                    }
+                    if (node->OperIsIndir() && (data->Indirs != nullptr))
+                    {
+                        data->Indirs->Push(node->AsIndir());
+                        data->IndirBlocks->Push(data->Block);
                     }
                     if (node->OperIsLocalStore())
                     {
@@ -406,7 +414,11 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
     };
 
     ArrayStack<unsigned> loopAddressLocals(_compiler->getAllocator(CMK_Codegen));
+    ArrayStack<GenTreeIndir*> loopIndirs(_compiler->getAllocator(CMK_Codegen));
+    ArrayStack<BasicBlock*>   loopIndirBlocks(_compiler->getAllocator(CMK_Codegen));
     LoopScan loopData{_compiler, BAD_VAR_NUM, 0, nullptr, nullptr, nullptr, false, false, &loopAddressLocals};
+    loopData.Indirs      = &loopIndirs;
+    loopData.IndirBlocks = &loopIndirBlocks;
     if (!scan(&loopData))
     {
         return false;
@@ -553,6 +565,92 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
             *max = INT32_MAX;
         }
     };
+
+    // On a 32-bit target, a loop that reads or writes, on every iteration, an address that moves by at most a page
+    // per iteration ends before its counter wraps around, or faults: the address passes through the unmapped low and
+    // high ends of the address space first. That holds whatever the exit test of the loop is, such as an unsigned
+    // "nuint" counter that steps by the size of a vector towards "length - size", which the rules for "int" counters
+    // below do not cover. "BoundedAddressLoops" is only set for systems that keep those ends unmapped (not WASM).
+    if (m_context->BoundedAddressLoops && (TARGET_POINTER_SIZE == 4))
+    {
+        // The amount that "address" moves by when "lclNum" grows by one, with everything else in it invariant.
+        auto getAddressScale = [&](GenTree* address, unsigned lclNum, int64_t* scale, auto& getAddressScale) -> bool {
+            if (address->OperIs(GT_LCL_VAR) && (address->AsLclVar()->GetLclNum() == lclNum))
+            {
+                *scale = 1;
+                return true;
+            }
+            if (isInvariant(address, isInvariant))
+            {
+                *scale = 0;
+                return true;
+            }
+            int64_t scale1;
+            int64_t scale2;
+            if (address->OperIs(GT_ADD, GT_SUB) && !address->gtOverflow() &&
+                getAddressScale(address->gtGetOp1(), lclNum, &scale1, getAddressScale) &&
+                getAddressScale(address->gtGetOp2(), lclNum, &scale2, getAddressScale))
+            {
+                *scale = address->OperIs(GT_ADD) ? (scale1 + scale2) : (scale1 - scale2);
+                return true;
+            }
+            if (address->OperIs(GT_MUL, GT_LSH) && !address->gtOverflowEx() && address->gtGetOp2()->IsIntegralConst() &&
+                getAddressScale(address->gtGetOp1(), lclNum, &scale1, getAddressScale))
+            {
+                int64_t factor = address->gtGetOp2()->AsIntConCommon()->IntegralValue();
+                if (address->OperIs(GT_LSH))
+                {
+                    if ((factor < 0) || (factor > 12))
+                    {
+                        return false;
+                    }
+                    factor = int64_t(1) << factor;
+                }
+                if ((factor < -4096) || (factor > 4096))
+                {
+                    return false;
+                }
+                *scale = scale1 * factor;
+                return true;
+            }
+            // A cast to a narrower type than an address would keep the address in a small range.
+            if (address->OperIs(GT_CAST) && !address->gtOverflow() &&
+                (genTypeSize(address->AsCast()->CastToType()) >= TARGET_POINTER_SIZE) &&
+                (genTypeSize(genActualType(address->gtGetOp1())) >= TARGET_POINTER_SIZE))
+            {
+                return getAddressScale(address->gtGetOp1(), lclNum, scale, getAddressScale);
+            }
+            return false;
+        };
+
+        for (int i = 0; i < loopIndirs.Height(); i++)
+        {
+            if (!runsOnEveryIteration(loopIndirBlocks.Bottom(i)))
+            {
+                continue;
+            }
+
+            GenTree*             address = loopIndirs.Bottom(i)->Addr();
+            ArrayStack<unsigned> locals(_compiler->getAllocator(CMK_Codegen));
+            collectLinearAddressLocals(address, &locals);
+            for (int j = 0; j < locals.Height(); j++)
+            {
+                unsigned lclNum = locals.Bottom(j);
+                int64_t  scale;
+                unsigned chain[4];
+                int      chainLength;
+                int64_t  step;
+                if (getAddressScale(address, lclNum, &scale, getAddressScale) && (scale != 0) &&
+                    traceStep(lclNum, chain, &chainLength, &step) && (step * scale >= -4096) &&
+                    (step * scale <= 4096))
+                {
+                    JITDUMP("Loop " FMT_LP " moves the address of an access by %lld through V%02u and makes no calls\n",
+                            loop->GetIndex(), (long long)(step * scale), lclNum);
+                    return true;
+                }
+            }
+        }
+    }
 
     for (FlowEdge* exitEdge : loop->ExitEdges())
     {

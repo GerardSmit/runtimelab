@@ -26,6 +26,17 @@
     <PackageDownload Include="Microsoft.AspNetCore.App.Runtime.linux-x64" Version="[$(AspNetCoreRuntimePackVersion)]" />
   </ItemGroup>
 
+  <!-- With DotNetJsApi (browser-wasm only), the application runs on the server of the JS host (DotNetJsAspNetCoreServer):
+       Node.js ("run-in-node.mjs") or, with WasmCloudflareWorkers, a Worker in workerd ("run-in-workerd.mjs"). -->
+  <PropertyGroup Condition="'$(DotNetJsApi)' == 'true'">
+    <DotNetJsAspNetCoreServer>true</DotNetJsAspNetCoreServer>
+    <DefineConstants>$(DefineConstants);JS_HOST</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(DotNetJsApi)' == 'true'">
+    <Content Include="check-routes.mjs;run-in-node.mjs;run-in-workerd.mjs;workers-entry.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The pages are found by reflection over the assembly, and a layout is created from its Type. -->
     <TrimmerRootAssembly Include="AspNetSsrSmokeTest" />

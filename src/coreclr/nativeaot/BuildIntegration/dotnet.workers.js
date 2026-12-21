@@ -71,9 +71,13 @@ export async function startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule
             })
             // The bytes of the module are not used: an empty response stands in for them. It is not a Response, which
             // the global scope may not create; the loader then reads its bytes, and compiling them gives the module.
-            .withResourceLoader((type, name, defaultUri) => name.endsWith(".wasm")
-                ? { ok: true, arrayBuffer: async () => new ArrayBuffer(0) }
-                : defaultUri)
+            // The ICU data files of an application with culture data are "Data" modules of the Worker, which give
+            // their bytes; a Worker cannot fetch its own files.
+            .withResourceLoader((type, name, defaultUri) => {
+                if (type === "dotnetwasm") return { ok: true, arrayBuffer: async () => new ArrayBuffer(0) };
+                if (type === "globalization") return import(`./${name}`).then(data => ({ ok: true, arrayBuffer: async () => data.default }));
+                return defaultUri;
+            })
             .create();
         Object.assign(WebAssembly, { Module, validate, compile });
         await runMain(mainAssemblyName, args);
@@ -99,12 +103,14 @@ export function keepAliveForRuntimeJobs(ctx) {
 // request that is, so a job waits for no request but any request that is still in progress. Without this, a request
 // that awaits a .NET timer (Task.Delay, a timeout) is cancelled as hung when the timer was set from a request that has
 // ended. When the work is done, the request stays alive until the jobs due right away have run (see above).
+// The work is given "keepUntil": for work that goes on after it has returned the response, such as a body that the
+// runtime streams, the request keeps its timers for the runtime until the promise given to keepUntil settles.
 export async function runWithRuntimeJobs(ctx, work) {
     shareTimers();
     const pump = new RequestTimers();
     requests.add(pump);
     try {
-        return await work();
+        return await work(promise => ctx.waitUntil(runWithRuntimeJobs(ctx, () => promise)));
     } finally {
         requests.delete(pump);
         pump.stop();
