@@ -313,6 +313,11 @@ static void collectLinearAddressLocals(GenTree* address, ArrayStack<unsigned>* l
 //    that does not store to memory. Another thread can still change it, but
 //    that thread polls too, and the loop ends once the GC stops it.
 //
+//    The calls of the helpers that run static constructors do not count: such
+//    a helper runs the constructor once, and then returns at once. The access
+//    to a static field of a type with a constructor checks for it on every
+//    iteration of a loop.
+//
 bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree)
 {
     if (loop->GetChild() != nullptr)
@@ -365,6 +370,15 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
                     LoopScan* data = static_cast<LoopScan*>(walkData->pCallbackData);
                     if (node->IsCall())
                     {
+                        // A helper that may run a static constructor returns at once after the first call for its
+                        // type, but the constructor can store to memory.
+                        if (node->AsCall()->IsHelperCall() &&
+                            Compiler::s_helperCallProperties.MayRunCctor(
+                                data->Comp->eeGetHelperNum(node->AsCall()->gtCallMethHnd)))
+                        {
+                            data->HasMemoryStore = true;
+                            return Compiler::WALK_CONTINUE;
+                        }
                         data->HasCall = true;
                         return Compiler::WALK_ABORT;
                     }
@@ -799,9 +813,20 @@ void Llvm::InsertEntryGcPoll()
     if (_compiler->opts.OptimizationEnabled())
     {
         // Check the trap flag inline, like the loop polls, rather than call the poll helper on every entry:
-        // a new first block ends in the check, which runs before the rest of the method.
-        _compiler->fgCreateNewInitBB();
-        _compiler->fgCreateGCPoll(Compiler::GCPOLL_INLINE, _compiler->fgFirstBB);
+        // a block that ends in the check runs before the rest of the method, or before the block that
+        // dominates the calls, so that the paths without calls do not poll.
+        BasicBlock* block = getEntryGcPollBlock(callBlocks);
+        if (block == _compiler->fgFirstBB)
+        {
+            _compiler->fgCreateNewInitBB();
+            block = _compiler->fgFirstBB;
+        }
+        else
+        {
+            // The statements move to a new block after "block", which then holds only the check.
+            _compiler->fgSplitBlockAtBeginning(block);
+        }
+        _compiler->fgCreateGCPoll(Compiler::GCPOLL_INLINE, block);
         return;
     }
 
