@@ -8,6 +8,7 @@ variant, runs each and compares a checksum of every value the programs compute, 
 Variants:
   jit          CoreCLR with its JIT (dotnet build, no publish): tells whether NativeAOT itself is right
   ryujit       NativeAOT with RyuJIT, the SDK's own compiler packages: the reference
+  ryujit-debug NativeAOT with RyuJIT, Debug: built on demand to check a Debug variant that differs
   llvm         NativeAOT-LLVM, Release
   llvm-debug   NativeAOT-LLVM, Debug (unoptimized code)
   llvm-size    NativeAOT-LLVM, Release with OptimizationPreference=Size
@@ -21,8 +22,14 @@ Examples:
   python fuzz.py --fuzzlyn ... --seeds "123-vector128,vectort 456"   # rerun specific programs
   python fuzz.py --fuzzlyn ... --seeds 123 --sites            # print every checksum site
   python fuzz.py --fuzzlyn ... --llvm-props=-p:IlcToolsPath=<ilc-published dir>/   # test a locally built compiler
+  python fuzz.py --fuzzlyn ... --rid win-x86 --jobs 4 --batches 100 --batch-size 50   # a long 32-bit campaign
+
+--rid win-x86 needs the x86 packages of this repository (build.cmd ... nativeaot.packages -a x86
+/p:NativeAotLlvm=true); there is no CoreCLR variant for a RID the host .NET can't run. --jobs builds and
+runs that many batches at the same time.
 
 Mismatches are saved under <work>/mismatches/<batch>/ with the sources and every variant's output.
+Every batch appends its counts to <work>/summary.jsonl, so long campaigns can be totalled.
 The exit code is 1 when a variant disagreed with the reference.
 """
 
@@ -31,11 +38,13 @@ import concurrent.futures
 import glob
 import json
 import os
+import platform
 import random
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -46,11 +55,14 @@ EXE = ".exe" if IS_WINDOWS else ""
 VARIANTS = {
     "jit": {"codegen": "jit", "config": "Release", "props": []},
     "ryujit": {"codegen": "ryujit", "config": "Release", "props": []},
-    "llvm": {"codegen": "llvm", "config": "Release", "props": []},
+    "ryujit-debug": {"codegen": "ryujit", "config": "Debug", "props": []},
+    "llvm":{"codegen": "llvm", "config": "Release", "props": []},
     "llvm-debug": {"codegen": "llvm", "config": "Debug", "props": []},
     "llvm-size": {"codegen": "llvm", "config": "Release", "props": ["-p:OptimizationPreference=Size"]},
     "llvm-emulated": {"codegen": "llvm", "config": "Release", "props": ["-p:IlcLlvmExceptionHandlingModel=emulated"]},
 }
+
+PNSE = " System.PlatformNotSupportedException"
 
 # The extension sets programs are generated with. Each program gets one of them at random.
 EXTENSION_SETS = ["", "vector128", "vectort", "vector128,vectort", "vector128,vector256,vectort"]
@@ -149,13 +161,15 @@ class Builder:
         if not args.rid.endswith("arm64"):
             self.env["DOTNET_EnableAVX"] = "0"
         self.restored = set()
+        # The first restore of each variant fills the shared package cache; later ones only read it.
+        self.restore_lock = threading.Lock()
 
-    def project_dir(self, variant):
-        return os.path.join(self.args.work, "variants", variant)
+    def project_dir(self, variant, slot):
+        return os.path.join(self.args.work, "variants", f"{variant}-{slot}" if slot else variant)
 
-    def build(self, variant, src_dir):
+    def build(self, variant, src_dir, slot=0):
         spec = VARIANTS[variant]
-        project_dir = self.project_dir(variant)
+        project_dir = self.project_dir(variant, slot)
         os.makedirs(project_dir, exist_ok=True)
         shutil.copy(os.path.join(SCRIPT_DIR, "Fuzz.csproj"), project_dir)
         out_dir = os.path.join(project_dir, "out")
@@ -169,15 +183,22 @@ class Builder:
             command += self.args.llvm_props.split()
         if spec["codegen"] != "jit":
             command += ["-r", self.args.rid]
-        if variant in self.restored:
+        if (variant, slot) in self.restored:
             command.append("--no-restore")
         start = time.time()
-        result = subprocess.run(command, cwd=project_dir, env=self.env, capture_output=True, text=True,
-                                encoding="utf-8", errors="replace")
+        first_restore = not any(v == variant for v, _ in self.restored)
+        if first_restore:
+            self.restore_lock.acquire()
+        try:
+            result = subprocess.run(command, cwd=project_dir, env=self.env, capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace")
+        finally:
+            if first_restore:
+                self.restore_lock.release()
         elapsed = time.time() - start
         if result.returncode != 0:
             return None, elapsed, result.stdout[-6000:] + result.stderr[-2000:]
-        self.restored.add(variant)
+        self.restored.add((variant, slot))
         if spec["codegen"] == "jit":
             return [self.dotnet, os.path.join(out_dir, "Fuzz.dll")], elapsed, ""
         return [os.path.join(out_dir, "Fuzz" + EXE)], elapsed, ""
@@ -208,20 +229,31 @@ class Builder:
         return results, "".join(outputs)
 
 
-def run_batch(args, builder, batch_name, programs):
+def batch_variants(args, number):
+    """The variants of a batch: all of them, or with --rotate the first LLVM variant and the ones before it, and one
+    of the others in turn."""
+    if not args.rotate:
+        return args.variants
+    first = next((i for i, v in enumerate(args.variants) if VARIANTS[v]["codegen"] == "llvm"), len(args.variants))
+    fixed, others = args.variants[:first + 1], args.variants[first + 1:]
+    return fixed + ([others[number % len(others)]] if others else [])
+
+
+def run_batch(args, builder, batch_name, programs, slot=0, variants=None):
     src_dir = os.path.join(args.work, "batches", batch_name)
     write_batch(src_dir, programs)
     seeds = [seed for seed, _ in programs]
     results, outputs, failures = {}, {}, {}
-    for variant in args.variants:
-        command, elapsed, error = builder.build(variant, src_dir)
+    variants = variants or args.variants
+    for variant in variants:
+        command, elapsed, error = builder.build(variant, src_dir, slot)
         if command is None:
             failures[variant] = error
-            log(f"  {variant}: build failed after {elapsed:.0f} s")
+            log(f"  {batch_name} {variant}: build failed after {elapsed:.0f} s")
             continue
         start = time.time()
         results[variant], outputs[variant] = builder.run(command, len(programs), ["--sites"] if args.sites else [])
-        log(f"  {variant}: built in {elapsed:.0f} s, ran in {time.time() - start:.1f} s")
+        log(f"  {batch_name} {variant}: built in {elapsed:.0f} s, ran in {time.time() - start:.1f} s")
 
     # The LLVM variants are compared with NativeAOT when it ran: both compile ahead of time, so they share
     # differences from CoreCLR such as which vector APIs are supported. CoreCLR is compared with NativeAOT
@@ -229,11 +261,11 @@ def run_batch(args, builder, batch_name, programs):
     # Where NativeAOT differs from CoreCLR, an LLVM variant that gets CoreCLR's result isn't counted either.
     # For example, NativeAOT throws PlatformNotSupportedException from RuntimeHelpers.InitializeArray when
     # the JIT doesn't expand it, which depends on the IL that Debug and Release builds of a program have.
-    reference = "ryujit" if "ryujit" in results else args.variants[0]
-    coreclr = next((v for v in args.variants if VARIANTS[v]["codegen"] == "jit" and v in results), None)
+    reference = "ryujit" if "ryujit" in results else variants[0]
+    coreclr = next((v for v in variants if VARIANTS[v]["codegen"] == "jit" and v in results), None)
     mismatches, oracle = [], []
     if reference in results:
-        for variant in args.variants:
+        for variant in variants:
             if variant == reference or variant not in results:
                 continue
             for i, seed in enumerate(seeds):
@@ -242,12 +274,35 @@ def run_batch(args, builder, batch_name, programs):
                     entry = {"seed": seed, "variant": variant, "expected": expected, "actual": actual}
                     if VARIANTS[variant]["codegen"] == "jit":
                         oracle.append(entry)
-                    elif coreclr is None or reference == coreclr or results[coreclr].get(i) != actual:
-                        mismatches.append(entry)
+                    elif coreclr is not None and reference != coreclr and results[coreclr].get(i) == actual:
+                        log(f"  {batch_name} {variant} matches CoreCLR where NativeAOT differs: {seed}")
+                    elif (expected or "").endswith(PNSE) and coreclr is None:
+                        # Without a CoreCLR result (another architecture), the InitializeArray case above shows
+                        # as the reference throwing where the variant does not, in either configuration.
+                        log(f"  {batch_name} {variant} differs where NativeAOT throws PlatformNotSupportedException: {seed}")
                     else:
-                        log(f"  {variant} matches CoreCLR where NativeAOT differs: {seed}")
+                        mismatches.append(entry)
+
+    # Debug and Release builds of a program can compute different values: the C# compiler emits other IL
+    # for some constructs in Debug. A variant whose configuration isn't the reference's is therefore
+    # checked against NativeAOT in its own configuration, built only for batches where it differs.
+    same_config = {}
+    for entry in list(mismatches):
+        config = VARIANTS[entry["variant"]]["config"]
+        if config == VARIANTS[reference]["config"]:
+            continue
+        check = next((v for v, spec in VARIANTS.items() if spec["codegen"] == "ryujit" and spec["config"] == config), None)
+        if check is None:
+            continue
+        if check not in same_config:
+            command, elapsed, error = builder.build(check, src_dir, slot)
+            same_config[check] = builder.run(command, len(programs), [])[0] if command is not None else None
+            log(f"  {batch_name} {check}: " + (f"built in {elapsed:.0f} s" if command is not None else "build failed"))
+        if same_config[check] is not None and same_config[check].get(seeds.index(entry["seed"])) == entry["actual"]:
+            log(f"  {batch_name} {entry['variant']} matches {check} where the {config} build differs from the reference: {entry['seed']}")
+            mismatches.remove(entry)
     for m in oracle:
-        log(f"  NativeAOT differs from CoreCLR {m['seed']}: NativeAOT '{m['expected']}', CoreCLR '{m['actual']}'")
+        log(f"  {batch_name} NativeAOT differs from CoreCLR {m['seed']}: NativeAOT '{m['expected']}', CoreCLR '{m['actual']}'")
 
     if mismatches or failures or oracle:
         keep = os.path.join(args.work, "mismatches", batch_name)
@@ -260,9 +315,9 @@ def run_batch(args, builder, batch_name, programs):
             with open(os.path.join(keep, f"{variant}.out"), "w", encoding="utf-8") as f:
                 f.write(output)
         for m in mismatches:
-            log(f"  MISMATCH {m['seed']} {m['variant']}: expected '{m['expected']}', got '{m['actual']}'")
+            log(f"  {batch_name} MISMATCH {m['seed']} {m['variant']}: expected '{m['expected']}', got '{m['actual']}'")
         for variant in failures:
-            log(f"  BUILD FAILURE {variant}")
+            log(f"  {batch_name} BUILD FAILURE {variant}")
     elif args.sites:
         for variant, output in outputs.items():
             with open(os.path.join(src_dir, f"{variant}.out"), "w", encoding="utf-8") as f:
@@ -277,10 +332,14 @@ def main():
     parser.add_argument("--packages", help="the packages to test (default: artifacts/packages/<config>/Shipping)")
     parser.add_argument("--work", default=os.path.join(REPO_ROOT, "artifacts", "naot-llvm-fuzz"))
     parser.add_argument("--rid", default=("win-x64" if IS_WINDOWS else "linux-x64"))
-    parser.add_argument("--variants", default="jit,ryujit,llvm,llvm-debug",
-                        help="comma-separated; compared with ryujit, or with the first one without ryujit")
+    parser.add_argument("--variants",
+                        help="comma-separated; compared with ryujit, or with the first one without ryujit "
+                             "(default: jit,ryujit,llvm,llvm-debug, without jit for a RID of another architecture)")
     parser.add_argument("--batches", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=20)
+    parser.add_argument("--jobs", type=int, default=1, help="batches built and run at the same time")
+    parser.add_argument("--rotate", action="store_true",
+                        help="build the variants after the first LLVM one in turns, one per batch, to cover more programs")
     parser.add_argument("--seed", type=int, help="the seed of the seed sequence (default: random)")
     parser.add_argument("--seeds", help="Fuzzlyn seeds (<number>[-<extension>,...]) separated by spaces or semicolons, to run instead")
     parser.add_argument("--sites", action="store_true", help="print every checksum site into <variant>.out")
@@ -291,10 +350,15 @@ def main():
                              "to test the compiler of this checkout instead of the package's")
     args = parser.parse_args()
 
-    args.variants = args.variants.split(",")
+    # The CoreCLR variant runs on the repository's .NET, which only runs code of the host's architecture.
+    host_arch = {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64"}.get(platform.machine().lower(), platform.machine().lower())
+    same_arch = args.rid.split("-")[-1] == host_arch
+    args.variants = (args.variants or ("jit,ryujit,llvm,llvm-debug" if same_arch else "ryujit,llvm,llvm-debug")).split(",")
     for variant in args.variants:
         if variant not in VARIANTS:
             sys.exit(f"Unknown variant '{variant}'")
+        if VARIANTS[variant]["codegen"] == "jit" and not same_arch:
+            sys.exit(f"The '{variant}' variant runs on the host's .NET, which can't run {args.rid} code")
     args.work = os.path.abspath(args.work)
     packages = os.path.abspath(args.packages or os.path.join(REPO_ROOT, "artifacts", "packages", args.config, "Shipping"))
     uses_llvm = any(VARIANTS[v]["codegen"] == "llvm" for v in args.variants)
@@ -318,16 +382,37 @@ def main():
             seed_batches.append(batch)
 
     total, mismatched, start = 0, set(), time.time()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
-        for number, seeds in enumerate(seed_batches):
+    lock = threading.Lock()
+    generator = concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count())
+    slots = list(range(args.jobs))
+
+    def fuzz_batch(number, seeds):
+        nonlocal total
+        with lock:
+            slot = slots.pop()
+        try:
             batch_name = f"{int(start)}-{number}"
             log(f"Batch {batch_name}: {len(seeds)} programs")
-            sources = list(pool.map(lambda s: generate(args.fuzzlyn, s), seeds))
-            mismatches, failures = run_batch(args, builder, batch_name, list(zip(seeds, sources)))
-            total += len(seeds)
-            mismatched.update(m["seed"] for m in mismatches)
-            if failures:
-                mismatched.add(f"build failure in {batch_name}")
+            sources = list(generator.map(lambda s: generate(args.fuzzlyn, s), seeds))
+            variants = batch_variants(args, number)
+            mismatches, failures = run_batch(args, builder, batch_name, list(zip(seeds, sources)), slot, variants)
+            with lock:
+                total += len(seeds)
+                mismatched.update(m["seed"] for m in mismatches)
+                if failures:
+                    mismatched.add(f"build failure in {batch_name}")
+                with open(os.path.join(args.work, "summary.jsonl"), "a") as f:
+                    f.write(json.dumps({"batch": batch_name, "rid": args.rid, "variants": variants,
+                                        "programs": len(seeds), "mismatches": [m["seed"] for m in mismatches],
+                                        "build_failures": list(failures)}) + "\n")
+        finally:
+            with lock:
+                slots.append(slot)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as batches:
+        for future in [batches.submit(fuzz_batch, n, seeds) for n, seeds in enumerate(seed_batches)]:
+            future.result()
+    generator.shutdown()
 
     log(f"{total} programs in {time.time() - start:.0f} s, {len(mismatched)} with mismatches or build failures")
     for seed in sorted(mismatched):
