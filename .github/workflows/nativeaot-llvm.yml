@@ -2042,6 +2042,7 @@ jobs:
           - { name: System.Collections.Tests, target_os: wasi, engine: wasmtime, project: System.Collections/tests/System.Collections.Tests.csproj }
           - { name: System.Memory.Tests, target_os: wasi, engine: wasmtime, project: System.Memory/tests/System.Memory.Tests.csproj }
           - { name: System.Runtime.Numerics.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime.Numerics/tests/System.Runtime.Numerics.Tests.csproj }
+          - { name: System.Text.Json.SourceGeneration.Roslyn4.4.Tests, target_os: wasi, engine: wasmtime, project: System.Text.Json/tests/System.Text.Json.SourceGeneration.Tests/System.Text.Json.SourceGeneration.Roslyn4.4.Tests.csproj }
     env:
       TARGET_OS: ${{ matrix.target_os }}
       TEST_PROJECT: src/libraries/${{ matrix.project }}
