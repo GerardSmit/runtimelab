@@ -32,6 +32,29 @@ The .NET Foundation licenses this file to you under the MIT license.
     <Error Condition="'$(WasmEnableThreads)' == 'true'" Text="WasmGCMarkSweep is only supported for single-threaded apps; it cannot be used with WasmEnableThreads." />
   </Target>
 
+  <!-- NAOT-LLVM: WasiVersion selects the WASI version of a wasi-wasm app: p1 (a core module), p2 (a component, the default) or
+       p3 (an experimental component). The LLVM triple follows it, and with that the C library of the WASI SDK that the app
+       links and the linker: wasm-ld for p1, which makes a core module, and wasm-component-ld otherwise. The runtime, the native
+       libraries and the framework are the same for all versions; "libWasiPreview1.a" implements the preview 2 functions that
+       they call for a single-threaded p1 app. Threads (wasi-threads) only exist in preview 1. -->
+  <PropertyGroup Condition="'$(_targetOS)' == 'wasi'">
+    <WasiVersion Condition="'$(WasiVersion)' == '' and '$(WasmEnableThreads)' == 'true'">p1</WasiVersion>
+    <WasiVersion Condition="'$(WasiVersion)' == ''">p2</WasiVersion>
+    <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(WasiVersion)' == 'p1'">lld</LinkerFlavor>
+  </PropertyGroup>
+  <!-- ILC derives the triple of preview 2, and of preview 1 with threads, by itself. -->
+  <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' != 'true'">
+    <IlcArg Include="--codegenopt:Target=wasm32-unknown-wasip1" Condition="'$(WasiVersion)' == 'p1'" />
+    <IlcArg Include="--codegenopt:Target=wasm32-unknown-wasip3" Condition="'$(WasiVersion)' == 'p3'" />
+  </ItemGroup>
+
+  <Target Name="_AddWasiPreview1Library" BeforeTargets="_PrepareLinkNativeLlvm"
+          Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p1' and '$(WasmEnableThreads)' != 'true'">
+    <ItemGroup>
+      <NativeLibrary Include="$(IlcSdkPath)libWasiPreview1.a" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="_InitializeEmsdk"
           Condition="'$(_targetOS)' == 'browser'">
     <!-- $(EMSDK) is typically set by the user and points to a standard emscripten layout. -->
@@ -71,6 +94,15 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <Warning Text="Wasi SDK version $(_ActualWasiSdkVersion) is being used. This differs from the expected $(_ExpectedWasiSdkVersions) and might result in build or runtime failures."
              Condition="!$(_ExpectedWasiSdkVersions.Contains($(_ActualWasiSdkVersion)))" />
+
+    <Error Condition="'$(WasiVersion)' != 'p1' and '$(WasiVersion)' != 'p2' and '$(WasiVersion)' != 'p3'"
+           Text="WasiVersion must be 'p1', 'p2' or 'p3'." />
+    <Error Condition="'$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' != 'p1'"
+           Text="WasmEnableThreads needs WasiVersion=p1: wasi-threads is only defined for WASI preview 1." />
+    <Error Condition="'$(WasiVersion)' == 'p3' and !Exists('$(WASI_SDK_PATH)/share/wasi-sysroot/lib/wasm32-wasip3')"
+           Text="WasiVersion=p3 needs a WASI SDK with the wasm32-wasip3 C library (WASI SDK 35 or later). The WASI SDK at '$(WASI_SDK_PATH)' (version $(_ActualWasiSdkVersion)) has none." />
+    <Warning Condition="'$(WasiVersion)' == 'p3'"
+             Text="WasiVersion=p3 is experimental and untested: WASI preview 3 is not final, and the runtime is built for preview 2." />
 
     <PropertyGroup>
       <_NativeWasmSdkBinPath>$([MSBuild]::NormalizeDirectory('$(WASI_SDK_PATH)', 'bin'))</_NativeWasmSdkBinPath>
