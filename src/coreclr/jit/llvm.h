@@ -370,6 +370,8 @@ public:
     bool SinkShadowStackCheck = true;
     // Remove the null checks of addresses that are proved to stay above the null region, see "ProvenAddressChecks".
     bool ProvenAddressChecks = false;
+    // Also use the checks that passed, and check the pointer of a loop only on entry, see "ProvenAddressChecks".
+    bool ProvenAddressLoopEntry = false;
     // Also align the loops whose calls are on conditional paths, see "AlignTightLoops".
     bool AlignLoopsWithRareCalls = true;
     // Test the cache of a dispatch cell inline and call the resolver only on a miss, see "inlineDispatch".
