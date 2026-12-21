@@ -6,7 +6,8 @@
 
     protected override async Task OnInitializedAsync()
     {
-        await Task.Delay(5);
+        // Long enough for the first markup to be flushed before the page finishes, even on a slow first render.
+        await Task.Delay(200);
         _done = true;
     }
 }
