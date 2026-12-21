@@ -14,8 +14,15 @@ namespace PInvokeTests
         private static extern int ReadSpilledBytes(int a, int b, int c, int d, int e, int f, int g, int h,
             BytePair pair, ByteTriple triple, int tail);
 
+        // WasmImportLinkage selects a host import on WebAssembly only. On the other targets it has no effect and the
+        // method is an ordinary P/Invoke into the named library.
+        [DllImport("PInvokeNative", EntryPoint = "Square"), WasmImportLinkage]
+        private static extern int SquareWasmImport(int value);
+
         static partial void TestNativeCallingConventions()
         {
+            ThrowIfNotEquals(49, SquareWasmImport(7), "P/Invoke with WasmImportLinkage failed.");
+
             // Both calls must use the same variadic declaration, including C's default
             // argument promotions from float to double and from narrow integers to int.
             ThrowIfNotEquals(56790.25, SumArgs(3, __arglist(3.25f, (sbyte)-2, (ushort)56789)), "C argument promotions failed.");

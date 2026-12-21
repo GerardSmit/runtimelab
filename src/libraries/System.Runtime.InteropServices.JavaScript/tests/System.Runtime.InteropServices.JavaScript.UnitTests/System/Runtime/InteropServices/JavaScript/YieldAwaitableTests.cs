@@ -22,7 +22,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.True(JavaScriptTestHelper.IsPromiseThenHit());
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public async Task TaskDelay0DoesNotYieldToBrowserLoop()
         {
             JavaScriptTestHelper.BeforeYield();

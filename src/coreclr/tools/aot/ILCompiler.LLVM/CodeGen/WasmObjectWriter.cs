@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 using ILCompiler.DependencyAnalysis;
+using ILCompiler.DependencyAnalysis.Llvm;
 using ILCompiler.DependencyAnalysis.Wasm;
 using ObjectData = ILCompiler.DependencyAnalysis.ObjectNode.ObjectData;
 
@@ -40,8 +41,8 @@ namespace ILCompiler.ObjectWriter
         private ArrayBuilder<SymbolInfo> _symbols;
         private readonly Dictionary<ISymbolNode, int> _symbolNodeToSymbolIndexMap = [];
         private readonly Dictionary<Utf8String, int> _symbolNameToSymbolIndexMap = [];
-        private ArrayBuilder<WasmFunctionType> _types;
-        private readonly Dictionary<WasmFunctionType, uint> _typeToTypeIndexMap = [];
+        private ArrayBuilder<LlvmFunctionSignature> _types;
+        private readonly Dictionary<LlvmFunctionSignature, uint> _typeToTypeIndexMap = [];
         private uint _undefinedFunctionsCount;
 
         private readonly Utf8StringBuilder _utf8StringBuilder = new();
@@ -162,7 +163,7 @@ namespace ILCompiler.ObjectWriter
                         _undefinedFunctionsCount++;
                     }
 
-                    WasmFunctionType type = symbolInfo.GetFunctionType(_compilation.NodeFactory);
+                    LlvmFunctionSignature type = symbolInfo.GetFunctionType(_compilation.NodeFactory);
                     ref uint typeIndex = ref CollectionsMarshal.GetValueRefOrAddDefault(_typeToTypeIndexMap, type, out bool exists);
                     if (!exists)
                     {
@@ -181,7 +182,7 @@ namespace ILCompiler.ObjectWriter
                 if (existingSymbolInfo.IsFunction && existingSymbolInfo.Symbol != symbol)
                 {
                     // Different nodes can name the same function. An object file has one type for it, so they must agree.
-                    WasmFunctionType type = new SymbolInfo(symbolName) { Symbol = symbol }.GetFunctionType(_compilation.NodeFactory);
+                    LlvmFunctionSignature type = new SymbolInfo(symbolName) { Symbol = symbol }.GetFunctionType(_compilation.NodeFactory);
                     if (type != _types[(int)existingSymbolInfo.FunctionTypeIndex])
                     {
                         throw new InvalidOperationException($"Conflicting signatures for function symbol: {symbolName}");
@@ -207,7 +208,7 @@ namespace ILCompiler.ObjectWriter
         private uint WriteTypeSection(Stream stream)
         {
             uint size = WriteULeb128(stream, (uint)_types.Count);
-            foreach (ref WasmFunctionType type in _types.AsSpan())
+            foreach (ref LlvmFunctionSignature type in _types.AsSpan())
             {
                 size += WriteByte(stream, 0x60);
                 size += WriteByteVector(stream, MemoryMarshal.AsBytes(type.Parameters));
@@ -863,26 +864,26 @@ namespace ILCompiler.ObjectWriter
                 return false;
             }
 
-            public readonly WasmFunctionType GetFunctionType(NodeFactory factory)
+            public readonly LlvmFunctionSignature GetFunctionType(NodeFactory factory)
             {
                 Debug.Assert(IsFunction);
                 switch (Symbol)
                 {
-                    case IWasmFunctionNode wasmFunctionNode:
-                        return wasmFunctionNode.GetWasmFunctionType(factory);
+                    case ILlvmFunctionSignatureNode wasmFunctionNode:
+                        return wasmFunctionNode.GetFunctionSignature(factory);
                     case IMethodNode methodNode:
                         // Reverse P/Invoke methods use the native ABI.
-                        return LlvmMethodAbi.GetWasmFunctionType(methodNode.Method,
+                        return LlvmMethodAbi.GetFunctionSignature(methodNode.Method,
                             methodNode.Method.IsUnmanagedCallersOnly ? LlvmFunctionAbiOptions.IsNative : 0);
                     case ExternFunctionSymbolNode externFunctionNode
-                        when factory.ExternFunctionSignatures.TryGetWasmFunctionType(factory, externFunctionNode.Utf8Name, out WasmFunctionType type):
+                        when factory.ExternFunctionSignatures.TryGetFunctionSignature(factory, externFunctionNode.Utf8Name, out LlvmFunctionSignature type):
                         return type;
                     default:
                         throw new InvalidOperationException($"Unknown signature for function symbol: {Name}");
                 }
             }
 
-            public static bool IsFunctionSymbol(ISymbolNode symbol) => WasmFunctionType.IsFunction(symbol);
+            public static bool IsFunctionSymbol(ISymbolNode symbol) => LlvmFunctionSignature.IsFunction(symbol);
             public static bool IsDataSymbol(ISymbolNode symbol) => !IsFunctionSymbol(symbol);
         }
 

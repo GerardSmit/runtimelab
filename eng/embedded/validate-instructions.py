@@ -5,6 +5,7 @@
 """Check ILC objects and linked console ELFs with the SDK's GNU objdump."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import collections
 import json
 import os
@@ -213,11 +214,13 @@ def main():
     if args.cemu and args.target != "wiiu":
         parser.error("--cemu-2.6 requires wiiu")
     tool = args.objdump or PROFILES[args.target][1]
-    results = []
+    # DS builds have many independent LLVM partitions. Limit concurrent SDK
+    # disassemblers and preserve input order in the diagnostic report.
+    workers = min(4, os.cpu_count() or 1) if args.target == "nds" else 1
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(lambda p: scan(p, args.target, tool, args.cemu), args.files))
     total = collections.Counter()
-    for path in args.files:
-        result = scan(path, args.target, tool, args.cemu)
-        results.append(result)
+    for path, result in zip(args.files, results):
         total.update(result["counts"])
         for f in result["findings"]:
             print(f"{path}:{f['section']}@0x{f['address']} {f['symbol']}: {f['level']} "

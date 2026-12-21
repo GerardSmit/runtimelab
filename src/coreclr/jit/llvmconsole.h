@@ -43,5 +43,14 @@ inline ConsoleCpu GetConsoleCpu(const llvm::Triple& triple)
     return ConsoleCpu::None;
 }
 
+// External Clang builds use the Linux hard-float triple for Horizon bitcode.
+// Require the console size switch there to leave ordinary Linux builds alone.
+inline bool IsHorizonTarget(const llvm::Triple& triple, bool consoleSize)
+{
+    return (GetConsoleCpu(triple) == ConsoleCpu::Arm11) ||
+           (consoleSize && (triple.str() == "armv6k-unknown-linux-gnueabihf"));
+}
+
 std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& output, bool optimizeSize,
-                              bool ndsThumb, bool disableCrBits, bool horizonThumb, bool mergeFunctions);
+                              bool ndsThumb, bool disableCrBits, bool horizonThumb, bool mergeFunctions,
+                              bool movableCode);

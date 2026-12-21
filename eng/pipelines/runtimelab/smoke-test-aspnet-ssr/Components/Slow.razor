@@ -1,0 +1,12 @@
+@page "/slow"
+@attribute [StreamRendering]
+<p>@(_done ? "Delay finished" : "Loading...")</p>
+@code {
+    private bool _done;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.Delay(5);
+        _done = true;
+    }
+}

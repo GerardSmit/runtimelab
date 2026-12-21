@@ -136,6 +136,8 @@ jobs:
       windows-tests: ${{ steps.native.outputs.windows-tests }}
       # NAOT-LLVM: the win-x86 native job builds the 32-bit libraries, which takes about an hour.
       native-x86: ${{ steps.native.outputs.native-x86 }}
+      # Whether to run the debugger tests: pushes, and pull requests that change the debug information or its tests.
+      debug-tests: ${{ steps.native.outputs.debug-tests }}
     permissions:
       contents: read
       actions: read
@@ -166,6 +168,7 @@ jobs:
           native=true
           full=true
           native_x86=false
+          debug_tests=true
           if [ "${{ github.event_name }}" = schedule ]; then
             native_x86=true
           fi
@@ -180,6 +183,10 @@ jobs:
             # NAOT-LLVM: a pull request runs the fast tier. The full set is for pushes, the nightly run, the label full-ci
             # and changes of the workflows or the pipeline scripts.
             full=false
+            debug_tests=false
+            if grep -qiE 'llvmdebuginfo|llvmcodegen|DebugInfo|WasmDebugging|install-lldb|^\.github/workflows/nativeaot-llvm\.yml' <<< "$files"; then
+              debug_tests=true
+            fi
             if grep -qF '"full-ci"' <<< "$LABELS" || grep -qE '^(\.github/workflows/|eng/pipelines/runtimelab/)' <<< "$files"; then
               full=true
               native=true
@@ -188,6 +195,7 @@ jobs:
             x86_paths='x86|llvmabi|llvmtypes|^src/coreclr/nativeaot/Runtime/Llvm/|^src/tests/nativeaot/SmokeTests/PInvoke/|^eng/pipelines/runtimelab/test-native\.ps1$|^\.github/workflows/nativeaot-llvm\.yml$'
             if grep -qiE "$x86_paths" <<< "$native_files"; then native_x86=true; fi
           fi
+          echo "debug-tests=$debug_tests" >> "$GITHUB_OUTPUT"
           echo "native-x86=$native_x86" >> "$GITHUB_OUTPUT"
           echo "native=$native" >> "$GITHUB_OUTPUT"
           echo "full=$full" >> "$GITHUB_OUTPUT"
@@ -687,6 +695,13 @@ jobs:
             --corelib "artifacts/tests/llvm-intrinsics/$env:BUILD_CONFIG/x64.dll" `
             --clang "$env:ProgramFiles/LLVM/bin/clang.exe"
 
+      - name: Check the inlined runtime helper fast paths
+        run: |
+          python eng/pipelines/runtimelab/intrinsics/test-inline-helpers.py `
+            --ilc "artifacts/bin/coreclr/windows.x64.$env:BUILD_CONFIG/ilc-published/ilc.exe" `
+            --corelib "artifacts/tests/llvm-intrinsics/$env:BUILD_CONFIG/x64.dll" `
+            --clang "$env:ProgramFiles/LLVM/bin/clang.exe"
+
       - name: Upload the logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -1171,6 +1186,87 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: logs-runtime-tests-linux-${{ matrix.target_os }}
+          path: artifacts/log/**
+          retention-days: 7
+
+
+  # The debugger tests of src/tests/nativeaot/SmokeTests/HelloWasm/WasmDebugging.*: LLDB checks the DWARF of unoptimized
+  # and optimized code through the debugger stub of wasmtime, and steps through a program that it launches (which does not
+  # work on Windows). They only run when the debug information or its tests changed (see "debug-tests").
+  debug-tests-linux:
+    name: wasi-wasm debugger tests (linux-x64 host)
+    needs: [build-id, target, host-linux]
+    if: >-
+      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.debug-tests == 'true' &&
+      (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
+      (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Ninja
+        run: command -v ninja || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: wasi
+          install-dir: ${{ runner.temp }}/wasm-tools
+          test-tools: 'true'
+
+      - name: Install LLDB
+        run: ./eng/pipelines/runtimelab/install-lldb.sh
+
+      - name: Download the in-tree build
+        uses: actions/download-artifact@v4
+        with:
+          name: intree-wasi-wasm
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-run || github.run_id }}
+          path: ${{ runner.temp }}/intree
+
+      - name: Download the compiler
+        uses: actions/download-artifact@v4
+        with:
+          name: ilc-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the in-tree build and the compiler
+        run: |
+          tar -xf "$RUNNER_TEMP/intree/bin.tar"
+          tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
+
+      - uses: ./.github/actions/enable-ilc-crash-dumps
+
+      - name: Run the debugger tests
+        run: |
+          for project in WasmDebugging WasmDebugging.Optimized; do
+            ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm wasi ci test nativeaot/SmokeTests/HelloWasm/$project.csproj               /p:BuildWasmDebuggingTests=true /p:LibrariesConfiguration=$BUILD_CONFIG
+          done
+
+      # The output of a test only goes to its own log, next to the test.
+      - name: Show the output of the failed tests
+        if: failure()
+        run: |
+          logs=$(find artifacts/tests/coreclr -name '*.sh.log' -exec grep -L 'END EXECUTION - PASSED' {} + || true)
+          for log in $logs; do
+            echo "::group::$log"
+            tail -n 200 "$log"
+            echo "::endgroup::"
+          done
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-debug-tests-linux
           path: artifacts/log/**
           retention-days: 7
 
@@ -1663,8 +1759,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The JS interop tests also build CoreLib, which compiles a file that the native build generates.
       - name: Archive the in-tree build
-        run: tar -cf artifacts/bin.tar artifacts/bin
+        run: >-
+          tar -cf artifacts/bin.tar artifacts/bin
+          artifacts/obj/coreclr/browser.wasm.$BUILD_CONFIG/nativeaot/Runtime/Portable/AsmOffsetsPortable.cs
 
       - name: Upload the in-tree build
         uses: actions/upload-artifact@v4
@@ -1776,6 +1875,15 @@ jobs:
           /p:RuntimeConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true /p:Scenario=WasmTestOnChrome
           /p:CoreCLRCrossILCompilerDir="$GITHUB_WORKSPACE/artifacts/bin/coreclr/linux.x64.$BUILD_CONFIG/ilc-published/"
 
+      - name: Build and run System.Runtime.InteropServices.JavaScript.Tests
+        if: ${{ !cancelled() && steps.chromedriver.outcome == 'success' }}
+        timeout-minutes: 45
+        run: >-
+          ./dotnet.sh build /t:Test src/libraries/System.Runtime.InteropServices.JavaScript/tests/System.Runtime.InteropServices.JavaScript.UnitTests/System.Runtime.InteropServices.JavaScript.Tests.csproj
+          -c $BUILD_CONFIG /p:TargetOS=browser /p:TargetArchitecture=wasm /p:TestNativeAot=true
+          /p:RuntimeConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true /p:Scenario=WasmTestOnChrome
+          /p:CoreCLRCrossILCompilerDir="$GITHUB_WORKSPACE/artifacts/bin/coreclr/linux.x64.$BUILD_CONFIG/ilc-published/"
+
       # The output of a test only goes to its own log, next to the test.
       - name: Show the output of the failed tests
         if: failure()
@@ -1796,6 +1904,7 @@ jobs:
             artifacts/log/**
             artifacts/tests/coreclr/browser.wasm.${{ env.BUILD_CONFIG }}/**/xharness-output/**
             artifacts/bin/System.Threading.Tests/**/xharness-output/**
+            artifacts/bin/System.Runtime.InteropServices.JavaScript.Tests/**/xharness-output/**
           retention-days: 7
 
   # System.Threading.Tests on the threaded WASI runtime, with wasi-threads and four processors.
@@ -2014,6 +2123,12 @@ jobs:
         with:
           name: host-win-x64
           path: downloads/host-win-x64
+
+      # NAOT-LLVM: a nightly without the Linux host package would otherwise be indistinguishable from a complete one.
+      - name: Warn that the linux-x64 host packages are skipped
+        if: needs.smoke-linux.result != 'success'
+        run: |
+          echo "::warning::The linux-x64 host packages are not published: the Linux smoke test result is '${{ needs.smoke-linux.result }}'."
 
       - name: Download the linux-x64 host packages
         if: needs.smoke-linux.result == 'success'

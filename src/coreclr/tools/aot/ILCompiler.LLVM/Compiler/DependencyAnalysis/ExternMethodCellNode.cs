@@ -8,6 +8,7 @@ using System.Text;
 
 using ILCompiler.DependencyAnalysis.ARM;
 using ILCompiler.DependencyAnalysis.ARM64;
+using ILCompiler.DependencyAnalysis.Llvm;
 using ILCompiler.DependencyAnalysis.LoongArch64;
 using ILCompiler.DependencyAnalysis.RiscV64;
 using ILCompiler.DependencyAnalysis.Wasm;
@@ -31,12 +32,12 @@ namespace ILCompiler.DependencyAnalysis
     //
     internal sealed class ExternMethodCellNode(Utf8String externMethodName) : ObjectNode, ISymbolDefinitionNode
     {
-        private WasmFunctionType? _signature;
+        private LlvmFunctionSignature? _signature;
         private object _methods;
         private bool _isHostImport;
 
         public Utf8String ExternMethodName { get; } = externMethodName;
-        public WasmFunctionType Signature => _signature.Value;
+        public LlvmFunctionSignature Signature => _signature.Value;
 
         public int Offset => 0;
         public override bool RepresentsIndirectionCell => true;
@@ -56,7 +57,7 @@ namespace ILCompiler.DependencyAnalysis
             {
                 case null:
                     _methods = method;
-                    _signature = LlvmMethodAbi.GetWasmFunctionType(nativeMethod, LlvmFunctionAbiOptions.IsNative);
+                    _signature = LlvmMethodAbi.GetFunctionSignature(nativeMethod, LlvmFunctionAbiOptions.IsNative);
                     return;
 
                 case MethodDesc oneMethod:
@@ -71,7 +72,7 @@ namespace ILCompiler.DependencyAnalysis
                     break;
             }
 
-            if (_signature != null && !LlvmMethodAbi.HasWasmFunctionType(nativeMethod, Signature, LlvmFunctionAbiOptions.IsNative))
+            if (_signature != null && !LlvmMethodAbi.HasFunctionSignature(nativeMethod, Signature, LlvmFunctionAbiOptions.IsNative))
             {
                 _signature = null; // Mismatch!
             }
@@ -159,11 +160,11 @@ namespace ILCompiler.DependencyAnalysis
         protected override string GetName(NodeFactory context) => $"{nameof(ExternMethodCellNode)} {ExternMethodName}";
     }
 
-    internal sealed class ExternWasmMethodNode(ExternMethodCellNode methodCell) : ExternFunctionSymbolNode(methodCell.ExternMethodName), IWasmFunctionNode
+    internal sealed class ExternWasmMethodNode(ExternMethodCellNode methodCell) : ExternFunctionSymbolNode(methodCell.ExternMethodName), ILlvmFunctionSignatureNode
     {
         private readonly ExternMethodCellNode _methodCell = methodCell;
 
-        public WasmFunctionType GetWasmFunctionType(NodeFactory factory) =>
+        public LlvmFunctionSignature GetFunctionSignature(NodeFactory factory) =>
             _methodCell.HasSignatureMismatch(factory) ? new(WasmValueType.Invalid, []) : _methodCell.Signature;
 
         public bool GetImportModuleAndName(Compilation compilation, out string module, out string name)

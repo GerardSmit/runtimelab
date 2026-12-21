@@ -10661,6 +10661,10 @@ GenTreeCall* Compiler::gtNewCallNode(gtCallTypes           callType,
 
 #endif
 
+#ifdef TARGET_LLVM
+    node->gtCallILOffset = BAD_IL_OFFSET; // NAOT-LLVM: see the field.
+#endif // TARGET_LLVM
+
     node->gtInlineContext = compInlineContext;
 
     // Spec: Managed Retval sequence points needs to be generated while generating debug info for debuggable code.
@@ -12299,6 +12303,10 @@ GenTreeCall* Compiler::gtCloneExprCallHelper(GenTreeCall* tree)
     copy->gtInlineObservation = tree->gtInlineObservation;
     copy->gtRawILOffset       = tree->gtRawILOffset;
 #endif
+
+#ifdef TARGET_LLVM
+    copy->gtCallILOffset = tree->gtCallILOffset; // NAOT-LLVM: see the field.
+#endif // TARGET_LLVM
 
     copy->gtInlineContext = tree->gtInlineContext;
 

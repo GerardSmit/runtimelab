@@ -1,39 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- The code of the test is unoptimized, which is what the stepping tests check; the debug information is emitted in every configuration. -->
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <CLRTestKind>BuildAndRun</CLRTestKind>
-    <InvariantGlobalization>true</InvariantGlobalization>
-    <RequiresProcessIsolation>true</RequiresProcessIsolation>
-    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
-
-    <PathMap>$(MSBuildThisFileDirectory)WasmDebuggingMappedPath=MAPPED_PATH</PathMap>
+    <Optimize>false</Optimize>
+    <NativeDebugSymbols>true</NativeDebugSymbols>
   </PropertyGroup>
-
-  <PropertyGroup Condition="'$(TargetsWasi)' == 'true'">
-    <_LldbArgs>--no-lldbinit -b -o "command script import "$(MSBuildThisFileDirectory)WasmDebugging.py""</_LldbArgs>
-    <_WasmtimeArgs>-Ccache=n -Ddebug-info -Oopt-level=0</_WasmtimeArgs>
-    <CLRTestBatchPreCommands><![CDATA[
-if not defined WASM_DEBUGGING_LLDB (set WASM_DEBUGGING_LLDB=lldb)
-if not defined WASM_DEBUGGING_WASMTIME (set WASM_DEBUGGING_WASMTIME=wasmtime)
-set WasmFilePath=%scriptPath%\native\WasmDebugging.wasm
-
-set CLRCustomTestLauncher="$(MSBuildThisFileDirectory)WasmDebuggingTestLauncher.cmd"
-set CLRTestExecutionArguments="%WASM_DEBUGGING_LLDB%" $(_LldbArgs) -- "%WASM_DEBUGGING_WASMTIME%" $(_WasmtimeArgs) "%WasmFilePath%" %CLRTestExecutionArguments%
-    ]]></CLRTestBatchPreCommands>
-
-    <CLRTestBashPreCommands><![CDATA[
-if [ -z "$WASM_DEBUGGING_LLDB" ]%3B then WASM_DEBUGGING_LLDB=lldb%3B fi
-if [ -z "$WASM_DEBUGGING_WASMTIME" ]%3B then WASM_DEBUGGING_WASMTIME=%24(command -v wasmtime)%3B fi
-WasmFilePath=$PWD/native/WasmDebugging.wasm
-
-CLRCustomTestLauncher="$(MSBuildThisFileDirectory)WasmDebuggingTestLauncher.sh"
-CLRTestExecutionArguments=("$WASM_DEBUGGING_LLDB" $(_LldbArgs) -- "$WASM_DEBUGGING_WASMTIME" $(_WasmtimeArgs) "$WasmFilePath" "${CLRTestExecutionArguments[@]}")
-    ]]></CLRTestBashPreCommands>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <Compile Include="WasmDebugging.cs" />
-    <Compile Include="WasmDebuggingDocuments.cs" />
-    <Compile Include="WasmDebuggingMappedPath/WasmDebuggingMappedFile.cs" />
-  </ItemGroup>
+  <Import Project="WasmDebugging.props" />
 </Project>
