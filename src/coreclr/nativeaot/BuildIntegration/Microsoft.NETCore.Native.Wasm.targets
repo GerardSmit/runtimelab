@@ -48,13 +48,6 @@ The .NET Foundation licenses this file to you under the MIT license.
     <IlcArg Include="--codegenopt:Target=wasm32-unknown-wasip3" Condition="'$(WasiVersion)' == 'p3'" />
   </ItemGroup>
 
-  <Target Name="_AddWasiPreview1Library" BeforeTargets="_PrepareLinkNativeLlvm"
-          Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p1' and '$(WasmEnableThreads)' != 'true'">
-    <ItemGroup>
-      <NativeLibrary Include="$(IlcSdkPath)libWasiPreview1.a" />
-    </ItemGroup>
-  </Target>
-
   <Target Name="_InitializeEmsdk"
           Condition="'$(_targetOS)' == 'browser'">
     <!-- $(EMSDK) is typically set by the user and points to a standard emscripten layout. -->
@@ -113,7 +106,7 @@ The .NET Foundation licenses this file to you under the MIT license.
   </Target>
 
   <!-- Part of workaround for lack of secondary build artifact import - https://github.com/Microsoft/msbuild/issues/2807 -->
-  <Target Name="SetupOSSpecificProps" DependsOnTargets="_InitializeEmsdk;_InitializeWasiSdk">
+  <Target Name="SetupOSSpecificProps" DependsOnTargets="$(IlcDynamicBuildPropertyDependencies);_InitializeEmsdk;_InitializeWasiSdk">
     <PropertyGroup>
       <_HostToolExeExt Condition="$([System.OperatingSystem]::IsWindows())">.exe</_HostToolExeExt>
       <CppLibCreator Condition="'$(CppLibCreator)' == ''">$(_NativeWasmSdkBinPath)llvm-ar$(_HostToolExeExt)</CppLibCreator>
@@ -132,6 +125,9 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <ItemGroup Condition="'$(_targetOS)' == 'wasi'">
       <WasmComponentTypeWit Include="$(IlcFrameworkNativePath)*.wit" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p1' and '$(WasmEnableThreads)' != 'true'">
+      <NativeLibrary Include="$(IlcSdkPath)libWasiPreview1.a" />
     </ItemGroup>
   </Target>
 
