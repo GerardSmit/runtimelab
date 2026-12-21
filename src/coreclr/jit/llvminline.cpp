@@ -655,7 +655,60 @@ public:
             site->replaceAllUsesWith(target);
             target->addIncoming(code, hitEnd->getParent());
             target->addIncoming(site, miss);
+            moveExceptionCheckToMiss(target, site, miss);
         }
+    }
+
+    // Whether an address is that of the thread's exception flag, see "getOrCreateExceptionThrownAddressValue".
+    static bool isExceptionFlag(Value* address)
+    {
+        auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(address);
+        if ((intrinsic != nullptr) && (intrinsic->getIntrinsicID() == llvm::Intrinsic::threadlocal_address))
+        {
+            address = intrinsic->getArgOperand(0);
+        }
+        return llvm::isa<llvm::GlobalVariable>(address) && (address->getName() == "RhpExceptionThrown");
+    }
+
+    // With emulated exception handling, the check of the exception flag follows every call that may throw. A hit in
+    // the cache of the cell calls nothing, and the flag is always clear before a call, so only a miss needs the check.
+    void moveExceptionCheckToMiss(llvm::PHINode* target, llvm::CallBase* site, llvm::BasicBlock* miss)
+    {
+        llvm::BasicBlock* join = target->getParent();
+        auto* flag = llvm::dyn_cast_or_null<llvm::LoadInst>(target->getNextNode());
+        auto* check = (flag != nullptr) ? llvm::dyn_cast_or_null<llvm::ICmpInst>(flag->getNextNode()) : nullptr;
+        auto* branch = (check != nullptr) ? llvm::dyn_cast_or_null<llvm::BranchInst>(check->getNextNode()) : nullptr;
+        if ((branch == nullptr) || !branch->isConditional() || (branch->getCondition() != check) ||
+            (check->getPredicate() != llvm::CmpInst::ICMP_NE) || (check->getOperand(0) != flag) ||
+            !flag->hasOneUse() || !check->hasOneUse() || !isExceptionFlag(flag->getPointerOperand()))
+        {
+            return;
+        }
+
+        llvm::BasicBlock* unwind = branch->getSuccessor(0);
+        llvm::BasicBlock* normal = branch->getSuccessor(1);
+        if (unwind == normal)
+        {
+            return;
+        }
+        for (llvm::PHINode& phi : unwind->phis())
+        {
+            if (phi.getIncomingValueForBlock(join) == target)
+            {
+                return;
+            }
+        }
+
+        Instruction* missEnd = miss->getTerminator();
+        flag->moveBefore(missEnd->getIterator());
+        check->moveBefore(missEnd->getIterator());
+        ir.SetInsertPoint(missEnd);
+        ir.CreateCondBr(check, unwind, join, branch->getMetadata(llvm::LLVMContext::MD_prof));
+        missEnd->eraseFromParent();
+        unwind->replacePhiUsesWith(join, miss);
+        ir.SetInsertPoint(branch);
+        ir.CreateBr(normal);
+        branch->eraseFromParent();
     }
 
     // The array element store helper ("TypeCast.StelemRef") tests for a null store and for an element type that
