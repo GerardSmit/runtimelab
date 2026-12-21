@@ -302,6 +302,8 @@ else
     {
         # AddWasiConfig(), which reads wasi:config/store. The other applications run without "-S config", so they must not import it.
         Test-Application "smoke-test-wasi-config" "SmokeTestWasiConfig" -WasiArgs @("-S", "config", "-S", "config-var=Key=Value", "-S", "config-var=Section__Name=a b=c")
+        # WasiKeyValueCache, an IDistributedCache over wasi:keyvalue/store.
+        Test-Application "smoke-test-wasi-keyvalue" "SmokeTestWasiKeyValue" -WasiArgs @("-S", "keyvalue")
     }
     # The reflection-based JSON resolver with TrimUnusedJsonConverters.
     Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $DehydratesByDefault

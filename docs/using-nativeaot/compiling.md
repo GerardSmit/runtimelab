@@ -117,6 +117,16 @@ IConfiguration configuration = new ConfigurationBuilder().AddWasiConfig().Build(
 
 A `__` in a key separates configuration sections, as in the environment variable provider. Only an application with `WasiConfig=true` imports `wasi:config`. The interface is experimental: the provider uses `wasi:config/store@0.2.0-rc.1`, and it needs preview 2.
 
+## Key-value storage on WASI
+
+Set `WasiKeyValue=true` and reference `Microsoft.Extensions.Caching.Abstractions` to store a distributed cache in the host through `wasi:keyvalue/store` (in Wasmtime: `-S keyvalue`):
+
+```csharp
+services.AddSingleton<IDistributedCache>(new WasiKeyValueCache());
+```
+
+The interface cannot expire values, so `Set` throws `NotSupportedException` for entry options with an absolute or sliding expiration. ASP.NET Core session and output caching set one, so they do not work on top of this cache. Only an application with `WasiKeyValue=true` imports `wasi:keyvalue`. The interface is experimental: the cache uses `wasi:keyvalue/store@0.2.0-draft`, and it needs preview 2.
+
 ## WebAssembly native libraries
 
 To compile a WebAssembly native library that exports a function `Answer`:

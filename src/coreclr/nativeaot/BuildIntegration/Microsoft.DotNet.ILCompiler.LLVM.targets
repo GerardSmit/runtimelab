@@ -18,4 +18,14 @@
     <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)wasi-config.wit" Condition="$(RuntimeIdentifier.StartsWith('wasi'))" />
   </ItemGroup>
 
+  <!-- WasiKeyValue=true compiles WasiKeyValueCache into the application, an IDistributedCache over wasi:keyvalue/store.
+       Only such an application imports wasi:keyvalue. -->
+  <PropertyGroup Condition="'$(WasiKeyValue)' == 'true'">
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(WasiKeyValue)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)WasiKeyValueCache.cs" Visible="false" />
+    <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)wasi-keyvalue.wit" Condition="$(RuntimeIdentifier.StartsWith('wasi'))" />
+  </ItemGroup>
+
 </Project>
