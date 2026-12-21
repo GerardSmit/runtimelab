@@ -701,13 +701,13 @@ void SingleThreadedCompilationContext::InlineRuntimeHelpers()
 }
 
 //------------------------------------------------------------------------
-// AlignTightLoops: Align the innermost loops that make no calls to 32 bytes.
+// AlignTightLoops: Align the innermost loops that make no calls on every iteration to 32 bytes.
 //
 // Notes:
 //    The speed of a loop that is a few instructions long depends on where it starts: the same loop can run 50%
 //    slower when it straddles the boundary of the instruction fetch window of the CPU. LLVM aligns loops to at
 //    most 16 bytes, and not always. The JIT of the CLR aligns hot loops to 32 bytes for the same reason. Loops
-//    with calls (such as those that poll for a GC) run for longer than the fetch of their instructions.
+//    with a call on every iteration run for longer than the fetch of their instructions.
 //
 void SingleThreadedCompilationContext::AlignTightLoops()
 {
@@ -738,17 +738,27 @@ void SingleThreadedCompilationContext::AlignTightLoops()
                 continue;
             }
 
+            llvm::BasicBlock* latch = loop->getLoopLatch();
+            if (latch == nullptr)
+            {
+                continue;
+            }
+
             bool hasCalls = false;
             for (llvm::BasicBlock* block : loop->blocks())
             {
+                // A call that the loop does not make on every iteration, such as the slow path of a GC poll or of
+                // an inlined method, leaves the loop as short as it is without it.
+                if (AlignLoopsWithRareCalls && !domTree.dominates(block, latch))
+                {
+                    continue;
+                }
                 for (llvm::Instruction& inst : *block)
                 {
                     hasCalls |= llvm::isa<llvm::CallBase>(inst) && !llvm::isa<llvm::IntrinsicInst>(inst);
                 }
             }
-
-            llvm::BasicBlock* latch = loop->getLoopLatch();
-            if (hasCalls || (latch == nullptr))
+            if (hasCalls)
             {
                 continue;
             }
@@ -761,7 +771,9 @@ void SingleThreadedCompilationContext::AlignTightLoops()
             // LLVM only pads the entry of a loop that it expects to run for some time, unlike the loop "align"
             // metadata suggests. The static estimate of the JIT for a loop that tests for a value in memory is a
             // few iterations, and it can even take the body for a block that never runs. Say that the branches
-            // of the loop go on with it, unless the JIT is certain that they do.
+            // of the loop go on with it, unless the JIT is certain that they do. The vectorized loop gets the
+            // estimate divided by the number of elements it handles at once, up to 32 on these targets, and it
+            // has to stay hot as well.
             for (llvm::BasicBlock* block : loop->blocks())
             {
                 auto* condBranch = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
@@ -784,9 +796,9 @@ void SingleThreadedCompilationContext::AlignTightLoops()
                 }
                 uint64_t continueWeight = continuesOnTrue ? trueWeight : falseWeight;
                 uint64_t exitWeight     = continuesOnTrue ? falseWeight : trueWeight;
-                if (continueWeight < 15 * exitWeight)
+                if (continueWeight < 127 * exitWeight)
                 {
-                    uint32_t weights[] = {continuesOnTrue ? 31u : 1u, continuesOnTrue ? 1u : 31u};
+                    uint32_t weights[] = {continuesOnTrue ? 255u : 1u, continuesOnTrue ? 1u : 255u};
                     condBranch->setMetadata(llvm::LLVMContext::MD_prof,
                                             llvm::MDBuilder(context).createBranchWeights(weights));
                 }
