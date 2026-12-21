@@ -368,6 +368,8 @@ public:
     bool GuardGcPolls = false;
     // Check the shadow stack only on the paths that pass it on, see "sinkShadowStackOverflowCheck".
     bool SinkShadowStackCheck = true;
+    // Remove the null checks of addresses that are proved to stay above the null region, see "ProvenAddressChecks".
+    bool ProvenAddressChecks = false;
     // The CPU and the features that all of the functions are compiled for. Empty for the target's default.
     std::string TargetCpu;
     std::string TargetFeatures;
