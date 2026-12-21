@@ -435,8 +435,10 @@ public static partial class Program
             }
         }
 
-        Console.WriteLine($"  Background GCs: {backgroundGCs}");
-        return failures == 0 && backgroundGCs == 5;
+        // Under GC stress the runtime collects at almost every safe point, and a requested background GC can be
+        // skipped or run as a blocking GC, so only require that at least one ran.
+        Console.WriteLine($"  Background GCs: {backgroundGCs}, lost or corrupted objects: {failures}");
+        return failures == 0 && backgroundGCs > 0;
     }
 
     // A thread in a loop without calls or allocations must still let the GC suspend it.

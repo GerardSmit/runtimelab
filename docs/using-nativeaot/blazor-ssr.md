@@ -92,7 +92,7 @@ The first failure of each target when running the full pipeline, in the order th
 | Default antiforgery services (`UseAntiforgery()`) | the `GetAndStoreTokens` call of every Razor component request creates a data protection key: `FileSystemXmlRepository` needs a writable `/tmp`, and the ephemeral provider needs AES | `PlatformNotSupportedException: Algorithm 'Aes' is not supported on this platform` (`ManagedAuthenticatedEncryptor`) | the same as Node.js |
 | Host started in the global scope | n/a | n/a | `Disallowed operation called within global scope` (random values); build the host in the first request |
 
-- **Kestrel and `WebApplication.Run()`**: the single-threaded runtime cannot start threads, and the targets have no inbound sockets to listen on: a Worker receives requests from the `fetch` handler, and Node.js and WASI hosts hand requests to the module through their own APIs. Use a server that takes the requests from the host, as above. A packaged server for each host is tracked in issue #535.
+- **Kestrel and `WebApplication.Run()`**: the single-threaded runtime cannot start threads, and the targets have no inbound sockets to listen on: a Worker receives requests from the `fetch` handler, and Node.js and WASI hosts hand requests to the module through their own APIs. Use a server that takes the requests from the host: on Node.js and Cloudflare Workers, the one of `DotNetJsAspNetCoreServer` (see [ASP.NET Core on a JavaScript host](aspnetcore-server.md)); on WASI, one like the smoke test's.
 - **Antiforgery and data protection**: AES is not supported on `browser-wasm` and `wasi-wasm`, so the default `IAntiforgery` fails on the first Razor component request, even for a page without a form. The smoke test registers an `IAntiforgery` that never protects a token and disables the antiforgery check of the endpoint. A page with a form cannot be posted back safely until AES works (issue #537).
 - **Shared framework reference**: the project needs the extra target that references the implementation assemblies (issue #536).
 - **SignalR, Blazor Server circuits and interactive server components**: they need `Microsoft.AspNetCore.SignalR` and `Components.Server` (`CircuitHost`, `ComponentHub`), which run on the ASP.NET Core host, a connection transport and threads. The framework pieces that a custom host would need (`RemoteRenderer`, `CircuitHost`) are internal to `Components.Server`. Issue #534.
@@ -100,7 +100,7 @@ The first failure of each target when running the full pipeline, in the order th
 
 ## Open
 
-- A packaged `IServer` for the Workers `fetch` handler, Node.js and the WASI incoming handler: issue #535.
+- A server for the incoming HTTP handler of WASI.
 - AES, for the default antiforgery and data protection services: issue #537.
 - The runtime pack of the shared framework for the WebAssembly targets: issue #536.
 - Interactive server components over SignalR: issue #534.

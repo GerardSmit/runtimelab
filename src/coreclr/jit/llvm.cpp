@@ -16,6 +16,7 @@
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/MDBuilder.h"
+#include "llvm/Support/CodeGen.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/IR/Verifier.h"
@@ -1025,6 +1026,12 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     context->Module.setSourceFileName(llvm::sys::path::filename(path));
     context->Module.setTargetTriple(llvm::Triple(triple));
     context->Module.setDataLayout(dataLayout);
+    // NAOT-LLVM: The code is compiled as position-independent. Without the flag, the stack protector guard of AArch64 Linux
+    // (a global of libc) is addressed directly, which a position-independent link cannot resolve.
+    if (context->Module.getTargetTriple().isOSBinFormatELF())
+    {
+        context->Module.addModuleFlag(llvm::Module::Max, "PIC Level", llvm::PICLevel::BigPIC);
+    }
 
     // The native runtime can resume at a recorded callbr destination only on
     // platforms where the matching fault table and context handler are available.
@@ -1045,6 +1052,10 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
         // These systems also keep the top of the address space out of reach, so a small step up from an
         // address that was accessed cannot wrap around into the null region.
         context->ProvenAddressChecks = g_jitHost->getIntConfigValue("JitLlvmProvenAddressChecks", 1) != 0;
+        context->ProvenAddressLoopEntry = g_jitHost->getIntConfigValue("JitLlvmProvenAddressLoopEntry", 1) != 0;
+        // For the same reason, an address that keeps moving by small steps reaches unmapped memory before its
+        // 32-bit counter can wrap around, so such a loop ends or faults.
+        context->BoundedAddressLoops = g_jitHost->getIntConfigValue("JitLlvmBoundedAddressLoops", 1) != 0;
     }
 
     extern ICorJitHost* g_jitHost;

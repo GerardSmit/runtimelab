@@ -370,6 +370,11 @@ public:
     bool SinkShadowStackCheck = true;
     // Remove the null checks of addresses that are proved to stay above the null region, see "ProvenAddressChecks".
     bool ProvenAddressChecks = false;
+    // Also use the checks that passed, and check the pointer of a loop only on entry, see "ProvenAddressChecks".
+    bool ProvenAddressLoopEntry = false;
+    // On 32-bit targets, also treat loops that step the address of an access by small steps as bounded, see
+    // "isBoundedLoopWithoutCalls".
+    bool BoundedAddressLoops = false;
     // Also align the loops whose calls are on conditional paths, see "AlignTightLoops".
     bool AlignLoopsWithRareCalls = true;
     // Test the cache of a dispatch cell inline and call the resolver only on a miss, see "inlineDispatch".
@@ -595,6 +600,8 @@ private:
     Type* getLlvmTypeForStruct(CORINFO_CLASS_HANDLE structHandle);
     Type* getLlvmTypeForVarType(var_types type);
     Type* getLlvmTypeForLclVar(LclVarDsc* varDsc);
+    CORINFO_CLASS_HANDLE getParamClass(unsigned lclNum);
+    Type* getLlvmTypeForParam(unsigned lclNum);
     Type* getLlvmTypeForCorInfoType(CorInfoType corInfoType, CORINFO_CLASS_HANDLE classHnd);
 
     unsigned getElementSize(CORINFO_CLASS_HANDLE fieldClassHandle, CorInfoType corInfoType);

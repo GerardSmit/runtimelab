@@ -5,6 +5,7 @@
 // compiled wrongly with LLVM. Each case is the reduced program of one bug.
 
 using System;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
@@ -16,6 +17,8 @@ internal static class Program
     {
         WideVectorNextToReference();
         FinallyAtEndOfLoop();
+        StackObjectInStructParameter();
+        StackArrayLength();
 
         Console.WriteLine(s_failures == 0 ? "PASSED" : $"{s_failures} checks FAILED");
         return s_failures == 0 ? 100 : 1;
@@ -111,5 +114,129 @@ internal static class Program
         }
 
         Check(s_touched == 3, $"sum of the touched values: {s_touched}");
+    }
+
+    // Object stack allocation gives a struct parameter that may point to a stack object a layout without GC
+    // pointers. The LLVM signature of the method was built from that layout ("[8 x i8]" instead of "ptr"), while
+    // callers use the signature of the call, so every later argument was read from the wrong place. The call is
+    // virtual so that the method's module has no direct call that declares it first.
+    private sealed class Box
+    {
+        public uint Value;
+        public Box(uint value) => Value = value;
+    }
+
+    private struct BoxHolder
+    {
+        public Box Box;
+        public BoxHolder(Box box) => Box = box;
+    }
+
+    private abstract class Replacer
+    {
+        public Box First;
+        public Vector128<ushort> Result;
+
+        public abstract Vector128<ushort> Replace(BoxHolder[] holders, BoxHolder holder, ref Box[][] boxes, ref sbyte value);
+    }
+
+    private sealed class StackReplacer : Replacer
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public override Vector128<ushort> Replace(BoxHolder[] holders, BoxHolder holder, ref Box[][] boxes, ref sbyte value)
+        {
+            if (First.Value == holders.Length)
+            {
+                s_replacedVector = Vector128.Create(-5690548393415364336L, (long)((ushort)(byte)(125 | value) * 0));
+            }
+
+            holder.Box = new Box(906029638U);
+            s_replacedLength = boxes[0].Length;
+            return Result;
+        }
+    }
+
+    private sealed class OtherReplacer : Replacer
+    {
+        public override Vector128<ushort> Replace(BoxHolder[] holders, BoxHolder holder, ref Box[][] boxes, ref sbyte value) => default;
+    }
+
+    private static Vector128<long> s_replacedVector;
+    private static int s_replacedLength;
+    private static Box[][] s_boxes = new Box[][] { new Box[] { new Box(1), new Box(2) } };
+    private static sbyte s_replacedValue = 4;
+    private static Replacer[] s_replacers =
+        { new OtherReplacer(), new StackReplacer { First = new Box(5), Result = Vector128.Create((ushort)7) } };
+
+    private static void StackObjectInStructParameter()
+    {
+        Vector128<ushort> result =
+            s_replacers[1].Replace(new BoxHolder[1], new BoxHolder(new Box(0)), ref s_boxes, ref s_replacedValue);
+        Check(s_replacedLength == 2, $"length of the array behind the argument after the struct: {s_replacedLength}");
+        Check(result == Vector128.Create((ushort)7), $"result: {result}");
+    }
+
+    // The JIT allocates both byte arrays on the stack, where the method itself stores their lengths. The length load
+    // of the bounds check was marked as a load of immutable memory, as for an array on the GC heap, so LLVM removed
+    // the store of the length and the check read what was on the stack before.
+    private static int s_checksum;
+    private static Vector<uint>[] s_vectors = new Vector<uint>[] { Vector128.CreateScalar(1802932878U).AsVector() };
+    private static sbyte[][][][] s_jagged = new sbyte[][][][] { new sbyte[][][] { new sbyte[][] { new sbyte[] { -128 } } } };
+    private static uint s_value1 = 3239805871U;
+    private static uint s_value2 = 1U;
+    private static bool s_replaceArray = true;
+    private static sbyte s_value3 = 126;
+    private static Vector128<long> s_result = Vector128.Create(9157568141577812520L, -8590881765712150914L);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Checksum<T>(T value) => s_checksum++;
+
+    // Overwrites the stack below the caller, so that an unwritten array length reads as 0.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ClearStack()
+    {
+        Span<int> span = stackalloc int[512];
+        span.Clear();
+        return span[3];
+    }
+
+    private static void StackArrayLength()
+    {
+        ClearStack();
+        try
+        {
+            CreateStackArrays(ref s_vectors[0]);
+        }
+        catch (IndexOutOfRangeException)
+        {
+            Check(false, "the length of the array was not stored");
+        }
+    }
+
+    private static Vector128<long> CreateStackArrays(ref Vector<uint> vector)
+    {
+        if (!(s_jagged[0][0][0][0] != (ushort)0))
+        {
+            s_value1 = (uint)(-s_value2++);
+            int[][][,] arrays = new int[][][,]
+            {
+                new int[][,] { new int[,] { { -2 } }, new int[,] { { 871971236 } } },
+                new int[][,] { new int[,] { { 1513663116 - 1707483991 }, { 1290113970 } } }
+            };
+            Checksum(arrays[0][0][0, 0]);
+        }
+
+        byte[] bytes = new byte[] { 146, 1, 100 };
+        if (s_replaceArray)
+        {
+            s_value3 = s_value3++;
+            bytes = new byte[] { 0 };
+            bytes[0] = 1;
+            bytes[0] = bytes[0];
+        }
+
+        Checksum(vector);
+        Checksum(bytes[0]);
+        return s_result;
     }
 }

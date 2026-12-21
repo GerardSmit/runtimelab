@@ -1045,7 +1045,7 @@ void Llvm::Compile()
                                  ? root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX)
                                  : nullptr;
         uint64_t threshold = _compiler->compMaxUncheckedOffsetForNullObject + 1;
-        ProvenAddressChecks(root.LlvmFunction, shadowStack).Remove(threshold);
+        ProvenAddressChecks(root.LlvmFunction, shadowStack).Remove(threshold, m_context->ProvenAddressLoopEntry);
     }
     if (m_context->GuardGcPolls)
     {
@@ -1476,6 +1476,11 @@ void Llvm::initializeLocals()
                     {
                         initValue = reinterpretStructValue(initValue, lclLlvmType);
                     }
+                }
+                else if (initValue->getType() != lclLlvmType)
+                {
+                    // A struct local whose layout object stack allocation replaced (see "getParamClass").
+                    initValue = reinterpretStructValue(initValue, lclLlvmType);
                 }
                 break;
             case ValueInitKind::Zero:
@@ -4186,6 +4191,29 @@ static bool isImmutableMemory(GenTreeIndir* indir)
 }
 
 //------------------------------------------------------------------------
+// isHeapObjectAccess: Is the base of an indirection's address an object
+//    reference, i. e. an object on the GC heap?
+//
+// Notes:
+//    An object that the JIT allocates on the stack is a local of the
+//    method, addressed by a native int or a byref. The method itself
+//    writes its header, and in a loop it writes it again for every new
+//    object, so its length is not immutable memory for LLVM.
+//
+static bool isHeapObjectAccess(Compiler* compiler, GenTreeIndir* indir)
+{
+    GenTree* base = indir->Addr();
+    if (base->OperIs(GT_LEA))
+    {
+        base = base->AsAddrMode()->Base();
+    }
+
+    target_ssize_t offset;
+    compiler->gtPeelOffsets(&base, &offset);
+    return (base != nullptr) && base->TypeIs(TYP_REF);
+}
+
+//------------------------------------------------------------------------
 // annotateIndirLoad: Describe what the JIT knows about the loaded value.
 //
 // Arguments:
@@ -4215,7 +4243,8 @@ void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
     bool isLoadInst = llvm::isa<llvm::LoadInst>(load);
     bool isArrayLength   = false;
     bool isArrayMetadata = m_arrayLengthLoads.Lookup(indir, &isArrayLength);
-    if (isLoadInst && ((indir->IsInvariantLoad() && isImmutableMemory(indir)) || isArrayMetadata))
+    if (isLoadInst && ((indir->IsInvariantLoad() && isImmutableMemory(indir)) ||
+                       (isArrayMetadata && isHeapObjectAccess(_compiler, indir))))
     {
         load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(context, {}));
     }
@@ -5865,10 +5894,10 @@ FunctionType* Llvm::createFunctionType()
         if (varDsc->lvIsParam)
         {
             assert(varDsc->lvLlvmArgNum != BAD_LLVM_ARG_NUM);
-            Type* type = getLlvmTypeForLclVar(varDsc);
+            Type* type = getLlvmTypeForParam(i);
             if (_compiler->opts.IsReversePInvoke() && varDsc->TypeIs(TYP_STRUCT))
             {
-                CORINFO_CLASS_HANDLE cls = varDsc->GetLayout()->GetClassHandle();
+                CORINFO_CLASS_HANDLE cls = getParamClass(i);
                 CorInfoType abi = GetStructAbiType(cls, vectorCall ? CORINFO_LLVM_VECTORCALL_ARG : CORINFO_LLVM_NATIVE_ARG);
                 type = getLlvmAbiType(abi, cls, vectorCall);
             }
