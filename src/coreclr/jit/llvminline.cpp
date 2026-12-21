@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 #include "llvm.h"
+#include "llvmconsole.h"
 
 // TODO-LLVM-Upstream: figure out how to fix these warnings in LLVM headers.
 #pragma warning(push)
@@ -12,10 +13,14 @@
 #pragma push_macro("__valid")
 #undef __valid
 #include "llvm/ADT/MapVector.h"
+#include "llvm/Analysis/LoopInfo.h"
 #include "llvm/IR/Dominators.h"
 #pragma pop_macro("__valid")
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/MDBuilder.h"
+#include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #pragma warning(pop)
+#include "llvmjitassert.h"
 
 // Use the offsets checked by the target runtime's AsmOffsetsVerify.cpp. The compiler
 // process and the target may have different pointer widths.
@@ -71,7 +76,7 @@ class RuntimeHelpers
         return fn->getArg(static_cast<unsigned>(fn->arg_size() - 1));
     }
 
-    Function* redirect(Function* helper, bool takesThread = false, bool redirectAll = true)
+    Function* redirect(Function* helper, bool takesThread = false, bool redirectAll = true, bool shareAllocations = false)
     {
         FunctionType* type = helper->getFunctionType();
         if (takesThread)
@@ -88,11 +93,27 @@ class RuntimeHelpers
         };
         if (redirectAll && takesThread)
         {
+            llvm::DenseMap<Function*, unsigned> sites;
+            if (shareAllocations)
+            {
+                for (llvm::Use& use : helper->uses())
+                {
+                    if (isCall(use))
+                        sites[llvm::cast<llvm::CallBase>(use.getUser())->getFunction()]++;
+                }
+            }
             for (llvm::Use& use : helper->uses())
             {
                 if (isCall(use))
                 {
-                    threadCalls.push_back({llvm::cast<llvm::CallBase>(use.getUser()), fn});
+                    auto* call = llvm::cast<llvm::CallBase>(use.getUser());
+                    Function* caller = call->getFunction();
+                    // Share repeated expansions in size builds. Keep the inline
+                    // fast path for isolated allocations and hot callers.
+                    if (shareAllocations && caller->hasOptSize() && !caller->hasFnAttribute(llvm::Attribute::Hot) &&
+                        sites.lookup(caller) >= 2)
+                        continue;
+                    threadCalls.push_back({call, fn});
                 }
             }
         }
@@ -379,7 +400,10 @@ class RuntimeHelpers
         }
         // Group direct EEType references by physical size. Retarget only the
         // original sites so the specialized slow paths still call the runtime.
-        Function* fn = redirect(helper, /* takesThread */ true);
+        const auto& triple = module.getTargetTriple();
+        bool share = (JitConfig.LlvmConsoleOz() != 0) &&
+                     (IsHorizonTarget(triple, true) || (JitConfig.LlvmMovableCode() != 0));
+        Function* fn = redirect(helper, /* takesThread */ true, /* redirectAll */ true, share);
         if (!array && !compactSizes.empty())
         {
             llvm::DenseMap<unsigned, Function*> stubs;
@@ -559,6 +583,160 @@ public:
     {
     }
 
+    // Test the cell's own cache inline, as the dispatch stubs of the other platforms do first, and call the
+    // resolver only on a miss. The hit then costs one indirect call, where RyuJIT makes one call through the
+    // stub of the cell. This also covers the cells of shared generic code, which are loaded from a generic
+    // dictionary and cannot get a typed stub. Code optimized for size keeps the single call to the resolver.
+    void inlineDispatch()
+    {
+        Function* resolver = module.getFunction("RhpResolveInterfaceDispatch");
+        if (resolver == nullptr)
+        {
+            return;
+        }
+
+        llvm::SmallVector<llvm::CallBase*, 16> sites;
+        for (auto* user : resolver->users())
+        {
+            auto* site = llvm::dyn_cast<llvm::CallBase>(user);
+            if ((site != nullptr) && llvm::isa<llvm::CallInst, llvm::InvokeInst>(site) &&
+                (site->getCalledFunction() == resolver) && (site->arg_size() == 3) &&
+                !site->getFunction()->hasOptSize())
+            {
+                sites.push_back(site);
+            }
+        }
+
+        // The ARM9 has no atomic instructions and runs one thread at a time: volatile loads keep the order.
+        bool atomic = GetConsoleCpu(module.getTargetTriple()) != ConsoleCpu::Arm9;
+        llvm::MDNode* likely = llvm::MDBuilder(module.getContext()).createLikelyBranchWeights();
+        llvm::MDNode* invariant = llvm::MDNode::get(module.getContext(), {});
+        llvm::Align alignment(TARGET_POINTER_SIZE);
+        for (auto* site : sites)
+        {
+            Value* obj = site->getArgOperand(1);
+            Value* cell = site->getArgOperand(2);
+            ir.SetInsertPoint(site);
+            // The managed side publishes the code before the type (see "RhpResolveInterfaceDispatch").
+            auto* cachedType = ir.CreateAlignedLoad(ptr, cell, alignment);
+            auto* type = ir.CreateAlignedLoad(ptr, obj, alignment);
+            type->setMetadata(llvm::LLVMContext::MD_invariant_load, invariant);
+            Instruction* hitEnd;
+            Instruction* missEnd;
+            llvm::SplitBlockAndInsertIfThenElse(ir.CreateICmpEQ(cachedType, type), site->getIterator(), &hitEnd,
+                                                &missEnd, likely);
+
+            ir.SetInsertPoint(hitEnd);
+            auto* code = ir.CreateAlignedLoad(ptr, offset(cell, TARGET_POINTER_SIZE), alignment);
+            if (atomic)
+            {
+                cachedType->setAtomic(llvm::AtomicOrdering::Acquire);
+            }
+            else
+            {
+                cachedType->setVolatile(true);
+                code->setVolatile(true);
+            }
+
+            // The resolver call moves to the miss block. Its old block joins the two paths.
+            llvm::BasicBlock* join = site->getParent();
+            llvm::BasicBlock* miss = missEnd->getParent();
+            site->moveBefore(missEnd->getIterator());
+            if (auto* invoke = llvm::dyn_cast<llvm::InvokeInst>(site))
+            {
+                missEnd->eraseFromParent();
+                ir.SetInsertPoint(join);
+                ir.CreateBr(invoke->getNormalDest());
+                invoke->setNormalDest(join);
+                invoke->getUnwindDest()->replacePhiUsesWith(join, miss);
+            }
+            ir.SetInsertPoint(join, join->begin());
+            llvm::PHINode* target = ir.CreatePHI(ptr, 2);
+            site->replaceAllUsesWith(target);
+            target->addIncoming(code, hitEnd->getParent());
+            target->addIncoming(site, miss);
+        }
+    }
+
+    // The array element store helper ("TypeCast.StelemRef") tests for a null store and for an element type that
+    // matches the type of the stored object exactly, before it falls back to the cast cache. Do the same inline,
+    // so that the common stores need neither a call nor a frame, and let the helper handle everything else,
+    // including the null array and the index out of range that it throws for.
+    // TODO-LLVM: IR copy of the fast paths of the managed helper, kept in sync by hand; remove once the helper
+    // bitcode can be inlined directly. See issue #400.
+    // Keep in sync with "StelemRef" in Runtime.Base\src\System\Runtime\TypeCast.cs.
+    void arrayElementStore()
+    {
+        Function* helper = module.getFunction("S_P_CoreLib_System_Runtime_TypeCast__StelemRef");
+        Function* assign = module.getFunction("RhpAssignRef.inline");
+        // The inlined fast path adds code to every array element store, which a WebAssembly module pays for
+        // in size, while its call is cheap there.
+        if (module.getTargetTriple().isWasm() || (helper == nullptr) || (assign == nullptr) || (helper->arg_size() != 4) ||
+            !helper->getReturnType()->isVoidTy() || !helper->getArg(0)->getType()->isPointerTy() ||
+            !helper->getArg(1)->getType()->isPointerTy() || (helper->getArg(2)->getType() != sizeType) ||
+            !helper->getArg(3)->getType()->isPointerTy())
+        {
+            return;
+        }
+
+        // The method table of "object[]" of this image, which any object can be stored into.
+        Value* objectArrayType = module.getOrInsertGlobal("__MethodTable___Array<Object>", ir.getInt8Ty());
+        Function* fn = redirect(helper);
+        fn->setAttributes(helper->getAttributes());
+        fn->addFnAttr(llvm::Attribute::AlwaysInline);
+        fn->setCallingConv(helper->getCallingConv());
+        Value* shadowStack = fn->getArg(0);
+        Value* array = fn->getArg(1);
+        Value* index = fn->getArg(2);
+        Value* obj = fn->getArg(3);
+
+        auto* slow = block(fn, "slow");
+        auto* bounds = block(fn, "bounds");
+        auto* storeNull = block(fn, "storenull");
+        auto* typed = block(fn, "typed");
+        auto* notExact = block(fn, "notexact");
+        auto* write = block(fn, "write");
+        llvm::MDNode* likely = llvm::MDBuilder(module.getContext()).createLikelyBranchWeights();
+        llvm::Align align(TARGET_POINTER_SIZE);
+
+        ir.CreateCondBr(ir.CreateIsNotNull(array), bounds, slow, likely);
+        ir.SetInsertPoint(bounds);
+        Value* length = inRegion(ir.CreateLoad(ir.getInt32Ty(), offset(array, Array_m_Length)), LlvmMemoryRegion::Heap);
+        Value* element = ir.CreateGEP(ptr, offset(array, 2 * TARGET_POINTER_SIZE), index);
+        auto* nullCheck = block(fn, "nullcheck");
+        ir.CreateCondBr(ir.CreateICmpULT(index, ir.CreateZExt(length, sizeType)), nullCheck, slow, likely);
+        ir.SetInsertPoint(nullCheck);
+        ir.CreateCondBr(ir.CreateIsNull(obj), storeNull, typed);
+
+        ir.SetInsertPoint(storeNull);
+        inRegion(ir.CreateAlignedStore(llvm::Constant::getNullValue(ptr), element, align), LlvmMemoryRegion::Heap);
+        ir.CreateRetVoid();
+
+        ir.SetInsertPoint(typed);
+        // The method table of an object, and what it refers to, never change.
+        auto invariant = [this](llvm::LoadInst* load) {
+            load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(module.getContext(), {}));
+            return inRegion(load, LlvmMemoryRegion::Heap);
+        };
+        Value* arrayType = invariant(ir.CreateLoad(ptr, array));
+        // "RelatedParameterType" follows the flags and the base size of the method table.
+        Value* elementType = invariant(ir.CreateLoad(ptr, offset(arrayType, 8)));
+        Value* objType = invariant(ir.CreateLoad(ptr, obj));
+        ir.CreateCondBr(ir.CreateICmpEQ(elementType, objType), write, notExact, likely);
+
+        ir.SetInsertPoint(notExact);
+        ir.CreateCondBr(ir.CreateICmpEQ(arrayType, objectArrayType), write, slow);
+
+        ir.SetInsertPoint(write);
+        ir.CreateCall(assign, {element, obj});
+        ir.CreateRetVoid();
+
+        ir.SetInsertPoint(slow);
+        llvm::CallInst* call = ir.CreateCall(helper, {shadowStack, array, index, obj});
+        call->setCallingConv(helper->getCallingConv());
+        ir.CreateRetVoid();
+    }
+
     void emit()
     {
         dispatch();
@@ -569,8 +747,15 @@ public:
             reverseTransitionReturn();
         }
 #endif
+        Function* elementStore = module.getFunction("S_P_CoreLib_System_Runtime_TypeCast__StelemRef");
+        if (elementStore != nullptr)
+        {
+            // The inline element store needs the inline barrier even where nothing else calls it.
+            module.getOrInsertFunction("RhpAssignRef", FunctionType::get(ir.getVoidTy(), {ptr, ptr}, false));
+        }
         barrier("RhpAssignRef", false);
         barrier("RhpCheckedAssignRef", true);
+        arrayElementStore();
         // The Windows x86 runtime uses fastcall for the GC wait helper.
         if (!(module.getTargetTriple().isOSWindows() && (TARGET_POINTER_SIZE == 4)))
         {
@@ -589,4 +774,116 @@ public:
 void SingleThreadedCompilationContext::InlineRuntimeHelpers()
 {
     RuntimeHelpers(*this).emit();
+}
+
+void SingleThreadedCompilationContext::InlineInterfaceDispatch()
+{
+    RuntimeHelpers(*this).inlineDispatch();
+}
+
+//------------------------------------------------------------------------
+// AlignTightLoops: Align the innermost loops that make no calls on every iteration to 32 bytes.
+//
+// Notes:
+//    The speed of a loop that is a few instructions long depends on where it starts: the same loop can run 50%
+//    slower when it straddles the boundary of the instruction fetch window of the CPU. LLVM aligns loops to at
+//    most 16 bytes, and not always. The JIT of the CLR aligns hot loops to 32 bytes for the same reason. Loops
+//    with a call on every iteration run for longer than the fetch of their instructions.
+//
+void SingleThreadedCompilationContext::AlignTightLoops()
+{
+    if (!Module.getTargetTriple().isX86())
+    {
+        return;
+    }
+
+    llvm::LLVMContext& context = Module.getContext();
+    llvm::Metadata* align[] = {llvm::MDString::get(context, "llvm.loop.align"),
+                               llvm::ConstantAsMetadata::get(
+                                   llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 32))};
+    llvm::MDNode* alignment = llvm::MDNode::get(context, align);
+
+    for (Function& function : Module)
+    {
+        if (function.isDeclaration())
+        {
+            continue;
+        }
+
+        llvm::DominatorTree domTree(function);
+        llvm::LoopInfo loops(domTree);
+        for (llvm::Loop* loop : loops.getLoopsInPreorder())
+        {
+            if (!loop->isInnermost() || (loop->getLoopID() != nullptr))
+            {
+                continue;
+            }
+
+            llvm::BasicBlock* latch = loop->getLoopLatch();
+            if (latch == nullptr)
+            {
+                continue;
+            }
+
+            bool hasCalls = false;
+            for (llvm::BasicBlock* block : loop->blocks())
+            {
+                // A call that the loop does not make on every iteration, such as the slow path of a GC poll or of
+                // an inlined method, leaves the loop as short as it is without it.
+                if (AlignLoopsWithRareCalls && !domTree.dominates(block, latch))
+                {
+                    continue;
+                }
+                for (llvm::Instruction& inst : *block)
+                {
+                    hasCalls |= llvm::isa<llvm::CallBase>(inst) && !llvm::isa<llvm::IntrinsicInst>(inst);
+                }
+            }
+            if (hasCalls)
+            {
+                continue;
+            }
+
+            llvm::MDNode* loopId = llvm::MDNode::getDistinct(context, {nullptr, alignment});
+            loopId->replaceOperandWith(0, loopId);
+            llvm::Instruction* branch = latch->getTerminator();
+            branch->setMetadata(llvm::LLVMContext::MD_loop, loopId);
+
+            // LLVM only pads the entry of a loop that it expects to run for some time, unlike the loop "align"
+            // metadata suggests. The static estimate of the JIT for a loop that tests for a value in memory is a
+            // few iterations, and it can even take the body for a block that never runs. Say that the branches
+            // of the loop go on with it, unless the JIT is certain that they do. The vectorized loop gets the
+            // estimate divided by the number of elements it handles at once, up to 32 on these targets, and it
+            // has to stay hot as well.
+            for (llvm::BasicBlock* block : loop->blocks())
+            {
+                auto* condBranch = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
+                if ((condBranch == nullptr) || !condBranch->isConditional() ||
+                    (loop->contains(condBranch->getSuccessor(0)) == loop->contains(condBranch->getSuccessor(1))))
+                {
+                    continue;
+                }
+
+                bool     continuesOnTrue = loop->contains(condBranch->getSuccessor(0));
+                uint64_t trueWeight      = 1;
+                uint64_t falseWeight     = 1;
+                if (llvm::MDNode* prof = condBranch->getMetadata(llvm::LLVMContext::MD_prof))
+                {
+                    if (prof->getNumOperands() == 3)
+                    {
+                        trueWeight  = llvm::mdconst::extract<llvm::ConstantInt>(prof->getOperand(1))->getZExtValue();
+                        falseWeight = llvm::mdconst::extract<llvm::ConstantInt>(prof->getOperand(2))->getZExtValue();
+                    }
+                }
+                uint64_t continueWeight = continuesOnTrue ? trueWeight : falseWeight;
+                uint64_t exitWeight     = continuesOnTrue ? falseWeight : trueWeight;
+                if (continueWeight < 127 * exitWeight)
+                {
+                    uint32_t weights[] = {continuesOnTrue ? 255u : 1u, continuesOnTrue ? 1u : 255u};
+                    condBranch->setMetadata(llvm::LLVMContext::MD_prof,
+                                            llvm::MDBuilder(context).createBranchWeights(weights));
+                }
+            }
+        }
+    }
 }

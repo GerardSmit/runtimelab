@@ -14,8 +14,9 @@
 // "localloc" and locals that are not GC references, and the shadow stack, which grows up and holds the GC
 // references, so that the GC can scan it. Code generated for managed methods checks both against these limits
 // and calls "RhpFailFastForStackOverflow" when one would overflow, see "emitShadowStackOverflowCheck" and
-// "emitNativeStackOverflowCheck" in the LLVM JIT. Code that runs before a thread is attached does not use the
-// shadow stack, so the limits are always set when generated code reads them.
+// "emitNativeStackOverflowCheck" in the LLVM JIT. On native targets, small shadow frames rely on the no-access
+// region at the end of the shadow stack instead, see "isShadowFrameProbedByGuardPage". Code that runs before a
+// thread is attached does not use the shadow stack, so the limits are always set when generated code reads them.
 //
 extern "C" thread_local void* RhpShadowStackLimit = nullptr;
 extern "C" thread_local void* RhpNativeStackLimit = nullptr;
@@ -40,7 +41,14 @@ void DestroyLlvmExceptionStack();
 // limit: it stores to the end of its frame (see "emitShadowStackOverflowCheck" in the JIT), which faults in
 // this region once the frame no longer fits. The region is larger than the biggest frame that relies on it,
 // and "IsStackFault" in "HardwareExceptions.cpp" reports a fault in it as a stack overflow.
+#if defined(TARGET_EMBEDDED) && !defined(TARGET_SWITCH)
+// The consoles compile managed code for a target without guard pages, which checks every frame against the limit
+// (see "ShadowStackGuardPage" in the JIT), and most of them cannot protect a page of their flat memory window. The
+// region would only take 64 KiB of the window per thread.
+static const size_t SHADOW_STACK_PROBE_GUARD_SIZE = 0;
+#else
 static const size_t SHADOW_STACK_PROBE_GUARD_SIZE = 64 * 1024;
+#endif
 
 // Leave the no-access region beyond the space reserved for writes that may precede the
 // JIT's overflow check. The stack of a thread created by native code need not be
@@ -82,8 +90,9 @@ void Thread::InitializeShadowStack()
     size_t mappingSize = GetShadowStackMappingSize(stackSize);
     m_pShadowStackBottom = (uint8_t*)PalVirtualAlloc(mappingSize, PAGE_READWRITE);
     if (m_pShadowStackBottom == nullptr ||
-        !PalVirtualProtect(m_pShadowStackBottom + mappingSize - SHADOW_STACK_PROBE_GUARD_SIZE,
-                           SHADOW_STACK_PROBE_GUARD_SIZE, PAGE_NOACCESS))
+        (SHADOW_STACK_PROBE_GUARD_SIZE != 0 &&
+         !PalVirtualProtect(m_pShadowStackBottom + mappingSize - SHADOW_STACK_PROBE_GUARD_SIZE,
+                            SHADOW_STACK_PROBE_GUARD_SIZE, PAGE_NOACCESS)))
 #endif
     {
         RhFailFast();
@@ -133,7 +142,12 @@ extern "C" NOINLINE void RhpCheckNativeStack()
 // native stack is checked by the managed code.
 FCIMPL0(FC_BOOL_RET, RhpHasSufficientShadowStack)
 {
-    // "pShadowStack" is the shadow stack of the managed caller's callees. It is never above the limit.
+    // "pShadowStack" is the shadow stack of the managed caller's callees. On native targets, frames that rely on
+    // the guard page instead of a check may leave it in the guard zone above the limit.
+    if ((uint8_t*)pShadowStack > (uint8_t*)RhpShadowStackLimit)
+    {
+        FC_RETURN_BOOL(false);
+    }
     size_t remaining = (uint8_t*)RhpShadowStackLimit - (uint8_t*)pShadowStack;
     FC_RETURN_BOOL(remaining >= SUFFICIENT_SHADOW_STACK_SIZE);
 }

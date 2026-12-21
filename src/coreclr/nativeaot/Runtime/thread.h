@@ -171,6 +171,9 @@ struct RuntimeThreadLocals
 #ifdef TARGET_LLVM
     uint8_t*                m_pShadowStackBottom;
 #endif // TARGET_LLVM
+#ifdef FEATURE_WASM_MANAGED_THREADS
+    uint64_t                m_processWideBarrierAck;                // NAOT-LLVM: see wasm/ProcessWideBarrier.cpp
+#endif // FEATURE_WASM_MANAGED_THREADS
 
 #ifdef FEATURE_GC_STRESS
     uint32_t                m_uRand;                                // current per-thread random number
@@ -260,7 +263,7 @@ private:
     PInvokeTransitionFrame* GetTransitionFrame();
 
 #ifdef TARGET_LLVM
-    void GcScanRootsWorker_Wasm(ScanFunc* pfnEnumCallback, ScanContext* pvCallbackData);
+    void GcScanRootsWorker_Llvm(ScanFunc* pfnEnumCallback, ScanContext* pvCallbackData);
 #endif // TARGET_LLVM
 
     void GcScanRootsWorker(ScanFunc* pfnEnumCallback, ScanContext* pvCallbackData, StackFrameIterator & sfIter);
@@ -413,9 +416,14 @@ public:
     }
     void*               GetShadowStackBottom();
     void*               GetShadowStackTop(PInvokeTransitionFrame* pTransitionFrame);
-    void*               InlineTryFastReversePInvoke_Wasm(size_t alignment);
-    void*               ReversePInvokeAttachOrTrapThread_Wasm(size_t alignment);
+    void*               InlineTryFastReversePInvoke_Llvm(size_t alignment);
+    void*               ReversePInvokeAttachOrTrapThread_Llvm(size_t alignment);
 #endif // TARGET_LLVM
+#ifdef FEATURE_WASM_MANAGED_THREADS
+    // NAOT-LLVM: see wasm/ProcessWideBarrier.cpp.
+    void                AcknowledgeProcessWideBarrier();
+    bool                HasPassedProcessWideBarrier(uint64_t barrier);
+#endif // FEATURE_WASM_MANAGED_THREADS
 
 #ifdef TARGET_X86
     void                SetPendingRedirect(PCODE eip);

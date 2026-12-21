@@ -660,8 +660,12 @@ namespace Internal.JitInterface
         [DllImport(JitLibrary)]
         private static extern int registerLlvmCallbacks(void** jitImports, void** jitExports);
 
+        // Called once per process, by "JitConfigProvider.Initialize", before any method is compiled. The Jit
+        // keeps the first set of callbacks, which the compilation threads then read without synchronization.
         private static void JitInitializeLlvm()
         {
+            Debug.Assert(s_jitExports[(int)CorJitApiId.CJAI_Count] == null, "The LLVM Jit interface is already initialized");
+
             void** jitImports = stackalloc void*[(int)EEApiId.EEAI_Count + 1];
             jitImports[(int)EEApiId.EEAI_GetMangledMethodName] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, byte*>)&getMangledMethodName;
             jitImports[(int)EEApiId.EEAI_GetMangledSymbolName] = (delegate* unmanaged<IntPtr, void*, byte*>)&getMangledSymbolName;

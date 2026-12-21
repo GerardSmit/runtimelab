@@ -217,7 +217,7 @@ namespace ILCompiler.ObjectWriter
                 if (_definedNames.Contains(name))
                     continue;
 
-                if (!WasmFunctionType.IsFunction(symbol))
+                if (!LlvmFunctionSignature.IsFunction(symbol))
                 {
                     output.Write($"{name} = external global i8\n");
                     continue;
@@ -286,7 +286,7 @@ namespace ILCompiler.ObjectWriter
         {
             string name = GetSymbolName(symbol);
             _referencedNames.TryAdd(name, symbol);
-            if (!_factory.Target.IsWasm && !_emittingStackTrace && WasmFunctionType.IsFunction(symbol))
+            if (!_factory.Target.IsWasm && !_emittingStackTrace && LlvmFunctionSignature.IsFunction(symbol))
                 _addressTaken.Add(name);
             return name;
         }
@@ -580,10 +580,10 @@ namespace ILCompiler.ObjectWriter
                 return true;
             }
 
-            if (symbol is IWasmFunctionNode wasmFunctionNode)
+            if (symbol is ILlvmFunctionSignatureNode wasmFunctionNode)
             {
                 // Imports from the host environment ("ExternWasmMethodNode") are described by their WASM signature.
-                type = LlvmFunctionType.FromWasm(wasmFunctionNode.GetWasmFunctionType(_factory));
+                type = LlvmFunctionType.FromSignature(wasmFunctionNode.GetFunctionSignature(_factory));
                 return true;
             }
 

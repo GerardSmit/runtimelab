@@ -85,7 +85,7 @@ FORCEINLINE static SparseVirtualUnwindFrame* GetSparseVirtualUnwindFrame(Reverse
     return (SparseVirtualUnwindFrame*)(pFrame + 1);
 }
 
-FORCEINLINE void* Thread::InlineTryFastReversePInvoke_Wasm(size_t alignment)
+FORCEINLINE void* Thread::InlineTryFastReversePInvoke_Llvm(size_t alignment)
 {
     PInvokeTransitionFrame* pTransitionFrame = m_pTransitionFrame;
     if (pTransitionFrame == nullptr)
@@ -100,7 +100,7 @@ FORCEINLINE void* Thread::InlineTryFastReversePInvoke_Wasm(size_t alignment)
     return pShadowStack;
 }
 
-NOINLINE void* Thread::ReversePInvokeAttachOrTrapThread_Wasm(size_t alignment)
+NOINLINE void* Thread::ReversePInvokeAttachOrTrapThread_Llvm(size_t alignment)
 {
     // This check is necessary to support GC callouts, see "InlineTryFastReversePInvoke".
     // We move it to the slow path since GC callouts should be very rare on WASM.
@@ -127,9 +127,9 @@ NOINLINE void* Thread::ReversePInvokeAttachOrTrapThread_Wasm(size_t alignment)
 FCIMPL_NO_SS(void*, RhpReversePInvoke, size_t alignment)
 {
     Thread* pThread = ThreadStore::RawGetCurrentThread();
-    void* pShadowStack = pThread->InlineTryFastReversePInvoke_Wasm(alignment);
+    void* pShadowStack = pThread->InlineTryFastReversePInvoke_Llvm(alignment);
     if (pShadowStack == nullptr)
-        pShadowStack = pThread->ReversePInvokeAttachOrTrapThread_Wasm(alignment);
+        pShadowStack = pThread->ReversePInvokeAttachOrTrapThread_Llvm(alignment);
 
     return pShadowStack;
 }
@@ -138,9 +138,9 @@ FCIMPLEND
 FCIMPL_NO_SS(void*, RhpReversePInvokeAndPushSparseVirtualUnwindFrame, size_t alignment, void* pUnwindTable, size_t unwindIndex)
 {
     Thread* pThread = ThreadStore::RawGetCurrentThread();
-    void* pShadowStack = pThread->InlineTryFastReversePInvoke_Wasm(alignment);
+    void* pShadowStack = pThread->InlineTryFastReversePInvoke_Llvm(alignment);
     if (pShadowStack == nullptr)
-        pShadowStack = pThread->ReversePInvokeAttachOrTrapThread_Wasm(alignment);
+        pShadowStack = pThread->ReversePInvokeAttachOrTrapThread_Llvm(alignment);
 
     SparseVirtualUnwindFrame* pSparseVirtualUnwindFrame = GetSparseVirtualUnwindFrame(GetReversePInvokeFrame(pShadowStack));
     InlinePushSparseVirtualUnwindFrame(pSparseVirtualUnwindFrame, pUnwindTable, unwindIndex);

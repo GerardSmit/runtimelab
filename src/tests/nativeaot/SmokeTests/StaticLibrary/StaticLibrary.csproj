@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <NativeLib>Static</NativeLib>
+    <SkipInferOutputType>true</SkipInferOutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestExitCode>0</CLRTestExitCode>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <UseNativeLibPrefix>false</UseNativeLibPrefix>
+    <BuildAsStandalone>false</BuildAsStandalone>
+
+    <!-- TODO-LLVM: The final link of the C host is only written for Windows. -->
+    <CLRTestTargetUnsupported Condition="'$(TargetOS)' != 'windows'">true</CLRTestTargetUnsupported>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="StaticLibrary.cs" />
+  </ItemGroup>
+
+  <!-- Links the static library into a C host the way a user's native build does: the library, the runtime libraries and
+       the system libraries of the managed link (without the objects of the library, which the archive contains). -->
+  <Target Name="LinkStaticLibraryHost" AfterTargets="LinkNative" Condition="'$(TargetOS)' == 'windows'">
+    <PropertyGroup>
+      <_HostObject>$(NativeIntermediateOutputPath)StaticLibraryDriver.obj</_HostObject>
+      <_HostExecutable>$(NativeOutputPath)StaticLibrary.exe</_HostExecutable>
+      <_HostCompiler Condition="'$(_IlcNativeLlvm)' == 'true'">&quot;$(IlcLlvmClang)&quot; --target=$(_IlcCompiledTarget) -c -o &quot;$(_HostObject)&quot;</_HostCompiler>
+      <_HostCompiler Condition="'$(_IlcNativeLlvm)' != 'true'">&quot;$(CppCompiler)&quot; /nologo /c /Fo&quot;$(_HostObject)&quot;</_HostCompiler>
+    </PropertyGroup>
+    <ReadLinesFromFile File="$(NativeIntermediateOutputPath)$(TargetName).target.txt" Condition="'$(_IlcNativeLlvm)' == 'true'">
+      <Output TaskParameter="Lines" PropertyName="_IlcCompiledTarget" />
+    </ReadLinesFromFile>
+
+    <Exec Command="$(_HostCompiler) &quot;$(MSBuildThisFileDirectory)StaticLibraryDriver.c&quot;" />
+
+    <ItemGroup>
+      <_ExcludedHostLinkerArg Include="@(LlvmObjects->'&quot;%(NativeObject)&quot;')" />
+      <_ExcludedHostLinkerArg Include="/OUT:&quot;$(NativeBinary)&quot;" />
+      <_ExcludedHostLinkerArg Include="/DEF:&quot;$(NativeIntermediateOutputPath)$(TargetName).def&quot;" />
+      <!-- The archive has the bootstrapper, and an executable has no DllMain. -->
+      <_ExcludedHostLinkerArg Include="&quot;$(IlcSdkPath)$(BootstrapperName)$(ObjectSuffix)&quot;" />
+      <_ExcludedHostLinkerArg Include="&quot;$(IlcSdkPath)dllmain$(ObjectSuffix)&quot;" />
+      <_HostLinkerArg Include="@(CustomLinkerArg)" Exclude="@(_ExcludedHostLinkerArg)" />
+      <_HostLinkerArg Include="&quot;$(_HostObject)&quot;" />
+      <!-- The module registration data of the archive is only referenced by its section. -->
+      <_HostLinkerArg Include="/WHOLEARCHIVE:&quot;$(NativeBinary)&quot;" />
+      <_HostLinkerArg Include="/OUT:&quot;$(_HostExecutable)&quot;" />
+      <!-- The exports of the archive make the linker write an import library, which must not replace the archive. -->
+      <_HostLinkerArg Include="/IMPLIB:&quot;$(NativeIntermediateOutputPath)StaticLibraryDriver.lib&quot;" />
+      <_HostLinkerArg Include="/SUBSYSTEM:CONSOLE /ENTRY:mainCRTStartup" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(NativeIntermediateOutputPath)host-link.rsp" Lines="@(_HostLinkerArg)" Overwrite="true" Encoding="utf-8" />
+    <Exec Command="&quot;$(CppLinker)&quot; @&quot;$(NativeIntermediateOutputPath)host-link.rsp&quot;" />
+  </Target>
+</Project>

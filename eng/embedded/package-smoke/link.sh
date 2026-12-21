@@ -7,6 +7,18 @@ sdk=${SDK:-$repo/artifacts/bin/coreclr/$os.arm.Release/aotsdk}
 out=${OUT:-$repo/artifacts/package-smoke/$os}
 sdk=$(realpath "$sdk")
 out=$(realpath "$out")
+if [[ $os == nds ]]; then
+    if [[ -n ${NDS_DRIVER:-} ]]; then NDS_DRIVER=$(realpath "$NDS_DRIVER"); fi
+    if [[ -n ${NDS_NITROFS:-} ]]; then NDS_NITROFS=$(realpath "$NDS_NITROFS"); fi
+fi
+if [[ ${OVERLAY_MODE:-Static} != Static ]]; then
+    # Code overlays (eng/embedded/overlays) need the console's backend.
+    if [[ ! -f $repo/eng/embedded/$os/overlays/backend.py ]]; then
+        echo "OVL100 $os has no code overlay backend" >&2
+        exit 1
+    fi
+    if [[ -n ${OVERLAY_RULES:-} ]]; then OVERLAY_RULES=$(realpath "$OVERLAY_RULES"); fi
+fi
 host="$repo/eng/embedded/package-smoke/host.c"
 objects=()
 while IFS= read -r obj; do objects+=("$out/${obj##*/}"); done < "$out/app.results.txt"
@@ -76,15 +88,103 @@ case $os in
     nds|horizon)
         export PATH="$DEVKITPRO/devkitARM/bin:$DEVKITPRO/tools/bin:$PATH"
         if [[ $os == nds ]]; then
+            # A native driver can implement package_smoke_run for a library
+            # with its own exported entry points. Keep it outside ILC planning.
+            if [[ -n ${NDS_DRIVER:-} ]]; then libs+=("$NDS_DRIVER" -lfat); fi
+            if [[ -n ${NDS_WINDOW_KB:-} ]]; then
+                [[ $NDS_WINDOW_KB =~ ^[1-9][0-9]{0,3}$ ]] && (( NDS_WINDOW_KB % 4 == 0 )) ||
+                    { echo "OVL110 NDS_WINDOW_KB must be a positive multiple of 4 below 10000" >&2; exit 1; }
+                defines+=("-DNDS_WINDOW_KB=$NDS_WINDOW_KB")
+            fi
             if [[ ${CONCURRENCY:-OFF} == ON ]]; then libs+=(-Wl,--wrap=RhpGcPoll); fi
             # Keep the ARM9 load image below 0x022c0000 for this package heap profile.
             sed 's/LENGTH = 0x27c000/LENGTH = 0x2bc000/' "$DEVKITPRO/calico/lib/ds9.ld" > ds9-smoke.ld
             flags=(-mcpu=arm946e-s -mfloat-abi=soft -marm -specs="$DEVKITPRO/calico/share/ds9.specs")
+            rom=()
+            # The code overlay cache (eng/embedded/overlays) with the DS backend: NitroFS
+            # storage and the ARM9 Thumb gate in eng/embedded/nds/overlays.
+            overlay="$repo/eng/embedded/overlays"
+            backend="$repo/eng/embedded/nds/overlays"
+            planner=(python3 "$overlay/planner.py" --target nds)
+            mode=${OVERLAY_MODE:-Static}
+            case "$mode" in
+                Static) ;;
+                Plan|Overlay)
+                    if [[ ${CONCURRENCY:-OFF} == ON || ${SMOKE_THREAD_STRESS:-OFF} == ON ]]; then
+                        echo "OVL150 overlays require a single execution context" >&2
+                        exit 1
+                    fi
+                    plan=("${planner[@]}" plan --rules "${OVERLAY_RULES:?set OVERLAY_RULES}")
+                    if [[ $mode == Plan ]]; then
+                        "${plan[@]}" --out overlay-plan "${objects[@]}"
+                        exit 0
+                    fi
+                    "${plan[@]}" --out banks --emit --script "$DEVKITPRO/calico/lib/ds9.ld" "${objects[@]}"
+                    cp banks/bank.ld ds9-smoke.ld
+                    for i in "${!objects[@]}"; do libs[i]="banks/${objects[i]##*/}"; done
+                    trace=${OVERLAY_TRACE_ENTRIES:-0}
+                    [[ $trace =~ ^(0|[1-9][0-9]{0,4})$ ]] || { echo "Invalid OVERLAY_TRACE_ENTRIES" >&2; exit 1; }
+                    # Per-console cache settings (overlay-backend.h) can be overridden here.
+                    settings=(-DOVERLAY_TRACE_ENTRIES="$trace")
+                    for setting in OVERLAY_PREFETCH_BUDGET OVERLAY_LITERAL_PAGES OVERLAY_LITERAL_SLAB; do
+                        if [[ -n ${!setting:-} ]]; then
+                            [[ ${!setting} =~ ^[0-9]{1,9}$ ]] || { echo "Invalid $setting" >&2; exit 1; }
+                            settings+=("-D$setting=${!setting}")
+                        fi
+                    done
+                    overlay_includes=(-I"$DEVKITPRO/libnds/include" -I"$DEVKITPRO/calico/include" -Ibanks -I"$backend" -I"$overlay")
+                    arm-none-eabi-gcc "${flags[@]}" -Os -DDS -D__NDS__ -DARM9 "${settings[@]}" "${overlay_includes[@]}" \
+                        -c "$overlay/overlays.c" -o banks/overlays.o
+                    arm-none-eabi-gcc "${flags[@]}" -Os -DDS -D__NDS__ -DARM9 "${overlay_includes[@]}" \
+                        -c "$backend/storage.c" -o banks/storage.o
+                    arm-none-eabi-gcc "${flags[@]}" -c "$backend/gate.S" -o banks/gate.o
+                    arm-none-eabi-gcc "${flags[@]}" -c banks/entries.S -o banks/entries.o
+                    libs=(banks/entries.o banks/gate.o banks/overlays.o banks/storage.o "${libs[@]}")
+                    image=${NDS_ROM_FILENAME:-app.nds}
+                    [[ $image =~ ^[[:alnum:]_-][[:alnum:]_.-]*\.[nN][dD][sS]$ && ${#image} -le 127 ]] ||
+                        { echo "OVL190 expected a root .nds filename in NDS_ROM_FILENAME" >&2; exit 1; }
+                    defines+=(-DOVERLAYS "-DNDS_ROM_PATH=\"fat:/$image\"")
+                    if [[ -z ${NDS_DRIVER:-} ]]; then libs+=(-lfat); fi
+                    rom=(-d banks/rom)
+                    ;;
+                *) echo "OVERLAY_MODE must be Static, Plan or Overlay" >&2; exit 1 ;;
+            esac
             arm-none-eabi-gcc "${flags[@]}" -DDS -D__NDS__ -DARM9 -I"$DEVKITPRO/libnds/include" -I"$DEVKITPRO/calico/include" "${defines[@]}" -c "$host" -o host.o
-            arm-none-eabi-g++ "${flags[@]}" -T ds9-smoke.ld -Wl,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -L"$DEVKITPRO/libnds/lib" -L"$DEVKITPRO/calico/lib" -lnds9 -lcalico_ds9 -lm -Wl,--end-group
+            if ! arm-none-eabi-g++ "${flags[@]}" -T ds9-smoke.ld -Wl,--no-enum-size-warning -o app.elf host.o "${libs[@]}" -L"$DEVKITPRO/libnds/lib" -L"$DEVKITPRO/calico/lib" -lnds9 -lcalico_ds9 -lm -Wl,--end-group 2>nds-link.log; then
+                cat nds-link.log >&2
+                if grep -Eq 'region .lma9. overflowed' nds-link.log; then
+                    echo "OVL100 ARM9 boot image exceeds linker capacity" >&2
+                fi
+                if grep -Eq 'region .main. overflowed' nds-link.log; then
+                    echo "OVL110 ARM9 resident allocations exceed main RAM" >&2
+                fi
+                exit 1
+            fi
+            cat nds-link.log >&2
+            if [[ $mode == Overlay ]]; then
+                "${planner[@]}" pack --out banks app.elf
+            fi
+            "${planner[@]}" budget --reserve "${NDS_RUNTIME_RESERVE:-16384}" app.elf
             python3 "${host%/*}/specialize-arm-unwind.py" "$os" app.elf
             validate_instructions
-            ndstool -c app.nds -9 app.elf -7 "$DEVKITPRO/calico/bin/ds7_maine.elf"
+            stage=$(mktemp -d .nds-publish.XXXXXX)
+            trap 'rm -rf -- "${stage:?}"' EXIT
+            if [[ -n ${NDS_NITROFS:-} ]]; then
+                [[ -d $NDS_NITROFS && ! -e $NDS_NITROFS/banks.bin && ! -L $NDS_NITROFS/banks.bin ]] || { echo "OVL140 invalid asset directory or reserved banks.bin" >&2; exit 1; }
+                if [[ $mode == Overlay ]]; then
+                    mkdir "$stage/rom"
+                    cp -R -- "$NDS_NITROFS/." "$stage/rom/"
+                    cp -- banks/rom/banks.bin "$stage/rom/"
+                    rom=(-d "$stage/rom")
+                else
+                    rom=(-d "$NDS_NITROFS")
+                fi
+            fi
+            verify=(--static)
+            if [[ $mode == Overlay ]]; then verify=(--out banks); fi
+            "${NDSTOOL:-ndstool}" -c "$stage/app.nds" -9 app.elf -7 "$DEVKITPRO/calico/bin/ds7_maine.elf" "${rom[@]}"
+            "${planner[@]}" verify-rom --elf app.elf "${verify[@]}" "$stage/app.nds"
+            mv -f -- "$stage/app.nds" app.nds
         else
             if [[ ${FOOTPRINT:-OFF} == ON && ${MEASURE:-OFF} == ON ]]; then
                 libs+=(-Wl,--wrap=RhpGcPoll)

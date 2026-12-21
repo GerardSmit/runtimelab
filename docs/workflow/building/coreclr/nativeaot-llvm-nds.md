@@ -31,7 +31,7 @@ bash eng/embedded/nds/build-probe.sh "$work/bin/Release/net11.0/Probe.dll"
 
 The script uses `LlvmConsole=nds` and the native object writer. It minimizes reflection and diagnostics for this test. Set `SDK` to override `artifacts/bin/coreclr/nds.arm.Release/aotsdk` or `OUT` to override `artifacts/nds/probe`. Explicit ILC references after the DLL replace the default reference list.
 
-Boot `probe.nds` in DS mode. A successful run displays `PASS  1024 nodes + identity` after checking the linked objects and identity hash across a forced collection while holding a lock. Keep managed calls on the ARM9 main thread. The sample requests a 64 KiB main stack.
+CI runs the package smoke tests in melonDS instead (see [Emulator tests](../../../../eng/embedded/package-smoke/README.md#emulator-tests)). Boot `probe.nds` in DS mode. A successful run displays `PASS  1024 nodes + identity` after checking the linked objects and identity hash across a forced collection while holding a lock. Keep managed calls on the ARM9 main thread. The sample requests a 64 KiB main stack.
 
 ## Memory budget
 

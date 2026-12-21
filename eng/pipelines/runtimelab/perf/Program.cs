@@ -180,7 +180,9 @@ public static unsafe partial class Bench
         Add("EH.TryFinally", TryFinallyLoop);
         Add("EH.ThrowCatch", ThrowCatch);
         Add("EH.Using", UsingLoop);
+#if !BENCH_NO_PINVOKE
         Add("PInvoke.GetCurrentThreadId", PInvokeCall);
+#endif
         Add("Static.ClassWithCctor", StaticAccess);
         Add("Static.GenericStatic", GenericStaticAccess);
         Add("Static.ThreadStatic", ThreadStaticAccess);
@@ -740,6 +742,7 @@ public static unsafe partial class Bench
 
     // ----- Interop -----
 
+#if !BENCH_NO_PINVOKE
     [DllImport("kernel32.dll")]
     [SuppressGCTransition]
     private static extern uint GetCurrentProcessorNumber();
@@ -754,6 +757,7 @@ public static unsafe partial class Bench
         for (int k = 0; k < n; k++) total += GetCurrentThreadId();
         return total;
     }
+#endif
 
     // ----- Statics -----
 

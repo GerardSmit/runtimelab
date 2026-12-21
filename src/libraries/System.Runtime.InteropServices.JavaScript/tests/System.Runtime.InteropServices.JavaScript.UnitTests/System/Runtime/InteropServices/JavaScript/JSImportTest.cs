@@ -59,7 +59,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         }
 
         // because in MT JSHost.ImportAsync is really async, it will finish before the caller could cancel it
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public async Task CancelableImportAsync()
         {
             var cts = new CancellationTokenSource();
@@ -126,7 +126,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             var ex = await Assert.ThrowsAsync<JSException>(() => JavaScriptTestHelper.Reject(null));
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public unsafe void OptimizedPaths()
         {
             JavaScriptTestHelper.optimizedReached = 0;
@@ -285,7 +285,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             var ex = Assert.Throws<JSException>(() => doubleThrows(1, 2));
             Assert.Equal("Error: test 1 2", ex.Message);
 
-            if (!PlatformDetection.IsMultithreadingSupported)
+            if (JavaScriptTestHelper.IsJSStackTraceAvailable)
             {
                 Assert.Contains("create_function", ex.StackTrace);
             }
@@ -1104,7 +1104,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             await JavaScriptTestHelper.sleep(100);
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))] // slow
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))] // slow
         public async Task JsImportTaskTypes()
         {
             for (int i = 0; i < 100; i++)
@@ -1313,7 +1313,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
 
         #region Action
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportCallback_EchoAction()
         {
             bool called = false;
@@ -1339,6 +1339,13 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             var actual = JavaScriptTestHelper.echo1_ActionAction(expected);
             Assert.NotEqual(expected, actual);
             Assert.False(called);
+            // NAOT-LLVM: there is no deputy thread in NativeAOT, so the call back to C# runs like in the single-threaded build.
+            if (PlatformDetection.IsNativeAot)
+            {
+                actual();
+                Assert.True(called);
+                return;
+            }
             // with deputy thread, call back to C# from synchronous JS function is not allowed
             Assert.Throws<JSException>(()=>actual());
             Assert.False(called);
@@ -1381,7 +1388,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             }
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportCallback_Action()
         {
             bool called = false;
@@ -1392,7 +1399,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.True(called);
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportEcho_ActionAction()
         {
             bool called = false;
@@ -1405,7 +1412,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.True(called);
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportEcho_ActionIntActionInt()
         {
             int calledA = -1;
@@ -1418,7 +1425,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Equal(42, calledA);
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportCallback_ActionInt()
         {
             int called = -1;
@@ -1429,7 +1436,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Equal(42, called);
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportCallback_FunctionIntInt()
         {
             int called = -1;
@@ -1442,7 +1449,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Equal(42, res);
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportBackCallback_FunctionIntInt()
         {
             int called = -1;
@@ -1457,7 +1464,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Equal(84, called);
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportBackCallback_FunctionIntIntIntInt()
         {
             int calledA = -1;
@@ -1476,7 +1483,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Equal(84, calledB);
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportCallback_ActionIntInt()
         {
             int calledA = -1;
@@ -1490,7 +1497,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Equal(43, calledB);
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportCallback_ActionLongLong()
         {
             long calledA = -1;
@@ -1504,7 +1511,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Equal(43, calledB);
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportCallback_ActionIntLong()
         {
             int calledA = -1;
@@ -1518,7 +1525,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Equal(43, calledB);
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportCallback_ActionIntLongDouble()
         {
             int calledA = -1;
@@ -1535,7 +1542,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Equal(44.5, calledC);
         }
 
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
+        [ConditionalFact(typeof(JavaScriptTestHelper), nameof(JavaScriptTestHelper.IsSynchronousInteropSupported))]
         public void JsImportCallback_ActionIntThrow()
         {
             int called = -1;
@@ -1592,7 +1599,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             var exThrow0 = Assert.Throws<JSException>(() => JavaScriptTestHelper.throw0());
             Assert.Contains("throw-0-msg", exThrow0.Message);
             Assert.DoesNotContain(" at ", exThrow0.Message);
-            if (!PlatformDetection.IsMultithreadingSupported)
+            if (JavaScriptTestHelper.IsJSStackTraceAvailable)
             {
                 Assert.Contains("throw0fn", exThrow0.StackTrace);
             }
@@ -1600,7 +1607,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             var exThrow1 = Assert.Throws<JSException>(() => throw1(value));
             Assert.Contains("throw1-msg", exThrow1.Message);
             Assert.DoesNotContain(" at ", exThrow1.Message);
-            if (!PlatformDetection.IsMultithreadingSupported)
+            if (JavaScriptTestHelper.IsJSStackTraceAvailable)
             {
                 Assert.Contains("throw1fn", exThrow1.StackTrace);
             }

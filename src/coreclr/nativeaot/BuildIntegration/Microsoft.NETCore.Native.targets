@@ -130,7 +130,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <_LinkNativeOutputs Condition="'$(_targetOS)' == 'win' and '$(NativeLib)' == 'Shared' and '$(NativeImportLibrary)' != ''">$(NativeBinary);$(NativeImportLibrary)</_LinkNativeOutputs>
     <NativeExecutableExt Condition="'$(NativeExecutableExt)' == '' and '$(_targetOS)' == 'win'">.exe</NativeExecutableExt>
     <NativeExecutableExt Condition="'$(NativeExecutableExt)' == ''"></NativeExecutableExt>
-    <IlcExportUnmanagedEntrypoints Condition="'$(IlcExportUnmanagedEntrypoints)' == '' and '$(NativeLib)' == 'Shared'">true</IlcExportUnmanagedEntrypoints>
+    <!-- NAOT-LLVM: The exports of a static library are public symbols of its objects, which native LLVM targets only emit on request. -->
+    <IlcExportUnmanagedEntrypoints Condition="'$(IlcExportUnmanagedEntrypoints)' == '' and ('$(NativeLib)' == 'Shared' or ('$(NativeLib)' == 'Static' and '$(_IlcNativeLlvm)' == 'true'))">true</IlcExportUnmanagedEntrypoints>
     <ExportsFile Condition="$(ExportsFile) == '' and '$(BuildingFrameworkLibrary)' != 'true'">$(NativeIntermediateOutputPath)$(TargetName)$(ExportsFileExt)</ExportsFile>
 
     <IlcCompileOutput>$(NativeObject)</IlcCompileOutput>
@@ -224,6 +225,9 @@ The .NET Foundation licenses this file to you under the MIT license.
          default for optimized Windows x64 applications, whose linker comes with clang. A static library has no link step. -->
     <IlcLlvmLto Condition="'$(IlcLlvmLto)' == '' and '$(_targetOS)' == 'win' and '$(_targetArchitecture)' == 'x64' and '$(Optimize)' == 'true' and '$(NativeLib)' != 'Static' and Exists('$(IlcLlvmLldLink)')">thin</IlcLlvmLto>
     <_IlcNativeLlvmLto Condition="'$(IlcLlvmLto)' != '' and '$(NativeLib)' != 'Static'">true</_IlcNativeLlvmLto>
+    <!-- NAOT-LLVM: align the hot loops of x86 and x64 code to 32 bytes like RyuJIT does, instead of 16. Where a short loop
+         starts decides how many fetch windows of the CPU it takes, and with it the speed of the loop. -->
+    <_IlcLlvmLoopAlignment Condition="'$(_targetArchitecture)' == 'x64' or '$(_targetArchitecture)' == 'x86'">32</_IlcLlvmLoopAlignment>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(IlcCompileDependsOn)'=='' and '$(NativeCompilationDuringPublish)' != 'false'">
@@ -258,10 +262,10 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <!-- The properties below need to be defined only after we've found the correct runtime package reference -->
   <Target Name="SetupProperties" DependsOnTargets="$(IlcSetupPropertiesDependsOn)">
-    <!-- NAOT-LLVM: Link-time optimization of WASI applications (IlcLlvmLto). -->
+    <!-- NAOT-LLVM: Link-time optimization of WebAssembly applications (IlcLlvmLto). -->
     <Error Condition="'$(IlcLlvmLto)' != '' and '$(IlcLlvmLto)' != 'full' and '$(IlcLlvmLto)' != 'thin'"
       Text="IlcLlvmLto must be 'full' or 'thin', or empty to compile without link-time optimization." />
-    <Error Condition="'$(IlcLlvmLto)' != '' and '$(_targetOS)' != 'wasi' and '$(_IlcNativeLlvm)' != 'true'" Text="IlcLlvmLto is only supported when targeting WASI or native LLVM." />
+    <Error Condition="'$(IlcLlvmLto)' != '' and '$(_targetArchitecture)' != 'wasm' and '$(_IlcNativeLlvm)' != 'true'" Text="IlcLlvmLto is only supported when targeting WebAssembly or native LLVM." />
     <!-- NAOT-LLVM: JSPI is for the browser, see "WasmEnableJspi" in the documentation. -->
     <Error Condition="'$(WasmEnableJspi)' == 'true' and '$(_targetOS)' != 'browser'"
            Text="WasmEnableJspi is only supported for browser applications." />
@@ -673,6 +677,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <!-- NAOT-LLVM: the runtime verifies SSE4.2 (including CRC32) and POPCNT at startup. LLVM needs the CRC32
            feature explicitly to select the crc32 intrinsics. Added to, rather than replacing, the target's features. -->
       <_CompileLlvmArgs Condition="'$(_targetArchitecture)' == 'x64' or '$(_targetArchitecture)' == 'x86'">$(_CompileLlvmArgs) -msse4.2 -mcrc32 -mpopcnt</_CompileLlvmArgs>
+      <_CompileLlvmArgs Condition="'$(_IlcLlvmLoopAlignment)' != ''">$(_CompileLlvmArgs) -falign-loops=$(_IlcLlvmLoopAlignment)</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' == 'win'">$(_CompileLlvmArgs) -g -gcodeview</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -g</_CompileLlvmArgs>
       <!-- ILC leaves unchanged modules alone, so a change of the compiler or its arguments has to be an input too. -->
@@ -718,6 +723,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     <ItemGroup Condition="'$(_IlcNativeLlvmLto)' == 'true'">
       <CustomLinkerArg Include="/lldltocache:&quot;$(_IlcLtoCache)&quot;" Condition="'$(_targetOS)' == 'win'" />
       <CustomLinkerArg Include="-flto=$(IlcLlvmLto)" Condition="'$(_targetOS)' != 'win'" />
+      <!-- NAOT-LLVM: the code of the modules is generated by the linker, see "_IlcLlvmLoopAlignment". -->
+      <CustomLinkerArg Include="/mllvm:-align-loops=$(_IlcLlvmLoopAlignment)" Condition="'$(_targetOS)' == 'win' and '$(_IlcLlvmLoopAlignment)' != ''" />
+      <CustomLinkerArg Include="-Wl,-mllvm,-align-loops=$(_IlcLlvmLoopAlignment)" Condition="'$(_targetOS)' != 'win' and '$(_IlcLlvmLoopAlignment)' != ''" />
       <CustomLinkerArg Include="-Wl,--thinlto-cache-dir=&quot;$(_IlcLtoCache)&quot;" Condition="'$(_targetOS)' != 'win' and '$(_IsApplePlatform)' != 'true' and '$(IlcLlvmLto)' == 'thin'" />
     </ItemGroup>
 
@@ -966,7 +974,7 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- NAOT-LLVM: "wasm-component-ld", which links components, forwards the options of "wasm-ld" only one by one. -->
     <PropertyGroup Condition="'$(IlcLlvmLto)' != ''">
       <_WasmLldArgPrefix>-Wl,</_WasmLldArgPrefix>
-      <_WasmLldArgPrefix Condition="'$(LinkerFlavor)' != 'lld'">-Wl,--append-lld-flag=</_WasmLldArgPrefix>
+      <_WasmLldArgPrefix Condition="'$(LinkerFlavor)' != 'lld' and '$(_targetOS)' == 'wasi'">-Wl,--append-lld-flag=</_WasmLldArgPrefix>
     </PropertyGroup>
     <ItemGroup Condition="'$(IlcLlvmLto)' != ''">
       <CustomLinkerArg Include="$(_WasmLldArgPrefix)--lto-O2" Condition="'$(Optimize)' == 'true'" />

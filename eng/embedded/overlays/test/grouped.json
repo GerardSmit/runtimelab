@@ -1,0 +1,10 @@
+{
+  "slots": 2,
+  "bytes": 512,
+  "depth": 8,
+  "reserve": 1114112,
+  "auto": "Entities_Entities_.*__Update",
+  "banks": {
+    "visitor": ["Entities_Entities_Group__Visit"]
+  }
+}

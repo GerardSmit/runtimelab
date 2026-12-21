@@ -1,5 +1,6 @@
-# The configuration of workerd, the runtime of Cloudflare Workers, for the published application: the modules of the
-# Worker, and the internet as its outbound network. "run-in-workerd.mjs" serves it on 127.0.0.1:8787.
+# The configuration of workerd, the runtime of Cloudflare Workers, for a published application. It is written next to
+# the published files as "workerd.capnp": "workerd serve workerd.capnp" runs it on 127.0.0.1:8787.
+# See docs/using-nativeaot/workers.md.
 using Workerd = import "/workerd/workerd.capnp";
 
 const config :Workerd.Config = (
@@ -12,13 +13,13 @@ const config :Workerd.Config = (
 
 const worker :Workerd.Worker = (
   modules = [
-    (name = "workers-entry.mjs", esModule = embed "workers-entry.mjs"),
+    (name = "@@ENTRY@@", esModule = embed "@@ENTRY@@"),
     (name = "dotnet.workers.js", esModule = embed "dotnet.workers.js"),
     (name = "dotnet.js", esModule = embed "dotnet.js"),
     (name = "dotnet.native.js", esModule = embed "dotnet.native.js"),
     (name = "dotnet.runtime.js", esModule = embed "dotnet.runtime.js"),
     (name = "dotnet.native.wasm", wasm = embed "dotnet.native.wasm"),
   ],
-  compatibilityDate = "2026-12-01",
+  compatibilityDate = "@@DATE@@",
   globalOutbound = "internet",
 );

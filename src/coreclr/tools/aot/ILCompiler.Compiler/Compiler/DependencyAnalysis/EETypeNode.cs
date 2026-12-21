@@ -728,7 +728,7 @@ namespace ILCompiler.DependencyAnalysis
             objData.EmitShort(interfaceCountReservation, checked((short)numberOfInterfaceSlots));
 
             OutputTypeManagerIndirection(factory, ref objData);
-            OutputWritableData(factory, ref objData);
+            OutputWritableData(factory, ref objData, relocsOnly); // NAOT-LLVM: inline cache initialization.
             OutputDispatchMap(factory, ref objData);
             OutputFinalizerMethod(factory, ref objData);
             OutputSealedVTable(factory, relocsOnly, ref objData);
@@ -1095,8 +1095,11 @@ namespace ILCompiler.DependencyAnalysis
                 objData.EmitPointerReloc(factory.TypeManagerIndirection);
         }
 
-        protected void OutputWritableData(NodeFactory factory, ref ObjectDataBuilder objData)
+        protected void OutputWritableData(NodeFactory factory, ref ObjectDataBuilder objData, bool relocsOnly) // NAOT-LLVM: inline cache initialization.
         {
+            if (TryOutputInlineTypeCache(factory, ref objData, relocsOnly)) // NAOT-LLVM: writable type data.
+                return;
+
             if (_writableDataNode != null)
             {
                 if (factory.Target.SupportsRelativePointers)
