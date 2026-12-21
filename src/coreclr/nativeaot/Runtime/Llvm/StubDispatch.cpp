@@ -51,12 +51,21 @@ static_assert(offsetof(DispatchCacheTable, m_entries) == 2 * sizeof(void*), "Une
 
 extern "C" DispatchCacheTable** g_pDispatchCache;
 
-static PCODE ProbeDispatchCache(Object* pObject, DispatchCell* pCell)
+// Looks up the dispatch cache and calls the managed resolver on a miss. On native targets this is a separate function
+// that "RhpResolveInterfaceDispatch" jumps to, so that the registers for the probe are not saved on the path where the
+// cell matches the type of the object. It has the convention of the resolver, as the jump leaves the arguments in
+// place. On WASM there are no registers to save, and a call costs more than an inlined probe.
+#ifdef HOST_WASM
+static FORCEINLINE
+#else
+static NOINLINE
+#endif
+PCODE F_CALL_CONV ProbeDispatchCache(void* pShadowStack, Object* pObject, DispatchCell* pCell)
 {
     DispatchCacheTable** ppCache = g_pDispatchCache;
     if (ppCache == nullptr)
     {
-        return NULL;
+        return RhpResolveInterfaceMethod(pShadowStack, pObject, pCell);
     }
 
     DispatchCacheTable* pTable = *ppCache;
@@ -88,7 +97,11 @@ static PCODE ProbeDispatchCache(Object* pObject, DispatchCell* pCell)
             if ((pEntry->m_pCell == pCell) && (pEntry->m_pMethodTable == pType))
             {
                 PCODE pCode = VolatileLoad(&pEntry->m_pCode);
-                return (pEntry->m_version == version) ? pCode : NULL;
+                if ((pEntry->m_version == version) && (pCode != NULL))
+                {
+                    return pCode;
+                }
+                break;
             }
         }
 
@@ -101,7 +114,7 @@ static PCODE ProbeDispatchCache(Object* pObject, DispatchCell* pCell)
         index = (index + i) & mask;
     }
 
-    return NULL;
+    return RhpResolveInterfaceMethod(pShadowStack, pObject, pCell);
 }
 
 FCIMPL2(PCODE, RhpResolveInterfaceDispatch, Object* pObject, DispatchCell* pCell)
@@ -116,13 +129,7 @@ FCIMPL2(PCODE, RhpResolveInterfaceDispatch, Object* pObject, DispatchCell* pCell
         return pCell->m_pCode;
     }
 
-    PCODE pCachedCode = ProbeDispatchCache(pObject, pCell);
-    if (pCachedCode != NULL)
-    {
-        return pCachedCode;
-    }
-
-    return RhpResolveInterfaceMethod(pShadowStack, pObject, pCell);
+    return ProbeDispatchCache(pShadowStack, pObject, pCell);
 }
 FCIMPLEND
 
