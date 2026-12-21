@@ -1082,16 +1082,28 @@ static void splitHugeFunction(Function* llvmFunc)
     }
     endPart();
 
+    // The values that are live into or out of a part are its parameters, and a WebAssembly function can have at most
+    // 1000 of them. A part with many such values gets them in a block on the native stack instead. The limit is lower
+    // than 1000 because a value can take more than one WebAssembly parameter.
+    const unsigned maxPartValues = 200;
     for (llvm::SmallVector<llvm::BasicBlock*, 0>& blocks : parts)
     {
-        llvm::CodeExtractor extractor(blocks, /* DT */ nullptr, /* AggregateArgs */ false, /* BFI */ nullptr,
-                                      /* BPI */ nullptr, /* AC */ nullptr, /* AllowVarArgs */ false,
-                                      /* AllowAlloca */ false, /* AllocationBlock */ nullptr, "part");
-        if (!extractor.isEligible())
+        auto createExtractor = [&](bool aggregateArgs) {
+            return llvm::CodeExtractor(blocks, /* DT */ nullptr, aggregateArgs, /* BFI */ nullptr, /* BPI */ nullptr,
+                                       /* AC */ nullptr, /* AllowVarArgs */ false, /* AllowAlloca */ false,
+                                       /* AllocationBlock */ nullptr, "part");
+        };
+        llvm::CodeExtractor candidate = createExtractor(/* aggregateArgs */ false);
+        if (!candidate.isEligible())
         {
             continue;
         }
 
+        llvm::SetVector<Value*> inputs;
+        llvm::SetVector<Value*> outputs;
+        candidate.findInputsOutputs(inputs, outputs, /* Allocas */ llvm::SetVector<Value*>());
+
+        llvm::CodeExtractor extractor = createExtractor((inputs.size() + outputs.size()) > maxPartValues);
         llvm::CodeExtractorAnalysisCache cache(*llvmFunc);
         if (Function* partFunc = extractor.extractCodeRegion(cache))
         {
