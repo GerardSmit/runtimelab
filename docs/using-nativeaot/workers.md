@@ -53,7 +53,7 @@ export default {
 
 The publish writes two files next to the others:
 
-- `wrangler.jsonc`, the configuration of Wrangler, with `no_bundle = true` (Wrangler's own bundling would rewrite the modules of the runtime), an `ESModule` rule for `**/*.js` and `**/*.mjs`, and a `CompiledWasm` rule for `**/*.wasm`;
+- `wrangler.jsonc`, the configuration of Wrangler, with `no_bundle = true` (Wrangler's own bundling would rewrite the modules of the runtime), an `ESModule` rule for `**/*.js` and `**/*.mjs`, a `CompiledWasm` rule for `**/*.wasm`, and a `Data` rule for `**/*.dat` (the ICU data, see below);
 - `workerd.capnp`, the configuration of workerd for a local run: `workerd serve workerd.capnp` listens on `127.0.0.1:8787`.
 
 | Property | Default | Meaning |
@@ -66,6 +66,12 @@ The publish writes two files next to the others:
 An application that has its own `wrangler.jsonc`, `wrangler.json` or `wrangler.toml` in the project folder keeps it: no `wrangler.jsonc` is written (add yours as `Content` with `CopyToPublishDirectory`). The same goes for a `workerd.capnp` in the project folder.
 
 The generated files list only the modules of the runtime and the entry module. A module of your own that the entry imports is found by Wrangler through the `ESModule` rule, but must be added to `workerd.capnp` by hand (or use your own `workerd.capnp`).
+
+## Culture data
+
+`WasmCloudflareWorkers` turns on invariant globalization. An application that formats or compares text for other cultures sets `InvariantGlobalization` to `false`. The publish then adds the ICU data as `icudt.dat`, a file with the data of all cultures: a Worker serves users of every culture, so the loader does not pick a part of the data by the culture of the isolate, as it does in a browser. Wrangler uploads it as a `Data` module (the generated `workerd.capnp` lists it too), and `dotnet.workers.js` gives its bytes to the runtime. Nothing changes in the entry module.
+
+The file adds about 1.6 MB raw to the Worker. For fewer cultures, name a smaller data file of the runtime pack with `WasmIcuDataFileName`, for example `icudt_EFIGS.dat` (English, French, Italian, German and Spanish). The data file cannot be served as a WebAssembly module (`DotNetJsIcuWrapInWasm`) on Workers, because a Worker gets a `.wasm` file only as a compiled module, not as bytes.
 
 ## Run and deploy
 

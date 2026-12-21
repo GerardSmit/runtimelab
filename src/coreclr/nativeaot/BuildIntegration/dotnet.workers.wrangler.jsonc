@@ -9,6 +9,8 @@
   "rules": [
     { "type": "ESModule", "globs": ["**/*.js", "**/*.mjs"] },
     // The platform compiles the module, and the entry module gets a WebAssembly.Module from its import.
-    { "type": "CompiledWasm", "globs": ["**/*.wasm"] }
+    { "type": "CompiledWasm", "globs": ["**/*.wasm"] },
+    // The ICU data of an application with culture data (InvariantGlobalization=false), which the runtime reads as bytes.
+    { "type": "Data", "globs": ["**/*.dat"] }
   ]
 }
