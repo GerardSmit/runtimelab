@@ -18,6 +18,7 @@
 #pragma pop_macro("__valid")
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/MDBuilder.h"
+#include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #pragma warning(pop)
 #include "llvmjitassert.h"
 
@@ -582,6 +583,81 @@ public:
     {
     }
 
+    // Test the cell's own cache inline, as the dispatch stubs of the other platforms do first, and call the
+    // resolver only on a miss. The hit then costs one indirect call, where RyuJIT makes one call through the
+    // stub of the cell. This also covers the cells of shared generic code, which are loaded from a generic
+    // dictionary and cannot get a typed stub. Code optimized for size keeps the single call to the resolver.
+    void inlineDispatch()
+    {
+        Function* resolver = module.getFunction("RhpResolveInterfaceDispatch");
+        if (resolver == nullptr)
+        {
+            return;
+        }
+
+        llvm::SmallVector<llvm::CallBase*, 16> sites;
+        for (auto* user : resolver->users())
+        {
+            auto* site = llvm::dyn_cast<llvm::CallBase>(user);
+            if ((site != nullptr) && llvm::isa<llvm::CallInst, llvm::InvokeInst>(site) &&
+                (site->getCalledFunction() == resolver) && (site->arg_size() == 3) &&
+                !site->getFunction()->hasOptSize())
+            {
+                sites.push_back(site);
+            }
+        }
+
+        // The ARM9 has no atomic instructions and runs one thread at a time: volatile loads keep the order.
+        bool atomic = GetConsoleCpu(module.getTargetTriple()) != ConsoleCpu::Arm9;
+        llvm::MDNode* likely = llvm::MDBuilder(module.getContext()).createLikelyBranchWeights();
+        llvm::MDNode* invariant = llvm::MDNode::get(module.getContext(), {});
+        llvm::Align alignment(TARGET_POINTER_SIZE);
+        for (auto* site : sites)
+        {
+            Value* obj = site->getArgOperand(1);
+            Value* cell = site->getArgOperand(2);
+            ir.SetInsertPoint(site);
+            // The managed side publishes the code before the type (see "RhpResolveInterfaceDispatch").
+            auto* cachedType = ir.CreateAlignedLoad(ptr, cell, alignment);
+            auto* type = ir.CreateAlignedLoad(ptr, obj, alignment);
+            type->setMetadata(llvm::LLVMContext::MD_invariant_load, invariant);
+            Instruction* hitEnd;
+            Instruction* missEnd;
+            llvm::SplitBlockAndInsertIfThenElse(ir.CreateICmpEQ(cachedType, type), site->getIterator(), &hitEnd,
+                                                &missEnd, likely);
+
+            ir.SetInsertPoint(hitEnd);
+            auto* code = ir.CreateAlignedLoad(ptr, offset(cell, TARGET_POINTER_SIZE), alignment);
+            if (atomic)
+            {
+                cachedType->setAtomic(llvm::AtomicOrdering::Acquire);
+            }
+            else
+            {
+                cachedType->setVolatile(true);
+                code->setVolatile(true);
+            }
+
+            // The resolver call moves to the miss block. Its old block joins the two paths.
+            llvm::BasicBlock* join = site->getParent();
+            llvm::BasicBlock* miss = missEnd->getParent();
+            site->moveBefore(missEnd->getIterator());
+            if (auto* invoke = llvm::dyn_cast<llvm::InvokeInst>(site))
+            {
+                missEnd->eraseFromParent();
+                ir.SetInsertPoint(join);
+                ir.CreateBr(invoke->getNormalDest());
+                invoke->setNormalDest(join);
+                invoke->getUnwindDest()->replacePhiUsesWith(join, miss);
+            }
+            ir.SetInsertPoint(join, join->begin());
+            llvm::PHINode* target = ir.CreatePHI(ptr, 2);
+            site->replaceAllUsesWith(target);
+            target->addIncoming(code, hitEnd->getParent());
+            target->addIncoming(site, miss);
+        }
+    }
+
     // The array element store helper ("TypeCast.StelemRef") tests for a null store and for an element type that
     // matches the type of the stored object exactly, before it falls back to the cast cache. Do the same inline,
     // so that the common stores need neither a call nor a frame, and let the helper handle everything else,
@@ -698,6 +774,11 @@ public:
 void SingleThreadedCompilationContext::InlineRuntimeHelpers()
 {
     RuntimeHelpers(*this).emit();
+}
+
+void SingleThreadedCompilationContext::InlineInterfaceDispatch()
+{
+    RuntimeHelpers(*this).inlineDispatch();
 }
 
 //------------------------------------------------------------------------
