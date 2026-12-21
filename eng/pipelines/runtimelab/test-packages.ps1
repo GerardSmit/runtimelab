@@ -356,6 +356,8 @@ else
         Test-Application "smoke-test-js-jspi" "JsSmokeTestJspi" "main.mjs"
         # The ASP.NET Core application of smoke-test-aspnet-ssr on the server of the JS host (DotNetJsAspNetCoreServer), in Node.js.
         Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-node.mjs" -Variant "-js" -PublishArgs "-p:DotNetJsApi=true"
+        # Interactive server components: Blazor circuits over the SignalR hub, served from Node.js, driven in a headless Chrome.
+        Test-Application "smoke-test-blazor-server" "BlazorServerSmokeTest" "run-in-browser.mjs"
         # A request handler on Cloudflare Workers, in workerd ("npm install workerd"), when it is found.
         if ($env:WORKERD -or (Get-Command workerd -ErrorAction SilentlyContinue))
         {
