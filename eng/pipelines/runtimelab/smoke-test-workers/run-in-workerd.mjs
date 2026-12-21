@@ -15,6 +15,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const workerd = process.argv[2] ?? process.env.WORKERD ?? "workerd";
+// On Windows, a name without a path or a ".cmd" shim (npm installs one) needs a shell; an ".exe" runs without one, and
+// is stopped directly: a shell that is stopped can leave it running.
+const shell = process.platform === "win32" && !workerd.toLowerCase().endsWith(".exe");
 const root = fileURLToPath(new URL(".", import.meta.url));
 
 // The resource the "/fetch" route asks for.
@@ -29,7 +32,7 @@ async function run(entry) {
     writeFileSync(root + config, readFileSync(root + "workerd.capnp", "utf8").replace('embed "workers-entry.mjs"', `embed "${entry}"`));
 
     const started = performance.now();
-    const child = spawn(workerd, ["serve", config], { cwd: root, shell: process.platform === "win32", stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(workerd, ["serve", config], { cwd: root, shell, stdio: ["ignore", "pipe", "pipe"] });
     let log = "";
     child.stdout.on("data", data => log += data);
     child.stderr.on("data", data => log += data);
@@ -95,8 +98,8 @@ async function run(entry) {
     console.log(`RESULT host=workerd entry=${entry} load_ms=${loadMs.toFixed(0)} first_request_ms=${first.ms.toFixed(1)} hello_median_ms=${median(hello).toFixed(2)} fetch_median_ms=${median(fetches).toFixed(2)}`);
     console.log(summary);
 
-    // On Windows, workerd runs under a shell, which does not pass the signal on.
-    if (process.platform === "win32") spawnSync("taskkill", ["/F", "/T", "/PID", `${child.pid}`]);
+    // A shell does not pass the signal on.
+    if (shell) spawnSync("taskkill", ["/F", "/T", "/PID", `${child.pid}`]);
     else child.kill();
     await exited;
     if (!ok) console.log(log);

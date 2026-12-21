@@ -505,7 +505,7 @@
     <Compile Include="Compiler\DependencyAnalysis\Target_ARM64\ARM64TentativeMethodNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_ARM\ARMTentativeMethodNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\ExternFunctionSignatures.cs" />
-    <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\IWasmFunctionNode.cs" />
+    <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\ILlvmFunctionSignatureNode.cs" />
     <!-- NAOT-LLVM: native and WebAssembly targets share the LLVM method and unwind model. -->
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\ILlvmMethodCodeNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\IStubEmitter.cs" />
@@ -518,7 +518,7 @@
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmStructClassifier.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\StackTraceLineNumbersNode.Llvm.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\SwappedFieldRvaDataNode.cs" />
-    <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\WasmFunctionType.cs" />
+    <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmFunctionSignature.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\LlvmWasmEmitter.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\NodeFactory.Llvm.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\MetadataManager.Llvm.cs" />

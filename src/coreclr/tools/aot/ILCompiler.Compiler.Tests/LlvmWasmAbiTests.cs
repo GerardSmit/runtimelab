@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ILCompiler.DependencyAnalysis.Llvm;
 using ILCompiler.DependencyAnalysis.Wasm;
 using Internal.IL;
 using Internal.JitInterface;
@@ -81,7 +82,7 @@ namespace ILCompiler.Compiler.Tests
             TypeSystemContext context = GetModule(TargetArchitecture.Wasm32).Context;
             var generic = (MetadataType)GetModule(TargetArchitecture.Wasm32).GetType(U8(Namespace), U8("Generic`1"));
             MethodDesc method = generic.MakeInstantiatedType(context.CanonType).GetMethod(U8("Shared"), null);
-            Assert.Equal("i32 i32 i32 -> i32", Format(LlvmMethodAbi.GetWasmFunctionType(method)));
+            Assert.Equal("i32 i32 i32 -> i32", Format(LlvmMethodAbi.GetFunctionSignature(method)));
         }
 
         [Theory]
@@ -154,12 +155,12 @@ namespace ILCompiler.Compiler.Tests
         {
             var methods = (MetadataType)GetModule(architecture, int128ByValue).GetType(U8(Namespace), U8("Methods"));
             MethodDesc method = methods.GetMethod(U8(name), null);
-            return Format(LlvmMethodAbi.GetWasmFunctionType(method, native ? LlvmFunctionAbiOptions.IsNative : 0));
+            return Format(LlvmMethodAbi.GetFunctionSignature(method, native ? LlvmFunctionAbiOptions.IsNative : 0));
         }
 
         private static byte[] U8(string value) => System.Text.Encoding.UTF8.GetBytes(value);
 
-        private static string Format(WasmFunctionType type) =>
+        private static string Format(LlvmFunctionSignature type) =>
             string.Join(" ", type.Parameters.ToArray().Select(t => t.ToTypeString())) + " -> " +
             string.Join(" ", type.Results.ToArray().Select(t => t.ToTypeString()));
 
