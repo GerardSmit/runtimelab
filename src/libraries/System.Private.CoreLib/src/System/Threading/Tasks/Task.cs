@@ -3225,6 +3225,13 @@ namespace System.Threading.Tasks
                     return WasmJspi.Wait(this, millisecondsTimeout, cancellationToken);
                 }
 #endif
+#if NATIVEAOT && TARGET_WASI && !FEATURE_WASM_MANAGED_THREADS
+                // NAOT-LLVM: On WASI preview 3, the wait runs the event loop, which completes the task.
+                if (WasiAsyncEventLoop.CanWait)
+                {
+                    return WasiAsyncEventLoop.RunUntil(this, static state => ((Task)state).IsCompleted, millisecondsTimeout, cancellationToken);
+                }
+#endif
                 RuntimeFeature.ThrowIfMultithreadingIsNotSupported();
             }
 
@@ -5187,6 +5194,10 @@ namespace System.Threading.Tasks
 
             if (waitedOnTaskList != null)
             {
+#if NATIVEAOT && TARGET_WASI && !FEATURE_WASM_MANAGED_THREADS
+                // NAOT-LLVM: On WASI preview 3, the wait below runs the event loop.
+                if (!WasiAsyncEventLoop.CanWait)
+#endif
                 if (!RuntimeFeature.IsMultithreadingSupported)
                 {
                     if (millisecondsTimeout != 0)
@@ -5267,7 +5278,9 @@ namespace System.Threading.Tasks
         {
             Debug.Assert(tasks != null, "Expected a non-null list of tasks");
             Debug.Assert(tasks.Count > 0, "Expected at least one task");
+#if !(NATIVEAOT && TARGET_WASI) // NAOT-LLVM: On WASI preview 3, the wait runs the event loop.
             Debug.Assert(RuntimeFeature.IsMultithreadingSupported);
+#endif
 
             bool waitCompleted = false;
             var mres = new SetOnCountdownMres(tasks.Count);
@@ -5534,6 +5547,10 @@ namespace System.Threading.Tasks
 
             if (signaledTaskIndex == -1 && tasks.Length != 0)
             {
+#if NATIVEAOT && TARGET_WASI && !FEATURE_WASM_MANAGED_THREADS
+                // NAOT-LLVM: On WASI preview 3, the wait below runs the event loop.
+                if (!WasiAsyncEventLoop.CanWait)
+#endif
                 if (!RuntimeFeature.IsMultithreadingSupported)
                 {
                     if (millisecondsTimeout != 0)

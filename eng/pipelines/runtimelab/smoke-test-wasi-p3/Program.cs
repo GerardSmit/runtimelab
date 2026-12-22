@@ -31,6 +31,10 @@ internal static class Program
         await TestAsyncImports();
         await TestCancelledImport();
         await TestExceptions();
+        TestBlockingWaits();
+        // The same from a continuation, which the event loop runs.
+        await Task.Yield();
+        TestBlockingWaits();
 
         Console.WriteLine("PASSED");
         // The host reports the exit code itself on preview 3.
@@ -167,6 +171,72 @@ internal static class Program
         {
         }
         Console.WriteLine("Exceptions: OK");
+    }
+
+    // Blocking waits run the event loop until they end.
+    private static void TestBlockingWaits()
+    {
+        var local = new AsyncLocal<int> { Value = 42 };
+
+        long start = Stopwatch.GetTimestamp();
+        Task.Delay(50).Wait();
+        Check(Stopwatch.GetElapsedTime(start) >= TimeSpan.FromMilliseconds(45), "The blocking wait ended too early");
+
+        static async Task<int> GetValue()
+        {
+            await Task.Delay(1);
+            await Task.Yield();
+            return 5;
+        }
+        Check(GetValue().Result == 5, "Task.Result");
+        Check(GetValue().GetAwaiter().GetResult() == 5, "GetAwaiter().GetResult()");
+        Task.WaitAll(GetValue(), Task.Delay(10));
+        Task[] any = [Task.Delay(10_000), Task.Delay(10)];
+        Check(Task.WaitAny(any) == 1, "Task.WaitAny");
+
+        // A wait inside a work item that another wait runs.
+        Check(Task.Run(() => Task.Run(() => GetValue().Result).Result).Result == 5, "Nested waits");
+
+        // Timeout and cancellation.
+        Check(!Task.Delay(10_000).Wait(20), "The timeout did not end the wait");
+        using (var source = new CancellationTokenSource(20))
+        {
+            try
+            {
+                Task.Delay(10_000).Wait(source.Token);
+                Check(false, "The cancelled wait completed");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        try
+        {
+            Task.Run(async () => { await Task.Yield(); throw new InvalidOperationException("expected"); }).Wait();
+            Check(false, "No exception");
+        }
+        catch (AggregateException e) when (e.InnerException is InvalidOperationException)
+        {
+        }
+
+        using (var mres = new ManualResetEventSlim())
+        {
+            Check(!mres.Wait(10), "ManualResetEventSlim timeout");
+            _ = Task.Delay(10).ContinueWith(_ => mres.Set());
+            mres.Wait();
+        }
+
+        using (var semaphore = new SemaphoreSlim(0))
+        {
+            Check(!semaphore.Wait(10), "SemaphoreSlim timeout");
+            _ = Task.Delay(10).ContinueWith(_ => semaphore.Release());
+            semaphore.Wait();
+            Check(semaphore.CurrentCount == 0, "SemaphoreSlim count");
+        }
+
+        Check(local.Value == 42, "A blocking wait lost the ExecutionContext");
+        Console.WriteLine("Blocking waits: OK");
     }
 
     private static void Check(bool condition, string message)

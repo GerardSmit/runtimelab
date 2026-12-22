@@ -320,6 +320,13 @@ namespace System.Threading
                 return false;
             }
 
+#if NATIVEAOT && TARGET_WASI && !FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: On WASI preview 3, the wait runs the event loop, which releases the semaphore.
+            if (WasiAsyncEventLoop.CanWait && m_currentCount == 0)
+            {
+                return WaitAsyncCore(millisecondsTimeout, cancellationToken).GetAwaiter().GetResult();
+            }
+#endif
             long startTime = 0;
             if (millisecondsTimeout != Timeout.Infinite && millisecondsTimeout > 0)
             {

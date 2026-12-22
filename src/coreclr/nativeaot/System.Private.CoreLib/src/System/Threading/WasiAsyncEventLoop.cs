@@ -76,16 +76,81 @@ namespace System.Threading
             task.GetAwaiter().GetResult();
         }
 
-        private static void RunUntilCompletedCore(Task task)
+        private static void RunUntilCompletedCore(Task task) =>
+            RunUntil(task, static state => ((Task)state).IsCompleted, Timeout.Infinite, CancellationToken.None);
+
+        // Whether a blocking wait can run the event loop until it ends. The component model only lets the code of an async
+        // export wait for a waitable set, which includes the "run" export that calls Main. It traps in a synchronous one.
+        internal static bool CanWait => IsSupported && s_canWait;
+
+        private static bool s_canWait;
+
+        // Called before managed Main starts and after it ends.
+        internal static void OnMainStarting() => s_canWait = true;
+        internal static void OnMainEnded() => s_canWait = false;
+
+        // Runs the event loop on top of the waiting code until the condition holds; returns false when the timeout elapses
+        // first. Waits can nest: a work item that the wait runs can wait itself. The outer wait then ends after the inner one.
+        // As with other waits that run a message loop, a work item can enter a lock that the waiting code holds.
+        internal static bool RunUntil(object state, Func<object, bool> condition, int millisecondsTimeout, CancellationToken cancellationToken)
         {
-            while (!task.IsCompleted)
+            if (condition(state))
             {
-                ThreadPoolWorkQueue.Dispatch();
-                if (!task.IsCompleted)
+                return true;
+            }
+
+            // Only ends the wait for an event: the loop below looks at the clock itself.
+            long deadline = 0;
+            Subtask? timeout = null;
+            if (millisecondsTimeout != Timeout.Infinite)
+            {
+                deadline = Environment.TickCount64 + millisecondsTimeout;
+                int status = Interop.WaitFor((long)millisecondsTimeout * 1000 * 1000);
+                if ((SubtaskState)(status & 0xF) != SubtaskState.Returned)
                 {
+                    timeout = new Subtask(status >>> 4);
+                }
+            }
+
+            // Work items run with the default contexts, and Dispatch resets them. The waiting code gets its own back.
+            Thread thread = Thread.CurrentThread;
+            ExecutionContext? executionContext = thread._executionContext;
+            SynchronizationContext? synchronizationContext = thread._synchronizationContext;
+            if (executionContext is not null)
+            {
+                ExecutionContext.RestoreChangedContextToThread(thread, null, executionContext);
+            }
+            thread._synchronizationContext = null;
+
+            try
+            {
+                while (true)
+                {
+                    ThreadPoolWorkQueue.Dispatch();
+                    if (condition(state))
+                    {
+                        return true;
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (millisecondsTimeout != Timeout.Infinite && Environment.TickCount64 >= deadline)
+                    {
+                        return false;
+                    }
+
                     // Only block when nothing is left to run. The work items that are left are not to starve the events
-                    // either: Dispatch returns after a while even when there are more.
-                    DeliverEvent(block: ThreadPool.PendingWorkItemCount == 0);
+                    // either: Dispatch returns after a while even when there are more. An event can complete the wait
+                    // without a work item, which the next turn sees before it blocks.
+                    DeliverEvent(block: ThreadPool.PendingWorkItemCount == 0 && (timeout is null || !timeout.Task.IsCompleted));
+                }
+            }
+            finally
+            {
+                timeout?.Abandon();
+                thread._synchronizationContext = synchronizationContext;
+                ExecutionContext? currentContext = thread._executionContext;
+                if (currentContext != executionContext)
+                {
+                    ExecutionContext.RestoreChangedContextToThread(thread, executionContext, currentContext);
                 }
             }
         }

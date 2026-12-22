@@ -521,6 +521,13 @@ namespace System.Threading
                     return false;
                 }
 
+#if NATIVEAOT && TARGET_WASI && !FEATURE_WASM_MANAGED_THREADS
+                // NAOT-LLVM: On WASI preview 3, the wait runs the event loop, which sets the event.
+                if (WasiAsyncEventLoop.CanWait)
+                {
+                    return WasiAsyncEventLoop.RunUntil(this, static state => ((ManualResetEventSlim)state).IsSet, millisecondsTimeout, cancellationToken);
+                }
+#endif
                 RuntimeFeature.ThrowIfMultithreadingIsNotSupported();
 
                 // We spin briefly before falling back to allocating and/or waiting on a true event.
