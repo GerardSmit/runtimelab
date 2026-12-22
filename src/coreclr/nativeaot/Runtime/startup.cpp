@@ -318,6 +318,18 @@ static void __cdecl OnProcessExit()
     if (g_safeToShutdownTracing)
 #endif
     {
+#ifdef TARGET_APPLE
+        // NAOT-LLVM: on Apple platforms, "exit" runs the thread-local destructors, which detach the thread, before the
+        // "atexit" handlers. A detached thread cannot run managed code, e. g. the callbacks of event sources, so shut
+        // down on another thread.
+        pthread_t thread;
+        if (ThreadStore::RawGetCurrentThread()->IsDetached() &&
+            pthread_create(&thread, NULL, [](void*) -> void* { OnProcessExit(); return NULL; }, NULL) == 0)
+        {
+            pthread_join(thread, NULL);
+            return;
+        }
+#endif
         EventPipe_Shutdown();
         DiagnosticServer_Shutdown();
     }

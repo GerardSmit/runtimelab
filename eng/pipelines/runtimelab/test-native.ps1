@@ -112,8 +112,7 @@ try
     if ($IsMacOS)
     {
         $ObjDir = "$RepoRoot/artifacts/tests/coreclr/obj/$OS.$Arch.$Config/Managed/nativeaot/SmokeTests"
-        $Object = Get-ChildItem "$ObjDir/UnitTests/UnitTests/native" -Filter 'UnitTests.data.*' -File | Select-Object -First 1
-        $Sections = & llvm-objdump --section-headers $Object.FullName | Out-String
+        $Sections = & llvm-objdump --section-headers "$ObjDir/UnitTests/UnitTests/native/UnitTests.data.o" | Out-String
         if ($LASTEXITCODE -or $Sections -notmatch '__modules') { throw 'Expected a __DATA,__modules section in the LLVM data object' }
     }
 
@@ -121,7 +120,7 @@ try
     if ($Arch -eq 'arm64' -and !$IsWindows)
     {
         $Disassembly = & llvm-objdump -d --no-show-raw-insn "$TestDir/WasmThreads/WasmThreads/native/WasmThreads$ExeExt" | Out-String
-        if ($LASTEXITCODE -or $Disassembly -notmatch 'ldapr?\w*|ldar\w*' -or $Disassembly -notmatch 'stlr\w*')
+        if ($LASTEXITCODE -or $Disassembly -notmatch '\bldapr?\w*\b|\bldar\w*\b' -or $Disassembly -notmatch '\bstlr\w*\b')
         {
             throw 'Expected ldar/stlr in the code of the ordered volatile accesses'
         }

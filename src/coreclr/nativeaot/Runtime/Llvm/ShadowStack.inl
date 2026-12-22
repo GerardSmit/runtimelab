@@ -111,9 +111,18 @@ namespace
                 available -= padding;
             }
 #endif
+#ifdef FEATURE_LLVM_RELATIVE_POINTERS
+            // Self-relative: the data is byte-packed and Mach-O cannot fix up unaligned pointers.
+            int32_t offset;
+            if (available < sizeof(offset))
+                return false;
+            memcpy(&offset, cursor, sizeof(offset));
+            method = reinterpret_cast<uintptr_t>(cursor) + static_cast<intptr_t>(offset);
+#else
             if (available < sizeof(method))
                 return false;
             memcpy(&method, cursor, sizeof(method));
+#endif
         }
         return true;
     }
