@@ -15,7 +15,7 @@ using Wasi.AspNetCore;
 
 namespace AspNetSsrSmokeTest;
 
-// The same application on the server of the JS host (DotNetJsAspNetCoreServer): Main starts it, and the JS side hands
+// The same application on the server of the JS host (UseJSHostServer): Main starts it, and the JS side hands
 // it the requests of Node.js ("run-in-node.mjs") or of a Worker ("workers-entry.mjs", run by "run-in-workerd.mjs"),
 // which also check the responses. With WasiAspNetCoreServer, the host is "wasmtime serve" ("run-in-wasmtime.mjs").
 internal static partial class Program

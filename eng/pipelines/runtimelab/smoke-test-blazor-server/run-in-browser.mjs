@@ -15,11 +15,11 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dotnet } from "./dotnet.js";
-import { createNodeRequestListener } from "./dotnet.aspnetcore.js";
+import { createNodeRequestListener, serverAssembly } from "./dotnet.aspnetcore.js";
 
 const { runMain, getAssemblyExports } = await dotnet.withMainAssembly("BlazorServerSmokeTest").create();
 await runMain("BlazorServerSmokeTest", []);
-const listener = createNodeRequestListener(await getAssemblyExports("BlazorServerSmokeTest.dll"));
+const listener = createNodeRequestListener(await getAssemblyExports(serverAssembly));
 const blazorWebJs = await readFile(fileURLToPath(new URL("./_framework/blazor.web.js", import.meta.url)));
 
 // blazor.web.js is a static file; the application handles everything else.

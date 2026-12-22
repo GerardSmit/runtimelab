@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Each host has its own exports ([JSExport], "wasi:http"), and ILC compiles all exports of an assembly, so each has
+         its own build ("runtimes/<host>/lib" in the package). Projects compile against the one without a host. -->
+    <TargetFrameworks>$(NetCoreAppCurrent);$(NetCoreAppCurrent)-browser;$(NetCoreAppCurrent)-wasi</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsTrimmable>true</IsTrimmable>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <IsPackable>true</IsPackable>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <PackageDescription>Serves ASP.NET Core applications that NativeAOT-LLVM compiles to WebAssembly from the requests of their host: a JavaScript host (Node.js, Cloudflare Workers) or a WASI host (wasi:http).</PackageDescription>
+    <!-- There is no released version to compare with. -->
+    <DisablePackageBaselineValidation>true</DisablePackageBaselineValidation>
+    <!-- The compiler packages are built without the libraries of this repository. -->
+    <UseLocalTargetingRuntimePack>false</UseLocalTargetingRuntimePack>
+    <!-- ASP.NET Core requests have no synchronization context. -->
+    <NoWarn>$(NoWarn);CA2007</NoWarn>
+    <IncludeDesignerMarker>false</IncludeDesignerMarker>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <TargetPlatformIdentifier>$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</TargetPlatformIdentifier>
+    <DefineConstants Condition="'$(TargetPlatformIdentifier)' == 'browser'">$(DefineConstants);TARGET_BROWSER</DefineConstants>
+    <DefineConstants Condition="'$(TargetPlatformIdentifier)' == 'wasi'">$(DefineConstants);TARGET_WASI</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- TODO-LLVM: not a dependency of the package, since the SDK has no runtime pack of it for WebAssembly and would fail the
+         restore of the application, which references the assemblies itself; remove PrivateAssets once it has. See issue #536. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="HostServerExtensions.cs" />
+    <Compile Include="AspNetCoreHostRequest.cs" Condition="'$(TargetPlatformIdentifier)' != ''" />
+    <Compile Include="JSHostServer.cs" Condition="'$(TargetPlatformIdentifier)' == 'browser'" />
+    <None Include="buildTransitive\*" Pack="true" PackagePath="buildTransitive" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'wasi'">
+    <Compile Include="WasiHttpServer.cs" />
+    <!-- The bindings of the HttpClient handler. -->
+    <Compile Include="$(LibrariesProjectRoot)System.Net.Http\src\System\Net\Http\WasiHttpHandler\WasiHttp.cs" Link="WasiHttp\WasiHttp.cs" />
+    <Compile Include="$(LibrariesProjectRoot)System.Net.Http\src\System\Net\Http\WasiHttpHandler\WasiHttpWorld.wit.Imports.*.cs" LinkBase="WasiHttp" />
+  </ItemGroup>
+
+  <!-- The generator of the compiler package, whose [JSExport] wrappers ILC exports, in place of the one of the SDK. -->
+  <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'browser'">
+    <ProjectReference Include="$(LibrariesProjectRoot)System.Runtime.InteropServices.JavaScript\gen\JSImportGenerator\JSImportGenerator.NativeAOT_LLVM.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(LibrariesProjectRoot)System.Runtime.InteropServices\gen\Microsoft.Interop.SourceGeneration\Microsoft.Interop.SourceGeneration.NativeAOT_LLVM.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <Target Name="RemoveSdkJSImportGenerator" AfterTargets="ResolveTargetingPackAssets">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Microsoft.Interop.JavaScript.JSImportGenerator' and '%(Analyzer.FrameworkReferenceName)' != ''" />
+    </ItemGroup>
+  </Target>
+
+</Project>
