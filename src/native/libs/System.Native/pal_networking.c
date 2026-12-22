@@ -391,6 +391,14 @@ int32_t SystemNative_GetHostEntryForName(const uint8_t* address, int32_t address
     hint.ai_family = platformFamily;
 
     int result = getaddrinfo((const char*)address, NULL, &hint, &info);
+#if defined(TARGET_WASI)
+    // NAOT-LLVM: a name which the host rejects, such as "test.123", is an unknown host, as elsewhere.
+    // TODO-LLVM: wasi-libc reports it as EAI_SYSTEM with EINVAL; remove once it reports EAI_NONAME. See issue #676.
+    if (result == EAI_SYSTEM && errno == EINVAL)
+    {
+        result = EAI_NONAME;
+    }
+#endif
     if (result != 0)
     {
         return ConvertGetAddrInfoAndGetNameInfoErrorsToPal(result);
@@ -420,6 +428,20 @@ int32_t SystemNative_GetHostEntryForName(const uint8_t* address, int32_t address
             entry->IPAddressCount++;
         }
     }
+
+#if defined(TARGET_WASI)
+    // NAOT-LLVM: the name which was asked for stands in for the canonical name.
+    // TODO-LLVM: wasi-libc does not fill ai_canonname; remove once it does. See issue #676.
+    if (entry->CanonicalName == NULL)
+    {
+        entry->CanonicalName = (uint8_t*)strdup((const char*)address);
+        if (entry->CanonicalName == NULL)
+        {
+            ret = ConvertGetAddrInfoAndGetNameInfoErrorsToPal(EAI_MEMORY);
+            goto cleanup;
+        }
+    }
+#endif
 
 #if HAVE_GETIFADDRS
     char name[_POSIX_HOST_NAME_MAX];

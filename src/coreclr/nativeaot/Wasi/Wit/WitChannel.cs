@@ -66,6 +66,14 @@ namespace System.Runtime.InteropServices.Wasi
             static extern Task<int> AwaitCopy([UnsafeAccessorType(EventLoop)] object? type, int status, int handle, Func<int, int> cancel, CancellationToken cancellationToken);
         }
 
+        internal static Task<int> AwaitRead(int handle, Func<int> read, Func<int, int> cancel, CancellationToken cancellationToken)
+        {
+            return AwaitRead(null, handle, read, cancel, cancellationToken);
+
+            [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "AwaitRead")]
+            static extern Task<int> AwaitRead([UnsafeAccessorType(EventLoop)] object? type, int handle, Func<int> read, Func<int, int> cancel, CancellationToken cancellationToken);
+        }
+
         internal static void CancelCopy(int handle)
         {
             CancelCopy(null, handle);
@@ -98,6 +106,11 @@ namespace System.Runtime.InteropServices.Wasi
     {
         /// <summary>The size of an element in the canonical ABI.</summary>
         public abstract int Size { get; }
+
+        // TODO-LLVM: only reads of other streams are started again when their export ends; remove once wasmtime does not need
+        // that for any. See issue #681.
+        /// <summary>Whether it is a stream of plain numbers, which the host copies as they are.</summary>
+        public virtual bool HasNumbers => false;
 
         /// <summary>Reads an element, and frees its memory. Throws the error of a <c>future&lt;result&lt;_, E&gt;&gt;</c>.</summary>
         public abstract T Lift(nint source);
@@ -188,7 +201,10 @@ namespace System.Runtime.InteropServices.Wasi
                 int result;
                 try
                 {
-                    result = await WitChannel.AwaitCopy(_channel.Read(_handle, _buffer, _capacity), _handle, _channel.CancelRead, _cancellationToken).ConfigureAwait(false);
+                    Task<int> read = _channel.HasNumbers
+                        ? WitChannel.AwaitCopy(_channel.Read(_handle, _buffer, _capacity), _handle, _channel.CancelRead, _cancellationToken)
+                        : WitChannel.AwaitRead(_handle, () => _channel.Read(_handle, _buffer, _capacity), _channel.CancelRead, _cancellationToken);
+                    result = await read.ConfigureAwait(false);
                 }
                 finally
                 {

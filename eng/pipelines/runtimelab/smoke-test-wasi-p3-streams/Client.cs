@@ -26,6 +26,7 @@ internal static class Client
         await TestItems();
         await TestNumbers();
         await TestFutures();
+        await TestOutlivingReads();
         await TestResources();
         await TestUnusedResults();
         await TestPartialEnumeration();
@@ -149,6 +150,82 @@ internal static class Client
         Check(await Peer.DescribeAsync(Later("later"), Task.Delay(20)) == "later", "A task that completes later");
         Check(await Peer.DescribeAsync(Later(null), Task.Delay(1)) == "Refused", "A task that fails");
         Console.WriteLine("Futures: OK");
+    }
+
+    // Reads that go on when the export that started them has returned, for which the host needs an export that runs.
+    private static async Task TestOutlivingReads()
+    {
+        // When the values come: while the next export waits for them, when no export of the peer runs, and together with the
+        // end of the export that reads them.
+        foreach (int order in new[] { 0, 1, 2, 3 })
+        {
+            TaskCompletionSource<string> value = new TaskCompletionSource<string>();
+            TaskCompletionSource<uint> number = new TaskCompletionSource<uint>();
+            TaskCompletionSource<string> second = new TaskCompletionSource<string>();
+            TaskCompletionSource source = new TaskCompletionSource();
+            TaskCompletionSource until = new TaskCompletionSource();
+            async IAsyncEnumerable<Peer.Item> CreateItems()
+            {
+                yield return new Peer.Item("one", [], 1);
+                await source.Task;
+                yield return new Peer.Item("two", ["a tag"], 2);
+                await Task.Yield();
+                yield return new Peer.Item("three", ["a tag", "another"], 3);
+            }
+            async IAsyncEnumerable<uint> CreateNumbers()
+            {
+                yield return 1;
+                await source.Task;
+                yield return 2;
+            }
+            void Complete()
+            {
+                value.SetResult("first value");
+                number.SetResult(12);
+                second.SetResult("second value");
+                source.SetResult();
+            }
+
+            Task remember = Peer.RememberAsync(value.Task, number.Task, CreateItems(), CreateNumbers(), until.Task);
+            Peer.RememberValue(second.Task);
+            await Task.Delay(5);
+            if (order == 2)
+            {
+                until.SetResult();
+                Complete();
+            }
+            else if (order == 3)
+            {
+                Complete();
+                until.SetResult();
+            }
+            else
+            {
+                until.SetResult();
+            }
+            await remember;
+            Task<string[]>? recall = order == 0 ? Peer.RecallAsync() : null;
+            if (order < 2)
+            {
+                // Other exports that start and end meanwhile.
+                Check(await Peer.DescribeAsync(Task.FromResult("text"), Task.Delay(1)) == "text", "A call in between");
+                Complete();
+                await Task.Delay(5);
+            }
+            string[] values = await (recall ?? Peer.RecallAsync());
+            Check(values is ["first value", "12", "one;two;three;", "3", "second value"], $"Values that came after the call ({order}): {string.Join(", ", values)}");
+        }
+
+        // Nobody looks at the values, and no other export runs before they are there.
+        for (int i = 0; i < 20; i++)
+        {
+            TaskCompletionSource<string> value = new TaskCompletionSource<string>();
+            Peer.RememberValue(value.Task);
+            value.SetResult($"value {i}");
+            await Task.Yield();
+        }
+        Check((await Peer.RecallAsync()).Length == 20, "The values of synchronous calls");
+        Console.WriteLine("Reads that outlive their call: OK");
     }
 
     private static async Task TestResources()

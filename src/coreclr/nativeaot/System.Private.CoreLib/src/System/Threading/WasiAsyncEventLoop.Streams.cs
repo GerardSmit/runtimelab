@@ -51,7 +51,7 @@ namespace System.Threading
             internal Task<T> Read(int size, Func<int, nint, int> read)
             {
                 _buffer = Marshal.AllocHGlobal(size);
-                Task<int> copy = AwaitCopy(read(_handle, _buffer), _handle, _cancelRead, _cancellationToken);
+                Task<int> copy = AwaitRead(_handle, () => read(_handle, _buffer), _cancelRead, _cancellationToken);
                 var owner = new Owner(this);
                 var completion = new TaskCompletionSource<T>(owner);
                 owner.Completion = completion;

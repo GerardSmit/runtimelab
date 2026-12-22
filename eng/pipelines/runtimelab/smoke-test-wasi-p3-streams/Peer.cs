@@ -179,6 +179,48 @@ internal class Peer : IPeer
 
     public static Task<Stream> BrokenAsync(CancellationToken cancellationToken) => Task.FromResult<Stream>(new BrokenStream());
 
+    private static readonly List<Task<string>> s_remembered = new();
+
+    public static async Task RememberAsync(Task<string> value, Task<uint> number, IAsyncEnumerable<IPeer.Item> items, IAsyncEnumerable<uint> numbers, Task until, CancellationToken cancellationToken)
+    {
+        s_remembered.Add(value);
+        s_remembered.Add(Convert());
+        s_remembered.Add(Join());
+        s_remembered.Add(Add());
+        await until;
+
+        async Task<string> Convert() => (await number).ToString();
+
+        async Task<string> Add()
+        {
+            uint sum = 0;
+            await foreach (uint item in numbers)
+            {
+                sum += item;
+            }
+            return sum.ToString();
+        }
+
+        async Task<string> Join()
+        {
+            StringBuilder names = new StringBuilder();
+            await foreach (IPeer.Item item in items)
+            {
+                names.Append(item.Name).Append(';');
+            }
+            return names.ToString();
+        }
+    }
+
+    public static void RememberValue(Task<string> value) => s_remembered.Add(value);
+
+    public static async Task<string[]> RecallAsync(CancellationToken cancellationToken)
+    {
+        string[] result = await Task.WhenAll(s_remembered);
+        s_remembered.Clear();
+        return result;
+    }
+
     public static IPeer.Counts State() => new IPeer.Counts(s_disposedSources, s_cancelledCalls, s_liveTokens);
 
     private abstract class ReadOnlyStream : Stream
