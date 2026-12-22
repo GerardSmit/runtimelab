@@ -28,7 +28,7 @@ if exist "%__WasmBinaryPathWithoutExtension%.js" (
 if "%__WasmBinaryExtension%" == ".wasm" (
   :: Assume wasmtime is in PATH.
   rem NAOT-LLVM: the same permissions as in FindWasmHostExecutable.sh.
-  set WASM_HOST_EXECUTABLE=wasmtime run -S http -S inherit-network -S tcp -S udp -S allow-ip-name-lookup --dir=. --dir="%TEMP%"::/tmp
+  set WASM_HOST_EXECUTABLE=wasmtime run -S http -S inherit-network -S tcp -S udp -S allow-ip-name-lookup -S hostcall-fuel=4294967295 --dir=. --dir="%TEMP%"::/tmp
   REM TODO-LLVM: pins wasmtime to the last version with wasi-threads; remove once WASI threads are supported by the current host. See issue #411.
   rem NAOT-LLVM: a threaded build (WasmEnableThreads) is a WASI preview 1 module that needs wasi-threads.
   rem wasmtime 47 removed wasi-threads: see docs/using-nativeaot/wasi-threads.md.
