@@ -151,6 +151,13 @@ namespace System.Threading
 
             if (timersToFire.Count > 0)
             {
+#if NATIVEAOT
+                // NAOT-LLVM: on preview 3, a callback that blocks runs the event loop, which can get here again.
+                if (WasiAsyncEventLoop.IsSupported)
+                {
+                    s_scheduledTimersToFire = new List<TimerQueue>(Instances.Length);
+                }
+#endif
                 foreach (TimerQueue timerToFire in timersToFire)
                 {
                     timerToFire.FireNextTimers();
