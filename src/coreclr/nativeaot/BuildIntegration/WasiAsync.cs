@@ -36,6 +36,40 @@ namespace System.Runtime.InteropServices.Wasi
             static extern Task AwaitSubtask([UnsafeAccessorType(EventLoop)] object? type, int status, CancellationToken cancellationToken);
         }
 
+        /// <summary>Runs a method as an async export. Return the result from the "[async-lift]" export.</summary>
+        /// <param name="start">Starts the method. The token is cancelled when the caller cancels the call.</param>
+        /// <param name="returnResult">The "[task-return]" function of the export, which hands the result to the caller.</param>
+        /// <param name="afterReturn">What the export still has to do after it returned the result, such as writing a stream in it.</param>
+        /// <remarks>
+        /// The "[callback][async-lift]" export of the function has to return <see cref="ExportCallback"/>. An exception that the
+        /// method does not handle ends the component; map the ones that the caller should see to an error of the WIT result.
+        /// </remarks>
+        public static int Export<T>(Func<CancellationToken, Task<T>> start, Action<T> returnResult, Func<T, Task>? afterReturn = null)
+        {
+            return StartExport(null, start, returnResult, afterReturn);
+
+            [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "StartExport")]
+            static extern int StartExport([UnsafeAccessorType(EventLoop)] object? type, Func<CancellationToken, Task<T>> start, Action<T> returnResult, Func<T, Task>? afterReturn);
+        }
+
+        /// <summary>Runs a method without a result as an async export, see <see cref="Export{T}" />.</summary>
+        public static int Export(Func<CancellationToken, Task> start, Action returnResult)
+        {
+            return StartExport(null, start, returnResult);
+
+            [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "StartExport")]
+            static extern int StartExport([UnsafeAccessorType(EventLoop)] object? type, Func<CancellationToken, Task> start, Action returnResult);
+        }
+
+        /// <summary>Goes on with an async export after an event. The "[callback][async-lift]" export passes its arguments and returns the result.</summary>
+        public static int ExportCallback(int code, int waitable, int payload)
+        {
+            return ContinueExport(null, code, waitable, payload);
+
+            [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "ContinueExport")]
+            static extern int ContinueExport([UnsafeAccessorType(EventLoop)] object? type, int code, int waitable, int payload);
+        }
+
         /// <summary>Returns a stream that reads from the readable end of a <c>stream&lt;u8&gt;</c>, and owns it.</summary>
         /// <param name="handle">The readable end.</param>
         /// <param name="read">The "[async-lower][stream-read-N]" function: the end, the buffer and its size.</param>

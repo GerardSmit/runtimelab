@@ -1,0 +1,57 @@
+# Calls the async exports of the component of smoke-test-wasi-p3-exports in wasmtime.
+[CmdletBinding(PositionalBinding=$false)]
+param([Parameter(Mandatory)][string]$Component, [string]$Wasmtime = "wasmtime")
+$ErrorActionPreference = "Stop"
+
+function Test-Export([string]$Call, [string]$Expected)
+{
+    $Output = & $Wasmtime run -W timeout=30s -S http --invoke $Call $Component 2>&1 | ForEach-Object { "$_" }
+    if ($LastExitCode -ne 0 -or "$Output" -ne $Expected)
+    {
+        $Output | Write-Host
+        throw "$Call failed (exit code $LastExitCode, expected '$Expected')"
+    }
+    Write-Host "${Call}: $Output"
+}
+
+Test-Export "add-later(2, 3)" "5"
+Test-Export "wait-in-async-export()" "42"
+Test-Export "wait-in-sync-export()" "true"
+
+# Two requests at the same time in one instance. The first two of an instance wait for each other, and wasmtime gives a
+# request that comes in while an instance handles another one to that instance.
+$Listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$Listener.Start()
+$Port = $Listener.LocalEndpoint.Port
+$Listener.Stop()
+$Log = [IO.Path]::GetTempFileName()
+$Server = Start-Process $Wasmtime -ArgumentList "serve", "-S", "cli", "--addr", "127.0.0.1:$Port", "`"$Component`"" -PassThru -NoNewWindow -RedirectStandardError $Log
+$Client = [Net.Http.HttpClient]::new()
+try
+{
+    for ($i = 0; $i -lt 100 -and !((Get-Content $Log -Raw) -match "Serving"); $i++)
+    {
+        if ($Server.HasExited) { throw "wasmtime serve ended with exit code $($Server.ExitCode)" }
+        Start-Sleep -Milliseconds 200
+    }
+    $Client.Timeout = [TimeSpan]::FromSeconds(30)
+    $Requests = 1..2 | ForEach-Object { $Client.GetStringAsync("http://127.0.0.1:$Port/"); Start-Sleep -Seconds 1 }
+    [Threading.Tasks.Task]::WaitAll($Requests)
+    $Responses = ($Requests | ForEach-Object Result | Sort-Object) -join ""
+    Write-Host $Responses
+    $Expected = (1..2 | ForEach-Object { $Number = $_; 0..2 | ForEach-Object { "Request $Number of 2, part $_`n" } }) -join ""
+    if ($Responses -ne $Expected) { throw "The responses to two concurrent requests are wrong" }
+}
+catch
+{
+    Get-Content $Log | Write-Host
+    throw
+}
+finally
+{
+    $Client.Dispose()
+    if (!$Server.HasExited) { $Server.Kill($true) }
+    $Server.WaitForExit()
+    Remove-Item $Log -ErrorAction SilentlyContinue
+}
+Write-Host "PASSED"

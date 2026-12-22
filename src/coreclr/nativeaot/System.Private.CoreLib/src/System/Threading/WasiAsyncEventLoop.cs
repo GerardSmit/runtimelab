@@ -163,6 +163,7 @@ namespace System.Threading
             }
             thread._synchronizationContext = null;
 
+            int driverSet = DetachWaitables();
             try
             {
                 while (true)
@@ -187,6 +188,7 @@ namespace System.Threading
             finally
             {
                 timeout?.Abandon();
+                AttachWaitables(driverSet);
                 thread._synchronizationContext = synchronizationContext;
                 ExecutionContext? currentContext = thread._executionContext;
                 if (currentContext != executionContext)
@@ -212,9 +214,15 @@ namespace System.Threading
                 Interop.ThreadYield();
                 code = (WasiEvent)Interop.WaitableSetPoll(GetWaitableSet(), payload);
             }
-            if (code != WasiEvent.None && s_waitables.TryGetValue(payload[0], out Waitable? waitable))
+            OnEvent(code, payload[0], payload[1]);
+        }
+
+        private static void OnEvent(WasiEvent code, int handle, int payload)
+        {
+            if (code != WasiEvent.None && (s_currentExport is null || !s_currentExport.OnWakeEvent(handle)) &&
+                s_waitables.TryGetValue(handle, out Waitable? waitable))
             {
-                waitable.OnEvent(code, payload[1]);
+                waitable.OnEvent(code, payload);
             }
         }
 
@@ -268,6 +276,7 @@ namespace System.Threading
             // A waitable has to leave the set before it is cancelled or dropped.
             protected void Leave()
             {
+                OnWaitableLeaving();
                 Interop.WaitableJoin(Handle, 0);
                 s_waitables.Remove(Handle);
             }
@@ -421,6 +430,10 @@ namespace System.Threading
             [DllImport(Root, EntryPoint = "[waitable-set-new]"), WasmImportLinkage]
             internal static extern int WaitableSetNew();
 
+            // The set has to be empty.
+            [DllImport(Root, EntryPoint = "[waitable-set-drop]"), WasmImportLinkage]
+            internal static extern void WaitableSetDrop(int set);
+
             [DllImport(Root, EntryPoint = "[waitable-set-wait]"), WasmImportLinkage]
             internal static extern int WaitableSetWait(int set, int* payload);
 
@@ -440,6 +453,36 @@ namespace System.Threading
 
             [DllImport(Root, EntryPoint = "[subtask-drop]"), WasmImportLinkage]
             internal static extern void SubtaskDrop(int subtask);
+
+            // A value that the host keeps for each task.
+            [DllImport(Root, EntryPoint = "[context-get-0]"), WasmImportLinkage]
+            internal static extern int ContextGet();
+
+            [DllImport(Root, EntryPoint = "[context-set-0]"), WasmImportLinkage]
+            internal static extern void ContextSet(int value);
+
+            // Ends the current task without a result, after the host cancelled it.
+            [DllImport("[export]$root", EntryPoint = "[task-cancel]"), WasmImportLinkage]
+            internal static extern void TaskCancel();
+
+            // A stream without data, "stream<>". The readable end is in the low half of the result.
+            [DllImport(Root, EntryPoint = "[stream-new-unit]"), WasmImportLinkage]
+            internal static extern long StreamNew();
+
+            [DllImport(Root, EntryPoint = "[async-lower][stream-read-unit]"), WasmImportLinkage]
+            internal static extern int StreamRead(int stream, void* buffer, int count);
+
+            [DllImport(Root, EntryPoint = "[async-lower][stream-write-unit]"), WasmImportLinkage]
+            internal static extern int StreamWrite(int stream, void* buffer, int count);
+
+            [DllImport(Root, EntryPoint = "[stream-cancel-read-unit]"), WasmImportLinkage]
+            internal static extern int StreamCancelRead(int stream);
+
+            [DllImport(Root, EntryPoint = "[stream-drop-readable-unit]"), WasmImportLinkage]
+            internal static extern void StreamDropReadable(int stream);
+
+            [DllImport(Root, EntryPoint = "[stream-drop-writable-unit]"), WasmImportLinkage]
+            internal static extern void StreamDropWritable(int stream);
 
             [DllImport(MonotonicClock, EntryPoint = "[async-lower]wait-for"), WasmImportLinkage]
             internal static extern int WaitFor(long nanoseconds);

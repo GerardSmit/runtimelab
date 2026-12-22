@@ -280,6 +280,32 @@ function Test-PublishedFiles([string]$SourceName, [string]$ProjectName, [string[
     }
 }
 
+# Publishes a component with async exports for WASI preview 3, and calls them.
+function Test-WasiAsyncExports
+{
+    $AppDir = Join-Path $WorkDir "smoke-test-wasi-p3-exports"
+    $PublishDir = Join-Path $WorkDir "publish" "smoke-test-wasi-p3-exports"
+    New-Item -ItemType Directory -Force $AppDir | Out-Null
+    Copy-Item -Recurse -Force (Join-Path $PSScriptRoot "smoke-test-wasi-p3-exports" "*") $AppDir
+
+    Push-Location $AppDir
+    try
+    {
+        & $Dotnet publish "WasiPreview3Exports.csproj" -r $TargetRid -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" -bl:publish.binlog
+        if ($LastExitCode -ne 0)
+        {
+            Write-Error "Publishing 'WasiPreview3Exports' failed"
+        }
+        $Wasmtime = $env:WASMTIME_P3 ? $env:WASMTIME_P3 : "wasmtime"
+        & (Join-Path $PSScriptRoot "test-wasi-p3-exports.ps1") -Component (Join-Path $PublishDir "WasiPreview3Exports.wasm") -Wasmtime $Wasmtime
+        Write-Host "The $TargetRid test 'WasiPreview3Exports' ($AppConfig) passed"
+    }
+    finally
+    {
+        Pop-Location
+    }
+}
+
 # WASM has no relative pointers, so only the native targets can dehydrate data. Outside of Windows they do by default.
 $DehydratesByDefault = $IsNative -and $TargetOS -ne "win"
 
@@ -310,6 +336,7 @@ else
         # WasiVersion=p3 runs the event loop on WASI preview 3. It needs wasmtime 46 or later (install-wasmtime.ps1 -Preview3).
         Test-Application "smoke-test" "SmokeTest" -Variant "-p3" -PublishArgs "-p:WasiVersion=p3" -WasiPreview3
         Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" -WasiPreview3
+        Test-WasiAsyncExports
     }
     if (!$IsNative -and $AppConfig -eq "Release")
     {
