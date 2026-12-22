@@ -11,6 +11,8 @@
 
     <IsPackable>true</IsPackable>
     <IsShipping>true</IsShipping>
+    <!-- The packages traversal only builds its projects. -->
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <!-- A new package: there is no earlier release to validate it against. -->
     <DisablePackageBaselineValidation>true</DisablePackageBaselineValidation>
     <PackageDescription>WASI host services for applications compiled by NativeAOT-LLVM: IConfiguration over wasi:config and IDistributedCache over wasi:keyvalue.</PackageDescription>
