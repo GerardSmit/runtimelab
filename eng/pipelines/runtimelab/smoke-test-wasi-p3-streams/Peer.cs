@@ -110,6 +110,21 @@ internal class Peer : IPeer
         return names.Count != 0 ? names.ToArray() : throw new WitException<IPeer.Problem>(IPeer.Problem.Refused);
     }
 
+    public static async Task<ulong> SumAsync(IAsyncEnumerable<uint> numbers, uint limit, CancellationToken cancellationToken)
+    {
+        ulong sum = 0;
+        uint count = 0;
+        await foreach (uint number in numbers)
+        {
+            sum += number;
+            if (++count == limit)
+            {
+                break;
+            }
+        }
+        return sum;
+    }
+
     public static async Task<IAsyncEnumerable<IPeer.Token>> TokensAsync(uint count, CancellationToken cancellationToken)
     {
         await Task.Delay(1, cancellationToken);

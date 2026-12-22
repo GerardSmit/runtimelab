@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -119,7 +120,7 @@ namespace System.Runtime.InteropServices.Wasi
     // does that for a stream that nobody enumerates.
     internal sealed class WitItems<T> : IAsyncEnumerable<T>, IAsyncEnumerator<T>
     {
-        // How much a read takes at most, unless a single element is larger.
+        // How much a read or write takes at most, unless a single element is larger.
         private const int BufferSize = 1024;
 
         private readonly WitChannel<T> _channel;
@@ -140,8 +141,11 @@ namespace System.Runtime.InteropServices.Wasi
         {
             _channel = channel;
             _handle = handle;
-            _capacity = Math.Max(1, BufferSize / Math.Max(channel.Size, 1));
+            _capacity = GetCapacity(channel);
         }
+
+        // The number of elements in a read or write.
+        internal static int GetCapacity(WitChannel<T> channel) => Math.Max(1, BufferSize / Math.Max(channel.Size, 1));
 
         // During a read, the event loop refers to the object.
         ~WitItems()
@@ -325,25 +329,60 @@ namespace System.Runtime.InteropServices.Wasi
         {
             IAsyncEnumerator<T>? enumerator = null;
             Task<bool>? next = null;
-            nint buffer = Marshal.AllocHGlobal(Math.Max(channel.Size, 1));
+            int capacity = WitItems<T>.GetCapacity(channel);
+            nint buffer = Marshal.AllocHGlobal(capacity * Math.Max(channel.Size, 1));
             try
             {
                 enumerator = source.GetAsyncEnumerator(cancellationToken);
-                while (true)
+                bool isOpen = true;
+                while (isOpen)
                 {
-                    next = enumerator.MoveNextAsync().AsTask();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    next ??= MoveNext(enumerator);
                     if (!await next.WaitAsync(cancellationToken).ConfigureAwait(false))
                     {
                         break;
                     }
 
-                    int result;
                     WitScope scope = default;
+                    Exception? failure = null;
+                    int count = 0;
+                    int written = 0;
                     try
                     {
-                        channel.Lower(enumerator.Current, buffer, ref scope);
-                        result = await WitChannel.AwaitCopy(channel.Write(Writable, buffer, 1), Writable, channel.CancelWrite, cancellationToken).ConfigureAwait(false);
-                        if (WitChannel.GetCount(result) == 0)
+                        // One write has all elements that the source has ready.
+                        do
+                        {
+                            next = null;
+                            try
+                            {
+                                channel.Lower(enumerator.Current, buffer + count * channel.Size, ref scope);
+                            }
+                            catch (Exception exception) when (count != 0)
+                            {
+                                // After the elements before it.
+                                failure = exception;
+                                break;
+                            }
+                            count++;
+                            if (count == capacity || !scope.CanTakeMore)
+                            {
+                                break;
+                            }
+                            next = MoveNext(enumerator);
+                        }
+                        while (next.IsCompletedSuccessfully && next.Result);
+
+                        do
+                        {
+                            int result = await WitChannel.AwaitCopy(channel.Write(Writable, buffer + written * channel.Size, count - written), Writable, channel.CancelWrite, cancellationToken).ConfigureAwait(false);
+                            written += WitChannel.GetCount(result);
+                            isOpen = !WitChannel.IsDropped(result) && !WitChannel.IsCancelled(result);
+                        }
+                        while (isOpen && written < count);
+
+                        // Only the last element has handles, see CanTakeMore.
+                        if (written < count || failure is not null)
                         {
                             scope.TakeBack();
                         }
@@ -354,9 +393,9 @@ namespace System.Runtime.InteropServices.Wasi
                     {
                         scope.Free();
                     }
-                    if (WitChannel.IsDropped(result) || WitChannel.IsCancelled(result))
+                    if (isOpen && failure is not null)
                     {
-                        break;
+                        ExceptionDispatchInfo.Throw(failure);
                     }
                 }
             }
@@ -372,6 +411,19 @@ namespace System.Runtime.InteropServices.Wasi
             if (enumerator is not null)
             {
                 await DisposeEnumeratorAsync(enumerator, next).ConfigureAwait(false);
+            }
+        }
+
+        // An exception goes into the task, so that the elements before it are still written.
+        private static Task<bool> MoveNext(IAsyncEnumerator<T> enumerator)
+        {
+            try
+            {
+                return enumerator.MoveNextAsync().AsTask();
+            }
+            catch (Exception exception)
+            {
+                return Task.FromException<bool>(exception);
             }
         }
 

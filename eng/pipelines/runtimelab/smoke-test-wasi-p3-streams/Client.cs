@@ -24,6 +24,7 @@ internal static class Client
     {
         await TestBytes();
         await TestItems();
+        await TestNumbers();
         await TestFutures();
         await TestResources();
         await TestUnusedResults();
@@ -98,6 +99,42 @@ internal static class Client
         Check(isDisposed, "The source of the items was not disposed");
         await Throws(Peer.CollectAsync(Create(0)), Peer.Problem.Refused);
         Console.WriteLine("Streams of items: OK");
+    }
+
+    // Numbers that are ready are written together.
+    private static async Task TestNumbers()
+    {
+        bool isDisposed = false;
+        async IAsyncEnumerable<uint> Create(uint count, uint pause)
+        {
+            try
+            {
+                for (uint i = 1; i <= count; i++)
+                {
+                    if (i % pause == 0)
+                    {
+                        await Task.Yield();
+                    }
+                    yield return i;
+                }
+            }
+            finally
+            {
+                isDisposed = true;
+            }
+        }
+        foreach (uint pause in new uint[] { 1, 7, 300, uint.MaxValue })
+        {
+            foreach (uint count in new uint[] { 0, 1, 255, 256, 257, 10000 })
+            {
+                Check(await Peer.SumAsync(Create(count, pause), uint.MaxValue) == (ulong)count * (count + 1) / 2, $"The sum of {count} numbers");
+            }
+        }
+        // The reader stops in the middle of a write.
+        isDisposed = false;
+        Check(await Peer.SumAsync(Create(uint.MaxValue, uint.MaxValue), 300) == 300 * 301 / 2, "The sum of the first numbers");
+        await Until(() => isDisposed, "The source of the numbers was not disposed");
+        Console.WriteLine("Streams of numbers: OK");
     }
 
     private static async Task TestFutures()
@@ -210,11 +247,12 @@ internal static class Client
 
         static async IAsyncEnumerable<Peer.Item> Create()
         {
-            yield return new Peer.Item("only", [], 1);
+            yield return new Peer.Item("first", [], 1);
             await Task.Yield();
+            yield return new Peer.Item("second", [], 2);
             throw new InvalidOperationException("The source of the client is broken");
         }
-        Check(await Peer.CollectAsync(Create()) is ["only 1 "], "The items of a broken source");
+        Check(await Peer.CollectAsync(Create()) is ["first 1 ", "second 2 "], "The items of a broken source");
         Console.WriteLine("Failures: OK");
     }
 

@@ -181,6 +181,8 @@ await foreach (Feed.Price price in Feed.Watch(["tea"])) { ... }
   nobody awaits. Its error is ignored.
 - **What the app passes on** can be any `Stream`, `IAsyncEnumerable<T>` or `Task<T>`. The generated code copies it until the
   source ends or the reader has enough, and then **disposes the source**. The copy can go on after the call returned.
+  Elements of an `IAsyncEnumerable<T>` that are ready without waiting are written together, up to 1 KB, so the source can be
+  some elements ahead of the reader.
 - **When a source fails**, the reader only sees the end of the stream: the component model has no error for it. The exception goes
   to the standard error of the component. An interface that has to pass on errors has a `future<result<_, E>>` next to the stream.
 - **When a passed `Task` fails** with `WitException<E>`, and the future has a `result<_, E>`, the reader gets the error. Any other
