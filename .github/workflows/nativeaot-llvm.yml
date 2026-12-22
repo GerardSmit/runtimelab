@@ -6,7 +6,7 @@
 # Package set (all with the same version):
 #   Microsoft.DotNet.ILCompiler.LLVM                        build integration (targets)
 #   Microsoft.DotNet.ILCompiler.LLVM.AspNetCore             optional ASP.NET Core servers for WebAssembly hosts
-#   Microsoft.DotNet.ILCompiler.LLVM.Wasi                   optional WASI host services (configuration, key-value)
+#   Microsoft.DotNet.ILCompiler.LLVM.Wasi                   optional WASI host services (configuration, key-value, async imports)
 #   runtime.<host rid>.Microsoft.DotNet.ILCompiler.LLVM     ILC and the LLVM RyuJit, per build machine OS
 #   runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM   runtime and framework for browser-wasm
 #   runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM      runtime and framework for wasi-wasm

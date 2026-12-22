@@ -122,6 +122,8 @@ The package `Microsoft.DotNet.ILCompiler.LLVM.Wasi`, in the version of the compi
 
 A component imports only the interfaces that the application calls. On other platforms the calls throw `PlatformNotSupportedException`. The interfaces are experimental and need preview 2.
 
+The package also has `WasiAsync`, which an app for preview 3 (`WasiVersion=p3`) needs for its own async imports and exports: see [async imports on WASI preview 3](interop.md#async-imports-on-wasi-preview-3). In apps for other versions or platforms, its methods throw `PlatformNotSupportedException`.
+
 ### Configuration
 
 A host can pass configuration to a component through `wasi:config/store` (in Wasmtime: `-S config -S config-var=Key=Value`):
