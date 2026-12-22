@@ -1,0 +1,6 @@
+package test:wasi;
+
+world all {
+  include wasi:cli/command@0.3.0;
+  include wasi:http/service@0.3.0;
+}

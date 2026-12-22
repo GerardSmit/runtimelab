@@ -165,8 +165,6 @@ namespace `MyWorldWorld.wit.Exports.example.shop`, which implements the generate
 world exports itself are static methods of `MyWorldWorldExportsImpl`, in the namespace `MyWorldWorld`. An application with
 exports is a library (`OutputType` `Library`, `NativeLib` `Shared`).
 
-`src/tests/nativeaot/SmokeTests/WitBindings` has an example of each.
-
 ### Resources
 
 - An **imported resource** is a class with a constructor and methods. The object owns its handle: `Dispose` drops it, once.
@@ -179,3 +177,91 @@ exports is a library (`OutputType` `Library`, `NativeLib` `Shared`).
 - An **exported resource** is a class nested in the implementation of its interface, which derives from the generated class
   of the resource and implements its interface. The runtime keeps the object alive in a handle table until the other side
   drops its handle, and then calls `Dispose`.
+
+### The source generator
+
+With `WasmWitGenerator`, a source generator writes the bindings instead of wit-bindgen. It is in the package
+[`Microsoft.DotNet.ILCompiler.LLVM.Wasi`](compiling.md#wasi-host-services), so there is nothing else to install, and an IDE
+sees the types without a build. Errors in a WIT file have their file and line. Functions that are `async` or have a `stream`
+or `future` are left out with the warning `WIT0002` for now.
+
+```xml
+<PropertyGroup>
+  <WasmWitGenerator>true</WasmWitGenerator>
+</PropertyGroup>
+<ItemGroup>
+  <WasmWitBindings Include="wit" World="my-world" />
+</ItemGroup>
+```
+
+The namespace is the one of the WIT package: `example:shop` is `Example.Shop`. It gets the version of the package, as in
+`Example.Shop.V1_0_0`, only when the project uses more than one. The metadata `Namespace` puts another one in front.
+
+```wit
+package example:shop;
+
+interface orders {
+  enum problem { sold-out, unknown }
+  resource basket {
+    constructor(customer: string);
+    add: func(product: string, count: u32) -> result<u32, problem>;
+  }
+  order: func(basket: basket) -> result<string, problem>;
+}
+
+world my-world {
+  import orders;
+  export greet: func(name: option<string>) -> string;
+}
+```
+
+An imported interface is a static class. Its types are nested in it. An exported interface `orders`, or a world with exported
+functions, is a C# interface, which a class with the attribute `[WitExport]` implements:
+
+```csharp
+using Example.Shop;
+using System.Runtime.InteropServices.Wasi;
+
+[WitExport]
+class Greeter : IMyWorld
+{
+    public static string Greet(string? name)
+    {
+        using var basket = new Orders.Basket("Ada");
+        try
+        {
+            basket.Add("tea", 2);
+            return Orders.Order(basket);
+        }
+        catch (WitException<Orders.Problem> exception)
+        {
+            return $"No order: {exception.Error}";
+        }
+    }
+}
+```
+
+| WIT | C# |
+|---|---|
+| `u8`, `s32`, `f64`, `string`, `bool`, ... | `byte`, `int`, `double`, `string`, `bool`, ... |
+| `char` | `System.Text.Rune` |
+| `list<T>` | `T[]` |
+| `option<T>` | `T?`, or `WitOption<T>` for an option of an option |
+| `tuple<A, B>` | `(A, B)` |
+| `record` | a struct, with a constructor and properties |
+| `variant` | a struct: `Shape.Circle(5)` creates a case, `Tag` is the case, and `AsCircle` is its value |
+| `enum`, `flags` | an enum |
+| `result<T, E>` | the function returns `T`, and throws `WitException<E>`. Inside another type, it is a `WitResult<T, E>` |
+| `resource` | a class that implements `IDisposable` |
+
+- An exported function returns the error of its `result` by throwing `WitException<E>`. Any other exception ends the component.
+- A name that C# does not allow in its place changes: a function with the name of its interface is `Invoke`, and a type gets
+  its kind, as `Network.NetworkResource`.
+- An **imported resource** that is not disposed drops its handle when it is collected. One that came from another resource
+  goes first, as the hosts of WASI need for a stream and its body. This holds for the finalizers only: dispose them in that
+  order too.
+- An **exported resource** is an abstract class in the generated interface, which the application derives from. Its constructor
+  and static functions are functions of the interface: `CreateBasket`, and `BasketMerge` for a static function `merge`. The
+  object is kept alive until the other side drops its handle, which calls `Dispose(bool)` once.
+
+`src/tests/nativeaot/SmokeTests/WitBindings` has an example of each.
