@@ -235,7 +235,7 @@ internal static class Program
                 PR_SET_PTRACER, (nuint)tracer.Id, 0, 0, 0);
             tracer.StandardInput.WriteLine("go");
             tracer.StandardInput.Flush();
-            string state = ReadTracerLine(tracer);
+            string state = ReadTracerLine(tracer, "attached");
             if (state == "unavailable")
             {
                 Console.WriteLine("Forwarded faults skipped: ptrace is not permitted");
@@ -257,7 +257,10 @@ internal static class Program
                 throw new Exception("The fault handler was uninstalled by a forwarded signal.");
 
             Expect<NullReferenceException>(() => Probe(null));
-            ExpectTracerLine(tracer, "pass");
+            // Only x64 code dereferences null and relies on the fault (see "ImplicitChecks" in the LLVM Jit). Other
+            // targets compare with null first, so the tracer sees no signal.
+            if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
+                ExpectTracerLine(tracer, "pass");
             Console.WriteLine("Forwarded faults passed");
         }
         finally
@@ -267,17 +270,17 @@ internal static class Program
         }
     }
 
-    private static string ReadTracerLine(Process tracer)
+    private static string ReadTracerLine(Process tracer, string expected)
     {
         var line = tracer.StandardOutput.ReadLineAsync();
         if (!line.Wait(30000))
-            throw new TimeoutException("Tracer did not respond.");
+            throw new TimeoutException($"Tracer did not respond, expected '{expected}'.");
         return line.Result;
     }
 
     private static void ExpectTracerLine(Process tracer, string expected)
     {
-        string line = ReadTracerLine(tracer);
+        string line = ReadTracerLine(tracer, expected);
         if (line != expected)
             throw new Exception($"Expected tracer event '{expected}' but got '{line}'.");
     }
