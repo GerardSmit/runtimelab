@@ -53,6 +53,13 @@ namespace System.Threading
 
         internal static T PollWasiEventLoopUntilResolved<T>(Task<T> mainTask)
         {
+#if NATIVEAOT
+            // NAOT-LLVM: preview 3 has its own event loop.
+            if (WasiAsyncEventLoop.IsSupported)
+            {
+                return WasiAsyncEventLoop.RunUntilCompleted(mainTask);
+            }
+#endif
             try
             {
                 s_mainTask = mainTask;
@@ -75,6 +82,14 @@ namespace System.Threading
 
         internal static void PollWasiEventLoopUntilResolvedVoid(Task mainTask)
         {
+#if NATIVEAOT
+            // NAOT-LLVM: preview 3 has its own event loop.
+            if (WasiAsyncEventLoop.IsSupported)
+            {
+                WasiAsyncEventLoop.RunUntilCompleted(mainTask);
+                return;
+            }
+#endif
             try
             {
                 s_mainTask = mainTask;
