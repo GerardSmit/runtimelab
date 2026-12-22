@@ -15,8 +15,8 @@
   </PropertyGroup>
 
   <Target Name="_PrepareWitBindings" Condition="'@(WasmWitBindings)' != ''">
-    <Error Condition="'$(WasmEnableThreads)' == 'true'"
-           Text="WasmWitBindings needs a component, which a threaded WASI application (WASI preview 1) is not." />
+    <Error Condition="'$(WasiVersion)' == 'p1'"
+           Text="WasmWitBindings needs a component, which an application for WASI preview 1 (WasiVersion=p1, WasmEnableThreads) is not." />
 
     <PropertyGroup>
       <_WitBindingsDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'wit'))</_WitBindingsDirectory>
