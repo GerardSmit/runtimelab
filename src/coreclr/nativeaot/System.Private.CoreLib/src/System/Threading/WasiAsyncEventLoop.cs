@@ -158,10 +158,10 @@ namespace System.Threading
                 .ContinueWith(static _ => s_checkPollables = true, TaskScheduler.Default);
         }
 
-        // Whether the timer is all that the event loop waits for besides pollables. The host can call an async export at any
-        // time, so a component with a running one does not block.
+        // Whether the timer is all that the event loop waits for besides pollables. The host cannot call an export during a
+        // call that blocks, so a component whose async exports it uses does not block, even while none is running.
         private static bool OnlyTimerCanHappen =>
-            s_exports.Count == 0 && s_waitables.Count == (s_timer is null || s_timer.Task.IsCompleted ? 0 : 1);
+            s_lastExportId == 0 && s_waitables.Count == (s_timer is null || s_timer.Task.IsCompleted ? 0 : 1);
 
         internal static void OnPollableReady() => s_pollableWasReady = true;
 
@@ -180,10 +180,13 @@ namespace System.Threading
             }
 
             ulong elapsed = (ulong)Stopwatch.GetElapsedTime(s_timerStart).Ticks * TimeSpan.NanosecondsPerTick;
-            return elapsed < s_timerDuration ? s_timerDuration - elapsed : 0;
+            return elapsed < s_timerDuration ? Math.Min(s_timerDuration - elapsed, LongestPollNs) : 0;
         }
 
-        private const ulong LongestPollNs = 3600UL * 1000 * 1000 * 1000;
+        // The rest of the check allocates before it polls. A garbage collection there can run a finalizer that queues a work
+        // item, such as the one that drops a forgotten stream, and that waits until the poll ends. During the poll itself no
+        // finalizer runs. The first call of an async export can have to wait for it too.
+        private const ulong LongestPollNs = 1000UL * 1000 * 1000;
 
         // What the innermost RunUntil waits for.
         private static object? s_waitState;
