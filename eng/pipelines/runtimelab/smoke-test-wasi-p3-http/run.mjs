@@ -58,7 +58,7 @@ const server = createServer(async (request, response) => {
 });
 
 server.listen(0, "127.0.0.1", () => {
-    const wasmtime = spawn(env.WASMTIME_P3 || "wasmtime", ["run", "-W", "timeout=60s", "-S", "http", argv[2], `http://127.0.0.1:${server.address().port}`], { stdio: "inherit" });
+    const wasmtime = spawn(env.WASMTIME_P3 || "wasmtime", ["run", "-W", "timeout=60s", "-S", "http", "-S", "inherit-network", "-S", "tcp", "-S", "udp", argv[2], `http://127.0.0.1:${server.address().port}`], { stdio: "inherit" });
     wasmtime.on("error", error => { console.error(error); exit(1); });
     wasmtime.on("exit", code => exit(code ?? 1));
 });

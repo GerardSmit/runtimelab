@@ -7,11 +7,12 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-// Tests HttpClient on wasi:http of WASI preview 3, against the server of run.mjs.
+// Tests the network on WASI preview 3: HttpClient on wasi:http, against the server of run.mjs, and sockets.
 internal static class Program
 {
     private const int Pass = 100;
@@ -26,6 +27,7 @@ internal static class Program
         await TestCancellation(client);
         await TestErrors(client);
         TestSynchronous(client);
+        await TestSockets();
 
         Console.WriteLine("PASSED");
         return Pass;
@@ -163,6 +165,45 @@ internal static class Program
         using var reader = new StreamReader(response.Content.ReadAsStream());
         Check(reader.ReadToEnd() == "synchronous", "HttpClient.Send");
         Console.WriteLine("Synchronous request: OK");
+    }
+
+    // Sockets wait for each other and for timers in one event loop, so none of them may block it.
+    private static async Task TestSockets()
+    {
+        int ticks = 0;
+        using var timer = new Timer(_ => ticks++, null, 10, 10);
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        Task<TcpClient> accept = listener.AcceptTcpClientAsync();
+        using var client = new TcpClient(AddressFamily.InterNetwork);
+        await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        using TcpClient server = await accept;
+
+        byte[] data = new byte[300_000];
+        new Random(1).NextBytes(data);
+        byte[] received = new byte[data.Length];
+        Task send = client.GetStream().WriteAsync(data).AsTask();
+        await server.GetStream().ReadExactlyAsync(received);
+        await send;
+        Check(received.AsSpan().SequenceEqual(data), "The data of the TCP connection");
+
+        // A read that waits does not hold up the timer.
+        int ticksBefore = ticks;
+        ValueTask<int> read = client.GetStream().ReadAsync(received);
+        await Task.Delay(150);
+        Check(!read.IsCompleted && ticks - ticksBefore > 3, $"The timer fired {ticks - ticksBefore} times during the read");
+        await server.GetStream().WriteAsync(data.AsMemory(0, 5));
+        Check(await read == 5, "The read that waited");
+        server.Close();
+        Check(await client.GetStream().ReadAsync(received) == 0, "The end of the TCP connection");
+
+        using var receiver = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var sender = new UdpClient(AddressFamily.InterNetwork);
+        Task<UdpReceiveResult> datagram = receiver.ReceiveAsync();
+        await sender.SendAsync(data.AsMemory(0, 100), (IPEndPoint)receiver.Client.LocalEndPoint!);
+        Check((await datagram).Buffer.AsSpan().SequenceEqual(data.AsSpan(0, 100)), "The datagram");
+        Console.WriteLine("Sockets: OK");
     }
 
     private sealed class StreamedContent(int parts, bool fail) : HttpContent

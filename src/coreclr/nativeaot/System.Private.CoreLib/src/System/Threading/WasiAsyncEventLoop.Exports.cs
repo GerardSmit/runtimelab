@@ -176,7 +176,7 @@ namespace System.Threading
                         OnEvent(code, waitable, payload);
                     }
 
-                    ThreadPoolWorkQueue.Dispatch();
+                    RunWork();
                     while (_task!.IsCompleted)
                     {
                         if (!Return())
@@ -184,10 +184,10 @@ namespace System.Threading
                             Exit();
                             return CallbackExit;
                         }
-                        ThreadPoolWorkQueue.Dispatch();
+                        RunWork();
                     }
 
-                    if (ThreadPool.PendingWorkItemCount != 0)
+                    if (HasWork)
                     {
                         // The host calls the callback again after it ran what else there is.
                         return CallbackYield;
@@ -287,7 +287,7 @@ namespace System.Threading
             private void Exit()
             {
                 s_exports.Remove(_id);
-                if (s_driver == this || ThreadPool.PendingWorkItemCount != 0)
+                if (s_driver == this || HasWork)
                 {
                     if (s_driver == this)
                     {

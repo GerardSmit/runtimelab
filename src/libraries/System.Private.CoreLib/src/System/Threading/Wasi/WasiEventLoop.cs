@@ -98,6 +98,14 @@ namespace System.Threading
             if (!s_checkScheduled && (s_pollables.Count > 0 || s_hooks.Count > 0))
             {
                 s_checkScheduled = true;
+#if NATIVEAOT
+                // NAOT-LLVM: preview 3 has its own event loop, which this one must not block.
+                if (WasiAsyncEventLoop.IsSupported)
+                {
+                    WasiAsyncEventLoop.ScheduleCheckPollables();
+                    return;
+                }
+#endif
                 ThreadPool.UnsafeQueueUserWorkItem(CheckPollables, null);
             }
         }
@@ -143,7 +151,11 @@ namespace System.Threading
                 // if there is CPU-bound work to do, we should not block on PollInterop.Poll below
                 // so we will append pollable resolved in 0ms
                 // in effect, the PollInterop.Poll would not block us
-                if (ThreadPool.PendingWorkItemCount > 0 || (s_mainTask != null && s_mainTask.IsCompleted))
+                if (ThreadPool.PendingWorkItemCount > 0 || (s_mainTask != null && s_mainTask.IsCompleted)
+#if NATIVEAOT
+                    || WasiAsyncEventLoop.IsSupported // NAOT-LLVM: see ScheduleCheck.
+#endif
+                    )
                 {
                     s_resolvedPollable ??= MonotonicClockInterop.SubscribeDuration(0);
                     resolvedPollableIndex = pending.Count;

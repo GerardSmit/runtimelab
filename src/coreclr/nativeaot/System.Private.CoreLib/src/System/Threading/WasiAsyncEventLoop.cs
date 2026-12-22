@@ -98,6 +98,50 @@ namespace System.Threading
             return s_timer.Task;
         }
 
+        // Sockets still use the preview 2 functions of the C library, and so do bindings for preview 2 that an application
+        // brings. The host only waits for their pollables in a call that blocks, so on preview 3 the event loop looks at
+        // them from time to time instead: in each turn as long as that finds work, and less often after that. It is a step
+        // of the loop and not a work item, as the pollable of a socket that can send is always ready: the queue would
+        // never get empty, and events would wait for the time slice of the thread pool.
+        // TODO-LLVM: polls preview 2 pollables on a timer; remove once Socket uses wasi:sockets 0.3. See issue #618.
+        private const int ChecksWithoutDelay = 50;
+        private const int ChecksWithShortDelay = 100;
+        private const int ShortCheckDelayMs = 1;
+        private const int LongCheckDelayMs = 10;
+        private static bool s_checkPollables;
+        private static bool s_checkingPollables;
+        private static int s_idleChecks;
+
+        // Whether the event loop has something to do before it waits for an event.
+        private static bool HasWork => ThreadPool.PendingWorkItemCount != 0 || s_checkPollables;
+
+        private static void RunWork()
+        {
+            ThreadPoolWorkQueue.Dispatch();
+            if (s_checkPollables)
+            {
+                s_checkPollables = false;
+                s_checkingPollables = true;
+                WasiEventLoop.CheckPollables(null);
+                s_checkingPollables = false;
+            }
+        }
+
+        // Called when there are pollables: after each check, and when the first one is added.
+        internal static void ScheduleCheckPollables()
+        {
+            s_idleChecks = !s_checkingPollables || ThreadPool.PendingWorkItemCount != 0 ? 0 : s_idleChecks + 1;
+            if (s_idleChecks < ChecksWithoutDelay)
+            {
+                s_checkPollables = true;
+                return;
+            }
+
+            int milliseconds = s_idleChecks < ChecksWithShortDelay ? ShortCheckDelayMs : LongCheckDelayMs;
+            AwaitSubtask(Interop.WaitFor((long)milliseconds * 1000 * 1000), CancellationToken.None)
+                .ContinueWith(static _ => s_checkPollables = true, TaskScheduler.Default);
+        }
+
         // Runs the event loop until the task completes, and returns or throws its result.
         internal static T RunUntilCompleted<T>(Task<T> task)
         {
@@ -168,7 +212,7 @@ namespace System.Threading
             {
                 while (true)
                 {
-                    ThreadPoolWorkQueue.Dispatch();
+                    RunWork();
                     if (condition(state))
                     {
                         return true;
@@ -182,7 +226,7 @@ namespace System.Threading
                     // Only block when nothing is left to run. The work items that are left are not to starve the events
                     // either: Dispatch returns after a while even when there are more. An event can complete the wait
                     // without a work item, which the next turn sees before it blocks.
-                    DeliverEvent(block: ThreadPool.PendingWorkItemCount == 0 && (timeout is null || !timeout.Task.IsCompleted));
+                    DeliverEvent(block: !HasWork && (timeout is null || !timeout.Task.IsCompleted));
                 }
             }
             finally
