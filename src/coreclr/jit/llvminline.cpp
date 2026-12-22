@@ -125,6 +125,17 @@ class RuntimeHelpers
         return fn;
     }
 
+    // Code optimized for size keeps its calls of the helper, which starts with the same fast path: inline, that path
+    // takes several times the size of the call.
+    Function* redirectUnlessOptSize(Function* helper)
+    {
+        Function* fn = redirect(helper);
+        fn->replaceUsesWithIf(helper, [](llvm::Use& use) {
+            return llvm::cast<llvm::CallBase>(use.getUser())->getFunction()->hasOptSize();
+        });
+        return fn;
+    }
+
     // A backend materializes a thread-local address in every block that names the variable, which with
     // "-mtp=soft" is a call to __aeabi_read_tp each time. Compute it once per caller instead, in the nearest
     // block that dominates all of the caller's helper calls: a method that allocates only on a rare path
@@ -518,7 +529,7 @@ class RuntimeHelpers
         {
             return;
         }
-        Function* fn = redirect(helper);
+        Function* fn = redirectUnlessOptSize(helper);
         Value* dst = fn->getArg(0);
         Value* ref = fn->getArg(1);
         auto* done = block(fn, "done");
@@ -734,7 +745,7 @@ public:
 
         // The method table of "object[]" of this image, which any object can be stored into.
         Value* objectArrayType = module.getOrInsertGlobal("__MethodTable___Array<Object>", ir.getInt8Ty());
-        Function* fn = redirect(helper);
+        Function* fn = redirectUnlessOptSize(helper);
         fn->setAttributes(helper->getAttributes());
         fn->addFnAttr(llvm::Attribute::AlwaysInline);
         fn->setCallingConv(helper->getCallingConv());
