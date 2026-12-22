@@ -462,6 +462,11 @@ elseif(NOT CLR_CMAKE_TARGET_ARCH_WASM)
 else()
   add_subdirectory(Portable)
   add_subdirectory(wasm/ExceptionHandling)
+  # NAOT-LLVM: the preview 2 functions that single-threaded WASI preview 1 apps (WasiVersion=p1) call, see the file.
+  if(CLR_CMAKE_TARGET_WASI AND NOT CMAKE_USE_PTHREADS)
+    add_library(WasiPreview1 STATIC wasm/WasiPreview1.cpp)
+    install_static_library(WasiPreview1 aotsdk nativeaot)
+  endif()
 endif()
 
 if(FEATURE_PERFTRACING)
