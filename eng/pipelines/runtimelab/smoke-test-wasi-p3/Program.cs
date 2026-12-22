@@ -25,8 +25,13 @@ internal static class Program
     [DllImport(MonotonicClock, EntryPoint = "[async-lower]wait-until"), WasmImportLinkage]
     private static extern int WaitUntil(ulong when);
 
-    private static async Task<int> Main()
+    private static async Task<int> Main(string[] args)
     {
+        if (args is ["stdin"])
+        {
+            return await TestStdin();
+        }
+
         await TestDelay();
         await TestTimers();
         await TestThreadPool();
@@ -41,6 +46,22 @@ internal static class Program
 
         Console.WriteLine("PASSED");
         // The host reports the exit code itself on preview 3.
+        return Pass;
+    }
+
+    // The script that runs this (run-stdin.mjs) only writes to the input after it has read "TIMER".
+    private static async Task<int> TestStdin()
+    {
+        Task<string?> line = Console.In.ReadLineAsync();
+        await Task.Delay(50);
+        Check(!line.IsCompleted, "ReadLineAsync completed without input");
+        Console.WriteLine("TIMER");
+        Check(await line == "hello", "ReadLineAsync");
+        // The synchronous functions read the same input.
+        Check(Console.ReadLine() == "second line", "ReadLine");
+        Check(Console.In.ReadToEnd() == "last", "ReadToEnd");
+        Check(Console.OpenStandardInput().Read(new byte[10], 0, 10) == 0, "The end of the input");
+        Console.WriteLine("PASSED");
         return Pass;
     }
 

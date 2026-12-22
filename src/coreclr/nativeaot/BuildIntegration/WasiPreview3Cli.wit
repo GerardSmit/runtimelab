@@ -1,0 +1,23 @@
+// The WASI preview 3 interfaces of System.Console (ConsolePal.Wasi.Stdin.Preview3.cs) in applications with
+// WasiVersion=p3. The linker drops them from an application that does not read its input. See WasiPreview3.wit.
+package dotnet:wasi-preview3-cli;
+
+world console {
+  import wasi:cli/stdin@0.3.0;
+}
+
+package wasi:cli@0.3.0 {
+  interface types {
+    enum error-code {
+      io,
+      illegal-byte-sequence,
+      pipe,
+    }
+  }
+
+  interface stdin {
+    use types.{error-code};
+
+    read-via-stream: func() -> tuple<stream<u8>, future<result<_, error-code>>>;
+  }
+}

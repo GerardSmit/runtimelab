@@ -336,6 +336,8 @@ else
         # WasiVersion=p3 runs the event loop on WASI preview 3. It needs wasmtime 46 or later (install-wasmtime.ps1 -Preview3).
         Test-Application "smoke-test" "SmokeTest" -Variant "-p3" -PublishArgs "-p:WasiVersion=p3" -WasiPreview3
         Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" -WasiPreview3
+        # The same application, reading its standard input while a timer fires.
+        Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" "smoke-test-wasi-p3/run-stdin.mjs" -Variant "-stdin"
         Test-WasiAsyncExports
         # HttpClient on wasi:http 0.3. The script starts the server and wasmtime.
         Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs"
