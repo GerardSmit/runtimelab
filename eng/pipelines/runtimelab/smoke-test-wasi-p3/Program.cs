@@ -4,8 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Wasi;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -31,6 +33,7 @@ internal static class Program
         await TestAsyncImports();
         await TestCancelledImport();
         await TestExceptions();
+        await TestStreams();
         TestBlockingWaits();
         // The same from a continuation, which the event loop runs.
         await Task.Yield();
@@ -173,6 +176,133 @@ internal static class Program
         Console.WriteLine("Exceptions: OK");
     }
 
+    // The functions for the stream and the future in the type of "write-via-stream". The test also uses them for a stream
+    // within the component.
+    private static class StdOut
+    {
+        private const string Interface = "wasi:cli/stdout@0.3.0";
+
+        [DllImport(Interface, EntryPoint = "write-via-stream"), WasmImportLinkage]
+        internal static extern int WriteViaStream(int data);
+
+        // The readable end is in the low half of the result, the writable end in the high half.
+        [DllImport(Interface, EntryPoint = "[stream-new-0]write-via-stream"), WasmImportLinkage]
+        internal static extern long StreamNew();
+        [DllImport(Interface, EntryPoint = "[async-lower][stream-read-0]write-via-stream"), WasmImportLinkage]
+        internal static extern int StreamRead(int stream, nint buffer, int count);
+        [DllImport(Interface, EntryPoint = "[async-lower][stream-write-0]write-via-stream"), WasmImportLinkage]
+        internal static extern int StreamWrite(int stream, nint buffer, int count);
+        [DllImport(Interface, EntryPoint = "[stream-cancel-read-0]write-via-stream"), WasmImportLinkage]
+        internal static extern int StreamCancelRead(int stream);
+        [DllImport(Interface, EntryPoint = "[stream-cancel-write-0]write-via-stream"), WasmImportLinkage]
+        internal static extern int StreamCancelWrite(int stream);
+        [DllImport(Interface, EntryPoint = "[stream-drop-readable-0]write-via-stream"), WasmImportLinkage]
+        internal static extern void StreamDropReadable(int stream);
+        [DllImport(Interface, EntryPoint = "[stream-drop-writable-0]write-via-stream"), WasmImportLinkage]
+        internal static extern void StreamDropWritable(int stream);
+
+        [DllImport(Interface, EntryPoint = "[async-lower][future-read-1]write-via-stream"), WasmImportLinkage]
+        internal static extern int FutureRead(int future, nint buffer);
+        [DllImport(Interface, EntryPoint = "[future-cancel-read-1]write-via-stream"), WasmImportLinkage]
+        internal static extern int FutureCancelRead(int future);
+        [DllImport(Interface, EntryPoint = "[future-drop-readable-1]write-via-stream"), WasmImportLinkage]
+        internal static extern void FutureDropReadable(int future);
+    }
+
+    private static (Stream Reader, Stream Writer) CreatePipe()
+    {
+        long ends = StdOut.StreamNew();
+        return (WasiAsync.OpenRead((int)ends, StdOut.StreamRead, StdOut.StreamCancelRead, StdOut.StreamDropReadable),
+            WasiAsync.OpenWrite((int)(ends >> 32), StdOut.StreamWrite, StdOut.StreamCancelWrite, StdOut.StreamDropWritable));
+    }
+
+    private static async Task TestStreams()
+    {
+        // Reads that are smaller and larger than the write, and the end of the stream.
+        (Stream reader, Stream writer) = CreatePipe();
+        byte[] data = new byte[100];
+        for (int i = 0; i < data.Length; i++)
+        {
+            data[i] = (byte)i;
+        }
+        ValueTask write = writer.WriteAsync(data);
+        Check(!write.IsCompleted, "A write completed without a reader");
+        byte[] buffer = new byte[256];
+        Check(await reader.ReadAsync(buffer.AsMemory(0, 30)) == 30, "The first partial read");
+        Check(await reader.ReadAsync(buffer.AsMemory(30)) == 70, "The second partial read");
+        await write;
+        Check(buffer.AsSpan(0, 100).SequenceEqual(data), "The stream changed the data");
+
+        // A read that waits for the write.
+        ValueTask<int> pending = reader.ReadAsync(buffer);
+        Check(!pending.IsCompleted, "A read completed without a writer");
+        await writer.WriteAsync(data.AsMemory(0, 5));
+        Check(await pending == 5, "The read that waited");
+
+        // Cancelling a read leaves the stream usable.
+        using (var source = new CancellationTokenSource(20))
+        {
+            try
+            {
+                int count = await reader.ReadAsync(buffer, source.Token);
+                Check(false, $"A cancelled read returned {count} bytes");
+            }
+            catch (OperationCanceledException e)
+            {
+                Check(e.CancellationToken == source.Token, "The token of the cancelled read");
+            }
+        }
+        pending = reader.ReadAsync(buffer);
+        await writer.WriteAsync(data.AsMemory(0, 7));
+        Check(await pending == 7, "The read after the cancelled one");
+
+        // The end of the stream ends a read that waits, and the ones after it.
+        pending = reader.ReadAsync(buffer);
+        writer.Dispose();
+        Check(await pending == 0 && await reader.ReadAsync(buffer) == 0, "The end of the stream");
+        reader.Dispose();
+
+        // The writer finds out that the reader is gone.
+        (reader, writer) = CreatePipe();
+        write = writer.WriteAsync(data);
+        reader.Dispose();
+        try
+        {
+            await write;
+            Check(false, "A write without a reader completed");
+        }
+        catch (IOException)
+        {
+        }
+        writer.Dispose();
+
+        // Disposing a stream ends its own read.
+        (reader, writer) = CreatePipe();
+        pending = reader.ReadAsync(buffer);
+        reader.Dispose();
+        try
+        {
+            await pending;
+            Check(false, "A read of a disposed stream completed");
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        writer.Dispose();
+
+        // A stream and a future with the host.
+        long ends = StdOut.StreamNew();
+        int result = StdOut.WriteViaStream((int)ends);
+        using (Stream output = WasiAsync.OpenWrite((int)(ends >> 32), StdOut.StreamWrite, StdOut.StreamCancelWrite, StdOut.StreamDropWritable))
+        {
+            await output.WriteAsync(Encoding.UTF8.GetBytes("Written through a component model stream\n"));
+        }
+        // result<_, error-code>: the discriminant, and the error.
+        byte failed = await WasiAsync.ReadFuture(result, 2, Marshal.ReadByte, StdOut.FutureRead, StdOut.FutureCancelRead, StdOut.FutureDropReadable);
+        Check(failed == 0, "Writing to standard output failed");
+        Console.WriteLine("Streams: OK");
+    }
+
     // Blocking waits run the event loop until they end.
     private static void TestBlockingWaits()
     {
@@ -219,6 +349,18 @@ internal static class Program
         catch (AggregateException e) when (e.InnerException is InvalidOperationException)
         {
         }
+
+        // Synchronous reads and writes of a stream.
+        (Stream reader, Stream writer) = CreatePipe();
+        Task writing = Task.Run(async () =>
+        {
+            await Task.Delay(5);
+            await writer.WriteAsync(new byte[10]);
+            writer.Dispose();
+        });
+        Check(reader.Read(new byte[20], 0, 20) == 10 && reader.Read(new byte[20], 0, 20) == 0, "Synchronous reads of a stream");
+        reader.Dispose();
+        writing.Wait();
 
         using (var mres = new ManualResetEventSlim())
         {

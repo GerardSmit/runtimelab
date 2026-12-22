@@ -79,3 +79,17 @@ await WasiAsync.FromSubtask(WaitUntil(when), cancellationToken);
   valid until the task completes, so allocate it with `NativeMemory`. Read the result after the `await`.
 - Cancelling the token cancels the call. The task is cancelled once the function confirms it, or completes when the function
   returned anyway.
+
+### Streams and futures
+
+A `stream<T>` or `future<T>` is a handle to one of its two ends. The functions that work on it are imports named after the
+function that has it in its type, with its position among the streams and futures there: `[async-lower][stream-read-0]write-via-stream`.
+Declare the ones you need and pass them to `WasiAsync`:
+
+- `OpenRead` and `OpenWrite` return a `System.IO.Stream` for an end of a `stream<u8>`. A read returns what is there, and 0 at the
+  end. Disposing the writer ends the stream; a write throws `IOException` after the reader has closed. The synchronous `Read`
+  and `Write` work where a [blocking wait](limitations.md) does.
+- `ReadFuture` returns a `Task<T>` for the value of a `future<T>`, and `WriteFuture` completes one. They take a function that
+  reads or writes the value in the memory layout of the canonical ABI.
+
+`eng/pipelines/runtimelab/smoke-test-wasi-p3` has the declarations for `wasi:cli/stdout`.

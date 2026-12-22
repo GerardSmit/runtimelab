@@ -15,7 +15,7 @@ namespace System.Threading
     // event per completion. Preview 2 applications use the event loop of WasiEventLoop.cs.
     //
     // See https://github.com/WebAssembly/component-model/blob/main/design/mvp/Concurrency.md.
-    internal static unsafe class WasiAsyncEventLoop
+    internal static unsafe partial class WasiAsyncEventLoop
     {
         // The build integration always passes the value, so the compiler removes the event loop of the other version,
         // with its imports.
@@ -43,6 +43,41 @@ namespace System.Threading
             var subtask = new Subtask(handle);
             subtask.Register(cancellationToken);
             return subtask.Task;
+        }
+
+        // What a read or write of a stream or future returns when it did not complete at once.
+        private const int CopyBlocked = -1;
+
+        // Turns the result of a read or write of a stream or future (its "[async-lower]" function) into a task, which
+        // returns the state in the low 4 bits (CopyState) and the number of elements above them. The buffer has to stay
+        // valid and in place until the task completes. A cancelled operation completes the task too, with what was copied:
+        // the token calls the function for cancelling it, which is one of the import, as they all are for streams.
+        internal static Task<int> AwaitCopy(int status, int handle, Func<int, int> cancel, CancellationToken cancellationToken)
+        {
+            if (status != CopyBlocked)
+            {
+                return Task.FromResult(status);
+            }
+
+            var copy = new Copy(handle, cancel);
+            copy.Register(cancellationToken);
+            return copy.Task;
+        }
+
+        // Cancels the read or write that the end of a stream or future waits for, if there is one.
+        internal static void CancelCopy(int handle)
+        {
+            if (s_waitables.TryGetValue(handle, out Waitable? waitable))
+            {
+                ((Copy)waitable).Cancel();
+            }
+        }
+
+        internal enum CopyState
+        {
+            Completed = 0,
+            Dropped = 1,
+            Cancelled = 2,
         }
 
         // A task that completes after the given time. There is one timer: a new one replaces the one before it, whose
@@ -321,6 +356,56 @@ namespace System.Threading
                 {
                     _completion.TrySetCanceled(_cancellationToken);
                 }
+            }
+        }
+
+        // A read or write of an end of a stream or future.
+        private sealed class Copy : Waitable
+        {
+            private readonly TaskCompletionSource<int> _completion = new();
+            private readonly Func<int, int> _cancel;
+            private CancellationTokenRegistration _cancellationRegistration;
+            private bool _completed;
+
+            internal Copy(int handle, Func<int, int> cancel)
+                : base(handle)
+            {
+                _cancel = cancel;
+                Join();
+            }
+
+            internal Task<int> Task => _completion.Task;
+
+            internal void Register(CancellationToken cancellationToken)
+            {
+                CancellationTokenRegistration registration = cancellationToken.UnsafeRegister(static state => ((Copy)state!).Cancel(), this);
+                if (!_completed)
+                {
+                    _cancellationRegistration = registration;
+                }
+            }
+
+            internal override void OnEvent(WasiEvent code, int payload)
+            {
+                Debug.Assert(code is WasiEvent.StreamRead or WasiEvent.StreamWrite or WasiEvent.FutureRead or WasiEvent.FutureWrite);
+                Leave();
+                Complete(payload);
+            }
+
+            internal void Cancel()
+            {
+                if (!_completed)
+                {
+                    Leave();
+                    Complete(_cancel(Handle));
+                }
+            }
+
+            private void Complete(int payload)
+            {
+                _completed = true;
+                _cancellationRegistration.Dispose();
+                _completion.TrySetResult(payload);
             }
         }
 
