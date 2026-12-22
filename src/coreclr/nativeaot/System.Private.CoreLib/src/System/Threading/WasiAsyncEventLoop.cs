@@ -101,8 +101,8 @@ namespace System.Threading
         // Sockets still use the preview 2 functions of the C library, and so do bindings for preview 2 that an application
         // brings. The host only waits for their pollables in a call that blocks, so on preview 3 the event loop looks at
         // them from time to time instead: in each turn as long as that finds work, and less often after that. It is a step
-        // of the loop and not a work item, as the pollable of a socket that can send is always ready: the queue would
-        // never get empty, and events would wait for the time slice of the thread pool.
+        // of the loop and not a work item: each check schedules the next one, so the queue would never get empty, and
+        // events would wait for the time slice of the thread pool.
         // TODO-LLVM: polls preview 2 pollables on a timer; remove once Socket uses wasi:sockets 0.3. See issue #618.
         private const int ChecksWithoutDelay = 50;
         private const int ChecksWithShortDelay = 100;

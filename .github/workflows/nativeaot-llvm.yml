@@ -2044,6 +2044,10 @@ jobs:
           - { name: System.Collections.Tests, target_os: wasi, engine: wasmtime, project: System.Collections/tests/System.Collections.Tests.csproj }
           - { name: System.Memory.Tests, target_os: wasi, engine: wasmtime, project: System.Memory/tests/System.Memory.Tests.csproj }
           - { name: System.Runtime.Numerics.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime.Numerics/tests/System.Runtime.Numerics.Tests.csproj }
+          # NAOT-LLVM: Socket on wasi:sockets (the preview 2 SocketPal.Wasi), with loopback endpoints only.
+          - { name: System.Net.Sockets.Tests, target_os: wasi, engine: wasmtime, project: System.Net.Sockets/tests/FunctionalTests/System.Net.Sockets.Tests.csproj }
+          # NAOT-LLVM: HttpClient on wasi:http (the preview 2 WasiHttpHandler), against the local echo server of xharness. The test project is the upstream one.
+          - { name: System.Net.Http.WasiHttpHandler.Functional.Tests, target_os: wasi, engine: wasmtime, project: System.Net.Http/tests/WasiHttpHandlerTests/System.Net.Http.WasiHttpHandler.Functional.Tests.csproj }
     env:
       TARGET_OS: ${{ matrix.target_os }}
       TEST_PROJECT: src/libraries/${{ matrix.project }}

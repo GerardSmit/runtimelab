@@ -1624,7 +1624,20 @@ int32_t SystemNative_ReceiveMessage(intptr_t socket, MessageHeader* messageHeade
 #if !defined(CMSG_SPACE)
     // we will only use 0th buffer
     struct iovec* msg_iov = (struct iovec*)messageHeader->IOVectors;
-    while ((res = recvfrom(fd, msg_iov[0].iov_base, msg_iov[0].iov_len, socketFlags, (sockaddr *)messageHeader->SocketAddress, (socklen_t*) &(messageHeader->SocketAddressLen))) < 0 && errno == EINTR);
+    // The address and its length must be both NULL or both non-NULL (wasi-libc rejects a mix with EINVAL).
+    sockaddr* socketAddress = (sockaddr*)messageHeader->SocketAddress;
+    socklen_t* socketAddressLen = socketAddress != NULL ? (socklen_t*)&(messageHeader->SocketAddressLen) : NULL;
+    while ((res = recvfrom(fd, msg_iov[0].iov_base, msg_iov[0].iov_len, socketFlags, socketAddress, socketAddressLen)) < 0 && errno == EINTR);
+#if defined(TARGET_WASI)
+    // TODO-LLVM: receives again without the address, because wasi-libc of WASI SDK 33 fails with EISCONN when the
+    // address of a TCP peer is asked for; remove once the build uses WASI SDK 34, which does as Linux does and leaves
+    // the address empty. See issue #633.
+    if (res < 0 && errno == EISCONN && socketAddress != NULL)
+    {
+        while ((res = recvfrom(fd, msg_iov[0].iov_base, msg_iov[0].iov_len, socketFlags, NULL, NULL)) < 0 && errno == EINTR);
+        messageHeader->SocketAddressLen = 0;
+    }
+#endif
 #else // CMSG_SPACE
     struct msghdr header;
     ConvertMessageHeaderToMsghdr(&header, messageHeader, fd);
@@ -2362,6 +2375,15 @@ int32_t SystemNative_GetSockOpt(
 
     socklen_t optLen = (socklen_t)*optionLen;
     int err = getsockopt(fd, optLevel, optName, optionValue, &optLen);
+#if defined(TARGET_WASI)
+    // TODO-LLVM: see IPV6_V6ONLY in SystemNative_SetSockOpt; remove once the build uses WASI SDK 34. See issue #633.
+    if (err != 0 && errno == ENOPROTOOPT && optLevel == IPPROTO_IPV6 && optName == IPV6_V6ONLY &&
+        *optionLen == (int32_t)sizeof(int32_t))
+    {
+        *(int32_t*)optionValue = 1;
+        return Error_SUCCESS;
+    }
+#endif
 
     if (err != 0)
     {
@@ -2511,6 +2533,15 @@ SystemNative_SetSockOpt(intptr_t socket, int32_t socketOptionLevel, int32_t sock
     }
 
     int err = setsockopt(fd, optLevel, optName, optionValue, (socklen_t)optionLen);
+#if defined(TARGET_WASI)
+    // TODO-LLVM: accepts IPV6_V6ONLY, which wasi-libc of WASI SDK 33 does not know, because an IPv6 socket of WASI is
+    // always IPv6 only; remove once the build uses WASI SDK 34, which does the same. See issue #633.
+    if (err != 0 && errno == ENOPROTOOPT && optLevel == IPPROTO_IPV6 && optName == IPV6_V6ONLY &&
+        optionLen == (int32_t)sizeof(int32_t))
+    {
+        return *(int32_t*)optionValue != 0 ? Error_SUCCESS : Error_ENOTSUP;
+    }
+#endif
     return err == 0 ? Error_SUCCESS : SystemNative_ConvertErrorPlatformToPal(errno);
 }
 

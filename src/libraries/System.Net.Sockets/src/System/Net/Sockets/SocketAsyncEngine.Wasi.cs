@@ -79,12 +79,30 @@ namespace System.Net.Sockets
                     switch (socket->state.tag)
                     {
                         case tcp_socket_state_tag.TCP_SOCKET_STATE_CONNECTING:
-                        case tcp_socket_state_tag.TCP_SOCKET_STATE_LISTENING:
                             pollableHandles.Add(EnsurePollable(SubscribeKindTcpSocket, socket->socket.handle, ref socket->socket_pollable.handle));
                             break;
+                        // TODO-LLVM: remove on the .NET 12 merge, upstream has these checks in UnixHandleAsyncContext.Wasi.cs. See issue #633.
+                        case tcp_socket_state_tag.TCP_SOCKET_STATE_LISTENING:
+                            // Only wait for a connection when an accept is pending. A listener with a queued connection
+                            // is always ready, so always subscribing to it would keep the event loop from ever blocking.
+                            if (context.IsReadWaiting)
+                            {
+                                pollableHandles.Add(EnsurePollable(SubscribeKindTcpSocket, socket->socket.handle, ref socket->socket_pollable.handle));
+                            }
+                            break;
                         case tcp_socket_state_tag.TCP_SOCKET_STATE_CONNECTED:
-                            pollableHandles.Add(EnsurePollable(SubscribeKindInputStream, socket->state.state.connected.input.handle, ref socket->state.state.connected.input_pollable.handle));
-                            pollableHandles.Add(EnsurePollable(SubscribeKindOutputStream, socket->state.state.connected.output.handle, ref socket->state.state.connected.output_pollable.handle));
+                            // Only wait on directions that have a pending operation. An idle connected socket's
+                            // output stream is almost always writable, so always subscribing to it would keep
+                            // the event loop from ever blocking. The hook runs before every poll, so operations
+                            // enqueued later are picked up on the next iteration.
+                            if (context.IsReadWaiting)
+                            {
+                                pollableHandles.Add(EnsurePollable(SubscribeKindInputStream, socket->state.state.connected.input.handle, ref socket->state.state.connected.input_pollable.handle));
+                            }
+                            if (context.IsWriteWaiting)
+                            {
+                                pollableHandles.Add(EnsurePollable(SubscribeKindOutputStream, socket->state.state.connected.output.handle, ref socket->state.state.connected.output_pollable.handle));
+                            }
                             break;
                         case tcp_socket_state_tag.TCP_SOCKET_STATE_CONNECT_FAILED:
                             context.HandleEventsInline(Sys.SocketEvents.Error);
