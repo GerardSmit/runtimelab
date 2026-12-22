@@ -157,6 +157,12 @@ namespace System.Net.Http
             await Task.CompletedTask.ConfigureAwait(false);
             throw new PlatformNotSupportedException();
 #else
+            // NAOT-LLVM: preview 3 has its own interfaces.
+            if (WasiHttpPreview3.IsSupported)
+            {
+                return await WasiHttpPreview3.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+
             var wasiRequest = new WasiRequestWrapper();
             try
             {
@@ -262,6 +268,12 @@ namespace System.Net.Http
             CancellationToken cancellationToken
         )
         {
+            // NAOT-LLVM: a blocking wait runs the event loop on preview 3.
+            if (WasiHttpPreview3.IsSupported)
+            {
+                return WasiHttpPreview3.SendAsync(request, cancellationToken).GetAwaiter().GetResult();
+            }
+
             throw new PlatformNotSupportedException();
         }
 

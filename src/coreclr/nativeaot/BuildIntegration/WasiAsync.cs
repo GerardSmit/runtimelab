@@ -18,7 +18,9 @@ namespace System.Runtime.InteropServices.Wasi
     /// <summary>Connects the async functions of the WebAssembly component model to tasks.</summary>
     internal static class WasiAsync
     {
+#pragma warning disable CA1823 // Unused field: the attributes of the accessors below use it.
         private const string EventLoop = "System.Threading.WasiAsyncEventLoop, System.Private.CoreLib";
+#pragma warning restore CA1823
 
         /// <summary>Returns a task for a call to an async import.</summary>
         /// <param name="status">What the "[async-lower]" function of the import returned.</param>

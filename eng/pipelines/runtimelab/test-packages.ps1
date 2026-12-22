@@ -337,6 +337,8 @@ else
         Test-Application "smoke-test" "SmokeTest" -Variant "-p3" -PublishArgs "-p:WasiVersion=p3" -WasiPreview3
         Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" -WasiPreview3
         Test-WasiAsyncExports
+        # HttpClient on wasi:http 0.3. The script starts the server and wasmtime.
+        Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs"
     }
     if (!$IsNative -and $AppConfig -eq "Release")
     {

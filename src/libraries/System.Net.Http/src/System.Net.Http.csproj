@@ -463,6 +463,9 @@
     <Compile Include="System\Net\Http\BrowserHttpHandler\SocketsHttpHandler.cs" />
     <Compile Include="System\Net\Http\WasiHttpHandler\SystemProxyInfo.Wasi.cs" />
     <Compile Include="System\Net\Http\WasiHttpHandler\WasiHttpHandler.cs" />
+    <!-- NAOT-LLVM: HttpClient on WASI preview 3 (WasiVersion=p3). -->
+    <Compile Include="System\Net\Http\WasiHttpHandler\WasiHttpHandler.Preview3.cs" />
+    <Compile Include="$(CoreClrProjectRoot)nativeaot\BuildIntegration\WasiAsync.cs" Link="System\Net\Http\WasiHttpHandler\WasiAsync.cs" />
     <Compile Include="System\Net\Http\WasiHttpHandler\WasiHttpInterop.cs" />
     <Compile Include="System\Net\Http\WasiHttpHandler\WasiOutputStream.cs" />
     <Compile Include="System\Net\Http\WasiHttpHandler\WasiInputStream.cs" />

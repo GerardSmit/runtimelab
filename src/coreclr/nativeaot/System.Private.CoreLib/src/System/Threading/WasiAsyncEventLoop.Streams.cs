@@ -201,7 +201,8 @@ namespace System.Threading
             }
 
             public override bool CanRead => false;
-            public override bool CanWrite => !IsDisposed;
+            // Not after the reader has closed the stream: a write then fails.
+            public override bool CanWrite => !IsDisposed && !IsEnded;
 
             public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
             {

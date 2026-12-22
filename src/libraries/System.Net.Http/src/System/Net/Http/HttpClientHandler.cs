@@ -354,6 +354,14 @@ namespace System.Net.Http
         protected internal override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
         {
 #if TARGET_BROWSER || TARGET_WASI
+#if TARGET_WASI
+            // NAOT-LLVM: a blocking wait runs the event loop on preview 3.
+            if (WasiHttpPreview3.IsSupported)
+            {
+                ArgumentNullException.ThrowIfNull(request);
+                return Handler.Send(request, cancellationToken);
+            }
+#endif
             throw new PlatformNotSupportedException();
 #else
             ArgumentNullException.ThrowIfNull(request);
