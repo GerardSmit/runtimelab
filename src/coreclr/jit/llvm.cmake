@@ -74,6 +74,10 @@ function(create_llvm_jits)
     target_link_libraries(${jit} PRIVATE ${llvm_libs})
     install_clr(TARGETS ${jit} DESTINATIONS . COMPONENT llvmjit)
   endforeach()
+
+  # The LLVM Jits are part of alljits too. Install that component after this one, so that building both does not copy
+  # the same files concurrently.
+  add_dependencies(alljits llvmjit)
 endfunction()
 
 create_llvm_jits()
