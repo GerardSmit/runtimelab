@@ -42,9 +42,17 @@ try
     $Expected = (1..2 | ForEach-Object { $Number = $_; 0..2 | ForEach-Object { "Request $Number of 2, part $_`n" } }) -join ""
     if ($Responses -ne $Expected) { throw "The responses to two concurrent requests are wrong" }
 
+    # Three requests in one instance, of which the first two end at the same time and fail. The third one must still end.
+    $Requests = 1..3 | ForEach-Object { $Client.GetAsync("http://127.0.0.1:$Port/together"); Start-Sleep -Milliseconds 300 }
+    if (!$Requests[2].Wait(10000)) { throw "A request hangs after two others ended at the same time" }
+    $Text = $Requests[2].Result.Content.ReadAsStringAsync().Result
+    if ($Text -ne "Third request, part 0`nThird request, part 1`nThird request, part 2`n") { throw "The response to the third request is wrong: $Text" }
+    Write-Host "Requests that end together: OK"
+
     # Many requests, 12 at a time, that wait, block and stream their responses while others start and end.
     $Pending = [Collections.Generic.List[object]]::new()
     $Failures = 0
+    $Timeouts = 0
     for ($i = 0; $i -lt 300 -or $Pending.Count -gt 0; $i++)
     {
         if ($i -lt 300) { $Pending.Add($Client.GetStringAsync("http://127.0.0.1:$Port/")) }
@@ -52,10 +60,13 @@ try
         {
             $Request = $Pending[[Threading.Tasks.Task]::WaitAny($Pending.ToArray())]
             [void]$Pending.Remove($Request)
-            if ($Request.IsFaulted -or $Request.Result -notmatch '^Request (\d+) of \d+, part 0\nRequest \1 of \d+, part 1\nRequest \1 of \d+, part 2\n$') { $Failures++ }
+            if ($Request.IsCanceled) { $Timeouts++ }
+            elseif ($Request.IsFaulted -or $Request.Result -notmatch '^Request (\d+) of \d+, part 0\nRequest \1 of \d+, part 1\nRequest \1 of \d+, part 2\n$') { $Failures++ }
         }
     }
-    if ($Failures -ne 0) { throw "$Failures of 300 requests failed" }
+    if ($Failures + $Timeouts -ne 0) { throw "$Failures of 300 requests failed, and $Timeouts did not end in 30 seconds" }
+    # An instance that fails takes its requests along, but wasmtime goes on with a new one.
+    if ((Get-Content $Log -Raw) -match "worker failed") { throw "An instance of the component failed" }
     Write-Host "300 requests, 12 at a time: OK"
 }
 catch

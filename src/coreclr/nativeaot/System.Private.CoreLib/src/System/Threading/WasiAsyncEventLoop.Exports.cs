@@ -287,14 +287,15 @@ namespace System.Threading
             private void Exit()
             {
                 s_exports.Remove(_id);
-                if (s_driver == this || HasWork)
+                if (s_driver == this)
                 {
-                    if (s_driver == this)
-                    {
-                        s_driver = null;
-                    }
+                    s_driver = null;
+                }
+                if (s_driver is null || HasWork)
+                {
                     // The host does not wait for the waitables of the event loop anymore, or there is work left to run, so
-                    // another export has to. One that is not waiting is about to run, and does both itself.
+                    // another export has to. One that is not waiting is about to run, and does both itself. This also goes
+                    // for an export that was woken to take over and is done itself: it has to pass that on.
                     foreach (ExportTask other in s_exports.Values)
                     {
                         if (other._waiting)

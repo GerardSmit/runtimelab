@@ -62,12 +62,43 @@ internal static class Exports
     [UnmanagedCallersOnly(EntryPoint = "[async-lift]wasi:http/handler@0.3.0#handle")]
     private static int Handle(int request)
     {
+        string path = Http.GetPath(request);
         Http.DropRequest(request);
+        if (path == "/together")
+        {
+            // An error-code without a response, "configuration-error", when there is none.
+            return WasiAsync.Export(EndTogetherAsync,
+                static response => Http.ReturnHandle(response is null ? 1 : 0, response?.Handle ?? 37, 0, 0, 0, 0, 0, 0),
+                static response => response?.WriteBodyAsync() ?? Task.CompletedTask);
+        }
+
         return WasiAsync.Export(HandleAsync, static response => Http.ReturnHandle(0, response.Handle, 0, 0, 0, 0, 0, 0), static response => response.WriteBodyAsync());
     }
 
     [UnmanagedCallersOnly(EntryPoint = "[callback][async-lift]wasi:http/handler@0.3.0#handle")]
     private static int HandleCallback(int code, int waitable, int payload) => WasiAsync.ExportCallback(code, waitable, payload);
+
+    // Three calls, of which the first two end with the same event, and without anything left to do. The third one goes on
+    // waiting, and has to get its events although the call that waited for them all is gone, and the next one too.
+    private static readonly TaskCompletionSource s_allArrived = new();
+    private static Task? s_sharedWait;
+    private static int s_togetherRequests;
+
+    private static async Task<Response?> EndTogetherAsync(CancellationToken cancellationToken)
+    {
+        if (++s_togetherRequests == 3)
+        {
+            s_sharedWait = WasiAsync.FromSubtask(WaitFor(50_000_000));
+            Task longerWait = WasiAsync.FromSubtask(WaitFor(300_000_000));
+            s_allArrived.SetResult();
+            await longerWait;
+            return new Response("Third request");
+        }
+
+        await s_allArrived.Task;
+        await s_sharedWait!;
+        return null;
+    }
 
     private static readonly TaskCompletionSource s_bothArrived = new();
     private static int s_requests;
@@ -161,6 +192,23 @@ internal static class Exports
 
         [DllImport(Types, EntryPoint = "[resource-drop]request"), WasmImportLinkage]
         internal static extern void DropRequest(int request);
+        [DllImport(Types, EntryPoint = "[method]request.get-path-with-query"), WasmImportLinkage]
+        private static extern unsafe void RequestGetPathWithQuery(int request, nint result);
+
+        internal static unsafe string GetPath(int request)
+        {
+            // option<string>
+            int* result = stackalloc int[3];
+            RequestGetPathWithQuery(request, (nint)result);
+            if (*(byte*)result == 0 || result[2] == 0)
+            {
+                return "";
+            }
+            string path = Marshal.PtrToStringUTF8(result[1], result[2]);
+            NativeMemory.Free((void*)result[1]);
+            return path;
+        }
+
         [DllImport(Types, EntryPoint = "[constructor]fields"), WasmImportLinkage]
         internal static extern int NewFields();
         [DllImport(Types, EntryPoint = New), WasmImportLinkage]
