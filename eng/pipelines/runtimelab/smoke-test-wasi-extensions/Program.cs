@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Runtime.InteropServices.Wasi;
 #if PART_KEYVALUE || PART_UNSUPPORTED
 using System.Text;
 using Microsoft.Extensions.Caching.Distributed;
@@ -40,6 +41,13 @@ catch (NotSupportedException)
 }
 #elif PART_UNSUPPORTED
 passed = Throws(() => new ConfigurationBuilder().AddWasiConfig().Build()) && Throws(() => new WasiKeyValueCache());
+#endif
+
+// This application is not for WASI preview 3.
+passed &= Throws(() => WasiAsync.FromSubtask(0));
+
+Console.WriteLine(passed ? "PASSED" : "FAILED");
+return passed ? 100 : 1;
 
 static bool Throws(Action action)
 {
@@ -53,7 +61,3 @@ static bool Throws(Action action)
         return true;
     }
 }
-#endif
-
-Console.WriteLine(passed ? "PASSED" : "FAILED");
-return passed ? 100 : 1;

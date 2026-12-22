@@ -1,0 +1,6 @@
+<Project>
+  <!-- Tells the targets of the compiler package that this package is referenced. -->
+  <PropertyGroup>
+    <LlvmWasiPackageDirectory>$(MSBuildThisFileDirectory)</LlvmWasiPackageDirectory>
+  </PropertyGroup>
+</Project>

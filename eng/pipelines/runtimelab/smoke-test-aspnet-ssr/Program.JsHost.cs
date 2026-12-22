@@ -81,13 +81,66 @@ internal static partial class Program
             context.Response.ContentLength = 1234;
             return Task.CompletedTask;
         });
+        // Waits for a second request in the same instance.
+        int requests = 0;
+        TaskCompletionSource together = new();
+        app.MapGet("/api/together", async context =>
+        {
+            int number = ++requests;
+            if (number == 2)
+            {
+                together.SetResult();
+            }
+            bool isAlone = await Task.WhenAny(together.Task, Task.Delay(10_000)) != together.Task;
+            await context.Response.WriteAsync(isAlone ? "alone" : $"request {number}");
+            await Task.Delay(20);
+            await context.Response.WriteAsync(isAlone ? "" : $" of {requests}");
+        });
+        app.MapGet("/api/sync", context =>
+        {
+            context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpBodyControlFeature>()!.AllowSynchronousIO = true;
+            context.Response.Body.Write("written "u8);
+            context.Response.Body.Write("synchronously"u8);
+            return Task.CompletedTask;
+        });
         app.MapGet("/api/fail-late", async context =>
         {
             await context.Response.WriteAsync("started");
             throw new InvalidOperationException("The endpoint failed after its response had started");
         });
         s_app = app;
-        await app.RunAsync();
+        switch (Environment.GetEnvironmentVariable("ASPNETCORE_TEST_MAIN"))
+        {
+            case "run":
+                // Blocks, as in the templates, also in the part of an async Main after an await.
+                await Task.Yield();
+                app.Run();
+                break;
+            case "catch":
+                // The error handling that many applications have around it.
+                try
+                {
+                    app.Run();
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"Main caught {ex.GetType().Name}");
+                    return 1;
+                }
+                finally
+                {
+                    Console.Error.WriteLine("Main ran its finally block");
+                }
+                break;
+            case "wait":
+                // Blocks for something else than the host.
+                await app.StartAsync();
+                Task.Delay(200).Wait();
+                break;
+            default:
+                await app.RunAsync();
+                break;
+        }
 #endif
         return 0;
     }

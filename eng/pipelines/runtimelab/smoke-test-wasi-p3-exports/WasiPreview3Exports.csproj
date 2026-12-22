@@ -24,6 +24,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
     <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM.Wasi" Version="$(IlcLlvmPackageVersion)" />
   </ItemGroup>
 
 </Project>
