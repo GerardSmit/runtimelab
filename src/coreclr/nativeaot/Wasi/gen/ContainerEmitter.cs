@@ -789,6 +789,10 @@ namespace ILCompiler.WitGenerator
                 {
                     _interop.Line();
                     _interop.Line($"public override int Size => {element?.Size ?? 0};");
+                    if (isStream && (element is null || element.IsNumber))
+                    {
+                        _interop.Line("public override bool HasNumbers => true;");
+                    }
                     _interop.Line();
                     _interop.Open($"public override {valueType} Lift(nint source)");
                     CodeWriter body = new CodeWriter(_interop.Indent);

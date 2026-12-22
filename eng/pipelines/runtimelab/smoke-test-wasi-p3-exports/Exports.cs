@@ -93,6 +93,13 @@ internal class Handler : IHandler
                 Task.Delay(30).Wait();
             }
             await Task.Delay(number % 2 == 1 ? 10 : 50, cancellationToken);
+            // Drops the handles that the requests before this one left behind. Not in each request, since they also have to
+            // work when that is late.
+            if (number % 3 == 0)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
             return $"Request {number} of {s_requests}";
         }
         catch (TimeoutException)
