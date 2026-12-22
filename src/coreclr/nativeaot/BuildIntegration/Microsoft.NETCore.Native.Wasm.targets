@@ -49,8 +49,9 @@ The .NET Foundation licenses this file to you under the MIT license.
   <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' != 'true'">
     <IlcArg Include="--codegenopt:Target=wasm32-unknown-wasip1" Condition="'$(WasiVersion)' == 'p1'" />
   </ItemGroup>
-  <!-- The switch is always passed: the compiler removes the event loop of the other version, with its imports. -->
-  <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' != 'true'">
+  <!-- The switch is always passed: the compiler removes the event loop of the other version, with its imports.
+       Threaded apps need it too: they are for preview 1, which has none of the imports. -->
+  <ItemGroup Condition="'$(_targetOS)' == 'wasi'">
     <IlcArg Include="--feature:System.Threading.WasiAsyncEventLoop.IsSupported=$([System.String]::Equals('$(WasiVersion)', 'p3'))" />
   </ItemGroup>
   <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3'">
