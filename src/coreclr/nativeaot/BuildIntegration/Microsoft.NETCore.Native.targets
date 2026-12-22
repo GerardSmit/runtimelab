@@ -868,7 +868,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' == 'true'" Include="-g3" />
       <!-- NAOT-LLVM: The DWARF of a browser app goes to a file of its own, which the debugger of the browser finds through the "external_debug_info" section of the module, so it is not downloaded by the app. -->
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' == 'browser' and '$(WasmSeparateDebugInfo)' != 'false'" Include="-gseparate-dwarf=&quot;$(NativeDebugInfoFile.Replace('\', '/'))&quot;" />
-      <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true'" Include="-Wl,--strip-all" />
+      <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true' and ('$(WasmKeepFunctionNames)' != 'true' or '$(_targetOS)' != 'browser')" Include="-Wl,--strip-all" />
+      <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true' and '$(WasmKeepFunctionNames)' == 'true' and '$(_targetOS)' == 'browser'" Include="--profiling-funcs;-Wl,--strip-debug" />
       <!-- NAOT-LLVM: not with the relocations kept for "OptimizeWasmModule", whose offsets it would break. -->
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true' and '$(_WasmOptimizeModuleWithStackTraces)' != 'true'" Include="-Wl,--compress-relocations" />
       <CustomLinkerArg Condition="'$(_targetArchitecture)' == 'wasm'" Include="-target $(_IlcCompiledTarget)" />

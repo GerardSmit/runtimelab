@@ -42,6 +42,9 @@ namespace Build.Tasks
         /// <summary>The wasm-opt arguments, such as "-Oz".</summary>
         public string Flags { get; set; }
 
+        /// <summary>Keeps the names of the functions, which the module must be linked with.</summary>
+        public bool KeepFunctionNames { get; set; }
+
         public override bool Execute()
         {
             byte[] module = File.ReadAllBytes(Module);
@@ -125,7 +128,12 @@ namespace Build.Tasks
                         input.Write(module, section.Start, section.End - section.Start);
                     }
 
-                    byte[] names = CreateNameSection(CountFunctions(module, sections), noInline);
+                    SortedDictionary<uint, string> indexNames = new SortedDictionary<uint, string>();
+                    uint functionCount = CountFunctions(module, sections);
+                    for (uint i = 0; i < functionCount; i++)
+                        indexNames.Add(i, (noInline.Contains(i) ? NoInlinePrefix : OtherPrefix) + i.ToString(CultureInfo.InvariantCulture));
+
+                    byte[] names = CreateNameSection(indexNames);
                     input.Write(names, 0, names.Length);
                 }
 
@@ -210,6 +218,12 @@ namespace Build.Tasks
                         // information split off by Emscripten when the module keeps its relocations.
                         if (section.Name != "name" && (section.Name == null || !section.Name.StartsWith(".objcopy.removed", StringComparison.Ordinal)))
                             output.Write(optimized, section.Start, section.End - section.Start);
+                    }
+
+                    if (KeepFunctionNames)
+                    {
+                        byte[] names = CreateNameSection(ReadFunctionNames(module, sections, newIndices));
+                        output.Write(names, 0, names.Length);
                     }
                 }
             }
@@ -346,14 +360,46 @@ namespace Build.Tasks
             }
         }
 
-        private static byte[] CreateNameSection(uint functionCount, HashSet<uint> noInline)
+        // The names of the functions that are left, by their new index.
+        private static SortedDictionary<uint, string> ReadFunctionNames(byte[] module, List<Section> sections, Dictionary<uint, uint> newIndices)
+        {
+            SortedDictionary<uint, string> names = new SortedDictionary<uint, string>();
+            Section section = sections.Find(s => s.Name == "name");
+            if (section == null)
+                return names;
+
+            Reader reader = new Reader(module, section.PayloadStart);
+            while (reader.Position < section.End)
+            {
+                byte kind = reader.ReadByte();
+                int size = (int)reader.ReadULeb();
+                int end = reader.Position + size;
+                if (kind == 1) // Function names.
+                {
+                    uint count = reader.ReadULeb();
+                    for (uint i = 0; i < count; i++)
+                    {
+                        uint oldIndex = reader.ReadULeb();
+                        string name = reader.ReadName();
+                        if (newIndices.TryGetValue(oldIndex, out uint newIndex))
+                            names[newIndex] = name;
+                    }
+                }
+
+                reader.Position = end;
+            }
+
+            return names;
+        }
+
+        private static byte[] CreateNameSection(SortedDictionary<uint, string> functionNames)
         {
             List<byte> names = new List<byte>();
-            WriteULeb(names, functionCount);
-            for (uint i = 0; i < functionCount; i++)
+            WriteULeb(names, (uint)functionNames.Count);
+            foreach (KeyValuePair<uint, string> function in functionNames)
             {
-                WriteULeb(names, i);
-                WriteName(names, (noInline.Contains(i) ? NoInlinePrefix : OtherPrefix) + i.ToString(CultureInfo.InvariantCulture));
+                WriteULeb(names, function.Key);
+                WriteName(names, function.Value);
             }
 
             List<byte> content = new List<byte>();

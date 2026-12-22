@@ -158,6 +158,8 @@ Runs `wasm-opt -Oz` over the linked `dotnet.native.wasm` (set `WasmOptimizeModul
 
 The stack trace data identifies methods by their function index, which wasm-opt changes, so the build rewrites those indices after wasm-opt. To keep their frames in stack traces, methods with stack trace data are not inlined, and wasm-opt does not merge similar or identical functions. With `IlcFoldIdenticalMethodBodies=true`, it folds methods with identical code into one, like the compiler does on other targets: the frames of such a method then show the name of the method it was folded with. With `StackTraceSupport=false`, wasm-opt is free to inline and merge everything, which gives the biggest saving.
 
+The module has no function names, so the browser's own stacks and profiles show `wasm-function[N]`. Set `WasmKeepFunctionNames=true` to keep the names, also after wasm-opt. This makes the download bigger.
+
 The Blazor template with the other options of this page, on a first visit (median of 44 runs):
 
 | Stack traces | wasm-opt | Size | Functions compiled at startup | First render |
