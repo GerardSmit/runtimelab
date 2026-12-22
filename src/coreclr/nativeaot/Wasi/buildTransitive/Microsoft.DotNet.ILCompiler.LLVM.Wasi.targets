@@ -1,0 +1,8 @@
+<Project>
+
+  <!-- The component types of the WASI interfaces which the library imports. -->
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('wasi'))">
+    <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)*.wit" />
+  </ItemGroup>
+
+</Project>

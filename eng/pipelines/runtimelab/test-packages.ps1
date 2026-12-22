@@ -400,6 +400,19 @@ else
             Test-Application "smoke-test" "SmokeTest" -Variant "-$Mode" -PublishArgs "-p:IlcLlvmLto=$Mode"
         }
     }
+    # The package Microsoft.DotNet.ILCompiler.LLVM.Wasi. A component which imports an interface that the host does not
+    # offer does not start, so each run also checks that the parts the application does not use are not imported.
+    if ($TargetOS -eq "wasi")
+    {
+        Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-config" -PublishArgs "-p:Part=Config" -WasiArgs @("-S", "config", "-S", "config-var=Key=Value", "-S", "config-var=Section__Name=a b=c")
+        Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-keyvalue" -PublishArgs "-p:Part=KeyValue" -WasiArgs @("-S", "keyvalue")
+        Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-none" -PublishArgs "-p:Part=None"
+    }
+    else
+    {
+        # Referencing the package must not break other platforms, where its calls throw PlatformNotSupportedException.
+        Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-unsupported" -PublishArgs "-p:Part=Unsupported" -Dehydrated $DehydratesByDefault
+    }
     # The reflection-based JSON resolver with TrimUnusedJsonConverters.
     Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $DehydratesByDefault
     # Server-side rendering of Razor components to HTML (HtmlRenderer), without a web server.
