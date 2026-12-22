@@ -115,6 +115,7 @@
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'wasi'">
     <Compile Include="..\..\src\System\Net\NameResolutionPal.Wasi.Llvm.cs"
              Link="ProductionCode\System\Net\NameResolutionPal.Wasi.Llvm.cs" />
+    <Compile Include="NameResolutionPalTests.Wasi.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'unix'">
     <Compile Include="..\..\src\System\Net\ResolvConf.cs"
