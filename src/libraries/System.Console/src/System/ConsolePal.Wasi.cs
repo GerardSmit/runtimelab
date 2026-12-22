@@ -20,6 +20,12 @@ namespace System
     {
         public static Stream OpenStandardInput()
         {
+            // NAOT-LLVM: preview 3 reads the input in the event loop.
+            if (StdinPreview3.IsSupported)
+            {
+                return StdinPreview3.Open();
+            }
+
             return new UnixConsoleStream(OpenStandardInputHandle(), FileAccess.Read,
                                          useReadLine: !Console.IsInputRedirected);
         }

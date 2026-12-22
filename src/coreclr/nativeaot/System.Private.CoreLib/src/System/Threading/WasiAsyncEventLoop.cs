@@ -1,0 +1,536 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+
+namespace System.Threading
+{
+    // The event loop of single-threaded WASI preview 3 applications (WasiVersion=p3), on the async support of the
+    // component model. Preview 3 has no "wasi:io/poll": an operation that does not complete at once is a waitable (such
+    // as the subtask of a call to an async import), waitables are joined to a waitable set, and the set delivers one
+    // event per completion. Preview 2 applications use the event loop of WasiEventLoop.cs.
+    //
+    // See https://github.com/WebAssembly/component-model/blob/main/design/mvp/Concurrency.md.
+    internal static unsafe partial class WasiAsyncEventLoop
+    {
+        // The build integration always passes the value, so the compiler removes the event loop of the other version,
+        // with its imports.
+        [FeatureSwitchDefinition("System.Threading.WasiAsyncEventLoop.IsSupported")]
+        internal static bool IsSupported => AppContext.TryGetSwitch("System.Threading.WasiAsyncEventLoop.IsSupported", out bool isSupported) && isSupported;
+
+        // The set of all the waitables that the application waits for, created on first use.
+        private static int s_waitableSet;
+        private static readonly Dictionary<int, Waitable> s_waitables = new();
+        private static Subtask? s_timer;
+
+        // Turns the result of a call to an async import (its "[async-lower]" function) into a task. The memory of the
+        // parameters and of the results has to stay valid until the task completes.
+        internal static Task AwaitSubtask(int status, CancellationToken cancellationToken)
+        {
+            SubtaskState state = (SubtaskState)(status & 0xF);
+            int handle = status >>> 4;
+            if (state == SubtaskState.Returned)
+            {
+                // The call completed at once, and has no subtask.
+                Debug.Assert(handle == 0);
+                return Task.CompletedTask;
+            }
+
+            var subtask = new Subtask(handle);
+            subtask.Register(cancellationToken);
+            return subtask.Task;
+        }
+
+        // What a read or write of a stream or future returns when it did not complete at once.
+        private const int CopyBlocked = -1;
+
+        // Turns the result of a read or write of a stream or future (its "[async-lower]" function) into a task, which
+        // returns the state in the low 4 bits (CopyState) and the number of elements above them. The buffer has to stay
+        // valid and in place until the task completes. A cancelled operation completes the task too, with what was copied:
+        // the token calls the function for cancelling it, which is one of the import, as they all are for streams.
+        internal static Task<int> AwaitCopy(int status, int handle, Func<int, int> cancel, CancellationToken cancellationToken)
+        {
+            if (status != CopyBlocked)
+            {
+                return Task.FromResult(status);
+            }
+
+            var copy = new Copy(handle, cancel);
+            copy.Register(cancellationToken);
+            return copy.Task;
+        }
+
+        // Cancels the read or write that the end of a stream or future waits for, if there is one.
+        internal static void CancelCopy(int handle)
+        {
+            if (s_waitables.TryGetValue(handle, out Waitable? waitable))
+            {
+                ((Copy)waitable).Cancel();
+            }
+        }
+
+        internal enum CopyState
+        {
+            Completed = 0,
+            Dropped = 1,
+            Cancelled = 2,
+        }
+
+        // A task that completes after the given time. There is one timer: a new one replaces the one before it, whose
+        // task then never completes. This is what TimerQueue needs, which only waits for its next due time.
+        internal static Task WaitForTimer(ulong nanoseconds)
+        {
+            Subtask? previous = s_timer;
+            s_timer = null;
+            previous?.Abandon();
+
+            int status = Interop.WaitFor((long)nanoseconds);
+            if ((SubtaskState)(status & 0xF) == SubtaskState.Returned)
+            {
+                return Task.CompletedTask;
+            }
+
+            s_timer = new Subtask(status >>> 4);
+            return s_timer.Task;
+        }
+
+        // Sockets still use the preview 2 functions of the C library, and so do bindings for preview 2 that an application
+        // brings. The host only waits for their pollables in a call that blocks, so on preview 3 the event loop looks at
+        // them from time to time instead: in each turn as long as that finds work, and less often after that. It is a step
+        // of the loop and not a work item: each check schedules the next one, so the queue would never get empty, and
+        // events would wait for the time slice of the thread pool.
+        // TODO-LLVM: polls preview 2 pollables on a timer; remove once Socket uses wasi:sockets 0.3. See issue #618.
+        private const int ChecksWithoutDelay = 50;
+        private const int ChecksWithShortDelay = 100;
+        private const int ShortCheckDelayMs = 1;
+        private const int LongCheckDelayMs = 10;
+        private static bool s_checkPollables;
+        private static bool s_checkingPollables;
+        private static int s_idleChecks;
+
+        // Whether the event loop has something to do before it waits for an event.
+        private static bool HasWork => ThreadPool.PendingWorkItemCount != 0 || s_checkPollables;
+
+        private static void RunWork()
+        {
+            ThreadPoolWorkQueue.Dispatch();
+            if (s_checkPollables)
+            {
+                s_checkPollables = false;
+                s_checkingPollables = true;
+                WasiEventLoop.CheckPollables(null);
+                s_checkingPollables = false;
+            }
+        }
+
+        // Called when there are pollables: after each check, and when the first one is added.
+        internal static void ScheduleCheckPollables()
+        {
+            s_idleChecks = !s_checkingPollables || ThreadPool.PendingWorkItemCount != 0 ? 0 : s_idleChecks + 1;
+            if (s_idleChecks < ChecksWithoutDelay)
+            {
+                s_checkPollables = true;
+                return;
+            }
+
+            int milliseconds = s_idleChecks < ChecksWithShortDelay ? ShortCheckDelayMs : LongCheckDelayMs;
+            AwaitSubtask(Interop.WaitFor((long)milliseconds * 1000 * 1000), CancellationToken.None)
+                .ContinueWith(static _ => s_checkPollables = true, TaskScheduler.Default);
+        }
+
+        // Runs the event loop until the task completes, and returns or throws its result.
+        internal static T RunUntilCompleted<T>(Task<T> task)
+        {
+            RunUntilCompletedCore(task);
+            return task.GetAwaiter().GetResult();
+        }
+
+        internal static void RunUntilCompleted(Task task)
+        {
+            RunUntilCompletedCore(task);
+            task.GetAwaiter().GetResult();
+        }
+
+        private static void RunUntilCompletedCore(Task task) => Wait(task, Timeout.Infinite, CancellationToken.None);
+
+        // Whether a blocking wait can run the event loop until it ends. The component model only lets the code of an async
+        // export wait for a waitable set, which includes the "run" export that calls Main. It traps in a synchronous one.
+        // Callers test IsSupported first: the compiler only removes code behind the switch itself.
+        internal static bool CanWait => s_canWait;
+
+        private static bool s_canWait;
+
+        // Called before managed Main starts and after it ends.
+        internal static void OnMainStarting() => s_canWait = true;
+        internal static void OnMainEnded() => s_canWait = false;
+
+        internal static bool Wait(Task task, int millisecondsTimeout, CancellationToken cancellationToken) =>
+            RunUntil(task, static state => ((Task)state).IsCompleted, millisecondsTimeout, cancellationToken);
+
+        internal static bool Wait(ManualResetEventSlim resetEvent, int millisecondsTimeout, CancellationToken cancellationToken) =>
+            RunUntil(resetEvent, static state => ((ManualResetEventSlim)state).IsSet, millisecondsTimeout, cancellationToken);
+
+        // Runs the event loop on top of the waiting code until the condition holds; returns false when the timeout elapses
+        // first. Waits can nest: a work item that the wait runs can wait itself. The outer wait then ends after the inner one.
+        // As with other waits that run a message loop, a work item can enter a lock that the waiting code holds.
+        private static bool RunUntil(object state, Func<object, bool> condition, int millisecondsTimeout, CancellationToken cancellationToken)
+        {
+            if (condition(state))
+            {
+                return true;
+            }
+
+            // Only ends the wait for an event: the loop below looks at the clock itself.
+            long deadline = 0;
+            Subtask? timeout = null;
+            if (millisecondsTimeout != Timeout.Infinite)
+            {
+                deadline = Environment.TickCount64 + millisecondsTimeout;
+                int status = Interop.WaitFor((long)millisecondsTimeout * 1000 * 1000);
+                if ((SubtaskState)(status & 0xF) != SubtaskState.Returned)
+                {
+                    timeout = new Subtask(status >>> 4);
+                }
+            }
+
+            // Work items run with the default contexts, and Dispatch resets them. The waiting code gets its own back.
+            Thread thread = Thread.CurrentThread;
+            ExecutionContext? executionContext = thread._executionContext;
+            SynchronizationContext? synchronizationContext = thread._synchronizationContext;
+            if (executionContext is not null)
+            {
+                ExecutionContext.RestoreChangedContextToThread(thread, null, executionContext);
+            }
+            thread._synchronizationContext = null;
+
+            int driverSet = DetachWaitables();
+            try
+            {
+                while (true)
+                {
+                    RunWork();
+                    if (condition(state))
+                    {
+                        return true;
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (millisecondsTimeout != Timeout.Infinite && Environment.TickCount64 >= deadline)
+                    {
+                        return false;
+                    }
+
+                    // Only block when nothing is left to run. The work items that are left are not to starve the events
+                    // either: Dispatch returns after a while even when there are more. An event can complete the wait
+                    // without a work item, which the next turn sees before it blocks.
+                    DeliverEvent(block: !HasWork && (timeout is null || !timeout.Task.IsCompleted));
+                }
+            }
+            finally
+            {
+                timeout?.Abandon();
+                AttachWaitables(driverSet);
+                thread._synchronizationContext = synchronizationContext;
+                ExecutionContext? currentContext = thread._executionContext;
+                if (currentContext != executionContext)
+                {
+                    ExecutionContext.RestoreChangedContextToThread(thread, executionContext, currentContext);
+                }
+            }
+        }
+
+        // Waits for the next event of a waitable, or only looks whether there is one, and hands it to its waitable.
+        private static void DeliverEvent(bool block)
+        {
+            // Waiting on an empty set is a deadlock, which the host reports.
+            int* payload = stackalloc int[2];
+            WasiEvent code;
+            if (block)
+            {
+                code = (WasiEvent)Interop.WaitableSetWait(GetWaitableSet(), payload);
+            }
+            else
+            {
+                // Polling only returns the events that the host has delivered, and it delivers them when the code waits or yields.
+                Interop.ThreadYield();
+                code = (WasiEvent)Interop.WaitableSetPoll(GetWaitableSet(), payload);
+            }
+            OnEvent(code, payload[0], payload[1]);
+        }
+
+        private static void OnEvent(WasiEvent code, int handle, int payload)
+        {
+            if (code != WasiEvent.None && (s_currentExport is null || !s_currentExport.OnWakeEvent(handle)) &&
+                s_waitables.TryGetValue(handle, out Waitable? waitable))
+            {
+                waitable.OnEvent(code, payload);
+            }
+        }
+
+        private static int GetWaitableSet()
+        {
+            if (s_waitableSet == 0)
+            {
+                s_waitableSet = Interop.WaitableSetNew();
+            }
+            return s_waitableSet;
+        }
+
+        private enum WasiEvent
+        {
+            None = 0,
+            Subtask = 1,
+            StreamRead = 2,
+            StreamWrite = 3,
+            FutureRead = 4,
+            FutureWrite = 5,
+            TaskCancelled = 6,
+        }
+
+        private enum SubtaskState
+        {
+            Starting = 0,
+            Started = 1,
+            Returned = 2,
+            CancelledBeforeStarted = 3,
+            CancelledBeforeReturned = 4,
+        }
+
+        // A handle of the component instance that the event loop can wait for.
+        private abstract class Waitable
+        {
+            protected Waitable(int handle)
+            {
+                Handle = handle;
+            }
+
+            protected int Handle { get; }
+
+            internal abstract void OnEvent(WasiEvent code, int payload);
+
+            protected void Join()
+            {
+                s_waitables.Add(Handle, this);
+                Interop.WaitableJoin(Handle, GetWaitableSet());
+            }
+
+            // A waitable has to leave the set before it is cancelled or dropped.
+            protected void Leave()
+            {
+                OnWaitableLeaving();
+                Interop.WaitableJoin(Handle, 0);
+                s_waitables.Remove(Handle);
+            }
+        }
+
+        // The callee side of a call to an async import that has not returned yet.
+        private sealed class Subtask : Waitable
+        {
+            private readonly TaskCompletionSource _completion = new();
+            private CancellationToken _cancellationToken;
+            private CancellationTokenRegistration _cancellationRegistration;
+            private bool _completed;
+            private bool _abandoned;
+
+            internal Subtask(int handle)
+                : base(handle)
+            {
+                Join();
+            }
+
+            internal Task Task => _completion.Task;
+
+            internal void Register(CancellationToken cancellationToken)
+            {
+                _cancellationToken = cancellationToken;
+                CancellationTokenRegistration registration = cancellationToken.UnsafeRegister(static state => ((Subtask)state!).Cancel(), this);
+                if (!_completed)
+                {
+                    _cancellationRegistration = registration;
+                }
+            }
+
+            internal override void OnEvent(WasiEvent code, int payload)
+            {
+                Debug.Assert(code == WasiEvent.Subtask);
+                OnState((SubtaskState)payload);
+            }
+
+            // Stops waiting without completing the task.
+            internal void Abandon()
+            {
+                _abandoned = true;
+                Cancel();
+            }
+
+            private void Cancel()
+            {
+                if (_completed)
+                {
+                    return;
+                }
+
+                // This waits until the callee confirms the cancellation, or returns in spite of it. The variant that does
+                // not wait is not part of WASI 0.3 (wasmtime has it behind "component-model-more-async-builtins").
+                Leave();
+                Complete((SubtaskState)Interop.SubtaskCancel(Handle));
+            }
+
+            private void OnState(SubtaskState state)
+            {
+                // The first event of a subtask that could not start at once only tells that it did.
+                if (state is SubtaskState.Starting or SubtaskState.Started)
+                {
+                    return;
+                }
+
+                Leave();
+                Complete(state);
+            }
+
+            private void Complete(SubtaskState state)
+            {
+                _completed = true;
+                Interop.SubtaskDrop(Handle);
+                _cancellationRegistration.Dispose();
+                if (_abandoned)
+                {
+                    return;
+                }
+
+                if (state == SubtaskState.Returned)
+                {
+                    _completion.TrySetResult();
+                }
+                else
+                {
+                    _completion.TrySetCanceled(_cancellationToken);
+                }
+            }
+        }
+
+        // A read or write of an end of a stream or future.
+        private sealed class Copy : Waitable
+        {
+            private readonly TaskCompletionSource<int> _completion = new();
+            private readonly Func<int, int> _cancel;
+            private CancellationTokenRegistration _cancellationRegistration;
+            private bool _completed;
+
+            internal Copy(int handle, Func<int, int> cancel)
+                : base(handle)
+            {
+                _cancel = cancel;
+                Join();
+            }
+
+            internal Task<int> Task => _completion.Task;
+
+            internal void Register(CancellationToken cancellationToken)
+            {
+                CancellationTokenRegistration registration = cancellationToken.UnsafeRegister(static state => ((Copy)state!).Cancel(), this);
+                if (!_completed)
+                {
+                    _cancellationRegistration = registration;
+                }
+            }
+
+            internal override void OnEvent(WasiEvent code, int payload)
+            {
+                Debug.Assert(code is WasiEvent.StreamRead or WasiEvent.StreamWrite or WasiEvent.FutureRead or WasiEvent.FutureWrite);
+                Leave();
+                Complete(payload);
+            }
+
+            internal void Cancel()
+            {
+                if (!_completed)
+                {
+                    Leave();
+                    Complete(_cancel(Handle));
+                }
+            }
+
+            private void Complete(int payload)
+            {
+                _completed = true;
+                _cancellationRegistration.Dispose();
+                _completion.TrySetResult(payload);
+            }
+        }
+
+#pragma warning disable SYSLIB1054 // LibraryImport does not pass WasmImportLinkage on to the import that it generates.
+        private static class Interop
+        {
+            // The built-in functions of the component model.
+            private const string Root = "$root";
+
+            // The module of an interface in a component import, see WasiPreview3.wit in the build integration.
+            private const string MonotonicClock = "wasi:clocks/monotonic-clock@0.3.0";
+
+            [DllImport(Root, EntryPoint = "[waitable-set-new]"), WasmImportLinkage]
+            internal static extern int WaitableSetNew();
+
+            // The set has to be empty.
+            [DllImport(Root, EntryPoint = "[waitable-set-drop]"), WasmImportLinkage]
+            internal static extern void WaitableSetDrop(int set);
+
+            [DllImport(Root, EntryPoint = "[waitable-set-wait]"), WasmImportLinkage]
+            internal static extern int WaitableSetWait(int set, int* payload);
+
+            [DllImport(Root, EntryPoint = "[waitable-set-poll]"), WasmImportLinkage]
+            internal static extern int WaitableSetPoll(int set, int* payload);
+
+            // Lets the host and the other tasks run. Returns whether the task was cancelled, which only cancellable tasks are.
+            [DllImport(Root, EntryPoint = "[thread-yield]"), WasmImportLinkage]
+            internal static extern int ThreadYield();
+
+            // Set 0 takes the waitable out of its set.
+            [DllImport(Root, EntryPoint = "[waitable-join]"), WasmImportLinkage]
+            internal static extern void WaitableJoin(int waitable, int set);
+
+            [DllImport(Root, EntryPoint = "[subtask-cancel]"), WasmImportLinkage]
+            internal static extern int SubtaskCancel(int subtask);
+
+            [DllImport(Root, EntryPoint = "[subtask-drop]"), WasmImportLinkage]
+            internal static extern void SubtaskDrop(int subtask);
+
+            // A value that the host keeps for each task.
+            [DllImport(Root, EntryPoint = "[context-get-0]"), WasmImportLinkage]
+            internal static extern int ContextGet();
+
+            [DllImport(Root, EntryPoint = "[context-set-0]"), WasmImportLinkage]
+            internal static extern void ContextSet(int value);
+
+            // Ends the current task without a result, after the host cancelled it.
+            [DllImport("[export]$root", EntryPoint = "[task-cancel]"), WasmImportLinkage]
+            internal static extern void TaskCancel();
+
+            // A stream without data, "stream<>". The readable end is in the low half of the result.
+            [DllImport(Root, EntryPoint = "[stream-new-unit]"), WasmImportLinkage]
+            internal static extern long StreamNew();
+
+            [DllImport(Root, EntryPoint = "[async-lower][stream-read-unit]"), WasmImportLinkage]
+            internal static extern int StreamRead(int stream, void* buffer, int count);
+
+            [DllImport(Root, EntryPoint = "[async-lower][stream-write-unit]"), WasmImportLinkage]
+            internal static extern int StreamWrite(int stream, void* buffer, int count);
+
+            [DllImport(Root, EntryPoint = "[stream-cancel-read-unit]"), WasmImportLinkage]
+            internal static extern int StreamCancelRead(int stream);
+
+            [DllImport(Root, EntryPoint = "[stream-drop-readable-unit]"), WasmImportLinkage]
+            internal static extern void StreamDropReadable(int stream);
+
+            [DllImport(Root, EntryPoint = "[stream-drop-writable-unit]"), WasmImportLinkage]
+            internal static extern void StreamDropWritable(int stream);
+
+            [DllImport(MonotonicClock, EntryPoint = "[async-lower]wait-for"), WasmImportLinkage]
+            internal static extern int WaitFor(long nanoseconds);
+        }
+#pragma warning restore SYSLIB1054
+    }
+}

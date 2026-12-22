@@ -1,0 +1,26 @@
+// The WASI preview 3 interfaces that the runtime imports in applications with WasiVersion=p3, for the event loop
+// (WasiAsyncEventLoop.cs). The linker merges them with the definitions that the application or its bindings bring, and
+// fails when the types of an interface differ or are missing, so an interface is here in full, as in WASI 0.3.0. The
+// component only imports the functions that the code calls.
+package dotnet:wasi-preview3;
+
+world runtime {
+  import wasi:clocks/monotonic-clock@0.3.0;
+}
+
+package wasi:clocks@0.3.0 {
+  interface types {
+    type duration = u64;
+  }
+
+  interface monotonic-clock {
+    use types.{duration};
+
+    type mark = u64;
+
+    now: func() -> mark;
+    get-resolution: func() -> duration;
+    wait-until: async func(when: mark);
+    wait-for: async func(how-long: duration);
+  }
+}

@@ -78,6 +78,14 @@ namespace System.Threading
                 s_shortestDueTimeMs = shortestDueTimeMs;
                 ulong shortestWaitMs = (ulong)Math.Max((long)(shortestDueTimeMs - currentTimeMs), 0);
 
+#if NATIVEAOT
+                // NAOT-LLVM: preview 3 has its own event loop.
+                if (WasiAsyncEventLoop.IsSupported)
+                {
+                    WasiAsyncEventLoop.WaitForTimer(shortestWaitMs * 1000 * 1000).ContinueWith(TimerHandler, TaskScheduler.Default);
+                    return;
+                }
+#endif
                 // `SubscribeDuration` expects nanoseconds:
                 var pollable = MonotonicClockInterop.SubscribeDuration(shortestWaitMs * 1000 * 1000);
                 Task task = WasiEventLoop.RegisterWasiPollable(pollable, true, CancellationToken.None);
@@ -143,6 +151,13 @@ namespace System.Threading
 
             if (timersToFire.Count > 0)
             {
+#if NATIVEAOT
+                // NAOT-LLVM: on preview 3, a callback that blocks runs the event loop, which can get here again.
+                if (WasiAsyncEventLoop.IsSupported)
+                {
+                    s_scheduledTimersToFire = new List<TimerQueue>(Instances.Length);
+                }
+#endif
                 foreach (TimerQueue timerToFire in timersToFire)
                 {
                     timerToFire.FireNextTimers();

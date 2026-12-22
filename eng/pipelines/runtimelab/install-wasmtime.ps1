@@ -4,7 +4,9 @@ param(
     [switch]$CI,
     # TODO-LLVM: pins wasmtime for wasi-threads; remove once the current wasmtime supports WASI threads. See issue #411.
     # NAOT-LLVM: install the wasmtime of wasmtime-threads-version.txt, which still has wasi-threads, for threaded WASI.
-    [switch]$Threads
+    [switch]$Threads,
+    # NAOT-LLVM: install the wasmtime of wasmtime-p3-version.txt next to the other one, for WASI preview 3, and name it in WASMTIME_P3.
+    [switch]$Preview3
 )
 
 $ErrorActionPreference = "Stop"
@@ -22,6 +24,12 @@ if ($Threads)
 {
     # wasmtime 47 removed wasi-threads, so the pin of the repository may move past what threaded WASI can run on.
     $WasmtimeVersion = "v$(Get-RepoToolVersion "eng/pipelines/runtimelab/wasmtime-threads-version.txt")"
+}
+if ($Preview3)
+{
+    # Preview 3 is on by default since wasmtime 46, which the pin of the repository has not reached. 48, a long-term support
+    # release, is the first one that keeps running when a call outlives the async export that started it.
+    $WasmtimeVersion = "v$(Get-RepoToolVersion "eng/pipelines/runtimelab/wasmtime-p3-version.txt")"
 }
 
 $WasmtimeHostOS = $IsWindows ? "windows" : ($IsMacOS ? "macos" : "linux")
@@ -42,7 +50,11 @@ else
     tar -xf $WasmtimeArchive
 }
 
-if ($CI)
+if ($CI -and $Preview3)
+{
+    Set-CIVariable "WASMTIME_P3" "$pwd/$WasmtimeBaseName/wasmtime$($IsWindows ? '.exe' : '')"
+}
+elseif ($CI)
 {
     Add-CIPath "$pwd/$WasmtimeBaseName"
 }

@@ -1,0 +1,18 @@
+// The entry point of an executable with WasiVersion=p3, see WasiPreview3Command.cpp. Libraries don't have it.
+package dotnet:wasi-preview3-command;
+
+world command {
+  import wasi:cli/exit@0.3.0;
+  export wasi:cli/run@0.3.0;
+}
+
+package wasi:cli@0.3.0 {
+  interface exit {
+    exit: func(status: result);
+    exit-with-code: func(status-code: u8);
+  }
+
+  interface run {
+    run: async func() -> result;
+  }
+}

@@ -900,6 +900,7 @@ jobs:
           target-os: ${{ matrix.target_os }}
           install-dir: ${{ runner.temp }}/wasm-tools
           test-tools: 'true'
+          wasmtime-p3: 'true'
 
       - name: Download the host packages
         uses: actions/download-artifact@v4
@@ -975,6 +976,7 @@ jobs:
           target-os: ${{ matrix.target_os }}
           install-dir: ${{ runner.temp }}/wasm-tools
           test-tools: 'true'
+          wasmtime-p3: 'true'
 
       - name: Download the host packages
         uses: actions/download-artifact@v4

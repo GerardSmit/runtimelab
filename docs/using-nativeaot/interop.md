@@ -56,6 +56,80 @@ The native AOT compiler will export methods annotated with `UnmanagedCallersOnly
 public C entrypoints. It makes it possible to either dynamically or statically link the AOT compiled modules into external
 programs. More details are in [NativeLibrary Sample](../../samples/NativeLibrary).
 
+## Async imports on WASI preview 3
+
+An app with `WasiVersion=p3` can await the async functions (`async func` in WIT) that it imports. Declare the import with its
+async ABI, whose name has the prefix `[async-lower]`, and turn what it returns into a task with `WasiAsync.FromSubtask`. The
+class is compiled into the app.
+
+```csharp
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Wasi;
+
+[WasmImportLinkage]
+[DllImport("wasi:clocks/monotonic-clock@0.3.0", EntryPoint = "[async-lower]wait-until")]
+static extern int WaitUntil(ulong when);
+
+await WasiAsync.FromSubtask(WaitUntil(when), cancellationToken);
+```
+
+- The app's WIT world, in `WasmComponentTypeWit`, imports the interface. Definitions of the same interface in several WIT files
+  are merged, and have to use the same types.
+- A function with a result, or with more than four flat parameters, takes pointers to memory for them. That memory has to stay
+  valid until the task completes, so allocate it with `NativeMemory`. Read the result after the `await`.
+- Cancelling the token cancels the call. The task is cancelled once the function confirms it, or completes when the function
+  returned anyway.
+
+### Streams and futures
+
+A `stream<T>` or `future<T>` is a handle to one of its two ends. The functions that work on it are imports named after the
+function that has it in its type, with its position among the streams and futures there: `[async-lower][stream-read-0]write-via-stream`.
+Declare the ones you need and pass them to `WasiAsync`:
+
+- `OpenRead` and `OpenWrite` return a `System.IO.Stream` for an end of a `stream<u8>`. A read returns what is there, and 0 at the
+  end. Disposing the writer ends the stream; a write throws `IOException` after the reader has closed. The synchronous `Read`
+  and `Write` work where a [blocking wait](limitations.md) does.
+- `ReadFuture` returns a `Task<T>` for the value of a `future<T>`, and `WriteFuture` completes one. They take a function that
+  reads or writes the value in the memory layout of the canonical ABI.
+
+`eng/pipelines/runtimelab/smoke-test-wasi-p3` has the declarations for `wasi:cli/stdout`.
+
+### Async exports
+
+A method that returns a task can be an `async func` export of a component. It takes two exports, which the host calls: one that
+starts the method, and a callback for the events that it waits for. `WasiAsync` does the work for both. For
+`add-later: async func(a: u32, b: u32) -> u32` in the world of a library (`NativeLib=Shared`):
+
+```csharp
+[UnmanagedCallersOnly(EntryPoint = "[async-lift]add-later")]
+static int AddLater(uint a, uint b) => WasiAsync.Export(token => AddLaterAsync(a, b, token), ReturnAddLater);
+
+[UnmanagedCallersOnly(EntryPoint = "[callback][async-lift]add-later")]
+static int AddLaterCallback(int code, int waitable, int payload) => WasiAsync.ExportCallback(code, waitable, payload);
+
+[WasmImportLinkage]
+[DllImport("[export]$root", EntryPoint = "[task-return]add-later")]
+static extern void ReturnAddLater(uint result);
+
+static async Task<uint> AddLaterAsync(uint a, uint b, CancellationToken cancellationToken) { ... }
+```
+
+For a function of an interface, the names are `[async-lift]<interface>#<function>`, with `[export]<interface>` as the module of
+`[task-return]<function>`.
+
+- While the method waits, the component returns to the host, which can call it again: several calls run at the same time, on one
+  thread. They share the event loop, the thread pool and static state.
+- The token is cancelled when the caller cancels the call. When the method then ends with an `OperationCanceledException`, the
+  call ends without a result.
+- An exception that the method does not handle ends the component, as in other exports. Catch the ones that the caller should
+  see, and return them as the error of a WIT `result`.
+- `afterReturn` runs after the result went to the caller, for example to write a stream that is part of it. The export ends
+  when its task does.
+- Blocking waits work in an async export, but no other call can go on until they end. In a synchronous export they throw.
+- Work that is left when the last export has ended goes on with the next call.
+
+`eng/pipelines/runtimelab/smoke-test-wasi-p3-exports` has these exports, and one for the `wasi:http` handler of `wasmtime serve`.
+
 ## WIT bindings on WASI
 
 A `wasi-wasm` application is a WebAssembly component, whose imports and exports are described by a WIT world. The build

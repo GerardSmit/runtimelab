@@ -21,6 +21,11 @@ inputs:
       Install the wasmtime for threaded WASI (eng/pipelines/runtimelab/wasmtime-threads-version.txt) instead of
       the one that the repository pins: wasmtime 47 removed wasi-threads
     default: 'false'
+  wasmtime-p3:
+    description: >-
+      Also install the wasmtime for WASI preview 3 (eng/pipelines/runtimelab/wasmtime-p3-version.txt), named by
+      the WASMTIME_P3 variable
+    default: 'false'
   jco:
     description: >-
       Also install what the wasi runtime tests of components use: Node.js and jco (SharedLibrary, WitBindings), and
@@ -57,6 +62,11 @@ runs:
       if: inputs.target-os == 'wasi' && inputs.test-tools == 'true'
       shell: pwsh
       run: ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "${{ inputs.install-dir }}" -CI ${{ inputs.wasmtime-threads == 'true' && '-Threads' || '' }}
+
+    - name: Install wasmtime for WASI preview 3
+      if: inputs.target-os == 'wasi' && inputs.wasmtime-p3 == 'true'
+      shell: pwsh
+      run: ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "${{ inputs.install-dir }}/p3" -CI -Preview3
 
     - name: Install Node.js
       if: inputs.target-os == 'wasi' && inputs.jco == 'true'

@@ -93,7 +93,7 @@ function Get-NodeExecutable
 # "$EntryFile" is the JS file to run for an application which is started from JS.
 # "$Dehydrated" tells whether the compiler should dehydrate the data of the application (IlcDehydrate).
 # "$EhModel" is the exception handling model that the compiler must have been asked for, when it is not the default.
-function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @(), [string]$Variant = "", [string]$EhModel = "", [string[]]$WasiArgs = @())
+function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @(), [string]$Variant = "", [string]$EhModel = "", [string[]]$WasiArgs = @(), [switch]$WasiPreview3)
 {
     # The project lives in a subdirectory so that the package cache (see NuGet.config above) is not
     # picked up by the default item globs of the project.
@@ -162,6 +162,13 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
             $Module = Join-Path $PublishDir "$ProjectName.wasm"
             Write-Host "Running: $Node $FileToRun $Module"
             $Output = & $Node $FileToRun $Module 2>&1 | ForEach-Object { "$_" }
+        }
+        elseif ($WasiPreview3)
+        {
+            # Without DOTNET_WASI_PRINT_EXIT_CODE: a preview 3 application passes its exit code on to the host.
+            $Wasmtime = $env:WASMTIME_P3 ? $env:WASMTIME_P3 : "wasmtime"
+            Write-Host "Running: $Wasmtime run $WasiArgs $(Join-Path $PublishDir "$ProjectName.wasm")"
+            $Output = & $Wasmtime run @WasiArgs (Join-Path $PublishDir "$ProjectName.wasm") 2>&1 | ForEach-Object { "$_" }
         }
         else
         {
@@ -319,6 +326,32 @@ function Test-PublishedFiles([string]$SourceName, [string]$ProjectName, [string[
     }
 }
 
+# Publishes a component with async exports for WASI preview 3, and calls them.
+function Test-WasiAsyncExports
+{
+    $AppDir = Join-Path $WorkDir "smoke-test-wasi-p3-exports"
+    $PublishDir = Join-Path $WorkDir "publish" "smoke-test-wasi-p3-exports"
+    New-Item -ItemType Directory -Force $AppDir | Out-Null
+    Copy-Item -Recurse -Force (Join-Path $PSScriptRoot "smoke-test-wasi-p3-exports" "*") $AppDir
+
+    Push-Location $AppDir
+    try
+    {
+        & $Dotnet publish "WasiPreview3Exports.csproj" -r $TargetRid -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" -bl:publish.binlog
+        if ($LastExitCode -ne 0)
+        {
+            Write-Error "Publishing 'WasiPreview3Exports' failed"
+        }
+        $Wasmtime = $env:WASMTIME_P3 ? $env:WASMTIME_P3 : "wasmtime"
+        & (Join-Path $PSScriptRoot "test-wasi-p3-exports.ps1") -Component (Join-Path $PublishDir "WasiPreview3Exports.wasm") -Wasmtime $Wasmtime
+        Write-Host "The $TargetRid test 'WasiPreview3Exports' ($AppConfig) passed"
+    }
+    finally
+    {
+        Pop-Location
+    }
+}
+
 # WASM has no relative pointers, so only the native targets can dehydrate data. Outside of Windows they do by default.
 $DehydratesByDefault = $IsNative -and $TargetOS -ne "win"
 
@@ -350,6 +383,14 @@ else
         Test-Application "smoke-test" "SmokeTest" -Variant "-wasm-eh" -PublishArgs "-p:WasmEnableExceptionHandling=true" -EhModel "wasm"
         # WasiVersion=p1 makes a WASI preview 1 core module. Node.js only implements preview 1, so it runs nothing else.
         Test-Application "smoke-test" "SmokeTest" "run-wasi-preview1.mjs" -Variant "-p1" -PublishArgs "-p:WasiVersion=p1"
+        # WasiVersion=p3 runs the event loop on WASI preview 3. It needs wasmtime 46 or later (install-wasmtime.ps1 -Preview3).
+        Test-Application "smoke-test" "SmokeTest" -Variant "-p3" -PublishArgs "-p:WasiVersion=p3" -WasiPreview3
+        Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" -WasiPreview3
+        # The same application, reading its standard input while a timer fires.
+        Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" "smoke-test-wasi-p3/run-stdin.mjs" -Variant "-stdin"
+        Test-WasiAsyncExports
+        # HttpClient on wasi:http 0.3. The script starts the server and wasmtime.
+        Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs"
     }
     if (!$IsNative -and $AppConfig -eq "Release")
     {
