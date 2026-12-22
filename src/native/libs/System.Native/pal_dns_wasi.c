@@ -18,8 +18,8 @@ static int32_t ConvertLookupError(ip_name_lookup_error_code_t error)
 {
     switch (error)
     {
+        // The host rejects a string which cannot be a host name, such as "test.123". Elsewhere that is an unknown host.
         case NETWORK_ERROR_CODE_INVALID_ARGUMENT:
-            return GetAddrInfoErrorFlags_EAI_BADARG;
         case NETWORK_ERROR_CODE_NAME_UNRESOLVABLE:
             return GetAddrInfoErrorFlags_EAI_NONAME;
         case NETWORK_ERROR_CODE_TEMPORARY_RESOLVER_FAILURE:

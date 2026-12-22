@@ -15,14 +15,14 @@ namespace System.Net
 {
     internal static partial class NameResolutionPal
     {
-#if !TARGET_WASI // NAOT-LLVM: WASI looks up asynchronously, see NameResolutionPal.Wasi.Llvm.cs.
+#if !FEATURE_WASI_ASYNC_DNS // NAOT-LLVM: WASI looks up asynchronously, see NameResolutionPal.Wasi.Llvm.cs.
         public const bool SupportsGetAddrInfoAsync = false;
 #endif
 
         [UnsupportedOSPlatformGuard("wasi")]
         public static bool SupportsGetNameInfo => !OperatingSystem.IsWasi();
 
-#if !TARGET_WASI // NAOT-LLVM
+#if !FEATURE_WASI_ASYNC_DNS // NAOT-LLVM
 #pragma warning disable IDE0060
         internal static Task? GetAddrInfoAsync(string hostName, bool justAddresses, AddressFamily family, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

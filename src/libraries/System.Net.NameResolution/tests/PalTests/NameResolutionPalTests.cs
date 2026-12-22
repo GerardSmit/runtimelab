@@ -207,6 +207,7 @@ namespace System.Net.NameResolution.PalTests
 
         [Fact]
         [OuterLoop("Uses external servers")]
+        [SkipOnPlatform(TestPlatforms.Wasi, "WASI has no getnameinfo")]
         public void TryGetAddrInfo_HostName_TryGetNameInfo()
         {
             string hostName = NameResolutionPal.GetHostName();
