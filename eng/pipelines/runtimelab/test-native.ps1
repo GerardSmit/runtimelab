@@ -120,7 +120,7 @@ try
     if ($Arch -eq 'arm64' -and !$IsWindows)
     {
         $Disassembly = & llvm-objdump -d --no-show-raw-insn "$TestDir/WasmThreads/WasmThreads/native/WasmThreads$ExeExt" | Out-String
-        if ($LASTEXITCODE -or $Disassembly -notmatch 'ldapr?\w*|ldar\w*' -or $Disassembly -notmatch 'stlr\w*')
+        if ($LASTEXITCODE -or $Disassembly -notmatch '\bldapr?\w*\b|\bldar\w*\b' -or $Disassembly -notmatch '\bstlr\w*\b')
         {
             throw 'Expected ldar/stlr in the code of the ordered volatile accesses'
         }
