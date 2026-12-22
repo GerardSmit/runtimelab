@@ -1,27 +1,21 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// The ASP.NET Core server of a WASI application, compiled into the application when it sets WasiAspNetCoreServer to
-// true. The application is then a component that exports the "wasi:http" incoming handler of WASI preview 2, which hosts
-// such as "wasmtime serve" call for each request. Kestrel cannot run there: the host has the connections. The bindings
+// The ASP.NET Core server of a WASI application. With WasiAspNetCoreServer, the application is a component that exports
+// the "wasi:http" incoming handler of WASI preview 2, which hosts such as "wasmtime serve" call for each request. Kestrel cannot run there: the host has the connections. The bindings
 // are the ones of the HttpClient handler (System.Net.Http). See docs/using-nativeaot/aspnetcore-server.md.
-
-#nullable enable
 
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.JavaScript;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
 using NativeAot.AspNetCore;
 using WasiHttpWorld;
@@ -31,13 +25,6 @@ using static WasiHttpWorld.wit.Imports.wasi.io.v0_2_8.IStreamsImports;
 
 namespace Wasi.AspNetCore
 {
-    internal static class WasiHttpServerExtensions
-    {
-        /// <summary>Serves the application to the requests of the WASI host ("wasi:http/incoming-handler").</summary>
-        public static IWebHostBuilder UseWasiHttpServer(this IWebHostBuilder builder)
-            => builder.ConfigureServices(services => services.AddSingleton<IServer, WasiHttpServer>());
-    }
-
     /// <summary>
     /// A server that does not listen: the WASI host calls the exported handler with each request. The first call of an
     /// instance runs Main, up to where it starts the server.
@@ -47,6 +34,9 @@ namespace Wasi.AspNetCore
         private static readonly TaskCompletionSource s_started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private static WasiHttpServer? s_current;
         private static bool s_mainStarted;
+
+        // Runs Main; the application sets it when it is initialized.
+        internal static Func<Task<int>>? EntryPoint { get; set; }
 
         private Func<HostRequest, Task>? _process;
 
@@ -119,7 +109,8 @@ namespace Wasi.AspNetCore
         // Runs Main until it has started the server. It can go on after that, waiting for the host to stop (RunAsync).
         private static async Task StartApplicationAsync()
         {
-            Task<int> main = GeneratedAsyncEntryPointThunkClass.InvokeEntryPoint(Array.Empty<string>());
+            Task<int> main = (EntryPoint
+                ?? throw new InvalidOperationException("The application was built without WasiAspNetCoreServer."))();
             if (await Task.WhenAny(main, s_started.Task) == main)
             {
                 await main;

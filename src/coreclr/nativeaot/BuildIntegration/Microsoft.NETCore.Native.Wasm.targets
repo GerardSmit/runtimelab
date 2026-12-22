@@ -100,8 +100,6 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <ItemGroup Condition="'$(_targetOS)' == 'wasi'">
       <WasmComponentTypeWit Include="$(IlcFrameworkNativePath)*.wit" />
-      <!-- After the world of the framework: the linker merges a file only into one that has all of its types. -->
-      <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiHttpServer.wit" Condition="'$(WasiAspNetCoreServer)' == 'true'" />
     </ItemGroup>
   </Target>
 
@@ -110,7 +108,7 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <!-- NAOT-LLVM: WasiAspNetCoreServer=true serves an ASP.NET Core application through the "wasi:http" incoming handler
        that the component exports. The host starts no "main" then: it initializes a library ("reactor"), and the first
-       request runs the entry point. See docs/using-nativeaot/aspnetcore-server.md. -->
+       request runs the entry point. The server is in Microsoft.DotNet.ILCompiler.LLVM.AspNetCore. See docs/using-nativeaot/aspnetcore-server.md. -->
   <PropertyGroup Condition="'$(WasiAspNetCoreServer)' == 'true' and '$(_targetOS)' == 'wasi'">
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IlcExportUnmanagedEntrypoints>true</IlcExportUnmanagedEntrypoints>
@@ -120,15 +118,15 @@ The .NET Foundation licenses this file to you under the MIT license.
   <ItemGroup Condition="'$(WasiAspNetCoreServer)' == 'true' and '$(_targetOS)' == 'wasi'">
     <IlcArg Condition="'$(NativeLib)' == ''" Include="--nativelib" />
     <LinkerArg Condition="'$(NativeLib)' == ''" Include="-mexec-model=reactor" />
-    <Compile Include="$(MSBuildThisFileDirectory)AspNetCoreHostRequest.cs" Visible="false" />
     <Compile Include="$(MSBuildThisFileDirectory)EntryPointInvoker.cs" Visible="false" />
-    <Compile Include="$(MSBuildThisFileDirectory)WasiHttpServer.cs" Visible="false" />
-    <Compile Include="$(MSBuildThisFileDirectory)WasiHttp.cs;$(MSBuildThisFileDirectory)WasiHttpWorld.wit.Imports.*.cs" Visible="false" />
+    <Compile Include="$(MSBuildThisFileDirectory)WasiEntryPoint.cs" Visible="false" />
   </ItemGroup>
 
   <Target Name="_CheckWasiAspNetCoreServer" BeforeTargets="CoreCompile" Condition="'$(WasiAspNetCoreServer)' == 'true'">
     <Error Condition="'$(_targetOS)' != 'wasi' or '$(WasmEnableThreads)' == 'true'"
            Text="WasiAspNetCoreServer needs a single-threaded wasi-wasm application: threads use WASI preview 1, which has no wasi:http." />
+    <Error Condition="'$(LlvmAspNetCorePackageDirectory)' == ''"
+           Text="WasiAspNetCoreServer needs the package Microsoft.DotNet.ILCompiler.LLVM.AspNetCore: add a PackageReference to it, with the version of the Microsoft.DotNet.ILCompiler.LLVM package." />
     <Error Condition="'$(OutputType)' != 'Exe'" Text="WasiAspNetCoreServer needs OutputType=Exe: the first request runs the entry point." />
   </Target>
 

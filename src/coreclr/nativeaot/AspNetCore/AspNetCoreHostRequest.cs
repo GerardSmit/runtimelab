@@ -1,10 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// A request of an ASP.NET Core server that gets its requests from the host instead of listening, compiled into the
-// application with one of the servers that use it: "JSHostServer.cs" and "WasiHttpServer.cs".
-
-#nullable enable
+// A request of an ASP.NET Core server that gets its requests from the host instead of listening ("JSHostServer.cs" and
+// "WasiHttpServer.cs").
 
 using System;
 using System.Collections.Generic;

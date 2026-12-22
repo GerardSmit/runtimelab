@@ -1,13 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// The ASP.NET Core server of an application that runs in a JavaScript host (Node.js, Cloudflare Workers), compiled
-// into the application when it sets DotNetJsAspNetCoreServer to true. The host owns the connections and hands each
+// The ASP.NET Core server of an application that runs in a JavaScript host (Node.js, Cloudflare Workers). The host owns the connections and hands each
 // request in through the [JSExport] methods below; "dotnet.aspnetcore.js" connects them to the fetch handler of a
 // Worker and to the "http" module of Node.js. Kestrel cannot run there: the runtime has one thread, and the host has
 // the only socket. See docs/using-nativeaot/aspnetcore-server.md.
-
-#nullable enable
 
 using System;
 using System.Collections.Generic;
@@ -16,24 +13,14 @@ using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
 using NativeAot.AspNetCore;
 
 namespace DotNetJs.AspNetCore
 {
-    [SupportedOSPlatform("browser")]
-    internal static class JSHostServerExtensions
-    {
-        /// <summary>Serves the application to the requests of its JavaScript host ("dotnet.aspnetcore.js").</summary>
-        public static IWebHostBuilder UseJSHostServer(this IWebHostBuilder builder)
-            => builder.ConfigureServices(services => services.AddSingleton<IServer, JSHostServer>());
-    }
-
     /// <summary>
     /// A server that does not listen: the JavaScript host hands each request in, and reads the response back as it is
     /// written. The status and headers are given to the host when the response starts (on the first write or flush, or

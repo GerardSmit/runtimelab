@@ -11,6 +11,7 @@ The following packages are published, all with the same version:
 | Package | Contents |
 | --- | --- |
 | `Microsoft.DotNet.ILCompiler.LLVM` | Build integration (MSBuild targets) |
+| `Microsoft.DotNet.ILCompiler.LLVM.AspNetCore` | Optional [ASP.NET Core servers](aspnetcore-server.md) for WebAssembly hosts |
 | `runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler (ILC and the LLVM RyuJit) for Windows x64 build machines |
 | `runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for Linux x64 build machines |
 | `runtime.linux-arm64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for Linux arm64 build machines |

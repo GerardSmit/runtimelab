@@ -1,25 +1,32 @@
 # ASP.NET Core on a WebAssembly host
 
-Kestrel does not run on the WebAssembly targets: the runtime has one thread, and the host owns the connections. An application can use a server that gets its requests from the host instead:
+Kestrel does not run on the WebAssembly targets: the runtime has one thread, and the host owns the connections. The package `Microsoft.DotNet.ILCompiler.LLVM.AspNetCore` has servers that get their requests from the host instead:
 
-- `browser-wasm`, in [a JavaScript host](#javascript-hosts) (Node.js, Cloudflare Workers): `DotNetJsAspNetCoreServer`
-- `wasi-wasm`, in [a WASI host](#wasi-hosts) (`wasmtime serve`): `WasiAspNetCoreServer`
+- `browser-wasm`, in [a JavaScript host](#javascript-hosts) (Node.js, Cloudflare Workers): `UseJSHostServer`
+- `wasi-wasm`, in [a WASI host](#wasi-hosts) (`wasmtime serve`): `UseWasiHttpServer`
+
+Reference it with the version of the compiler packages:
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM.AspNetCore" Version="11.0.*-*" />
+</ItemGroup>
+```
+
+The project also references the ASP.NET Core assemblies, which the package does not bring. There is no ASP.NET Core runtime pack for WebAssembly yet, so the project takes the portable assemblies of another one; see [Server-side rendering of Blazor components](blazor-ssr.md) and `eng/pipelines/runtimelab/smoke-test-aspnet-ssr`.
 
 ## JavaScript hosts
 
-A Cloudflare Worker gets its requests from its `fetch` handler, and a Node.js program from its `http` module. An application that is started through the JS runtime (`DotNetJsApi`) can use a server that gets its requests from the host instead: set `DotNetJsAspNetCoreServer` to `true`.
+A Cloudflare Worker gets its requests from its `fetch` handler, and a Node.js program from its `http` module. An application that is started through the JS runtime (`DotNetJsApi`) uses `UseJSHostServer`:
 
 ```xml
 <PropertyGroup>
   <OutputType>Exe</OutputType>
   <DotNetJsApi>true</DotNetJsApi>
-  <DotNetJsAspNetCoreServer>true</DotNetJsAspNetCoreServer>
 </PropertyGroup>
 ```
 
-The project also references the ASP.NET Core assemblies. There is no ASP.NET Core runtime pack for `browser-wasm` yet, so the project takes the portable assemblies of another one; see [Server-side rendering of Blazor components](blazor-ssr.md) and `eng/pipelines/runtimelab/smoke-test-aspnet-ssr`.
-
-The property compiles the server (`DotNetJs.AspNetCore.JSHostServer`, an internal `IServer`) into the application and publishes `dotnet.aspnetcore.js` next to it. `Main` builds the host with the server, starts it and returns:
+The package publishes `dotnet.aspnetcore.js` next to the application; set `DotNetJsAspNetCoreServer` to `false` to leave it out. `Main` builds the host with the server, starts it and returns:
 
 ```csharp
 using DotNetJs.AspNetCore;
@@ -41,11 +48,11 @@ Use `CreateEmptyBuilder`: `CreateBuilder` and `CreateSlimBuilder` add Kestrel. D
 ```js
 import { createServer } from "node:http";
 import { dotnet } from "./dotnet.js";
-import { createNodeRequestListener } from "./dotnet.aspnetcore.js";
+import { createNodeRequestListener, serverAssembly } from "./dotnet.aspnetcore.js";
 
 const { runMain, getAssemblyExports } = await dotnet.withMainAssembly("MyApp").create();
 await runMain("MyApp", []);
-createServer(createNodeRequestListener(await getAssemblyExports("MyApp.dll"))).listen(8080);
+createServer(createNodeRequestListener(await getAssemblyExports(serverAssembly))).listen(8080);
 ```
 
 ### Cloudflare Workers
@@ -58,18 +65,18 @@ import * as nativeModule from "./dotnet.native.js";
 import * as runtimeModule from "./dotnet.runtime.js";
 import wasmModule from "./dotnet.native.wasm";
 import { startDotnetOnWorkers, runWithRuntimeJobs } from "./dotnet.workers.js";
-import { createFetchHandler } from "./dotnet.aspnetcore.js";
+import { createFetchHandler, serverAssembly } from "./dotnet.aspnetcore.js";
 
 let handle;
 export default {
     fetch: (request, env, ctx) => runWithRuntimeJobs(ctx, async keepUntil => {
-        handle ??= createFetchHandler(await startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName: "MyApp" }));
+        handle ??= createFetchHandler(await startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName: "MyApp", exportsAssemblyName: serverAssembly }));
         return handle(request, keepUntil);
     })
 };
 ```
 
-`createFetchHandler` works with any host that has the `Request` and `Response` of the Fetch API. The body of the response streams after the handler has returned; `keepUntil` keeps the timers of the runtime working in the request until the body has been read.
+`serverAssembly` is the name of the assembly with the server, whose JS exports hand the requests in. `createFetchHandler` works with any host that has the `Request` and `Response` of the Fetch API. The body of the response streams after the handler has returned; `keepUntil` keeps the timers of the runtime working in the request until the body has been read.
 
 ### How requests are handled
 
@@ -107,7 +114,7 @@ A WASI host such as `wasmtime serve` runs a component that exports the `wasi:htt
 </PropertyGroup>
 ```
 
-The property compiles the server (`Wasi.AspNetCore.WasiHttpServer`, an internal `IServer`) into the application and links a component without a `wasi:cli/run` export, so `wasmtime run` cannot start it. The ASP.NET Core assemblies come from the runtime pack of another target, as above. `Main` is the usual one, with the server of the host:
+The property exports the handler of the server and links a component without a `wasi:cli/run` export, so `wasmtime run` cannot start it. Without the property, the package changes nothing in a WASI application. `Main` is the usual one, with the server of the host:
 
 ```csharp
 using Wasi.AspNetCore;
