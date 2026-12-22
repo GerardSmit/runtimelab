@@ -34,7 +34,7 @@ fi
 # tests, and the workflows other than ours.
 build_inputs() {
     git -c core.quotepath=off ls-tree -r HEAD |
-        grep -v -P '\.md$|\t(docs/|src/tests/|src/libraries/[^/]+/tests/|eng/pipelines/runtimelab/(test-packages\.ps1$|smoke-test[^/]*/|runtime-async-test/)|\.github/(?!workflows/nativeaot-llvm\.yml$|actions/))'
+        grep -v -P '\.md$|\t(docs/|src/tests/|src/libraries/[^/]+/tests/|eng/pipelines/runtimelab/((test-packages|select-library-tests)\.ps1$|smoke-test[^/]*/|runtime-async-test/)|\.github/(?!workflows/nativeaot-llvm\.yml$|actions/))'
 }
 
 host_key=$(build_inputs | sha256sum | cut -c1-32)

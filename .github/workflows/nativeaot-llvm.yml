@@ -39,8 +39,9 @@
 # job (the compiler).
 #
 # A pull request runs a small fast tier: the host builds, the WebAssembly target builds, one smoke test and the runtime
-# tests per target on the Linux host, and the native LLVM legs when the native code changed. The full set (GC stress
-# and heap verification, threads, the Windows host smoke and runtime tests, the library tests, the extra smoke variants)
+# tests per target on the Linux host, the native LLVM legs when the native code changed, and the library tests of the
+# libraries that it changes (eng/pipelines/runtimelab/select-library-tests.ps1). The full set (GC stress and heap
+# verification, threads, the Windows host smoke and runtime tests, all library tests, the extra smoke variants)
 # runs on pushes and the nightly schedule, and on a pull request which has the label full-ci or changes the workflows or
 # eng/pipelines/runtimelab (see the "full" output of build-id). Draft pull requests do not run.
 #
@@ -131,7 +132,7 @@ jobs:
       # Whether to build and test the native (non-WASM) LLVM targets.
       native: ${{ steps.native.outputs.native }}
       # Whether to run the full set: always, except for a pull request without the label full-ci that leaves the
-      # workflows alone. The threaded runtimes, the runtime tests on the win-x64 host, the library tests and the extra
+      # workflows alone. The threaded runtimes, the runtime tests on the win-x64 host, all library tests and the extra
       # smoke variants belong to it.
       full: ${{ steps.native.outputs.full }}
       threads: ${{ steps.native.outputs.threads }}
@@ -140,6 +141,8 @@ jobs:
       native-x86: ${{ steps.native.outputs.native-x86 }}
       # Whether to run the debugger tests: pushes, and pull requests that change the debug information or its tests.
       debug-tests: ${{ steps.native.outputs.debug-tests }}
+      # The library tests to run, as the JSON matrix of library-tests-linux.
+      library-tests: ${{ steps.native.outputs.library-tests }}
     permissions:
       contents: read
       actions: read
@@ -196,6 +199,13 @@ jobs:
             # The win-x86 native job runs nightly, and in pull requests that change what is specific to x86.
             x86_paths='x86|llvmabi|llvmtypes|^src/coreclr/nativeaot/Runtime/Llvm/|^src/tests/nativeaot/SmokeTests/PInvoke/|^eng/pipelines/runtimelab/test-native\.ps1$|^\.github/workflows/nativeaot-llvm\.yml$'
             if grep -qiE "$x86_paths" <<< "$native_files"; then native_x86=true; fi
+          fi
+          # The fast tier runs the library tests of the libraries that the pull request changes.
+          if [ "$full" = true ]; then
+            pwsh ./eng/pipelines/runtimelab/select-library-tests.ps1 -All
+          else
+            echo "$files" > "$RUNNER_TEMP/changed-files"
+            pwsh ./eng/pipelines/runtimelab/select-library-tests.ps1 -ChangedFiles "$RUNNER_TEMP/changed-files"
           fi
           echo "debug-tests=$debug_tests" >> "$GITHUB_OUTPUT"
           echo "native-x86=$native_x86" >> "$GITHUB_OUTPUT"
@@ -2023,7 +2033,7 @@ jobs:
     name: ${{ matrix.title || matrix.name }} on ${{ matrix.engine }} (linux-x64 host)
     needs: [build-id, target, host-linux]
     if: >-
-      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.full == 'true' &&
+      !cancelled() && github.event_name != 'schedule' && (needs.build-id.outputs.library-tests || '[]') != '[]' &&
       (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
       (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
@@ -2031,40 +2041,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: System.Runtime.InteropServices.JavaScript.Tests, target_os: browser, engine: NodeJS, project: System.Runtime.InteropServices.JavaScript/tests/System.Runtime.InteropServices.JavaScript.UnitTests/System.Runtime.InteropServices.JavaScript.Tests.csproj }
-          - { name: System.Runtime.InteropServices.JavaScript.Tests, target_os: browser, engine: Chrome, project: System.Runtime.InteropServices.JavaScript/tests/System.Runtime.InteropServices.JavaScript.UnitTests/System.Runtime.InteropServices.JavaScript.Tests.csproj }
-          - { name: System.Runtime.Tests, target_os: browser, engine: Chrome, project: System.Runtime/tests/System.Runtime.Tests/System.Runtime.Tests.csproj }
-          - { name: System.Runtime.Intrinsics.Tests, target_os: browser, engine: Chrome, project: System.Runtime.Intrinsics/tests/System.Runtime.Intrinsics.Tests.csproj }
-          - { name: System.Linq.Tests, target_os: browser, engine: Chrome, project: System.Linq/tests/System.Linq.Tests.csproj }
-          - { name: System.Collections.Specialized.Tests, target_os: browser, engine: Chrome, project: System.Collections.Specialized/tests/System.Collections.Specialized.Tests.csproj }
-          - { name: System.Diagnostics.StackTrace.Tests, target_os: browser, engine: Chrome, project: System.Diagnostics.StackTrace/tests/System.Diagnostics.StackTrace.Tests.csproj }
-          # NAOT-LLVM: the System.Net suites which need no server.
-          - { name: System.Net.Primitives.Functional.Tests, target_os: browser, engine: NodeJS, project: System.Net.Primitives/tests/FunctionalTests/System.Net.Primitives.Functional.Tests.csproj }
-          - { name: System.Net.Http.Unit.Tests, target_os: browser, engine: NodeJS, project: System.Net.Http/tests/UnitTests/System.Net.Http.Unit.Tests.csproj }
-          - { name: System.Net.Mail.Unit.Tests, target_os: browser, engine: NodeJS, project: System.Net.Mail/tests/Unit/System.Net.Mail.Unit.Tests.csproj }
-          - { name: System.Runtime.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Runtime.Tests/System.Runtime.Tests.csproj }
-          - { name: System.Collections.Specialized.Tests, target_os: wasi, engine: wasmtime, project: System.Collections.Specialized/tests/System.Collections.Specialized.Tests.csproj }
-          - { name: System.Diagnostics.StackTrace.Tests, target_os: wasi, engine: wasmtime, project: System.Diagnostics.StackTrace/tests/System.Diagnostics.StackTrace.Tests.csproj }
-          - { name: System.Buffers.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Buffers.Tests/System.Buffers.Tests.csproj }
-          - { name: System.Globalization.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Globalization.Tests/System.Globalization.Tests.csproj }
-          - { name: Invariant.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Globalization.Tests/Invariant/Invariant.Tests.csproj }
-          - { name: Microsoft.XmlSerializer.Generator.Tests, target_os: wasi, engine: wasmtime, project: Microsoft.XmlSerializer.Generator/tests/Microsoft.XmlSerializer.Generator.Tests.csproj }
-          - { name: System.Collections.Tests, target_os: wasi, engine: wasmtime, project: System.Collections/tests/System.Collections.Tests.csproj }
-          - { name: System.Memory.Tests, target_os: wasi, engine: wasmtime, project: System.Memory/tests/System.Memory.Tests.csproj }
-          - { name: System.Runtime.Numerics.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime.Numerics/tests/System.Runtime.Numerics.Tests.csproj }
-          - { name: System.Text.Json.SourceGeneration.Roslyn4.4.Tests, target_os: wasi, engine: wasmtime, project: System.Text.Json/tests/System.Text.Json.SourceGeneration.Tests/System.Text.Json.SourceGeneration.Roslyn4.4.Tests.csproj }
-          - { name: System.Threading.Tasks.Tests, target_os: browser, engine: Chrome, project: System.Runtime/tests/System.Threading.Tasks.Tests/System.Threading.Tasks.Tests.csproj }
-          - { name: System.Threading.Tasks.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Threading.Tasks.Tests/System.Threading.Tasks.Tests.csproj }
-          # NAOT-LLVM: the event loop of WASI preview 3 (WasiVersion=p3). Short suites, so one job runs them all.
-          - { name: System.Threading.*Tests, title: Tasks and System.Threading tests, target_os: wasi, engine: wasmtime-p3, project: System.Runtime/tests/System.Threading.Tasks.Tests/System.Threading.Tasks.Tests.csproj System.Runtime/tests/System.Threading.Timer.Tests/System.Threading.Timer.Tests.csproj System.Threading/tests/System.Threading.Tests.csproj }
-          # NAOT-LLVM: Socket on wasi:sockets (the preview 2 SocketPal.Wasi), with loopback endpoints only.
-          - { name: System.Net.Sockets.Tests, target_os: wasi, engine: wasmtime, project: System.Net.Sockets/tests/FunctionalTests/System.Net.Sockets.Tests.csproj }
-          # NAOT-LLVM: HttpClient on wasi:http (the preview 2 WasiHttpHandler), against the local echo server of xharness. The test project is the upstream one.
-          - { name: System.Net.Http.WasiHttpHandler.Functional.Tests, target_os: wasi, engine: wasmtime, project: System.Net.Http/tests/WasiHttpHandlerTests/System.Net.Http.WasiHttpHandler.Functional.Tests.csproj }
-          # NAOT-LLVM: Dns on wasi:sockets/ip-name-lookup (forward lookups through getaddrinfo), for localhost.
-          - { name: System.Net.NameResolution.Functional.Tests, target_os: wasi, engine: wasmtime, project: System.Net.NameResolution/tests/FunctionalTests/System.Net.NameResolution.Functional.Tests.csproj }
-          - { name: System.Net.NameResolution.Pal.Tests, target_os: wasi, engine: wasmtime, project: System.Net.NameResolution/tests/PalTests/System.Net.NameResolution.Pal.Tests.csproj }
+        # Chosen by build-id, see eng/pipelines/runtimelab/select-library-tests.ps1.
+        include: ${{ fromJSON(needs.build-id.outputs.library-tests) }}
     env:
       TARGET_OS: ${{ matrix.target_os }}
       TEST_PROJECTS: ${{ matrix.project }}
