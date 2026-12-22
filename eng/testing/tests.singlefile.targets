@@ -68,6 +68,7 @@
   <PropertyGroup Condition="('$(PublishSingleFile)' == 'true' or '$(TestNativeAot)' == 'true') and '$(CLRTestKind)' == '' and '$(IsFunctionalTest)' != 'true' and '$(TargetsAppleMobile)' != 'true'">
     <DefineConstants>$(DefineConstants);SINGLE_FILE_TEST_RUNNER</DefineConstants>
     <DefineConstants Condition="'$(TargetsWasi)' == 'true'">$(DefineConstants);TARGET_WASI</DefineConstants> <!-- Used by WasmTestRunner.cs -->
+    <DefineConstants Condition="'$(TargetsWasi)' == 'true' and '$(WasiVersion)' == 'p3'">$(DefineConstants);WASI_PREVIEW3</DefineConstants> <!-- NAOT-LLVM: blocking waits work there. -->
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TestReadyToRun)' == 'true'">

@@ -2017,7 +2017,7 @@ jobs:
   # The library tests which dotnet/runtime runs for WebAssembly with AOT: the smoke set for browser (in Chrome)
   # and the limited set for WASI, together with the tests of the JS interop in NodeJS.
   library-tests-linux:
-    name: ${{ matrix.name }} on ${{ matrix.engine }} (linux-x64 host)
+    name: ${{ matrix.title || matrix.name }} on ${{ matrix.engine }} (linux-x64 host)
     needs: [build-id, target, host-linux]
     if: >-
       !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.full == 'true' &&
@@ -2053,6 +2053,8 @@ jobs:
           - { name: System.Text.Json.SourceGeneration.Roslyn4.4.Tests, target_os: wasi, engine: wasmtime, project: System.Text.Json/tests/System.Text.Json.SourceGeneration.Tests/System.Text.Json.SourceGeneration.Roslyn4.4.Tests.csproj }
           - { name: System.Threading.Tasks.Tests, target_os: browser, engine: Chrome, project: System.Runtime/tests/System.Threading.Tasks.Tests/System.Threading.Tasks.Tests.csproj }
           - { name: System.Threading.Tasks.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Threading.Tasks.Tests/System.Threading.Tasks.Tests.csproj }
+          # NAOT-LLVM: the event loop of WASI preview 3 (WasiVersion=p3). Short suites, so one job runs them all.
+          - { name: System.Threading.*Tests, title: Tasks and System.Threading tests, target_os: wasi, engine: wasmtime-p3, project: System.Runtime/tests/System.Threading.Tasks.Tests/System.Threading.Tasks.Tests.csproj System.Runtime/tests/System.Threading.Timer.Tests/System.Threading.Timer.Tests.csproj System.Threading/tests/System.Threading.Tests.csproj }
           # NAOT-LLVM: Socket on wasi:sockets (the preview 2 SocketPal.Wasi), with loopback endpoints only.
           - { name: System.Net.Sockets.Tests, target_os: wasi, engine: wasmtime, project: System.Net.Sockets/tests/FunctionalTests/System.Net.Sockets.Tests.csproj }
           # NAOT-LLVM: HttpClient on wasi:http (the preview 2 WasiHttpHandler), against the local echo server of xharness. The test project is the upstream one.
@@ -2062,8 +2064,8 @@ jobs:
           - { name: System.Net.NameResolution.Pal.Tests, target_os: wasi, engine: wasmtime, project: System.Net.NameResolution/tests/PalTests/System.Net.NameResolution.Pal.Tests.csproj }
     env:
       TARGET_OS: ${{ matrix.target_os }}
-      TEST_PROJECT: src/libraries/${{ matrix.project }}
-      TEST_ARGS: ${{ matrix.engine == 'Chrome' && '/p:Scenario=WasmTestOnChrome' || '' }}
+      TEST_PROJECTS: ${{ matrix.project }}
+      TEST_ARGS: ${{ matrix.engine == 'Chrome' && '/p:Scenario=WasmTestOnChrome' || matrix.engine == 'wasmtime-p3' && '/p:WasiVersion=p3' || '' }}
     defaults:
       run:
         shell: bash
@@ -2077,6 +2079,7 @@ jobs:
           target-os: ${{ matrix.target_os }}
           install-dir: ${{ runner.temp }}/wasm-tools
           test-tools: 'true'
+          wasmtime-p3: ${{ matrix.engine == 'wasmtime-p3' }}
 
       - name: Download the in-tree build
         uses: actions/download-artifact@v4
@@ -2109,22 +2112,30 @@ jobs:
         if: matrix.engine == 'Chrome'
         run: echo "$CHROMEWEBDRIVER" >> "$GITHUB_PATH"
 
+      - name: Use the wasmtime for preview 3
+        if: matrix.engine == 'wasmtime-p3'
+        run: dirname "$WASMTIME_P3" >> "$GITHUB_PATH"
+
       # The compiler of the host job is the published one, which a local build does not look for.
       # Shorter than the job's timeout, so that the logs are still uploaded when the tests hang.
       - name: Build and run the tests
         timeout-minutes: 100
-        run: >-
-          ./dotnet.sh build /t:Test "$TEST_PROJECT" -c $BUILD_CONFIG
-          /p:TargetOS=$TARGET_OS /p:TargetArchitecture=wasm /p:TestNativeAot=true
-          /p:RuntimeConfiguration=$BUILD_CONFIG
-          /p:CoreCLRCrossILCompilerDir="$GITHUB_WORKSPACE/artifacts/bin/coreclr/linux.x64.$BUILD_CONFIG/ilc-published/"
-          $TEST_ARGS
+        run: |
+          failed=0
+          for project in $TEST_PROJECTS; do
+            ./dotnet.sh build /t:Test "src/libraries/$project" -c $BUILD_CONFIG \
+              /p:TargetOS=$TARGET_OS /p:TargetArchitecture=wasm /p:TestNativeAot=true \
+              /p:RuntimeConfiguration=$BUILD_CONFIG \
+              /p:CoreCLRCrossILCompilerDir="$GITHUB_WORKSPACE/artifacts/bin/coreclr/linux.x64.$BUILD_CONFIG/ilc-published/" \
+              $TEST_ARGS || failed=1
+          done
+          exit $failed
 
       - name: Upload the logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-library-tests-linux-${{ matrix.target_os }}-${{ matrix.engine }}-${{ matrix.name }}
+          name: logs-library-tests-linux-${{ matrix.target_os }}-${{ matrix.engine }}-${{ matrix.title || matrix.name }}
           path: |
             artifacts/bin/${{ matrix.name }}/**/xharness-output/**
             artifacts/bin/${{ matrix.name }}/**/testResults.xml
