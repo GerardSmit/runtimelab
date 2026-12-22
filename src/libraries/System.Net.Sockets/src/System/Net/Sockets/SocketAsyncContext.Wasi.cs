@@ -15,5 +15,9 @@ namespace System.Net.Sockets
     internal sealed partial class SocketAsyncContext
     {
         public CancellationTokenSource unregisterPollHook = new();
+
+        // TODO-LLVM: remove on the .NET 12 merge, upstream has this in UnixHandleAsyncContext. See issue #633.
+        internal bool IsReadWaiting => _receiveQueue.IsWaiting;
+        internal bool IsWriteWaiting => _sendQueue.IsWaiting;
     }
 }

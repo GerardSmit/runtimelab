@@ -796,6 +796,10 @@ namespace System.Net.Sockets
 
             public bool IsNextOperationSynchronous_Speculative => _isNextOperationSynchronous;
 
+            // TODO-LLVM: remove on the .NET 12 merge, upstream has UnixHandleAsyncContext.OperationQueue.IsWaiting. See issue #633.
+            // Whether an enqueued operation is waiting for the socket to become ready.
+            public bool IsWaiting => _state == QueueState.Waiting;
+
             public void Init()
             {
                 Debug.Assert(_queueLock == null);
