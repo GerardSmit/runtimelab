@@ -10,6 +10,9 @@
     <CLRTestTargetUnsupported Condition="('$(TargetsWasm)' == 'true' and '$(WasmEnableThreads)' != 'true') or ('$(TargetsWasm)' != 'true' and '$(NativeCodeGen)' != 'llvm')">true</CLRTestTargetUnsupported>
     <InvariantGlobalization>true</InvariantGlobalization>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Keeps the names of the functions in the module, for the stack of a trap. -->
+    <NativeDebugSymbols Condition="'$(TargetOS)' == 'browser'">true</NativeDebugSymbols>
+    <WasmSeparateDebugInfo Condition="'$(TargetOS)' == 'browser'">false</WasmSeparateDebugInfo>
   </PropertyGroup>
 
   <ItemGroup>
