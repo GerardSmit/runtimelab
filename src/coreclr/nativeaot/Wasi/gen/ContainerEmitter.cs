@@ -23,6 +23,8 @@ namespace ILCompiler.WitGenerator
         private readonly string? _implementation;
         private readonly CodeWriter _interop = new CodeWriter(2);
         private readonly NameScope _interopNames;
+        // The size of the largest result that an export returns in memory.
+        private int _returnAreaSize;
         // The resource whose handle a constructor reads.
         private WitTypeDefinition? _constructed;
 
@@ -36,7 +38,7 @@ namespace ILCompiler.WitGenerator
             _container = container;
             _accessibility = isPublic ? "public" : "internal";
             _implementation = implementation;
-            _interopNames = new NameScope(container.InteropName);
+            _interopNames = new NameScope(container.InteropName, "ReturnArea");
         }
 
         private bool IsExport => _container.IsExport;
@@ -148,6 +150,18 @@ namespace ILCompiler.WitGenerator
             {
                 writer.Line();
                 writer.Open($"internal static unsafe class {_container.InteropName}");
+                if (_returnAreaSize != 0)
+                {
+                    writer.Line("// The results of exports. The caller reads one before it can call another export.");
+                    writer.Line("private static ReturnArea s_returnArea;");
+                    writer.Line();
+                    writer.Open("private struct ReturnArea");
+                    writer.Line("// The memory that the result refers to, see WitScope.ReturnResult. This also aligns the result.");
+                    writer.Line("public long Memory;");
+                    writer.Line($"public fixed byte Result[{_returnAreaSize}];");
+                    writer.Close();
+                    writer.Line();
+                }
                 writer.Append(_interop.ToString().TrimEnd('\n') + "\n");
                 writer.Close();
             }
@@ -605,6 +619,12 @@ namespace ILCompiler.WitGenerator
             string flatResult = result?.Flat ?? "";
             bool returnsArea = flatResult.Length > AbiType.MaxFlatResults;
             flatResult = returnsArea ? "i" : flatResult;
+            // Only strings and lists have memory of their own.
+            bool ownsMemory = returnsArea && result!.Contains(type => type.Kind is AbiKind.String or AbiKind.List);
+            if (returnsArea)
+            {
+                _returnAreaSize = Math.Max(_returnAreaSize, result!.Size);
+            }
 
             string abiName = (_container.ModuleName.Length == 0 ? "" : _container.ModuleName + "#") + GetAbiName(function, resource);
             string methodName = _interopNames.Add((resource is null || function.Kind != WitFunctionKind.Method ? "" : _container.TypeNames[resource]) + name);
@@ -649,16 +669,16 @@ namespace ILCompiler.WitGenerator
                 if (returnsArea)
                 {
                     string area = body.NewVariable("area");
-                    body.Line($"nint {area} = scope_.AllocateResult({result!.Size});");
+                    body.Line($"nint {area} = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);");
                     if (isResult)
                     {
                         body.Line($"*(byte*){area} = {discriminant};");
                     }
                     if (type is not null)
                     {
-                        LowerToMemory(body, type, expression!, GetAddress(area, isResult ? result.PayloadOffset : 0));
+                        LowerToMemory(body, type, expression!, GetAddress(area, isResult ? result!.PayloadOffset : 0));
                     }
-                    body.Line($"return scope_.ReturnResult({area});");
+                    body.Line(ownsMemory ? $"return scope_.ReturnResult({area});" : $"return (int){area};");
                 }
                 else if (isResult)
                 {
@@ -697,7 +717,7 @@ namespace ILCompiler.WitGenerator
             _interop.Append(text);
             _interop.Close();
             _interop.Line();
-            if (returnsArea)
+            if (ownsMemory)
             {
                 _interop.Line(GetExportAttribute("cabi_post_" + abiName));
                 _interop.Line($"internal static void {_interopNames.Add(methodName + "PostReturn")}(int result) => {Runtime}WitScope.FreeResult(result);");

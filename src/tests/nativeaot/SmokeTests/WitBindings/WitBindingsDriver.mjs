@@ -38,6 +38,7 @@ const echo = name => (...values) => { calls[name] = (calls[name] ?? 0) + 1; retu
 export const numbers = echo('numbers');
 export const others = echo('others');
 export const lists = echo('lists');
+export const mixed = echo('mixed');
 export const shapes = echo('shapes');
 export const options = echo('options');
 export const results = echo('results');
@@ -123,6 +124,8 @@ checkEcho('lists', new Uint8Array([0, 128, 255]), new BigUint64Array([0n, 2n ** 
 checkEcho('lists', new Uint8Array(), new BigUint64Array(), [], []);
 // More than the memory that a call starts with.
 checkEcho('lists', new Uint8Array(100000).fill(7), new BigUint64Array(5000).fill(9n), Array(3000).fill('x'), Array(500).fill(['some text', 'y'.repeat(2000)]));
+checkEcho('mixed', 1.5, 4294967295, 'text', -(2n ** 63n), new Uint16Array([1, 65535]), 255);
+checkEcho('mixed', -0.25, 1, '', 1n, new Uint16Array(), 0);
 const shapes = [
     { tag: 'empty' },
     { tag: 'dot', val: { x: -5, y: 0.25 } },

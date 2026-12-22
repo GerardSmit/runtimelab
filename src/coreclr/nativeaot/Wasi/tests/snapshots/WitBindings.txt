@@ -175,6 +175,26 @@ namespace Test.WitBindings
             }
         }
 
+        public static unsafe (float, uint, string, long, ushort[], byte) Mixed(float a, uint b, string c, long d, ushort[] e, byte f)
+        {
+            fixed (ushort* pointer_1 = e)
+            {
+                global::System.Runtime.InteropServices.Wasi.WitScope scope_ = default;
+                int string_2 = scope_.LowerString(c, out int length_3);
+                long* buffer_4 = stackalloc long[5];
+                nint result_5 = (nint)buffer_4;
+                global::Test.WitBindings.EchoInterop.Mixed(a, unchecked((int)b), string_2, length_3, d, (int)pointer_1, e.Length, unchecked((int)f), (int)result_5);
+                scope_.Free();
+                float value_6 = *(float*)result_5;
+                uint value_7 = *(uint*)(result_5 + 4);
+                string value_8 = global::System.Runtime.InteropServices.Wasi.WitScope.LiftString(*(int*)(result_5 + 8), *(int*)(result_5 + 12));
+                long value_9 = *(long*)(result_5 + 16);
+                ushort[] value_10 = global::System.Runtime.InteropServices.Wasi.WitScope.LiftArray<ushort>(*(int*)(result_5 + 24), *(int*)(result_5 + 28));
+                byte value_11 = *(byte*)(result_5 + 32);
+                return (value_6, value_7, value_8, value_9, value_10, value_11);
+            }
+        }
+
         public static unsafe (global::Test.WitBindings.Echo.Shape, global::Test.WitBindings.Echo.Shape[]) Shapes(global::Test.WitBindings.Echo.Shape a, global::Test.WitBindings.Echo.Shape[] b)
         {
             global::System.Runtime.InteropServices.Wasi.WitScope scope_ = default;
@@ -572,6 +592,9 @@ namespace Test.WitBindings
         [global::System.Runtime.InteropServices.WasmImportLinkage, global::System.Runtime.InteropServices.DllImport("test:wit-bindings/echo@1.0.0", EntryPoint = "lists")]
         internal static extern void Lists(int p0, int p1, int p2, int p3, int p4, int p5, int p6, int p7, int p8);
 
+        [global::System.Runtime.InteropServices.WasmImportLinkage, global::System.Runtime.InteropServices.DllImport("test:wit-bindings/echo@1.0.0", EntryPoint = "mixed")]
+        internal static extern void Mixed(float p0, int p1, int p2, int p3, long p4, int p5, int p6, int p7, int p8);
+
         [global::System.Runtime.InteropServices.WasmImportLinkage, global::System.Runtime.InteropServices.DllImport("test:wit-bindings/echo@1.0.0", EntryPoint = "shapes")]
         internal static extern void Shapes(int p0, long p1, long p2, int p3, int p4, int p5);
 
@@ -728,6 +751,16 @@ namespace Test.WitBindings
 
     internal static unsafe class ICountersInterop
     {
+        // The results of exports. The caller reads one before it can call another export.
+        private static ReturnArea s_returnArea;
+
+        private struct ReturnArea
+        {
+            // The memory that the result refers to, see WitScope.ReturnResult. This also aligns the result.
+            public long Memory;
+            public fixed byte Result[16];
+        }
+
         [global::System.Runtime.InteropServices.WasmImportLinkage, global::System.Runtime.InteropServices.DllImport("[export]test:wit-bindings/counters@1.0.0", EntryPoint = "[resource-drop]counter")]
         internal static extern void CounterDrop(int p0);
 
@@ -754,7 +787,7 @@ namespace Test.WitBindings
             global::Test.WitBindings.ICounters.Counter value_1 = (global::Test.WitBindings.ICounters.Counter)global::System.Runtime.InteropServices.Wasi.WitExportedResource.FromRepresentation(p0);
             string result_2;
             result_2 = value_1.Name();
-            nint area_3 = scope_.AllocateResult(8);
+            nint area_3 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
             scope_.LowerString(result_2, area_3);
             return scope_.ReturnResult(area_3);
         }
@@ -848,7 +881,7 @@ namespace Test.WitBindings
             global::System.Runtime.InteropServices.Wasi.WitScope.FreeList((int)list_1, array_2.Length);
             global::Test.WitBindings.ICounters.Summary result_5;
             result_5 = global::CountersImplementation.Summarize(array_2);
-            nint area_6 = scope_.AllocateResult(16);
+            nint area_6 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
             global::Test.WitBindings.ICountersInterop.LowerSummary(result_5, area_6, ref scope_);
             return scope_.ReturnResult(area_6);
         }
@@ -955,6 +988,8 @@ namespace Test.WitBindings
 
         static abstract (byte[], ulong[], global::System.Text.Rune[], string[][]) Lists(byte[] bytes, ulong[] longs, global::System.Text.Rune[] chars, string[][] names);
 
+        static abstract (float, uint, string, long, ushort[], byte) Mixed(float a, uint b, string c, long d, ushort[] e, byte f);
+
         static abstract (global::Test.WitBindings.IEcho.Shape, global::Test.WitBindings.IEcho.Shape[]) Shapes(global::Test.WitBindings.IEcho.Shape a, global::Test.WitBindings.IEcho.Shape[] b);
 
         static abstract (uint?, string?, global::System.Runtime.InteropServices.Wasi.WitOption<byte?>) Options(uint? a, string? b, global::System.Runtime.InteropServices.Wasi.WitOption<byte?> c);
@@ -968,6 +1003,16 @@ namespace Test.WitBindings
 
     internal static unsafe class IEchoInterop
     {
+        // The results of exports. The caller reads one before it can call another export.
+        private static ReturnArea s_returnArea;
+
+        private struct ReturnArea
+        {
+            // The memory that the result refers to, see WitScope.ReturnResult. This also aligns the result.
+            public long Memory;
+            public fixed byte Result[40];
+        }
+
         internal static void LowerPoint(in global::Test.WitBindings.IEcho.Point value, nint target, ref global::System.Runtime.InteropServices.Wasi.WitScope scope_)
         {
             *(int*)target = value.X;
@@ -1069,7 +1114,6 @@ namespace Test.WitBindings
         [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "test:wit-bindings/echo@1.0.0#numbers")]
         internal static int Numbers(int p0, int p1, int p2, int p3, int p4, int p5, long p6, long p7)
         {
-            global::System.Runtime.InteropServices.Wasi.WitScope scope_ = default;
             sbyte value_1 = unchecked((sbyte)p0);
             byte value_2 = unchecked((byte)p1);
             short value_3 = unchecked((short)p2);
@@ -1080,7 +1124,7 @@ namespace Test.WitBindings
             ulong value_8 = unchecked((ulong)p7);
             (sbyte, byte, short, ushort, int, uint, long, ulong) result_9;
             result_9 = global::EchoImplementation.Numbers(value_1, value_2, value_3, value_4, value_5, value_6, value_7, value_8);
-            nint area_10 = scope_.AllocateResult(32);
+            nint area_10 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
             (sbyte, byte, short, ushort, int, uint, long, ulong) value_11 = result_9;
             *(sbyte*)area_10 = value_11.Item1;
             *(byte*)(area_10 + 1) = value_11.Item2;
@@ -1090,16 +1134,12 @@ namespace Test.WitBindings
             *(uint*)(area_10 + 12) = value_11.Item6;
             *(long*)(area_10 + 16) = value_11.Item7;
             *(ulong*)(area_10 + 24) = value_11.Item8;
-            return scope_.ReturnResult(area_10);
+            return (int)area_10;
         }
-
-        [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "cabi_post_test:wit-bindings/echo@1.0.0#numbers")]
-        internal static void NumbersPostReturn(int result) => global::System.Runtime.InteropServices.Wasi.WitScope.FreeResult(result);
 
         [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "test:wit-bindings/echo@1.0.0#others")]
         internal static int Others(float p0, double p1, int p2, int p3, int p4, int p5)
         {
-            global::System.Runtime.InteropServices.Wasi.WitScope scope_ = default;
             float value_1 = p0;
             double value_2 = p1;
             global::System.Text.Rune value_3 = new global::System.Text.Rune(p2);
@@ -1108,7 +1148,7 @@ namespace Test.WitBindings
             global::Test.WitBindings.IEcho.Access value_6 = unchecked((global::Test.WitBindings.IEcho.Access)p5);
             (float, double, global::System.Text.Rune, bool, global::Test.WitBindings.IEcho.Color, global::Test.WitBindings.IEcho.Access) result_7;
             result_7 = global::EchoImplementation.Others(value_1, value_2, value_3, value_4, value_5, value_6);
-            nint area_8 = scope_.AllocateResult(24);
+            nint area_8 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
             (float, double, global::System.Text.Rune, bool, global::Test.WitBindings.IEcho.Color, global::Test.WitBindings.IEcho.Access) value_9 = result_7;
             *(float*)area_8 = value_9.Item1;
             *(double*)(area_8 + 8) = value_9.Item2;
@@ -1116,11 +1156,8 @@ namespace Test.WitBindings
             *(byte*)(area_8 + 20) = value_9.Item4 ? (byte)1 : (byte)0;
             *(byte*)(area_8 + 21) = (byte)value_9.Item5;
             *(byte*)(area_8 + 22) = (byte)value_9.Item6;
-            return scope_.ReturnResult(area_8);
+            return (int)area_8;
         }
-
-        [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "cabi_post_test:wit-bindings/echo@1.0.0#others")]
-        internal static void OthersPostReturn(int result) => global::System.Runtime.InteropServices.Wasi.WitScope.FreeResult(result);
 
         [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "test:wit-bindings/echo@1.0.0#lists")]
         internal static int Lists(int p0, int p1, int p2, int p3, int p4, int p5, int p6, int p7)
@@ -1154,7 +1191,7 @@ namespace Test.WitBindings
             global::System.Runtime.InteropServices.Wasi.WitScope.FreeList((int)list_7, array_8.Length);
             (byte[], ulong[], global::System.Text.Rune[], string[][]) result_15;
             result_15 = global::EchoImplementation.Lists(value_1, value_2, array_4, array_8);
-            nint area_16 = scope_.AllocateResult(32);
+            nint area_16 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
             (byte[], ulong[], global::System.Text.Rune[], string[][]) value_17 = result_15;
             scope_.LowerArray(value_17.Item1, area_16);
             scope_.LowerArray(value_17.Item2, area_16 + 8);
@@ -1189,6 +1226,32 @@ namespace Test.WitBindings
 
         [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "cabi_post_test:wit-bindings/echo@1.0.0#lists")]
         internal static void ListsPostReturn(int result) => global::System.Runtime.InteropServices.Wasi.WitScope.FreeResult(result);
+
+        [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "test:wit-bindings/echo@1.0.0#mixed")]
+        internal static int Mixed(float p0, int p1, int p2, int p3, long p4, int p5, int p6, int p7)
+        {
+            global::System.Runtime.InteropServices.Wasi.WitScope scope_ = default;
+            float value_1 = p0;
+            uint value_2 = unchecked((uint)p1);
+            string value_3 = global::System.Runtime.InteropServices.Wasi.WitScope.LiftString(p2, p3);
+            long value_4 = p4;
+            ushort[] value_5 = global::System.Runtime.InteropServices.Wasi.WitScope.LiftArray<ushort>(p5, p6);
+            byte value_6 = unchecked((byte)p7);
+            (float, uint, string, long, ushort[], byte) result_7;
+            result_7 = global::EchoImplementation.Mixed(value_1, value_2, value_3, value_4, value_5, value_6);
+            nint area_8 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
+            (float, uint, string, long, ushort[], byte) value_9 = result_7;
+            *(float*)area_8 = value_9.Item1;
+            *(uint*)(area_8 + 4) = value_9.Item2;
+            scope_.LowerString(value_9.Item3, area_8 + 8);
+            *(long*)(area_8 + 16) = value_9.Item4;
+            scope_.LowerArray(value_9.Item5, area_8 + 24);
+            *(byte*)(area_8 + 32) = value_9.Item6;
+            return scope_.ReturnResult(area_8);
+        }
+
+        [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "cabi_post_test:wit-bindings/echo@1.0.0#mixed")]
+        internal static void MixedPostReturn(int result) => global::System.Runtime.InteropServices.Wasi.WitScope.FreeResult(result);
 
         [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "test:wit-bindings/echo@1.0.0#shapes")]
         internal static int Shapes(int p0, long p1, long p2, int p3, int p4)
@@ -1244,7 +1307,7 @@ namespace Test.WitBindings
             global::System.Runtime.InteropServices.Wasi.WitScope.FreeList((int)list_9, array_10.Length);
             (global::Test.WitBindings.IEcho.Shape, global::Test.WitBindings.IEcho.Shape[]) result_13;
             result_13 = global::EchoImplementation.Shapes(value_2, array_10);
-            nint area_14 = scope_.AllocateResult(32);
+            nint area_14 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
             (global::Test.WitBindings.IEcho.Shape, global::Test.WitBindings.IEcho.Shape[]) value_15 = result_13;
             global::Test.WitBindings.IEchoInterop.LowerShape(value_15.Item1, area_14, ref scope_);
             global::Test.WitBindings.IEcho.Shape[] array_16 = value_15.Item2;
@@ -1308,7 +1371,7 @@ namespace Test.WitBindings
             }
             (uint?, string?, global::System.Runtime.InteropServices.Wasi.WitOption<byte?>) result_9;
             result_9 = global::EchoImplementation.Options(value_2, value_4, value_6);
-            nint area_10 = scope_.AllocateResult(24);
+            nint area_10 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
             (uint?, string?, global::System.Runtime.InteropServices.Wasi.WitOption<byte?>) value_11 = result_9;
             uint? value_12 = value_11.Item1;
             int tag_13 = value_12.HasValue ? 1 : 0;
@@ -1398,7 +1461,7 @@ namespace Test.WitBindings
             global::System.Runtime.InteropServices.Wasi.WitScope.FreeList((int)list_3, array_4.Length);
             (global::System.Runtime.InteropServices.Wasi.WitResult<uint, string>, global::System.Runtime.InteropServices.Wasi.WitResult<global::System.ValueTuple, global::Test.WitBindings.IEcho.Color>[]) result_9;
             result_9 = global::EchoImplementation.Results(value_2, array_4);
-            nint area_10 = scope_.AllocateResult(20);
+            nint area_10 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
             (global::System.Runtime.InteropServices.Wasi.WitResult<uint, string>, global::System.Runtime.InteropServices.Wasi.WitResult<global::System.ValueTuple, global::Test.WitBindings.IEcho.Color>[]) value_11 = result_9;
             global::System.Runtime.InteropServices.Wasi.WitResult<uint, string> value_12 = value_11.Item1;
             int tag_13 = value_12.IsOk ? 0 : 1;
@@ -1457,7 +1520,7 @@ namespace Test.WitBindings
             global::System.Runtime.InteropServices.Wasi.WitScope.FreeList(p0, 1);
             string result_10;
             result_10 = global::EchoImplementation.Many(value_1, value_2, value_3, value_4, value_5, value_6, value_7, value_8, value_9);
-            nint area_11 = scope_.AllocateResult(8);
+            nint area_11 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
             scope_.LowerString(result_10, area_11);
             return scope_.ReturnResult(area_11);
         }
@@ -1477,12 +1540,12 @@ namespace Test.WitBindings
             }
             catch (global::System.Runtime.InteropServices.Wasi.WitException<global::Test.WitBindings.IEcho.Shape> exception_3)
             {
-                nint area_4 = scope_.AllocateResult(32);
+                nint area_4 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
                 *(byte*)area_4 = 1;
                 global::Test.WitBindings.IEchoInterop.LowerShape(exception_3.Error, area_4 + 8, ref scope_);
                 return scope_.ReturnResult(area_4);
             }
-            nint area_5 = scope_.AllocateResult(32);
+            nint area_5 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
             *(byte*)area_5 = 0;
             *(byte*)(area_5 + 8) = (byte)result_2;
             return scope_.ReturnResult(area_5);
@@ -1521,6 +1584,16 @@ namespace Test.WitBindings
 
     internal static unsafe class ISmokeInterop
     {
+        // The results of exports. The caller reads one before it can call another export.
+        private static ReturnArea s_returnArea;
+
+        private struct ReturnArea
+        {
+            // The memory that the result refers to, see WitScope.ReturnResult. This also aligns the result.
+            public long Memory;
+            public fixed byte Result[12];
+        }
+
         [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "drop-by-dispose")]
         internal static void DropByDispose()
         {
@@ -1586,12 +1659,12 @@ namespace Test.WitBindings
             }
             catch (global::System.Runtime.InteropServices.Wasi.WitException<string> exception_3)
             {
-                nint area_4 = scope_.AllocateResult(12);
+                nint area_4 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
                 *(byte*)area_4 = 1;
                 scope_.LowerString(exception_3.Error, area_4 + 4);
                 return scope_.ReturnResult(area_4);
             }
-            nint area_5 = scope_.AllocateResult(12);
+            nint area_5 = (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref s_returnArea.Result[0]);
             *(byte*)area_5 = 0;
             *(uint*)(area_5 + 4) = result_2;
             return scope_.ReturnResult(area_5);

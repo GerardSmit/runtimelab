@@ -27,7 +27,7 @@ namespace System.Runtime.InteropServices.Wasi
         private List<WitResource>? _borrowed;
         private WitResource[]? _origins;
 
-        /// <summary>Allocates memory that <see cref="Free"/> or <see cref="FreeResult"/> frees.</summary>
+        /// <summary>Allocates memory that <see cref="Free"/>, or <see cref="FreeResult"/> for a result, frees.</summary>
         public nint Allocate(int size, int alignment)
         {
             int padding = (int)(-(nint)_next & (alignment - 1));
@@ -36,6 +36,9 @@ namespace System.Runtime.InteropServices.Wasi
                 int blockSize = Math.Max(size, BlockSize - HeaderSize);
                 byte* block = (byte*)NativeMemory.Alloc((nuint)blockSize + HeaderSize);
                 *(byte**)block = _blocks;
+#if WIT_FILL_FREED_MEMORY
+                *(int*)(block + sizeof(int)) = blockSize;
+#endif
                 _blocks = block;
                 _next = block + HeaderSize;
                 _available = blockSize;
@@ -57,10 +60,10 @@ namespace System.Runtime.InteropServices.Wasi
             this = default;
         }
 
-        /// <summary>Allocates the memory that an export returns its result in. <see cref="FreeResult"/> frees it, with all memory of the scope.</summary>
-        public nint AllocateResult(int size) => Allocate(size + HeaderSize, HeaderSize) + HeaderSize;
-
-        /// <summary>Hands the memory of the scope over to the caller of an export.</summary>
+        /// <summary>
+        /// Hands the memory of the scope over to the caller of an export. The generated code has the result itself in a static
+        /// area, after the place for a pointer to this memory.
+        /// </summary>
         public int ReturnResult(nint result)
         {
             *(byte**)(result - HeaderSize) = _blocks;
@@ -68,7 +71,10 @@ namespace System.Runtime.InteropServices.Wasi
             return (int)result;
         }
 
-        /// <summary>Frees the memory of a result: the "cabi_post_" function of an export.</summary>
+        /// <summary>
+        /// Frees the memory that a result refers to: the "cabi_post_" function of an export. The result itself stays, since
+        /// some hosts (jco) call this before they read the numbers in it.
+        /// </summary>
         public static void FreeResult(int result) => FreeBlocks(*(byte**)((nint)result - HeaderSize));
 
         private static void FreeBlocks(byte* block)
@@ -76,6 +82,10 @@ namespace System.Runtime.InteropServices.Wasi
             while (block != null)
             {
                 byte* previous = *(byte**)block;
+#if WIT_FILL_FREED_MEMORY
+                // For tests: shows a read of freed memory whatever the allocator does with it.
+                NativeMemory.Fill(block, (nuint)(*(int*)(block + sizeof(int)) + HeaderSize), 0xDD);
+#endif
                 NativeMemory.Free(block);
                 block = previous;
             }
