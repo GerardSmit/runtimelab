@@ -2,15 +2,36 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+#if !PART_NONE
 using Microsoft.Extensions.Configuration;
+#endif
 
+bool passed = true;
+
+#if PART_CONFIG
 // The host passes "Key" and "Section__Name" with -S config-var.
 IConfiguration configuration = new ConfigurationBuilder().AddWasiConfig().Build();
 
-bool passed = configuration["Key"] == "Value"
+passed = configuration["Key"] == "Value"
     && configuration["key"] == "Value"
     && configuration.GetSection("Section")["Name"] == "a b=c"
     && configuration["Missing"] is null;
+#elif PART_UNSUPPORTED
+passed = Throws(() => new ConfigurationBuilder().AddWasiConfig().Build());
 
-Console.WriteLine(passed ? "PASSED" : $"FAILED: Key='{configuration["Key"]}', Section:Name='{configuration["Section:Name"]}'");
+static bool Throws(Action action)
+{
+    try
+    {
+        action();
+        return false;
+    }
+    catch (PlatformNotSupportedException)
+    {
+        return true;
+    }
+}
+#endif
+
+Console.WriteLine(passed ? "PASSED" : "FAILED");
 return passed ? 100 : 1;

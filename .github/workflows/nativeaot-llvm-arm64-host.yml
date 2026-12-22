@@ -141,7 +141,7 @@ jobs:
           set -euo pipefail
           mkdir -p packages
           cd "artifacts/packages/$BUILD_CONFIG/Shipping"
-          for file in Microsoft.DotNet.ILCompiler.LLVM.*.nupkg runtime.${{ inputs.rid }}.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg; do
+          for file in Microsoft.DotNet.ILCompiler.LLVM.[0-9]*.nupkg runtime.${{ inputs.rid }}.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg; do
             if [[ "$file" != *.symbols.nupkg ]]; then cp "$file" "$GITHUB_WORKSPACE/packages/"; fi
           done
 
@@ -191,7 +191,7 @@ jobs:
         with:
           name: host-${{ inputs.rid }}
           path: |
-            packages/Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            packages/Microsoft.DotNet.ILCompiler.LLVM.[0-9]*.nupkg
             packages/runtime.${{ inputs.rid }}.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
           overwrite: true
           if-no-files-found: error

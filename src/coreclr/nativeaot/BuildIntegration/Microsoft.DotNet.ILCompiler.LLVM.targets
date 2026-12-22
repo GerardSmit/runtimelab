@@ -8,14 +8,4 @@
   <Import Project="$(MSBuildThisFileDirectory)Microsoft.DotNet.ILCompiler.SingleEntry.targets"
           Condition="'$(PublishAot)' != 'true' or '$(NativeCodeGen)' != 'llvm'" />
 
-  <!-- WasiConfig=true compiles AddWasiConfig() into the application, an IConfiguration provider over wasi:config/store.
-       Only such an application imports wasi:config. -->
-  <PropertyGroup Condition="'$(WasiConfig)' == 'true'">
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(WasiConfig)' == 'true'">
-    <Compile Include="$(MSBuildThisFileDirectory)WasiConfig.cs" Visible="false" />
-    <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)wasi-config.wit" Condition="$(RuntimeIdentifier.StartsWith('wasi'))" />
-  </ItemGroup>
-
 </Project>

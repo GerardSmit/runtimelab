@@ -1,0 +1,4 @@
+<Project>
+  <!-- A library for applications: it takes none of the settings of the NativeAOT runtime projects above it. -->
+  <Import Project="$(MSBuildThisFileDirectory)../../../../Directory.Build.props" />
+</Project>

@@ -2192,7 +2192,7 @@ jobs:
           add downloads/target/runtime.*.nupkg
           add downloads/host-win-x64/*.nupkg
           add downloads/host-linux-x64/runtime.linux-x64.*.nupkg
-          for id in Microsoft.DotNet.ILCompiler.LLVM runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM \
+          for id in Microsoft.DotNet.ILCompiler.LLVM Microsoft.DotNet.ILCompiler.LLVM.Wasi runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM \
                     runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM \
                     runtime.multithread.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.multithread.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM; do
             matches=(packages/"$id".[0-9]*.nupkg)

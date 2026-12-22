@@ -3,6 +3,8 @@
 
   <ItemGroup>
     <Project Include="Microsoft.DotNet.ILCompiler.LLVM\Microsoft.DotNet.ILCompiler.LLVM.pkgproj" />
+    <!-- NAOT-LLVM: the WASI extensions for applications. The host builds make it, so that it is published once. -->
+    <ProjectReference Include="$(CoreClrProjectRoot)nativeaot\Microsoft.DotNet.ILCompiler.LLVM.Wasi\Microsoft.DotNet.ILCompiler.LLVM.Wasi.csproj" Condition="'$(TargetsWasm)' != 'true'" />
     <ProjectReference Include="@(Project)" />
     <ProjectReference Include="@(Project)" Condition="'$(WasmEnableThreads)' != 'true'" AdditionalProperties="PackageTargetRuntime=$(TargetRid)" />
     <ProjectReference Include="@(Project)" Condition="'$(WasmEnableThreads)' == 'true'" AdditionalProperties="PackageTargetRuntime=multithread.$(TargetRid)" />

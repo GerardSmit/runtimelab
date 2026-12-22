@@ -24,7 +24,7 @@ $PackagesPath = (Resolve-Path $PackagesPath).Path
 
 # All of the packages must have the same version; take it from the build integration package.
 $IlcPackage = Get-ChildItem $PackagesPath -Filter "Microsoft.DotNet.ILCompiler.LLVM.*.nupkg" |
-    Where-Object { $_.Name -notlike "*.symbols.nupkg" } | Select-Object -First 1
+    Where-Object { $_.Name -match '\.LLVM\.\d' -and $_.Name -notlike "*.symbols.nupkg" } | Select-Object -First 1
 if (!$IlcPackage)
 {
     Write-Error "Microsoft.DotNet.ILCompiler.LLVM package not found in '$PackagesPath'"
@@ -298,10 +298,17 @@ else
             Test-Application "smoke-test" "SmokeTest" -Variant "-$Mode" -PublishArgs "-p:IlcLlvmLto=$Mode"
         }
     }
+    # The package Microsoft.DotNet.ILCompiler.LLVM.Wasi. A component which imports an interface that the host does not
+    # offer does not start, so each run also checks that the parts the application does not use are not imported.
     if ($TargetOS -eq "wasi")
     {
-        # AddWasiConfig(), which reads wasi:config/store. The other applications run without "-S config", so they must not import it.
-        Test-Application "smoke-test-wasi-config" "SmokeTestWasiConfig" -WasiArgs @("-S", "config", "-S", "config-var=Key=Value", "-S", "config-var=Section__Name=a b=c")
+        Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-config" -PublishArgs "-p:Part=Config" -WasiArgs @("-S", "config", "-S", "config-var=Key=Value", "-S", "config-var=Section__Name=a b=c")
+        Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-none" -PublishArgs "-p:Part=None"
+    }
+    else
+    {
+        # Referencing the package must not break other platforms, where its calls throw PlatformNotSupportedException.
+        Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-unsupported" -PublishArgs "-p:Part=Unsupported" -Dehydrated $DehydratesByDefault
     }
     # The reflection-based JSON resolver with TrimUnusedJsonConverters.
     Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $DehydratesByDefault
