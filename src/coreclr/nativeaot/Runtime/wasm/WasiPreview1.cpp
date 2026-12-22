@@ -12,6 +12,8 @@
 //   CoreLib subscribes to; there are no streams or sockets to wait on.
 // - The functions of the preview 2 C library that System.Native's networking calls: preview 1 has no sockets and
 //   no name resolution. They fail with ENOTSUP, as the networking of a threaded build (also preview 1) does.
+// - The functions of the asynchronous name lookups of System.Native (pal_dns_wasi.c). Starting one reports that it is not
+//   supported, so the others are never reached.
 // - The functions that asynchronous reads of stdin subscribe with (SystemNative_SubscribeStdin). Preview 1 cannot
 //   wait for input and timers together, so the pollable of stdin is ready at once and the read then blocks.
 
@@ -297,6 +299,41 @@ typedef struct { int32_t handle; } WasiPreview1Handle;
 
 // The only input stream is the one of stdin.
 static const int32_t StdinStreamHandle = 1;
+
+extern "C" WasiPreview1Handle instance_network_instance_network()
+{
+    return { 0 };
+}
+
+extern "C" WasiPreview1Handle network_borrow_network(WasiPreview1Handle self)
+{
+    return self;
+}
+
+extern "C" bool ip_name_lookup_resolve_addresses(WasiPreview1Handle, void*, WasiPreview1Handle*, uint8_t* error)
+{
+    *error = 2; // NETWORK_ERROR_CODE_NOT_SUPPORTED
+    return false;
+}
+
+extern "C" WasiPreview1Handle ip_name_lookup_borrow_resolve_address_stream(WasiPreview1Handle self)
+{
+    return self;
+}
+
+extern "C" bool ip_name_lookup_method_resolve_address_stream_resolve_next_address(WasiPreview1Handle, void*, uint8_t*)
+{
+    abort();
+}
+
+extern "C" WasiPreview1Handle ip_name_lookup_method_resolve_address_stream_subscribe(WasiPreview1Handle self)
+{
+    FailUnknownPollable(self.handle);
+}
+
+extern "C" void ip_name_lookup_resolve_address_stream_drop_own(WasiPreview1Handle)
+{
+}
 
 extern "C" WasiPreview1Handle stdin_get_stdin()
 {

@@ -112,6 +112,9 @@ else()
 
     if (CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI)
         list (APPEND NATIVE_SOURCES pal_console_wasm.c)
+        if (CLR_CMAKE_TARGET_WASI) # NAOT-LLVM: asynchronous host name lookups.
+            list (APPEND NATIVE_SOURCES pal_dns_wasi.c)
+        endif()
     else()
         list (APPEND NATIVE_SOURCES pal_console.c)
     endif()
