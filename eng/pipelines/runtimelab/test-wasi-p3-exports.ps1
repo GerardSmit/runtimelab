@@ -41,6 +41,22 @@ try
     Write-Host $Responses
     $Expected = (1..2 | ForEach-Object { $Number = $_; 0..2 | ForEach-Object { "Request $Number of 2, part $_`n" } }) -join ""
     if ($Responses -ne $Expected) { throw "The responses to two concurrent requests are wrong" }
+
+    # Many requests, 12 at a time, that wait, block and stream their responses while others start and end.
+    $Pending = [Collections.Generic.List[object]]::new()
+    $Failures = 0
+    for ($i = 0; $i -lt 300 -or $Pending.Count -gt 0; $i++)
+    {
+        if ($i -lt 300) { $Pending.Add($Client.GetStringAsync("http://127.0.0.1:$Port/")) }
+        if ($i -ge 300 -or $Pending.Count -ge 12)
+        {
+            $Request = $Pending[[Threading.Tasks.Task]::WaitAny($Pending.ToArray())]
+            [void]$Pending.Remove($Request)
+            if ($Request.IsFaulted -or $Request.Result -notmatch '^Request (\d+) of \d+, part 0\nRequest \1 of \d+, part 1\nRequest \1 of \d+, part 2\n$') { $Failures++ }
+        }
+    }
+    if ($Failures -ne 0) { throw "$Failures of 300 requests failed" }
+    Write-Host "300 requests, 12 at a time: OK"
 }
 catch
 {

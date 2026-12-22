@@ -93,3 +93,39 @@ Declare the ones you need and pass them to `WasiAsync`:
   reads or writes the value in the memory layout of the canonical ABI.
 
 `eng/pipelines/runtimelab/smoke-test-wasi-p3` has the declarations for `wasi:cli/stdout`.
+
+### Async exports
+
+A method that returns a task can be an `async func` export of a component. It takes two exports, which the host calls: one that
+starts the method, and a callback for the events that it waits for. `WasiAsync` does the work for both. For
+`add-later: async func(a: u32, b: u32) -> u32` in the world of a library (`NativeLib=Shared`):
+
+```csharp
+[UnmanagedCallersOnly(EntryPoint = "[async-lift]add-later")]
+static int AddLater(uint a, uint b) => WasiAsync.Export(token => AddLaterAsync(a, b, token), ReturnAddLater);
+
+[UnmanagedCallersOnly(EntryPoint = "[callback][async-lift]add-later")]
+static int AddLaterCallback(int code, int waitable, int payload) => WasiAsync.ExportCallback(code, waitable, payload);
+
+[WasmImportLinkage]
+[DllImport("[export]$root", EntryPoint = "[task-return]add-later")]
+static extern void ReturnAddLater(uint result);
+
+static async Task<uint> AddLaterAsync(uint a, uint b, CancellationToken cancellationToken) { ... }
+```
+
+For a function of an interface, the names are `[async-lift]<interface>#<function>`, with `[export]<interface>` as the module of
+`[task-return]<function>`.
+
+- While the method waits, the component returns to the host, which can call it again: several calls run at the same time, on one
+  thread. They share the event loop, the thread pool and static state.
+- The token is cancelled when the caller cancels the call. When the method then ends with an `OperationCanceledException`, the
+  call ends without a result.
+- An exception that the method does not handle ends the component, as in other exports. Catch the ones that the caller should
+  see, and return them as the error of a WIT `result`.
+- `afterReturn` runs after the result went to the caller, for example to write a stream that is part of it. The export ends
+  when its task does.
+- Blocking waits work in an async export, but no other call can go on until they end. In a synchronous export they throw.
+- Work that is left when the last export has ended goes on with the next call.
+
+`eng/pipelines/runtimelab/smoke-test-wasi-p3-exports` has these exports, and one for the `wasi:http` handler of `wasmtime serve`.
