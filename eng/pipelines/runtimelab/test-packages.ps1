@@ -377,7 +377,7 @@ function Test-WasiStreams
         }
     }
     & (Join-Path $PSScriptRoot "test-wasi-p3-streams.ps1") -Client "$PublishDir-Client/WasiPreview3Streams.wasm" -Peer "$PublishDir-Peer/WasiPreview3Streams.wasm" `
-        -Output "$PublishDir-Client/Composed.wasm" -Wasmtime ($env:WASMTIME_P3 ? $env:WASMTIME_P3 : "wasmtime") -Node $Node
+        -Output "$PublishDir-Client/Composed.wasm" -Wasmtime ($env:WASMTIME_P3 ? $env:WASMTIME_P3 : "wasmtime") -Node (Get-NodeExecutable)
     Write-Host "The $TargetRid test 'WasiPreview3Streams' ($AppConfig) passed"
 }
 
