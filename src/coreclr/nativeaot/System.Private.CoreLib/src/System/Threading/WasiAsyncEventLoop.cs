@@ -76,12 +76,12 @@ namespace System.Threading
             task.GetAwaiter().GetResult();
         }
 
-        private static void RunUntilCompletedCore(Task task) =>
-            RunUntil(task, static state => ((Task)state).IsCompleted, Timeout.Infinite, CancellationToken.None);
+        private static void RunUntilCompletedCore(Task task) => Wait(task, Timeout.Infinite, CancellationToken.None);
 
         // Whether a blocking wait can run the event loop until it ends. The component model only lets the code of an async
         // export wait for a waitable set, which includes the "run" export that calls Main. It traps in a synchronous one.
-        internal static bool CanWait => IsSupported && s_canWait;
+        // Callers test IsSupported first: the compiler only removes code behind the switch itself.
+        internal static bool CanWait => s_canWait;
 
         private static bool s_canWait;
 
@@ -89,10 +89,16 @@ namespace System.Threading
         internal static void OnMainStarting() => s_canWait = true;
         internal static void OnMainEnded() => s_canWait = false;
 
+        internal static bool Wait(Task task, int millisecondsTimeout, CancellationToken cancellationToken) =>
+            RunUntil(task, static state => ((Task)state).IsCompleted, millisecondsTimeout, cancellationToken);
+
+        internal static bool Wait(ManualResetEventSlim resetEvent, int millisecondsTimeout, CancellationToken cancellationToken) =>
+            RunUntil(resetEvent, static state => ((ManualResetEventSlim)state).IsSet, millisecondsTimeout, cancellationToken);
+
         // Runs the event loop on top of the waiting code until the condition holds; returns false when the timeout elapses
         // first. Waits can nest: a work item that the wait runs can wait itself. The outer wait then ends after the inner one.
         // As with other waits that run a message loop, a work item can enter a lock that the waiting code holds.
-        internal static bool RunUntil(object state, Func<object, bool> condition, int millisecondsTimeout, CancellationToken cancellationToken)
+        private static bool RunUntil(object state, Func<object, bool> condition, int millisecondsTimeout, CancellationToken cancellationToken)
         {
             if (condition(state))
             {

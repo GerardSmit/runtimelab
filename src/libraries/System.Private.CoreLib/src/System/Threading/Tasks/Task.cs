@@ -3227,9 +3227,9 @@ namespace System.Threading.Tasks
 #endif
 #if NATIVEAOT && TARGET_WASI && !FEATURE_WASM_MANAGED_THREADS
                 // NAOT-LLVM: On WASI preview 3, the wait runs the event loop, which completes the task.
-                if (WasiAsyncEventLoop.CanWait)
+                if (WasiAsyncEventLoop.IsSupported && WasiAsyncEventLoop.CanWait)
                 {
-                    return WasiAsyncEventLoop.RunUntil(this, static state => ((Task)state).IsCompleted, millisecondsTimeout, cancellationToken);
+                    return WasiAsyncEventLoop.Wait(this, millisecondsTimeout, cancellationToken);
                 }
 #endif
                 RuntimeFeature.ThrowIfMultithreadingIsNotSupported();
@@ -5196,7 +5196,7 @@ namespace System.Threading.Tasks
             {
 #if NATIVEAOT && TARGET_WASI && !FEATURE_WASM_MANAGED_THREADS
                 // NAOT-LLVM: On WASI preview 3, the wait below runs the event loop.
-                if (!WasiAsyncEventLoop.CanWait)
+                if (!WasiAsyncEventLoop.IsSupported || !WasiAsyncEventLoop.CanWait)
 #endif
                 if (!RuntimeFeature.IsMultithreadingSupported)
                 {
@@ -5549,7 +5549,7 @@ namespace System.Threading.Tasks
             {
 #if NATIVEAOT && TARGET_WASI && !FEATURE_WASM_MANAGED_THREADS
                 // NAOT-LLVM: On WASI preview 3, the wait below runs the event loop.
-                if (!WasiAsyncEventLoop.CanWait)
+                if (!WasiAsyncEventLoop.IsSupported || !WasiAsyncEventLoop.CanWait)
 #endif
                 if (!RuntimeFeature.IsMultithreadingSupported)
                 {
