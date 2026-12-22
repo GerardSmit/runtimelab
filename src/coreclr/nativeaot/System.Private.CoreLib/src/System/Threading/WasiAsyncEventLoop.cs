@@ -95,7 +95,17 @@ namespace System.Threading
         {
             // Waiting on an empty set is a deadlock, which the host reports.
             int* payload = stackalloc int[2];
-            WasiEvent code = (WasiEvent)(block ? Interop.WaitableSetWait(GetWaitableSet(), payload) : Interop.WaitableSetPoll(GetWaitableSet(), payload));
+            WasiEvent code;
+            if (block)
+            {
+                code = (WasiEvent)Interop.WaitableSetWait(GetWaitableSet(), payload);
+            }
+            else
+            {
+                // Polling only returns the events that the host has delivered, and it delivers them when the code waits or yields.
+                Interop.ThreadYield();
+                code = (WasiEvent)Interop.WaitableSetPoll(GetWaitableSet(), payload);
+            }
             if (code != WasiEvent.None && s_waitables.TryGetValue(payload[0], out Waitable? waitable))
             {
                 waitable.OnEvent(code, payload[1]);
@@ -260,6 +270,10 @@ namespace System.Threading
 
             [DllImport(Root, EntryPoint = "[waitable-set-poll]"), WasmImportLinkage]
             internal static extern int WaitableSetPoll(int set, int* payload);
+
+            // Lets the host and the other tasks run. Returns whether the task was cancelled, which only cancellable tasks are.
+            [DllImport(Root, EntryPoint = "[thread-yield]"), WasmImportLinkage]
+            internal static extern int ThreadYield();
 
             // Set 0 takes the waitable out of its set.
             [DllImport(Root, EntryPoint = "[waitable-join]"), WasmImportLinkage]
