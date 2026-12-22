@@ -11,14 +11,20 @@
     <UseAppHost>false</UseAppHost>
     <InvariantGlobalization>true</InvariantGlobalization>
 
-    <!-- Adds AddWasiConfig(), which reads wasi:config/store. -->
-    <WasiConfig>true</WasiConfig>
+    <!-- Which parts of the package the application uses: Config, KeyValue, None or Unsupported (expects every call to throw). -->
+    <Part Condition="'$(Part)' == ''">Config</Part>
+    <DefineConstants>$(DefineConstants);PART_$(Part.ToUpperInvariant())</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != '' and !$(RuntimeIdentifier.EndsWith('-wasm'))">
+    <PublishAot>true</PublishAot>
+    <NativeCodeGen>llvm</NativeCodeGen>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
     <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
-    <PackageReference Include="Microsoft.Extensions.Configuration" Version="11.0.0" />
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM.Wasi" Version="$(IlcLlvmPackageVersion)" />
   </ItemGroup>
 
 </Project>

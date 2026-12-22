@@ -107,25 +107,35 @@ And item groups:
 
 Threaded builds (`WasmEnableThreads`) use the workstation GC with background GC, as on other platforms: a full collection marks the heap on a background thread while the app's threads keep running, so they pause only briefly. The background GC thread needs a thread of its own (a web worker on the browser), and while a background GC runs, reference stores also record the pages they change. Set the [`ConcurrentGarbageCollection`](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector#background-gc) MSBuild property to `false` (or `DOTNET_gcConcurrent=0`) to make all full collections blocking. There is no server GC on WebAssembly: `ServerGarbageCollection` is ignored.
 
-## Host configuration on WASI
+## WASI host services
 
-A host can pass configuration to a component through `wasi:config/store` (in Wasmtime: `-S config -S config-var=Key=Value`). Set `WasiConfig=true` and reference `Microsoft.Extensions.Configuration` to add a provider for it:
+The package `Microsoft.DotNet.ILCompiler.LLVM.Wasi`, in the version of the compiler package, gives an application access to services of its WASI host:
+
+```xml
+<PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM.Wasi" Version="..." />
+```
+
+A component imports only the interfaces that the application calls. On other platforms the calls throw `PlatformNotSupportedException`. The interfaces are experimental and need preview 2.
+
+### Configuration
+
+A host can pass configuration to a component through `wasi:config/store` (in Wasmtime: `-S config -S config-var=Key=Value`):
 
 ```csharp
 IConfiguration configuration = new ConfigurationBuilder().AddWasiConfig().Build();
 ```
 
-A `__` in a key separates configuration sections, as in the environment variable provider. Only an application with `WasiConfig=true` imports `wasi:config`. The interface is experimental: the provider uses `wasi:config/store@0.2.0-rc.1`, and it needs preview 2.
+A `__` in a key separates configuration sections, as in the environment variable provider. The provider uses `wasi:config/store@0.2.0-rc.1`.
 
-## Key-value storage on WASI
+### Key-value storage
 
-Set `WasiKeyValue=true` and reference `Microsoft.Extensions.Caching.Abstractions` to store a distributed cache in the host through `wasi:keyvalue/store` (in Wasmtime: `-S keyvalue`):
+`WasiKeyValueCache` is an `IDistributedCache` over `wasi:keyvalue/store` (in Wasmtime: `-S keyvalue`):
 
 ```csharp
 services.AddSingleton<IDistributedCache>(new WasiKeyValueCache());
 ```
 
-The interface cannot expire values, so `Set` throws `NotSupportedException` for entry options with an absolute or sliding expiration. ASP.NET Core session and output caching set one, so they do not work on top of this cache. Only an application with `WasiKeyValue=true` imports `wasi:keyvalue`. The interface is experimental: the cache uses `wasi:keyvalue/store@0.2.0-draft`, and it needs preview 2.
+The interface cannot expire values, so `Set` throws `NotSupportedException` for entry options with an absolute or sliding expiration. ASP.NET Core session and output caching set one, so they do not work on top of this cache. The cache uses `wasi:keyvalue/store@0.2.0-draft`.
 
 ## WebAssembly native libraries
 

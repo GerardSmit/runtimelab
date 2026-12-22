@@ -1,10 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// Compiled into the application by WasiConfig=true: an IConfiguration provider over wasi:config/store.
-
-#nullable enable
-
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -13,20 +9,29 @@ using System.Text;
 
 namespace Microsoft.Extensions.Configuration
 {
-    internal static class WasiConfigurationExtensions
+    /// <summary>Adds configuration which the WASI host passes to the application.</summary>
+    public static class WasiConfigurationExtensions
     {
-        // Adds the values that the host passes through wasi:config/store. A "__" in a key separates configuration
-        // sections, as in the environment variable provider.
+        /// <summary>
+        /// Adds the values that the host passes through <c>wasi:config/store</c>. A <c>__</c> in a key separates
+        /// configuration sections, as in the environment variable provider.
+        /// </summary>
+        /// <param name="builder">The builder to add to.</param>
+        /// <returns>The builder.</returns>
+        /// <remarks>Building the configuration throws <see cref="PlatformNotSupportedException"/> outside WASI.</remarks>
         public static IConfigurationBuilder AddWasiConfig(this IConfigurationBuilder builder) =>
             builder.Add(new WasiConfigurationSource());
     }
 
-    internal sealed class WasiConfigurationSource : IConfigurationSource
+    /// <summary>The source of the <c>wasi:config/store</c> configuration provider.</summary>
+    public sealed class WasiConfigurationSource : IConfigurationSource
     {
+        /// <inheritdoc />
         public IConfigurationProvider Build(IConfigurationBuilder builder) => new WasiConfigurationProvider();
     }
 
-    internal sealed unsafe class WasiConfigurationProvider : ConfigurationProvider
+    /// <summary>Provides the values of <c>wasi:config/store</c>.</summary>
+    public sealed unsafe class WasiConfigurationProvider : ConfigurationProvider
     {
         private const string Store = "wasi:config/store@0.2.0-rc.1";
 
@@ -37,8 +42,15 @@ namespace Microsoft.Extensions.Configuration
         [DllImport(Store, EntryPoint = "get-all"), WasmImportLinkage]
         private static extern void GetAll(int* result);
 
+        /// <inheritdoc />
         public override void Load()
         {
+            // The imports only exist on WASI. The check also removes them from applications for other platforms.
+            if (!OperatingSystem.IsWasi())
+            {
+                throw new PlatformNotSupportedException();
+            }
+
             // result<list<tuple<string, string>>, error>
             int* result = stackalloc int[4];
             GetAll(result);
@@ -64,9 +76,15 @@ namespace Microsoft.Extensions.Configuration
             Data = data;
         }
 
-        // A key which was not there when the values were loaded is asked for again.
+        /// <inheritdoc />
+        /// <remarks>A key which was not there when the values were loaded is asked for again.</remarks>
         public override bool TryGet(string key, out string? value)
         {
+            if (!OperatingSystem.IsWasi())
+            {
+                throw new PlatformNotSupportedException();
+            }
+
             if (base.TryGet(key, out value))
             {
                 return true;
