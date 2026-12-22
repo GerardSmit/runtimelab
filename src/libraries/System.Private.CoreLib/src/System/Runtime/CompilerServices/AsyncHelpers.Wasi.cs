@@ -21,6 +21,9 @@ namespace System.Runtime.CompilerServices
         /// </summary>
         /// <param name="task">The result from the main entry point to await.</param>
         [StackTraceHidden]
+#if NATIVEAOT
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] // NAOT-LLVM: as without the preview 3 code below, which preview 2 removes.
+#endif
         public static void HandleAsyncEntryPoint(Task task)
         {
 #if NATIVEAOT && !FEATURE_WASM_MANAGED_THREADS
@@ -39,6 +42,9 @@ namespace System.Runtime.CompilerServices
         /// </summary>
         /// <param name="task">The result from the main entry point to await.</param>
         [StackTraceHidden]
+#if NATIVEAOT
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] // NAOT-LLVM: as without the preview 3 code below, which preview 2 removes.
+#endif
         public static int HandleAsyncEntryPoint(Task<int> task)
         {
 #if NATIVEAOT && !FEATURE_WASM_MANAGED_THREADS

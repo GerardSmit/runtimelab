@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+// TODO-LLVM: source code that the build adds to the application; remove once it is public API of the WASI library package
+// (Microsoft.DotNet.ILCompiler.LLVM.Wasi). See issue #613.
 // NAOT-LLVM: compiled into applications with WasiVersion=p3. The async functions of the component model, for WebAssembly
 // imports that the application or its generated bindings declare. The implementation is WasiAsyncEventLoop in CoreLib.
 
