@@ -16,3 +16,7 @@ The key limitations include:
 `Console.IsInputRedirected`, `Console.IsOutputRedirected` and `Console.IsErrorRedirected` report whether the standard stream is a terminal, which wasi-libc answers from `wasi:cli/terminal-stdin`, `terminal-stdout` and `terminal-stderr`. The window size (`Console.WindowWidth` and its siblings) and `Console.ReadKey` stay unsupported and throw `PlatformNotSupportedException`: WASI has no API for the size of a terminal and no raw terminal mode.
 
 Asynchronous reads of standard input (`Console.In.ReadLineAsync`, `ReadAsync` on `Console.OpenStandardInput()`) wait in the event loop on preview 2, so timers and requests continue. On preview 1 (`WasiVersion=p1`) they block it until there is input. `Console.ReadLine` blocks it, and writes to standard output and error are synchronous.
+
+## Dns on WASI
+
+`Dns.GetHostAddresses`, `Dns.GetHostEntry` and their asynchronous and `Begin`/`End` forms resolve host names with `wasi:sockets/ip-name-lookup`, through the `getaddrinfo` of wasi-libc. The host has to allow it (`wasmtime run -S allow-ip-name-lookup`). The asynchronous forms run on the event loop and block it while the lookup runs. A reverse lookup (`Dns.GetHostEntry(IPAddress)`, `Dns.GetHostByAddress`) throws `PlatformNotSupportedException`, because WASI has no API to resolve an address to a name. `DnsResolver` is not available.
