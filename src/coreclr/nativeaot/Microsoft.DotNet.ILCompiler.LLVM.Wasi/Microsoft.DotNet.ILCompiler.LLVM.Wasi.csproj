@@ -4,6 +4,8 @@
     <TargetFramework>$(NetCoreAppToolCurrent)</TargetFramework>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The imports are blittable and need WasmImportLinkage, so they stay DllImport. -->
+    <NoWarn>$(NoWarn);SYSLIB1054</NoWarn>
     <IsAotCompatible>true</IsAotCompatible>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
 
