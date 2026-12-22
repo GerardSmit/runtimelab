@@ -36,13 +36,6 @@ namespace System.Net
 
         private static async Task<IPAddress[]> ResolveAddressesPreview3Async(string hostName, AddressFamily family, CancellationToken cancellationToken)
         {
-            // The compiler only removes code behind the switch in the same method. Where the whole assembly is kept, as in
-            // the Pal tests, this keeps the import out of applications for other WASI versions.
-            if (!IsPreview3)
-            {
-                throw new PlatformNotSupportedException();
-            }
-
             // The host reads the name and writes the result until the call completes.
             nint name = Marshal.StringToCoTaskMemUTF8(hostName);
             nint result = Marshal.AllocHGlobal(ResultSize);
