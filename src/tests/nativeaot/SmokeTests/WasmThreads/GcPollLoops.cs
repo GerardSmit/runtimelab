@@ -33,6 +33,7 @@ public static class Program
         Run(nameof(LockAtLoopEnd), LockAtLoopEnd, Progress, SetStop);
         Run(nameof(UsingAtLoopEndMinOpts), UsingAtLoopEndMinOpts, Progress, SetStop);
         Run(nameof(UsingAtLoopEnd), UsingAtLoopEnd, Progress, SetStop);
+        Run(nameof(WrappedLimit), WrappedLimit, Progress, SetStop);
 
         // Recursion has no back edges. Each of these calls itself twice, so it
         // runs until stopped without its depth growing, and polls only if the
@@ -128,6 +129,27 @@ public static class Program
             {
                 sum += arr[i++ & 7];
                 s_counter++;
+            }
+        }
+        return sum;
+    }
+
+    private static int s_limit = int.MinValue + 2;
+
+    // The limit wraps around to a value that the counter never gets past, so unlike a loop up to a length less a
+    // constant, this one does not end by itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int WrappedLimit(int[] arr)
+    {
+        int sum = 0;
+        int limit = s_limit;
+        for (int i = 0; i <= limit - 4; i += 4)
+        {
+            sum += arr[(i >> 2) & 7];
+            s_counter++;
+            if (Volatile.Read(ref s_stop) != 0)
+            {
+                break;
             }
         }
         return sum;
