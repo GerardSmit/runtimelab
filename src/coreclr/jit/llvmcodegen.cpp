@@ -35,6 +35,7 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
+#include "llvm/Transforms/Utils/CodeExtractor.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
 #pragma warning(pop)
@@ -1016,6 +1017,102 @@ static bool sinkShadowStackOverflowCheck(
 }
 
 //------------------------------------------------------------------------
+// splitHugeFunction: Move the code of a function with very many blocks into
+// functions of its own, each with a part of the blocks.
+//
+// Arguments:
+//    llvmFunc - The function, which has no exception handlers
+//
+// Notes:
+//    Some passes of the WebAssembly backend take time that grows with the
+//    square of the number of blocks of a function: "WebAssembly Fix
+//    Irreducible Control Flow" records, for every block, all of the blocks
+//    it can reach, even in a function without loops. A method with tens of
+//    thousands of calls, such as the initializer that the Json source
+//    generator emits for a type with a thousand properties, has as many
+//    blocks, since each call is followed by the check for an exception, and
+//    took most of an hour to compile. Disabling optimizations ("optnone")
+//    does not skip the pass. Parts of the size of upstream's MinOpts limit
+//    of blocks compile in seconds.
+//
+//    A part starts with any block and takes the following blocks in reverse
+//    post-order whose predecessors are all in the part, so the first block
+//    is its only entry. The parts are not inlined back. They share the
+//    shadow frame of the method, so they only add WebAssembly frames.
+//
+static void splitHugeFunction(Function* llvmFunc)
+{
+    const unsigned partSize = DEFAULT_MIN_OPTS_BB_COUNT;
+    if (llvmFunc->size() <= (2 * partSize))
+    {
+        return;
+    }
+
+    // Small parts would only add calls.
+    const unsigned minPartSize = 16;
+    llvm::SmallVector<llvm::SmallVector<llvm::BasicBlock*, 0>, 0> parts;
+    llvm::SmallVector<llvm::BasicBlock*, 0> part;
+    llvm::SmallPtrSet<llvm::BasicBlock*, 32> partBlocks;
+    auto endPart = [&]() {
+        if (part.size() >= minPartSize)
+        {
+            parts.push_back(std::move(part));
+        }
+        part.clear();
+        partBlocks.clear();
+    };
+
+    for (llvm::BasicBlock* block : llvm::ReversePostOrderTraversal<Function*>(llvmFunc))
+    {
+        if (block->isEntryBlock())
+        {
+            continue;
+        }
+
+        bool joinsPart = !part.empty() && (part.size() < partSize) &&
+                         llvm::all_of(llvm::predecessors(block), [&](llvm::BasicBlock* pred) {
+            return partBlocks.contains(pred);
+        });
+        if (!joinsPart)
+        {
+            endPart();
+        }
+        part.push_back(block);
+        partBlocks.insert(block);
+    }
+    endPart();
+
+    // The values that are live into or out of a part are its parameters, and a WebAssembly function can have at most
+    // 1000 of them. A part with many such values gets them in a block on the native stack instead. The limit is lower
+    // than 1000 because a value can take more than one WebAssembly parameter.
+    const unsigned maxPartValues = 200;
+    for (llvm::SmallVector<llvm::BasicBlock*, 0>& blocks : parts)
+    {
+        auto createExtractor = [&](bool aggregateArgs) {
+            return llvm::CodeExtractor(blocks, /* DT */ nullptr, aggregateArgs, /* BFI */ nullptr, /* BPI */ nullptr,
+                                       /* AC */ nullptr, /* AllowVarArgs */ false, /* AllowAlloca */ false,
+                                       /* AllocationBlock */ nullptr, "part");
+        };
+        llvm::CodeExtractor candidate = createExtractor(/* aggregateArgs */ false);
+        if (!candidate.isEligible())
+        {
+            continue;
+        }
+
+        llvm::SetVector<Value*> inputs;
+        llvm::SetVector<Value*> outputs;
+        candidate.findInputsOutputs(inputs, outputs, /* Allocas */ llvm::SetVector<Value*>());
+
+        llvm::CodeExtractor extractor = createExtractor((inputs.size() + outputs.size()) > maxPartValues);
+        llvm::CodeExtractorAnalysisCache cache(*llvmFunc);
+        if (Function* partFunc = extractor.extractCodeRegion(cache))
+        {
+            partFunc->addFnAttr(llvm::Attribute::NoInline);
+        }
+    }
+}
+
+//------------------------------------------------------------------------
 // Compile: Compile IR to LLVM, adding to the LLVM Module
 //
 void Llvm::Compile()
@@ -1093,6 +1190,11 @@ void Llvm::Compile()
 
     if (root.BoundedLoopBody && m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86_64)
         splitVectorRecurrence(root.BoundedLoopBody);
+
+    if ((_compiler->compHndBBtabCount == 0) && m_context->Module.getTargetTriple().isWasm())
+    {
+        splitHugeFunction(root.LlvmFunction);
+    }
 
     displayGeneratedCode();
     verifyGeneratedCode();
