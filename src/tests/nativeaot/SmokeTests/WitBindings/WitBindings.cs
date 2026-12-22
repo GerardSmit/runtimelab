@@ -161,6 +161,9 @@ internal class EchoImplementation : IEcho
     public static (byte[], ulong[], Rune[], string[][]) Lists(byte[] bytes, ulong[] longs, Rune[] chars, string[][] names)
         => Echo.Lists(bytes, longs, chars, names);
 
+    public static (float, uint, string, long, ushort[], byte) Mixed(float a, uint b, string c, long d, ushort[] e, byte f)
+        => Echo.Mixed(a, b, c, d, e, f);
+
     public static (IEcho.Shape, IEcho.Shape[]) Shapes(IEcho.Shape a, IEcho.Shape[] b)
     {
         (Echo.Shape a2, Echo.Shape[] b2) = Echo.Shapes(Convert(a), b.Select(Convert).ToArray());
