@@ -3,12 +3,14 @@
 
 // NAOT-LLVM: the entry point of a WASI preview 3 application (WasiVersion=p3). The C library of the WASI SDK only has
 // the "wasi:cli/run" export of preview 2, a synchronous function, which the component model does not allow to wait for
-// waitables. The application is therefore linked as a reactor, whose start file only runs the constructors, and this
-// file exports the async "run" function of preview 3 next to it. The function has the synchronous ABI: it may wait in
+// waitables. The application is therefore linked without the start file of the C library ("crt1-command.o"), and this
+// file takes its place with the async "run" function of preview 3. The function has the synchronous ABI: it may wait in
 // place (waitable-set.wait), so Main runs on the stack of the export like on the other targets.
 
 #include <stdint.h>
 
+extern "C" void __wasi_init_tp();
+extern "C" void __wasm_call_ctors();
 extern "C" int __main_void();
 extern "C" void __wasm_call_dtors();
 
@@ -19,6 +21,9 @@ extern "C" void WasiExitWithCode(int32_t code);
 __attribute__((export_name("wasi:cli/run@0.3.0#run")))
 extern "C" int32_t WasiPreview3Run()
 {
+    __wasi_init_tp();
+    __wasm_call_ctors();
+
     int exitCode = __main_void();
 
     // Flush the streams of the C library and run its exit handlers.

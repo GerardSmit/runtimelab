@@ -60,8 +60,8 @@ The .NET Foundation licenses this file to you under the MIT license.
   </ItemGroup>
   <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3' and '$(NativeLib)' == ''">
     <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiPreview3Command.wit" />
-    <!-- Without the preview 2 entry point of the C library, see WasiPreview3Command.cpp. -->
-    <LinkerArg Include="-mexec-model=reactor" />
+    <!-- Without the start file of the C library, whose entry point is the one of preview 2, see WasiPreview3Command.cpp. -->
+    <LinkerArg Include="-nostartfiles;-Wl,--no-entry" />
   </ItemGroup>
 
   <Target Name="_InitializeEmsdk"
