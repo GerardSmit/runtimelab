@@ -27,7 +27,8 @@ if ($Threads)
 }
 if ($Preview3)
 {
-    # Preview 3 is on by default since wasmtime 46, which the pin of the repository has not reached.
+    # Preview 3 is on by default since wasmtime 46, which the pin of the repository has not reached. 48, a long-term support
+    # release, is the first one that keeps running when a call outlives the async export that started it.
     $WasmtimeVersion = "v$(Get-RepoToolVersion "eng/pipelines/runtimelab/wasmtime-p3-version.txt")"
 }
 
