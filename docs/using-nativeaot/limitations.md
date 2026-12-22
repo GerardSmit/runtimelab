@@ -10,3 +10,9 @@ The key limitations include:
 - No runtime code generation (e.g. `System.Reflection.Emit`)
 - No C++/CLI, no built-in COM and WinRT interop support
 - No [unconstrained reflection](reflection-in-aot-mode.md)
+
+## Console on WASI
+
+`Console.IsInputRedirected`, `Console.IsOutputRedirected` and `Console.IsErrorRedirected` report whether the standard stream is a terminal, which wasi-libc answers from `wasi:cli/terminal-stdin`, `terminal-stdout` and `terminal-stderr`. The window size (`Console.WindowWidth` and its siblings) and `Console.ReadKey` stay unsupported and throw `PlatformNotSupportedException`: WASI has no API for the size of a terminal and no raw terminal mode.
+
+Asynchronous reads of standard input (`Console.In.ReadLineAsync`, `ReadAsync` on `Console.OpenStandardInput()`) wait in the event loop on preview 2, so timers and requests continue. On preview 1 (`WasiVersion=p1`) they block it until there is input. `Console.ReadLine` blocks it, and writes to standard output and error are synchronous.

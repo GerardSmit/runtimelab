@@ -12,6 +12,8 @@
 //   CoreLib subscribes to; there are no streams or sockets to wait on.
 // - The functions of the preview 2 C library that System.Native's networking calls: preview 1 has no sockets and
 //   no name resolution. They fail with ENOTSUP, as the networking of a threaded build (also preview 1) does.
+// - The functions that asynchronous reads of stdin subscribe with (SystemNative_SubscribeStdin). Preview 1 cannot
+//   wait for input and timers together, so the pollable of stdin is ready at once and the read then blocks.
 
 #include <errno.h>
 #include <netdb.h>
@@ -293,9 +295,28 @@ extern "C" void* descriptor_table_get_ref(int)
 
 typedef struct { int32_t handle; } WasiPreview1Handle;
 
+// The only input stream is the one of stdin.
+static const int32_t StdinStreamHandle = 1;
+
+extern "C" WasiPreview1Handle stdin_get_stdin()
+{
+    return { StdinStreamHandle };
+}
+
+extern "C" WasiPreview1Handle streams_borrow_input_stream(WasiPreview1Handle self)
+{
+    return self;
+}
+
 extern "C" WasiPreview1Handle streams_method_input_stream_subscribe(WasiPreview1Handle self)
 {
-    FailUnknownPollable(self.handle);
+    if (self.handle != StdinStreamHandle)
+    {
+        FailUnknownPollable(self.handle);
+    }
+
+    // A deadline which has passed.
+    return { AddPollable(1) };
 }
 
 extern "C" WasiPreview1Handle streams_method_output_stream_subscribe(WasiPreview1Handle self)

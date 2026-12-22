@@ -10,7 +10,7 @@ namespace System
     internal static partial class ConsolePal
     {
         /// <summary>Provides a stream to use for Unix console input or output.</summary>
-        private sealed class UnixConsoleStream : ConsoleStream
+        private sealed partial class UnixConsoleStream : ConsoleStream // NAOT-LLVM: partial for the asynchronous reads of WASI
         {
             /// <summary>The file descriptor for the opened file.</summary>
             private readonly SafeFileHandle _handle;

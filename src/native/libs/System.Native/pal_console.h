@@ -56,6 +56,14 @@ PALEXPORT int32_t SystemNative_GetWindowSize(intptr_t fd, WinSize* windowsSize);
  */
 PALEXPORT int32_t SystemNative_IsATty(intptr_t fd);
 
+#if defined(TARGET_WASI)
+/**
+ * NAOT-LLVM: returns the handle of a new wasi:io/poll pollable which is ready once stdin has data or has ended,
+ * or -1 where there is no such pollable (preview 1). The caller owns the pollable.
+ */
+PALEXPORT int32_t SystemNative_SubscribeStdin(void);
+#endif
+
 /**
  * Initializes signal handling and terminal for use by System.Console and System.Diagnostics.Process.
  *
