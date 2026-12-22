@@ -138,7 +138,7 @@ internal static class Program
                 if (name != "SmokeTestNative")
                     return IntPtr.Zero;
                 resolutions++;
-                return NativeLibrary.Load(OperatingSystem.IsWindows() ? "kernel32.dll" : "libc.so.6");
+                return NativeLibrary.Load(OperatingSystem.IsWindows() ? "kernel32.dll" : OperatingSystem.IsMacOS() ? "libSystem.dylib" : "libc.so.6");
             });
             Check(GetProcessId() == Environment.ProcessId && GetProcessId() == Environment.ProcessId && resolutions == 1, "lazy P/Invoke");
             Check(System.Globalization.CultureInfo.GetCultureInfo("nl-NL").NumberFormat.NumberDecimalSeparator == ",", "globalization");
