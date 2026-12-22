@@ -9,13 +9,13 @@ import * as nativeModule from "./dotnet.native.js";
 import * as runtimeModule from "./dotnet.runtime.js";
 import wasmModule from "./dotnet.native.wasm";
 import { startDotnetOnWorkers, runWithRuntimeJobs } from "./dotnet.workers.js";
-import { createFetchHandler } from "./dotnet.aspnetcore.js";
+import { createFetchHandler, serverAssembly } from "./dotnet.aspnetcore.js";
 
 let handle;
 
 export default {
     fetch: (request, env, ctx) => runWithRuntimeJobs(ctx, async keepUntil => {
-        handle ??= createFetchHandler(await startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName: "AspNetSsrSmokeTest" }));
+        handle ??= createFetchHandler(await startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName: "AspNetSsrSmokeTest", exportsAssemblyName: serverAssembly }));
         return handle(request, keepUntil);
     })
 };

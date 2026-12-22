@@ -1,0 +1,19 @@
+<Project>
+  <!-- An application of a JavaScript host gets "dotnet.aspnetcore.js", which does nothing until the host imports it. -->
+  <PropertyGroup Condition="'$(DotNetJsApi)' == 'true' and '$(RuntimeIdentifier)' == 'browser-wasm'">
+    <DotNetJsAspNetCoreServer Condition="'$(DotNetJsAspNetCoreServer)' == ''">true</DotNetJsAspNetCoreServer>
+  </PropertyGroup>
+
+  <!-- Only on request: a component that exports the handler of "wasi:http" has no "main" for "wasmtime run". -->
+  <ItemGroup Condition="'$(WasiAspNetCoreServer)' == 'true' and '$(RuntimeIdentifier)' == 'wasi-wasm'">
+    <UnmanagedEntryPointsAssembly Include="Microsoft.DotNet.ILCompiler.LLVM.AspNetCore" />
+  </ItemGroup>
+
+  <!-- After the world of the framework: the linker merges a file only into one that has all of its types. -->
+  <Target Name="_AddWasiHttpServerWit" AfterTargets="SetupOSSpecificProps"
+          Condition="'$(WasiAspNetCoreServer)' == 'true' and '$(RuntimeIdentifier)' == 'wasi-wasm'">
+    <ItemGroup>
+      <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiHttpServer.wit" />
+    </ItemGroup>
+  </Target>
+</Project>

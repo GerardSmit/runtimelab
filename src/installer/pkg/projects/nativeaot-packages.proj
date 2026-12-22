@@ -7,6 +7,8 @@
     <ProjectReference Include="@(Project)" Condition="'$(WasmEnableThreads)' != 'true'" AdditionalProperties="PackageTargetRuntime=$(TargetRid)" />
     <ProjectReference Include="@(Project)" Condition="'$(WasmEnableThreads)' == 'true'" AdditionalProperties="PackageTargetRuntime=multithread.$(TargetRid)" />
     <ProjectReference Condition="'$(BuildHostTools)' == 'true'" Include="@(Project)" AdditionalProperties="PackageTargetRuntime=$(NETCoreSdkRuntimeIdentifier);PackHostILCompiler=true" />
+    <!-- The libraries that applications reference besides the compiler. They pack themselves, once for all targets. -->
+    <ProjectReference Include="$(CoreClrProjectRoot)nativeaot\AspNetCore\Microsoft.DotNet.ILCompiler.LLVM.AspNetCore.csproj" />
   </ItemGroup>
 
   <Import Sdk="Microsoft.Build.Traversal" Project="Sdk.targets" />

@@ -15,7 +15,6 @@
     <!-- Interactive server components: the circuits run in the application, which Node.js serves through the server of
          the JS host ("run-in-browser.mjs" drives a page in a headless Chrome). -->
     <DotNetJsApi>true</DotNetJsApi>
-    <DotNetJsAspNetCoreServer>true</DotNetJsAspNetCoreServer>
     <!-- Blazor Server serializes with reflection based System.Text.Json (the JS initializers of the circuit, JS interop),
          as Blazor WebAssembly does; a trimmed application turns that off by default, and the WebAssembly SDK turns it on. -->
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
@@ -24,6 +23,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
     <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM.AspNetCore" Version="$(IlcLlvmPackageVersion)" />
     <!-- TODO-LLVM: takes the portable implementation assemblies from the runtime pack of a host RID and references them (see the
          target below); remove once the SDK has a runtime pack of the shared framework for these targets. See issue #536. -->
     <PackageDownload Include="Microsoft.AspNetCore.App.Runtime.linux-x64" Version="[$(AspNetCoreRuntimePackVersion)]" />

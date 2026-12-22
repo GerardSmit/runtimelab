@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestPriority>0</CLRTestPriority>
+    <NativeLib>Shared</NativeLib>
+    <UseNativeLibPrefix>false</UseNativeLibPrefix>
+    <BuildAsStandalone>false</BuildAsStandalone>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <SkipInferOutputType>true</SkipInferOutputType>
+    <!-- Only a WASI component has WIT worlds; threads on WASI need a core module of WASI preview 1. -->
+    <CLRTestTargetUnsupported Condition="'$(TargetOS)' != 'wasi' or '$(WasmEnableThreads)' == 'true'">true</CLRTestTargetUnsupported>
+  </PropertyGroup>
+
+  <!-- The driver runs the component as native/WitBindings.mjs, see SharedLibrary.csproj. -->
+  <PropertyGroup>
+    <CLRTestBatchPreCommands><![CDATA[
+$(CLRTestBatchPreCommands)
+mkdir native 2>nul
+copy /y WitBindingsDriver.mjs native\WitBindings.mjs
+]]></CLRTestBatchPreCommands>
+
+    <CLRTestBashPreCommands><![CDATA[
+$(CLRTestBashPreCommands)
+mkdir -p native
+cp WitBindingsDriver.mjs native/WitBindings.mjs
+]]></CLRTestBashPreCommands>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="WitBindings.cs" />
+    <Content Include="WitBindingsDriver.mjs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetOS)' == 'wasi' and '$(WasmEnableThreads)' != 'true'">
+    <WasmWitBindings Include="wit" World="smoke" />
+  </ItemGroup>
+</Project>

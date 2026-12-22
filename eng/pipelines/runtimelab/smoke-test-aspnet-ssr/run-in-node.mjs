@@ -5,12 +5,12 @@
 // checks the routes through it, and through the Fetch API handler called directly.
 import { createServer } from "node:http";
 import { dotnet } from "./dotnet.js";
-import { createFetchHandler, createNodeRequestListener } from "./dotnet.aspnetcore.js";
+import { createFetchHandler, createNodeRequestListener, serverAssembly } from "./dotnet.aspnetcore.js";
 import { checkRoutes } from "./check-routes.mjs";
 
 const { runMain, getAssemblyExports } = await dotnet.withMainAssembly("AspNetSsrSmokeTest").create();
 await runMain("AspNetSsrSmokeTest", []);
-const exports = await getAssemblyExports("AspNetSsrSmokeTest.dll");
+const exports = await getAssemblyExports(serverAssembly);
 
 const server = createServer(createNodeRequestListener(exports));
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));

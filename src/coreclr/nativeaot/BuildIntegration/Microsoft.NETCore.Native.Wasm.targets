@@ -131,6 +131,42 @@ The .NET Foundation licenses this file to you under the MIT license.
     </ItemGroup>
   </Target>
 
+  <!-- NAOT-LLVM: C# bindings generated from the WIT worlds of the application (WasmWitBindings). -->
+  <Import Project="$(MSBuildThisFileDirectory)Microsoft.NETCore.Native.Wit.targets" Condition="'$(_targetOS)' == 'wasi'" />
+
+  <!-- NAOT-LLVM: WasiAspNetCoreServer=true serves an ASP.NET Core application through the "wasi:http" incoming handler
+       that the component exports. The host starts no "main" then: it initializes a library ("reactor"), and the first
+       request runs the entry point. The server is in Microsoft.DotNet.ILCompiler.LLVM.AspNetCore. See docs/using-nativeaot/aspnetcore-server.md. -->
+  <PropertyGroup Condition="'$(WasiAspNetCoreServer)' == 'true' and '$(_targetOS)' == 'wasi'">
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IlcExportUnmanagedEntrypoints>true</IlcExportUnmanagedEntrypoints>
+    <IlcIsLibLikeApp>true</IlcIsLibLikeApp>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(WasiAspNetCoreServer)' == 'true' and '$(_targetOS)' == 'wasi'">
+    <IlcArg Condition="'$(NativeLib)' == ''" Include="--nativelib" />
+    <LinkerArg Condition="'$(NativeLib)' == ''" Include="-mexec-model=reactor" />
+    <Compile Include="$(MSBuildThisFileDirectory)EntryPointInvoker.cs" Visible="false" />
+    <Compile Include="$(MSBuildThisFileDirectory)WasiEntryPoint.cs" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="_CheckWasiAspNetCoreServer" BeforeTargets="CoreCompile" Condition="'$(WasiAspNetCoreServer)' == 'true'">
+    <Error Condition="'$(_targetOS)' != 'wasi' or '$(WasiVersion)' == 'p1'"
+           Text="WasiAspNetCoreServer needs a wasi-wasm component (WasiVersion=p2, without WasmEnableThreads): WASI preview 1 has no wasi:http." />
+    <Error Condition="'$(LlvmAspNetCorePackageDirectory)' == ''"
+           Text="WasiAspNetCoreServer needs the package Microsoft.DotNet.ILCompiler.LLVM.AspNetCore: add a PackageReference to it, with the version of the Microsoft.DotNet.ILCompiler.LLVM package." />
+    <Error Condition="'$(OutputType)' != 'Exe'" Text="WasiAspNetCoreServer needs OutputType=Exe: the first request runs the entry point." />
+  </Target>
+
+  <!-- The generator of the packages finds the entry point for "EntryPointInvoker.cs". -->
+  <Target Name="_ReplaceJSImportGeneratorForWasiServer" AfterTargets="ResolveTargetingPackAssets"
+          Condition="'$(WasiAspNetCoreServer)' == 'true' and '$(_targetOS)' == 'wasi'">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Analyzer.AssemblyName)' == 'Microsoft.Interop.JavaScript.JSImportGenerator'" />
+      <Analyzer Include="$(MSBuildThisFileDirectory)*.dll" />
+    </ItemGroup>
+  </Target>
+
   <!-- Aggregate executables ("IncludeInAggregateExecutable") are not supported for WASM. -->
   <Target Name="CreateShimExes" />
 
