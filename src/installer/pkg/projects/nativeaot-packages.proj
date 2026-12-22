@@ -9,6 +9,7 @@
     <ProjectReference Condition="'$(BuildHostTools)' == 'true'" Include="@(Project)" AdditionalProperties="PackageTargetRuntime=$(NETCoreSdkRuntimeIdentifier);PackHostILCompiler=true" />
     <!-- The libraries that applications reference besides the compiler. They pack themselves, once for all targets. -->
     <ProjectReference Include="$(CoreClrProjectRoot)nativeaot\AspNetCore\Microsoft.DotNet.ILCompiler.LLVM.AspNetCore.csproj" />
+    <ProjectReference Include="$(CoreClrProjectRoot)nativeaot\Wasi\Microsoft.DotNet.ILCompiler.LLVM.Wasi.csproj" />
   </ItemGroup>
 
   <Import Sdk="Microsoft.Build.Traversal" Project="Sdk.targets" />
