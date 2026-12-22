@@ -499,13 +499,6 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
         {
             *step += deltas[i];
         }
-        // TODO-LLVM: following a copy of the counter slowed down "String.IndexOf" by 15% on x86 with the
-        // unrolled span helpers, for a reason that is not understood (the code of the hot loop differs); look at
-        // this again once its cause is known.
-        if ((length > 1) && isI386())
-        {
-            return false;
-        }
         return (cycleStart >= 0) && (*step != 0) && (*step >= INT32_MIN) && (*step <= INT32_MAX);
     };
 
@@ -562,8 +555,65 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
         return false;
     };
 
+    // The value of a temporary that has a single definition, such as a common subexpression, or the tree itself. The
+    // value numbers are gone at this point.
+    auto getSingleDefinition = [this](GenTree* node) {
+        struct Search
+        {
+            unsigned LclNum;
+            unsigned Defs;
+            GenTree* Value;
+        };
+        for (int depth = 0; (depth < 4) && node->OperIs(GT_LCL_VAR); depth++)
+        {
+            Search     search{node->AsLclVar()->GetLclNum(), 0, nullptr};
+            LclVarDsc* varDsc = _compiler->lvaGetDesc(search.LclNum);
+            // The flag of a span length is lost with the definition, the fields of a struct change with it, and a local
+            // smaller than an "int" truncates the value.
+            if (!varDsc->TypeIs(TYP_INT) || varDsc->lvIsParam || varDsc->IsAddressExposed() ||
+                varDsc->IsNeverNegative() || varDsc->lvIsStructField)
+            {
+                break;
+            }
+            for (BasicBlock* const block : _compiler->Blocks())
+            {
+                for (Statement* const stmt : block->Statements())
+                {
+                    _compiler->fgWalkTreePre(stmt->GetRootNodePointer(),
+                                             [](GenTree** use, Compiler::fgWalkData* walkData) {
+                        Search* data = static_cast<Search*>(walkData->pCallbackData);
+                        if ((*use)->OperIsLocalStore() && ((*use)->AsLclVarCommon()->GetLclNum() == data->LclNum))
+                        {
+                            data->Defs++;
+                            data->Value = (*use)->OperIs(GT_STORE_LCL_VAR) ? (*use)->AsLclVar()->Data() : nullptr;
+                        }
+                        return Compiler::WALK_CONTINUE;
+                    }, &search);
+                }
+            }
+            if ((search.Defs != 1) || (search.Value == nullptr) || !genActualTypeIsInt(search.Value))
+            {
+                break;
+            }
+            node = search.Value->gtEffectiveVal();
+        }
+        return node;
+    };
+
     // The smallest and the largest value a limit can have.
-    auto getLimitRange = [](GenTree* limit, int64_t* min, int64_t* max) {
+    auto getLimitRange = [this, &getSingleDefinition](GenTree* limit, int64_t* min, int64_t* max) {
+        // A length less a constant, as in "i <= span.Length - Vector128<int>.Count", stays that constant away from
+        // "int.MaxValue". The subtraction is usually in a temporary before the loop.
+        int64_t offset = 0;
+        limit          = getSingleDefinition(limit);
+        if (limit->OperIs(GT_ADD) && !limit->gtOverflow() && limit->gtGetOp2()->IsIntegralConst())
+        {
+            offset = limit->gtGetOp2()->AsIntConCommon()->IntegralValue();
+            limit  = getSingleDefinition(limit->gtGetOp1());
+        }
+
+        *min = INT32_MIN;
+        *max = INT32_MAX;
         if (limit->IsIntegralConst())
         {
             *min = *max = limit->AsIntConCommon()->IntegralValue();
@@ -573,8 +623,16 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
             *min = 0;
             *max = CORINFO_Array_MaxLength;
         }
-        else
+        else if (limit->IsNeverNegative(_compiler))
         {
+            *min = 0;
+        }
+
+        *min += offset;
+        *max += offset;
+        if ((*min < INT32_MIN) || (*max > INT32_MAX))
+        {
+            // The addition can wrap around.
             *min = INT32_MIN;
             *max = INT32_MAX;
         }
@@ -712,14 +770,14 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
                 continue;
             }
 
-            // The test sees the value of the counter from another point of the iteration.
-            bool    isCopy  = (chainLength > 1);
+            // The test may see the value of the counter from another point of the iteration, but it sees a value that
+            // is one step further every time.
             bool    bounded = ((step == 1) || (step == -1)) && GenTree::StaticOperIs(oper, GT_LT, GT_GT, GT_NE);
-            int64_t min;
-            int64_t max;
-            getLimitRange(limit, &min, &max);
-            if (!bounded && !isCopy && !relop->IsUnsigned())
+            if (!bounded && !relop->IsUnsigned())
             {
+                int64_t min;
+                int64_t max;
+                getLimitRange(limit, &min, &max);
                 // The last value that continues the loop, plus the step, must not wrap around.
                 bounded = ((step > 0) && (oper == GT_LT) && (max - 1 + step <= INT32_MAX)) ||
                           ((step > 0) && (oper == GT_LE) && (max + step <= INT32_MAX)) ||
