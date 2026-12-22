@@ -6,6 +6,8 @@ interface host-counters {
     constructor(name: string, start: u32);
     increment: func(by: u32) -> u32;
     name: func() -> string;
+    // The host does not allow a counter to be dropped before the ones that it returned here.
+    child: func(name: string) -> counter;
   }
 
   sum: func(counters: list<borrow<counter>>) -> u32;
@@ -30,13 +32,49 @@ interface counters {
   live: func() -> u32;
 }
 
+// Imported from the host, which returns its arguments, and exported by the test, which calls the import.
+interface echo {
+  enum color { red, dark-green, blue }
+  flags access { read, write, execute }
+
+  record point {
+    x: s32,
+    y: f64,
+  }
+
+  variant shape {
+    empty,
+    dot(point),
+    size(f32),
+    count(u64),
+    label(string),
+    path(list<point>),
+  }
+
+  numbers: func(a: s8, b: u8, c: s16, d: u16, e: s32, f: u32, g: s64, h: u64) -> tuple<s8, u8, s16, u16, s32, u32, s64, u64>;
+  others: func(a: f32, b: f64, c: char, d: bool, e: color, f: access) -> tuple<f32, f64, char, bool, color, access>;
+  lists: func(bytes: list<u8>, longs: list<u64>, chars: list<char>, names: list<list<string>>) -> tuple<list<u8>, list<u64>, list<char>, list<list<string>>>;
+  // Hosts read the numbers and the text at different times.
+  mixed: func(a: f32, b: u32, c: string, d: s64, e: list<u16>, f: u8) -> tuple<f32, u32, string, s64, list<u16>, u8>;
+  shapes: func(a: shape, b: list<shape>) -> tuple<shape, list<shape>>;
+  options: func(a: option<u32>, b: option<string>, c: option<option<u8>>) -> tuple<option<u32>, option<string>, option<option<u8>>>;
+  results: func(a: result<u32, string>, b: list<result<_, color>>) -> tuple<result<u32, string>, list<result<_, color>>>;
+  // More than 16 values, which are passed in memory.
+  many: func(a: string, b: string, c: string, d: string, e: string, f: string, g: string, h: string, i: point) -> string;
+  // The error is thrown.
+  check: func(value: u32) -> result<color, shape>;
+}
+
 world smoke {
   use host-counters.{counter as host-counter};
 
+  import echo;
+  export echo;
   export counters;
 
   export drop-by-dispose: func();
   export drop-by-finalizer: func();
+  export drop-in-order: func();
   export pass-ownership: func() -> u32;
   export pass-borrowed: func() -> u32;
   export keep-borrowed: func(counter: borrow<host-counter>) -> u32;

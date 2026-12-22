@@ -39,6 +39,11 @@ try
 catch (NotSupportedException)
 {
 }
+#elif PART_WIT
+// Bindings that the source generator writes for the files in "wit".
+passed = Wasi.Random.Random.GetRandomBytes(5).Length == 5
+    && Wasi.Random.Random.GetRandomU64() != Wasi.Random.Random.GetRandomU64()
+    && Array.Exists(Wasi.Cli.Environment.GetEnvironment(), item => item == ("KEY", "a value"));
 #elif PART_UNSUPPORTED
 passed = Throws(() => new ConfigurationBuilder().AddWasiConfig().Build()) && Throws(() => new WasiKeyValueCache());
 #endif

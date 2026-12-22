@@ -13,5 +13,7 @@
     <RestoreProjects Include="Common\external\external.csproj" />
     <RestoreProjects Include="Common\ilasm\ilasm.ilproj" />
     <RestoreProjects Include="tracing\userevents\common\userevents_common.csproj" />
+    <!-- NAOT-LLVM: the source generator that WitBindings.csproj references. -->
+    <RestoreProjects Include="..\coreclr\nativeaot\Wasi\gen\Microsoft.DotNet.ILCompiler.LLVM.Wasi.Generators.csproj" Condition="'$(TargetOS)' == 'wasi'" />
   </ItemGroup>
 </Project>

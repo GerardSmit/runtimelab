@@ -407,6 +407,7 @@ else
         Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-config" -PublishArgs "-p:Part=Config" -WasiArgs @("-S", "config", "-S", "config-var=Key=Value", "-S", "config-var=Section__Name=a b=c")
         Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-keyvalue" -PublishArgs "-p:Part=KeyValue" -WasiArgs @("-S", "keyvalue")
         Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-none" -PublishArgs "-p:Part=None"
+        Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-wit" -PublishArgs "-p:Part=Wit" -WasiArgs @("--env", "KEY=a value")
         # The host offers preview 3 as well, so look at the imports: the application calls WasiAsync, which must not bring them.
         if (Select-String -Path "$WorkDir/publish/smoke-test-wasi-extensions-none/SmokeTestWasiExtensions.wasm" -Pattern "@0\.3\.0" -Encoding latin1 -Quiet)
         {

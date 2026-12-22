@@ -12,6 +12,13 @@
     <CLRTestTargetUnsupported Condition="'$(TargetOS)' != 'wasi' or '$(WasmEnableThreads)' == 'true'">true</CLRTestTargetUnsupported>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <WasmWitGenerator>true</WasmWitGenerator>
+    <LlvmWasiPackageDirectory>$(CoreClrProjectRoot)nativeaot/Wasi/buildTransitive/</LlvmWasiPackageDirectory>
+    <!-- Overwrites memory before it is freed, see WitScope.cs. -->
+    <DefineConstants>$(DefineConstants);WIT_FILL_FREED_MEMORY</DefineConstants>
+  </PropertyGroup>
+
   <!-- The driver runs the component as native/WitBindings.mjs, see SharedLibrary.csproj. -->
   <PropertyGroup>
     <CLRTestBatchPreCommands><![CDATA[
@@ -34,5 +41,8 @@ cp WitBindingsDriver.mjs native/WitBindings.mjs
 
   <ItemGroup Condition="'$(TargetOS)' == 'wasi' and '$(WasmEnableThreads)' != 'true'">
     <WasmWitBindings Include="wit" World="smoke" />
+    <!-- What the package Microsoft.DotNet.ILCompiler.LLVM.Wasi has for an application: the generator and the classes it uses. -->
+    <ProjectReference Include="$(CoreClrProjectRoot)nativeaot/Wasi/gen/Microsoft.DotNet.ILCompiler.LLVM.Wasi.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <Compile Include="$(CoreClrProjectRoot)nativeaot/Wasi/Wit/*.cs" />
   </ItemGroup>
 </Project>

@@ -20,12 +20,25 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <!-- A new package: there is no earlier release to validate it against. -->
     <DisablePackageBaselineValidation>true</DisablePackageBaselineValidation>
-    <PackageDescription>WASI host services for applications compiled by NativeAOT-LLVM: IConfiguration over wasi:config and IDistributedCache over wasi:keyvalue, and async imports and exports of components for WASI preview 3.</PackageDescription>
+    <PackageDescription>WASI host services for applications compiled by NativeAOT-LLVM: IConfiguration over wasi:config and IDistributedCache over wasi:keyvalue, and async imports and exports of components for WASI preview 3. Generates C# bindings from WIT files.</PackageDescription>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="11.0.0" />
   </ItemGroup>
+
+  <!-- The generator of WIT bindings, for applications. It and its tests are projects of their own. -->
+  <ItemGroup>
+    <Compile Remove="gen\**;tests\**" />
+    <EmbeddedResource Remove="gen\**;tests\**" />
+    <None Remove="gen\**;tests\**" />
+    <ProjectReference Include="gen\Microsoft.DotNet.ILCompiler.LLVM.Wasi.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="WitGenerator" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="AddWitGeneratorToPackage" BeforeTargets="_GetPackageFiles" DependsOnTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <None Include="@(WitGenerator)" Pack="true" PackagePath="analyzers/dotnet/cs" />
+    </ItemGroup>
+  </Target>
 
   <!-- The component types of the imports. The linker leaves out the interfaces which the application does not call. -->
   <ItemGroup>

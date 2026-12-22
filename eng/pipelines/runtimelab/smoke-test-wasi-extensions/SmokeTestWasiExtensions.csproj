@@ -11,10 +11,17 @@
     <UseAppHost>false</UseAppHost>
     <InvariantGlobalization>true</InvariantGlobalization>
 
-    <!-- Which parts of the package the application uses: Config, KeyValue, None or Unsupported (expects every call to throw). -->
+    <!-- Which parts of the package the application uses: Config, KeyValue, Wit, None or Unsupported (expects every call to throw). -->
     <Part Condition="'$(Part)' == ''">Config</Part>
     <DefineConstants>$(DefineConstants);PART_$(Part.ToUpperInvariant())</DefineConstants>
   </PropertyGroup>
+
+  <PropertyGroup>
+    <WasmWitGenerator>true</WasmWitGenerator>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Part)' == 'Wit'">
+    <WasmWitBindings Include="wit" />
+  </ItemGroup>
 
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != '' and !$(RuntimeIdentifier.EndsWith('-wasm'))">
     <PublishAot>true</PublishAot>

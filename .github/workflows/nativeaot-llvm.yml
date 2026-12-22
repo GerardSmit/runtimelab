@@ -371,6 +371,9 @@ jobs:
       - name: Run the compiler ABI tests
         run: ./dotnet.cmd test src/coreclr/tools/aot/ILCompiler.Compiler.Tests/ILCompiler.Compiler.Tests.csproj -c $env:BUILD_CONFIG --filter "FullyQualifiedName~ILCompiler.Compiler.Tests.Llvm"
 
+      - name: Run the tests of the WIT bindings generator
+        run: ./dotnet.cmd test src/coreclr/nativeaot/Wasi/tests/Microsoft.DotNet.ILCompiler.LLVM.Wasi.Generators.Tests.csproj -c $env:BUILD_CONFIG
+
       # The host packages only hold the compiler and its build integration, so they need no libraries.
       - name: Build the host packages
         run: |

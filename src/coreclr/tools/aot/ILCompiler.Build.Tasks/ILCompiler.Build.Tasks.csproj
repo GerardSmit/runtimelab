@@ -11,6 +11,11 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
   </PropertyGroup>
 
+  <!-- NAOT-LLVM: the WIT parser of the source generator, for the worlds that the linker takes (WriteWitWorlds.cs). -->
+  <ItemGroup>
+    <Compile Include="$(CoreClrProjectRoot)nativeaot\Wasi\gen\Wit\*.cs" LinkBase="Wit" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.Build.Framework" Version="$(MicrosoftBuildFrameworkVersion)" />
     <PackageReference Include="Microsoft.Build.Utilities.Core" Version="$(MicrosoftBuildUtilitiesCoreVersion)" />
