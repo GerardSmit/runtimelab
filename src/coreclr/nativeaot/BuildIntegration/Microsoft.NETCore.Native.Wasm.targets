@@ -57,7 +57,7 @@ The .NET Foundation licenses this file to you under the MIT license.
   <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3'">
     <!-- WasiAsync, for async imports and exports of the application, is in Microsoft.DotNet.ILCompiler.LLVM.Wasi. -->
     <Compile Include="$(MSBuildThisFileDirectory)WasiAsyncMissingPackage.cs" Visible="false" Condition="'$(LlvmWasiPackageDirectory)' == ''" />
-    <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiPreview3.wit;$(MSBuildThisFileDirectory)WasiPreview3Cli.wit;$(MSBuildThisFileDirectory)WasiPreview3Http.wit" />
+    <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiPreview3.wit;$(MSBuildThisFileDirectory)WasiPreview3Cli.wit;$(MSBuildThisFileDirectory)WasiPreview3Http.wit;$(MSBuildThisFileDirectory)WasiPreview3Dns.wit" />
   </ItemGroup>
   <!-- WasiAspNetCoreServer has no "main" that the host starts, see below. -->
   <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3' and '$(NativeLib)' == '' and '$(WasiAspNetCoreServer)' != 'true'">

@@ -1,0 +1,35 @@
+// The WASI preview 3 interfaces of System.Net.NameResolution (NameResolutionPal.Wasi.Preview3.cs) in applications with
+// WasiVersion=p3. The linker drops them from an application that does not look up host names asynchronously. See
+// WasiPreview3.wit.
+package dotnet:wasi-preview3-dns;
+
+world dns {
+  import wasi:sockets/ip-name-lookup@0.3.0;
+}
+
+package wasi:sockets@0.3.0 {
+  interface types {
+    type ipv4-address = tuple<u8, u8, u8, u8>;
+    type ipv6-address = tuple<u16, u16, u16, u16, u16, u16, u16, u16>;
+
+    variant ip-address {
+      ipv4(ipv4-address),
+      ipv6(ipv6-address),
+    }
+  }
+
+  interface ip-name-lookup {
+    use types.{ip-address};
+
+    variant error-code {
+      access-denied,
+      invalid-argument,
+      name-unresolvable,
+      temporary-resolver-failure,
+      permanent-resolver-failure,
+      other(option<string>),
+    }
+
+    resolve-addresses: async func(name: string) -> result<list<ip-address>, error-code>;
+  }
+}
