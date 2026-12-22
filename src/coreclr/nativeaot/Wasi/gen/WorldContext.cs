@@ -102,6 +102,9 @@ namespace ILCompiler.WitGenerator
         public Container WorldExports { get; }
         public List<Container> Containers { get; } = new List<Container>();
 
+        /// <summary>What writes the containers, to find the functions for a stream or future.</summary>
+        public List<ContainerEmitter> Emitters { get; } = new List<ContainerEmitter>();
+
         private static bool IsEmitted(WitTypeDefinition type) => type.Kind is not (WitDefinitionKind.Use or WitDefinitionKind.Alias);
 
         /// <summary>Returns where the type of a definition is, for a use of it in an import or an export.</summary>

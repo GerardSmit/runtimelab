@@ -35,7 +35,9 @@ namespace ILCompiler.WitGenerator
         Flags,
         Own,
         Borrow,
-        /// <summary>Asynchronous types, and those that the specification does not have as stable.</summary>
+        Stream,
+        Future,
+        /// <summary>Types that the specification does not have as stable.</summary>
         Unsupported,
     }
 
@@ -44,6 +46,9 @@ namespace ILCompiler.WitGenerator
     {
         public const int MaxFlatParameters = 16;
         public const int MaxFlatResults = 1;
+
+        /// <summary>The number of parameters of an async import. Its results are always in memory.</summary>
+        public const int MaxFlatAsyncParameters = 4;
 
         private AbiType(AbiKind kind, WitTypeDefinition? definition, AbiType?[] elements)
         {
@@ -66,6 +71,8 @@ namespace ILCompiler.WitGenerator
                 case AbiKind.Char:
                 case AbiKind.Own:
                 case AbiKind.Borrow:
+                case AbiKind.Stream:
+                case AbiKind.Future:
                     SetScalar(4, 'i');
                     break;
                 case AbiKind.S64:
@@ -128,7 +135,8 @@ namespace ILCompiler.WitGenerator
 
         /// <summary>
         /// The fields of a record, the elements of a tuple, the element of a list, or the payloads of the cases, which are null
-        /// for the ones without: an option has the cases none and some, a result ok and error.
+        /// for the ones without: an option has the cases none and some, a result ok and error. The element of a stream or future, which
+        /// can be null.
         /// </summary>
         public AbiType?[] Elements { get; }
 
@@ -170,6 +178,28 @@ namespace ILCompiler.WitGenerator
         public bool Contains(Func<AbiType, bool> condition) =>
             condition(this) || Elements.Any(element => element is not null && element.Contains(condition));
 
+        /// <summary>Whether it is, or contains, a stream or future.</summary>
+        public bool HasChannels => Contains(type => type.Kind is AbiKind.Stream or AbiKind.Future);
+
+        /// <summary>The streams and futures in the type, in the order in which the functions for them are numbered.</summary>
+        public IEnumerable<AbiType> GetChannels()
+        {
+            foreach (AbiType? element in Elements)
+            {
+                if (element is not null)
+                {
+                    foreach (AbiType channel in element.GetChannels())
+                    {
+                        yield return channel;
+                    }
+                }
+            }
+            if (Kind is AbiKind.Stream or AbiKind.Future)
+            {
+                yield return this;
+            }
+        }
+
         public bool IsSupported => !Contains(type => type.Kind == AbiKind.Unsupported);
 
         public static AbiType Create(WitType type)
@@ -186,6 +216,11 @@ namespace ILCompiler.WitGenerator
                 case WitTypeKind.List:
                     kind = AbiKind.List;
                     elements = new AbiType?[] { Create(type.Arguments[0]!) };
+                    break;
+                case WitTypeKind.Stream:
+                case WitTypeKind.Future:
+                    kind = type.Kind == WitTypeKind.Stream ? AbiKind.Stream : AbiKind.Future;
+                    elements = new[] { type.Arguments[0] is WitType argument ? Create(argument) : null };
                     break;
                 case WitTypeKind.Option:
                     kind = AbiKind.Option;

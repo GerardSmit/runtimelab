@@ -2,9 +2,6 @@
   "node": {
     "version": "v20.2.0"
   },
-  "wit-bindgen": {
-    "version": "0.64.1"
-  },
   "llvm": {
     "tag": "llvmorg-22.1.8",
     "commit": "ca7933e47d3a3451d81e72ac174dcb5aa28b59d1"
@@ -34,12 +31,6 @@
     "wasmtime-v48.0.12-x86_64-linux.tar.xz": "192000198d9ea5b543d4a4d8623fe222ac6648ee75537cb040a0677334d128d3",
     "wasmtime-v48.0.12-x86_64-macos.tar.xz": "42320b3f011b021031068cf2471293fff137734cae22b276f5322a68f627b9ce",
     "wasmtime-v48.0.12-x86_64-windows.zip": "65b62b3bddd56d13089a3f89e89beab526acf91e50edb6e3b5e54b21115161cb",
-    "wit-bindgen-0.64.1-aarch64-linux.tar.gz": "dd4c6cf02a35036fc6b84a719b8cc9b0e3df5ea0b3db929f6c749ff7fc944fe8",
-    "wit-bindgen-0.64.1-aarch64-macos.tar.gz": "ff775e30c86082a50060601d8944b4c84e6fa697cc468010d24acf353ea202c0",
-    "wit-bindgen-0.64.1-aarch64-windows.zip": "131b0e912805754bea55bb08a0c190d2f6c19cca0edd9cb606e23ab66bf780a1",
-    "wit-bindgen-0.64.1-x86_64-linux.tar.gz": "89a947e25c2d5916e58c5d26a9e5c1e075844c5002644b1c37cf81be62a2558f",
-    "wit-bindgen-0.64.1-x86_64-macos.tar.gz": "4c6aa31d61323a79fd9af7465b90ecf17514c6b6bc3d52079adc88c56a421604",
-    "wit-bindgen-0.64.1-x86_64-windows.zip": "faa2ea46b28c6b29dc4e26c399932791394fa22407e89bec553a581124292c90",
     "node-v20.2.0-darwin-arm64.tar.xz": "9c2e4d5b4b3b8dd8cfab718044d2484a604a116a3ccdfd6c3a0053d68137d215",
     "node-v20.2.0-darwin-x64.tar.xz": "e9ca46512de17de846747b328e059d42e202f6b37b4881170d575a2ea85ae648",
     "node-v20.2.0-linux-arm64.tar.xz": "4ff85df72645e17b3d6253fd8eb45d9cdbed7c68b416ac770adb2fd85ac67e3d",

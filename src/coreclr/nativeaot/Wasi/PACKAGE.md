@@ -7,7 +7,7 @@ Services of the WASI host for applications compiled by NativeAOT-LLVM to `wasi-w
 - `AddWasiConfig()` adds the values that the host passes through `wasi:config/store` to `IConfiguration`.
 - `WasiKeyValueCache` is an `IDistributedCache` over `wasi:keyvalue/store`.
 - `WasiAsync` connects the async functions of the component model to tasks, for imports and exports of an application for WASI preview 3 (`WasiVersion=p3`).
-- A source generator writes C# bindings for WIT files (`WasmWitBindings` items, with `WasmWitGenerator=true`).
+- A source generator writes C# bindings for WIT files (`WasmWitBindings` items).
 
 A component imports only the interfaces that the application calls. The interfaces are experimental and need WASI preview 2, or preview 3 for `WasiAsync`. On other platforms the calls throw `PlatformNotSupportedException`.
 

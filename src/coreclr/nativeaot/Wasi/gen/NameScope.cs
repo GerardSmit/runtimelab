@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using ILCompiler.Wit;
 
 #nullable enable
 
@@ -41,6 +42,23 @@ namespace ILCompiler.WitGenerator
             }
             return result;
         }
+
+        /// <summary>
+        /// Returns the name of a method for a function, in a type with the given name. C# does not allow a member with the name
+        /// of its type.
+        /// </summary>
+        public static string GetMethodName(WitFunction function, string typeName)
+        {
+            string name = ToPascalCase(function.Name) + (function.IsAsync ? "Async" : "");
+            return name == typeName ? "Invoke" : name;
+        }
+
+        /// <summary>
+        /// Returns the name of the method for the constructor or a static function of an exported resource, which are in the
+        /// interface of the exported functions.
+        /// </summary>
+        public static string GetStaticName(WitFunction function, string resource) =>
+            function.Kind == WitFunctionKind.Constructor ? "Create" + resource : resource + GetMethodName(function, "");
 
         /// <summary>"DNS-error-payload" is "DnsErrorPayload".</summary>
         public static string ToPascalCase(string name)

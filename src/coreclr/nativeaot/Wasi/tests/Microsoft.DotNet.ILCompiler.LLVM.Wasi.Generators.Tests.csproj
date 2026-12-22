@@ -14,7 +14,7 @@
     <!-- Test data, which the tests read from the output directory. -->
     <None Include="wasi\**\*.wit" LinkBase="wasi" CopyToOutputDirectory="PreserveNewest" />
     <None Include="snapshots\*" LinkBase="snapshots" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\Wit\*.cs" LinkBase="runtime" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Wit\*.cs;..\WasiAsync.cs" LinkBase="runtime" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(RepoRoot)docs\using-nativeaot\interop.md" LinkBase="docs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(RepoRoot)src\tests\nativeaot\SmokeTests\WitBindings\WitBindings.cs" LinkBase="smoke" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(RepoRoot)src\tests\nativeaot\SmokeTests\WitBindings\wit\world.wit" LinkBase="smoke" CopyToOutputDirectory="PreserveNewest" />

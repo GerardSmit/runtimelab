@@ -28,6 +28,7 @@ namespace ILCompiler.Wit
             Features = Get(2).Split(s_separators, StringSplitOptions.RemoveEmptyEntries);
             Namespace = Get(3);
             IsPublic = string.Equals(Get(4), "true", StringComparison.OrdinalIgnoreCase);
+            HasAsync = Get(5) == "p3";
         }
 
         /// <summary>The WIT file, or the directory of a package.</summary>
@@ -42,6 +43,9 @@ namespace ILCompiler.Wit
         /// <summary>The namespace in front of the ones of the packages, or an empty string.</summary>
         public string Namespace { get; }
         public bool IsPublic { get; }
+
+        /// <summary>Whether the application can have async functions, streams and futures: its WASI version is "p3".</summary>
+        public bool HasAsync { get; }
 
         public static IEnumerable<WitWorldReference> Parse(string text) =>
             text.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Trim().Length != 0).Select(line => new WitWorldReference(line.Split('\t')));

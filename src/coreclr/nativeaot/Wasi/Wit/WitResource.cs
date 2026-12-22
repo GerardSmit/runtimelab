@@ -94,6 +94,13 @@ namespace System.Runtime.InteropServices.Wasi
             return handle;
         }
 
+        // Undoes TakeHandle, when the handle did not reach the other side.
+        internal void TakeBack(int handle)
+        {
+            _handle = handle;
+            GC.ReRegisterForFinalize(this);
+        }
+
         /// <summary>Drops the handle.</summary>
         public void Dispose()
         {
@@ -188,9 +195,10 @@ namespace System.Runtime.InteropServices.Wasi
 
         /// <summary>Returns the object of a handle that the component owns from now on.</summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
-        public static WitExportedResource FromHandle(int handle, int representation)
+        public static WitExportedResource FromHandle(int handle, int representation) => FromHandle(FromRepresentation(representation), handle);
+
+        internal static WitExportedResource FromHandle(WitExportedResource resource, int handle)
         {
-            WitExportedResource resource = FromRepresentation(representation);
             resource._handle = handle;
             return resource;
         }

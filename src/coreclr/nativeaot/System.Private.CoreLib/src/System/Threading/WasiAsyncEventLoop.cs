@@ -29,7 +29,10 @@ namespace System.Threading
 
         // Turns the result of a call to an async import (its "[async-lower]" function) into a task. The memory of the
         // parameters and of the results has to stay valid until the task completes.
-        internal static Task AwaitSubtask(int status, CancellationToken cancellationToken)
+        internal static Task AwaitSubtask(int status, CancellationToken cancellationToken) => AwaitSubtask(status, cancellationToken, null);
+
+        // Calls notStarted when the call was cancelled before it took its parameters: the caller still has the handles in them.
+        internal static Task AwaitSubtask(int status, CancellationToken cancellationToken, Action? notStarted)
         {
             SubtaskState state = (SubtaskState)(status & 0xF);
             int handle = status >>> 4;
@@ -40,7 +43,7 @@ namespace System.Threading
                 return Task.CompletedTask;
             }
 
-            var subtask = new Subtask(handle);
+            var subtask = new Subtask(handle, notStarted);
             subtask.Register(cancellationToken);
             return subtask.Task;
         }
@@ -330,14 +333,16 @@ namespace System.Threading
         private sealed class Subtask : Waitable
         {
             private readonly TaskCompletionSource _completion = new();
+            private readonly Action? _notStarted;
             private CancellationToken _cancellationToken;
             private CancellationTokenRegistration _cancellationRegistration;
             private bool _completed;
             private bool _abandoned;
 
-            internal Subtask(int handle)
+            internal Subtask(int handle, Action? notStarted = null)
                 : base(handle)
             {
+                _notStarted = notStarted;
                 Join();
             }
 
@@ -399,6 +404,10 @@ namespace System.Threading
                 if (_abandoned)
                 {
                     return;
+                }
+                if (state == SubtaskState.CancelledBeforeStarted)
+                {
+                    _notStarted?.Invoke();
                 }
 
                 if (state == SubtaskState.Returned)

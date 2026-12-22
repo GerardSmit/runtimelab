@@ -16,9 +16,6 @@
     <DefineConstants>$(DefineConstants);PART_$(Part.ToUpperInvariant())</DefineConstants>
   </PropertyGroup>
 
-  <PropertyGroup>
-    <WasmWitGenerator>true</WasmWitGenerator>
-  </PropertyGroup>
   <ItemGroup Condition="'$(Part)' == 'Wit'">
     <WasmWitBindings Include="wit" />
   </ItemGroup>
