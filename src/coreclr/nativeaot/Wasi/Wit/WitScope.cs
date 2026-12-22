@@ -5,7 +5,10 @@
 
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace System.Runtime.InteropServices.Wasi
 {
@@ -26,6 +29,11 @@ namespace System.Runtime.InteropServices.Wasi
         private int _available;
         private List<WitResource>? _borrowed;
         private WitResource[]? _origins;
+        // For async functions.
+        private List<WitCopy>? _copies;
+        private List<WitCopy>? _runningCopies;
+        private List<(object Resource, int Handle)>? _given;
+        private List<object>? _kept;
 
         /// <summary>Allocates memory that <see cref="Free"/>, or <see cref="FreeResult"/> for a result, frees.</summary>
         public nint Allocate(int size, int alignment)
@@ -57,7 +65,14 @@ namespace System.Runtime.InteropServices.Wasi
         public void Free()
         {
             FreeBlocks(_blocks);
-            this = default;
+            ForgetBlocks();
+        }
+
+        private void ForgetBlocks()
+        {
+            _blocks = null;
+            _next = null;
+            _available = 0;
         }
 
         /// <summary>
@@ -67,7 +82,7 @@ namespace System.Runtime.InteropServices.Wasi
         public int ReturnResult(nint result)
         {
             *(byte**)(result - HeaderSize) = _blocks;
-            this = default;
+            ForgetBlocks();
             return (int)result;
         }
 
@@ -189,6 +204,96 @@ namespace System.Runtime.InteropServices.Wasi
                     }
                 }
                 _borrowed = null;
+            }
+        }
+
+        /// <summary>Keeps an object, with the handle that it owns, until an async call ends.</summary>
+        public void Keep(object value) => (_kept ??= new List<object>()).Add(value);
+
+        /// <summary>Passes on the ownership of a resource, unless the other side does not take it.</summary>
+        public int Give(WitResource resource)
+        {
+            int handle = resource.TakeHandle();
+            (_given ??= new List<(object, int)>()).Add((resource, handle));
+            return handle;
+        }
+
+        /// <summary>Passes on the ownership of a resource of the application. It is disposed if the other side does not take it.</summary>
+        public int Give(WitExportedResource resource)
+        {
+            int handle = resource.TakeHandle();
+            (_given ??= new List<(object, int)>()).Add((resource, handle));
+            return handle;
+        }
+
+        /// <summary>Passes on a <c>stream&lt;u8&gt;</c>.</summary>
+        public int Pass(WitChannel channel, Stream source) => Pass(new WitByteCopy(channel, source));
+
+        /// <summary>Passes on a <c>stream</c>.</summary>
+        public int Pass<T>(WitChannel<T> channel, IAsyncEnumerable<T> source) => Pass(new WitItemCopy<T>(channel, source));
+
+        /// <summary>Passes on a <c>future</c>.</summary>
+        public int Pass<T>(WitChannel<T> channel, Task<T> source) => Pass(new WitValueCopy<T>(channel, source));
+
+        /// <summary>Passes on a <c>future</c> without a value.</summary>
+        public int Pass(WitChannel<ValueTuple> channel, Task source) => Pass(new WitValueCopy<ValueTuple>(channel, source.ContinueWith(static task =>
+        {
+            task.GetAwaiter().GetResult();
+            return default(ValueTuple);
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default)));
+
+        private int Pass(WitCopy copy)
+        {
+            (_copies ??= new List<WitCopy>()).Add(copy);
+            return copy.Readable;
+        }
+
+        internal readonly bool HasCopies => _copies is not null;
+
+        /// <summary>Starts to write the streams and futures that were passed on, and returns when they end, or null without any.</summary>
+        public Task? RunCopies(CancellationToken cancellationToken = default)
+        {
+            List<WitCopy>? copies = _copies;
+            if (copies is null)
+            {
+                return null;
+            }
+            _copies = null;
+            _runningCopies = copies;
+            Task[] tasks = new Task[copies.Count];
+            for (int i = 0; i < tasks.Length; i++)
+            {
+                tasks[i] = copies[i].RunAsync(cancellationToken);
+            }
+            Task result = Task.WhenAll(tasks);
+            WitCall.OnCopiesStarted(result);
+            return result;
+        }
+
+        /// <summary>Takes back what was passed on, when the other side did not take it.</summary>
+        internal readonly void TakeBack()
+        {
+            // A call that waits until the other side accepts it already runs its copies.
+            if ((_copies ?? _runningCopies) is List<WitCopy> copies)
+            {
+                foreach (WitCopy copy in copies)
+                {
+                    copy.DropReadable();
+                }
+            }
+            if (_given is not null)
+            {
+                foreach ((object resource, int handle) in _given)
+                {
+                    if (resource is WitResource imported)
+                    {
+                        imported.TakeBack(handle);
+                    }
+                    else
+                    {
+                        WitExportedResource.FromHandle((WitExportedResource)resource, handle).Dispose();
+                    }
+                }
             }
         }
 

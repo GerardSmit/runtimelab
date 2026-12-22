@@ -60,6 +60,42 @@ namespace System.Threading
             }
         }
 
+        // The reads of exports that ended, and those that synchronous exports asked for.
+        private static readonly Dictionary<int, Copy> s_stoppedReads = new();
+
+        // TODO-LLVM: stops the reads that an export started before it ends, and starts them again in the next one; remove
+        // once wasmtime keeps the thread of a pending read, or stores a value without it (48.0.12 does neither). See issue #681.
+        //
+        // Otherwise the host fails when a value arrives after the export: it makes the thread that started the read the
+        // current one, to allocate memory. Nobody may be waiting for the value, so a read does not keep the export alive.
+        // It stays stopped on purpose until another export runs: without one, no code of the component could get the value.
+        // The code that awaits a read does not run here. Main is no such export, and has a single task until its end.
+        private static void StopReads(ExportTask export)
+        {
+            List<Copy>? reads = null;
+            foreach (Waitable waitable in s_waitables.Values)
+            {
+                if (waitable is Copy copy && copy.Reader == export)
+                {
+                    (reads ??= new List<Copy>()).Add(copy);
+                }
+            }
+            reads?.ForEach(static read => read.Stop());
+        }
+
+        private static void RestartReads()
+        {
+            if (s_stoppedReads.Count != 0)
+            {
+                Copy[] reads = [.. s_stoppedReads.Values];
+                s_stoppedReads.Clear();
+                foreach (Copy read in reads)
+                {
+                    read.Restart();
+                }
+            }
+        }
+
         // A blocking wait of one export cannot wait for the same set as the driver, since the host would call the driver
         // for the event, and that only runs once the wait is over. It takes the waitables with it for the time of the wait.
         // Returns the waitable set to give them back to, or 0 when there is nothing to do.
@@ -162,6 +198,7 @@ namespace System.Threading
                 s_canWait = true;
                 try
                 {
+                    RestartReads();
                     if (start is not null)
                     {
                         // An exception that the method throws at once comes out here, like one of the task in ReturnResult.
@@ -287,15 +324,17 @@ namespace System.Threading
             private void Exit()
             {
                 s_exports.Remove(_id);
+                StopReads(this);
                 if (s_driver == this)
                 {
                     s_driver = null;
                 }
-                if (s_driver is null || HasWork)
+                if (s_driver is null || HasWork || s_stoppedReads.Count != 0)
                 {
-                    // The host does not wait for the waitables of the event loop anymore, or there is work left to run, so
-                    // another export has to. One that is not waiting is about to run, and does both itself. This also goes
-                    // for an export that was woken to take over and is done itself: it has to pass that on.
+                    // The host does not wait for the waitables of the event loop anymore, or there is work left to run or
+                    // a read to start again, so another export has to. One that is not waiting is about to run, and does
+                    // that itself. This also goes for an export that was woken to take over and is done itself: it has to
+                    // pass that on.
                     foreach (ExportTask other in s_exports.Values)
                     {
                         if (other._waiting)

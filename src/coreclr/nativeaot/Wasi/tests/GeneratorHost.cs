@@ -69,13 +69,13 @@ namespace ILCompiler.Wit.Tests
         }
 
         /// <summary>Runs the generator on one WIT file.</summary>
-        public static GeneratorRunResult Run(string wit, string source = "", bool compiles = true, string metadata = "") =>
-            Run(CreateFiles(wit, metadata), source, compiles);
+        public static GeneratorRunResult Run(string wit, string source = "", bool compiles = true, string world = "", string version = "p3") =>
+            Run(CreateFiles(wit, world, version), source, compiles);
 
-        public static AdditionalText[] CreateFiles(string wit, string metadata = "") => new AdditionalText[]
+        public static AdditionalText[] CreateFiles(string wit, string world = "", string version = "p3") => new AdditionalText[]
         {
             new TextFile("/app/world.wit", wit),
-            new TextFile("/app/obj/app.witbindings", "/app/world.wit\t" + metadata),
+            new TextFile("/app/obj/app.witbindings", $"/app/world.wit\t{world}\t\t\t\t{version}"),
         };
 
         public static WitSource[] ReadSources(string directory) => Directory.GetFiles(directory, "*.wit", SearchOption.AllDirectories)

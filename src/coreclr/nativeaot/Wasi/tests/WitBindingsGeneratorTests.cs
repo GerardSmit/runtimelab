@@ -23,7 +23,17 @@ namespace ILCompiler.Wit.Tests
         {
             string root = GeneratorHost.GetDataPath("wasi/" + version);
             // The exports are "run" and the handler of HTTP requests, which are async in 0.3.0.
-            string source = version == "0.3.0" ? "[WitExport] class Command : Wasi.Cli.IRun { } [WitExport] class Handler : Wasi.Http.IHandler { }" : """
+            string source = version == "0.3.0" ? """
+                [WitExport] class Command : Wasi.Cli.IRun { public static async System.Threading.Tasks.Task RunAsync(System.Threading.CancellationToken token) => throw new WitException(); }
+                [WitExport] class Handler : Wasi.Http.IHandler
+                {
+                    public static System.Threading.Tasks.Task<Wasi.Http.Types.Response> HandleAsync(Wasi.Http.Types.Request request, System.Threading.CancellationToken token)
+                    {
+                        (System.IO.Stream body, System.Threading.Tasks.Task<Wasi.Http.Types.Fields?> trailers) = Wasi.Http.Types.Request.ConsumeBody(request, System.Threading.Tasks.Task.CompletedTask);
+                        return System.Threading.Tasks.Task.FromResult(Wasi.Http.Types.Response.New(new Wasi.Http.Types.Fields(), body, trailers).Item1);
+                    }
+                }
+                """ : """
                 [WitExport] class Command : Wasi.Cli.IRun { public static void Run() { } }
                 [WitExport] class Handler : Wasi.Http.IIncomingHandler
                 {
@@ -32,10 +42,9 @@ namespace ILCompiler.Wit.Tests
                 }
                 """;
             IEnumerable<AdditionalText> files = GeneratorHost.ReadSources(root).Select(file => new TextFile(file.Path, file.Text))
-                .Append(new TextFile("/app/app.witbindings", $"{root}\tall\t\t\t"));
+                .Append(new TextFile("/app/app.witbindings", $"{root}\tall\t\t\t\t{(version == "0.3.0" ? "p3" : "p2")}"));
             GeneratorRunResult result = GeneratorHost.Run(files, Usings + source);
-            Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-            Assert.Equal(version == "0.3.0", result.Diagnostics.Any(diagnostic => diagnostic.Id == "WIT0002"));
+            Assert.Empty(result.Diagnostics);
         }
 
         [Fact]
@@ -44,7 +53,7 @@ namespace ILCompiler.Wit.Tests
             string text = File.ReadAllText(GeneratorHost.GetDataPath("docs/interop.md")).ReplaceLineEndings("\n");
             string GetBlock(string language)
             {
-                int section = text.IndexOf("### The source generator", StringComparison.Ordinal);
+                int section = text.IndexOf("## WIT bindings on WASI", StringComparison.Ordinal);
                 int start = text.IndexOf($"```{language}\n", section, StringComparison.Ordinal) + language.Length + 4;
                 return text.Substring(start, text.IndexOf("```", start, StringComparison.Ordinal) - start);
             }
@@ -123,11 +132,55 @@ namespace ILCompiler.Wit.Tests
         }
 
         [Fact]
-        public void LeavesOutAsyncFunctions()
+        public void LeavesOutUnsupportedFunctions()
         {
-            GeneratorRunResult result = GeneratorHost.Run("package a:b; interface i { f: async func(); g: func(s: stream<u8>); h: func(); } world w { import i; }",
+            GeneratorRunResult result = GeneratorHost.Run("package a:b; interface i { f: func(x: map<u8, string>); g: func(s: list<u8, 4>); h: func(); } world w { import i; }",
                 "class C { void M() => A.B.I.H(); }");
             Assert.Equal(new[] { "WIT0002", "WIT0002" }, result.Diagnostics.Select(diagnostic => diagnostic.Id));
+        }
+
+        // The host does not accept the async ABI for a function that is not async.
+        [Fact]
+        public void OnlyAsyncFunctionsGetTheAsyncAbi()
+        {
+            GeneratorRunResult result = GeneratorHost.Run("package a:b; interface i { f: async func() -> stream<u8>; g: func() -> stream<u8>; h: func(x: stream<u8>); } world w { export i; }",
+                Usings + "[WitExport] class C : A.B.II { public static System.Threading.Tasks.Task<System.IO.Stream> FAsync(System.Threading.CancellationToken token) => null!; public static System.IO.Stream G() => null!; public static void H(System.IO.Stream x) { } }");
+            Assert.Equal("WIT0007", Assert.Single(result.Diagnostics).Id);
+            string text = result.GeneratedSources.Single().SourceText.ToString();
+            Assert.Contains("\"[async-lift]a:b/i#f\"", text);
+            Assert.Contains("\"a:b/i#g\"", text);
+            Assert.Contains("\"a:b/i#h\"", text);
+        }
+
+        [Fact]
+        public void AsyncFunctionsNeedPreview3()
+        {
+            const string Wit = "package a:b; interface i { f: async func(); g: func(s: stream<u8>); h: func() -> list<future>; j: func(); } world w { import i; }";
+            Assert.Empty(GeneratorHost.Run(Wit).Diagnostics);
+            GeneratorRunResult result = GeneratorHost.Run(Wit, compiles: false, version: "p2");
+            Assert.Equal(new[] { "WIT0006", "WIT0006", "WIT0006" }, result.Diagnostics.Select(diagnostic => diagnostic.Id));
+            Assert.All(result.Diagnostics, diagnostic => Assert.Contains("set the property WasiVersion to p3", diagnostic.GetMessage()));
+            Assert.Equal((0, 27), (result.Diagnostics[0].Location.GetLineSpan().StartLinePosition.Line, result.Diagnostics[0].Location.GetLineSpan().StartLinePosition.Character));
+        }
+
+        // The numbers of the streams and futures of a function, the inner ones first, as other generators of bindings have them.
+        [Fact]
+        public void NumbersStreamsAndFutures()
+        {
+            string text = GeneratorHost.Run("""
+                package a:b@1.0.0;
+                interface feed {
+                  record price { product: string, cents: u32 }
+                  record wrap { s: stream<price>, n: future<stream<u8>> }
+                  watch: func(products: list<string>, x: wrap) -> tuple<stream<price>, future, stream<u8>, future<result<u8, string>>>;
+                }
+                world w { import feed; }
+                """).GeneratedSources.Single(source => source.HintName == "A.B.Feed.g.cs").SourceText.ToString();
+            foreach (string name in new[] { "[stream-new-0]watch", "[async-lower][stream-read-1]watch", "[future-drop-writable-2]watch", "[future-new-4]watch", "[async-lower][future-write-6]watch" })
+            {
+                Assert.Contains($"\"a:b/feed@1.0.0\", EntryPoint = \"{name}\"", text);
+            }
+            Assert.DoesNotContain("-new-3]", text);
         }
 
         [Fact]
@@ -139,7 +192,7 @@ namespace ILCompiler.Wit.Tests
             {
                 new TextFile("/app/1.wit", First),
                 new TextFile("/app/2.wit", second),
-                new TextFile("/app/app.witbindings", $"/app/1.wit\n/app/2.wit\t\t\t{metadata}\t"),
+                new TextFile("/app/app.witbindings", $"/app/1.wit\n/app/2.wit\t\t\t{metadata}\t\tp3"),
             });
             Assert.Equal(new[] { "C.D.I.g.cs" }, Run(Second, "").GeneratedSources.Select(source => source.HintName));
             string other = Second.Replace("f: func()", "f: func(x: u8)");
@@ -192,7 +245,8 @@ namespace ILCompiler.Wit.Tests
         public void CompilesAllTypes()
         {
             string[] types = { "bool", "s8", "u8", "s16", "u16", "s32", "u32", "s64", "u64", "f32", "f64", "char", "string",
-                "e", "f", "big", "rec", "v", "r", "borrow<r>", "tuple<u8>", "tuple<u8, string, s64>" };
+                "e", "f", "big", "rec", "v", "r", "borrow<r>", "tuple<u8>", "tuple<u8, string, s64>",
+                "stream<u8>", "stream<rec>", "stream<r>", "stream", "future<string>", "future<result<r, v>>", "future<result>", "future", "holder" };
             List<string> functions = new List<string>();
             foreach (string type in types)
             {
@@ -201,6 +255,7 @@ namespace ILCompiler.Wit.Tests
                 {
                     string result = type == "borrow<r>" ? "" : $" -> {form}";
                     functions.Add($"f{functions.Count}: func(x: {form}, y: {form}){result};");
+                    functions.Add($"f{functions.Count}: async func(x: {form}, y: {form}){result};");
                 }
             }
             string wit = $$"""
@@ -211,22 +266,23 @@ namespace ILCompiler.Wit.Tests
                   flags big { {{string.Join(", ", Enumerable.Range(0, 32).Select(i => $"f{i}"))}} }
                   record rec { a: u8, b: string, c: option<list<u16>>, d: v }
                   variant v { a, b(u32), c(f32), d(f64), e(string), f(list<tuple<char, bool>>) }
+                  record holder { a: stream<string>, b: future<result<_, e>> }
                   resource r { constructor(v: v) -> result<r, v>; m: func(a: rec, b: rec, c: rec) -> result<tuple<r, u8>, e>; }
                   {{string.Join("\n", functions)}}
                 }
                 world w { import i; }
                 world x { export i; }
                 """;
-            Assert.Empty(GeneratorHost.Run(wit, metadata: "w").Diagnostics);
+            Assert.Empty(GeneratorHost.Run(wit, world: "w").Diagnostics);
 
             // The abstract class only needs the members when it is not abstract, so this takes them from the interface.
-            GeneratorRunResult exported = GeneratorHost.Run(wit, metadata: "x");
+            GeneratorRunResult exported = GeneratorHost.Run(wit, world: "x");
             string implementation = Usings + "[WitExport] class Implementation : A.B.II {" + string.Concat(
                 CSharpSyntaxTree.ParseText(exported.GeneratedSources.Single().SourceText).GetRoot().DescendantNodes()
                     .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
                     .Where(method => method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.AbstractKeyword)) && method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)))
                     .Select(method => "public static " + method.ReturnType + " " + method.Identifier + method.ParameterList + " => throw null!;\n")) + "}";
-            Assert.Empty(GeneratorHost.Run(wit, implementation, metadata: "x").Diagnostics);
+            Assert.All(GeneratorHost.Run(wit, implementation, world: "x").Diagnostics, diagnostic => Assert.Equal("WIT0007", diagnostic.Id));
         }
 
         [Theory]

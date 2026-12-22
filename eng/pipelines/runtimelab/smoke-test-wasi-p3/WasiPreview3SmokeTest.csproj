@@ -15,7 +15,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <WasmComponentTypeWit Include="world.wit" />
+    <WasmWitBindings Include="world.wit" />
   </ItemGroup>
 
   <ItemGroup>

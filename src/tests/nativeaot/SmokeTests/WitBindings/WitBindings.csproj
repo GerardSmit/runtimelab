@@ -13,7 +13,6 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <WasmWitGenerator>true</WasmWitGenerator>
     <LlvmWasiPackageDirectory>$(CoreClrProjectRoot)nativeaot/Wasi/buildTransitive/</LlvmWasiPackageDirectory>
     <!-- Overwrites memory before it is freed, see WitScope.cs. -->
     <DefineConstants>$(DefineConstants);WIT_FILL_FREED_MEMORY</DefineConstants>
@@ -43,6 +42,6 @@ cp WitBindingsDriver.mjs native/WitBindings.mjs
     <WasmWitBindings Include="wit" World="smoke" />
     <!-- What the package Microsoft.DotNet.ILCompiler.LLVM.Wasi has for an application: the generator and the classes it uses. -->
     <ProjectReference Include="$(CoreClrProjectRoot)nativeaot/Wasi/gen/Microsoft.DotNet.ILCompiler.LLVM.Wasi.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <Compile Include="$(CoreClrProjectRoot)nativeaot/Wasi/Wit/*.cs" />
+    <Compile Include="$(CoreClrProjectRoot)nativeaot/Wasi/Wit/*.cs;$(CoreClrProjectRoot)nativeaot/Wasi/WasiAsync.cs" />
   </ItemGroup>
 </Project>

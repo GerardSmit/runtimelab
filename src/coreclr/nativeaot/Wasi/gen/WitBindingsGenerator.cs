@@ -31,13 +31,19 @@ namespace ILCompiler.WitGenerator
         private static readonly DiagnosticDescriptor s_syntaxError = new DiagnosticDescriptor(
             "WIT0001", "Error in a WIT file", "{0}", "Wit", DiagnosticSeverity.Error, isEnabledByDefault: true);
         private static readonly DiagnosticDescriptor s_notSupported = new DiagnosticDescriptor(
-            "WIT0002", "WIT function is not supported", "The function '{0}' is left out: async functions, streams, futures, maps, fixed-length lists and error contexts are not supported yet", "Wit", DiagnosticSeverity.Warning, isEnabledByDefault: true);
+            "WIT0002", "WIT function is not supported", "The function '{0}' is left out: maps, lists with a fixed length and error contexts are not supported", "Wit", DiagnosticSeverity.Warning, isEnabledByDefault: true);
         private static readonly DiagnosticDescriptor s_notImplemented = new DiagnosticDescriptor(
             "WIT0003", "WIT export is not implemented", "The world '{0}' exports '{1}': implement '{2}' in a class with the attribute [WitExport]", "Wit", DiagnosticSeverity.Error, isEnabledByDefault: true);
         private static readonly DiagnosticDescriptor s_implementedTwice = new DiagnosticDescriptor(
             "WIT0004", "WIT export has more than one implementation", "'{0}' has more than one class with the attribute [WitExport]: {1}", "Wit", DiagnosticSeverity.Error, isEnabledByDefault: true);
         private static readonly DiagnosticDescriptor s_conflict = new DiagnosticDescriptor(
             "WIT0005", "WIT interface has two definitions", "Two of the WasmWitBindings items have a different '{0}'. Set the metadata Namespace of one of them.", "Wit", DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+        private static readonly DiagnosticDescriptor s_needsPreview3 = new DiagnosticDescriptor(
+            "WIT0006", "WIT function needs WASI preview 3", "The function '{0}' is async or has a stream or future, which only WASI preview 3 has: set the property WasiVersion to p3", "Wit", DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+        private static readonly DiagnosticDescriptor s_unfinishedResult = new DiagnosticDescriptor(
+            "WIT0007", "WIT export returns a stream without being async", "The export '{0}' returns a stream or future, but is not an async func: what is not written when it returns is only written while an async export of the component runs", "Wit", DiagnosticSeverity.Warning, isEnabledByDefault: true);
 
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
@@ -162,7 +168,7 @@ namespace ILCompiler.WitGenerator
 
             Dictionary<string, string> definitions = new Dictionary<string, string>();
             HashSet<string> exports = new HashSet<string>();
-            List<(Container Container, WorldContext Context, bool IsPublic)> containers = new List<(Container, WorldContext, bool)>();
+            List<(Container Container, WorldContext Context, WitWorldReference Reference)> containers = new List<(Container, WorldContext, WitWorldReference)>();
             foreach ((WitWorldReference reference, WitResolvedWorld world) in worlds)
             {
                 WorldContext worldContext = new WorldContext(world, package =>
@@ -174,6 +180,7 @@ namespace ILCompiler.WitGenerator
                 });
                 foreach (Container container in worldContext.Containers)
                 {
+                    worldContext.Emitters.Add(new ContainerEmitter(worldContext, container, reference.IsPublic));
                     if (container.Types.Count == 0 && container.Functions.Count == 0)
                     {
                         continue;
@@ -183,7 +190,7 @@ namespace ILCompiler.WitGenerator
                     if (!definitions.TryGetValue(container.QualifiedName, out string? other))
                     {
                         definitions.Add(container.QualifiedName, definition);
-                        containers.Add((container, worldContext, reference.IsPublic));
+                        containers.Add((container, worldContext, reference));
                     }
                     else if (other != definition)
                     {
@@ -192,12 +199,30 @@ namespace ILCompiler.WitGenerator
                 }
             }
 
-            foreach ((Container container, WorldContext worldContext, bool isPublic) in containers)
+            foreach ((Container container, WorldContext worldContext, WitWorldReference reference) in containers)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 foreach (WitFunction function in ContainerEmitter.GetUnsupportedFunctions(container))
                 {
                     outputs.Add(new Output(s_notSupported, function.Span, function.Name));
+                }
+
+                if (!reference.HasAsync)
+                {
+                    WitFunction[] asyncFunctions = ContainerEmitter.GetAsyncFunctions(container).ToArray();
+                    foreach (WitFunction function in asyncFunctions)
+                    {
+                        outputs.Add(new Output(s_needsPreview3, function.Span, function.Name));
+                    }
+                    if (asyncFunctions.Length != 0)
+                    {
+                        continue;
+                    }
+                }
+
+                foreach (WitFunction function in ContainerEmitter.GetFunctionsWithUnfinishedResults(container))
+                {
+                    outputs.Add(new Output(s_unfinishedResult, function.Span, function.Name));
                 }
 
                 string? implementation = null;
@@ -217,7 +242,7 @@ namespace ILCompiler.WitGenerator
                         outputs.Add(new Output(s_implementedTwice, container.Source.Span, container.QualifiedName, string.Join(", ", classes)));
                     }
                 }
-                outputs.Add(new Output(container.QualifiedName + ".g.cs", new ContainerEmitter(worldContext, container, isPublic, implementation).Emit()));
+                outputs.Add(new Output(container.QualifiedName + ".g.cs", worldContext.Emitters.Find(emitter => emitter.Container == container)!.Emit(implementation)));
             }
             return outputs.ToImmutable();
         }
