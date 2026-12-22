@@ -154,11 +154,14 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
         }
         elseif ($EntryFile)
         {
-            # A component that the host calls: the JS file starts the host and sends the requests.
+            # A module or component run by a JS file: one next to this script (the WASI of Node.js), or one that the application
+            # publishes, which starts the host and sends the requests.
             $Node = Get-NodeExecutable
-            $FileToRun = Join-Path $PublishDir $EntryFile
-            Write-Host "Running: $Node $FileToRun"
-            $Output = & $Node $FileToRun 2>&1 | ForEach-Object { "$_" }
+            $FileToRun = Join-Path $PSScriptRoot $EntryFile
+            if (!(Test-Path $FileToRun)) { $FileToRun = Join-Path $PublishDir $EntryFile }
+            $Module = Join-Path $PublishDir "$ProjectName.wasm"
+            Write-Host "Running: $Node $FileToRun $Module"
+            $Output = & $Node $FileToRun $Module 2>&1 | ForEach-Object { "$_" }
         }
         else
         {
@@ -297,6 +300,8 @@ else
     {
         # WASI emulates exceptions by default; WasmEnableExceptionHandling=true selects WebAssembly exceptions.
         Test-Application "smoke-test" "SmokeTest" -Variant "-wasm-eh" -PublishArgs "-p:WasmEnableExceptionHandling=true" -EhModel "wasm"
+        # WasiVersion=p1 makes a WASI preview 1 core module. Node.js only implements preview 1, so it runs nothing else.
+        Test-Application "smoke-test" "SmokeTest" "run-wasi-preview1.mjs" -Variant "-p1" -PublishArgs "-p:WasiVersion=p1"
     }
     if (!$IsNative -and $AppConfig -eq "Release")
     {
