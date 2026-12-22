@@ -9,6 +9,8 @@
 
     <IsPackable>true</IsPackable>
     <IsShipping>true</IsShipping>
+    <!-- A new package: there is no earlier release to validate it against. -->
+    <DisablePackageBaselineValidation>true</DisablePackageBaselineValidation>
     <PackageDescription>WASI host services for applications compiled by NativeAOT-LLVM: IConfiguration over wasi:config.</PackageDescription>
   </PropertyGroup>
 
