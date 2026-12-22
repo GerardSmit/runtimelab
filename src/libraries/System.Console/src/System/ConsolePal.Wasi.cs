@@ -114,9 +114,11 @@ namespace System
 
         public static void Clear() => throw new PlatformNotSupportedException();
         public static void SetCursorPosition(int left, int top) => throw new PlatformNotSupportedException();
-        public static bool IsInputRedirectedCore() => true;
-        public static bool IsOutputRedirectedCore() => true;
-        public static bool IsErrorRedirectedCore() => true;
+        // NAOT-LLVM: a stream is redirected unless it is a terminal. wasi-libc answers this from wasi:cli/terminal-stdin, terminal-stdout and terminal-stderr.
+        private static bool IsHandleRedirected(IntPtr fd) => !Interop.Sys.IsATty(fd);
+        public static bool IsInputRedirectedCore() => IsHandleRedirected(0);
+        public static bool IsOutputRedirectedCore() => IsHandleRedirected(1);
+        public static bool IsErrorRedirectedCore() => IsHandleRedirected(2);
 
         public static int BufferWidth
         {

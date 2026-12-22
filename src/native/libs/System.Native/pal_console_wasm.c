@@ -16,6 +16,9 @@
 #include <unistd.h>
 #include <poll.h>
 #include <signal.h>
+#if defined(TARGET_WASI) && defined(__wasip2__)
+#include <wasi/wasip2.h>
+#endif
 
 #ifdef DEBUG
 #define DEBUGNOTRETURN __attribute__((noreturn))
@@ -108,6 +111,28 @@ int32_t SystemNative_ReadStdin(void* buffer, int32_t bufferSize)
     return -1;
 #endif // !TARGET_WASI
 }
+
+#if defined(TARGET_WASI)
+// NAOT-LLVM: asynchronous reads of stdin wait on a pollable in the managed event loop.
+int32_t SystemNative_SubscribeStdin(void)
+{
+#if defined(__wasip2__)
+    // A pollable is a child of its stream, so the stream has to outlive it: keep one for the life of the process.
+    // wasi-libc reads descriptor 0 through a stream of its own; the host answers both from the same buffer.
+    static stdin_own_input_stream_t stream;
+    static bool initialized = false;
+    if (!initialized)
+    {
+        stream = stdin_get_stdin();
+        initialized = true;
+    }
+
+    return streams_method_input_stream_subscribe(streams_borrow_input_stream(stream)).__handle;
+#else
+    return -1;
+#endif
+}
+#endif
 
 int32_t SystemNative_GetSignalForBreak(void)
 {

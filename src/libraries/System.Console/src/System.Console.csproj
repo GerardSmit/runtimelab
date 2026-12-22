@@ -76,6 +76,11 @@
     <Compile Include="System\ConsolePal.Wasi.Stdin.Preview3.cs" />
     <Compile Include="$(CoreClrProjectRoot)nativeaot\BuildIntegration\WasiAsync.cs" Link="System\WasiAsync.cs" />
     <Compile Include="System\ConsolePal.Unix.ConsoleStream.cs" />
+    <!-- NAOT-LLVM: asynchronous reads of stdin wait on the event loop. -->
+    <Compile Include="System\ConsolePal.Wasi.Stdin.Llvm.cs" />
+    <!-- NAOT-LLVM: Console.IsOutputRedirected and its siblings ask isatty. -->
+    <Compile Include="$(CommonPath)Interop\Unix\System.Native\Interop.IsATty.cs"
+             Link="Common\Interop\Unix\Interop.IsATty.cs" />
     <!-- 
     <Compile Include="System\IO\SyncTextReader.Unix.cs" />
      -->
@@ -273,6 +278,8 @@
     <ProjectReference Include="$(LibrariesProjectRoot)System.Runtime.InteropServices\src\System.Runtime.InteropServices.csproj" />
     <ProjectReference Include="$(LibrariesProjectRoot)System.Text.Encoding.Extensions\src\System.Text.Encoding.Extensions.csproj" />
     <ProjectReference Include="$(LibrariesProjectRoot)System.Threading\src\System.Threading.csproj" />
+    <!-- NAOT-LLVM: the asynchronous reads of stdin on WASI reach the event loop through Thread. -->
+    <ProjectReference Include="$(LibrariesProjectRoot)System.Threading.Thread\src\System.Threading.Thread.csproj" Condition="'$(TargetPlatformIdentifier)' == 'wasi'" />
     <ProjectReference Include="$(LibrariesProjectRoot)Microsoft.Win32.Primitives\src\Microsoft.Win32.Primitives.csproj" />
   </ItemGroup>
 

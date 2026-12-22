@@ -22,3 +22,13 @@ On single-threaded `wasi-wasm`, a blocking wait on something that is not complet
   holds, and a wait ends only after the waits which started on top of it. `WaitHandle`, `Monitor.Wait` and `Thread.Sleep` don't
   run the event loop. The component model only allows waiting in `Main` and in async exports. Elsewhere, such as in a
   synchronous export of a library, a blocking wait throws `PlatformNotSupportedException`.
+
+## Console on WASI
+
+`Console.IsInputRedirected`, `Console.IsOutputRedirected` and `Console.IsErrorRedirected` report whether the standard stream is a terminal, which wasi-libc answers from `wasi:cli/terminal-stdin`, `terminal-stdout` and `terminal-stderr`. The window size (`Console.WindowWidth` and its siblings) and `Console.ReadKey` stay unsupported and throw `PlatformNotSupportedException`: WASI has no API for the size of a terminal and no raw terminal mode.
+
+Asynchronous reads of standard input (`Console.In.ReadLineAsync`, `ReadAsync` on `Console.OpenStandardInput()`) wait in the event loop on preview 2, so timers and requests continue. On preview 1 (`WasiVersion=p1`) they block it until there is input. `Console.ReadLine` blocks it on both. On preview 3 (`WasiVersion=p3`), standard input is a stream of `wasi:cli/stdin@0.3.0`: asynchronous reads wait in the event loop, and so does `Console.ReadLine` wherever a blocking wait is possible (see above). On all versions, writes to standard output and error are synchronous.
+
+## Dns on WASI
+
+`Dns.GetHostAddresses`, `Dns.GetHostEntry` and their asynchronous and `Begin`/`End` forms resolve host names with `wasi:sockets/ip-name-lookup`, through the `getaddrinfo` of wasi-libc. The host has to allow it (`wasmtime run -S allow-ip-name-lookup`). The asynchronous forms run on the event loop and block it while the lookup runs. That includes preview 3, where `getaddrinfo` still waits with the preview 2 interface: timers, requests and other async exports stop until the lookup ends. A reverse lookup (`Dns.GetHostEntry(IPAddress)`, `Dns.GetHostByAddress`) throws `PlatformNotSupportedException`, because WASI has no API to resolve an address to a name. `DnsResolver` is not available.

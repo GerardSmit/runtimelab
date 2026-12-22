@@ -201,6 +201,50 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     }
 }
 
+# Runs the published smoke test again in the mode which reads stdin asynchronously. It writes "TIMER" once a timer has
+# fired while the read was pending; only then does it get its input.
+function Test-AsyncStdin([string]$Wasm)
+{
+    $Start = [System.Diagnostics.ProcessStartInfo]::new("wasmtime")
+    foreach ($Argument in "run", "-S", "http", $Wasm, "stdin") { $Start.ArgumentList.Add($Argument) }
+    $Start.RedirectStandardInput = $true
+    $Start.RedirectStandardOutput = $true
+    $Start.StandardInputEncoding = [System.Text.UTF8Encoding]::new($false)
+
+    Write-Host "Running: wasmtime run -S http $Wasm stdin"
+    $Process = [System.Diagnostics.Process]::Start($Start)
+    try
+    {
+        $Passed = $false
+        while ($true)
+        {
+            $Line = $Process.StandardOutput.ReadLineAsync()
+            if (!$Line.Wait([TimeSpan]::FromSeconds(60)))
+            {
+                Write-Error "Reading stdin asynchronously timed out"
+            }
+            if ($null -eq $Line.Result) { break }
+
+            Write-Host $Line.Result
+            if ($Line.Result -eq "TIMER")
+            {
+                $Process.StandardInput.WriteLine("hello")
+                $Process.StandardInput.Close()
+            }
+            if ($Line.Result -eq "PASSED") { $Passed = $true }
+        }
+
+        if (!$Passed)
+        {
+            Write-Error "Reading stdin asynchronously failed"
+        }
+    }
+    finally
+    {
+        if (!$Process.HasExited) { $Process.Kill() }
+    }
+}
+
 # Publishes the server project of a Blazor Web App, on the .NET of the host. The client project, which it references, is
 # compiled by NativeAOT-LLVM, and the server prerenders the components of the client and serves it. The test of the
 # server (run-in-browser.mjs) starts it and drives the page in a headless Chrome.
@@ -324,6 +368,10 @@ else
     }
     # Native LLVM targets dehydrate data like regular NativeAOT: on Windows only when the project asks for it, which this one does.
     Test-Application "smoke-test" "SmokeTest" -Dehydrated $IsNative
+    if ($TargetOS -eq "wasi")
+    {
+        Test-AsyncStdin (Join-Path $WorkDir "publish" "smoke-test" "SmokeTest.wasm")
+    }
     if ($TargetOS -eq "browser")
     {
         # WasmEnableExceptionHandling=false selects the C++ exception model of Emscripten instead of the default, WebAssembly exceptions.
