@@ -224,6 +224,7 @@ jobs:
           target-os: wasi
           install-dir: ${{ runner.temp }}/wasi-tools
           test-tools: 'true'
+          wasmtime-p3: 'true'
 
       - name: Test browser and WASI packages including runtime async
         shell: pwsh

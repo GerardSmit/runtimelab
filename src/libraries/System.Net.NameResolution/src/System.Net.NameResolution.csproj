@@ -6,6 +6,11 @@
     <UseCompilerGeneratedDocXmlFile>false</UseCompilerGeneratedDocXmlFile>
   </PropertyGroup>
 
+  <!-- NAOT-LLVM -->
+  <PropertyGroup Condition="$(TargetFramework.EndsWith('-wasi'))">
+    <DefineConstants>$(DefineConstants);TARGET_WASI</DefineConstants>
+  </PropertyGroup>
+
   <!-- DesignTimeBuild requires all the TargetFramework Derived Properties to not be present in the first property group. -->
   <PropertyGroup>
     <TargetPlatformIdentifier>$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</TargetPlatformIdentifier>
@@ -136,6 +141,8 @@
              Link="Common\Interop\Unix\System.Native\Interop.ErrNo.cs"/>
 
     <Compile Include="System\Net\NameResolutionPal.Unix.cs" />
+    <!-- NAOT-LLVM: asynchronous lookups wait in the event loop. -->
+    <Compile Include="System\Net\NameResolutionPal.Wasi.Llvm.cs" />
     <Compile Include="System\Net\DnsResolverPal.Unsupported.cs" />
     <Compile Include="$(CommonPath)System\Net\InteropIPAddressExtensions.Unix.cs"
              Link="Common\System\Net\InteropIPAddressExtensions.Unix.cs" />
@@ -175,6 +182,8 @@
     <ProjectReference Include="$(LibrariesProjectRoot)System.Threading\src\System.Threading.csproj" />
     <ProjectReference Include="$(LibrariesProjectRoot)System.Threading.Overlapped\src\System.Threading.Overlapped.csproj" />
     <ProjectReference Include="$(LibrariesProjectRoot)System.Threading.ThreadPool\src\System.Threading.ThreadPool.csproj" />
+    <!-- NAOT-LLVM: asynchronous lookups on WASI reach the event loop through Thread. -->
+    <ProjectReference Include="$(LibrariesProjectRoot)System.Threading.Thread\src\System.Threading.Thread.csproj" Condition="'$(TargetPlatformIdentifier)' == 'wasi'" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'unix'">

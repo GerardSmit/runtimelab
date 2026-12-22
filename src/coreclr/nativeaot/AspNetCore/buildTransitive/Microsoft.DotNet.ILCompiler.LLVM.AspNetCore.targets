@@ -13,7 +13,8 @@
   <Target Name="_AddWasiHttpServerWit" AfterTargets="SetupOSSpecificProps"
           Condition="'$(WasiAspNetCoreServer)' == 'true' and '$(RuntimeIdentifier)' == 'wasi-wasm'">
     <ItemGroup>
-      <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiHttpServer.wit" />
+      <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiHttpServer.wit" Condition="'$(WasiVersion)' != 'p3'" />
+      <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiHttpServer.Preview3.wit" Condition="'$(WasiVersion)' == 'p3'" />
     </ItemGroup>
   </Target>
 </Project>

@@ -79,8 +79,14 @@ namespace System.Threading.Tests
             Assert.True(semaphore.Wait(0, CancellationToken.None));
 
             Assert.False(semaphore.Wait(0));
+#if WASI_PREVIEW3 // NAOT-LLVM: a blocking wait runs the event loop of WASI preview 3.
+            Assert.False(semaphore.Wait(1));
+            Task.Delay(1).ContinueWith(_ => semaphore.Release());
+            semaphore.Wait();
+#else
             Assert.Throws<PlatformNotSupportedException>(() => semaphore.Wait(1));
             Assert.Throws<PlatformNotSupportedException>(() => semaphore.Wait());
+#endif
         }
 
         [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsMultithreadingSupported))]

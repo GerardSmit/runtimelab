@@ -79,8 +79,14 @@ namespace System.Threading.Tests
             using ManualResetEventSlim unsetEvent = new(false);
             Assert.False(unsetEvent.Wait(0));
             Assert.False(unsetEvent.Wait(TimeSpan.Zero));
+#if WASI_PREVIEW3 // NAOT-LLVM: a blocking wait runs the event loop of WASI preview 3.
+            Assert.False(unsetEvent.Wait(1));
+            Task.Delay(1).ContinueWith(_ => unsetEvent.Set());
+            unsetEvent.Wait();
+#else
             Assert.Throws<PlatformNotSupportedException>(() => unsetEvent.Wait(1));
             Assert.Throws<PlatformNotSupportedException>(() => unsetEvent.Wait());
+#endif
         }
 
         // Tests timeout on an event that is never set.

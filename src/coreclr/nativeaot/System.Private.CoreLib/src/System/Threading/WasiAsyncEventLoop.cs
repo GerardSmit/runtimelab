@@ -171,8 +171,23 @@ namespace System.Threading
         internal static void OnMainStarting() => s_canWait = true;
         internal static void OnMainEnded() => s_canWait = false;
 
-        internal static bool Wait(Task task, int millisecondsTimeout, CancellationToken cancellationToken) =>
-            RunUntil(task, static state => ((Task)state).IsCompleted, millisecondsTimeout, cancellationToken);
+        internal static bool Wait(Task task, int millisecondsTimeout, CancellationToken cancellationToken)
+        {
+            if (WasiBlockingWait.IsSupported && WasiBlockingWait.OnWait(task, millisecondsTimeout) is Action onTurn)
+            {
+                return RunUntil(task, state =>
+                {
+                    if (((Task)state).IsCompleted)
+                    {
+                        return true;
+                    }
+                    onTurn();
+                    return false;
+                }, millisecondsTimeout, cancellationToken);
+            }
+
+            return RunUntil(task, static state => ((Task)state).IsCompleted, millisecondsTimeout, cancellationToken);
+        }
 
         internal static bool Wait(ManualResetEventSlim resetEvent, int millisecondsTimeout, CancellationToken cancellationToken) =>
             RunUntil(resetEvent, static state => ((ManualResetEventSlim)state).IsSet, millisecondsTimeout, cancellationToken);

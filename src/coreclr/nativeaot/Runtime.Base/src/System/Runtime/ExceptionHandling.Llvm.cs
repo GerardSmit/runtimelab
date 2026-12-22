@@ -740,8 +740,9 @@ namespace System.Runtime
             public readonly nuint GetClauseInfo(nuint index, EHClause* pClause = null)
             {
                 Debug.Assert(IsCatchUnwindIndex(index));
-                nuint largeFormatEntrySize = (nuint)(sizeof(uint) + sizeof(void*));
-                nuint smallFormatEntrySize = (nuint)(sizeof(byte) + sizeof(void*));
+                nuint valueSize = (nuint)PreciseVirtualUnwindInfo.PointerSize;
+                nuint largeFormatEntrySize = sizeof(uint) + valueSize;
+                nuint smallFormatEntrySize = sizeof(byte) + valueSize;
 
                 nuint zeroBasedIndex = index - UnwindIndexBase;
                 nuint metadata = _isLargeFormat
@@ -750,9 +751,10 @@ namespace System.Runtime
 
                 if (pClause != null)
                 {
-                    nuint value = _isLargeFormat
-                        ? Unsafe.ReadUnaligned<nuint>(_pEHTable + zeroBasedIndex * largeFormatEntrySize + sizeof(uint))
-                        : Unsafe.ReadUnaligned<nuint>(_pEHTable + zeroBasedIndex * smallFormatEntrySize + sizeof(byte));
+                    byte* pValue = _isLargeFormat
+                        ? _pEHTable + zeroBasedIndex * largeFormatEntrySize + sizeof(uint)
+                        : _pEHTable + zeroBasedIndex * smallFormatEntrySize + sizeof(byte);
+                    nuint value = PreciseVirtualUnwindInfo.ReadPointer(pValue);
 
                     if ((metadata & MetadataFilter) != 0)
                     {
@@ -887,6 +889,16 @@ namespace System.Runtime
     {
         private static nuint GetUnwindInfoViaAbsoluteValueLimit() => /* This value will be substituted by the ILC. */ 0;
 
+        // Relative offsets where supported: the data is byte-packed and Mach-O cannot fix up unaligned pointers.
+        internal static int PointerSize => MethodTable.SupportsRelativePointers ? sizeof(int) : sizeof(void*);
+
+        internal static nuint ReadPointer(byte* pField)
+        {
+            return MethodTable.SupportsRelativePointers
+                ? (nuint)(pField + Unsafe.ReadUnaligned<int>(pField))
+                : Unsafe.ReadUnaligned<nuint>(pField);
+        }
+
         public static int Parse(byte* pUnwindInfo, uint* pShadowFrameSize = null, void** pFunctionPointer = null, void** ppEHInfo = null, bool* pHasStackTraceIp = null, void*** ppCallSiteTable = null)
         {
             Debug.Assert(GetUnwindInfoViaAbsoluteValueLimit() > 0);
@@ -955,8 +967,8 @@ namespace System.Runtime
             void* functionPointer = null;
             if ((smallShadowFrameSizeAndFlags & HasFunctionPointerFlag) != 0)
             {
-                functionPointer = (void*)Unsafe.ReadUnaligned<nuint>(pCurrent);
-                pCurrent += sizeof(void*);
+                functionPointer = (void*)ReadPointer(pCurrent);
+                pCurrent += PointerSize;
             }
             if (pFunctionPointer != null)
             {
@@ -986,8 +998,8 @@ namespace System.Runtime
                 }
                 if ((smallEHInfoSizeAndExtendedFlags & HasCallSitesExtendedFlag) != 0)
                 {
-                    pCallSiteTable = (void**)Unsafe.ReadUnaligned<nuint>(pCurrent);
-                    pCurrent += sizeof(void*);
+                    pCallSiteTable = (void**)ReadPointer(pCurrent);
+                    pCurrent += PointerSize;
                 }
                 hasStackTraceIp = (smallEHInfoSizeAndExtendedFlags & IsHiddenExtendedFlag) == 0;
             }

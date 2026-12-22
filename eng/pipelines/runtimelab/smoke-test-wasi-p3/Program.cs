@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices.Wasi;
 using System.Text;
 using System.Threading;
@@ -17,6 +18,10 @@ using Wasi.Clocks;
 internal static class Program
 {
     private const int Pass = 100;
+
+    // How code that is not an async Main, such as an export, runs the event loop of upstream .NET.
+    [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "PollWasiEventLoopUntilResolved")]
+    private static extern T PollWasiEventLoopUntilResolved<T>(Thread? thread, Task<T> mainTask);
 
     private static async Task<int> Main(string[] args)
     {
@@ -294,6 +299,7 @@ internal static class Program
         }
         Check(GetValue().Result == 5, "Task.Result");
         Check(GetValue().GetAwaiter().GetResult() == 5, "GetAwaiter().GetResult()");
+        Check(PollWasiEventLoopUntilResolved(null, GetValue()) == 5, "PollWasiEventLoopUntilResolved");
         Task.WaitAll(GetValue(), Task.Delay(10));
         Task[] any = [Task.Delay(10_000), Task.Delay(10)];
         Check(Task.WaitAny(any) == 1, "Task.WaitAny");

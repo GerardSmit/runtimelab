@@ -10,6 +10,8 @@
     <CLRTestTargetUnsupported Condition="('$(TargetsWasm)' == 'true' and '$(WasmEnableThreads)' != 'true') or ('$(TargetsWasm)' != 'true' and '$(NativeCodeGen)' != 'llvm')">true</CLRTestTargetUnsupported>
     <InvariantGlobalization>true</InvariantGlobalization>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- For the stack of a trap. -->
+    <WasmKeepFunctionNames>true</WasmKeepFunctionNames>
   </PropertyGroup>
 
   <ItemGroup>

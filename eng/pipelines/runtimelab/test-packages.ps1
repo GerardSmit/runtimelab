@@ -462,6 +462,8 @@ else
     {
         # The same application on the server of the WASI host (WasiAspNetCoreServer), in "wasmtime serve".
         Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-wasmtime.mjs" -Variant "-serve" -PublishArgs "-p:WasiAspNetCoreServer=true"
+        # On WASI preview 3, one instance handles requests at the same time.
+        Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-wasmtime-p3.mjs" -Variant "-serve-p3" -PublishArgs @("-p:WasiAspNetCoreServer=true", "-p:WasiVersion=p3")
     }
     if ($IsNative)
     {

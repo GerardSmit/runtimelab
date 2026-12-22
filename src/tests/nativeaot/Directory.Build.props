@@ -16,5 +16,7 @@
     <!-- Our stack trace implementation is not compatible with post-link optimizations/changes. -->
     <!-- Exempt $(EmccExtraArgs) so that quick experimentation from the command line is still possible. -->
     <LinkerArg Include="-sERROR_ON_WASM_CHANGES_AFTER_LINK=1" Condition="'$(TargetsBrowser)' == 'true' and '$(EmccExtraArgs)' == ''" />
+    <!-- NAOT-LLVM: the stack of an error on a thread, which a browser does not pass on to the page. -->
+    <LinkerArg Include="--pre-js &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))../Common/scripts/nativeaottest-browser-worker.pre.js&quot;" Condition="'$(TargetsBrowser)' == 'true' and '$(WasmEnableThreads)' == 'true'" />
   </ItemGroup>
 </Project>
