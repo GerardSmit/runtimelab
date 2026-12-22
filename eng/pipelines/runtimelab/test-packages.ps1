@@ -24,7 +24,7 @@ $PackagesPath = (Resolve-Path $PackagesPath).Path
 
 # All of the packages must have the same version; take it from the build integration package.
 $IlcPackage = Get-ChildItem $PackagesPath -Filter "Microsoft.DotNet.ILCompiler.LLVM.*.nupkg" |
-    Where-Object { $_.Name -notlike "*.symbols.nupkg" } | Select-Object -First 1
+    Where-Object { $_.Name -match "^Microsoft\.DotNet\.ILCompiler\.LLVM\.\d" -and $_.Name -notlike "*.symbols.nupkg" } | Select-Object -First 1
 if (!$IlcPackage)
 {
     Write-Error "Microsoft.DotNet.ILCompiler.LLVM package not found in '$PackagesPath'"
@@ -154,9 +154,11 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
         }
         elseif ($EntryFile)
         {
-            # A WASI module run by a JS file next to this script, such as in the WASI of Node.js.
+            # A module or component run by a JS file: one next to this script (the WASI of Node.js), or one that the application
+            # publishes, which starts the host and sends the requests.
             $Node = Get-NodeExecutable
             $FileToRun = Join-Path $PSScriptRoot $EntryFile
+            if (!(Test-Path $FileToRun)) { $FileToRun = Join-Path $PublishDir $EntryFile }
             $Module = Join-Path $PublishDir "$ProjectName.wasm"
             Write-Host "Running: $Node $FileToRun $Module"
             $Output = & $Node $FileToRun $Module 2>&1 | ForEach-Object { "$_" }
@@ -359,6 +361,11 @@ else
         # A WebApplication with MapRazorComponents on a server that takes the requests in process instead of listening.
         Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" -WasiArgs @("--dir", "${WorkDir}::/")
     }
+    if ($TargetOS -eq "wasi")
+    {
+        # The same application on the server of the WASI host (WasiAspNetCoreServer), in "wasmtime serve".
+        Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-wasmtime.mjs" -Variant "-serve" -PublishArgs "-p:WasiAspNetCoreServer=true"
+    }
     if ($IsNative)
     {
         # Optimizing for size turns on dehydration on Windows too.
@@ -395,7 +402,7 @@ else
         Test-Application "smoke-test-js" "JsSmokeTest" "run-in-browser.mjs"
         # The same, with blocking waits in Main that return to the event loop through JSPI.
         Test-Application "smoke-test-js-jspi" "JsSmokeTestJspi" "main.mjs"
-        # The ASP.NET Core application of smoke-test-aspnet-ssr on the server of the JS host (DotNetJsAspNetCoreServer), in Node.js.
+        # The ASP.NET Core application of smoke-test-aspnet-ssr on the server of the JS host (UseJSHostServer), in Node.js.
         Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-node.mjs" -Variant "-js" -PublishArgs "-p:DotNetJsApi=true"
         # Interactive server components: Blazor circuits over the SignalR hub, served from Node.js, driven in a headless Chrome.
         Test-Application "smoke-test-blazor-server" "BlazorServerSmokeTest" "run-in-browser.mjs"

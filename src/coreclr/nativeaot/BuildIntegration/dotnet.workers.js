@@ -38,13 +38,13 @@
 // To start in the first request instead, keep the exports in a variable that the handler sets:
 //   exports ??= await startDotnetOnWorkers(...);
 
-// Starts the runtime, runs Main and returns the JS exports of the main assembly. Call it in the global scope or from a
+// Starts the runtime, runs Main and returns the JS exports of the main assembly, or of "exportsAssemblyName". Call it in the global scope or from a
 // request handler, and keep the result rather than the promise: a later request cannot wait for a promise of the first.
 // NAOT-LLVM: The loader starts one runtime per isolate. A second call in the same isolate (a Durable Object that is created
 // again after it was evicted lands in the isolate of the first one) returns the exports of the first start.
 let started;
 
-export async function startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName, args = [] }) {
+export async function startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName, exportsAssemblyName = `${mainAssemblyName}.dll`, args = [] }) {
     if (started) return started;
     shareTimers();
     const { Module, validate, compile } = WebAssembly;
@@ -81,7 +81,7 @@ export async function startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule
             .create();
         Object.assign(WebAssembly, { Module, validate, compile });
         await runMain(mainAssemblyName, args);
-        return started = await getAssemblyExports(`${mainAssemblyName}.dll`);
+        return started = await getAssemblyExports(exportsAssemblyName);
     } finally {
         Object.assign(WebAssembly, { Module, validate, compile });
     }

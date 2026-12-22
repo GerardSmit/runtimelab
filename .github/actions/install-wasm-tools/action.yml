@@ -27,7 +27,9 @@ inputs:
       the WASMTIME_P3 variable
     default: 'false'
   jco:
-    description: Also install Node.js and jco, which the wasi SharedLibrary runtime test uses
+    description: >-
+      Also install what the wasi runtime tests of components use: Node.js and jco (SharedLibrary, WitBindings), and
+      wit-bindgen (WitBindings)
     default: 'false'
 
 runs:
@@ -79,3 +81,8 @@ runs:
       if: inputs.target-os == 'wasi' && inputs.jco == 'true'
       shell: pwsh
       run: ./eng/pipelines/runtimelab/install-jco.ps1 "${{ github.workspace }}"
+
+    - name: Install wit-bindgen
+      if: inputs.target-os == 'wasi' && inputs.jco == 'true'
+      shell: pwsh
+      run: ./eng/pipelines/runtimelab/install-wit-bindgen.ps1 -InstallDir "${{ inputs.install-dir }}" -CI

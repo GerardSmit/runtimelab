@@ -55,6 +55,7 @@ internal static class LlvmCodegenTests
         TestCrc32(0x3837363534333231);
         TestVectorIntrinsics();
         TestVector128(Vector128.Create(-1, 2, -3, 4), Vector128.Create((byte)15, 0, 1, 2, 16, 255, 7, 8, 3, 4, 5, 6, 9, 10, 11, 12));
+        TestFloatToInteger();
         TestStructAccess();
         TestOutOfLineIntrinsics();
         TestAtomics64(0x1_0000_0001);
@@ -156,6 +157,33 @@ internal static class LlvmCodegenTests
                 Sse2.MoveMask(Vector128.Create((byte)128)) != 65535 ||
                 Sse2.MultiplyAddAdjacent(Vector128.Create((short)2), Vector128.Create((short)3)).GetElement(0) != 12)
                 throw new Exception("Incorrect SSE2 result");
+        }
+    }
+
+    private static void TestFloatToInteger()
+    {
+        // NaN converts to zero, and a value out of range to the nearest integer. "2147483520" and "4294967040" are the
+        // largest floats below 2^31 and 2^32.
+        TestFloatToInteger(Vector128.Create(float.NaN, float.PositiveInfinity, float.NegativeInfinity, -0.0f),
+            Vector128.Create(0, int.MaxValue, int.MinValue, 0), Vector128.Create(0u, uint.MaxValue, 0, 0));
+        TestFloatToInteger(Vector128.Create(2147483520f, 2147483648f, -2147483648f, -2147483904f),
+            Vector128.Create(2147483520, int.MaxValue, int.MinValue, int.MinValue), Vector128.Create(2147483520u, 2147483648, 0, 0));
+        TestFloatToInteger(Vector128.Create(4294967040f, 4294967296f, 3000000000f, 1e30f),
+            Vector128.Create(int.MaxValue), Vector128.Create(4294967040u, uint.MaxValue, 3000000000, uint.MaxValue));
+        TestFloatToInteger(Vector128.Create(1.99f, -1.99f, 0.5f, -7f), Vector128.Create(1, -1, 0, -7), Vector128.Create(1u, 0, 0, 0));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TestFloatToInteger(Vector128<float> value, Vector128<int> signed, Vector128<uint> unsigned)
+    {
+        if (Vector128.ConvertToInt32(value) != signed)
+            throw new Exception($"Incorrect conversion of {value} to int: {Vector128.ConvertToInt32(value)}");
+        if (Vector128.ConvertToUInt32(value) != unsigned)
+            throw new Exception($"Incorrect conversion of {value} to uint: {Vector128.ConvertToUInt32(value)}");
+        for (int i = 0; i < Vector128<float>.Count; i++)
+        {
+            if ((int)value[i] != signed[i] || (uint)value[i] != unsigned[i])
+                throw new Exception($"The conversion of {value[i]} differs from the scalar one");
         }
     }
 

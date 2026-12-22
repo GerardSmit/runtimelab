@@ -13,7 +13,7 @@ using DotNetJs.AspNetCore;
 namespace BlazorServerSmokeTest;
 
 // Interactive server components (Blazor Server): the circuits, the SignalR hub of Blazor and its long polling transport
-// run in the application, which gets its requests from Node.js (the server of the JS host, DotNetJsAspNetCoreServer).
+// run in the application, which gets its requests from Node.js (the server of the JS host, UseJSHostServer).
 // "run-in-browser.mjs" serves it and clicks a button of a page in a headless Chrome.
 internal static partial class Program
 {

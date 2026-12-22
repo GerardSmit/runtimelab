@@ -1,0 +1,20 @@
+// The export of a WASI application with WasiAspNetCoreServer. The linker merges it into the "wasi:http" world of the
+// framework, which has the complete interfaces, so this names only the types that the export uses.
+package naot:http-server;
+
+world http-server {
+  export wasi:http/incoming-handler@0.2.8;
+}
+
+package wasi:http@0.2.8 {
+  interface types {
+    resource incoming-request;
+    resource response-outparam;
+  }
+
+  interface incoming-handler {
+    use types.{incoming-request, response-outparam};
+
+    handle: func(request: incoming-request, response-out: response-outparam);
+  }
+}

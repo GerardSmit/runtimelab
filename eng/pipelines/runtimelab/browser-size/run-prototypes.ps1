@@ -31,7 +31,7 @@ $PackagesPath = (Resolve-Path $PackagesPath).Path
 if (!$WorkRoot) { $WorkRoot = Join-Path $RepoRoot "artifacts" "naot-llvm-browser-size" }
 
 $IlcPackage = Get-ChildItem $PackagesPath -Filter "Microsoft.DotNet.ILCompiler.LLVM.*.nupkg" |
-    Where-Object { $_.Name -notlike "*.symbols.nupkg" } | Select-Object -First 1
+    Where-Object { $_.Name -match "^Microsoft\.DotNet\.ILCompiler\.LLVM\.\d" -and $_.Name -notlike "*.symbols.nupkg" } | Select-Object -First 1
 $PackageVersion = $IlcPackage.BaseName.Substring("Microsoft.DotNet.ILCompiler.LLVM.".Length)
 $Dotnet = Join-Path $RepoRoot ($IsWindows ? "dotnet.cmd" : "dotnet.sh")
 $env:MSBUILDDISABLENODEREUSE = "1"

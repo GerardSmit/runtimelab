@@ -171,7 +171,7 @@ jobs:
           python3 - <<'PY'
           import os, pathlib, xml.etree.ElementTree as ET, zipfile
           suffix = 'Microsoft.DotNet.ILCompiler.LLVM'
-          expected = {p + suffix for p in ('', 'runtime.' + os.environ['RID'] + '.', 'runtime.browser-wasm.', 'runtime.wasi-wasm.')}
+          expected = {p + suffix for p in ('', 'runtime.' + os.environ['RID'] + '.', 'runtime.browser-wasm.', 'runtime.wasi-wasm.')} | {suffix + '.AspNetCore'}
           versions = set()
           for path in pathlib.Path('packages').glob('*.nupkg'):
               with zipfile.ZipFile(path) as package:

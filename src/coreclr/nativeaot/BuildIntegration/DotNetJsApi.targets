@@ -57,13 +57,16 @@
   <ItemGroup Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">
     <IlcArg Condition="'$(NativeLib)' == ''" Include="--nativelib" />
     <Compile Include="$(MSBuildThisFileDirectory)AsyncEntryPointThunkClass.cs" Visible="false" />
+    <Compile Include="$(MSBuildThisFileDirectory)EntryPointInvoker.cs" Visible="false" />
   </ItemGroup>
 
   <!-- NAOT-LLVM: The ASP.NET Core server of an application that gets its requests from the JS host (Node.js, Cloudflare
-       Workers), and "dotnet.aspnetcore.js", which hands them in. See docs/using-nativeaot/aspnetcore-server.md. -->
-  <ItemGroup Condition="'$(DotNetJsAspNetCoreServer)' == 'true'">
-    <Compile Include="$(MSBuildThisFileDirectory)JSHostServer.cs" Visible="false" />
-  </ItemGroup>
+       Workers), and "dotnet.aspnetcore.js", which hands them in, are in a package of their own. See
+       docs/using-nativeaot/aspnetcore-server.md. -->
+  <Target Name="_CheckDotNetJsAspNetCoreServer" BeforeTargets="CoreCompile"
+          Condition="'$(DotNetJsAspNetCoreServer)' == 'true' and '$(LlvmAspNetCorePackageDirectory)' == ''">
+    <Error Text="DotNetJsAspNetCoreServer needs the package Microsoft.DotNet.ILCompiler.LLVM.AspNetCore: add a PackageReference to it, with the version of the Microsoft.DotNet.ILCompiler.LLVM package." />
+  </Target>
 
   <ItemGroup>
     <!-- Emscripten methods used by the JS runtime. Keep in sync with the same lists in "eng/native.wasm.targets". -->
@@ -247,8 +250,8 @@
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet*.map" Condition="'$(WasmEmitSourceMap)' == 'true'" />
       <!-- NAOT-LLVM: Starts the runtime on Cloudflare Workers (workerd), see the file. -->
       <_FilesToCopyToNative Include="$(MSBuildThisFileDirectory)dotnet.workers.js" Condition="'$(WasmCloudflareWorkers)' == 'true'" />
-      <!-- NAOT-LLVM: Hands the requests of the JS host to the ASP.NET Core server of the application (JSHostServer.cs). -->
-      <_FilesToCopyToNative Include="$(MSBuildThisFileDirectory)dotnet.aspnetcore.js" Condition="'$(DotNetJsAspNetCoreServer)' == 'true'" />
+      <!-- NAOT-LLVM: Hands the requests of the JS host to the ASP.NET Core server of the application (JSHostServer). -->
+      <_FilesToCopyToNative Include="$(LlvmAspNetCorePackageDirectory)dotnet.aspnetcore.js" Condition="'$(DotNetJsAspNetCoreServer)' == 'true'" />
       <_FilesToCopyToNative Include="@(WasmExtraFilesToDeploy)" /><!-- User defined extra files to be included in the build output -->
     </ItemGroup>
     <WriteDotNetJsLoader SourcePath="$(_DotNetJsLoader)" DestinationPath="$(NativeOutputPath)dotnet.js" BootConfig="$(_DotNetJsBootConfig)"

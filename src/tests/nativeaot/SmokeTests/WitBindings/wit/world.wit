@@ -1,0 +1,45 @@
+package test:wit-bindings@1.0.0;
+
+// Implemented by the host (WitBindingsDriver.mjs), which counts the drops.
+interface host-counters {
+  resource counter {
+    constructor(name: string, start: u32);
+    increment: func(by: u32) -> u32;
+    name: func() -> string;
+  }
+
+  sum: func(counters: list<borrow<counter>>) -> u32;
+  take: func(counter: counter) -> u32;
+}
+
+// Implemented by the test (WitBindings.cs).
+interface counters {
+  resource counter {
+    constructor(name: string, start: u32);
+    increment: func(by: u32) -> u32;
+    name: func() -> string;
+    merge: static func(a: counter, b: counter) -> counter;
+  }
+
+  record summary {
+    names: list<string>,
+    total: option<u32>,
+  }
+
+  summarize: func(counters: list<borrow<counter>>) -> summary;
+  live: func() -> u32;
+}
+
+world smoke {
+  use host-counters.{counter as host-counter};
+
+  export counters;
+
+  export drop-by-dispose: func();
+  export drop-by-finalizer: func();
+  export pass-ownership: func() -> u32;
+  export pass-borrowed: func() -> u32;
+  export keep-borrowed: func(counter: borrow<host-counter>) -> u32;
+  export has-kept-handle: func() -> bool;
+  export fail: func(message: string) -> result<u32, string>;
+}

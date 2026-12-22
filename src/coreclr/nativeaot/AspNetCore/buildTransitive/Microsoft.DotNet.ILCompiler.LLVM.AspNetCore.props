@@ -1,0 +1,6 @@
+<Project>
+  <!-- Tells the targets of the compiler package that this package is referenced, and where "dotnet.aspnetcore.js" is. -->
+  <PropertyGroup>
+    <LlvmAspNetCorePackageDirectory>$(MSBuildThisFileDirectory)</LlvmAspNetCorePackageDirectory>
+  </PropertyGroup>
+</Project>
