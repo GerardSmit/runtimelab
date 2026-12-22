@@ -2033,6 +2033,10 @@ jobs:
           - { name: System.Linq.Tests, target_os: browser, engine: Chrome, project: System.Linq/tests/System.Linq.Tests.csproj }
           - { name: System.Collections.Specialized.Tests, target_os: browser, engine: Chrome, project: System.Collections.Specialized/tests/System.Collections.Specialized.Tests.csproj }
           - { name: System.Diagnostics.StackTrace.Tests, target_os: browser, engine: Chrome, project: System.Diagnostics.StackTrace/tests/System.Diagnostics.StackTrace.Tests.csproj }
+          # NAOT-LLVM: the System.Net suites which need no server.
+          - { name: System.Net.Primitives.Functional.Tests, target_os: browser, engine: NodeJS, project: System.Net.Primitives/tests/FunctionalTests/System.Net.Primitives.Functional.Tests.csproj }
+          - { name: System.Net.Http.Unit.Tests, target_os: browser, engine: NodeJS, project: System.Net.Http/tests/UnitTests/System.Net.Http.Unit.Tests.csproj }
+          - { name: System.Net.Mail.Unit.Tests, target_os: browser, engine: NodeJS, project: System.Net.Mail/tests/Unit/System.Net.Mail.Unit.Tests.csproj }
           - { name: System.Runtime.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime/tests/System.Runtime.Tests/System.Runtime.Tests.csproj }
           - { name: System.Collections.Specialized.Tests, target_os: wasi, engine: wasmtime, project: System.Collections.Specialized/tests/System.Collections.Specialized.Tests.csproj }
           - { name: System.Diagnostics.StackTrace.Tests, target_os: wasi, engine: wasmtime, project: System.Diagnostics.StackTrace/tests/System.Diagnostics.StackTrace.Tests.csproj }

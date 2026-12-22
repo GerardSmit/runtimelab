@@ -30,13 +30,9 @@
       <DisabledProjects Include="$(TestRoot)nativeaot\SmokeTests\HelloWasm\WasmDebugging*.csproj" Condition="'$(TargetOS)' == 'browser' or ('$(BuildWasmDebuggingTests)' != 'true' and ('$(OS)' == 'Windows_NT' or '$(Configuration)' != 'Debug'))" />
     </ItemGroup>
 
-      <!-- TODO-LLVM: Reinstate when more thread support is implemented. -->
-    <ItemGroup Condition="'$(WasmEnableThreads)' == 'true'">
-      <DisabledProjects Include="$(TestRoot)nativeaot\**\PackagingTests.csproj" />
-    </ItemGroup>
-
     <!-- NAOT-LLVM: PackagingTests publish applications from the packages, which only some jobs build (the "BuildPackagingTests=true" environment variable). -->
-    <ItemGroup Condition="'$(BuildPackagingTests)' != 'true'">
+    <!-- TODO-LLVM: they stay disabled with threads; reinstate when more thread support is implemented. -->
+    <ItemGroup Condition="'$(BuildPackagingTests)' != 'true' or '$(WasmEnableThreads)' == 'true'">
       <DisabledProjects Include="$(TestRoot)nativeaot\**\PackagingTests.csproj" />
     </ItemGroup>
 
