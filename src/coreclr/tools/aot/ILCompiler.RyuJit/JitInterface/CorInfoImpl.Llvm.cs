@@ -427,7 +427,15 @@ namespace Internal.JitInterface
                     symbol = _compilation.NecessaryTypeSymbolIfPossible(type);
                 }
 
-                builder.EmitPointerReloc(symbol);
+                // Relative offsets as the entries are byte-packed and Mach-O cannot fix up unaligned pointers.
+                if (factory.Target.SupportsRelativePointers)
+                {
+                    builder.EmitReloc(symbol, RelocType.IMAGE_REL_BASED_RELPTR32);
+                }
+                else
+                {
+                    builder.EmitPointerReloc(symbol);
+                }
             }
 
             return builder.ToObjectData();
