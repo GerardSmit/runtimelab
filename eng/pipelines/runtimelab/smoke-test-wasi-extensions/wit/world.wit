@@ -1,0 +1,15 @@
+package smoke:wit;
+
+// The host does not have it. The application does not call it, so the component must not import it.
+interface missing {
+  resource thing {
+    use: func() -> string;
+  }
+  get: func() -> thing;
+}
+
+world app {
+  import wasi:random/random@0.2.8;
+  import wasi:cli/environment@0.2.8;
+  import missing;
+}
