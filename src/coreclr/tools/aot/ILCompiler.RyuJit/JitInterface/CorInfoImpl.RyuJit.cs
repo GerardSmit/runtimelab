@@ -2257,7 +2257,8 @@ namespace Internal.JitInterface
                         var target = MethodBeingCompiled.Context.Target;
                         if ((target.IsWindows && target.Architecture is TargetArchitecture.X64 or TargetArchitecture.ARM64) ||
                             ((target.OperatingSystem == TargetOS.Linux) &&
-                            (target.Architecture is TargetArchitecture.X64 or TargetArchitecture.ARM64)))
+                            (target.Architecture is TargetArchitecture.X64 or TargetArchitecture.ARM64)) ||
+                            ILCompiler.DependencyAnalysis.Llvm.LlvmAbi.InlinesThreadStatics(target)) // NAOT-LLVM
                         {
                             ISortableSymbolNode index = _compilation.NodeFactory.TypeThreadStaticIndex(field.OwningType);
                             if (index is TypeThreadStaticIndexNode ti)

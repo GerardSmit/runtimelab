@@ -114,6 +114,22 @@ struct FunctionInfo
 #include "llvmfaults.inl"
 #include "llvmvectorloop.inl"
 
+// Whether "block" can be reached from itself, through a natural loop or an irreducible cycle.
+static bool isInCycle(llvm::BasicBlock* block)
+{
+    llvm::SmallPtrSet<llvm::BasicBlock*, 16> visited;
+    llvm::SmallVector<llvm::BasicBlock*, 16> work(llvm::successors(block));
+    while (!work.empty())
+    {
+        llvm::BasicBlock* next = work.pop_back_val();
+        if (next == block)
+            return true;
+        if (visited.insert(next).second)
+            work.append(llvm::succ_begin(next), llvm::succ_end(next));
+    }
+    return false;
+}
+
 // A successful faulting read of base on Windows x64 puts it outside the
 // low 64 KiB and below the high reserved address range. Adding a small
 // nonnegative byte offset cannot wrap it back into the null region.
@@ -301,7 +317,8 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
                 auto* poll = llvm::dyn_cast<llvm::CallInst>(call);
                 if (!info.GcPoll || !poll || (poll->getCalledFunction() != info.GcPoll))
                     return;
-                if ((block == prolog) && !entryPoll)
+                // The entry poll is in the prolog, or in the block before the calls ("getEntryGcPollBlock").
+                if (!entryPoll && ((block == prolog) || !isInCycle(block)))
                     entryPoll = poll;
                 else if (!loopPoll && block != prolog)
                     loopPoll = poll;
@@ -1330,7 +1347,7 @@ void Llvm::annotateFunctions()
                     for (unsigned lclNum = 0; lclNum < m_info->compArgsCount; lclNum++)
                     {
                         LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
-                        if (varDsc->lvIsParam && (varDsc->TypeGet() == TYP_REF))
+                        if (varDsc->lvIsParam && (varDsc->TypeGet() == TYP_REF) && !isStackBlockArg(varDsc->lvLlvmArgNum))
                         {
                             llvmFunc->addParamAttr(varDsc->lvLlvmArgNum,
                                                    llvm::Attribute::getWithAlignment(m_context->Context,
@@ -1346,6 +1363,11 @@ void Llvm::annotateFunctions()
                     {
                         LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
                         assert(varDsc->lvIsParam);
+                        if (isStackBlockArg(varDsc->lvLlvmArgNum))
+                        {
+                            continue;
+                        }
+
                         ClassLayout* layout = varDsc->GetLayout();
                         addDerefAttr(llvmFunc, varDsc->lvLlvmArgNum, layout->GetSize());
                         // A managed by-value copy retains the local's alignment even when its LLVM
@@ -1457,7 +1479,9 @@ void Llvm::initializeLocals()
                 break;
             case ValueInitKind::Param:
                 assert(varDsc->lvLlvmArgNum != BAD_LLVM_ARG_NUM);
-                initValue = getRootLlvmFunction()->getArg(varDsc->lvLlvmArgNum);
+                initValue = isStackBlockArg(varDsc->lvLlvmArgNum)
+                    ? loadStackBlockArg(varDsc->lvLlvmArgNum, lclLlvmType)
+                    : getRootLlvmFunction()->getArg(varDsc->lvLlvmArgNum);
                 if (_compiler->opts.IsReversePInvoke() && varDsc->TypeIs(TYP_STRUCT))
                 {
                     if (initValue->getType()->isPointerTy() && lclLlvmType->isStructTy())
@@ -3677,6 +3701,12 @@ bool Llvm::canEmitMustTail(GenTreeCall* call, FunctionType* calleeType)
         return false;
     }
 
+    // NAOT-LLVM: the block of an oversized signature lives in this frame.
+    if (isWasm() && (calleeType->getNumParams() >= MaxWasmFunctionParams))
+    {
+        return false;
+    }
+
     for (CallArg& arg : call->gtArgs.Args())
     {
         if (arg.AbiInfo.IsPassedByReference() || arg.GetNode()->TypeIs(TYP_STRUCT))
@@ -3860,6 +3890,10 @@ void Llvm::buildCall(GenTreeCall* call)
     {
         ffr = sveFfrLocal(_builder);
         _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), ffr), sveFfrTransfer(_builder));
+    }
+    if (!call->IsUnmanaged())
+    {
+        packOversizedArgs(argVec);
     }
     llvm::CallBase* callValue = emitCallOrInvoke(llvmFuncCallee, AsRef(argVec), callSiteFacts);
     if (call->IsHelperCall())
@@ -5822,6 +5856,50 @@ llvm::CallBase* Llvm::emitCallOrInvoke(llvm::FunctionCallee callee, ArrayRef<Val
     return callInst;
 }
 
+// NAOT-LLVM: a WebAssembly function type has at most 1000 parameters, and a managed signature with the shadow stack,
+// 'this' and the arguments can have more. The signature then keeps the first 999 parameters, and the last one is a
+// pointer to a block with the others, in 8 byte slots in the order of the parameters. The caller makes the block in its
+// own frame, and the callee reads it into its locals at entry, before any GC poll. This must agree with
+// "LlvmMethodAbi" of the compiler, which gives the types of the functions it references.
+void Llvm::foldOversizedParamTypes(ArrayStack<Type*>& paramTypes)
+{
+    if (hasStackArgBlock(paramTypes.Height()))
+    {
+        paramTypes.Pop(paramTypes.Height() - (MaxWasmFunctionParams - 1));
+        paramTypes.Push(getPtrLlvmType());
+    }
+}
+
+void Llvm::packOversizedArgs(ArrayStack<Value*>& args)
+{
+    if (!hasStackArgBlock(args.Height()))
+    {
+        return;
+    }
+
+    unsigned inlineCount = MaxWasmFunctionParams - 1;
+    unsigned slotCount = args.Height() - inlineCount;
+    InsertPoint prolog = getOrCreateEarlyPrologForFunction(getCurrentLlvmFunctionIndex());
+    AllocaInst* block = allocateNativeTemp(prolog, llvm::ArrayType::get(_builder.getInt64Ty(), slotCount));
+    block->setAlignment(llvm::Align(8));
+    for (unsigned i = 0; i < slotCount; i++)
+    {
+        Value* slot = _builder.CreateConstInBoundsGEP1_32(_builder.getInt8Ty(), block, i * 8);
+        _builder.CreateAlignedStore(args.BottomRef(inlineCount + i), slot, llvm::Align(8));
+    }
+
+    args.Pop(slotCount);
+    args.Push(block);
+}
+
+Value* Llvm::loadStackBlockArg(unsigned llvmArgNum, Type* type)
+{
+    assert(isStackBlockArg(llvmArgNum));
+    Value* block = getRootLlvmFunction()->getArg(MaxWasmFunctionParams - 1);
+    Value* slot = _builder.CreateConstInBoundsGEP1_32(_builder.getInt8Ty(), block, (llvmArgNum - (MaxWasmFunctionParams - 1)) * 8);
+    return _builder.CreateAlignedLoad(type, slot, llvm::Align(8));
+}
+
 FunctionType* Llvm::createFunctionType()
 {
     bool vectorCall = isVectorCall(m_info->compCallConv);
@@ -5843,6 +5921,13 @@ FunctionType* Llvm::createFunctionType()
             assert(!_compiler->opts.IsReversePInvoke() || (varDsc->lvLlvmArgNum == i));
             argVec[varDsc->lvLlvmArgNum] = registers.Classify(type, _compiler->lvaIsImplicitByRefLocal(i));
         }
+    }
+
+    // NAOT-LLVM: see "foldOversizedParamTypes".
+    if (!_compiler->opts.IsReversePInvoke() && hasStackArgBlock(static_cast<unsigned>(argVec.size())))
+    {
+        argVec.resize(MaxWasmFunctionParams - 1, nullptr);
+        argVec.push_back(getPtrLlvmType());
     }
 
     CORINFO_SIG_INFO* sig = &m_info->compMethodInfo->args;
@@ -5996,6 +6081,11 @@ FunctionType* Llvm::createFunctionTypeForSignature(CORINFO_SIG_INFO* pSig, CorIn
         llvmParamTypes.Push(registers.Classify(getLlvmAbiType(argType, argSigClass, vectorCall), byRef));
     }
 
+    if (isManagedCallConv)
+    {
+        foldOversizedParamTypes(llvmParamTypes);
+    }
+
     if (vectorCall)
     {
         return vectorCallFunctionType(retLlvmType, AsRef(llvmParamTypes), TARGET_POINTER_SIZE == 4);
@@ -6014,6 +6104,11 @@ FunctionType* Llvm::createFunctionTypeForCall(GenTreeCall* call, int fixedCount)
     {
         Type* type = getLlvmAbiType(getLlvmArgTypeForCallArg(&arg), arg.GetSignatureClassHandle(), vectorCall);
         argVec.Push(registers.Classify(type, arg.AbiInfo.IsPassedByReference()));
+    }
+
+    if (!call->IsUnmanaged())
+    {
+        foldOversizedParamTypes(argVec);
     }
 
     if (vectorCall)

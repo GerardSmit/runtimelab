@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- HelloWasm with precise virtual unwinding, which the browser does not use by default (WASI does). -->
   <PropertyGroup>
-    <IlcWasmMethodLevelVirtualUnwindModel>precise</IlcWasmMethodLevelVirtualUnwindModel>
+    <IlcLlvmMethodLevelVirtualUnwindModel>precise</IlcLlvmMethodLevelVirtualUnwindModel>
     <CLRTestTargetUnsupported Condition="'$(TargetsBrowser)' != 'true'">true</CLRTestTargetUnsupported>
   </PropertyGroup>
   <Import Project="HelloWasm.props" />

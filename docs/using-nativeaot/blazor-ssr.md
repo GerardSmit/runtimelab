@@ -1,6 +1,6 @@
 # Server-side rendering of Blazor components
 
-Razor components can be rendered to HTML on the WebAssembly targets (WASI, Node.js and Cloudflare Workers) with `HtmlRenderer`, and an ASP.NET Core `WebApplication` with `MapRazorComponents` serves them when the server takes its requests from the host instead of listening on a socket. Kestrel, SignalR and the interactive Blazor Server circuits do not run there. This page lists what works, what does not and why.
+Razor components can be rendered to HTML on the WebAssembly targets (WASI, Node.js and Cloudflare Workers) with `HtmlRenderer`, and an ASP.NET Core `WebApplication` with `MapRazorComponents` serves them when the server takes its requests from the host instead of listening on a socket. Kestrel does not run there; interactive server components (Blazor Server circuits over SignalR) run in Node.js, see below. This page lists what works, what does not and why.
 
 ## What works
 
@@ -95,7 +95,7 @@ The first failure of each target when running the full pipeline, in the order th
 - **Kestrel and `WebApplication.Run()`**: the single-threaded runtime cannot start threads, and the targets have no inbound sockets to listen on: a Worker receives requests from the `fetch` handler, and Node.js and WASI hosts hand requests to the module through their own APIs. Use a server that takes the requests from the host: on Node.js and Cloudflare Workers, the one of `DotNetJsAspNetCoreServer` (see [ASP.NET Core on a JavaScript host](aspnetcore-server.md)); on WASI, one like the smoke test's.
 - **Antiforgery and data protection**: AES is not supported on `browser-wasm` and `wasi-wasm`, so the default `IAntiforgery` fails on the first Razor component request, even for a page without a form. The smoke test registers an `IAntiforgery` that never protects a token and disables the antiforgery check of the endpoint. A page with a form cannot be posted back safely until AES works (issue #537).
 - **Shared framework reference**: the project needs the extra target that references the implementation assemblies (issue #536).
-- **SignalR, Blazor Server circuits and interactive server components**: they need `Microsoft.AspNetCore.SignalR` and `Components.Server` (`CircuitHost`, `ComponentHub`), which run on the ASP.NET Core host, a connection transport and threads. The framework pieces that a custom host would need (`RemoteRenderer`, `CircuitHost`) are internal to `Components.Server`. Issue #534.
+- **Interactive server components on Workers and WASI**: they run in Node.js (see [ASP.NET Core on a JavaScript host](aspnetcore-server.md#interactive-server-components)). A Worker would need all requests of a circuit in one isolate, which only a Durable Object gives, and WASI has no server for the requests of its host yet.
 - An interactive page can be built on `HtmlRenderer` and a `Renderer` subclass instead: the host keeps one renderer per circuit, dispatches events with `Renderer.DispatchEventAsync` and sends the new HTML to the client. The prototype did this over a Durable Object WebSocket with the hibernation API (about 2-3 ms of CPU per event, 73-145 KiB of GC heap per circuit), without `blazor.web.js`.
 
 ## Open
@@ -103,4 +103,3 @@ The first failure of each target when running the full pipeline, in the order th
 - A server for the incoming HTTP handler of WASI.
 - AES, for the default antiforgery and data protection services: issue #537.
 - The runtime pack of the shared framework for the WebAssembly targets: issue #536.
-- Interactive server components over SignalR: issue #534.

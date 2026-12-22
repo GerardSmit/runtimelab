@@ -22,7 +22,8 @@ elif [ -e "${dirname}/main.mjs" ]; then
   WASM_BINARY_TO_EXECUTE="${dirname}/main.mjs"
 elif [ -e "${dirname}/${exename}.wasm" ]; then
   # NAOT-LLVM: the same wasi:sockets and ip-name-lookup permissions that tests.wasi.targets gives xharness: the System.Net tests bind and connect to loopback.
-  WASM_HOST_EXECUTABLE="wasmtime run -S http -S inherit-network -S tcp -S udp -S allow-ip-name-lookup --dir=."
+  # The tests also need a directory for their temporary files.
+  WASM_HOST_EXECUTABLE="wasmtime run -S http -S inherit-network -S tcp -S udp -S allow-ip-name-lookup -S hostcall-fuel=4294967295 --dir=. --dir=/tmp"
   # TODO-LLVM: pins wasmtime to the last version with wasi-threads; remove once WASI threads are supported by the current host. See issue #411.
   # NAOT-LLVM: a threaded build (WasmEnableThreads) is a WASI preview 1 module that needs wasi-threads.
   # wasmtime 47 removed wasi-threads: see docs/using-nativeaot/wasi-threads.md.
