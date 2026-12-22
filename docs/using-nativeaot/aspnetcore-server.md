@@ -105,7 +105,7 @@ Blazor Server runs on this server in Node.js: `AddInteractiveServerComponents`, 
 
 ## WASI hosts
 
-A WASI host such as `wasmtime serve` runs a component that exports the `wasi:http/incoming-handler` interface of WASI preview 2, and calls it with each request. Set `WasiAspNetCoreServer` to `true` to get such a component:
+A WASI host such as `wasmtime serve` runs a component that exports the handler of `wasi:http`, and calls it with each request. Set `WasiAspNetCoreServer` to `true` to get such a component:
 
 ```xml
 <PropertyGroup>
@@ -113,6 +113,11 @@ A WASI host such as `wasmtime serve` runs a component that exports the `wasi:htt
   <WasiAspNetCoreServer>true</WasiAspNetCoreServer>
 </PropertyGroup>
 ```
+
+`WasiVersion` selects the version of the handler; the application is the same for both:
+
+- `p2`, the default, exports `wasi:http/incoming-handler` 0.2. An instance handles one request at a time.
+- `p3` exports `wasi:http/handler` 0.3, an async function, so an instance handles many requests at the same time. It is experimental and needs wasmtime 48 or later: earlier versions with preview 3 can lose requests under load.
 
 The property exports the handler of the server and links a component without a `wasi:cli/run` export, so `wasmtime run` cannot start it. Without the property, the package changes nothing in a WASI application. `Main` is the usual one, with the server of the host:
 
@@ -134,16 +139,18 @@ wasmtime serve -S cli -O pooling-allocator=n --dir .::/ MyApp.wasm
 - `-S cli` gives the component the interfaces of `wasi:cli`, which the C library uses.
 - `--dir` gives it a directory. The ASP.NET Core host fails to start when its content root, which is `/` by default, does not exist.
 - `-O pooling-allocator=n` turns off the pool that `wasmtime serve` allocates instances from. Its default limits are too low for an application with Razor components: 20,000 table elements and 1 MiB of metadata for an instance, where the smoke test needs 40,965 and 1.26 MiB. The options `pooling-table-elements` and `pooling-max-core-instance-size` raise them instead.
-- The runtime starts when the host creates an instance, and the first request of the instance runs `Main` until it has started the server. By default, `wasmtime serve` creates an instance for each request, so nothing the application keeps in memory is there for the next one.
-- Await `RunAsync` (or `StartAsync`, and return). `app.Run()` blocks the only thread and fails.
+- The runtime starts when the host creates an instance, and the first request of the instance runs `Main` until it has started the server. Requests that come in meanwhile wait for that. On preview 2, `wasmtime serve` creates an instance for each request by default, so nothing the application keeps in memory is there for the next one. On preview 3 it uses an instance for more requests, also at the same time, and stops it after a number of them or when it is idle: do not rely on either.
+- Await `RunAsync` (or `StartAsync`, and return). `app.Run()` blocks the only thread: on preview 2 it fails, and on preview 3 the first request hangs.
 - If `Main` fails or returns without starting the server, the component traps, and the host answers the request with an error.
 
 Requests are handled as on a JavaScript host, except that bodies stream both ways:
 
 - The request body is read from the host as the application reads it. The host does not tell whether a request without a `Content-Length` has a body, so `IHttpRequestBodyDetectionFeature.CanHaveBody` is then true for the methods that usually have one (`POST`, `PUT`, `PATCH`).
 - A write to the response waits until the host takes more, so a slow client does not make the application buffer the response.
-- A preview 2 handler returns when the response has been written, and an instance handles one request at a time. Concurrent requests get instances of their own.
+- On preview 2, concurrent requests get instances of their own. On preview 3, they can share the services and static state of an instance, as in any other ASP.NET Core application. Everything still runs on one thread, so a request that computes without awaiting holds up the others.
+- Work that the application leaves running after a request only goes on while the instance handles another one.
+- On preview 3, what the application writes synchronously before the host has the response is buffered.
 - When the client goes away, the next read or write notices it and cancels `HttpContext.RequestAborted`.
 - `Connection`, `Transfer-Encoding` and the other headers of the connection are the host's, and are left out of the response.
 
-WebSockets, trailers and WASI preview 3 are not supported. Threaded WASI applications (`WasmEnableThreads`) use WASI preview 1, which has no `wasi:http`.
+WebSockets and trailers are not supported. Threaded WASI applications (`WasmEnableThreads`) use WASI preview 1, which has no `wasi:http`.

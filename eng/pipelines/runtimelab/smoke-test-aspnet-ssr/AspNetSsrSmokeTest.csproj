@@ -44,7 +44,7 @@
   </PropertyGroup>
 
   <ItemGroup Condition="'$(WasiAspNetCoreServer)' == 'true'">
-    <Content Include="check-routes.mjs;run-in-wasmtime.mjs" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="check-routes.mjs;run-in-wasmtime.mjs;run-in-wasmtime-p3.mjs" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

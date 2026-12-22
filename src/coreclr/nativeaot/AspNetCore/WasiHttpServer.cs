@@ -2,11 +2,14 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 // The ASP.NET Core server of a WASI application. With WasiAspNetCoreServer, the application is a component that exports
-// the "wasi:http" incoming handler of WASI preview 2, which hosts such as "wasmtime serve" call for each request. Kestrel cannot run there: the host has the connections. The bindings
-// are the ones of the HttpClient handler (System.Net.Http). See docs/using-nativeaot/aspnetcore-server.md.
+// the "wasi:http" handler, which hosts such as "wasmtime serve" call for each request. Kestrel cannot run there: the host
+// has the connections. This file has the server and the handler of WASI preview 2, with the bindings of the HttpClient
+// handler (System.Net.Http), and WasiHttpServer.Preview3.cs the one of preview 3. See
+// docs/using-nativeaot/aspnetcore-server.md.
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -29,14 +32,19 @@ namespace Wasi.AspNetCore
     /// A server that does not listen: the WASI host calls the exported handler with each request. The first call of an
     /// instance runs Main, up to where it starts the server.
     /// </summary>
-    internal sealed class WasiHttpServer : IServer
+    internal sealed partial class WasiHttpServer : IServer
     {
         private static readonly TaskCompletionSource s_started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private static WasiHttpServer? s_current;
-        private static bool s_mainStarted;
+        private static Task? s_applicationStart;
 
         // Runs Main; the application sets it when it is initialized.
         internal static Func<Task<int>>? EntryPoint { get; set; }
+
+        // WasiVersion=p3: the switch of the event loop in CoreLib, which the build always passes. The compiler removes the
+        // handler of the other version, with its imports, from the methods that test it.
+        [FeatureSwitchDefinition("System.Threading.WasiAsyncEventLoop.IsSupported")]
+        private static bool IsPreview3 => AppContext.TryGetSwitch("System.Threading.WasiAsyncEventLoop.IsSupported", out bool isSupported) && isSupported;
 
         private Func<HostRequest, Task>? _process;
 
@@ -65,17 +73,19 @@ namespace Wasi.AspNetCore
         // written. Work that the application leaves running continues during the next request of the instance.
         [UnmanagedCallersOnly(EntryPoint = "wasi:http/incoming-handler@0.2.8#handle")]
         private static void Handle(int request, int responseOutparam)
-            => PollWasiEventLoopUntilResolvedVoid(null, HandleAsync(
+        {
+            if (IsPreview3)
+            {
+                return;
+            }
+            PollWasiEventLoopUntilResolvedVoid(null, HandleAsync(
                 new IncomingRequest(new IncomingRequest.THandle(request)),
                 new ResponseOutparam(new ResponseOutparam.THandle(responseOutparam))));
+        }
 
         private static async Task HandleAsync(IncomingRequest request, ResponseOutparam responseOutparam)
         {
-            if (!s_mainStarted)
-            {
-                s_mainStarted = true;
-                await StartApplicationAsync();
-            }
+            await EnsureApplicationStartedAsync();
 
             using (request)
             {
@@ -105,6 +115,25 @@ namespace Wasi.AspNetCore
                 }
             }
         }
+
+        // The first request starts the application, and on preview 3 the others that come in meanwhile wait for it too.
+        private static Task EnsureApplicationStartedAsync() => s_applicationStart ??= StartApplicationAsync();
+
+        internal static Uri CreateUri(string? scheme, string? authority, string? path, HeaderDictionary headers)
+        {
+            if (string.IsNullOrEmpty(authority))
+            {
+                authority = headers.TryGetValue("Host", out StringValues host) && host.Count > 0 ? host.ToString() : "localhost";
+            }
+            return new Uri($"{scheme ?? "http"}://{authority}{(path is not null && path.StartsWith('/') ? path : "/")}");
+        }
+
+        // The host tells no request without a body apart from one with an empty body: without a length, the methods that
+        // usually have one are taken to have one.
+        internal static bool CanHaveBody(string method, HeaderDictionary headers)
+            => headers.ContentLength is long length ? length != 0
+                : !(HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsDelete(method)
+                    || HttpMethods.IsOptions(method) || HttpMethods.IsTrace(method) || HttpMethods.IsConnect(method));
 
         // Runs Main until it has started the server. It can go on after that, waiting for the host to stop (RunAsync).
         private static async Task StartApplicationAsync()
@@ -164,26 +193,14 @@ namespace Wasi.AspNetCore
                 }
             }
 
-            string scheme = request.Scheme() is { } s ? s.Tag switch
+            string? scheme = request.Scheme() is { } s ? s.Tag switch
             {
                 Scheme.Tags.Http => "http",
                 Scheme.Tags.Https => "https",
                 _ => s.AsOther
-            } : "http";
-            string? authority = request.Authority();
-            if (string.IsNullOrEmpty(authority))
-            {
-                authority = headers.TryGetValue("Host", out StringValues host) && host.Count > 0 ? host.ToString() : "localhost";
-            }
-            string path = request.PathWithQuery() ?? "/";
-            Uri uri = new($"{scheme}://{authority}{(path.StartsWith('/') ? path : "/")}");
-
-            // The host tells no request without a body apart from one with an empty body: without a length, the methods
-            // that usually have one are taken to have one. The body can be read in any case.
-            bool canHaveBody = headers.ContentLength is long length ? length != 0
-                : !(HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsDelete(method)
-                    || HttpMethods.IsOptions(method) || HttpMethods.IsTrace(method) || HttpMethods.IsConnect(method));
-            return new WasiHttpRequest(method, uri, headers, canHaveBody ? new RequestStream(request) : null, responseOutparam);
+            } : null;
+            Uri uri = WasiHttpServer.CreateUri(scheme, request.Authority(), request.PathWithQuery(), headers);
+            return new WasiHttpRequest(method, uri, headers, WasiHttpServer.CanHaveBody(method, headers) ? new RequestStream(request) : null, responseOutparam);
         }
 
         private static string GetMethod(Method method) => method.Tag switch

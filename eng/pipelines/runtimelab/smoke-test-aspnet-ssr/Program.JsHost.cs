@@ -81,6 +81,28 @@ internal static partial class Program
             context.Response.ContentLength = 1234;
             return Task.CompletedTask;
         });
+        // Waits for a second request in the same instance.
+        int requests = 0;
+        TaskCompletionSource together = new();
+        app.MapGet("/api/together", async context =>
+        {
+            int number = ++requests;
+            if (number == 2)
+            {
+                together.SetResult();
+            }
+            bool isAlone = await Task.WhenAny(together.Task, Task.Delay(10_000)) != together.Task;
+            await context.Response.WriteAsync(isAlone ? "alone" : $"request {number}");
+            await Task.Delay(20);
+            await context.Response.WriteAsync(isAlone ? "" : $" of {requests}");
+        });
+        app.MapGet("/api/sync", context =>
+        {
+            context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpBodyControlFeature>()!.AllowSynchronousIO = true;
+            context.Response.Body.Write("written "u8);
+            context.Response.Body.Write("synchronously"u8);
+            return Task.CompletedTask;
+        });
         app.MapGet("/api/fail-late", async context =>
         {
             await context.Response.WriteAsync("started");

@@ -43,6 +43,9 @@
 
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'wasi'">
     <Compile Include="WasiHttpServer.cs" />
+    <Compile Include="WasiHttpServer.Preview3.cs" />
+    <!-- An internal copy, so that the package has no dependency on the one with the public class. -->
+    <Compile Include="..\BuildIntegration\WasiAsync.cs" Link="WasiAsync.cs" />
     <!-- The bindings of the HttpClient handler. -->
     <Compile Include="$(LibrariesProjectRoot)System.Net.Http\src\System\Net\Http\WasiHttpHandler\WasiHttp.cs" Link="WasiHttp\WasiHttp.cs" />
     <Compile Include="$(LibrariesProjectRoot)System.Net.Http\src\System\Net\Http\WasiHttpHandler\WasiHttpWorld.wit.Imports.*.cs" LinkBase="WasiHttp" />
