@@ -52,6 +52,13 @@ namespace System.Net
                 return null;
             }
 
+            if (IsPreview3)
+            {
+                return justAddresses ?
+                    ResolveAddressesPreview3Async(hostName, family, cancellationToken) :
+                    ResolveEntryPreview3Async(hostName, family, cancellationToken);
+            }
+
             byte[] name = System.Text.Encoding.UTF8.GetBytes(hostName);
             int stream;
             int error;

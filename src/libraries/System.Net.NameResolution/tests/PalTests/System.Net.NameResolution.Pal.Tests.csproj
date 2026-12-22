@@ -111,10 +111,18 @@
   <!-- NAOT-LLVM: WASI looks up asynchronously. -->
   <PropertyGroup Condition="$(TargetFramework.EndsWith('-wasi'))">
     <DefineConstants>$(DefineConstants);FEATURE_WASI_ASYNC_DNS</DefineConstants>
+    <!-- The tests compile WasiAsync themselves, so WasiVersion=p3 must not add the stand-in for the missing package. -->
+    <LlvmWasiPackageDirectory>$(CoreClrProjectRoot)nativeaot/Wasi/buildTransitive/</LlvmWasiPackageDirectory>
   </PropertyGroup>
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'wasi'">
     <Compile Include="..\..\src\System\Net\NameResolutionPal.Wasi.Llvm.cs"
              Link="ProductionCode\System\Net\NameResolutionPal.Wasi.Llvm.cs" />
+    <!-- The test assembly is kept as a whole, with the preview 3 import of the product file, which only a preview 3
+         component can hold. -->
+    <Compile Include="..\..\src\System\Net\NameResolutionPal.Wasi.Preview3.cs"
+             Link="ProductionCode\System\Net\NameResolutionPal.Wasi.Preview3.cs" Condition="'$(WasiVersion)' == 'p3'" />
+    <Compile Include="$(CoreClrProjectRoot)nativeaot\Wasi\WasiAsync.cs" Link="ProductionCode\System\Net\WasiAsync.cs" Condition="'$(WasiVersion)' == 'p3'" />
+    <Compile Include="Fakes\NameResolutionPalNoPreview3Fake.cs" Condition="'$(WasiVersion)' != 'p3'" />
     <Compile Include="NameResolutionPalTests.Wasi.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'unix'">

@@ -143,6 +143,9 @@
     <Compile Include="System\Net\NameResolutionPal.Unix.cs" />
     <!-- NAOT-LLVM: asynchronous lookups wait in the event loop. -->
     <Compile Include="System\Net\NameResolutionPal.Wasi.Llvm.cs" />
+    <!-- NAOT-LLVM: preview 3 awaits the async import. -->
+    <Compile Include="System\Net\NameResolutionPal.Wasi.Preview3.cs" />
+    <Compile Include="$(CoreClrProjectRoot)nativeaot\Wasi\WasiAsync.cs" Link="System\Net\WasiAsync.cs" />
     <Compile Include="System\Net\DnsResolverPal.Unsupported.cs" />
     <Compile Include="$(CommonPath)System\Net\InteropIPAddressExtensions.Unix.cs"
              Link="Common\System\Net\InteropIPAddressExtensions.Unix.cs" />
