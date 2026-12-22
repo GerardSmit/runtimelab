@@ -1532,7 +1532,8 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
             break;
         }
 
-        // Memory accesses. These use alignment 1, like vector loads and stores, see "setSimdAccessAlignment".
+        // Memory accesses. These use alignment 1, like the vector loads and stores of locals, see
+        // "setSimdAccessAlignment".
         case NI_PackedSimd_LoadScalarVector128: // An element, with zero upper elements.
         {
             Value* addrValue = consumeSimdAddress(node, 1);

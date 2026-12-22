@@ -1442,14 +1442,21 @@ void Llvm::annotateFunctions()
                     addDerefAttr(llvmFunc, argNum, derefSize, /* mayBeNull */ true);
                 }
 
-                // Objects are aligned to the pointer size. The "this" object is not marked non-null: a call (not
-                // callvirt) on a null receiver, or a delegate closed over null, is valid in .NET.
+                // Objects are aligned to the pointer size, and so are structs that contain object references (see
+                // "getBlockAlignment"). The "this" object is not marked non-null: a call (not callvirt) on a null
+                // receiver, or a delegate closed over null, is valid in .NET.
                 if (!_compiler->opts.IsReversePInvoke())
                 {
                     for (unsigned lclNum = 0; lclNum < m_info->compArgsCount; lclNum++)
                     {
                         LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
-                        if (varDsc->lvIsParam && (varDsc->TypeGet() == TYP_REF) && !isStackBlockArg(varDsc->lvLlvmArgNum))
+                        bool isAligned = varDsc->TypeIs(TYP_REF);
+                        if (varDsc->TypeIs(TYP_BYREF) && !m_info->compIsStatic && (lclNum == m_info->compThisArg))
+                        {
+                            uint32_t classAttribs = m_info->compCompHnd->getClassAttribs(m_info->compClassHnd);
+                            isAligned = (classAttribs & CORINFO_FLG_CONTAINS_GC_PTR) != 0;
+                        }
+                        if (varDsc->lvIsParam && isAligned && !isStackBlockArg(varDsc->lvLlvmArgNum))
                         {
                             llvmFunc->addParamAttr(varDsc->lvLlvmArgNum,
                                                    llvm::Attribute::getWithAlignment(m_context->Context,
@@ -4060,7 +4067,7 @@ void Llvm::buildBlk(GenTreeBlk* blkNode)
 {
     Type* blkLlvmType = getLlvmTypeForStruct(blkNode->GetLayout());
     Value* addrValue = consumeAddressAndEmitNullCheck(blkNode);
-    llvm::LoadInst* blkValue = _builder.CreateAlignedLoad(blkLlvmType, addrValue, getAddressAlignment(blkNode->Addr()));
+    llvm::LoadInst* blkValue = _builder.CreateAlignedLoad(blkLlvmType, addrValue, getBlockAlignment(blkNode));
     if (blkNode->IsVolatile())
     {
         blkValue->setVolatile(true);
@@ -4205,7 +4212,7 @@ Value* Llvm::emitIndirAccess(GenTreeIndir* indir, Type* llvmType, Value* addrVal
 //    llvmType    - The type of the loaded or stored value
 //    addrValue   - The address
 //    dataValue   - The value to store, "nullptr" for a load
-//    isUnaligned - Whether to assume a misaligned address
+//    isUnaligned - Whether the address can be misaligned for the type
 //    isAtomic    - Whether to make it an atomic acquire load or release store
 //
 // Return Value:
@@ -4215,13 +4222,15 @@ Instruction* Llvm::emitIndirLoadOrStore(
     GenTreeIndir* indir, Type* llvmType, Value* addrValue, Value* dataValue, bool isUnaligned, bool isAtomic)
 {
     bool isVolatile = indir->IsVolatile();
+    // The type of these accesses says nothing about the alignment, but the address can: the unrolled comparison of a
+    // string reads at constant offsets from an object.
+    bool useAddressAlignment = isUnaligned || llvmType->isVectorTy();
     if (dataValue == nullptr)
     {
         llvm::LoadInst* load = _builder.CreateLoad(llvmType, addrValue);
-        setSimdAccessAlignment(load);
-        if (isUnaligned)
+        if (useAddressAlignment)
         {
-            load->setAlignment(llvm::Align(1));
+            load->setAlignment(getAddressAlignment(indir->Addr()));
         }
         load->setVolatile(isVolatile);
         if (isAtomic)
@@ -4237,10 +4246,9 @@ Instruction* Llvm::emitIndirLoadOrStore(
     }
 
     llvm::StoreInst* store = _builder.CreateStore(dataValue, addrValue);
-    setSimdAccessAlignment(store);
-    if (isUnaligned)
+    if (useAddressAlignment)
     {
-        store->setAlignment(llvm::Align(1));
+        store->setAlignment(getAddressAlignment(indir->Addr()));
     }
     store->setVolatile(isVolatile);
     if (isAtomic)
@@ -4349,7 +4357,8 @@ static bool isHeapObjectAccess(Compiler* compiler, GenTreeIndir* indir)
 //    call. The annotation is therefore added by the address: the method table
 //    of an object, read-only data and lengths (see "isImmutableMemory").
 //    "GTF_IND_NONNULL" becomes "!nonnull" (only valid for a pointer-typed
-//    load). Array and string lengths are never negative: "!range".
+//    load). An object reference is aligned to the pointer size: "!align". Array
+//    and string lengths are never negative: "!range".
 //
 void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
 {
@@ -4370,6 +4379,12 @@ void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
     if (isLoadInst && ((indir->gtFlags & GTF_IND_NONNULL) != 0) && load->getType()->isPointerTy())
     {
         load->setMetadata(llvm::LLVMContext::MD_nonnull, llvm::MDNode::get(context, {}));
+    }
+    if (isLoadInst && indir->TypeIs(TYP_REF))
+    {
+        llvm::Constant* alignment = llvm::ConstantInt::get(Type::getInt64Ty(context), TARGET_POINTER_SIZE);
+        load->setMetadata(llvm::LLVMContext::MD_align,
+                          llvm::MDNode::get(context, llvm::ConstantAsMetadata::get(alignment)));
     }
     if (load->getType()->isIntegerTy(32) && isArrayLength)
     {
@@ -4562,6 +4577,43 @@ llvm::Align Llvm::getAddressAlignment(GenTree* addr)
 }
 
 //------------------------------------------------------------------------
+// getBlockAlignment: The alignment the address of a block is known to have.
+//
+// Arguments:
+//    blk - The block load or store
+//
+// Return Value:
+//    The alignment that follows from the address computation (see
+//    "getAddressAlignment"), or the pointer size if the block contains an
+//    object reference: the type system rejects explicit layouts that misalign
+//    one and ignores "Pack" for all other types that contain one, and the GC
+//    only looks for references in aligned slots.
+//
+// Notes:
+//    A byref does not count. "Pack" applies to a "ref struct" that contains
+//    byrefs but no object references.
+//    An explicit struct with a "Pack" below the pointer size can still be
+//    placed at a misaligned address as a whole, but the GC cannot track the
+//    references in it there either.
+//
+llvm::Align Llvm::getBlockAlignment(GenTreeBlk* blk)
+{
+    ClassLayout* layout = blk->GetLayout();
+    if (_compiler->opts.OptimizationEnabled() && !blk->IsUnaligned() && layout->HasGCPtr())
+    {
+        for (unsigned slot = 0; slot < layout->GetSlotCount(); slot++)
+        {
+            if (layout->IsGCRef(slot))
+            {
+                return llvm::Align(TARGET_POINTER_SIZE);
+            }
+        }
+    }
+
+    return getAddressAlignment(blk->Addr());
+}
+
+//------------------------------------------------------------------------
 // orderedVolatileAccesses: Do volatile accesses need acquire/release
 // ordering, and memory barriers a full fence?
 //
@@ -4587,7 +4639,7 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
     Value* addrValue = consumeAddressAndEmitNullCheck(blockOp);
 
     bool isVolatile = blockOp->IsVolatile();
-    llvm::Align alignment = getAddressAlignment(addrNode);
+    llvm::Align alignment = getBlockAlignment(blockOp);
 
     // Check for the "initblk" operation ("dataNode" is either INIT_VAL or constant zero).
     if (blockOp->OperIsInitBlkOp())
