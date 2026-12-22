@@ -29,7 +29,10 @@ namespace System.Threading
 
         // Turns the result of a call to an async import (its "[async-lower]" function) into a task. The memory of the
         // parameters and of the results has to stay valid until the task completes.
-        internal static Task AwaitSubtask(int status, CancellationToken cancellationToken)
+        internal static Task AwaitSubtask(int status, CancellationToken cancellationToken) => AwaitSubtask(status, cancellationToken, null);
+
+        // Calls notStarted when the call was cancelled before it took its parameters: the caller still has the handles in them.
+        internal static Task AwaitSubtask(int status, CancellationToken cancellationToken, Action? notStarted)
         {
             SubtaskState state = (SubtaskState)(status & 0xF);
             int handle = status >>> 4;
@@ -40,7 +43,7 @@ namespace System.Threading
                 return Task.CompletedTask;
             }
 
-            var subtask = new Subtask(handle);
+            var subtask = new Subtask(handle, notStarted);
             subtask.Register(cancellationToken);
             return subtask.Task;
         }
@@ -64,12 +67,32 @@ namespace System.Threading
             return copy.Task;
         }
 
+        // Starts a read of a stream or future and returns its task, like AwaitCopy. The read can start again when the export
+        // that started it ends first, see StopReads. Streams of numbers do not need that.
+        internal static Task<int> AwaitRead(int handle, Func<int> read, Func<int, int> cancel, CancellationToken cancellationToken)
+        {
+            // A synchronous export ends before the read does, and is not allowed to cancel it.
+            int status = CopyBlocked;
+            if (s_canWait && (status = read()) != CopyBlocked)
+            {
+                return Task.FromResult(status);
+            }
+
+            var copy = new Copy(handle, cancel, read, isStarted: s_canWait);
+            copy.Register(cancellationToken);
+            return copy.Task;
+        }
+
         // Cancels the read or write that the end of a stream or future waits for, if there is one.
         internal static void CancelCopy(int handle)
         {
             if (s_waitables.TryGetValue(handle, out Waitable? waitable))
             {
                 ((Copy)waitable).Cancel();
+            }
+            else if (s_stoppedReads.TryGetValue(handle, out Copy? copy))
+            {
+                copy.Cancel();
             }
         }
 
@@ -345,14 +368,16 @@ namespace System.Threading
         private sealed class Subtask : Waitable
         {
             private readonly TaskCompletionSource _completion = new();
+            private readonly Action? _notStarted;
             private CancellationToken _cancellationToken;
             private CancellationTokenRegistration _cancellationRegistration;
             private bool _completed;
             private bool _abandoned;
 
-            internal Subtask(int handle)
+            internal Subtask(int handle, Action? notStarted = null)
                 : base(handle)
             {
+                _notStarted = notStarted;
                 Join();
             }
 
@@ -415,6 +440,10 @@ namespace System.Threading
                 {
                     return;
                 }
+                if (state == SubtaskState.CancelledBeforeStarted)
+                {
+                    _notStarted?.Invoke();
+                }
 
                 if (state == SubtaskState.Returned)
                 {
@@ -432,13 +461,63 @@ namespace System.Threading
         {
             private readonly TaskCompletionSource<int> _completion = new();
             private readonly Func<int, int> _cancel;
+            // Starts a read again; null for one that does not depend on its export.
+            private readonly Func<int>? _read;
             private CancellationTokenRegistration _cancellationRegistration;
             private bool _completed;
+            private bool _stopped;
+            // The result of a stopped read: "cancelled" without elements, unless it completed just before.
+            private int _stoppedResult;
 
-            internal Copy(int handle, Func<int, int> cancel)
+            internal Copy(int handle, Func<int, int> cancel, Func<int>? read = null, bool isStarted = true)
                 : base(handle)
             {
                 _cancel = cancel;
+                _read = read;
+                if (isStarted)
+                {
+                    Reader = read is null ? null : s_currentExport;
+                    Join();
+                }
+                else
+                {
+                    AddStopped((int)CopyState.Cancelled);
+                    s_driver?.Wake();
+                }
+            }
+
+            // The export that a read belongs to, if it is not to outlive it.
+            internal ExportTask? Reader { get; private set; }
+
+            internal void Stop()
+            {
+                Leave();
+                Reader = null;
+                AddStopped(_cancel(Handle));
+            }
+
+            private void AddStopped(int result)
+            {
+                _stopped = true;
+                _stoppedResult = result;
+                s_stoppedReads.Add(Handle, this);
+            }
+
+            internal void Restart()
+            {
+                if (_completed)
+                {
+                    return;
+                }
+
+                _stopped = false;
+                int status = _stoppedResult == (int)CopyState.Cancelled ? _read!() : _stoppedResult;
+                if (status != CopyBlocked)
+                {
+                    Complete(status);
+                    return;
+                }
+                Reader = s_currentExport;
                 Join();
             }
 
@@ -462,11 +541,19 @@ namespace System.Threading
 
             internal void Cancel()
             {
-                if (!_completed)
+                if (_completed)
                 {
-                    Leave();
-                    Complete(_cancel(Handle));
+                    return;
                 }
+                if (_stopped)
+                {
+                    s_stoppedReads.Remove(Handle);
+                    Complete(_stoppedResult);
+                    return;
+                }
+
+                Leave();
+                Complete(_cancel(Handle));
             }
 
             private void Complete(int payload)

@@ -2,6 +2,7 @@
 package test:wasi-p3-exports;
 
 world exports {
+  import wasi:clocks/monotonic-clock@0.3.0;
   import wasi:http/types@0.3.0;
   export add-later: async func(a: u32, b: u32) -> u32;
   export wait-in-async-export: async func() -> u32;
@@ -12,6 +13,17 @@ world exports {
 package wasi:clocks@0.3.0 {
   interface types {
     type duration = u64;
+  }
+
+  interface monotonic-clock {
+    use types.{duration};
+
+    type mark = u64;
+
+    now: func() -> mark;
+    get-resolution: func() -> duration;
+    wait-until: async func(when: mark);
+    wait-for: async func(how-long: duration);
   }
 }
 

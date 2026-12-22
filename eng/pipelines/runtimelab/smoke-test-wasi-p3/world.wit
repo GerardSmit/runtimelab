@@ -1,4 +1,4 @@
-// The imports that the test declares itself, like the bindings of a user's application.
+// The imports that the test uses through generated bindings.
 package test:wasi-p3;
 
 world smoke-test {

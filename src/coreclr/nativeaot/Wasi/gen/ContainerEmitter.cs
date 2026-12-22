@@ -20,9 +20,13 @@ namespace ILCompiler.WitGenerator
         private readonly WorldContext _context;
         private readonly Container _container;
         private readonly string _accessibility;
-        private readonly string? _implementation;
+        private string? _implementation;
         private readonly CodeWriter _interop = new CodeWriter(2);
         private readonly NameScope _interopNames;
+        // The streams and futures of the functions, by their type.
+        private readonly List<(string Key, string ClassName, AbiType Type, string Function, int Index)> _channels = new List<(string, string, AbiType, string, int)>();
+        // Whether the call can end without that the other side takes what it gets.
+        private bool _givesBack;
         // The size of the largest result that an export returns in memory.
         private int _returnAreaSize;
         // The resource whose handle a constructor reads.
@@ -31,28 +35,84 @@ namespace ILCompiler.WitGenerator
         /// <param name="context">The world.</param>
         /// <param name="container">What to write.</param>
         /// <param name="isPublic">Whether the types are public.</param>
-        /// <param name="implementation">The class of the application that implements an exported interface.</param>
-        public ContainerEmitter(WorldContext context, Container container, bool isPublic, string? implementation)
+        public ContainerEmitter(WorldContext context, Container container, bool isPublic)
         {
             _context = context;
             _container = container;
             _accessibility = isPublic ? "public" : "internal";
-            _implementation = implementation;
             _interopNames = new NameScope(container.InteropName, "ReturnArea");
+            foreach (WitTypeDefinition type in container.Types)
+            {
+                type.Functions.ForEach(function => AddChannels(function, type));
+            }
+            container.Functions.ForEach(function => AddChannels(function, null));
         }
+
+        public Container Container => _container;
 
         private bool IsExport => _container.IsExport;
 
         /// <summary>Returns the functions that the generator does not support, which it leaves out.</summary>
-        public static IEnumerable<WitFunction> GetUnsupportedFunctions(Container container) =>
-            container.Types.SelectMany(type => type.Functions).Concat(container.Functions).Where(function => !IsSupported(function));
+        public static IEnumerable<WitFunction> GetUnsupportedFunctions(Container container) => GetFunctions(container).Where(function => !IsSupported(function));
 
-        private static bool IsSupported(WitFunction function) => !function.IsAsync
-            && function.Parameters.All(parameter => AbiType.Create(parameter.Type!).IsSupported)
+        /// <summary>Returns the functions that need WASI preview 3.</summary>
+        public static IEnumerable<WitFunction> GetAsyncFunctions(Container container) => GetFunctions(container).Where(function => function.IsAsync || HasChannels(function));
+
+        /// <summary>
+        /// Returns the exports that are not async, but return a stream or future. Only an async export can go on after it returned.
+        /// </summary>
+        public static IEnumerable<WitFunction> GetFunctionsWithUnfinishedResults(Container container) => container.IsExport
+            ? GetFunctions(container).Where(function => !function.IsAsync && function.Result is not null && IsSupported(function) && AbiType.Create(function.Result).HasChannels)
+            : Enumerable.Empty<WitFunction>();
+
+        private static IEnumerable<WitFunction> GetFunctions(Container container) => container.Types.SelectMany(type => type.Functions).Concat(container.Functions);
+
+        private static IEnumerable<AbiType> GetTypes(WitFunction function)
+        {
+            IEnumerable<AbiType> parameters = function.Parameters.Select(parameter => AbiType.Create(parameter.Type!));
+            return function.Result is null ? parameters : parameters.Append(AbiType.Create(function.Result));
+        }
+
+        private static bool HasChannels(WitFunction function) => GetTypes(function).Any(type => type.HasChannels);
+
+        // The functions of the component model for a stream or future have the name of a function with it in its type, but
+        // work for all that have the same element.
+        private void AddChannels(WitFunction function, WitTypeDefinition? resource)
+        {
+            if (!IsSupported(function))
+            {
+                return;
+            }
+            int index = 0;
+            foreach (AbiType type in GetTypes(function).SelectMany(type => type.GetChannels()))
+            {
+                string key = GetChannelKey(type);
+                if (!_channels.Exists(channel => channel.Key == key))
+                {
+                    _channels.Add((key, _interopNames.Add($"{type.Kind}{_channels.Count + 1}"), type, GetAbiName(function, resource), index));
+                }
+                index++;
+            }
+        }
+
+        private string GetChannelKey(AbiType type) => type.Kind + " " + (type.Elements[0] is AbiType element ? GetTypeName(element) : "");
+
+        private string? FindChannel(string key)
+        {
+            int index = _channels.FindIndex(channel => channel.Key == key);
+            return index < 0 ? null : $"{_container.FullInteropName}.{_channels[index].ClassName}.Instance";
+        }
+
+        // A type with a stream can be in an interface that has no function with it.
+        private string GetChannel(AbiType type) => FindChannel(GetChannelKey(type)) ?? _context.Emitters.Select(emitter => emitter.FindChannel(GetChannelKey(type))).First(channel => channel is not null)!;
+
+        private static bool IsSupported(WitFunction function) => function.Parameters.All(parameter => AbiType.Create(parameter.Type!).IsSupported)
             && (function.Result is null || AbiType.Create(function.Result).IsSupported);
 
-        public string Emit()
+        /// <param name="implementation">The class of the application that implements an exported interface.</param>
+        public string Emit(string? implementation)
         {
+            _implementation = implementation;
             CodeWriter writer = new CodeWriter();
             writer.Line("// <auto-generated/>");
             writer.Line("#nullable enable");
@@ -80,7 +140,7 @@ namespace ILCompiler.WitGenerator
             foreach (WitTypeDefinition type in _container.Types)
             {
                 if (type.Kind is WitDefinitionKind.Record or WitDefinitionKind.Variant
-                    && !type.Members.All(member => member.Type is null || AbiType.Create(member.Type).IsSupported))
+                    && !type.Members.All(member => member.Type is null || CanConvert(AbiType.Create(member.Type))))
                 {
                     continue;
                 }
@@ -119,7 +179,7 @@ namespace ILCompiler.WitGenerator
                         }
                         // An interface can only require these from the class that implements it.
                         string resource = _container.TypeNames[type];
-                        string name = _container.Names.Add(function.Kind == WitFunctionKind.Constructor ? "Create" + resource : resource + NameScope.ToPascalCase(function.Name));
+                        string name = _container.Names.Add(NameScope.GetStaticName(function, resource));
                         Separate();
                         EmitDocumentation(writer, function.Documentation);
                         EmitExportDeclaration(writer, function, type, name, "static abstract");
@@ -130,7 +190,7 @@ namespace ILCompiler.WitGenerator
             {
                 Separate();
                 EmitDocumentation(writer, function.Documentation);
-                string name = _container.Names.Add(GetMemberName(NameScope.ToPascalCase(function.Name), _container.Name, "Invoke"));
+                string name = _container.Names.Add(NameScope.GetMethodName(function, _container.Name));
                 if (IsExport)
                 {
                     EmitExportDeclaration(writer, function, null, name, "static abstract");
@@ -146,6 +206,7 @@ namespace ILCompiler.WitGenerator
                 writer.Close();
             }
 
+            EmitChannels();
             if (_interop.Length != 0)
             {
                 writer.Line();
@@ -169,8 +230,9 @@ namespace ILCompiler.WitGenerator
             return writer.ToString();
         }
 
-        // C# does not allow a member with the name of its type.
-        private static string GetMemberName(string name, string typeName, string alternative) => name == typeName ? alternative : name;
+        // A type with a stream that no function uses has no functions to work on the stream.
+        private bool CanConvert(AbiType type) => type.IsSupported
+            && type.GetChannels().All(channel => _context.Emitters.Any(emitter => emitter.FindChannel(GetChannelKey(channel)) is not null));
 
         private static void EmitDocumentation(CodeWriter writer, string? documentation)
         {
@@ -209,6 +271,12 @@ namespace ILCompiler.WitGenerator
                     return IsNestedOption(type) ? $"{Runtime}WitOption<{element}>" : element + "?";
                 case AbiKind.Result:
                     return $"{Runtime}WitResult<{GetTypeNameOrUnit(type.Elements[0])}, {GetTypeNameOrUnit(type.Elements[1])}>";
+                case AbiKind.Stream:
+                    return type.Elements[0]?.Kind == AbiKind.U8
+                        ? "global::System.IO.Stream"
+                        : $"global::System.Collections.Generic.IAsyncEnumerable<{GetTypeNameOrUnit(type.Elements[0])}>";
+                case AbiKind.Future:
+                    return GetTaskName(GetResult(type.Elements[0]).Value);
                 case AbiKind.Tuple:
                     return type.Elements.Length == 1
                         ? $"global::System.ValueTuple<{GetTypeName(type.Elements[0]!)}>"
@@ -218,11 +286,13 @@ namespace ILCompiler.WitGenerator
             }
         }
 
+        private string GetTaskName(AbiType? value) => "global::System.Threading.Tasks.Task" + (value is null ? "" : $"<{GetTypeName(value)}>");
+
         private string GetTypeNameOrUnit(AbiType? type) => type is null ? "global::System.ValueTuple" : GetTypeName(type);
 
         private static bool IsNestedOption(AbiType option) => option.Elements[1]!.Kind == AbiKind.Option;
 
-        private static bool IsReferenceType(AbiType type) => type.Kind is AbiKind.String or AbiKind.List or AbiKind.Own or AbiKind.Borrow;
+        private static bool IsReferenceType(AbiType type) => type.Kind is AbiKind.String or AbiKind.List or AbiKind.Own or AbiKind.Borrow or AbiKind.Stream or AbiKind.Future;
 
         // The type of a member of a definition.
         private static string GetPayloadProperty(WitTypeDefinition variant, int index) => "As" + GetCaseNames(variant)[index];
@@ -373,7 +443,7 @@ namespace ILCompiler.WitGenerator
                 EmitDocumentation(writer, function.Documentation);
                 EmitImport(writer, function, type, function.Kind == WitFunctionKind.Constructor
                     ? name
-                    : names.Add(GetMemberName(NameScope.ToPascalCase(function.Name), name, "Invoke")));
+                    : names.Add(NameScope.GetMethodName(function, name)));
             }
             writer.Line();
             writer.Line($"protected override void DropHandle(int handle) => {drop}(handle);");
@@ -392,7 +462,7 @@ namespace ILCompiler.WitGenerator
             foreach (WitFunction function in type.Functions.Where(function => function.Kind == WitFunctionKind.Method && IsSupported(function)))
             {
                 EmitDocumentation(writer, function.Documentation);
-                EmitExportDeclaration(writer, function, type, names.Add(GetMemberName(NameScope.ToPascalCase(function.Name), name, "Invoke")), "abstract");
+                EmitExportDeclaration(writer, function, type, names.Add(NameScope.GetMethodName(function, name)), "abstract");
                 writer.Line();
             }
             writer.Line($"protected sealed override int NewHandle(int representation) => {create}(representation);");
@@ -442,25 +512,30 @@ namespace ILCompiler.WitGenerator
             function.Result is not null ? AbiType.Create(function.Result)
                 : function.Kind == WitFunctionKind.Constructor ? AbiType.CreateHandle(resource!, isOwned: true) : null;
 
-        private string GetParameterList(WitFunction function) =>
-            string.Join(", ", function.Parameters.Select(parameter => $"{GetTypeName(AbiType.Create(parameter.Type!))} {NameScope.ToCamelCase(parameter.Name)}"));
+        private string GetParameterList(WitFunction function, string tokenDefault = "")
+        {
+            IEnumerable<string> parameters = function.Parameters.Select(parameter => $"{GetTypeName(AbiType.Create(parameter.Type!))} {NameScope.ToCamelCase(parameter.Name)}");
+            return string.Join(", ", function.IsAsync ? parameters.Append($"global::System.Threading.CancellationToken {GetTokenName(function)}{tokenDefault}") : parameters);
+        }
 
         private void EmitImport(CodeWriter writer, WitFunction function, WitTypeDefinition? resource, string name)
         {
             AbiType? result = GetResultType(function, resource);
             (AbiType? value, bool isResult, AbiType? error) = GetResult(result);
             bool isConstructor = function.Kind == WitFunctionKind.Constructor;
+            _givesBack = function.IsAsync;
             List<(string Name, AbiType Type)> parameters = function.Parameters.Select(parameter => (NameScope.ToCamelCase(parameter.Name), AbiType.Create(parameter.Type!))).ToList();
             string isStatic = function.Kind is WitFunctionKind.Freestanding or WitFunctionKind.Static ? "static " : "";
-            string returnType = isConstructor ? "" : (value is null ? "void" : GetTypeName(value)) + " ";
-            writer.Open($"public {isStatic}unsafe {returnType}{name}({GetParameterList(function)})");
+            string token = GetTokenName(function);
+            string returnType = isConstructor ? "" : (function.IsAsync ? GetTaskName(value) : value is null ? "void" : GetTypeName(value)) + " ";
+            writer.Open($"public {isStatic}unsafe {returnType}{name}({GetParameterList(function, " = default")})");
             if (function.Kind == WitFunctionKind.Method)
             {
                 parameters.Insert(0, ("this", AbiType.CreateHandle(resource!, isOwned: false)));
             }
 
             CodeWriter body = new CodeWriter(writer.Indent);
-            bool isIndirect = parameters.Sum(parameter => parameter.Type.Flat.Length) > AbiType.MaxFlatParameters;
+            bool isIndirect = parameters.Sum(parameter => parameter.Type.Flat.Length) > (function.IsAsync ? AbiType.MaxFlatAsyncParameters : AbiType.MaxFlatParameters);
             List<string> arguments = new List<string>();
             string flatParameters = "";
             bool isPinned = false;
@@ -482,7 +557,8 @@ namespace ILCompiler.WitGenerator
                 Dictionary<int, string> pinned = new Dictionary<int, string>();
                 for (int i = 0; i < parameters.Count; i++)
                 {
-                    if (parameters[i].Type is { Kind: AbiKind.List } list && list.Elements[0]!.IsNumber)
+                    // The memory of an async call has to stay in place after this method returned.
+                    if (!function.IsAsync && parameters[i].Type is { Kind: AbiKind.List } list && list.Elements[0]!.IsNumber)
                     {
                         pinned[i] = body.NewVariable("pointer");
                         writer.Line($"fixed ({GetTypeName(list.Elements[0]!)}* {pinned[i]} = {parameters[i].Name})");
@@ -512,6 +588,22 @@ namespace ILCompiler.WitGenerator
                 }
             }
 
+            string methodName = (resource is null ? "" : _container.TypeNames[resource]) + (isConstructor ? "Create" : name);
+            if (function.IsAsync)
+            {
+                EmitAsyncCall(body, parameters, arguments, result, EmitImportDeclaration(
+                    "[async-lower]" + GetAbiName(function, resource), methodName, result is null ? flatParameters : flatParameters + "i", "i"), token);
+                writer.Line($"{Runtime}WitCall call_ = new {Runtime}WitCall();");
+                if (body.ToString().Contains("scope_"))
+                {
+                    writer.Line($"ref {Runtime}WitScope scope_ = ref call_.Scope;");
+                }
+                writer.Append(body.ToString());
+                writer.Close();
+                _givesBack = false;
+                return;
+            }
+
             string flatResult = result?.Flat ?? "";
             string? resultArea = null;
             if (flatResult.Length > AbiType.MaxFlatResults)
@@ -525,7 +617,7 @@ namespace ILCompiler.WitGenerator
                 arguments.Add($"(int){resultArea}");
             }
 
-            string method = EmitImportDeclaration(GetAbiName(function, resource), (resource is null ? "" : _container.TypeNames[resource]) + (isConstructor ? "Create" : name), flatParameters, flatResult);
+            string method = EmitImportDeclaration(GetAbiName(function, resource), methodName, flatParameters, flatResult);
             string call = $"{method}({string.Join(", ", arguments)})";
             string? flat = null;
             if (flatResult.Length != 0)
@@ -550,35 +642,23 @@ namespace ILCompiler.WitGenerator
             {
                 body.Line("scope_.Free();");
             }
-            if (result is not null && !isConstructor && result.Contains(item => item.Kind == AbiKind.Own))
+            if (parameters.Any(parameter => parameter.Type.HasChannels))
             {
-                foreach ((string parameter, AbiType type) in parameters)
-                {
-                    if (type.Kind == AbiKind.Borrow)
-                    {
-                        body.Line($"scope_.AddOrigin({parameter});");
-                    }
-                }
+                body.Line("scope_.RunCopies();");
+            }
+            if (!isConstructor)
+            {
+                EmitOrigins(body, parameters, result);
             }
 
             if (result is not null)
             {
                 _constructed = isConstructor ? resource : null;
-                AbiType? resultValue = value;
-                string source = resultArea ?? flat!;
-                if (isResult)
+                string? lifted = resultArea is null
+                    ? LiftResult(body, result, flat!, isInMemory: false)
+                    : LiftResult(body, result, resultArea, isInMemory: true);
+                if (lifted is not null)
                 {
-                    body.Open(resultArea is null ? $"if ({flat} != 0)" : $"if (*(byte*){resultArea} != 0)");
-                    string exception = error is null
-                        ? $"new {Runtime}WitException()"
-                        : $"new {Runtime}WitException<{GetTypeName(error)}>({LiftFromMemory(body, error, GetAddress(source, result.PayloadOffset))})";
-                    body.Line($"throw {exception};");
-                    body.Close();
-                    source = resultArea is null ? "" : GetAddress(source, result.PayloadOffset);
-                }
-                if (resultValue is not null)
-                {
-                    string lifted = resultArea is null ? LiftFromFlat(body, resultValue, new Queue<string>(new[] { flat! })) : LiftFromMemory(body, resultValue, source);
                     body.Line(isConstructor ? $"SetHandle({lifted});" : $"return {lifted};");
                 }
                 _constructed = null;
@@ -596,12 +676,174 @@ namespace ILCompiler.WitGenerator
             writer.Close();
         }
 
+        // Makes the returned resources depend on the borrowed ones.
+        private static void EmitOrigins(CodeWriter body, List<(string Name, AbiType Type)> parameters, AbiType? result)
+        {
+            if (result is null || !result.Contains(item => item.Kind == AbiKind.Own))
+            {
+                return;
+            }
+            foreach ((string parameter, AbiType type) in parameters)
+            {
+                if (type.Kind == AbiKind.Borrow)
+                {
+                    body.Line($"scope_.AddOrigin({parameter});");
+                }
+            }
+        }
+
+        // Writes code that reads what a function or future returned: throws the error of a result, and returns the expression
+        // of the value, or null without one.
+        private string? LiftResult(CodeWriter body, AbiType result, string source, bool isInMemory)
+        {
+            (AbiType? value, bool isResult, AbiType? error) = GetResult(result);
+            if (isResult)
+            {
+                body.Open(isInMemory ? $"if ({Pointer("byte", source)} != 0)" : $"if ({source} != 0)");
+                string exception = error is null
+                    ? $"new {Runtime}WitException()"
+                    : $"new {Runtime}WitException<{GetTypeName(error)}>({LiftFromMemory(body, error, AddOffset(source, result.PayloadOffset))})";
+                body.Line($"throw {exception};");
+                body.Close();
+                source = isInMemory ? AddOffset(source, result.PayloadOffset) : source;
+            }
+            return value is null ? null
+                : isInMemory ? LiftFromMemory(body, value, source)
+                : LiftFromFlat(body, value, new Queue<string>(new[] { source }));
+        }
+
+        private static string GetTokenName(WitFunction function)
+        {
+            string name = "cancellationToken";
+            while (function.Parameters.Exists(parameter => NameScope.ToCamelCase(parameter.Name) == name))
+            {
+                name += "2";
+            }
+            return name;
+        }
+
+        // The rest of an async import, after its parameters are converted.
+        private void EmitAsyncCall(CodeWriter body, List<(string Name, AbiType Type)> parameters, List<string> arguments, AbiType? result, string method, string token)
+        {
+            string? area = null;
+            if (result is not null)
+            {
+                area = body.NewVariable("result");
+                body.Line($"nint {area} = scope_.Allocate({result.Size}, {result.Alignment});");
+                arguments.Add($"(int){area}");
+            }
+            foreach ((string parameter, AbiType type) in parameters)
+            {
+                // A finalizer must not drop a handle during the call.
+                if (type.Contains(item => item.Kind == AbiKind.Borrow))
+                {
+                    body.Line($"scope_.Keep({parameter});");
+                }
+            }
+            EmitOrigins(body, parameters, result);
+            string status = body.NewVariable("status");
+            body.Line($"int {status} = {method}({string.Join(", ", arguments)});");
+            if (result is null)
+            {
+                body.Line($"return call_.CompleteAsync({status}, {token});");
+                return;
+            }
+
+            string typeName = GetTypeNameOrUnit(GetResult(result).Value);
+            body.Open($"return call_.CompleteAsync<{typeName}>({status}, {area}, static (nint source, ref {Runtime}WitScope scope_) =>");
+            body.Line($"return {LiftResult(body, result, "source", isInMemory: true) ?? "default"};");
+            body.Close($"}}, {token});");
+        }
+
+        // The classes with the functions for the streams and futures.
+        private void EmitChannels()
+        {
+            string module = (IsExport ? "[export]" : "") + (_container.ModuleName.Length == 0 ? "$root" : _container.ModuleName);
+            foreach ((_, string className, AbiType type, string function, int index) in _channels)
+            {
+                AbiType? element = type.Elements[0];
+                bool isStream = type.Kind == AbiKind.Stream;
+                bool isBytes = isStream && element?.Kind == AbiKind.U8;
+                (AbiType? value, bool isResult, AbiType? error) = isStream ? (element, false, null) : GetResult(element);
+                string kind = isStream ? "stream" : "future";
+                string valueType = GetTypeNameOrUnit(value);
+                _interop.Open($"internal sealed class {className} : {Runtime}WitChannel{(isBytes ? "" : $"<{valueType}>")}");
+                _interop.Line($"internal static readonly {className} Instance = new {className}();");
+                void EmitFunction(string signature, string call, string import, string returnType, string importParameters)
+                {
+                    _interop.Line();
+                    _interop.Line($"{Import}(\"{module}\", EntryPoint = \"{import.Replace("*", kind)}-{index}]{function}\")]");
+                    _interop.Line($"private static extern {returnType} {call.Substring(0, call.IndexOf('('))}({importParameters});");
+                    _interop.Line($"public override {returnType} {signature} => {call};");
+                }
+                EmitFunction("Create()", "CreateCore()", "[*-new", "long", "");
+                string count = isStream ? ", count" : "";
+                string copyParameters = isStream ? "int handle, int buffer, int count" : "int handle, int buffer";
+                EmitFunction("Read(int handle, nint buffer, int count)", $"ReadCore(handle, (int)buffer{count})", "[async-lower][*-read", "int", copyParameters);
+                EmitFunction("Write(int handle, nint buffer, int count)", $"WriteCore(handle, (int)buffer{count})", "[async-lower][*-write", "int", copyParameters);
+                EmitFunction("CancelRead(int handle)", "CancelReadCore(handle)", "[*-cancel-read", "int", "int handle");
+                EmitFunction("CancelWrite(int handle)", "CancelWriteCore(handle)", "[*-cancel-write", "int", "int handle");
+                EmitFunction("DropReadable(int handle)", "DropReadableCore(handle)", "[*-drop-readable", "void", "int handle");
+                EmitFunction("DropWritable(int handle)", "DropWritableCore(handle)", "[*-drop-writable", "void", "int handle");
+                if (!isBytes)
+                {
+                    _interop.Line();
+                    _interop.Line($"public override int Size => {element?.Size ?? 0};");
+                    if (isStream && (element is null || element.IsNumber))
+                    {
+                        _interop.Line("public override bool HasNumbers => true;");
+                    }
+                    _interop.Line();
+                    _interop.Open($"public override {valueType} Lift(nint source)");
+                    CodeWriter body = new CodeWriter(_interop.Indent);
+                    string? lifted = element is null ? null : isResult ? LiftResult(body, element, "source", isInMemory: true) : LiftFromMemory(body, element, "source");
+                    body.Line($"return {lifted ?? "default"};");
+                    if (body.ToString().Contains("scope_"))
+                    {
+                        _interop.Line($"{Runtime}WitScope scope_ = default;");
+                    }
+                    _interop.Append(body.ToString());
+                    _interop.Close();
+                    _interop.Line();
+                    _interop.Open($"public override void Lower({valueType} value, nint target, ref {Runtime}WitScope scope_)");
+                    _givesBack = true;
+                    if (isResult)
+                    {
+                        _interop.Line("*(byte*)target = 0;");
+                    }
+                    if (value is not null)
+                    {
+                        LowerToMemory(_interop, value, "value", GetAddress("target", isResult ? element!.PayloadOffset : 0));
+                    }
+                    _interop.Close();
+                    if (isResult)
+                    {
+                        _interop.Line();
+                        _interop.Open($"public override bool TryLowerError(global::System.Exception exception, nint target, ref {Runtime}WitScope scope_)");
+                        _interop.Open(error is null ? $"if (exception is not {Runtime}WitException)" : $"if (exception is not {Runtime}WitException<{GetTypeName(error)}> error)");
+                        _interop.Line("return false;");
+                        _interop.Close();
+                        _interop.Line("*(byte*)target = 1;");
+                        if (error is not null)
+                        {
+                            LowerToMemory(_interop, error, "error.Error", GetAddress("target", element!.PayloadOffset));
+                        }
+                        _interop.Line("return true;");
+                        _interop.Close();
+                    }
+                    _givesBack = false;
+                }
+                _interop.Close();
+                _interop.Line();
+            }
+        }
+
         // Writes the member that the application implements, and the export that calls it.
         private void EmitExportDeclaration(CodeWriter writer, WitFunction function, WitTypeDefinition? resource, string name, string modifiers)
         {
             AbiType? result = GetResultType(function, resource);
             (AbiType? value, bool isResult, AbiType? error) = GetResult(result);
-            string returnType = value is null ? "void" : GetTypeName(value);
+            string returnType = function.IsAsync ? GetTaskName(value) : value is null ? "void" : GetTypeName(value);
             writer.Line($"{(resource is not null && function.Kind == WitFunctionKind.Method ? "public " : "")}{modifiers} {returnType} {name}({GetParameterList(function)});");
             if (_implementation is null)
             {
@@ -651,6 +893,12 @@ namespace ILCompiler.WitGenerator
                 target = arguments[0];
                 arguments.RemoveAt(0);
             }
+            if (function.IsAsync)
+            {
+                EmitAsyncExport(flatParameters, result, abiName, methodName, body, $"{target}.{name}", arguments);
+                return;
+            }
+
             string call = $"{target}.{name}({string.Join(", ", arguments)})";
             string? resultValue = null;
             if (value is not null)
@@ -678,6 +926,10 @@ namespace ILCompiler.WitGenerator
                     {
                         LowerToMemory(body, type, expression!, GetAddress(area, isResult ? result!.PayloadOffset : 0));
                     }
+                    if (type is not null && type.HasChannels)
+                    {
+                        body.Line("scope_.RunCopies();");
+                    }
                     body.Line(ownsMemory ? $"return scope_.ReturnResult({area});" : $"return (int){area};");
                 }
                 else if (isResult)
@@ -686,7 +938,15 @@ namespace ILCompiler.WitGenerator
                 }
                 else if (type is not null)
                 {
-                    body.Line($"return {LowerToFlat(body, type, expression!).Single()};");
+                    string returned = LowerToFlat(body, type, expression!).Single();
+                    if (type.HasChannels)
+                    {
+                        string handle = body.NewVariable("handle");
+                        body.Line($"int {handle} = {returned};");
+                        body.Line("scope_.RunCopies();");
+                        returned = handle;
+                    }
+                    body.Line($"return {returned};");
                 }
             }
 
@@ -723,6 +983,67 @@ namespace ILCompiler.WitGenerator
                 _interop.Line($"internal static void {_interopNames.Add(methodName + "PostReturn")}(int result) => {Runtime}WitScope.FreeResult(result);");
                 _interop.Line();
             }
+        }
+
+        private void EmitAsyncExport(string flatParameters, AbiType? result, string abiName, string methodName, CodeWriter body, string target, List<string> arguments)
+        {
+            (AbiType? value, bool isResult, AbiType? error) = GetResult(result);
+            string call = $"() => {target}({string.Join(", ", arguments.Append("cancellationToken"))})";
+            string run = (value is null, isResult, error is null) switch
+            {
+                (false, false, _) => $"RunAsync<{GetTypeName(value!)}>",
+                (true, false, _) => "RunVoidAsync",
+                (false, true, false) => $"RunResultAsync<{GetTypeName(value!)}, {GetTypeName(error!)}>",
+                (true, true, false) => $"RunVoidResultAsync<{GetTypeName(error!)}>",
+                (false, true, true) => $"RunUnitResultAsync<{GetTypeName(value!)}>",
+                (true, true, true) => "RunVoidUnitResultAsync",
+            };
+
+            string flatResult = result?.Flat ?? "";
+            bool isIndirect = flatResult.Length > AbiType.MaxFlatParameters;
+            // "abiName" has the interface in front of the name of the function.
+            string returnMethod = _interopNames.Add(methodName + "Return");
+            _interop.Line($"{Import}(\"[export]{(_container.ModuleName.Length == 0 ? "$root" : _container.ModuleName)}\", EntryPoint = \"[task-return]{abiName.Substring(abiName.IndexOf('#') + 1)}\")]");
+            _interop.Line($"private static extern void {returnMethod}({string.Join(", ", (isIndirect ? "i" : flatResult).Select((type, i) => $"{GetFlatType(type)} p{i}"))});");
+            _interop.Line();
+
+            _interop.Line(GetExportAttribute("[async-lift]" + abiName));
+            _interop.Open($"internal static int {methodName}({string.Join(", ", flatParameters.Select((type, i) => $"{GetFlatType(type)} p{i}"))})");
+            _interop.Line($"{Runtime}WitCall call_ = new {Runtime}WitCall();");
+            if (body.ToString().Contains("scope_"))
+            {
+                _interop.Line($"ref {Runtime}WitScope scope_ = ref call_.Scope;");
+            }
+            _interop.Append(body.ToString());
+            _interop.Line($"return {Runtime}WasiAsync.Export(");
+            _interop.Line($"    cancellationToken => call_.{run}({call}),");
+            _interop.Open("    result =>");
+            CodeWriter returns = new CodeWriter(_interop.Indent);
+            List<string> values = new List<string>();
+            if (result is not null && isIndirect)
+            {
+                string area = returns.NewVariable("area");
+                returns.Line($"nint {area} = scope_.Allocate({result.Size}, {result.Alignment});");
+                LowerToMemory(returns, result, "result", area);
+                values.Add($"(int){area}");
+            }
+            else if (result is not null)
+            {
+                values = LowerToFlat(returns, result, "result");
+            }
+            returns.Line($"{returnMethod}({string.Join(", ", values)});");
+            if (returns.ToString().Contains("scope_"))
+            {
+                _interop.Line($"ref {Runtime}WitScope scope_ = ref call_.Scope;");
+                returns.Line("scope_.Free();");
+            }
+            _interop.Append(returns.ToString());
+            _interop.Close("}, _ => call_.Finish()!);");
+            _interop.Close();
+            _interop.Line();
+            _interop.Line(GetExportAttribute("[callback][async-lift]" + abiName));
+            _interop.Line($"internal static int {_interopNames.Add(methodName + "Callback")}(int code, int waitable, int payload) => {Runtime}WasiAsync.ExportCallback(code, waitable, payload);");
+            _interop.Line();
         }
 
         private bool IsExportedResource(AbiType type) => _context.GetContainer(type.Definition!, IsExport).IsExport;
@@ -816,6 +1137,8 @@ namespace ILCompiler.WitGenerator
                     break;
                 case AbiKind.Own:
                 case AbiKind.Borrow:
+                case AbiKind.Stream:
+                case AbiKind.Future:
                     writer.Line($"{Pointer("int", address)} = {LowerHandle(type, value)};");
                     break;
                 case AbiKind.String:
@@ -866,7 +1189,12 @@ namespace ILCompiler.WitGenerator
             EmitCases(writer, type, tag, (i, payload) => LowerToMemory(writer, payload, getPayload(i), AddOffset(address, type.PayloadOffset)));
         }
 
-        private static string LowerHandle(AbiType type, string value) => value + (type.Kind == AbiKind.Own ? ".TakeHandle()" : ".Handle");
+        private string LowerHandle(AbiType type, string value) => type.Kind switch
+        {
+            AbiKind.Stream or AbiKind.Future => $"scope_.Pass({GetChannel(type)}, {value})",
+            AbiKind.Borrow => value + ".Handle",
+            _ => _givesBack ? $"scope_.Give({value})" : value + ".TakeHandle()",
+        };
 
         private (string List, string Count) LowerList(CodeWriter writer, AbiType type, string value)
         {
@@ -906,6 +1234,8 @@ namespace ILCompiler.WitGenerator
                     return new List<string> { $"{value}.Value" };
                 case AbiKind.Own:
                 case AbiKind.Borrow:
+                case AbiKind.Stream:
+                case AbiKind.Future:
                     return new List<string> { LowerHandle(type, value) };
                 case AbiKind.String:
                 {
@@ -1010,6 +1340,8 @@ namespace ILCompiler.WitGenerator
                 case AbiKind.Char:
                 case AbiKind.Own:
                 case AbiKind.Borrow:
+                case AbiKind.Stream:
+                case AbiKind.Future:
                     result = LiftFromFlat(writer, type, new Queue<string>(new[] { Pointer("int", address) }));
                     break;
                 case AbiKind.String:
@@ -1093,6 +1425,12 @@ namespace ILCompiler.WitGenerator
                 case AbiKind.Own:
                 case AbiKind.Borrow:
                     result = LiftHandle(type, flat.Dequeue());
+                    break;
+                case AbiKind.Stream:
+                    result = $"{GetChannel(type)}.{(type.Elements[0]?.Kind == AbiKind.U8 ? "ReceiveBytes" : "ReceiveItems")}({flat.Dequeue()})";
+                    break;
+                case AbiKind.Future:
+                    result = $"{GetChannel(type)}.ReceiveValue({flat.Dequeue()})";
                     break;
                 case AbiKind.String:
                     result = $"{Runtime}WitScope.LiftString({flat.Dequeue()}, {flat.Dequeue()})";

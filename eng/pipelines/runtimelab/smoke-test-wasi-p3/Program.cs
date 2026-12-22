@@ -6,25 +6,18 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Wasi;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Wasi.Cli;
+using Wasi.Clocks;
 
 // Tests an application for WASI preview 3 (WasiVersion=p3): the event loop runs on the waitable sets of the component
 // model, and calls to async imports are awaited as tasks.
 internal static class Program
 {
     private const int Pass = 100;
-    private const string MonotonicClock = "wasi:clocks/monotonic-clock@0.3.0";
-
-    [DllImport(MonotonicClock, EntryPoint = "now"), WasmImportLinkage]
-    private static extern ulong Now();
-
-    // An async function with the async ABI: it returns the state of the call and the handle of its subtask.
-    [DllImport(MonotonicClock, EntryPoint = "[async-lower]wait-until"), WasmImportLinkage]
-    private static extern int WaitUntil(ulong when);
 
     // How code that is not an async Main, such as an export, runs the event loop of upstream .NET.
     [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "PollWasiEventLoopUntilResolved")]
@@ -143,20 +136,20 @@ internal static class Program
     private static async Task TestAsyncImports()
     {
         const ulong Millisecond = 1_000_000;
-        ulong start = Now();
-        Task longer = WasiAsync.FromSubtask(WaitUntil(start + 200 * Millisecond));
-        Task shorter = WasiAsync.FromSubtask(WaitUntil(start + 100 * Millisecond));
+        ulong start = MonotonicClock.Now();
+        Task longer = MonotonicClock.WaitUntilAsync(start + 200 * Millisecond);
+        Task shorter = MonotonicClock.WaitUntilAsync(start + 100 * Millisecond);
         Check(!longer.IsCompleted && !shorter.IsCompleted, "An async import completed at once");
 
         Check(await Task.WhenAny(longer, shorter) == shorter, "The longer wait completed first");
         Check(!longer.IsCompleted, "Both waits completed together");
         await longer;
-        ulong elapsed = (Now() - start) / Millisecond;
+        ulong elapsed = (MonotonicClock.Now() - start) / Millisecond;
         // Together they take as long as the longer one: they run at the same time.
         Check(elapsed is >= 200 and < 300, $"Two concurrent waits took {elapsed} ms");
 
         // A call that has nothing to wait for returns at once, without a subtask.
-        await WasiAsync.FromSubtask(WaitUntil(0));
+        await MonotonicClock.WaitUntilAsync(0);
         Console.WriteLine("Async imports: OK");
     }
 
@@ -164,7 +157,7 @@ internal static class Program
     {
         long start = Stopwatch.GetTimestamp();
         using var source = new CancellationTokenSource();
-        Task wait = WasiAsync.FromSubtask(WaitUntil(Now() + 60_000_000_000), source.Token);
+        Task wait = MonotonicClock.WaitUntilAsync(MonotonicClock.Now() + 60_000_000_000, source.Token);
         source.CancelAfter(20);
         try
         {
@@ -177,7 +170,7 @@ internal static class Program
         }
 
         // A token that is cancelled before the call.
-        Task cancelled = WasiAsync.FromSubtask(WaitUntil(Now() + 60_000_000_000), source.Token);
+        Task cancelled = MonotonicClock.WaitUntilAsync(MonotonicClock.Now() + 60_000_000_000, source.Token);
         Check(cancelled.IsCanceled, "A cancelled token did not cancel the call");
         Check(Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(10), "The cancellation waited for the call");
         Console.WriteLine("Cancelled imports: OK");
@@ -202,44 +195,12 @@ internal static class Program
         Console.WriteLine("Exceptions: OK");
     }
 
-    // The functions for the stream and the future in the type of "write-via-stream". The test also uses them for a stream
-    // within the component.
-    private static class StdOut
-    {
-        private const string Interface = "wasi:cli/stdout@0.3.0";
-
-        [DllImport(Interface, EntryPoint = "write-via-stream"), WasmImportLinkage]
-        internal static extern int WriteViaStream(int data);
-
-        // The readable end is in the low half of the result, the writable end in the high half.
-        [DllImport(Interface, EntryPoint = "[stream-new-0]write-via-stream"), WasmImportLinkage]
-        internal static extern long StreamNew();
-        [DllImport(Interface, EntryPoint = "[async-lower][stream-read-0]write-via-stream"), WasmImportLinkage]
-        internal static extern int StreamRead(int stream, nint buffer, int count);
-        [DllImport(Interface, EntryPoint = "[async-lower][stream-write-0]write-via-stream"), WasmImportLinkage]
-        internal static extern int StreamWrite(int stream, nint buffer, int count);
-        [DllImport(Interface, EntryPoint = "[stream-cancel-read-0]write-via-stream"), WasmImportLinkage]
-        internal static extern int StreamCancelRead(int stream);
-        [DllImport(Interface, EntryPoint = "[stream-cancel-write-0]write-via-stream"), WasmImportLinkage]
-        internal static extern int StreamCancelWrite(int stream);
-        [DllImport(Interface, EntryPoint = "[stream-drop-readable-0]write-via-stream"), WasmImportLinkage]
-        internal static extern void StreamDropReadable(int stream);
-        [DllImport(Interface, EntryPoint = "[stream-drop-writable-0]write-via-stream"), WasmImportLinkage]
-        internal static extern void StreamDropWritable(int stream);
-
-        [DllImport(Interface, EntryPoint = "[async-lower][future-read-1]write-via-stream"), WasmImportLinkage]
-        internal static extern int FutureRead(int future, nint buffer);
-        [DllImport(Interface, EntryPoint = "[future-cancel-read-1]write-via-stream"), WasmImportLinkage]
-        internal static extern int FutureCancelRead(int future);
-        [DllImport(Interface, EntryPoint = "[future-drop-readable-1]write-via-stream"), WasmImportLinkage]
-        internal static extern void FutureDropReadable(int future);
-    }
-
+    // A stream within the component, with the functions that the generator made for "stream<u8>" in "write-via-stream".
     private static (Stream Reader, Stream Writer) CreatePipe()
     {
-        long ends = StdOut.StreamNew();
-        return (WasiAsync.OpenRead((int)ends, StdOut.StreamRead, StdOut.StreamCancelRead, StdOut.StreamDropReadable),
-            WasiAsync.OpenWrite((int)(ends >> 32), StdOut.StreamWrite, StdOut.StreamCancelWrite, StdOut.StreamDropWritable));
+        WitChannel channel = StdoutInterop.Stream1.Instance;
+        long ends = channel.Create();
+        return (channel.ReceiveBytes((int)ends), WasiAsync.OpenWrite((int)(ends >> 32), channel.Write, channel.CancelWrite, channel.DropWritable));
     }
 
     private static async Task TestStreams()
@@ -317,15 +278,7 @@ internal static class Program
         writer.Dispose();
 
         // A stream and a future with the host.
-        long ends = StdOut.StreamNew();
-        int result = StdOut.WriteViaStream((int)ends);
-        using (Stream output = WasiAsync.OpenWrite((int)(ends >> 32), StdOut.StreamWrite, StdOut.StreamCancelWrite, StdOut.StreamDropWritable))
-        {
-            await output.WriteAsync(Encoding.UTF8.GetBytes("Written through a component model stream\n"));
-        }
-        // result<_, error-code>: the discriminant, and the error.
-        byte failed = await WasiAsync.ReadFuture(result, 2, Marshal.ReadByte, StdOut.FutureRead, StdOut.FutureCancelRead, StdOut.FutureDropReadable);
-        Check(failed == 0, "Writing to standard output failed");
+        await Stdout.WriteViaStream(new MemoryStream(Encoding.UTF8.GetBytes("Written through a component model stream\n")));
         Console.WriteLine("Streams: OK");
     }
 

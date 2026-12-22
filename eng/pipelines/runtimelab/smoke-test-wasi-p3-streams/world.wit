@@ -1,0 +1,54 @@
+// Two components that are joined (compose.mjs): "peer" implements the interface, and "client" tests it.
+package test:streams;
+
+interface peer {
+  record item {
+    name: string,
+    tags: list<string>,
+    number: u64,
+  }
+
+  enum problem { not-found, refused }
+
+  resource token {
+    id: func() -> u32;
+  }
+
+  record counts {
+    // The sources of streams that were disposed.
+    disposed-sources: u32,
+    cancelled-calls: u32,
+    live-tokens: u32,
+  }
+
+  // Returns the text in upper case, while it still gets it.
+  upper: async func(text: stream<u8>) -> stream<u8>;
+  // The future has the number of items. More than 100 are not found, and the stream is empty then.
+  items: async func(count: u32) -> tuple<stream<item>, future<result<u32, problem>>>;
+  // The names of the items, or "refused" when there are none.
+  collect: async func(items: stream<item>) -> result<list<string>, problem>;
+  tokens: async func(count: u32) -> stream<token>;
+  describe: async func(value: future<result<string, problem>>, done: future) -> string;
+  // Completed when the function returns.
+  version: func() -> future<string>;
+  // Never completes.
+  silence: func() -> future<string>;
+  // Reads 5 bytes and waits until it is cancelled.
+  hang: async func(name: string, data: stream<u8>) -> u32;
+  // The source of the stream fails after some bytes.
+  broken: async func() -> stream<u8>;
+  // Keep what they get. The first one returns when "until" has completed, and the second one at once.
+  remember: async func(value: future<result<string, problem>>, number: future<u32>, items: stream<item>, numbers: stream<u32>, until: future);
+  remember-value: func(value: future<string>);
+  // Everything that was kept, once it has its value.
+  recall: async func() -> list<string>;
+  state: func() -> counts;
+}
+
+world provider {
+  export peer;
+}
+
+world client {
+  import peer;
+}

@@ -2,26 +2,18 @@
   Licensed to the .NET Foundation under one or more agreements.
   The .NET Foundation licenses this file to you under the MIT license.
 
-  C# bindings for the WIT worlds of a WASI application: each WasmWitBindings item is a WIT file or directory, which
-  "wit-bindgen" generates the imports and exports of a world from. With WasmWitGenerator=true, the source generator of the
-  package Microsoft.DotNet.ILCompiler.LLVM.Wasi does that instead. See docs/using-nativeaot/interop.md.
+  C# bindings for the WIT worlds of a WASI application: each WasmWitBindings item is a WIT file or directory. The source
+  generator of the package Microsoft.DotNet.ILCompiler.LLVM.Wasi writes the bindings. See docs/using-nativeaot/interop.md.
 -->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <UsingTask TaskName="AddWitResourceFinalizers" AssemblyFile="$(IlcBuildTasksPath)" />
   <UsingTask TaskName="WriteWitWorlds" AssemblyFile="$(IlcBuildTasksPath)" />
 
-  <PropertyGroup>
-    <WitBindgenPath Condition="'$(WitBindgenPath)' == ''">$(WIT_BINDGEN_PATH)</WitBindgenPath>
-    <WitBindgenPath Condition="'$(WitBindgenPath)' == ''">wit-bindgen</WitBindgenPath>
-    <WasmWitFinalizeResources Condition="'$(WasmWitFinalizeResources)' == ''">true</WasmWitFinalizeResources>
-  </PropertyGroup>
-
   <!-- Passes the WIT files and the list of the worlds to the source generator, also for the design-time builds of an IDE. -->
-  <Target Name="_PrepareWitGenerator" BeforeTargets="CoreCompile" Condition="'@(WasmWitBindings)' != '' and '$(WasmWitGenerator)' == 'true'">
+  <Target Name="_PrepareWitGenerator" BeforeTargets="CoreCompile" Condition="'@(WasmWitBindings)' != ''">
     <Error Condition="'$(WasiVersion)' == 'p1'"
            Text="WasmWitBindings needs a component, which an application for WASI preview 1 (WasiVersion=p1, WasmEnableThreads) is not." />
     <Error Condition="'$(LlvmWasiPackageDirectory)' == ''"
-           Text="WasmWitGenerator needs the package Microsoft.DotNet.ILCompiler.LLVM.Wasi: add a PackageReference to it, with the version of the Microsoft.DotNet.ILCompiler.LLVM package." />
+           Text="WasmWitBindings needs the package Microsoft.DotNet.ILCompiler.LLVM.Wasi: add a PackageReference to it, with the version of the Microsoft.DotNet.ILCompiler.LLVM package." />
     <Error Condition="!Exists('%(WasmWitBindings.FullPath)')" Text="The WIT file or directory '%(WasmWitBindings.FullPath)' of WasmWitBindings does not exist." />
 
     <PropertyGroup>
@@ -36,100 +28,19 @@
       <_WitInput Include="%(WasmWitBindings.FullPath)" Condition="$([System.IO.File]::Exists('%(WasmWitBindings.FullPath)'))" />
       <_WitInput Include="%(_WitDirectory.Identity)/*.wit;%(_WitDirectory.Identity)/deps/**/*.wit" Condition="'@(_WitDirectory)' != ''" />
       <!-- The format is the one of WitWorldReference.cs. -->
-      <_WitBindingsLine Include="%(WasmWitBindings.FullPath)%09%(WasmWitBindings.World)%09%(WasmWitBindings.Features)%09%(WasmWitBindings.Namespace)%09%(WasmWitBindings.Public)" />
+      <_WitBindingsLine Include="%(WasmWitBindings.FullPath)%09%(WasmWitBindings.World)%09%(WasmWitBindings.Features)%09%(WasmWitBindings.Namespace)%09%(WasmWitBindings.Public)%09$(WasiVersion)" />
       <AdditionalFiles Include="@(_WitInput);$(_WitBindingsList)" />
       <FileWrites Include="$(_WitBindingsList)" />
     </ItemGroup>
     <WriteLinesToFile File="$(_WitBindingsList)" Lines="@(_WitBindingsLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
 
-  <!-- The linker takes a file with one world and all that it needs. -->
-  <Target Name="_WriteWitWorlds" AfterTargets="SetupOSSpecificProps" DependsOnTargets="_PrepareWitGenerator" Condition="'@(WasmWitBindings)' != '' and '$(WasmWitGenerator)' == 'true'">
+  <!-- The linker takes a file with one world and all that it needs. It comes after the world of the framework, which has the
+       complete "wasi" interfaces: the linker merges a file only into one that has all of its types. -->
+  <Target Name="_WriteWitWorlds" AfterTargets="SetupOSSpecificProps" DependsOnTargets="_PrepareWitGenerator" Condition="'@(WasmWitBindings)' != ''">
     <WriteWitWorlds List="$(_WitBindingsList)" Files="@(_WitInput)" OutputDirectory="$(_WitBindingsDirectory)">
       <Output TaskParameter="WorldFiles" ItemName="WasmComponentTypeWit" />
       <Output TaskParameter="WorldFiles" ItemName="FileWrites" />
     </WriteWitWorlds>
-  </Target>
-
-  <Target Name="_PrepareWitBindings" Condition="'@(WasmWitBindings)' != '' and '$(WasmWitGenerator)' != 'true'">
-    <Error Condition="'$(WasiVersion)' == 'p1'"
-           Text="WasmWitBindings needs a component, which an application for WASI preview 1 (WasiVersion=p1, WasmEnableThreads) is not." />
-
-    <PropertyGroup>
-      <_WitBindingsDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'wit'))</_WitBindingsDirectory>
-      <_WitBindingsCommands>$(_WitBindingsDirectory)commands.txt</_WitBindingsCommands>
-    </PropertyGroup>
-
-    <ItemGroup>
-      <_WitWorld Remove="@(_WitWorld)" />
-      <_WitInput Remove="@(_WitInput)" />
-      <_WitWorld Include="%(WasmWitBindings.FullPath)" World="%(WasmWitBindings.World)" Features="%(WasmWitBindings.Features)" Public="%(WasmWitBindings.Public)">
-        <OutputDirectory>$(_WitBindingsDirectory)%(Filename)-%(_WitWorld.World)/</OutputDirectory>
-      </_WitWorld>
-      <_WitWorld>
-        <Arguments>csharp --runtime native-aot</Arguments>
-      </_WitWorld>
-      <_WitWorld Condition="'%(_WitWorld.Public)' != 'true'">
-        <Arguments>%(_WitWorld.Arguments) --internal</Arguments>
-      </_WitWorld>
-      <_WitWorld Condition="'%(_WitWorld.World)' != ''">
-        <Arguments>%(_WitWorld.Arguments) --world &quot;%(_WitWorld.World)&quot;</Arguments>
-      </_WitWorld>
-      <_WitWorld Condition="'%(_WitWorld.Features)' != ''">
-        <Arguments>%(_WitWorld.Arguments) --features &quot;%(_WitWorld.Features)&quot;</Arguments>
-      </_WitWorld>
-      <_WitWorld>
-        <Arguments>%(_WitWorld.Arguments) --out-dir &quot;%(_WitWorld.OutputDirectory).&quot; &quot;%(_WitWorld.Identity)&quot;</Arguments>
-      </_WitWorld>
-      <_WitInput Include="%(_WitWorld.Identity)" Condition="$([System.IO.File]::Exists('%(_WitWorld.Identity)'))" />
-      <_WitInput Include="%(_WitWorld.Identity)/**/*.wit" Condition="$([System.IO.Directory]::Exists('%(_WitWorld.Identity)'))" />
-    </ItemGroup>
-
-    <Error Condition="!Exists('%(_WitWorld.Identity)')" Text="The WIT file or directory '%(_WitWorld.Identity)' of WasmWitBindings does not exist." />
-
-    <!-- An input of the generation, so that it also runs again for another world, another generator or a removed file. -->
-    <WriteLinesToFile File="$(_WitBindingsCommands)" Lines="$(WitBindgenPath);$(WasmWitFinalizeResources);@(_WitWorld->'%(Arguments)');@(_WitInput)"
-                      Overwrite="true" WriteOnlyWhenDifferent="true" />
-  </Target>
-
-  <Target Name="_GenerateWitBindings" DependsOnTargets="_PrepareWitBindings" Condition="'@(WasmWitBindings)' != '' and '$(WasmWitGenerator)' != 'true'"
-          Inputs="@(_WitInput);$(_WitBindingsCommands)" Outputs="$(_WitBindingsDirectory)generated.stamp">
-    <Exec Command="&quot;$(WitBindgenPath)&quot; --version" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="low" StandardErrorImportance="low">
-      <Output TaskParameter="ExitCode" PropertyName="_WitBindgenExitCode" />
-    </Exec>
-    <Error Condition="'$(_WitBindgenExitCode)' != '0'"
-           Text="WasmWitBindings needs wit-bindgen, which '$(WitBindgenPath)' does not start. Download it from https://github.com/bytecodealliance/wit-bindgen/releases and put it on the path, or set WitBindgenPath or the WIT_BINDGEN_PATH environment variable to the executable." />
-
-    <RemoveDir Directories="@(_WitWorld->'%(OutputDirectory)')" />
-    <Exec Command="&quot;$(WitBindgenPath)&quot; %(_WitWorld.Arguments)" StandardOutputImportance="low" />
-
-    <!-- The host traps when a resource of WASI is dropped before the ones that were created from it (the stream of a
-         body, the pollable of a stream), and finalizers run in no particular order, so those are only dropped by Dispose. -->
-    <ItemGroup>
-      <_WitResourceFile Include="%(_WitWorld.OutputDirectory)*.cs"
-                        Exclude="%(_WitWorld.OutputDirectory)*.Exports.*;%(_WitWorld.OutputDirectory)*.Imports.wasi.*" />
-    </ItemGroup>
-    <AddWitResourceFinalizers Files="@(_WitResourceFile)" Condition="'$(WasmWitFinalizeResources)' == 'true' and '@(_WitResourceFile)' != ''" />
-
-    <Touch Files="$(_WitBindingsDirectory)generated.stamp" AlwaysCreate="true" />
-  </Target>
-
-  <Target Name="_AddWitBindings" BeforeTargets="CoreCompile" DependsOnTargets="_GenerateWitBindings" Condition="'@(WasmWitBindings)' != '' and '$(WasmWitGenerator)' != 'true'">
-    <PropertyGroup>
-      <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    </PropertyGroup>
-    <ItemGroup>
-      <_WitSourceFile Include="%(_WitWorld.OutputDirectory)*.cs" />
-      <Compile Include="@(_WitSourceFile)" />
-      <FileWrites Include="@(_WitSourceFile);$(_WitBindingsCommands);$(_WitBindingsDirectory)generated.stamp" />
-    </ItemGroup>
-  </Target>
-
-  <!-- After the world of the framework, which has the complete "wasi" interfaces: the linker merges a file only into one
-       that has all of its types. -->
-  <Target Name="_AddWitComponentTypes" AfterTargets="SetupOSSpecificProps" DependsOnTargets="_GenerateWitBindings" Condition="'@(WasmWitBindings)' != '' and '$(WasmWitGenerator)' != 'true'">
-    <ItemGroup>
-      <WasmComponentTypeWit Include="%(_WitWorld.OutputDirectory)*_component_type.wit" />
-    </ItemGroup>
   </Target>
 </Project>

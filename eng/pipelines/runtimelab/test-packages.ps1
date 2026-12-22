@@ -352,6 +352,35 @@ function Test-WasiAsyncExports
     }
 }
 
+# Publishes two components for WASI preview 3 that call each other through generated bindings, with async functions, streams
+# and futures, and runs them.
+function Test-WasiStreams
+{
+    $PublishDir = Join-Path $WorkDir "publish" "smoke-test-wasi-p3-streams"
+    foreach ($Part in "Client", "Peer")
+    {
+        $AppDir = Join-Path $WorkDir "smoke-test-wasi-p3-streams-$Part"
+        New-Item -ItemType Directory -Force $AppDir | Out-Null
+        Copy-Item -Recurse -Force (Join-Path $PSScriptRoot "smoke-test-wasi-p3-streams" "*") $AppDir
+        Push-Location $AppDir
+        try
+        {
+            & $Dotnet publish "WasiPreview3Streams.csproj" -r $TargetRid -c $AppConfig -o "$PublishDir-$Part" "-p:IlcLlvmPackageVersion=$PackageVersion" "-p:Part=$Part" -bl:publish.binlog
+            if ($LastExitCode -ne 0)
+            {
+                Write-Error "Publishing 'WasiPreview3Streams' ($Part) failed"
+            }
+        }
+        finally
+        {
+            Pop-Location
+        }
+    }
+    & (Join-Path $PSScriptRoot "test-wasi-p3-streams.ps1") -Client "$PublishDir-Client/WasiPreview3Streams.wasm" -Peer "$PublishDir-Peer/WasiPreview3Streams.wasm" `
+        -Output "$PublishDir-Client/Composed.wasm" -Wasmtime ($env:WASMTIME_P3 ? $env:WASMTIME_P3 : "wasmtime") -Node (Get-NodeExecutable)
+    Write-Host "The $TargetRid test 'WasiPreview3Streams' ($AppConfig) passed"
+}
+
 # WASM has no relative pointers, so only the native targets can dehydrate data. Outside of Windows they do by default.
 $DehydratesByDefault = $IsNative -and $TargetOS -ne "win"
 
@@ -389,6 +418,7 @@ else
         # The same application, reading its standard input while a timer fires.
         Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" "smoke-test-wasi-p3/run-stdin.mjs" -Variant "-stdin"
         Test-WasiAsyncExports
+        Test-WasiStreams
         # HttpClient on wasi:http 0.3. The script starts the server and wasmtime.
         Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs"
     }
