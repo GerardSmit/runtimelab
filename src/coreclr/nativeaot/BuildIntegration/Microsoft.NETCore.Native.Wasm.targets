@@ -197,6 +197,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     <WasmOptimizeModule Condition="'$(WasmOptimizeModule)' == '' and '$(_targetOS)' == 'browser' and '$(Optimize)' == 'true' and '$(NativeDebugSymbols)' != 'true' and '$(WasmEmitSourceMap)' != 'true'">true</WasmOptimizeModule>
     <WasmOptimizeModuleFlags Condition="'$(WasmOptimizeModuleFlags)' == '' and '$(OptimizationPreference)' == 'Speed'">-O3</WasmOptimizeModuleFlags>
     <WasmOptimizeModuleFlags Condition="'$(WasmOptimizeModuleFlags)' == ''">-Oz</WasmOptimizeModuleFlags>
+    <!-- NAOT-LLVM: WasmKeepFunctionNames=true keeps the names of the functions in a browser module without native debug
+         information, for the stacks and profiles of the browser. -->
+    <WasmKeepFunctionNames Condition="'$(WasmKeepFunctionNames)' == ''">false</WasmKeepFunctionNames>
   </PropertyGroup>
 
   <UsingTask TaskName="OptimizeWasmModule" AssemblyFile="$(IlcBuildTasksPath)" />
@@ -217,13 +220,14 @@ The .NET Foundation licenses this file to you under the MIT license.
     <PropertyGroup>
       <_WasmModuleToOptimize>$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))</_WasmModuleToOptimize>
       <_WasmOpt>$(_NativeWasmSdkBinPath)wasm-opt$(_HostToolExeExt)</_WasmOpt>
+      <_WasmOptKeepNames Condition="'$(WasmKeepFunctionNames)' == 'true'">-g</_WasmOptKeepNames>
     </PropertyGroup>
 
     <Warning Condition="'$(NativeDebugSymbols)' == 'true'"
              Text="WasmOptimizeModule=true: the native debug information no longer matches the optimized module. Set NativeDebugSymbols=false." />
 
     <Exec Condition="'$(_WasmOptimizeModuleWithStackTraces)' != 'true'"
-          Command="&quot;$(_WasmOpt)&quot; $(WasmOptimizeModuleFlags) &quot;$(_WasmModuleToOptimize)&quot; -o &quot;$(_WasmModuleToOptimize)&quot;" />
+          Command="&quot;$(_WasmOpt)&quot; $(WasmOptimizeModuleFlags) $(_WasmOptKeepNames) &quot;$(_WasmModuleToOptimize)&quot; -o &quot;$(_WasmModuleToOptimize)&quot;" />
     <PropertyGroup Condition="'$(_WasmOptimizeModuleWithStackTraces)' == 'true'">
       <_WasmOptimizeModuleTaskFlags>$(WasmOptimizeModuleFlags) --skip-pass=merge-similar-functions</_WasmOptimizeModuleTaskFlags>
       <!-- As ILC's method body folding: methods with identical code are only folded into one on request, since
@@ -233,7 +237,7 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <OptimizeWasmModule Condition="'$(_WasmOptimizeModuleWithStackTraces)' == 'true'"
                         WasmOpt="$(_WasmOpt)" Module="$(_WasmModuleToOptimize)"
-                        Flags="$(_WasmOptimizeModuleTaskFlags)" />
+                        Flags="$(_WasmOptimizeModuleTaskFlags)" KeepFunctionNames="$(WasmKeepFunctionNames)" />
   </Target>
 
 </Project>
