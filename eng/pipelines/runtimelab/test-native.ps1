@@ -112,8 +112,7 @@ try
     if ($IsMacOS)
     {
         $ObjDir = "$RepoRoot/artifacts/tests/coreclr/obj/$OS.$Arch.$Config/Managed/nativeaot/SmokeTests"
-        $Object = Get-ChildItem "$ObjDir/UnitTests/UnitTests/native" -Filter 'UnitTests.data.*' -File | Select-Object -First 1
-        $Sections = & llvm-objdump --section-headers $Object.FullName | Out-String
+        $Sections = & llvm-objdump --section-headers "$ObjDir/UnitTests/UnitTests/native/UnitTests.data.o" | Out-String
         if ($LASTEXITCODE -or $Sections -notmatch '__modules') { throw 'Expected a __DATA,__modules section in the LLVM data object' }
     }
 
