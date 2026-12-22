@@ -100,6 +100,10 @@ namespace ILCompiler
 
             featureSwitches["Internal.Runtime.PreciseVirtualUnwind"] =
                 context.LlvmMethodLevelVirtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Precise;
+
+            // Only the build of a WASI preview 3 application turns this switch on. Without a value, the code for preview 3
+            // would stay, and hosts of other versions reject its imports.
+            featureSwitches.TryAdd("System.Threading.WasiAsyncEventLoop.IsSupported", false);
         }
 
         private static void AddInternalLlvmSubstitutions(CompilerTypeSystemContext context, ref BodyAndFieldSubstitutions substitutions)
