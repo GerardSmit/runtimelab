@@ -104,6 +104,9 @@ namespace ILCompiler
             // Only the build of a WASI preview 3 application turns this switch on. Without a value, the code for preview 3
             // would stay, and hosts of other versions reject its imports.
             featureSwitches.TryAdd("System.Threading.WasiAsyncEventLoop.IsSupported", false);
+
+            // Only the build of an application with the ASP.NET Core server for WASI turns this switch on.
+            featureSwitches.TryAdd("System.Threading.WasiBlockingWait.IsSupported", false);
         }
 
         private static void AddInternalLlvmSubstitutions(CompilerTypeSystemContext context, ref BodyAndFieldSubstitutions substitutions)

@@ -11,31 +11,40 @@ import { fileURLToPath } from "node:url";
 import { checkRoutes } from "./check-routes.mjs";
 
 const module = fileURLToPath(new URL("./AspNetSsrSmokeTest.wasm", import.meta.url));
-// The application has more functions than the default limits of the pool that "wasmtime serve" allocates instances from.
+const preview3 = !!process.env.ASPNETCORE_TEST_WASI_P3;
+const wasmtime = preview3 && process.env.WASMTIME_P3 || "wasmtime";
 // The host of ASP.NET Core needs its content root, "/", to exist.
 const root = fileURLToPath(new URL(".", import.meta.url));
-const preview3 = !!process.env.ASPNETCORE_TEST_WASI_P3;
-const host = spawn(preview3 && process.env.WASMTIME_P3 || "wasmtime", ["serve", "-S", "cli", "-O", "pooling-allocator=n", "--dir", `${root}::/`, "--addr", "127.0.0.1:0", module], { stdio: ["ignore", "pipe", "pipe"] });
-let hostOutput = "";
-let base;
-try {
-    base = await new Promise((resolve, reject) => {
-        const onData = data => {
-            hostOutput += data;
-            const address = /Serving HTTP on (http:\/\/[\d.:]+)/.exec(hostOutput);
-            if (address) resolve(address[1]);
-        };
-        host.stdout.on("data", onData);
-        host.stderr.on("data", onData);
-        host.on("error", reject);
-        host.on("exit", code => reject(new Error(`wasmtime exited with ${code}`)));
-        setTimeout(() => reject(new Error("wasmtime did not start in 60 seconds")), 60000).unref();
-    });
-} catch (error) {
-    console.log(`${error}\n${hostOutput}\nFAILED`);
-    host.kill();
-    process.exit(1);
+
+// Starts the host, with the way in which Main waits ("run", "catch", "wait", or "" for RunAsync).
+async function startHost(main = "") {
+    // The application has more functions than the default limits of the pool that "wasmtime serve" allocates instances from.
+    const child = spawn(wasmtime, ["serve", "-S", "cli", "-O", "pooling-allocator=n", "--dir", `${root}::/`,
+        "--env", `ASPNETCORE_TEST_MAIN=${main}`, "--addr", "127.0.0.1:0", module], { stdio: ["ignore", "pipe", "pipe"] });
+    const host = { output: "", base: undefined, stop() { child.removeAllListeners("exit"); child.kill(); } };
+    try {
+        host.base = await new Promise((resolve, reject) => {
+            const onData = data => {
+                host.output += data;
+                const address = /Serving HTTP on (http:\/\/[\d.:]+)\//.exec(host.output);
+                if (address) resolve(address[1]);
+            };
+            child.stdout.on("data", onData);
+            child.stderr.on("data", onData);
+            child.on("error", reject);
+            child.on("exit", code => reject(new Error(`wasmtime exited with ${code}`)));
+            setTimeout(() => reject(new Error("wasmtime did not start in 60 seconds")), 60000).unref();
+        });
+    } catch (error) {
+        console.log(`${error}\n${host.output}\nFAILED`);
+        host.stop();
+        process.exit(1);
+    }
+    return host;
 }
+
+const host = await startHost();
+const base = host.base;
 
 let ok = true;
 const check = (condition, message) => {
@@ -114,8 +123,35 @@ try {
     check(false, error.stack);
 }
 
-host.removeAllListeners("exit");
-host.kill();
-if (!ok) console.log(`The output of wasmtime:\n${hostOutput}`);
+host.stop();
+if (!ok) console.log(`The output of wasmtime:\n${host.output}`);
+
+// "app.Run()" blocks until the host stops. The server goes on without Main then, also when Main catches the exception that
+// ends the wait and returns an error.
+for (const main of ["run", "catch"]) {
+    const runHost = await startHost(main);
+    let runOk = false;
+    let responses = [];
+    try {
+        const send = () => fetch(`${runHost.base}/api/hello`, { signal: AbortSignal.timeout(30000) }).then(async response => `${response.status} ${await response.text()}`);
+        responses = [await send(), ...await Promise.all([send(), send(), send()])];
+        runOk = responses.every(response => response === "200 Hello from a minimal API")
+            && (main !== "catch" || (runHost.output.includes("Main caught HostAbortedException") && runHost.output.includes("Main ran its finally block")));
+    } catch (error) {
+        responses.push(`${error}`);
+    }
+    check(runOk, `app.Run(), "${main}": ${responses.join(", ")}`);
+    runHost.stop();
+    if (!runOk) console.log(`The output of wasmtime:\n${runHost.output}`);
+}
+
+// Another blocking wait of Main ends the instance, with an error that tells what to do. The first request can get its
+// response before that: the endpoint takes longer than the wait.
+const waitHost = await startHost("wait");
+await fetch(`${waitHost.base}/api/together`, { signal: AbortSignal.timeout(30000) }).then(response => response.text()).catch(() => { });
+waitHost.stop();
+check(waitHost.output.includes("await app.RunAsync()"), "the error for another blocking wait names RunAsync");
+if (!waitHost.output.includes("await app.RunAsync()")) console.log(`The output of wasmtime:\n${waitHost.output}`);
+
 console.log(ok ? "PASSED" : "FAILED");
 process.exit(ok ? 100 : 1);

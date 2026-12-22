@@ -3231,6 +3231,11 @@ namespace System.Threading.Tasks
                 {
                     return WasiAsyncEventLoop.Wait(this, millisecondsTimeout, cancellationToken);
                 }
+                // NAOT-LLVM: Lets the server that runs Main tell what to do instead of the wait.
+                if (WasiBlockingWait.IsSupported)
+                {
+                    WasiBlockingWait.OnWait(this, millisecondsTimeout);
+                }
 #endif
                 RuntimeFeature.ThrowIfMultithreadingIsNotSupported();
             }

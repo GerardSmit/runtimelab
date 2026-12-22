@@ -140,7 +140,7 @@ wasmtime serve -S cli -O pooling-allocator=n --dir .::/ MyApp.wasm
 - `--dir` gives it a directory. The ASP.NET Core host fails to start when its content root, which is `/` by default, does not exist.
 - `-O pooling-allocator=n` turns off the pool that `wasmtime serve` allocates instances from. Its default limits are too low for an application with Razor components: 20,000 table elements and 1 MiB of metadata for an instance, where the smoke test needs 40,965 and 1.26 MiB. The options `pooling-table-elements` and `pooling-max-core-instance-size` raise them instead.
 - The runtime starts when the host creates an instance, and the first request of the instance runs `Main` until it has started the server. Requests that come in meanwhile wait for that. On preview 2, `wasmtime serve` creates an instance for each request by default, so nothing the application keeps in memory is there for the next one. On preview 3 it uses an instance for more requests, also at the same time, and stops it after a number of them or when it is idle: do not rely on either.
-- Await `RunAsync` (or `StartAsync`, and return). `app.Run()` blocks the only thread: on preview 2 it fails, and on preview 3 the first request hangs.
+- Use `await app.RunAsync()` rather than `app.Run()`, see [below](#apprun-on-wasi).
 - If `Main` fails or returns without starting the server, the component traps, and the host answers the request with an error.
 
 Requests are handled as on a JavaScript host, except that bodies stream both ways:
@@ -152,5 +152,28 @@ Requests are handled as on a JavaScript host, except that bodies stream both way
 - On preview 3, what the application writes synchronously before the host has the response is buffered.
 - When the client goes away, the next read or write notices it and cancels `HttpContext.RequestAborted`.
 - `Connection`, `Transfer-Encoding` and the other headers of the connection are the host's, and are left out of the response.
+
+### app.Run() on WASI
+
+`app.Run()` blocks until the host stops, which a call of the WASI host cannot do. The server ends that wait with a `HostAbortedException` that leaves `Main`, and goes on without it. The application serves requests as with `await app.RunAsync()`, but what comes after `Run` in `Main` happens when the application has started instead of when it stops:
+
+```csharp
+try
+{
+    app.Run();
+}
+catch (Exception ex) when (ex is not HostAbortedException) // Without the filter, this logs a crash at startup.
+{
+    Log.Fatal(ex, "The application failed");
+}
+finally
+{
+    Log.CloseAndFlush(); // Closes the log when the application has started.
+}
+```
+
+With `await app.RunAsync()` instead of `app.Run()`, the `finally` block runs when the host stops, as does the end of a `using` declaration in `Main`.
+
+Any other synchronous wait in `Main` after the server has started, such as `task.Wait()`, ends the same way. The instance then stops with an error that says to use `await`. Before the server has started, such waits work on preview 3 only.
 
 WebSockets and trailers are not supported. Threaded WASI applications (`WasmEnableThreads`) use WASI preview 1, which has no `wasi:http`.

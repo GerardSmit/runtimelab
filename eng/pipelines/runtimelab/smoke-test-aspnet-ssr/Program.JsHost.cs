@@ -109,7 +109,38 @@ internal static partial class Program
             throw new InvalidOperationException("The endpoint failed after its response had started");
         });
         s_app = app;
-        await app.RunAsync();
+        switch (Environment.GetEnvironmentVariable("ASPNETCORE_TEST_MAIN"))
+        {
+            case "run":
+                // Blocks, as in the templates, also in the part of an async Main after an await.
+                await Task.Yield();
+                app.Run();
+                break;
+            case "catch":
+                // The error handling that many applications have around it.
+                try
+                {
+                    app.Run();
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"Main caught {ex.GetType().Name}");
+                    return 1;
+                }
+                finally
+                {
+                    Console.Error.WriteLine("Main ran its finally block");
+                }
+                break;
+            case "wait":
+                // Blocks for something else than the host.
+                await app.StartAsync();
+                Task.Delay(200).Wait();
+                break;
+            default:
+                await app.RunAsync();
+                break;
+        }
 #endif
         return 0;
     }

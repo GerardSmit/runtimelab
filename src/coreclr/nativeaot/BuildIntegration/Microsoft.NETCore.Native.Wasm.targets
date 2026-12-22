@@ -162,6 +162,8 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <ItemGroup Condition="'$(WasiAspNetCoreServer)' == 'true' and '$(_targetOS)' == 'wasi'">
     <IlcArg Condition="'$(NativeLib)' == ''" Include="--nativelib" />
+    <!-- The server ends the blocking waits of Main, such as "app.Run()" (WasiBlockingWait in CoreLib). -->
+    <IlcArg Include="--feature:System.Threading.WasiBlockingWait.IsSupported=true" />
     <LinkerArg Condition="'$(NativeLib)' == ''" Include="-mexec-model=reactor" />
     <Compile Include="$(MSBuildThisFileDirectory)EntryPointInvoker.cs" Visible="false" />
     <Compile Include="$(MSBuildThisFileDirectory)WasiEntryPoint.cs" Visible="false" />
