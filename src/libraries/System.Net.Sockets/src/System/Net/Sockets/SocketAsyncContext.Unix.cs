@@ -457,7 +457,8 @@ namespace System.Net.Sockets
             {
                 // Zero byte read is performed to know when data is available.
                 // We don't have to call receive, our caller is interested in the event.
-                if (Buffer.Length == 0 && Flags == SocketFlags.None && SocketAddress.Length == 0)
+                // WASI poll events don't identify the ready direction, so readiness is checked by TryCompleteReceive.
+                if (!OperatingSystem.IsWasi() && Buffer.Length == 0 && Flags == SocketFlags.None && SocketAddress.Length == 0)
                 {
                     BytesTransferred = 0;
                     ReceivedFlags = SocketFlags.None;
@@ -1400,7 +1401,7 @@ namespace System.Net.Sockets
         private void PerformSyncOperation<TOperation>(ref OperationQueue<TOperation> queue, TOperation operation, int timeout, int observedSequenceNumber)
             where TOperation : AsyncOperation
         {
-            if (!Socket.OSSupportsThreads) throw new PlatformNotSupportedException();
+            if (!RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException();
             Debug.Assert(timeout == -1 || timeout > 0, $"Unexpected timeout: {timeout}");
 
             using (var e = new ManualResetEventSlim(false, 0))
@@ -1537,7 +1538,7 @@ namespace System.Net.Sockets
 
         public SocketError Connect(Memory<byte> socketAddress)
         {
-            if (!Socket.OSSupportsThreads) throw new PlatformNotSupportedException();
+            if (!RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException();
 
             Debug.Assert(socketAddress.Length > 0, $"Unexpected socketAddressLen: {socketAddress.Length}");
             // Connect is different than the usual "readiness" pattern of other operations.
@@ -1642,7 +1643,7 @@ namespace System.Net.Sockets
 
         public SocketError ReceiveFrom(Memory<byte> buffer, ref SocketFlags flags, Memory<byte> socketAddress, out int socketAddressLen, int timeout, out int bytesReceived)
         {
-            if (!Socket.OSSupportsThreads) throw new PlatformNotSupportedException();
+            if (!RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException();
 
             Debug.Assert(timeout == -1 || timeout > 0, $"Unexpected timeout: {timeout}");
 
@@ -1675,7 +1676,7 @@ namespace System.Net.Sockets
 
         public unsafe SocketError ReceiveFrom(Span<byte> buffer, ref SocketFlags flags, Memory<byte> socketAddress, out int socketAddressLen, int timeout, out int bytesReceived)
         {
-            if (!Socket.OSSupportsThreads) throw new PlatformNotSupportedException();
+            if (!RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException();
 
             SocketFlags receivedFlags;
             SocketError errorCode;
@@ -1787,7 +1788,7 @@ namespace System.Net.Sockets
 
         public SocketError ReceiveFrom(IList<ArraySegment<byte>> buffers, ref SocketFlags flags, Memory<byte> socketAddress, out int socketAddressLen, int timeout, out int bytesReceived)
         {
-            if (!Socket.OSSupportsThreads) throw new PlatformNotSupportedException();
+            if (!RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException();
 
             Debug.Assert(timeout == -1 || timeout > 0, $"Unexpected timeout: {timeout}");
 
@@ -1856,7 +1857,7 @@ namespace System.Net.Sockets
         public SocketError ReceiveMessageFrom(
             Memory<byte> buffer, ref SocketFlags flags, Memory<byte> socketAddress, out int socketAddressLen, bool isIPv4, bool isIPv6, int timeout, out IPPacketInformation ipPacketInformation, out int bytesReceived)
         {
-            if (!Socket.OSSupportsThreads) throw new PlatformNotSupportedException();
+            if (!RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException();
 
             Debug.Assert(timeout == -1 || timeout > 0, $"Unexpected timeout: {timeout}");
 
@@ -1893,7 +1894,7 @@ namespace System.Net.Sockets
         public unsafe SocketError ReceiveMessageFrom(
             Span<byte> buffer, ref SocketFlags flags, Memory<byte> socketAddress, out int socketAddressLen, bool isIPv4, bool isIPv6, int timeout, out IPPacketInformation ipPacketInformation, out int bytesReceived)
         {
-            if (!Socket.OSSupportsThreads) throw new PlatformNotSupportedException();
+            if (!RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException();
 
             Debug.Assert(timeout == -1 || timeout > 0, $"Unexpected timeout: {timeout}");
 
@@ -1985,7 +1986,7 @@ namespace System.Net.Sockets
 
         public SocketError SendTo(byte[] buffer, int offset, int count, SocketFlags flags, Memory<byte> socketAddress, int timeout, out int bytesSent)
         {
-            if (!Socket.OSSupportsThreads) throw new PlatformNotSupportedException();
+            if (!RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException();
 
             Debug.Assert(timeout == -1 || timeout > 0, $"Unexpected timeout: {timeout}");
 
@@ -2017,7 +2018,7 @@ namespace System.Net.Sockets
 
         public unsafe SocketError SendTo(ReadOnlySpan<byte> buffer, SocketFlags flags, Memory<byte> socketAddress, int timeout, out int bytesSent)
         {
-            if (!Socket.OSSupportsThreads) throw new PlatformNotSupportedException();
+            if (!RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException();
 
             Debug.Assert(timeout == -1 || timeout > 0, $"Unexpected timeout: {timeout}");
 
@@ -2096,7 +2097,7 @@ namespace System.Net.Sockets
 
         public SocketError SendTo(IList<ArraySegment<byte>> buffers, SocketFlags flags, Memory<byte> socketAddress, int timeout, out int bytesSent)
         {
-            if (!Socket.OSSupportsThreads) throw new PlatformNotSupportedException();
+            if (!RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException();
 
             Debug.Assert(timeout == -1 || timeout > 0, $"Unexpected timeout: {timeout}");
 
@@ -2166,7 +2167,7 @@ namespace System.Net.Sockets
 
         public SocketError SendFile(SafeFileHandle fileHandle, long offset, long count, int timeout, out long bytesSent)
         {
-            if (!Socket.OSSupportsThreads) throw new PlatformNotSupportedException();
+            if (!RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException();
 
             Debug.Assert(timeout == -1 || timeout > 0, $"Unexpected timeout: {timeout}");
 
