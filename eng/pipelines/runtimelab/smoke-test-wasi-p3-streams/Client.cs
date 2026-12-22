@@ -170,13 +170,20 @@ internal static class Client
                 await source.Task;
                 yield return new Peer.Item("two", ["a tag"], 2);
                 await Task.Yield();
-                yield return new Peer.Item("three", ["a tag", "another"], 3);
+                // More than one write takes.
+                for (int i = 0; i < 100; i++)
+                {
+                    yield return new Peer.Item($"{i}", ["a tag", "another"], 3);
+                }
             }
             async IAsyncEnumerable<uint> CreateNumbers()
             {
                 yield return 1;
                 await source.Task;
-                yield return 2;
+                for (uint i = 2; i <= 1000; i++)
+                {
+                    yield return i;
+                }
             }
             void Complete()
             {
@@ -213,7 +220,7 @@ internal static class Client
                 await Task.Delay(5);
             }
             string[] values = await (recall ?? Peer.RecallAsync());
-            Check(values is ["first value", "12", "one;two;three;", "3", "second value"], $"Values that came after the call ({order}): {string.Join(", ", values)}");
+            Check(values.SequenceEqual(["first value", "12", $"one;two;{string.Concat(Enumerable.Range(0, 100).Select(i => $"{i};"))}", "500500", "second value"]), $"Values that came after the call ({order}): {string.Join(", ", values)}");
         }
 
         // Nobody looks at the values, and no other export runs before they are there.
