@@ -243,6 +243,7 @@ namespace System.Threading
             }
         }
 
+#pragma warning disable SYSLIB1054 // LibraryImport does not pass WasmImportLinkage on to the import that it generates.
         private static class Interop
         {
             // The built-in functions of the component model.
@@ -273,5 +274,6 @@ namespace System.Threading
             [DllImport(MonotonicClock, EntryPoint = "[async-lower]wait-for"), WasmImportLinkage]
             internal static extern int WaitFor(long nanoseconds);
         }
+#pragma warning restore SYSLIB1054
     }
 }
