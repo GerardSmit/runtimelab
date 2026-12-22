@@ -10,7 +10,10 @@ import { fileURLToPath } from "node:url";
 import { checkRoutes } from "./check-routes.mjs";
 
 const module = fileURLToPath(new URL("./AspNetSsrSmokeTest.wasm", import.meta.url));
-const host = spawn("wasmtime", ["serve", "-S", "cli", "--addr", "127.0.0.1:0", module], { stdio: ["ignore", "pipe", "pipe"] });
+// The application has more functions than the default limits of the pool that "wasmtime serve" allocates instances from.
+// The host of ASP.NET Core needs its content root, "/", to exist.
+const root = fileURLToPath(new URL(".", import.meta.url));
+const host = spawn("wasmtime", ["serve", "-S", "cli", "-O", "pooling-allocator=n", "--dir", `${root}::/`, "--addr", "127.0.0.1:0", module], { stdio: ["ignore", "pipe", "pipe"] });
 let hostOutput = "";
 let base;
 try {

@@ -128,10 +128,12 @@ await app.RunAsync();
 ```
 
 ```
-wasmtime serve -S cli MyApp.wasm
+wasmtime serve -S cli -O pooling-allocator=n --dir .::/ MyApp.wasm
 ```
 
-- `-S cli` gives the component the interfaces of `wasi:cli`, which the C library uses. Add `-S http` options, `--env` and `--dir` as for `wasmtime run`.
+- `-S cli` gives the component the interfaces of `wasi:cli`, which the C library uses.
+- `--dir` gives it a directory. The ASP.NET Core host fails to start when its content root, which is `/` by default, does not exist.
+- `-O pooling-allocator=n` turns off the pool that `wasmtime serve` allocates instances from. Its default limits are too low for an application with Razor components: 20,000 table elements and 1 MiB of metadata for an instance, where the smoke test needs 40,965 and 1.26 MiB. The options `pooling-table-elements` and `pooling-max-core-instance-size` raise them instead.
 - The runtime starts when the host creates an instance, and the first request of the instance runs `Main` until it has started the server. By default, `wasmtime serve` creates an instance for each request, so nothing the application keeps in memory is there for the next one.
 - Await `RunAsync` (or `StartAsync`, and return). `app.Run()` blocks the only thread and fails.
 - If `Main` fails or returns without starting the server, the component traps, and the host answers the request with an error.
