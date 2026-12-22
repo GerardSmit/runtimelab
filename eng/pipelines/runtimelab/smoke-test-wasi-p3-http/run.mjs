@@ -1,7 +1,8 @@
-// Runs the application in wasmtime (WASMTIME_P3, or the one on the path) against an HTTP server.
+// Runs the application in wasmtime (WASMTIME_P3, or the one on the path) against an HTTP server and a TCP server.
 // Usage: node run.mjs <component.wasm>
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
+import { createServer as createTcpServer } from "node:net";
 import { argv, env, exit } from "node:process";
 
 const server = createServer(async (request, response) => {
@@ -57,8 +58,14 @@ const server = createServer(async (request, response) => {
     }
 });
 
-server.listen(0, "127.0.0.1", () => {
-    const wasmtime = spawn(env.WASMTIME_P3 || "wasmtime", ["run", "-W", "timeout=60s", "-S", "http", "-S", "inherit-network", "-S", "tcp", "-S", "udp", argv[2], `http://127.0.0.1:${server.address().port}`], { stdio: "inherit" });
+const echo = createTcpServer(socket => {
+    socket.setNoDelay(true);
+    socket.on("error", () => { });
+    socket.pipe(socket);
+});
+
+server.listen(0, "127.0.0.1", () => echo.listen(0, "127.0.0.1", () => {
+    const wasmtime = spawn(env.WASMTIME_P3 || "wasmtime", ["run", "-W", "timeout=60s", "-S", "http", "-S", "inherit-network", "-S", "tcp", "-S", "udp", argv[2], `http://127.0.0.1:${server.address().port}`, `${echo.address().port}`], { stdio: "inherit" });
     wasmtime.on("error", error => { console.error(error); exit(1); });
     wasmtime.on("exit", code => exit(code ?? 1));
-});
+}));

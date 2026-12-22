@@ -26,6 +26,8 @@ namespace System.Threading
         private static int s_waitableSet;
         private static readonly Dictionary<int, Waitable> s_waitables = new();
         private static Subtask? s_timer;
+        private static long s_timerStart;
+        private static ulong s_timerDuration;
 
         // Turns the result of a call to an async import (its "[async-lower]" function) into a task. The memory of the
         // parameters and of the results has to stay valid until the task completes.
@@ -95,14 +97,17 @@ namespace System.Threading
             }
 
             s_timer = new Subtask(status >>> 4);
+            s_timerStart = Stopwatch.GetTimestamp();
+            s_timerDuration = nanoseconds;
             return s_timer.Task;
         }
 
         // Sockets still use the preview 2 functions of the C library, and so do bindings for preview 2 that an application
-        // brings. The host only waits for their pollables in a call that blocks, so on preview 3 the event loop looks at
-        // them from time to time instead: in each turn as long as that finds work, and less often after that. It is a step
-        // of the loop and not a work item: each check schedules the next one, so the queue would never get empty, and
-        // events would wait for the time slice of the thread pool.
+        // brings. The host only waits for their pollables in a call that blocks everything else. The event loop makes that
+        // call when nothing else can happen but the timer, as on preview 2. Otherwise it looks at the pollables from time to
+        // time: in each turn as long as that finds work, and less often after that. A check is a step of the loop and not a
+        // work item: each one schedules the next, so the queue would never get empty, and events would wait for the time
+        // slice of the thread pool.
         // TODO-LLVM: polls preview 2 pollables on a timer; remove once Socket uses wasi:sockets 0.3. See issue #618.
         private const int ChecksWithoutDelay = 50;
         private const int ChecksWithShortDelay = 100;
@@ -110,6 +115,7 @@ namespace System.Threading
         private const int LongCheckDelayMs = 10;
         private static bool s_checkPollables;
         private static bool s_checkingPollables;
+        private static bool s_pollableWasReady;
         private static int s_idleChecks;
 
         // Whether the event loop has something to do before it waits for an event.
@@ -118,19 +124,29 @@ namespace System.Threading
         private static void RunWork()
         {
             ThreadPoolWorkQueue.Dispatch();
-            if (s_checkPollables)
+            CheckPollables();
+        }
+
+        // Returns whether it was time for a check.
+        private static bool CheckPollables()
+        {
+            if (!s_checkPollables)
             {
-                s_checkPollables = false;
-                s_checkingPollables = true;
-                WasiEventLoop.CheckPollables(null);
-                s_checkingPollables = false;
+                return false;
             }
+
+            s_checkPollables = false;
+            s_checkingPollables = true;
+            s_pollableWasReady = false;
+            WasiEventLoop.CheckPollables(null);
+            s_checkingPollables = false;
+            return true;
         }
 
         // Called when there are pollables: after each check, and when the first one is added.
         internal static void ScheduleCheckPollables()
         {
-            s_idleChecks = !s_checkingPollables || ThreadPool.PendingWorkItemCount != 0 ? 0 : s_idleChecks + 1;
+            s_idleChecks = !s_checkingPollables || s_pollableWasReady || OnlyTimerCanHappen ? 0 : s_idleChecks + 1;
             if (s_idleChecks < ChecksWithoutDelay)
             {
                 s_checkPollables = true;
@@ -141,6 +157,37 @@ namespace System.Threading
             AwaitSubtask(Interop.WaitFor((long)milliseconds * 1000 * 1000), CancellationToken.None)
                 .ContinueWith(static _ => s_checkPollables = true, TaskScheduler.Default);
         }
+
+        // Whether the timer is all that the event loop waits for besides pollables. The host can call an async export at any
+        // time, so a component with a running one does not block.
+        private static bool OnlyTimerCanHappen =>
+            s_exports.Count == 0 && s_waitables.Count == (s_timer is null || s_timer.Task.IsCompleted ? 0 : 1);
+
+        internal static void OnPollableReady() => s_pollableWasReady = true;
+
+        // How long a check may wait for a pollable, in nanoseconds.
+        internal static ulong GetPollTimeout()
+        {
+            // Collecting the pollables of the sockets can complete an operation, and with that the wait.
+            if (ThreadPool.PendingWorkItemCount != 0 || !OnlyTimerCanHappen || s_waitCondition!(s_waitState!))
+            {
+                return 0;
+            }
+
+            if (s_waitables.Count == 0)
+            {
+                return LongestPollNs;
+            }
+
+            ulong elapsed = (ulong)Stopwatch.GetElapsedTime(s_timerStart).Ticks * TimeSpan.NanosecondsPerTick;
+            return elapsed < s_timerDuration ? s_timerDuration - elapsed : 0;
+        }
+
+        private const ulong LongestPollNs = 3600UL * 1000 * 1000 * 1000;
+
+        // What the innermost RunUntil waits for.
+        private static object? s_waitState;
+        private static Func<object, bool>? s_waitCondition;
 
         // Runs the event loop until the task completes, and returns or throws its result.
         internal static T RunUntilCompleted<T>(Task<T> task)
@@ -222,12 +269,23 @@ namespace System.Threading
             }
             thread._synchronizationContext = null;
 
+            if (s_checkingPollables)
+            {
+                // A check of the pollables runs this code, and only schedules the next one when it is done.
+                s_checkPollables = true;
+            }
+
+            object? outerState = s_waitState;
+            Func<object, bool>? outerCondition = s_waitCondition;
+            s_waitState = state;
+            s_waitCondition = condition;
+
             int driverSet = DetachWaitables();
             try
             {
                 while (true)
                 {
-                    RunWork();
+                    ThreadPoolWorkQueue.Dispatch();
                     if (condition(state))
                     {
                         return true;
@@ -238,16 +296,21 @@ namespace System.Threading
                         return false;
                     }
 
+                    // After the condition, since this can wait for a pollable. That can complete the wait without a work item.
+                    bool checkedPollables = CheckPollables();
+
                     // Only block when nothing is left to run. The work items that are left are not to starve the events
                     // either: Dispatch returns after a while even when there are more. An event can complete the wait
                     // without a work item, which the next turn sees before it blocks.
-                    DeliverEvent(block: !HasWork && (timeout is null || !timeout.Task.IsCompleted));
+                    DeliverEvent(block: !checkedPollables && !HasWork && (timeout is null || !timeout.Task.IsCompleted));
                 }
             }
             finally
             {
                 timeout?.Abandon();
                 AttachWaitables(driverSet);
+                s_waitState = outerState;
+                s_waitCondition = outerCondition;
                 thread._synchronizationContext = synchronizationContext;
                 ExecutionContext? currentContext = thread._executionContext;
                 if (currentContext != executionContext)

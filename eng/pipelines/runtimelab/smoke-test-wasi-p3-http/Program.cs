@@ -28,6 +28,7 @@ internal static class Program
         await TestErrors(client);
         TestSynchronous(client);
         await TestSockets();
+        await TestSocketLatency(int.Parse(args[1]));
 
         Console.WriteLine("PASSED");
         return Pass;
@@ -204,6 +205,30 @@ internal static class Program
         await sender.SendAsync(data.AsMemory(0, 100), (IPEndPoint)receiver.Client.LocalEndPoint!);
         Check((await datagram).Buffer.AsSpan().SequenceEqual(data.AsSpan(0, 100)), "The datagram");
         Console.WriteLine("Sockets: OK");
+    }
+
+    // The answers of another process arrive while the event loop waits. It has to notice them at once: a round trip takes
+    // about 0.1 ms, and 15 ms on a Windows host if the loop only looks at the socket after a timer.
+    private static async Task TestSocketLatency(int port)
+    {
+        using var client = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        NetworkStream stream = client.GetStream();
+        byte[] message = new byte[16];
+        const int Count = 200;
+        long start = Stopwatch.GetTimestamp();
+        for (int i = 0; i < Count; i++)
+        {
+            await stream.WriteAsync(message);
+            await stream.ReadExactlyAsync(message);
+        }
+        TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
+        Check(elapsed < TimeSpan.FromSeconds(1.5), $"{Count} round trips took {elapsed}");
+
+        // A blocking wait that only the socket can end.
+        await stream.WriteAsync(message);
+        Check(stream.ReadAsync(message).AsTask().Result > 0, "The blocking read");
+        Console.WriteLine($"Socket latency: OK ({elapsed.TotalMilliseconds / Count:F2} ms)");
     }
 
     private sealed class StreamedContent(int parts, bool fail) : HttpContent
