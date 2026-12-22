@@ -4,6 +4,7 @@
     <TargetFramework>$(NetCoreAppCurrent)</TargetFramework>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);WASI_LIBRARY</DefineConstants>
     <!-- The imports are blittable and need WasmImportLinkage, so they stay DllImport. -->
     <NoWarn>$(NoWarn);SYSLIB1054</NoWarn>
     <IsTrimmable>true</IsTrimmable>
@@ -19,7 +20,7 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <!-- A new package: there is no earlier release to validate it against. -->
     <DisablePackageBaselineValidation>true</DisablePackageBaselineValidation>
-    <PackageDescription>WASI host services for applications compiled by NativeAOT-LLVM: IConfiguration over wasi:config and IDistributedCache over wasi:keyvalue.</PackageDescription>
+    <PackageDescription>WASI host services for applications compiled by NativeAOT-LLVM: IConfiguration over wasi:config and IDistributedCache over wasi:keyvalue, and async imports and exports of components for WASI preview 3.</PackageDescription>
   </PropertyGroup>
 
   <ItemGroup>

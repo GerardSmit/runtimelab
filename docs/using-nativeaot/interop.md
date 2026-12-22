@@ -60,7 +60,8 @@ programs. More details are in [NativeLibrary Sample](../../samples/NativeLibrary
 
 An app with `WasiVersion=p3` can await the async functions (`async func` in WIT) that it imports. Declare the import with its
 async ABI, whose name has the prefix `[async-lower]`, and turn what it returns into a task with `WasiAsync.FromSubtask`. The
-class is compiled into the app.
+class is in the package [`Microsoft.DotNet.ILCompiler.LLVM.Wasi`](compiling.md#wasi-host-services); an app that uses it without
+the reference does not build. Timers, `HttpClient` and the rest of .NET don't need the package.
 
 ```csharp
 using System.Runtime.InteropServices;

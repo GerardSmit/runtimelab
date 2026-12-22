@@ -55,8 +55,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <IlcArg Include="--feature:System.Threading.WasiAsyncEventLoop.IsSupported=$([System.String]::Equals('$(WasiVersion)', 'p3'))" />
   </ItemGroup>
   <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3'">
-    <!-- Connects the async functions of the component model to tasks, for the imports of the application. -->
-    <Compile Include="$(MSBuildThisFileDirectory)WasiAsync.cs" Visible="false" />
+    <!-- WasiAsync, for async imports and exports of the application, is in Microsoft.DotNet.ILCompiler.LLVM.Wasi. -->
+    <Compile Include="$(MSBuildThisFileDirectory)WasiAsyncMissingPackage.cs" Visible="false" Condition="'$(LlvmWasiPackageDirectory)' == ''" />
     <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiPreview3.wit;$(MSBuildThisFileDirectory)WasiPreview3Cli.wit;$(MSBuildThisFileDirectory)WasiPreview3Http.wit" />
   </ItemGroup>
   <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3' and '$(NativeLib)' == ''">

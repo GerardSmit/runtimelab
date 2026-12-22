@@ -1,13 +1,13 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// TODO-LLVM: source code that the build adds to the application; remove once it is public API of the WASI library package
-// (Microsoft.DotNet.ILCompiler.LLVM.Wasi). See issue #613.
-// NAOT-LLVM: compiled into applications with WasiVersion=p3. The async functions of the component model, for WebAssembly
-// imports that the application or its generated bindings declare. The implementation is WasiAsyncEventLoop in CoreLib.
+// The async functions of the component model, for WebAssembly imports that the application or its generated bindings
+// declare. The implementation is WasiAsyncEventLoop in CoreLib. System.Net.Http and System.Console, which can't reference
+// this package, compile this file too, with an internal class. WASI_LIBRARY makes it public here.
 
 #nullable enable
 
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -16,11 +16,25 @@ using System.Threading.Tasks;
 namespace System.Runtime.InteropServices.Wasi
 {
     /// <summary>Connects the async functions of the WebAssembly component model to tasks.</summary>
+    /// <remarks>
+    /// The application needs <c>WasiVersion=p3</c>. Elsewhere the methods throw <see cref="PlatformNotSupportedException"/>.
+    /// </remarks>
+#if WASI_LIBRARY
+    public static class WasiAsync
+#else
     internal static class WasiAsync
+#endif
     {
 #pragma warning disable CA1823 // Unused field: the attributes of the accessors below use it.
         private const string EventLoop = "System.Threading.WasiAsyncEventLoop, System.Private.CoreLib";
 #pragma warning restore CA1823
+
+        // The switch of the event loop in CoreLib. Each method tests it itself: the compiler only removes code behind the
+        // switch in the same method, and applications for other WASI versions must not get the imports of the event loop.
+        [FeatureSwitchDefinition("System.Threading.WasiAsyncEventLoop.IsSupported")]
+        private static bool IsSupported => AppContext.TryGetSwitch("System.Threading.WasiAsyncEventLoop.IsSupported", out bool isSupported) && isSupported;
+
+        private static PlatformNotSupportedException NotSupported() => new("WasiAsync needs WASI preview 3 (WasiVersion=p3).");
 
         /// <summary>Returns a task for a call to an async import.</summary>
         /// <param name="status">What the "[async-lower]" function of the import returned.</param>
@@ -32,6 +46,11 @@ namespace System.Runtime.InteropServices.Wasi
         /// </remarks>
         public static Task FromSubtask(int status, CancellationToken cancellationToken = default)
         {
+            if (!IsSupported)
+            {
+                throw NotSupported();
+            }
+
             return AwaitSubtask(null, status, cancellationToken);
 
             [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "AwaitSubtask")]
@@ -48,6 +67,11 @@ namespace System.Runtime.InteropServices.Wasi
         /// </remarks>
         public static int Export<T>(Func<CancellationToken, Task<T>> start, Action<T> returnResult, Func<T, Task>? afterReturn = null)
         {
+            if (!IsSupported)
+            {
+                throw NotSupported();
+            }
+
             return StartExport(null, start, returnResult, afterReturn);
 
             [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "StartExport")]
@@ -57,6 +81,11 @@ namespace System.Runtime.InteropServices.Wasi
         /// <summary>Runs a method without a result as an async export, see <see cref="Export{T}" />.</summary>
         public static int Export(Func<CancellationToken, Task> start, Action returnResult)
         {
+            if (!IsSupported)
+            {
+                throw NotSupported();
+            }
+
             return StartExport(null, start, returnResult);
 
             [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "StartExport")]
@@ -66,6 +95,11 @@ namespace System.Runtime.InteropServices.Wasi
         /// <summary>Goes on with an async export after an event. The "[callback][async-lift]" export passes its arguments and returns the result.</summary>
         public static int ExportCallback(int code, int waitable, int payload)
         {
+            if (!IsSupported)
+            {
+                throw NotSupported();
+            }
+
             return ContinueExport(null, code, waitable, payload);
 
             [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "ContinueExport")]
@@ -79,6 +113,11 @@ namespace System.Runtime.InteropServices.Wasi
         /// <param name="dropReadable">The "[stream-drop-readable-N]" function.</param>
         public static Stream OpenRead(int handle, Func<int, nint, int, int> read, Func<int, int> cancelRead, Action<int> dropReadable)
         {
+            if (!IsSupported)
+            {
+                throw NotSupported();
+            }
+
             return OpenReadStream(null, handle, read, cancelRead, dropReadable);
 
             [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "OpenReadStream")]
@@ -92,6 +131,11 @@ namespace System.Runtime.InteropServices.Wasi
         /// <param name="dropWritable">The "[stream-drop-writable-N]" function.</param>
         public static Stream OpenWrite(int handle, Func<int, nint, int, int> write, Func<int, int> cancelWrite, Action<int> dropWritable)
         {
+            if (!IsSupported)
+            {
+                throw NotSupported();
+            }
+
             return OpenWriteStream(null, handle, write, cancelWrite, dropWritable);
 
             [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "OpenWriteStream")]
@@ -108,6 +152,11 @@ namespace System.Runtime.InteropServices.Wasi
         /// <param name="cancellationToken">Stops waiting for the value.</param>
         public static Task<T> ReadFuture<T>(int handle, int size, Func<nint, T> lift, Func<int, nint, int> read, Func<int, int> cancelRead, Action<int> dropReadable, CancellationToken cancellationToken = default)
         {
+            if (!IsSupported)
+            {
+                throw NotSupported();
+            }
+
             return ReadFuture(null, handle, size, lift, read, cancelRead, dropReadable, cancellationToken);
 
             [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "ReadFuture")]
@@ -125,6 +174,11 @@ namespace System.Runtime.InteropServices.Wasi
         /// <remarks>This can't be cancelled: the component model traps when a future ends without a value.</remarks>
         public static Task<bool> WriteFuture(int handle, int size, Action<nint> lower, Func<int, nint, int> write, Func<int, int> cancelWrite, Action<int> dropWritable)
         {
+            if (!IsSupported)
+            {
+                throw NotSupported();
+            }
+
             return WriteFuture(null, handle, size, lower, write, cancelWrite, dropWritable);
 
             [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "WriteFuture")]

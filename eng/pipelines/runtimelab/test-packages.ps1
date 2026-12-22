@@ -407,6 +407,11 @@ else
         Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-config" -PublishArgs "-p:Part=Config" -WasiArgs @("-S", "config", "-S", "config-var=Key=Value", "-S", "config-var=Section__Name=a b=c")
         Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-keyvalue" -PublishArgs "-p:Part=KeyValue" -WasiArgs @("-S", "keyvalue")
         Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-none" -PublishArgs "-p:Part=None"
+        # The host offers preview 3 as well, so look at the imports: the application calls WasiAsync, which must not bring them.
+        if (Select-String -Path "$WorkDir/publish/smoke-test-wasi-extensions-none/SmokeTestWasiExtensions.wasm" -Pattern "@0\.3\.0" -Encoding latin1 -Quiet)
+        {
+            Write-Error "An application for WASI preview 2 that references WasiAsync imports preview 3 interfaces"
+        }
     }
     else
     {

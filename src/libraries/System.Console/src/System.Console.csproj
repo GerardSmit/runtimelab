@@ -74,7 +74,7 @@
     <Compile Include="System\ConsolePal.Wasi.cs" />
     <!-- NAOT-LLVM: standard input on WASI preview 3 (WasiVersion=p3). -->
     <Compile Include="System\ConsolePal.Wasi.Stdin.Preview3.cs" />
-    <Compile Include="$(CoreClrProjectRoot)nativeaot\BuildIntegration\WasiAsync.cs" Link="System\WasiAsync.cs" />
+    <Compile Include="$(CoreClrProjectRoot)nativeaot\Wasi\WasiAsync.cs" Link="System\WasiAsync.cs" />
     <Compile Include="System\ConsolePal.Unix.ConsoleStream.cs" />
     <!-- NAOT-LLVM: asynchronous reads of stdin wait on the event loop. -->
     <Compile Include="System\ConsolePal.Wasi.Stdin.Llvm.cs" />
