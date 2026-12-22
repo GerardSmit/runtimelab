@@ -843,6 +843,7 @@ private:
     void buildHWIntrinsic(GenTreeHWIntrinsic* node);
     Value* tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args);
     llvm::FixedVectorType* getLlvmVectorType(var_types simdBaseType);
+    Value* buildX86ConvertToInt32Saturate(Value* value, bool isUnsigned);
     Value* consumeSimdOperand(GenTree* operand, var_types simdBaseType);
     Value* consumeSimdScalarOperand(GenTree* operand, var_types simdBaseType);
     Value* buildSimdCompare(NamedIntrinsic id, var_types simdBaseType, Value* op1Value, Value* op2Value);

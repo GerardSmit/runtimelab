@@ -642,6 +642,38 @@ llvm::FixedVectorType* Llvm::getLlvmVectorType(var_types simdBaseType)
     return llvm::FixedVectorType::get(elementType, 16 / genTypeSize(simdBaseType));
 }
 
+// Truncate four floats to integers, with NaN as zero and values out of range as the nearest integer. LLVM splits the
+// saturating intrinsics into four scalar conversions on x86, which takes over three times the instructions.
+Value* Llvm::buildX86ConvertToInt32Saturate(Value* value, bool isUnsigned)
+{
+    Type* floatType = value->getType();
+    Type* intType = getLlvmVectorType(TYP_INT);
+    // "cvttps2dq" gives 0x80000000 for NaN and for every value that an "int" cannot hold.
+    auto convert = [this](Value* floats) {
+        return _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse2_cvttps2dq, {}, {floats});
+    };
+    auto mask = [this, intType](Value* condition) { return _builder.CreateSExt(condition, intType); };
+    Value* twoTo31 = llvm::ConstantFP::get(floatType, 2147483648.0);
+
+    if (!isUnsigned)
+    {
+        // Too large a value has to become 0x7FFFFFFF. Too small a value is right already.
+        Value* converted = convert(value);
+        converted = _builder.CreateXor(converted, mask(_builder.CreateFCmpOGE(value, twoTo31)));
+        return _builder.CreateAnd(converted, mask(_builder.CreateFCmpORD(value, value)));
+    }
+
+    // Convert the part above 2^31 on its own. It only counts where the first conversion is out of range, and it is
+    // 0x80000000 where the value is 2^32 or more.
+    Value* zero = llvm::Constant::getNullValue(floatType);
+    Value* positive = _builder.CreateSelect(_builder.CreateFCmpOGT(value, zero), value, zero);
+    Value* low = convert(positive);
+    Value* high = convert(_builder.CreateFSub(positive, twoTo31));
+    Value* converted = _builder.CreateOr(low, _builder.CreateAnd(high, _builder.CreateAShr(low, 31)));
+    return _builder.CreateOr(converted,
+                             mask(_builder.CreateFCmpOGE(positive, llvm::ConstantFP::get(floatType, 4294967296.0))));
+}
+
 Value* Llvm::consumeSimdOperand(GenTree* operand, var_types simdBaseType)
 {
     Value* value = consumeValue(operand, getLlvmTypeForVarType(operand->TypeGet()));
@@ -1487,6 +1519,11 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
             llvm::Intrinsic::ID intrinsicId = (id == NI_PackedSimd_ConvertToInt32Saturate) ? llvm::Intrinsic::fptosi_sat
                                                                                          : llvm::Intrinsic::fptoui_sat;
             Type* intResultType = llvm::FixedVectorType::get(_builder.getInt32Ty(), elementCount);
+            if ((simdBaseType == TYP_FLOAT) && m_context->Module.getTargetTriple().isX86())
+            {
+                result = buildX86ConvertToInt32Saturate(simdOp(1), id == NI_PackedSimd_ConvertToUInt32Saturate);
+                break;
+            }
             result = _builder.CreateIntrinsic(intResultType, intrinsicId, {simdOp(1)});
             if (simdBaseType == TYP_DOUBLE)
             {

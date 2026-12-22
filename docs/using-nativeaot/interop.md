@@ -55,3 +55,52 @@ Examples:
 The native AOT compiler will export methods annotated with `UnmanagedCallersOnlyAttribute` and explicitly specified name as
 public C entrypoints. It makes it possible to either dynamically or statically link the AOT compiled modules into external
 programs. More details are in [NativeLibrary Sample](../../samples/NativeLibrary).
+
+## WIT bindings on WASI
+
+A `wasi-wasm` application is a WebAssembly component, whose imports and exports are described by a WIT world. The build
+generates the C# side of a world with [wit-bindgen](https://github.com/bytecodealliance/wit-bindgen): the declarations,
+the conversion of strings, lists, records, variants and results, and the classes of resources. Install wit-bindgen (its
+releases have executables for all hosts; the tests use version 0.64.1), put it on the path or set `WitBindgenPath` or the
+`WIT_BINDGEN_PATH` environment variable, and name the WIT files:
+
+```xml
+<ItemGroup>
+  <WasmWitBindings Include="wit" World="my-world" />
+</ItemGroup>
+```
+
+The item is a `.wit` file, or a directory with the files of a package and its dependencies in `deps`. Its metadata is
+optional:
+
+- `World`: the world to generate, when the package has more than one.
+- `Features`: the `@unstable` features to include, separated by commas.
+- `Public`: `true` makes the generated types `public` instead of `internal`.
+
+The generated files are in `obj`, under `wit`. The build compiles them and gives the linker the world, so a
+`WasmComponentTypeWit` item is not needed. An interface or function that the application does not use is not imported.
+
+### Imports and exports
+
+An imported interface `example:shop/orders` of the world `my-world` becomes `MyWorldWorld.wit.Imports.example.shop.IOrdersImports`,
+with a static method for each function. A `result` returns its value, and throws `WitException` for its error.
+
+For an exported interface, the application writes the class that the generated code calls, `OrdersExportsImpl` in the
+namespace `MyWorldWorld.wit.Exports.example.shop`, which implements the generated `IOrdersExports`. Functions that the
+world exports itself are static methods of `MyWorldWorldExportsImpl`, in the namespace `MyWorldWorld`. An application with
+exports is a library (`OutputType` `Library`, `NativeLib` `Shared`).
+
+`src/tests/nativeaot/SmokeTests/WitBindings` has an example of each.
+
+### Resources
+
+- An **imported resource** is a class with a constructor and methods. The object owns its handle: `Dispose` drops it, once.
+  Passing the object to a function that takes ownership (`own<T>`) takes the handle away from the object.
+- An object that is not disposed drops its handle when it is collected. Resources of the `wasi` packages are the
+  exception, because their hosts trap when a resource is dropped before the ones that were created from it, and finalizers
+  have no order: always dispose those. Set `WasmWitFinalizeResources` to `false` to turn this off for all resources, when
+  the resources of another package have the same rule.
+- A **borrowed handle** (`borrow<T>`) that an export receives is only valid for the call: the object has no handle after it.
+- An **exported resource** is a class nested in the implementation of its interface, which derives from the generated class
+  of the resource and implements its interface. The runtime keeps the object alive in a handle table until the other side
+  drops its handle, and then calls `Dispose`.

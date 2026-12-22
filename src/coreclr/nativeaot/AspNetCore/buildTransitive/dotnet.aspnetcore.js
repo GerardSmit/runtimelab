@@ -2,26 +2,29 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 // Hands the requests of a JavaScript host to an ASP.NET Core application that runs on the server of
-// "DotNetJsAspNetCoreServer" (DotNetJs.AspNetCore.JSHostServer, with UseJSHostServer), and returns its responses,
-// with the body streamed in the chunks the application flushes. "exports" are the JS exports of the main assembly
-// (getAssemblyExports, or the result of startDotnetOnWorkers), after Main has started the host.
+// the package Microsoft.DotNet.ILCompiler.LLVM.AspNetCore (UseJSHostServer), and returns its responses, with the body
+// streamed in the chunks the application flushes. "exports" are the JS exports of the assembly of the package, which
+// "serverAssembly" names (getAssemblyExports, or the result of startDotnetOnWorkers), after Main has started the host.
 //
 // A Fetch API handler, for Cloudflare Workers (where the host must be started in a request, not in the global scope):
-//   import { createFetchHandler } from "./dotnet.aspnetcore.js";
+//   import { createFetchHandler, serverAssembly } from "./dotnet.aspnetcore.js";
 //   let handle;
 //   export default {
 //       fetch: (request, env, ctx) => runWithRuntimeJobs(ctx, async keepUntil => {
-//           handle ??= createFetchHandler(await startDotnetOnWorkers({ ... }));
+//           handle ??= createFetchHandler(await startDotnetOnWorkers({ ..., exportsAssemblyName: serverAssembly }));
 //           return handle(request, keepUntil);
 //       })
 //   };
 // A listener of the "http" module of Node.js:
-//   http.createServer(createNodeRequestListener(await getAssemblyExports("MyApp.dll"))).listen(8080);
+//   http.createServer(createNodeRequestListener(await getAssemblyExports(serverAssembly))).listen(8080);
+
+// The assembly with the server, whose exports the functions below take.
+export const serverAssembly = "Microsoft.DotNet.ILCompiler.LLVM.AspNetCore.dll";
 
 function serverOf(exports) {
     const server = exports?.DotNetJs?.AspNetCore?.JSHostServer;
     if (!server) {
-        throw new Error("The application has no ASP.NET Core server for JS hosts: set DotNetJsAspNetCoreServer to true in its project.");
+        throw new Error(`These are not the exports of the ASP.NET Core server for JS hosts: reference the package Microsoft.DotNet.ILCompiler.LLVM.AspNetCore and pass the exports of ${serverAssembly}.`);
     }
     return server;
 }

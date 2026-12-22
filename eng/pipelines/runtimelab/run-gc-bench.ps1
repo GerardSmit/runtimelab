@@ -49,7 +49,7 @@ if (!$PackagesPath)
 $PackagesPath = (Resolve-Path $PackagesPath).Path
 
 $IlcPackage = Get-ChildItem $PackagesPath -Filter "Microsoft.DotNet.ILCompiler.LLVM.*.nupkg" |
-    Where-Object { $_.Name -match '\.LLVM\.\d' -and $_.Name -notlike "*.symbols.nupkg" } | Select-Object -First 1
+    Where-Object { $_.Name -match "^Microsoft\.DotNet\.ILCompiler\.LLVM\.\d" -and $_.Name -notlike "*.symbols.nupkg" } | Select-Object -First 1
 if (!$IlcPackage)
 {
     Write-Error "Microsoft.DotNet.ILCompiler.LLVM package not found in '$PackagesPath'"

@@ -5,6 +5,8 @@
 #
 # Package set (all with the same version):
 #   Microsoft.DotNet.ILCompiler.LLVM                        build integration (targets)
+#   Microsoft.DotNet.ILCompiler.LLVM.AspNetCore             optional ASP.NET Core servers for WebAssembly hosts
+#   Microsoft.DotNet.ILCompiler.LLVM.Wasi                   optional WASI host services (configuration, key-value)
 #   runtime.<host rid>.Microsoft.DotNet.ILCompiler.LLVM     ILC and the LLVM RyuJit, per build machine OS
 #   runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM   runtime and framework for browser-wasm
 #   runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM      runtime and framework for wasi-wasm
@@ -2042,6 +2044,10 @@ jobs:
           - { name: System.Collections.Tests, target_os: wasi, engine: wasmtime, project: System.Collections/tests/System.Collections.Tests.csproj }
           - { name: System.Memory.Tests, target_os: wasi, engine: wasmtime, project: System.Memory/tests/System.Memory.Tests.csproj }
           - { name: System.Runtime.Numerics.Tests, target_os: wasi, engine: wasmtime, project: System.Runtime.Numerics/tests/System.Runtime.Numerics.Tests.csproj }
+          # NAOT-LLVM: Socket on wasi:sockets (the preview 2 SocketPal.Wasi), with loopback endpoints only.
+          - { name: System.Net.Sockets.Tests, target_os: wasi, engine: wasmtime, project: System.Net.Sockets/tests/FunctionalTests/System.Net.Sockets.Tests.csproj }
+          # NAOT-LLVM: HttpClient on wasi:http (the preview 2 WasiHttpHandler), against the local echo server of xharness. The test project is the upstream one.
+          - { name: System.Net.Http.WasiHttpHandler.Functional.Tests, target_os: wasi, engine: wasmtime, project: System.Net.Http/tests/WasiHttpHandlerTests/System.Net.Http.WasiHttpHandler.Functional.Tests.csproj }
     env:
       TARGET_OS: ${{ matrix.target_os }}
       TEST_PROJECT: src/libraries/${{ matrix.project }}
@@ -2192,7 +2198,7 @@ jobs:
           add downloads/target/runtime.*.nupkg
           add downloads/host-win-x64/*.nupkg
           add downloads/host-linux-x64/runtime.linux-x64.*.nupkg
-          for id in Microsoft.DotNet.ILCompiler.LLVM Microsoft.DotNet.ILCompiler.LLVM.Wasi runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM \
+          for id in Microsoft.DotNet.ILCompiler.LLVM Microsoft.DotNet.ILCompiler.LLVM.AspNetCore Microsoft.DotNet.ILCompiler.LLVM.Wasi runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM \
                     runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM \
                     runtime.multithread.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.multithread.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM; do
             matches=(packages/"$id".[0-9]*.nupkg)

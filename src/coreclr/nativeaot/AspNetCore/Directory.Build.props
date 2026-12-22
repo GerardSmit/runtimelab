@@ -1,0 +1,10 @@
+<Project>
+  <!-- A library for applications, unlike the rest of this folder: it builds against the reference packs of the SDK, with
+       the conventions of the packages of src/libraries (eng/packaging.targets). -->
+  <PropertyGroup>
+    <!-- Lets the project target platforms that the SDK does not know ("net11.0-wasi"). -->
+    <BeforeTargetFrameworkInferenceTargets>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', '..', '..', 'eng', 'BeforeTargetFrameworkInference.targets'))</BeforeTargetFrameworkInferenceTargets>
+  </PropertyGroup>
+
+  <Import Project="..\..\..\..\Directory.Build.props" />
+</Project>

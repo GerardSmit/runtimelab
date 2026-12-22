@@ -21,20 +21,30 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
     <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <!-- The servers of the hosts; the application without one brings its own. -->
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM.AspNetCore" Version="$(IlcLlvmPackageVersion)" Condition="'$(DotNetJsApi)' == 'true' or '$(WasiAspNetCoreServer)' == 'true'" />
     <!-- TODO-LLVM: takes the portable implementation assemblies from the runtime pack of a host RID and references them (see the
          target below); remove once the SDK has a runtime pack of the shared framework for these targets. See issue #536. -->
     <PackageDownload Include="Microsoft.AspNetCore.App.Runtime.linux-x64" Version="[$(AspNetCoreRuntimePackVersion)]" />
   </ItemGroup>
 
-  <!-- With DotNetJsApi (browser-wasm only), the application runs on the server of the JS host (DotNetJsAspNetCoreServer):
+  <!-- With DotNetJsApi (browser-wasm only), the application runs on the server of the JS host (UseJSHostServer):
        Node.js ("run-in-node.mjs") or, with WasmCloudflareWorkers, a Worker in workerd ("run-in-workerd.mjs"). -->
   <PropertyGroup Condition="'$(DotNetJsApi)' == 'true'">
-    <DotNetJsAspNetCoreServer>true</DotNetJsAspNetCoreServer>
     <DefineConstants>$(DefineConstants);JS_HOST</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(DotNetJsApi)' == 'true'">
     <Content Include="check-routes.mjs;run-in-node.mjs;run-in-workerd.mjs;workers-entry.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- With WasiAspNetCoreServer (wasi-wasm only), it runs on the server of the WASI host: "wasmtime serve" ("run-in-wasmtime.mjs"). -->
+  <PropertyGroup Condition="'$(WasiAspNetCoreServer)' == 'true'">
+    <DefineConstants>$(DefineConstants);WASI_HOST</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(WasiAspNetCoreServer)' == 'true'">
+    <Content Include="check-routes.mjs;run-in-wasmtime.mjs" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

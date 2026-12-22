@@ -1,12 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>$(NetCoreAppToolCurrent)</TargetFramework>
+    <TargetFramework>$(NetCoreAppCurrent)</TargetFramework>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- The imports are blittable and need WasmImportLinkage, so they stay DllImport. -->
     <NoWarn>$(NoWarn);SYSLIB1054</NoWarn>
-    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <!-- The compiler packages are built without the libraries of this repository. -->
+    <UseLocalTargetingRuntimePack>false</UseLocalTargetingRuntimePack>
+    <IncludeDesignerMarker>false</IncludeDesignerMarker>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
 
     <IsPackable>true</IsPackable>
@@ -24,7 +28,7 @@
 
   <!-- The component types of the imports. The linker leaves out the interfaces which the application does not call. -->
   <ItemGroup>
-    <None Include="buildTransitive/*" Pack="true" PackagePath="buildTransitive" />
+    <None Include="buildTransitive\*" Pack="true" PackagePath="buildTransitive" />
   </ItemGroup>
 
 </Project>

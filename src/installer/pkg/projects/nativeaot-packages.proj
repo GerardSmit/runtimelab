@@ -3,12 +3,13 @@
 
   <ItemGroup>
     <Project Include="Microsoft.DotNet.ILCompiler.LLVM\Microsoft.DotNet.ILCompiler.LLVM.pkgproj" />
-    <!-- NAOT-LLVM: the WASI extensions for applications. The host builds make it, so that it is published once. -->
-    <ProjectReference Include="$(CoreClrProjectRoot)nativeaot\Microsoft.DotNet.ILCompiler.LLVM.Wasi\Microsoft.DotNet.ILCompiler.LLVM.Wasi.csproj" Condition="'$(TargetsWasm)' != 'true'" />
     <ProjectReference Include="@(Project)" />
     <ProjectReference Include="@(Project)" Condition="'$(WasmEnableThreads)' != 'true'" AdditionalProperties="PackageTargetRuntime=$(TargetRid)" />
     <ProjectReference Include="@(Project)" Condition="'$(WasmEnableThreads)' == 'true'" AdditionalProperties="PackageTargetRuntime=multithread.$(TargetRid)" />
     <ProjectReference Condition="'$(BuildHostTools)' == 'true'" Include="@(Project)" AdditionalProperties="PackageTargetRuntime=$(NETCoreSdkRuntimeIdentifier);PackHostILCompiler=true" />
+    <!-- The libraries that applications reference besides the compiler. They pack themselves, once for all targets. -->
+    <ProjectReference Include="$(CoreClrProjectRoot)nativeaot\AspNetCore\Microsoft.DotNet.ILCompiler.LLVM.AspNetCore.csproj" />
+    <ProjectReference Include="$(CoreClrProjectRoot)nativeaot\Wasi\Microsoft.DotNet.ILCompiler.LLVM.Wasi.csproj" />
   </ItemGroup>
 
   <Import Sdk="Microsoft.Build.Traversal" Project="Sdk.targets" />
