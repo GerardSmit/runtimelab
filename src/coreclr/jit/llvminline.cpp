@@ -13,6 +13,9 @@
 #pragma push_macro("__valid")
 #undef __valid
 #include "llvm/ADT/MapVector.h"
+#include "llvm/ADT/SetVector.h"
+#include "llvm/Analysis/BlockFrequencyInfo.h"
+#include "llvm/Analysis/BranchProbabilityInfo.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/IR/Dominators.h"
 #pragma pop_macro("__valid")
@@ -136,17 +139,105 @@ class RuntimeHelpers
         return fn;
     }
 
-    // A backend materializes a thread-local address in every block that names the variable, which with
-    // "-mtp=soft" is a call to __aeabi_read_tp each time. Compute it once per caller instead, in the nearest
-    // block that dominates all of the caller's helper calls: a method that allocates only on a rare path
-    // does not pay on its common one, and LLVM still hoists it out of a loop.
+    // Choose the blocks of "caller" which look up the current thread for "calls", such that every reachable call is
+    // dominated by exactly one of them and the summed execution frequency of the blocks is minimal, as LLVM's
+    // ConstantHoisting places constants. Ties go to the dominator. Size builds use one block, the nearest one that
+    // dominates all of the calls. An EH pad has to stay first in its block and a catchswitch block takes no other
+    // instruction, so pads are never chosen. The result is empty if no call is reachable.
+    static llvm::SmallVector<llvm::BasicBlock*, 4> threadLookupBlocks(
+        Function& caller, llvm::DominatorTree& dominators, llvm::ArrayRef<std::pair<llvm::CallBase*, Function*>> calls)
+    {
+        llvm::SmallVector<llvm::BasicBlock*, 4> sites;
+        llvm::BasicBlock* home = nullptr;
+        for (auto& [call, fn] : calls)
+        {
+            llvm::BasicBlock* site = call->getParent();
+            if (dominators.isReachableFromEntry(site))
+            {
+                sites.push_back(site);
+                home = (home == nullptr) ? site : dominators.findNearestCommonDominator(home, site);
+            }
+        }
+        if (home == nullptr)
+        {
+            return {};
+        }
+        if (caller.hasOptSize())
+        {
+            // This leaves only the pad's block, not its funclet.
+            while (home->isEHPad())
+            {
+                home = dominators.getNode(home)->getIDom()->getBlock();
+            }
+            return {home};
+        }
+
+        // A call in the common dominator forces the lookup to be there or higher up. Outside of loops, a block runs
+        // no more often than the blocks that dominate it, so block frequencies cannot give a better place.
+        llvm::LoopInfo loops(dominators);
+        if (!home->isEHPad() && llvm::is_contained(sites, home) && (loops.getLoopFor(home) == nullptr))
+        {
+            return {home};
+        }
+
+        struct Subtree
+        {
+            llvm::SmallVector<llvm::BasicBlock*, 4> blocks;
+            llvm::BlockFrequency frequency;
+            bool uncovered = false; // Has a call that only a block higher up can cover.
+        };
+        llvm::DenseMap<llvm::BasicBlock*, Subtree> subtrees;
+        llvm::SetVector<llvm::DomTreeNode*> nodes;
+        for (llvm::BasicBlock* site : sites)
+        {
+            subtrees[site].uncovered = true;
+            for (llvm::DomTreeNode* node = dominators.getNode(site); (node != nullptr) && nodes.insert(node);
+                 node = node->getIDom())
+            {
+            }
+        }
+
+        llvm::SmallVector<llvm::DomTreeNode*, 16> bottomUp(nodes.begin(), nodes.end());
+        llvm::stable_sort(bottomUp, [](llvm::DomTreeNode* left, llvm::DomTreeNode* right) {
+            return left->getLevel() > right->getLevel();
+        });
+
+        llvm::BranchProbabilityInfo probabilities(caller, loops, nullptr, &dominators);
+        llvm::BlockFrequencyInfo frequencies(caller, probabilities, loops);
+        for (llvm::DomTreeNode* node : bottomUp)
+        {
+            llvm::BasicBlock* current = node->getBlock();
+            Subtree subtree = std::move(subtrees[current]);
+            llvm::BlockFrequency frequency = frequencies.getBlockFreq(current);
+            if (!current->isEHPad() && (subtree.uncovered || (frequency <= subtree.frequency)))
+            {
+                subtree.blocks.assign(1, current);
+                subtree.frequency = frequency;
+                subtree.uncovered = false;
+            }
+            if (node->getIDom() == nullptr)
+            {
+                return subtree.blocks;
+            }
+
+            Subtree& parent = subtrees[node->getIDom()->getBlock()];
+            parent.blocks.append(subtree.blocks.begin(), subtree.blocks.end());
+            parent.frequency += subtree.frequency;
+            parent.uncovered |= subtree.uncovered;
+        }
+        llvm_unreachable("The entry block is the root of every dominator tree path");
+    }
+
+    // A backend materializes a thread-local address in every block that names the variable, which costs a call on
+    // some targets, such as __aeabi_read_tp with "-mtp=soft". Compute it explicitly instead, in the blocks chosen by
+    // "threadLookupBlocks": a method that allocates only on rare paths does not pay on its common one, and one that
+    // allocates in a loop can look the thread up outside of it.
     void passThread()
     {
         if (threadCalls.empty())
         {
             return;
         }
-        Value* storage = threadStorage();
 
         llvm::MapVector<Function*, llvm::SmallVector<std::pair<llvm::CallBase*, Function*>, 4>> callers;
         for (auto& threadCall : threadCalls)
@@ -156,30 +247,31 @@ class RuntimeHelpers
         for (auto& [caller, calls] : callers)
         {
             llvm::DominatorTree dominators(*caller);
-            llvm::BasicBlock* home = nullptr;
-            for (auto& [call, fn] : calls)
+            llvm::SmallVector<llvm::BasicBlock*, 4> blocks = threadLookupBlocks(*caller, dominators, calls);
+            if (blocks.empty())
             {
-                llvm::BasicBlock* site = call->getParent();
-                if (dominators.isReachableFromEntry(site))
-                {
-                    home = (home == nullptr) ? site : dominators.findNearestCommonDominator(home, site);
-                }
+                blocks.push_back(&caller->getEntryBlock());
             }
-            if (home == nullptr)
+            llvm::DenseMap<llvm::BasicBlock*, Value*> lookups;
+            for (llvm::BasicBlock* home : blocks)
             {
-                home = &caller->getEntryBlock();
+                ir.SetInsertPoint(home, home->getFirstInsertionPt());
+                lookups[home] = ir.CreateThreadLocalAddress(threadStorage());
             }
-            // An EH pad has to stay first in its block and a catchswitch block takes no other instruction, so move
-            // up to the nearest dominator that is not a pad. This leaves only the pad's block, not its funclet.
-            while (home->isEHPad())
-            {
-                home = dominators.getNode(home)->getIDom()->getBlock();
-            }
-            ir.SetInsertPoint(home, home->getFirstInsertionPt());
-            Value* currentThread = ir.CreateThreadLocalAddress(storage);
 
             for (auto& [call, fn] : calls)
             {
+                // Any lookup is valid for an unreachable call.
+                Value* currentThread = lookups.lookup(blocks.front());
+                for (llvm::DomTreeNode* node = dominators.getNode(call->getParent()); node != nullptr;
+                     node = node->getIDom())
+                {
+                    if (Value* lookup = lookups.lookup(node->getBlock()))
+                    {
+                        currentThread = lookup;
+                        break;
+                    }
+                }
                 llvm::SmallVector<Value*, 4> args(call->args());
                 args.push_back(currentThread);
                 llvm::SmallVector<llvm::OperandBundleDef, 1> bundles;
