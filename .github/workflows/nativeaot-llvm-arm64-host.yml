@@ -226,6 +226,14 @@ jobs:
           test-tools: 'true'
           wasmtime-p3: 'true'
 
+      # workerd, for the Cloudflare Workers smoke tests of test-packages.ps1. The scripts are those of the original build,
+      # which is older than this one when a release is backfilled.
+      - name: Install workerd
+        shell: pwsh
+        run: |
+          $install = './eng/pipelines/runtimelab/install-workerd.ps1'
+          if (Test-Path $install) { & $install -InstallDir "$env:RUNNER_TEMP/workerd" }
+
       - name: Test browser and WASI packages including runtime async
         shell: pwsh
         run: |

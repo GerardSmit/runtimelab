@@ -1,0 +1,61 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    The ASP.NET Core shared framework (Microsoft.AspNetCore.App) for browser-wasm and wasi-wasm. The SDK knows no runtime pack
+    of it for these targets: it restores the reference pack, and then either fails (NETSDK1082) or leaves out the
+    implementation. The implementation assemblies are portable, and every SDK comes with them, since it includes the shared
+    framework for its own platform. So take them from there, as the assets of the runtime pack that is missing.
+
+    IlcAspNetCoreFrameworkPath selects another directory with these assemblies, such as "runtimes/linux-x64/lib/net11.0" of
+    the package Microsoft.AspNetCore.App.Runtime.linux-x64.
+  -->
+
+  <!-- TODO-LLVM: stands in for the runtime pack of the ASP.NET Core shared framework; remove once the SDK has one for browser-wasm
+       and wasi-wasm. See issue #409. -->
+  <Target Name="_ResolveAspNetCoreFramework"
+          BeforeTargets="ResolveRuntimePackAssets"
+          DependsOnTargets="ResolveFrameworkReferences"
+          Condition="'@(FrameworkReference->WithMetadataValue('Identity', 'Microsoft.AspNetCore.App'))' != ''">
+    <ItemGroup>
+      <UnavailableRuntimePack Remove="Microsoft.AspNetCore.App" />
+      <_AspNetCoreKnownFramework Include="@(KnownFrameworkReference->WithMetadataValue('Identity', 'Microsoft.AspNetCore.App')->WithMetadataValue('TargetFramework', 'net$(_TargetFrameworkVersionWithoutV)'))" />
+    </ItemGroup>
+
+    <PropertyGroup>
+      <!-- The version that this SDK came with, for the target framework. An installer can have replaced it with a later patch
+           since; the SDK itself then runs on that one. -->
+      <_AspNetCoreFrameworkVersion>@(_AspNetCoreKnownFramework->'%(LatestRuntimeFrameworkVersion)')</_AspNetCoreFrameworkVersion>
+      <_AspNetCoreFrameworkRoot>$(NetCoreRoot)/shared/Microsoft.AspNetCore.App/</_AspNetCoreFrameworkRoot>
+      <_AspNetCoreFrameworkVersion Condition="!Exists('$(_AspNetCoreFrameworkRoot)$(_AspNetCoreFrameworkVersion)') and
+                                              '$([System.Environment]::Version.ToString(2))' == '$(_TargetFrameworkVersionWithoutV)' and
+                                              Exists('$(_AspNetCoreFrameworkRoot)$([System.Environment]::Version.ToString(3))')">$([System.Environment]::Version.ToString(3))</_AspNetCoreFrameworkVersion>
+      <IlcAspNetCoreFrameworkPath Condition="'$(IlcAspNetCoreFrameworkPath)' == ''">$(_AspNetCoreFrameworkRoot)$(_AspNetCoreFrameworkVersion)</IlcAspNetCoreFrameworkPath>
+      <IlcAspNetCoreFrameworkPath>$([MSBuild]::NormalizeDirectory('$(IlcAspNetCoreFrameworkPath)'))</IlcAspNetCoreFrameworkPath>
+    </PropertyGroup>
+
+    <Error Condition="'$(DesignTimeBuild)' != 'true' and !Exists('$(IlcAspNetCoreFrameworkPath)Microsoft.AspNetCore.dll')"
+           Text="The ASP.NET Core shared framework was not found in '$(IlcAspNetCoreFrameworkPath)'. Install the ASP.NET Core runtime $(_AspNetCoreFrameworkVersion) next to the .NET SDK, or set IlcAspNetCoreFrameworkPath to a directory with its assemblies." />
+
+    <ItemGroup>
+      <!-- Without the parts for Windows that are not portable: the native IIS module, and the message resources of the event log. -->
+      <_AspNetCoreFrameworkAssembly Include="$(IlcAspNetCoreFrameworkPath)*.dll"
+                                    Exclude="$(IlcAspNetCoreFrameworkPath)aspnetcorev2_inprocess.dll;$(IlcAspNetCoreFrameworkPath)System.Diagnostics.EventLog.Messages.dll">
+        <AssetType>runtime</AssetType>
+        <CopyLocal>true</CopyLocal>
+        <NuGetPackageId>Microsoft.AspNetCore.App.Runtime</NuGetPackageId>
+        <NuGetPackageVersion>$(_AspNetCoreFrameworkVersion)</NuGetPackageVersion>
+        <RuntimePackAlwaysCopyLocal>true</RuntimePackAlwaysCopyLocal>
+      </_AspNetCoreFrameworkAssembly>
+      <_AspNetCoreFrameworkAssembly Update="@(_AspNetCoreFrameworkAssembly)">
+        <DestinationSubPath>%(_AspNetCoreFrameworkAssembly.Filename)%(_AspNetCoreFrameworkAssembly.Extension)</DestinationSubPath>
+      </_AspNetCoreFrameworkAssembly>
+    </ItemGroup>
+  </Target>
+
+  <!-- After the target of the SDK, which does not run for wasi-wasm, where no framework has a runtime pack. -->
+  <Target Name="_AddAspNetCoreFrameworkAssets" AfterTargets="ResolveRuntimePackAssets">
+    <ItemGroup>
+      <RuntimePackAsset Include="@(_AspNetCoreFrameworkAssembly)" />
+      <ReferenceCopyLocalPaths Include="@(_AspNetCoreFrameworkAssembly)" />
+    </ItemGroup>
+  </Target>
+</Project>

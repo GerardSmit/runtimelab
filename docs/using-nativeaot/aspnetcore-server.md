@@ -13,7 +13,13 @@ Reference it with the version of the compiler packages:
 </ItemGroup>
 ```
 
-The project also references the ASP.NET Core assemblies, which the package does not bring. There is no ASP.NET Core runtime pack for WebAssembly yet, so the project takes the portable assemblies of another one; see [Server-side rendering of Blazor components](blazor-ssr.md) and `eng/pipelines/runtimelab/smoke-test-aspnet-ssr`.
+The package brings the reference to the ASP.NET Core shared framework, so the project needs no other package or `FrameworkReference`. A project of the Web SDK (`Microsoft.NET.Sdk.Web`) works too.
+
+### The ASP.NET Core shared framework
+
+There is no runtime pack of the shared framework for WebAssembly. The compiler package takes the assemblies from the .NET SDK that builds the application, which includes the shared framework for its own platform; they are portable. So nothing is downloaded for it, and its version is the one of the SDK. This works for each project that has the framework reference, also without a server of this package.
+
+Some SDKs, such as those of a Linux distribution or a container image, can come without the shared framework, or with one that the compiler does not accept (for example compiled as a composite image). To use other assemblies in that case, or for a fixed version, set `IlcAspNetCoreFrameworkPath` to their directory. The runtime packs of other platforms have them, such as `runtimes/linux-x64/lib/net11.0` of the package `Microsoft.AspNetCore.App.Runtime.linux-x64`.
 
 ## JavaScript hosts
 
@@ -91,9 +97,9 @@ export default {
 
 Blazor Server runs on this server in Node.js: `AddInteractiveServerComponents`, `AddInteractiveServerRenderMode` and pages with `@rendermode InteractiveServer`. `blazor.web.js` connects the circuit to the SignalR hub of Blazor over long polling (WebSockets are not supported, see below), so each event is a request. The smoke test `eng/pipelines/runtimelab/smoke-test-blazor-server` prerenders a counter page, connects its circuit from a headless Chrome and clicks it three times: the circuit connects in about 1 s and a click takes 40-120 ms locally.
 
-- **Data protection**: the circuit ids and the markers of prerendered components are protected with ASP.NET Core data protection, which needs AES, which the browser build lacks (issue #537). Until then an application has to register an `IDataProtectionProvider` of its own; the smoke test registers one that leaves the data unprotected, which is not safe outside of a test.
+- **Data protection**: the circuit ids and the markers of prerendered components are protected with ASP.NET Core data protection, whose keys are in memory by default: see [data protection keys](#data-protection-keys).
 - **JSON**: Blazor Server serializes with reflection based `System.Text.Json` (the JS initializers of the circuit, JS interop). Set `JsonSerializerIsReflectionEnabledByDefault` to `true`, as the Blazor WebAssembly SDK does; a trimmed application turns it off.
-- **blazor.web.js** comes from the `Microsoft.AspNetCore.App.Internal.Assets` package, which the Web SDK serves as a static web asset; the host serves it as a file.
+- **blazor.web.js** is a static web asset of the Web SDK, which publishes it to `wwwroot/_framework`; the host serves it as a file.
 - **Size**: the module of the smoke test is 20.8 MiB raw (7.0 MiB with gzip), against 15.6 MiB for the same host with Razor components only.
 - **Cloudflare Workers**: the requests of a circuit must reach the same isolate, which only a Durable Object gives.
 
@@ -177,3 +183,34 @@ With `await app.RunAsync()` instead of `app.Run()`, the `finally` block runs whe
 Any other synchronous wait in `Main` after the server has started, such as `task.Wait()`, ends the same way. The instance then stops with an error that says to use `await`. Before the server has started, such waits work on preview 3 only.
 
 WebSockets and trailers are not supported. Threaded WASI applications (`WasmEnableThreads`) use WASI preview 1, which has no `wasi:http`.
+
+## Data protection keys
+
+ASP.NET Core protects antiforgery tokens, the state of Blazor Server and authentication cookies with data protection. It works with the default services on all hosts, but the default place for its keys does not: a JavaScript host has no files that stay, and a WASI host only has the directories that it is given. The servers of this package then keep the keys in memory, and write a warning to the standard error for each new key:
+
+```
+warning: The new data protection key is only in memory. ...
+```
+
+What was protected with such a key is not valid after a restart or in another instance. That matters most where instances are short: `wasmtime serve` creates one for each request with preview 2, so no form would be accepted, and Cloudflare starts new isolates at any time.
+
+- **WASI**: give the component a directory, and name it in the application:
+
+  ```csharp
+  builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo("/keys"));
+  ```
+
+  ```
+  wasmtime serve -S cli --dir keys::/keys --dir tmp::/tmp app.wasm
+  ```
+
+  ASP.NET Core writes a key to a temporary file first, so `/tmp` has to exist as well. Without `PersistKeysToFileSystem`, it uses `.aspnet/DataProtection-Keys` in the directory that `HOME` names, or in `/`, if it can create that.
+- **JavaScript hosts**: register an `IXmlRepository` of the application, which keeps the keys where the host has storage, such as a file through JS interop in Node.js or a key-value store of the Worker:
+
+  ```csharp
+  builder.Services.Configure<KeyManagementOptions>(options => options.XmlRepository = new MyKeyRepository());
+  ```
+
+The keys are not encrypted there: on these targets ASP.NET Core has no service of the platform for that. Whoever can read the keys can forge tokens and cookies, so keep others from reading them, or encrypt them in an `IXmlEncryptor` of the application.
+
+The encryption is a managed implementation of AES, see [cryptography on WebAssembly](limitations.md#cryptography-on-webassembly).

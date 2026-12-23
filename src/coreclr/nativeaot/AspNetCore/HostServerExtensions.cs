@@ -9,7 +9,12 @@ using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+#if TARGET_BROWSER || TARGET_WASI
+using NativeAot.AspNetCore;
+#endif
 
 namespace DotNetJs.AspNetCore
 {
@@ -27,7 +32,9 @@ namespace DotNetJs.AspNetCore
         {
             ArgumentNullException.ThrowIfNull(builder);
 #if TARGET_BROWSER
-            return builder.ConfigureServices(static services => services.AddSingleton<IServer, JSHostServer>());
+            return builder.ConfigureServices(static services => services
+                .AddSingleton<IServer, JSHostServer>()
+                .AddSingleton<IPostConfigureOptions<KeyManagementOptions>, DataProtectionKeyOptions>());
 #else
             throw new PlatformNotSupportedException("UseJSHostServer needs an application for browser-wasm.");
 #endif
@@ -51,7 +58,9 @@ namespace Wasi.AspNetCore
         {
             ArgumentNullException.ThrowIfNull(builder);
 #if TARGET_WASI
-            return builder.ConfigureServices(static services => services.AddSingleton<IServer, WasiHttpServer>());
+            return builder.ConfigureServices(static services => services
+                .AddSingleton<IServer, WasiHttpServer>()
+                .AddSingleton<IPostConfigureOptions<KeyManagementOptions>, DataProtectionKeyOptions>());
 #else
             throw new PlatformNotSupportedException("UseWasiHttpServer needs an application for wasi-wasm.");
 #endif

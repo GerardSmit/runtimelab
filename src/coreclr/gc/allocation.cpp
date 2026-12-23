@@ -1983,6 +1983,12 @@ void gc_heap::adjust_limit_clr (uint8_t* start, size_t limit_size, size_t size,
 
     //this portion can be done after we release the lock
     if (seg == gen0_segment ||
+#ifdef TARGET_LLVM
+       // NAOT-LLVM: also for the small pieces of the free list that the condition below leaves out. The shadow stack
+       // reports its slots as interior pointers, so every GC looks for the start of new objects. Without the bricks of
+       // a small piece, that search can start at the other end of generation 0.
+       ((seg == nullptr) && (gen_number == 0)) ||
+#endif // TARGET_LLVM
        ((seg == nullptr) && (gen_number == 0) && (limit_size >= CLR_SIZE / 2)))
     {
         if (gen0_must_clear_bricks > 0)

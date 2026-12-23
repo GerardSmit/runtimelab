@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestPriority>0</CLRTestPriority>
+    <CLRTestExitCode>100</CLRTestExitCode>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS8500</NoWarn>
+    <!-- For the GC of 32-bit targets, which has segments. Run by eng/pipelines/runtimelab/test-native.ps1. -->
+    <CLRTestTargetUnsupported Condition="'$(NativeCodeGen)' != 'llvm' or '$(TargetOS)' != 'windows' or '$(TargetArchitecture)' != 'x86'">true</CLRTestTargetUnsupported>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="GcBricks.cs" />
+    <LinkerArg Include="/EXPORT:g_card_table,DATA" />
+    <LinkerArg Include="/EXPORT:g_lowest_address,DATA" />
+    <LinkerArg Include="/EXPORT:g_highest_address,DATA" />
+  </ItemGroup>
+</Project>

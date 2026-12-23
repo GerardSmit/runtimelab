@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The AES tests of System.Security.Cryptography.Tests, for the managed AES of the WebAssembly targets (AesImplementation.Llvm.cs).
+       The rest of that project is mostly about algorithms that these targets do not have. -->
+  <PropertyGroup>
+    <TargetFrameworks>$(NetCoreAppCurrent)-browser;$(NetCoreAppCurrent)-wasi</TargetFrameworks>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <NoWarn>$(NoWarn);SYSLIB0021;SYSLIB0022</NoWarn>
+    <!-- https://github.com/dotnet/runtime/issues/126862 -->
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>false</EnableAotAnalyzer>
+    <XunitShowProgress Condition="'$(TargetOS)' == 'wasi'">true</XunitShowProgress>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="SkipOnPlatformAttribute.cs" />
+    <Compile Include="AesVectorTests.cs" />
+    <Compile Include="..\AesManagedTests.cs" />
+    <Compile Include="..\AesProvider.cs" />
+    <Compile Include="..\AesTests.cs" />
+    <Compile Include="..\PaddingModeTests.cs" />
+    <Compile Include="..\RijndaelTests.cs" />
+    <Compile Include="$(CommonTestPath)System\Security\Cryptography\AlgorithmImplementations\AES\*.cs"
+             LinkBase="CommonTest\System\Security\Cryptography\AlgorithmImplementations\AES" />
+    <Compile Include="$(CommonTestPath)System\Security\Cryptography\AlgorithmImplementations\Symmetric\SymmetricOneShotBase.cs"
+             Link="CommonTest\System\Security\Cryptography\AlgorithmImplementations\Symmetric\SymmetricOneShotBase.cs" />
+    <Compile Include="$(CommonTestPath)System\Security\Cryptography\ByteUtils.cs"
+             Link="CommonTest\System\Security\Cryptography\ByteUtils.cs" />
+    <Compile Include="$(CommonTestPath)System\Security\Cryptography\CryptoUtils.cs"
+             Link="CommonTest\System\Security\Cryptography\CryptoUtils.cs" />
+  </ItemGroup>
+</Project>

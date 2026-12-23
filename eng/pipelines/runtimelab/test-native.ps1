@@ -86,6 +86,12 @@ try
         Test-NativeProject $Project
     }
 
+    # The GC of 64-bit targets uses regions instead of segments.
+    if ($IsWindows -and $Arch -eq 'x86')
+    {
+        Test-NativeProject 'LlvmCodegen/GcBricks'
+    }
+
     # TODO-LLVM: Link the C host of the static library test with the Unix linker too.
     if ($IsWindows)
     {
