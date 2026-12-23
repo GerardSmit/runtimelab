@@ -238,6 +238,9 @@ internal static class Program
             string state = ReadTracerLine(tracer, "attached");
             if (state == "unavailable")
             {
+                // CI must not lose the test without notice.
+                if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is not null)
+                    throw new Exception("Forwarded faults cannot be tested: ptrace is not permitted.");
                 Console.WriteLine("Forwarded faults skipped: ptrace is not permitted");
                 return;
             }

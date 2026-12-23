@@ -505,7 +505,7 @@ else
         Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-node.mjs" -Variant "-js" -PublishArgs "-p:DotNetJsApi=true"
         # Interactive server components: Blazor circuits over the SignalR hub, served from Node.js, driven in a headless Chrome.
         Test-Application "smoke-test-blazor-server" "BlazorServerSmokeTest" "run-in-browser.mjs"
-        # A request handler on Cloudflare Workers, in workerd ("npm install workerd"), when it is found.
+        # A request handler on Cloudflare Workers, in workerd ("npm install workerd"). A local run skips it without workerd.
         if ($env:WORKERD -or (Get-Command workerd -ErrorAction SilentlyContinue))
         {
             Test-Application "smoke-test-workers" "WorkersSmokeTest" "run-in-workerd.mjs"
@@ -541,6 +541,10 @@ else
             {
                 Write-Error "Publishing a Cloudflare Workers application with culture data published '$IcuFiles' instead of icudt.dat"
             }
+        }
+        elseif ($env:GITHUB_ACTIONS)
+        {
+            Write-Error "Cannot test Cloudflare Workers: workerd is not on the path and WORKERD is not set (install-workerd.ps1)"
         }
         else
         {
