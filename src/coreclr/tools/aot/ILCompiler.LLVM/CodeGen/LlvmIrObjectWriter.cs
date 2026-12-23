@@ -546,8 +546,10 @@ namespace ILCompiler.ObjectWriter
                 }
             }
 
-            // The modules section is referenced by start/stop symbols only, keep it alive.
-            if (data.DefinedSymbols.Any(s => s is ModulesSectionNode))
+            // The modules section is referenced by start/stop symbols only, keep it alive. "GetSectionAttribute" cannot
+            // keep the contents of a zero-fill section.
+            if (data.DefinedSymbols.Any(s => s is ModulesSectionNode) ||
+                (_factory.Target.IsApplePlatform && section.Type == SectionType.Uninitialized && !IsStandardSection(section)))
             {
                 _usedGlobals.Add(globalName);
             }
@@ -622,7 +624,15 @@ namespace ILCompiler.ObjectWriter
                 // The contents of these sections are laid out by the compiler (e. g. the dehydrated data is
                 // rehydrated into "__hydrated" by offset), so ld64 must not dead-strip the unreferenced atoms.
                 string machSection = name.StartsWith("__", StringComparison.Ordinal) ? name : "__" + name.TrimStart('.');
-                return $"__DATA,{machSection},regular,no_dead_strip";
+                // Tools that read object files reject a zero-fill section with attributes: "EmitData" marks its contents.
+                string machType = section.Type == SectionType.Uninitialized ? "zerofill" : "regular,no_dead_strip";
+                return $"__DATA,{machSection},{machType}";
+            }
+            if (section.Type == SectionType.Uninitialized && !_factory.Target.IsWindows)
+            {
+                // LLVM and the linkers leave the contents of a section out of the file if its name has this prefix.
+                // TODO-LLVM: Windows images contain the zeros, as LLVM has no such prefix for COFF.
+                return ".bss." + name;
             }
             if (_factory.Target.IsWindows || name.StartsWith('.') || name.StartsWith('_'))
             {
