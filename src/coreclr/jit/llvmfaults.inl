@@ -393,6 +393,8 @@ static Value* splitAddressOffset(Value* address, int64_t* offset, const llvm::Da
 //  - so is an address a little above one that is above it and that the code has read or written: the access
 //    proves that the address is mapped, so below the reserved top of the address space, and the small step
 //    cannot wrap around;
+//  - so is an address that has been read or written plus an offset that cannot be negative and has a small upper
+//    bound, like a 16-bit count times the element size;
 //  - and so is a phi of such addresses, like the pointer of a loop that starts in an object and moves up from
 //    there by small steps, reading on the way;
 //  - the value of a shadow frame slot just stored in the same block is the value stored;
@@ -405,6 +407,9 @@ class ProvenAddressChecks
     // The largest step that keeps an accessed address below the end of the address space. The reserved top of
     // the address space is larger on every native target.
     static const int64_t STEP_LIMIT = 4096;
+    // The largest variable offset. On 64-bit targets no address plus this offset can wrap around. On 32-bit targets
+    // it could only do so for a table that extends past the end of the address space.
+    static const uint64_t VARIABLE_OFFSET_LIMIT = (TARGET_POINTER_SIZE == 8) ? (1ull << 62) : (1ull << 20);
 
     Function* m_function;
     Value* m_shadowStack;
@@ -467,6 +472,55 @@ class ProvenAddressChecks
         return false;
     }
 
+    // Whether "value" is an address that has been accessed before "point", plus offsets that are not negative and
+    // have a small sum. The access did not fault, so the address itself is above the null region.
+    bool isBoundedOffsetFromAccess(Value* value, Instruction* point)
+    {
+        uint64_t total = 0;
+        for (unsigned depth = 0; depth < 8; depth++)
+        {
+            int64_t offset;
+            value = splitAddressOffset(value, &offset, m_layout);
+            if (offset < 0)
+                return false;
+            total += offset;
+
+            Value* base = nullptr;
+            Value* index = nullptr;
+            uint64_t scale = 1;
+            if (auto* gep = llvm::dyn_cast<llvm::GetElementPtrInst>(value); gep && (gep->getNumIndices() == 1))
+            {
+                base = gep->getPointerOperand();
+                index = gep->getOperand(1);
+                scale = m_layout.getTypeAllocSize(gep->getSourceElementType()).getFixedValue();
+                if (index->getType()->getIntegerBitWidth() != m_layout.getPointerSizeInBits())
+                    return false;
+            }
+            else if (auto* add = llvm::dyn_cast<llvm::BinaryOperator>(value);
+                     add && (add->getOpcode() == llvm::Instruction::Add) &&
+                     (add->getType()->getIntegerBitWidth() == m_layout.getPointerSizeInBits()))
+            {
+                // The side that is a converted pointer is the base.
+                bool swap = llvm::isa<llvm::PtrToIntInst>(add->getOperand(1));
+                base = add->getOperand(swap ? 1 : 0);
+                index = add->getOperand(swap ? 0 : 1);
+            }
+
+            if (base == nullptr)
+                return (total < VARIABLE_OFFSET_LIMIT) && isAccessedBefore(value, point);
+
+            llvm::KnownBits known = llvm::computeKnownBits(index, m_layout);
+            llvm::APInt largest = known.getMaxValue();
+            if (largest.getActiveBits() + llvm::Log2_64_Ceil(scale) > 61)
+                return false;
+            total += largest.getZExtValue() * scale;
+            if (total >= VARIABLE_OFFSET_LIMIT)
+                return false;
+            value = base;
+        }
+        return false;
+    }
+
     // Whether "value" is above the null region at "point", where it is used.
     bool isAboveAt(Value* value, Instruction* point)
     {
@@ -499,6 +553,9 @@ class ProvenAddressChecks
         auto* inst = llvm::dyn_cast<Instruction>(value);
         if ((inst == nullptr) || (inst->getFunction() != m_function))
             return false;
+
+        if (isBoundedOffsetFromAccess(value, inst))
+            return true;
 
         int64_t offset;
         Value* base = splitAddressOffset(value, &offset, m_layout);
