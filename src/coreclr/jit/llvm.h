@@ -373,7 +373,7 @@ public:
     // Also use the checks that passed, and check the pointer of a loop only on entry, see "ProvenAddressChecks".
     bool ProvenAddressLoopEntry = false;
     // On 32-bit targets, also treat loops that step the address of an access by small steps as bounded, see
-    // "isBoundedLoopWithoutCalls".
+    // "getLoopGcPoll".
     bool BoundedAddressLoops = false;
     // Also align the loops whose calls are on conditional paths, see "AlignTightLoops".
     bool AlignLoopsWithRareCalls = true;
@@ -429,7 +429,7 @@ private:
     BooleanFact m_anyVirtuallyUnwindableCalleesViaLowering = BooleanFact::Unknown;
     bool m_anyReturnsViaLowering = false;
 
-    // Set by "InsertEntryGcPoll" for codegen: this method calls but does not poll on entry.
+    // Set by "InsertEntryGcPoll" for codegen: this method makes calls that no GC poll on entry comes before.
     bool m_disableTailCalls = false;
 
     // Shared between virtual unwind frame insertion and LSSA.
@@ -618,10 +618,26 @@ public:
     void AddUnhandledExceptionHandler();
     bool NeedsSingleEntryTryRegions() const;
     void RecordInlineeLocals(InlineInfo* inlineInfo);
+    // Where a loop polls for a GC, see "getLoopGcPoll".
+    struct LoopGcPoll
+    {
+        enum PollKind
+        {
+            None,
+            BackEdges,
+            ZeroStep,  // On the back edges, but only if the value of the local "StepLclNum" is zero.
+            CallBlock, // In "Block", which every iteration that makes a call passes through.
+        };
+        PollKind Kind;
+        unsigned StepLclNum;
+        BasicBlock* Block;
+    };
     void MarkLoopsForGcPolls();
-    bool isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree);
+    BasicBlock* addZeroStepBlock(BasicBlock* block, unsigned stepLclNum);
+    LoopGcPoll getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree);
     void InsertEntryGcPoll();
-    BasicBlock* getEntryGcPollBlock(ArrayStack<BasicBlock*>& callBlocks);
+    BasicBlock* getEntryGcPollBlock(ArrayStack<BasicBlock*>& pollBlocks, FlowGraphDfsTree* dfsTree,
+                                    FlowGraphDominatorTree** pDomTree);
     void Lower();
 
 private:

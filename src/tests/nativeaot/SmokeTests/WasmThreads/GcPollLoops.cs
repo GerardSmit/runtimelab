@@ -3,13 +3,14 @@
 
 using System;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using GcPollLoops;
 
-// A thread spinning in a loop must reach a GC poll on every iteration, or a
-// collection started by another thread waits for it forever. These loops go
-// back to their header only through a finally and neither allocate nor call
-// anything that polls, so a missing poll hangs the test (run it under a timeout).
+// A thread must reach a GC poll within a bounded time, or a collection started
+// by another thread waits for it forever. The methods that spin here neither
+// allocate nor call anything else that polls, so a missing poll hangs the test
+// (run it under a timeout).
 public static class Program
 {
     private static int s_failed;
@@ -25,6 +26,7 @@ public static class Program
             Console.WriteLine("Tail calls passed");
         }
 
+        // These loops go back to their header only through a finally.
         Run("FinallyLoopMinOpts", arr => FinallyLoops.MinOpts(arr),
             () => Volatile.Read(ref FinallyLoops.Counter), stop => Volatile.Write(ref FinallyLoops.Stop, stop));
         Run("FinallyLoopOptimized", arr => FinallyLoops.Optimized(arr),
@@ -33,7 +35,14 @@ public static class Program
         Run(nameof(LockAtLoopEnd), LockAtLoopEnd, Progress, SetStop);
         Run(nameof(UsingAtLoopEndMinOpts), UsingAtLoopEndMinOpts, Progress, SetStop);
         Run(nameof(UsingAtLoopEnd), UsingAtLoopEnd, Progress, SetStop);
+
+        // A loop that makes no calls and ends by itself does not poll, but none of these loops is one.
         Run(nameof(WrappedLimit), WrappedLimit, Progress, SetStop);
+        Run(nameof(ZeroStep), ZeroStep, Progress, SetStop);
+        Run(nameof(ZeroStepBoundsCheck), ZeroStepBoundsCheck, Progress, SetStop);
+        Run(nameof(AccessOnSomeIterations), AccessOnSomeIterations, Progress, SetStop);
+        Run(nameof(CallOnSomeIterations), CallOnSomeIterations, Progress, SetStop);
+        Run(nameof(CallOnSomeIterationsInTry), CallOnSomeIterationsInTry, Progress, SetStop);
 
         // Recursion has no back edges. Each of these calls itself twice, so it
         // runs until stopped without its depth growing, and polls only if the
@@ -42,8 +51,16 @@ public static class Program
         Run(nameof(TreeRecursionMinOpts), TreeRecursionMinOpts, Progress, SetStop);
         Run(nameof(TreeRecursionWithRefs), TreeRecursionWithRefs, Progress, SetStop);
         Run(nameof(MutualRecursion), MutualRecursion, Progress, SetStop);
+        Run(nameof(MutualRecursionInBranches), MutualRecursionInBranches, Progress, SetStop);
+        Run(nameof(MutualRecursionAfterLoop), MutualRecursionAfterLoop, Progress, SetStop);
         Run(nameof(VirtualRecursion), VirtualRecursion, Progress, SetStop);
         Run(nameof(DelegateRecursion), DelegateRecursion, Progress, SetStop);
+
+        // These loops do end by themselves, and have to visit the right elements.
+        int[] values = [1, 2, 3, 4, 5, 6, 7, 8];
+        Report(nameof(FindValue), FindsValue(values));
+        Report(nameof(VisitWithStep), VisitsWithStep(values));
+        Report(nameof(VisitEveryThird), VisitsEveryThird(values));
 
         Console.WriteLine(s_failed == 0 ? "All passed" : $"{s_failed} failed");
         return s_failed == 0 ? 100 : 1;
@@ -82,6 +99,11 @@ public static class Program
             passed = false;
         }
 
+        Report(name, passed);
+    }
+
+    private static void Report(string name, bool passed)
+    {
         Console.WriteLine($"{name}: {(passed ? "Ok" : "FAILED")}");
         if (!passed)
         {
@@ -153,6 +175,238 @@ public static class Program
             }
         }
         return sum;
+    }
+
+    // The methods that start a test set these, so that the compiler does not know their values.
+    private static int s_step;
+    private static int s_start;
+    private static int s_count;
+    private static int s_value;
+    private static bool s_call;
+
+    private static int ZeroStep(int[] arr)
+    {
+        s_step = 0;
+        return SumWithStep(arr);
+    }
+
+    // The loop only ends by itself if the step is not zero.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SumWithStep(int[] arr)
+    {
+        int sum = 0;
+        int step = s_step;
+        for (int i = 0; (uint)i < (uint)arr.Length; i += step)
+        {
+            sum += arr[i];
+            s_counter++;
+            if (Volatile.Read(ref s_stop) != 0)
+            {
+                break;
+            }
+        }
+        return sum;
+    }
+
+    private static int ZeroStepBoundsCheck(int[] arr)
+    {
+        s_step = 0;
+        return SumWithStepBoundsCheck(arr);
+    }
+
+    // Likewise, but only the bounds check of the array would end it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SumWithStepBoundsCheck(int[] arr)
+    {
+        int sum = 0;
+        int step = s_step;
+        for (int i = 0; ; i += step)
+        {
+            sum += arr[i];
+            s_counter++;
+            if (Volatile.Read(ref s_stop) != 0)
+            {
+                break;
+            }
+        }
+        return sum;
+    }
+
+    private static int AccessOnSomeIterations(int[] arr)
+    {
+        s_count = arr.Length;
+        return SumFirst(arr);
+    }
+
+    // A loop that moves through memory on every iteration would fault in the end, but this one stops reading.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SumFirst(int[] arr)
+    {
+        int sum = 0;
+        long count = s_count;
+        ref int first = ref MemoryMarshal.GetArrayDataReference(arr);
+        for (long i = 0; ; i++)
+        {
+            if (i < count)
+            {
+                sum += Unsafe.Add(ref first, (nint)i);
+            }
+            s_counter++;
+            if (Volatile.Read(ref s_stop) != 0)
+            {
+                break;
+            }
+        }
+        return sum;
+    }
+
+    private static int CallOnSomeIterations(int[] arr)
+    {
+        s_count = int.MaxValue;
+        return CallOnOddIterations(arr);
+    }
+
+    // The loop ends by itself, but its calls take far too long for a collection to wait for that.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int CallOnOddIterations(int[] arr)
+    {
+        int sum = 0;
+        int count = s_count;
+        for (int i = 0; i < count; i++)
+        {
+            if ((i & 1) != 0)
+            {
+                sum += SumManyTimes(arr);
+            }
+            s_counter++;
+            if (Volatile.Read(ref s_stop) != 0)
+            {
+                break;
+            }
+        }
+        return sum;
+    }
+
+    private static int CallOnSomeIterationsInTry(int[] arr)
+    {
+        s_count = int.MaxValue;
+        return CallOnOddIterationsInTry(arr);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int CallOnOddIterationsInTry(int[] arr)
+    {
+        int sum = 0;
+        int count = s_count;
+        try
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if ((i & 1) != 0)
+                {
+                    sum += SumManyTimes(arr);
+                }
+                s_counter++;
+                if (Volatile.Read(ref s_stop) != 0)
+                {
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            s_counter++;
+        }
+        return sum;
+    }
+
+    // Ends soon enough to not poll.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SumManyTimes(int[] arr)
+    {
+        int sum = 0;
+        for (int i = 0; i < 400; i++)
+        {
+            sum = (sum * 31) + arr[i & 7];
+        }
+        return sum;
+    }
+
+    private static bool FindsValue(int[] arr)
+    {
+        s_value = 6;
+        if (FindValue(arr) != 5)
+        {
+            return false;
+        }
+
+        s_value = 9;
+        try
+        {
+            FindValue(arr);
+            return false;
+        }
+        catch (IndexOutOfRangeException)
+        {
+            return true;
+        }
+    }
+
+    // Only the bounds check of the array ends the search for a value that is not there.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int FindValue(int[] arr)
+    {
+        int value = s_value;
+        int i = 0;
+        while (arr[i] != value)
+        {
+            i++;
+        }
+        return i;
+    }
+
+    private static bool VisitsWithStep(int[] arr)
+    {
+        s_start = 0;
+        s_step = 3;
+        if (VisitWithStep(arr) != 147)
+        {
+            return false;
+        }
+
+        s_start = 7;
+        s_step = -3;
+        return VisitWithStep(arr) == 852;
+    }
+
+    // Returns the visited elements as the digits of a number.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int VisitWithStep(int[] arr)
+    {
+        int visited = 0;
+        int step = s_step;
+        for (int i = s_start; (uint)i < (uint)arr.Length; i += step)
+        {
+            visited = (visited * 10) + arr[i];
+        }
+        return visited;
+    }
+
+    private static bool VisitsEveryThird(int[] arr)
+    {
+        s_start = 1;
+        return VisitEveryThird(arr) == 258;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int VisitEveryThird(int[] arr)
+    {
+        int visited = 0;
+        for (int i = s_start; (uint)i < (uint)arr.Length; i += 3)
+        {
+            visited = (visited * 10) + arr[i];
+        }
+        return visited;
     }
 
     // Deep enough to never finish: 2^48 leaves.
@@ -238,6 +492,77 @@ public static class Program
     private static void Pong(int depth)
     {
         Ping(depth);
+        s_counter++;
+    }
+
+    private static int MutualRecursionInBranches(int[] arr)
+    {
+        s_call = true;
+        PingInBranches(RecursionDepth);
+        return 0;
+    }
+
+    // The calls are in different blocks, but one path makes both.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void PingInBranches(int depth)
+    {
+        if (depth == 0 || Volatile.Read(ref s_stop) != 0)
+        {
+            return;
+        }
+
+        if (s_call)
+        {
+            PongInBranches(depth - 1);
+        }
+        s_counter++;
+        if (s_call)
+        {
+            PongInBranches(depth - 1);
+        }
+        s_counter++;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void PongInBranches(int depth)
+    {
+        PingInBranches(depth);
+        s_counter++;
+    }
+
+    private static int MutualRecursionAfterLoop(int[] arr)
+    {
+        s_count = 1;
+        PingAfterLoop(RecursionDepth);
+        return 0;
+    }
+
+    // The loop makes one call and ends before it gets to its back edge, where it would poll.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void PingAfterLoop(int depth)
+    {
+        if (depth == 0 || Volatile.Read(ref s_stop) != 0)
+        {
+            return;
+        }
+
+        for (int i = 1; ; i++)
+        {
+            PongAfterLoop(depth - 1);
+            if (i >= s_count)
+            {
+                break;
+            }
+            s_counter++;
+        }
+        PongAfterLoop(depth - 1);
+        s_counter++;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void PongAfterLoop(int depth)
+    {
+        PingAfterLoop(depth);
         s_counter++;
     }
 

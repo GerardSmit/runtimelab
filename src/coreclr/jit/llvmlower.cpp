@@ -129,10 +129,11 @@ bool Llvm::NeedsSingleEntryTryRegions() const
 }
 
 //------------------------------------------------------------------------
-// MarkLoopsForGcPolls: Mark every loop back edge for a GC poll.
+// MarkLoopsForGcPolls: Mark the blocks in which loops poll for a GC.
 //
 // Threads running managed code cannot be hijacked for a GC suspension, so
-// with threads ("JitGcPollLoops") every loop polls for it once per iteration.
+// with threads ("JitGcPollLoops") every loop polls for it once per iteration,
+// unless "getLoopGcPoll" finds that the loop needs fewer polls.
 // The back edges are the DFS retreating edges; "fgInsertGCPolls" then inserts
 // the polls into the marked blocks.
 //
@@ -193,14 +194,30 @@ void Llvm::MarkLoopsForGcPolls()
         }
     };
 
-    FlowGraphDfsTree*       dfsTree = _compiler->fgComputeDfs();
-    FlowGraphNaturalLoops*  loops   = nullptr;
-    FlowGraphDominatorTree* domTree = nullptr;
+    FlowGraphDfsTree*      dfsTree = _compiler->fgComputeDfs();
+    FlowGraphNaturalLoops* loops   = nullptr;
+    ArrayStack<LoopGcPoll> loopPolls(_compiler->getAllocator(CMK_Codegen)); // By the index of the loop.
     if (_compiler->opts.OptimizationEnabled() && dfsTree->HasCycle())
     {
-        loops   = FlowGraphNaturalLoops::Find(dfsTree);
-        domTree = FlowGraphDominatorTree::Build(dfsTree);
+        loops                           = FlowGraphNaturalLoops::Find(dfsTree);
+        FlowGraphDominatorTree* domTree = FlowGraphDominatorTree::Build(dfsTree);
+        for (unsigned i = 0; i < loops->NumLoops(); i++)
+        {
+            LoopGcPoll poll = getLoopGcPoll(loops->GetLoopByIndex(i), domTree);
+            if (poll.Kind == LoopGcPoll::CallBlock)
+            {
+                markForPoll(poll.Block);
+            }
+            loopPolls.Push(poll);
+        }
     }
+
+    struct ZeroStepPoll
+    {
+        BasicBlock* Block;
+        unsigned    StepLclNum;
+    };
+    ArrayStack<ZeroStepPoll> zeroStepPolls(_compiler->getAllocator(CMK_Codegen));
 
     for (BasicBlock* const block : _compiler->Blocks())
     {
@@ -209,6 +226,7 @@ void Llvm::MarkLoopsForGcPolls()
             continue;
         }
 
+        unsigned zeroStepLclNum = BAD_VAR_NUM;
         for (BasicBlock* const succ : block->Succs())
         {
             if (!dfsTree->Contains(succ) || !dfsTree->IsAncestor(succ, block))
@@ -217,13 +235,25 @@ void Llvm::MarkLoopsForGcPolls()
             }
 
             FlowGraphNaturalLoop* loop = (loops != nullptr) ? loops->GetLoopByHeader(succ) : nullptr;
-            if ((loop != nullptr) && isBoundedLoopWithoutCalls(loop, domTree))
+            if (loop != nullptr)
             {
-                JITDUMP("Not polling on the back edge " FMT_BB " -> " FMT_BB " of a bounded loop without calls\n",
-                        block->bbNum, succ->bbNum);
-                continue;
+                LoopGcPoll poll = loopPolls.Bottom(loop->GetIndex());
+                if ((poll.Kind == LoopGcPoll::None) || (poll.Kind == LoopGcPoll::CallBlock))
+                {
+                    JITDUMP("Not polling on the back edge " FMT_BB " -> " FMT_BB " of a bounded loop\n", block->bbNum,
+                            succ->bbNum);
+                    continue;
+                }
+                if ((poll.Kind == LoopGcPoll::ZeroStep) && block->KindIs(BBJ_ALWAYS, BBJ_COND) &&
+                    (zeroStepLclNum == BAD_VAR_NUM))
+                {
+                    zeroStepLclNum = poll.StepLclNum;
+                    continue;
+                }
             }
 
+            // This poll does not depend on a step, so it covers the other back edges of the block too.
+            zeroStepLclNum = BAD_VAR_NUM;
             if (block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH))
             {
                 markForPoll(block);
@@ -246,7 +276,78 @@ void Llvm::MarkLoopsForGcPolls()
             }
             break;
         }
+
+        if (zeroStepLclNum != BAD_VAR_NUM)
+        {
+            zeroStepPolls.Push({block, zeroStepLclNum});
+        }
     }
+
+    // These polls add blocks, so they have to wait until the walk over the blocks is done.
+    for (int i = 0; i < zeroStepPolls.Height(); i++)
+    {
+        ZeroStepPoll poll = zeroStepPolls.Bottom(i);
+        if (!poll.Block->HasFlag(BBF_NEEDS_GCPOLL))
+        {
+            markForPoll(addZeroStepBlock(poll.Block, poll.StepLclNum));
+        }
+    }
+}
+
+//------------------------------------------------------------------------
+// addZeroStepBlock: Add a block that only runs when the step of a loop is zero.
+//
+// Arguments:
+//    block      - A block of the loop that ends in a jump or in a condition
+//    stepLclNum - The local that has the step as its value
+//
+// Return Value:
+//    The new block, which is empty. It runs after the statements of "block"
+//    and before its terminator, which moves to another new block.
+//
+// Notes:
+//    LLVM removes the test, and a poll in the new block with it, where it can
+//    prove that the step is not zero.
+//
+BasicBlock* Llvm::addZeroStepBlock(BasicBlock* block, unsigned stepLclNum)
+{
+    assert(block->KindIs(BBJ_ALWAYS, BBJ_COND));
+
+    // This is the same control flow as that of an inline poll, see "fgCreateGCPoll".
+    BasicBlock* bottom = _compiler->fgSplitBlockAtEnd(block);
+    if (bottom->KindIs(BBJ_COND))
+    {
+        Statement* conditionStmt = block->lastStmt();
+        _compiler->fgUnlinkStmt(block, conditionStmt);
+        _compiler->fgInsertStmtAtEnd(bottom, conditionStmt);
+    }
+
+    BasicBlock* zeroBlock = _compiler->fgNewBBafter(BBJ_ALWAYS, block, /* extendRegion */ true);
+    zeroBlock->CopyFlags(block, BBF_IMPORTED);
+    zeroBlock->bbSetRunRarely();
+
+    GenTree* relop = _compiler->gtNewOperNode(GT_NE, TYP_INT, _compiler->gtNewLclvNode(stepLclNum, TYP_INT),
+                                              _compiler->gtNewIconNode(0));
+    relop->gtFlags |= GTF_RELOP_JMP_USED | GTF_DONT_CSE;
+    GenTree* jtrue = _compiler->gtNewOperNode(GT_JTRUE, TYP_VOID, relop);
+    _compiler->gtSetEvalOrder(jtrue);
+    Statement* stmt = _compiler->fgNewStmtAtEnd(block, jtrue);
+    if (_compiler->fgNodeThreading != NodeThreading::None)
+    {
+        _compiler->gtSetStmtInfo(stmt);
+        _compiler->fgSetStmtSeq(stmt);
+    }
+
+    FlowEdge* trueEdge  = block->GetTargetEdge();
+    FlowEdge* falseEdge = _compiler->fgAddRefPred(zeroBlock, block);
+    trueEdge->setLikelihood(1.0);
+    falseEdge->setLikelihood(0.0);
+    block->SetCond(trueEdge, falseEdge);
+    zeroBlock->SetTargetEdge(_compiler->fgAddRefPred(bottom, zeroBlock));
+
+    JITDUMP("Added " FMT_BB " at the end of " FMT_BB " for when the step V%02u is zero\n", zeroBlock->bbNum,
+            block->bbNum, stepLclNum);
+    return zeroBlock;
 }
 
 //------------------------------------------------------------------------
@@ -282,47 +383,70 @@ static void collectLinearAddressLocals(GenTree* address, ArrayStack<unsigned>* l
 }
 
 //------------------------------------------------------------------------
-// isBoundedLoopWithoutCalls: Whether a loop needs no GC poll because it
-// makes no calls and runs at most 2^32 iterations.
+// getLoopGcPoll: Find where a loop has to poll for a GC.
 //
 // Arguments:
 //    loop    - The loop
 //    domTree - The dominator tree of the flow graph
 //
 // Return Value:
-//    Whether every iteration steps an "int" counter by a constant towards an
-//    exit test against a loop-invariant limit, with no calls in the loop.
+//    Nowhere for a bounded loop without calls: it ends by itself, soon enough
+//    for a GC to wait for it. A bounded loop that makes calls on only some of
+//    its paths polls in the block that leads to them. Every other loop polls
+//    on its back edges. If only a step of zero keeps it from being bounded, it
+//    does so only when the local with the step is zero.
 //
 // Notes:
 //    A poll on every iteration costs a load and a branch, and it keeps LLVM
-//    from vectorizing the loop. A loop that makes no calls and counts towards
-//    an invariant limit ends after at most 2^32 iterations of its body, so a
-//    GC waits for it at most that long: the poll on the back edge of the loop
-//    around it, or on the return to a caller, follows.
+//    from unrolling, rotating or vectorizing the loop. A GC waits for a
+//    bounded loop to end: the poll on the back edge of the loop around it, or
+//    on the return to a caller, follows. One kind of bounded loop moves
+//    through memory, so it ends at the latest where the address space does.
+//    The others end after at most 2^32 iterations of their body, or a few
+//    times as many if their counter goes through copies.
 //
-//    The counter must reach the end of the range the test continues on:
+//    Every iteration of the latter steps an "int" counter towards an exit
+//    test, or towards a bounds check, whose exception leaves the loop. The
+//    counter must reach the end of the range that the loop continues on:
 //     - A step of one reaches it for "<", ">" and "!=", wrapping around or
 //       not. "<=" against "int.MaxValue" would never end. The JIT counts
 //       loops down towards zero, so its own "--i != 0" form qualifies.
 //     - A larger step reaches it for "<", "<=", ">" and ">=" when it moves
 //       towards the limit and cannot wrap around first, which follows from
 //       the largest (or smallest) value the limit can have.
+//     - Every step but zero reaches it for a range test, which continues
+//       from zero up to a limit that is never negative: an unsigned "<" or
+//       "<=", or the bounds check of an array.
+//       As unsigned numbers, the values from 2^31 to 2^32-1 are outside
+//       of the range for every limit, and no step is large enough to jump
+//       over them. So the step can be the value of a local that the loop does
+//       not change. Only if that is zero, the loop can run forever.
 //
-//    A limit is invariant when nothing in the loop writes it. A limit read
-//    from memory, such as the size of a "List<T>", is invariant in a loop
-//    that does not store to memory. Another thread can still change it, but
-//    that thread polls too, and the loop ends once the GC stops it.
+//    Except in a range test, the limit has to be invariant: nothing in the
+//    loop writes it. A limit read from memory, such as the size of a
+//    "List<T>", is invariant in a loop that does not store to memory, which a
+//    call can do too. Another thread can still change it, but that thread
+//    polls too, and the loop ends once the GC stops it.
+//
+//    A callee can run a bounded loop of its own, so waiting for a loop with
+//    calls to end can take too long. But only the iterations that make a call
+//    have to poll. The nearest common dominator of the calls is on the path
+//    to each of them, so if some iterations avoid that block, the poll goes
+//    there instead of on the back edges.
 //
 //    The calls of the helpers that run static constructors do not count: such
 //    a helper runs the constructor once, and then returns at once. The access
 //    to a static field of a type with a constructor checks for it on every
 //    iteration of a loop.
 //
-bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree)
+Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree)
 {
+    const LoopGcPoll pollBackEdges{LoopGcPoll::BackEdges, BAD_VAR_NUM, nullptr};
+
+    // An inner loop can run its blocks many times in one iteration, without a poll.
     if (loop->GetChild() != nullptr)
     {
-        return false;
+        return pollBackEdges;
     }
 
     // A block that runs on every iteration dominates the sources of all back edges.
@@ -337,202 +461,113 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
         return true;
     };
 
-    struct LoopScan
+    // The definitions of a local in the loop: their number, and the last one that was found.
+    struct LocalDefs
     {
-        Compiler*      Comp;
-        unsigned       Counter;
-        unsigned       CounterDefs;
-        GenTreeLclVar* CounterDef;
-        BasicBlock*    CounterDefBlock;
-        BasicBlock*    Block;
-        bool           HasCall;
-        bool           HasMemoryStore;
-        // The locals that the addresses of the indirections of the loop are linear in.
-        ArrayStack<unsigned>* AddressLocals = nullptr;
-        // The indirections of the loop and their blocks.
-        ArrayStack<GenTreeIndir*>* Indirs      = nullptr;
-        ArrayStack<BasicBlock*>*   IndirBlocks = nullptr;
+        unsigned             Count;
+        GenTreeLclVarCommon* Def;
+        BasicBlock*          Block;
     };
 
-    auto scan = [this, loop](LoopScan* data) {
-        BasicBlockVisit result = loop->VisitLoopBlocks([this, data](BasicBlock* block) {
-            if (block->hasTryIndex() || block->hasHndIndex() || !block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH))
+    JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, LocalDefs> localDefs(
+        _compiler->getAllocator(CMK_Codegen));
+    // The memory accesses and the indexes of bounds checks that every iteration gets to.
+    ArrayStack<GenTreeIndir*> indirs(_compiler->getAllocator(CMK_Codegen));
+    ArrayStack<GenTree*>      checkedIndexes(_compiler->getAllocator(CMK_Codegen));
+    BasicBlock*               callBlock      = nullptr; // The nearest common dominator of the calls.
+    bool                      hasMemoryStore = false;
+
+    BasicBlockVisit scanResult = loop->VisitLoopBlocks([&](BasicBlock* block) {
+        // An exception leaves a loop that has all its blocks in one EH region. The handler is in another region, and
+        // it would be one of the blocks of the loop if it went on in the loop.
+        if (!BasicBlock::sameEHRegion(block, loop->GetHeader()) || !block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH))
+        {
+            return BasicBlockVisit::Abort;
+        }
+
+        bool isOnEveryIteration = runsOnEveryIteration(block);
+        for (Statement* const stmt : block->Statements())
+        {
+            for (GenTree* const node : stmt->TreeList())
             {
-                data->HasCall = true;
-                return BasicBlockVisit::Abort;
-            }
-            data->Block = block;
-            for (Statement* const stmt : block->Statements())
-            {
-                _compiler->fgWalkTreePre(stmt->GetRootNodePointer(),
-                                         [](GenTree** use, Compiler::fgWalkData* walkData) {
-                    GenTree*  node = *use;
-                    LoopScan* data = static_cast<LoopScan*>(walkData->pCallbackData);
-                    if (node->IsCall())
+                node->VisitLocalDefNodes(_compiler, [&](GenTreeLclVarCommon* def) {
+                    LocalDefs* defs = localDefs.LookupPointerOrAdd(def->GetLclNum(), {0, nullptr, nullptr});
+                    defs->Count++;
+                    defs->Def   = def;
+                    defs->Block = block;
+                    hasMemoryStore |= _compiler->lvaGetDesc(def)->IsAddressExposed();
+                    return GenTree::VisitResult::Continue;
+                });
+
+                if (node->IsCall())
+                {
+                    // A callee can store to memory, and so can a static constructor. The helper that may run one
+                    // returns at once after the first call for its type.
+                    hasMemoryStore = true;
+                    if (!node->AsCall()->IsHelperCall() ||
+                        !Compiler::s_helperCallProperties.MayRunCctor(node->AsCall()->GetHelperNum()))
                     {
-                        // A helper that may run a static constructor returns at once after the first call for its
-                        // type, but the constructor can store to memory.
-                        if (node->AsCall()->IsHelperCall() &&
-                            Compiler::s_helperCallProperties.MayRunCctor(
-                                data->Comp->eeGetHelperNum(node->AsCall()->gtCallMethHnd)))
+                        callBlock = (callBlock == nullptr) ? block : domTree->Intersect(callBlock, block);
+                        if (runsOnEveryIteration(callBlock))
                         {
-                            data->HasMemoryStore = true;
-                            return Compiler::WALK_CONTINUE;
-                        }
-                        data->HasCall = true;
-                        return Compiler::WALK_ABORT;
-                    }
-                    if (node->OperIsIndir() && (data->AddressLocals != nullptr))
-                    {
-                        collectLinearAddressLocals(node->AsIndir()->Addr(), data->AddressLocals);
-                    }
-                    if (node->OperIsIndir() && (data->Indirs != nullptr))
-                    {
-                        data->Indirs->Push(node->AsIndir());
-                        data->IndirBlocks->Push(data->Block);
-                    }
-                    if (node->OperIsLocalStore())
-                    {
-                        unsigned lclNum = node->AsLclVarCommon()->GetLclNum();
-                        if (lclNum == data->Counter)
-                        {
-                            data->CounterDefs++;
-                            data->CounterDef      = node->OperIs(GT_STORE_LCL_VAR) ? node->AsLclVar() : nullptr;
-                            data->CounterDefBlock = data->Block;
-                        }
-                        if (data->Comp->lvaGetDesc(lclNum)->IsAddressExposed())
-                        {
-                            data->HasMemoryStore = true;
+                            return BasicBlockVisit::Abort;
                         }
                     }
-                    else if (node->OperIsStore() || node->OperIsAtomicOp() || node->OperIs(GT_MEMORYBARRIER))
-                    {
-                        data->HasMemoryStore = true;
-                    }
+                }
+                else if (!node->OperIsLocalStore() &&
+                         (node->OperIsStore() || node->OperIsAtomicOp() || node->OperIs(GT_MEMORYBARRIER)))
+                {
+                    hasMemoryStore = true;
+                }
 #ifdef FEATURE_HW_INTRINSICS
-                    else if (node->OperIsHWIntrinsic() && node->AsHWIntrinsic()->OperIsMemoryStoreOrBarrier())
-                    {
-                        data->HasMemoryStore = true;
-                    }
+                else if (node->OperIsHWIntrinsic() && node->AsHWIntrinsic()->OperIsMemoryStoreOrBarrier())
+                {
+                    hasMemoryStore = true;
+                }
 #endif // FEATURE_HW_INTRINSICS
-                    return Compiler::WALK_CONTINUE;
-                }, data);
-                if (data->HasCall)
+
+                if (!isOnEveryIteration)
                 {
-                    return BasicBlockVisit::Abort;
+                    continue;
+                }
+
+                // A null check does not have to access the memory.
+                if (node->OperIsIndir() && !node->OperIs(GT_NULLCHECK))
+                {
+                    indirs.Push(node->AsIndir());
+                }
+                else if (node->OperIs(GT_BOUNDS_CHECK))
+                {
+                    checkedIndexes.Push(node->AsBoundsChk()->GetIndex());
                 }
             }
-            return BasicBlockVisit::Continue;
-        });
-        return result == BasicBlockVisit::Continue;
-    };
-
-    ArrayStack<unsigned> loopAddressLocals(_compiler->getAllocator(CMK_Codegen));
-    ArrayStack<GenTreeIndir*> loopIndirs(_compiler->getAllocator(CMK_Codegen));
-    ArrayStack<BasicBlock*>   loopIndirBlocks(_compiler->getAllocator(CMK_Codegen));
-    LoopScan loopData{_compiler, BAD_VAR_NUM, 0, nullptr, nullptr, nullptr, false, false, &loopAddressLocals};
-    loopData.Indirs      = &loopIndirs;
-    loopData.IndirBlocks = &loopIndirBlocks;
-    if (!scan(&loopData))
+        }
+        return BasicBlockVisit::Continue;
+    });
+    if (scanResult == BasicBlockVisit::Abort)
     {
-        return false;
+        return pollBackEdges;
     }
 
-    // An innermost loop without calls is the kind of loop that the speed of a function depends on.
+    const LoopGcPoll boundedPoll{(callBlock == nullptr) ? LoopGcPoll::None : LoopGcPoll::CallBlock, BAD_VAR_NUM,
+                                 callBlock};
 
-    // Follows the copies and additions that give a local its value in the next iteration, as in
-    // "t = i - 1; i = t". Each of them must have a single definition that runs on every iteration. The
-    // additions around the cycle that they form make up the step of the local.
-    auto traceStep = [&](unsigned start, unsigned* chain, int* chainLength, int64_t* step) {
-        int64_t deltas[4];
-        int     length     = 0;
-        int     cycleStart = -1;
-        for (unsigned current = start; (length < 4) && (cycleStart < 0);)
-        {
-            LclVarDsc* currentDsc = _compiler->lvaGetDesc(current);
-            if (currentDsc->IsAddressExposed() || currentDsc->lvPromoted ||
-                (currentDsc->TypeGet() != _compiler->lvaGetDesc(start)->TypeGet()))
-            {
-                break;
-            }
-
-            LoopScan currentData{_compiler, current, 0, nullptr, nullptr, nullptr, false, false};
-            scan(&currentData);
-            if ((currentData.CounterDefs != 1) || (currentData.CounterDef == nullptr) ||
-                !runsOnEveryIteration(currentData.CounterDefBlock))
-            {
-                break;
-            }
-
-            GenTree* value = currentData.CounterDef->Data();
-            int64_t  delta = 0;
-            if (value->OperIs(GT_ADD, GT_SUB) && !value->gtOverflow() &&
-                (value->TypeGet() == currentDsc->TypeGet()) && value->gtGetOp1()->OperIs(GT_LCL_VAR) &&
-                value->gtGetOp2()->IsIntegralConst())
-            {
-                delta = value->gtGetOp2()->AsIntConCommon()->IntegralValue();
-                delta = value->OperIs(GT_SUB) ? -delta : delta;
-                value = value->gtGetOp1();
-            }
-            else if (!value->OperIs(GT_LCL_VAR))
-            {
-                break;
-            }
-
-            chain[length]  = current;
-            deltas[length] = delta;
-            length++;
-
-            current = value->AsLclVar()->GetLclNum();
-            for (int i = 0; i < length; i++)
-            {
-                if (chain[i] == current)
-                {
-                    cycleStart = i;
-                }
-            }
-        }
-
-        *chainLength = length;
-        *step        = 0;
-        for (int i = cycleStart; (cycleStart >= 0) && (i < length); i++)
-        {
-            *step += deltas[i];
-        }
-        return (cycleStart >= 0) && (*step != 0) && (*step >= INT32_MIN) && (*step <= INT32_MAX);
-    };
-
-    // A 64-bit counter can take too long to reach its limit to wait for a GC, but not while it moves
-    // through memory: the loop ends at the latest where the address space does, with a fault. (A "memmove" of
-    // the same memory does not poll either.) So a loop that steps the address of an access is bounded.
-    for (int i = 0; i < loopAddressLocals.Height(); i++)
-    {
-        unsigned   lclNum = loopAddressLocals.Bottom(i);
+    // Whether nothing in the loop changes the value of a local.
+    auto isInvariantLocal = [&](unsigned lclNum) {
         LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
-        unsigned   chain[4];
-        int        chainLength;
-        int64_t    step;
-        // A pointer-sized address local of a 32-bit target is an "int" counter: the rules for those apply.
-        if (varDsc->TypeIs(TYP_LONG, TYP_BYREF) && (genTypeSize(varDsc->TypeGet()) > 4) &&
-            traceStep(lclNum, chain, &chainLength, &step))
-        {
-            JITDUMP("Loop " FMT_LP " steps the address of an access through V%02u by %lld and makes no calls\n",
-                    loop->GetIndex(), lclNum, (long long)step);
-            return true;
-        }
-    }
+        return !varDsc->IsAddressExposed() && !varDsc->lvPromoted && (localDefs.LookupPointer(lclNum) == nullptr) &&
+               (!varDsc->lvIsStructField || (localDefs.LookupPointer(varDsc->lvParentLcl) == nullptr));
+    };
 
     // Whether nothing in the loop changes the value of a tree.
-    auto isInvariant = [this, loop, &loopData](GenTree* node, auto& isInvariant) -> bool {
+    auto isInvariant = [&](GenTree* node, auto& isInvariant) -> bool {
         if (node->IsIntegralConst())
         {
             return true;
         }
         if (node->OperIs(GT_LCL_VAR))
         {
-            unsigned   lclNum = node->AsLclVar()->GetLclNum();
-            LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
-            return !varDsc->IsAddressExposed() && !varDsc->lvPromoted && !loop->HasDef(lclNum);
+            return isInvariantLocal(node->AsLclVar()->GetLclNum());
         }
         if (node->OperIs(GT_ARR_LENGTH))
         {
@@ -541,7 +576,7 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
         }
         if (node->OperIs(GT_IND))
         {
-            return !loopData.HasMemoryStore && !node->AsIndir()->IsVolatile() &&
+            return !hasMemoryStore && !node->AsIndir()->IsVolatile() &&
                    isInvariant(node->AsIndir()->Addr(), isInvariant);
         }
         if (node->OperIs(GT_ADD, GT_SUB, GT_MUL, GT_AND, GT_OR, GT_XOR, GT_LSH, GT_RSH, GT_RSZ) && !node->gtOverflowEx())
@@ -551,6 +586,96 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
         if (node->OperIs(GT_CAST) && !node->gtOverflow())
         {
             return isInvariant(node->gtGetOp1(), isInvariant);
+        }
+        return false;
+    };
+
+    auto isInvariantInt = [&](GenTree* node) {
+        return node->OperIs(GT_LCL_VAR) && _compiler->lvaGetDesc(node->AsLclVar())->TypeIs(TYP_INT) &&
+               isInvariantLocal(node->AsLclVar()->GetLclNum());
+    };
+
+    // Follows the copies and additions that give a local its value in the next iteration, as in
+    // "t = i - 1; i = t". Each of them must have a single definition that runs on every iteration. The
+    // additions around the cycle that they form make up the step of the local. That is a constant other than zero,
+    // or the value of the "int" local "stepLclNum", which is "BAD_VAR_NUM" for a constant.
+    auto traceStep = [&](unsigned lclNum, int64_t* step, unsigned* stepLclNum) {
+        struct Link
+        {
+            unsigned LclNum;
+            int64_t  Addend;
+            unsigned AddendLclNum;
+        };
+        Link      links[4];
+        var_types type = _compiler->lvaGetDesc(lclNum)->TypeGet();
+        for (int length = 1; length <= 4; length++)
+        {
+            LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
+            LocalDefs* defs   = localDefs.LookupPointer(lclNum);
+            if (varDsc->IsAddressExposed() || varDsc->lvPromoted || !varDsc->TypeIs(type) || (defs == nullptr) ||
+                (defs->Count != 1) || !defs->Def->OperIs(GT_STORE_LCL_VAR) || !runsOnEveryIteration(defs->Block) ||
+                (varDsc->lvIsStructField && (localDefs.LookupPointer(varDsc->lvParentLcl) != nullptr)))
+            {
+                return false;
+            }
+
+            Link     link{lclNum, 0, BAD_VAR_NUM};
+            GenTree* value = defs->Def->Data();
+            if (value->OperIs(GT_ADD, GT_SUB) && !value->gtOverflow() && value->TypeIs(type))
+            {
+                GenTree* op1 = value->gtGetOp1();
+                GenTree* op2 = value->gtGetOp2();
+                if (value->OperIs(GT_ADD) && isInvariantInt(op1))
+                {
+                    std::swap(op1, op2);
+                }
+
+                if (op2->IsIntegralConst())
+                {
+                    link.Addend = op2->AsIntConCommon()->IntegralValue();
+                    link.Addend = value->OperIs(GT_SUB) ? -link.Addend : link.Addend;
+                }
+                else if ((type == TYP_INT) && isInvariantInt(op2))
+                {
+                    link.AddendLclNum = op2->AsLclVar()->GetLclNum();
+                }
+                else
+                {
+                    return false;
+                }
+                value = op1;
+            }
+            if (!value->OperIs(GT_LCL_VAR))
+            {
+                return false;
+            }
+
+            links[length - 1] = link;
+            lclNum            = value->AsLclVar()->GetLclNum();
+            for (int i = 0; i < length; i++)
+            {
+                if (links[i].LclNum != lclNum)
+                {
+                    continue;
+                }
+
+                *step       = 0;
+                *stepLclNum = BAD_VAR_NUM;
+                for (int j = i; j < length; j++)
+                {
+                    *step += links[j].Addend;
+                    if (links[j].AddendLclNum != BAD_VAR_NUM)
+                    {
+                        if (*stepLclNum != BAD_VAR_NUM)
+                        {
+                            return false;
+                        }
+                        *stepLclNum = links[j].AddendLclNum;
+                    }
+                }
+                return (*stepLclNum != BAD_VAR_NUM) ? (*step == 0)
+                                                    : ((*step != 0) && (*step >= INT32_MIN) && (*step <= INT32_MAX));
+            }
         }
         return false;
     };
@@ -638,88 +763,152 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
         }
     };
 
-    // On a 32-bit target, a loop that reads or writes, on every iteration, an address that moves by at most a page
-    // per iteration ends before its counter wraps around, or faults: the address passes through the unmapped low and
-    // high ends of the address space first. That holds whatever the exit test of the loop is, such as an unsigned
-    // "nuint" counter that steps by the size of a vector towards "length - size", which the rules for "int" counters
-    // below do not cover. "BoundedAddressLoops" is only set for systems that keep those ends unmapped (not WASM).
-    if (m_context->BoundedAddressLoops && (TARGET_POINTER_SIZE == 4))
+    // Whether a range test bounds the loop. "limit" is null for the bounds check of an array: its length is never
+    // negative. The index is a local that steps, with or without an invariant value added to it. If the step is the
+    // value of a local, the loop is only bounded when that is not zero, so this remembers the local in
+    // "zeroStepLclNum" instead.
+    unsigned zeroStepLclNum = BAD_VAR_NUM;
+    auto isBoundedByRangeTest = [&](GenTree* index, GenTree* limit) {
+        index = index->gtEffectiveVal();
+        while (index->OperIs(GT_ADD, GT_SUB) && !index->gtOverflow())
+        {
+            if (isInvariant(index->gtGetOp2(), isInvariant))
+            {
+                index = index->gtGetOp1();
+            }
+            else if (isInvariant(index->gtGetOp1(), isInvariant))
+            {
+                index = index->gtGetOp2();
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        int64_t  step;
+        unsigned stepLclNum;
+        if (!index->OperIs(GT_LCL_VAR) || !_compiler->lvaGetDesc(index->AsLclVar())->TypeIs(TYP_INT) ||
+            !traceStep(index->AsLclVar()->GetLclNum(), &step, &stepLclNum))
+        {
+            return false;
+        }
+
+        if (limit != nullptr)
+        {
+            int64_t min;
+            int64_t max;
+            getLimitRange(limit->gtEffectiveVal(), &min, &max);
+            if (min < 0)
+            {
+                return false;
+            }
+        }
+
+        if (stepLclNum != BAD_VAR_NUM)
+        {
+            zeroStepLclNum = stepLclNum;
+            return false;
+        }
+
+        JITDUMP("Loop " FMT_LP " steps V%02u by %lld through a range test\n", loop->GetIndex(),
+                index->AsLclVar()->GetLclNum(), (long long)step);
+        return true;
+    };
+
+    for (int i = 0; i < checkedIndexes.Height(); i++)
     {
-        // The amount that "address" moves by when "lclNum" grows by one, with everything else in it invariant.
-        auto getAddressScale = [&](GenTree* address, unsigned lclNum, int64_t* scale, auto& getAddressScale) -> bool {
-            if (address->OperIs(GT_LCL_VAR) && (address->AsLclVar()->GetLclNum() == lclNum))
+        if (isBoundedByRangeTest(checkedIndexes.Bottom(i), nullptr))
+        {
+            return boundedPoll;
+        }
+    }
+
+    // The amount that "address" moves by when "lclNum" grows by one, with everything else in it invariant.
+    auto getAddressScale = [&](GenTree* address, unsigned lclNum, int64_t* scale, auto& getAddressScale) -> bool {
+        if (address->OperIs(GT_LCL_VAR) && (address->AsLclVar()->GetLclNum() == lclNum))
+        {
+            *scale = 1;
+            return true;
+        }
+        if (isInvariant(address, isInvariant))
+        {
+            *scale = 0;
+            return true;
+        }
+        int64_t scale1;
+        int64_t scale2;
+        if (address->OperIs(GT_ADD, GT_SUB) && !address->gtOverflow() &&
+            getAddressScale(address->gtGetOp1(), lclNum, &scale1, getAddressScale) &&
+            getAddressScale(address->gtGetOp2(), lclNum, &scale2, getAddressScale))
+        {
+            *scale = address->OperIs(GT_ADD) ? (scale1 + scale2) : (scale1 - scale2);
+            return true;
+        }
+        if (address->OperIs(GT_MUL, GT_LSH) && !address->gtOverflowEx() && address->gtGetOp2()->IsIntegralConst() &&
+            getAddressScale(address->gtGetOp1(), lclNum, &scale1, getAddressScale))
+        {
+            int64_t factor = address->gtGetOp2()->AsIntConCommon()->IntegralValue();
+            if (address->OperIs(GT_LSH))
             {
-                *scale = 1;
-                return true;
-            }
-            if (isInvariant(address, isInvariant))
-            {
-                *scale = 0;
-                return true;
-            }
-            int64_t scale1;
-            int64_t scale2;
-            if (address->OperIs(GT_ADD, GT_SUB) && !address->gtOverflow() &&
-                getAddressScale(address->gtGetOp1(), lclNum, &scale1, getAddressScale) &&
-                getAddressScale(address->gtGetOp2(), lclNum, &scale2, getAddressScale))
-            {
-                *scale = address->OperIs(GT_ADD) ? (scale1 + scale2) : (scale1 - scale2);
-                return true;
-            }
-            if (address->OperIs(GT_MUL, GT_LSH) && !address->gtOverflowEx() && address->gtGetOp2()->IsIntegralConst() &&
-                getAddressScale(address->gtGetOp1(), lclNum, &scale1, getAddressScale))
-            {
-                int64_t factor = address->gtGetOp2()->AsIntConCommon()->IntegralValue();
-                if (address->OperIs(GT_LSH))
-                {
-                    if ((factor < 0) || (factor > 12))
-                    {
-                        return false;
-                    }
-                    factor = int64_t(1) << factor;
-                }
-                if ((factor < -4096) || (factor > 4096))
+                if ((factor < 0) || (factor > 12))
                 {
                     return false;
                 }
-                *scale = scale1 * factor;
-                return true;
+                factor = int64_t(1) << factor;
             }
-            // A cast to a narrower type than an address would keep the address in a small range.
-            if (address->OperIs(GT_CAST) && !address->gtOverflow() &&
-                (genTypeSize(address->AsCast()->CastToType()) >= TARGET_POINTER_SIZE) &&
-                (genTypeSize(genActualType(address->gtGetOp1())) >= TARGET_POINTER_SIZE))
+            if ((factor < -4096) || (factor > 4096))
             {
-                return getAddressScale(address->gtGetOp1(), lclNum, scale, getAddressScale);
+                return false;
             }
-            return false;
-        };
-
-        for (int i = 0; i < loopIndirs.Height(); i++)
+            *scale = scale1 * factor;
+            return true;
+        }
+        // A cast to a narrower type than an address would keep the address in a small range.
+        if (address->OperIs(GT_CAST) && !address->gtOverflow() &&
+            (genTypeSize(address->AsCast()->CastToType()) >= TARGET_POINTER_SIZE) &&
+            (genTypeSize(genActualType(address->gtGetOp1())) >= TARGET_POINTER_SIZE))
         {
-            if (!runsOnEveryIteration(loopIndirBlocks.Bottom(i)))
+            return getAddressScale(address->gtGetOp1(), lclNum, scale, getAddressScale);
+        }
+        return false;
+    };
+
+    // A 64-bit counter can take too long to reach its limit to wait for a GC, but not while it moves
+    // through memory: the loop ends at the latest where the address space does, with a fault. (A "memmove" of
+    // the same memory does not poll either.) So a loop is bounded that reads or writes, on every iteration, an
+    // address that moves by a constant.
+    //
+    // On a 32-bit target, the address can only move by at most a page per iteration, so that it passes through the
+    // unmapped low and high ends of the address space before it wraps around. That holds whatever the exit test of
+    // the loop is, such as an unsigned "nuint" counter that steps by the size of a vector towards "length - size",
+    // which the rules for "int" counters do not cover. "BoundedAddressLoops" is only set for systems that keep those
+    // ends unmapped (not WASM).
+    for (int i = 0; i < indirs.Height(); i++)
+    {
+        GenTree*             address = indirs.Bottom(i)->Addr();
+        ArrayStack<unsigned> locals(_compiler->getAllocator(CMK_Codegen));
+        collectLinearAddressLocals(address, &locals);
+        for (int j = 0; j < locals.Height(); j++)
+        {
+            unsigned   lclNum = locals.Bottom(j);
+            LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
+            int64_t    step;
+            unsigned   stepLclNum;
+            int64_t    scale;
+            if ((genTypeSize(varDsc->TypeGet()) < TARGET_POINTER_SIZE) || !traceStep(lclNum, &step, &stepLclNum) ||
+                (stepLclNum != BAD_VAR_NUM) || !getAddressScale(address, lclNum, &scale, getAddressScale) ||
+                (scale == 0))
             {
                 continue;
             }
 
-            GenTree*             address = loopIndirs.Bottom(i)->Addr();
-            ArrayStack<unsigned> locals(_compiler->getAllocator(CMK_Codegen));
-            collectLinearAddressLocals(address, &locals);
-            for (int j = 0; j < locals.Height(); j++)
+            if ((TARGET_POINTER_SIZE == 8) ||
+                (m_context->BoundedAddressLoops && (step * scale >= -4096) && (step * scale <= 4096)))
             {
-                unsigned lclNum = locals.Bottom(j);
-                int64_t  scale;
-                unsigned chain[4];
-                int      chainLength;
-                int64_t  step;
-                if (getAddressScale(address, lclNum, &scale, getAddressScale) && (scale != 0) &&
-                    traceStep(lclNum, chain, &chainLength, &step) && (step * scale >= -4096) &&
-                    (step * scale <= 4096))
-                {
-                    JITDUMP("Loop " FMT_LP " moves the address of an access by %lld through V%02u and makes no calls\n",
-                            loop->GetIndex(), (long long)(step * scale), lclNum);
-                    return true;
-                }
+                JITDUMP("Loop " FMT_LP " steps the address of an access through V%02u by %lld\n", loop->GetIndex(),
+                        lclNum, (long long)step);
+                return boundedPoll;
             }
         }
     }
@@ -748,52 +937,57 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
             GenTree* limit   = (i == 0) ? relop->gtGetOp2() : relop->gtGetOp1();
             // As "counter oper limit".
             genTreeOps oper = (i == 0) ? continues : GenTree::SwapRelop(continues);
-            if (!counter->OperIs(GT_LCL_VAR) || !genActualTypeIsInt(limit) || !isInvariant(limit, isInvariant))
-            {
-                continue;
-            }
-
-            unsigned   lclNum = counter->AsLclVar()->GetLclNum();
-            LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
-            if ((varDsc->TypeGet() != TYP_INT) || varDsc->IsAddressExposed() || varDsc->lvPromoted)
+            if (!genActualTypeIsInt(limit))
             {
                 continue;
             }
 
             // The counter changes by a constant on every iteration: "i = i + c" or "i = i - c". The test may
             // read a copy of it.
-            unsigned chain[4];
-            int      chainLength;
             int64_t  step;
-            if (!traceStep(lclNum, chain, &chainLength, &step))
+            unsigned stepLclNum;
+            if (counter->OperIs(GT_LCL_VAR) && _compiler->lvaGetDesc(counter->AsLclVar())->TypeIs(TYP_INT) &&
+                isInvariant(limit, isInvariant) && traceStep(counter->AsLclVar()->GetLclNum(), &step, &stepLclNum) &&
+                (stepLclNum == BAD_VAR_NUM))
             {
-                continue;
+                // The test may see the value of the counter from another point of the iteration, or a few iterations
+                // late through copies, but it goes on to see the value that is one step further every time.
+                bool bounded = ((step == 1) || (step == -1)) && GenTree::StaticOperIs(oper, GT_LT, GT_GT, GT_NE);
+                if (!bounded && !relop->IsUnsigned())
+                {
+                    int64_t min;
+                    int64_t max;
+                    getLimitRange(limit, &min, &max);
+                    // The last value that continues the loop, plus the step, must not wrap around.
+                    bounded = ((step > 0) && (oper == GT_LT) && (max - 1 + step <= INT32_MAX)) ||
+                              ((step > 0) && (oper == GT_LE) && (max + step <= INT32_MAX)) ||
+                              ((step < 0) && (oper == GT_GT) && (min + 1 + step >= INT32_MIN)) ||
+                              ((step < 0) && (oper == GT_GE) && (min + step >= INT32_MIN));
+                }
+                if (bounded)
+                {
+                    JITDUMP("Loop " FMT_LP " steps V%02u by %lld to an invariant limit\n", loop->GetIndex(),
+                            counter->AsLclVar()->GetLclNum(), (long long)step);
+                    return boundedPoll;
+                }
             }
 
-            // The test may see the value of the counter from another point of the iteration, but it sees a value that
-            // is one step further every time.
-            bool    bounded = ((step == 1) || (step == -1)) && GenTree::StaticOperIs(oper, GT_LT, GT_GT, GT_NE);
-            if (!bounded && !relop->IsUnsigned())
+            if (relop->IsUnsigned() && GenTree::StaticOperIs(oper, GT_LT, GT_LE) &&
+                isBoundedByRangeTest(counter, limit))
             {
-                int64_t min;
-                int64_t max;
-                getLimitRange(limit, &min, &max);
-                // The last value that continues the loop, plus the step, must not wrap around.
-                bounded = ((step > 0) && (oper == GT_LT) && (max - 1 + step <= INT32_MAX)) ||
-                          ((step > 0) && (oper == GT_LE) && (max + step <= INT32_MAX)) ||
-                          ((step < 0) && (oper == GT_GT) && (min + 1 + step >= INT32_MIN)) ||
-                          ((step < 0) && (oper == GT_GE) && (min + step >= INT32_MIN));
-            }
-            if (bounded)
-            {
-                JITDUMP("Loop " FMT_LP " steps V%02u by %lld to an invariant limit and makes no calls\n",
-                        loop->GetIndex(), lclNum, (long long)step);
-                return true;
+                return boundedPoll;
             }
         }
     }
 
-    return false;
+    // A loop with calls would need a second poll, in the block that leads to them.
+    if ((zeroStepLclNum != BAD_VAR_NUM) && (callBlock == nullptr))
+    {
+        JITDUMP("Loop " FMT_LP " is bounded unless the step V%02u is zero\n", loop->GetIndex(), zeroStepLclNum);
+        return {LoopGcPoll::ZeroStep, zeroStepLclNum, nullptr};
+    }
+
+    return pollBackEdges;
 }
 
 //------------------------------------------------------------------------
@@ -802,23 +996,29 @@ bool Llvm::isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDomina
 //
 // Recursion has no back edges for "MarkLoopsForGcPolls" to poll on. Most
 // methods call something, so rather than polling in all of them, only
-// methods with two or more call sites poll, on entry. A method with one call
-// site makes at most one call per invocation (a loop around the call polls
-// on its back edge), so code that runs without polling only descends into
-// callees, which the stack bounds, and returns from callees that were chains
-// of such calls themselves. A method that can make several calls, such as a
-// tree walk, can run for an unbounded time without returning, so it polls.
+// methods with a path that makes two or more calls poll, before the second
+// call of each such path. A path has no back edges here, since a trip around
+// a loop polls if it makes a call. So a method makes at most one call before
+// it polls or returns, also when it has a call in each branch of an "if".
+// Code that runs without polling then only descends into callees, which the
+// stack bounds, and returns from callees that were chains of such calls
+// themselves. The methods that were on the stack at the last poll can make
+// more calls before the next one, but only those on the rest of their paths.
+// A method that can make several calls on one path, such as a tree walk, can
+// run for an unbounded time without returning, so it polls.
 //
 // Tail calls need the stack to bound them. Explicit tail calls poll before
 // the call ("lowerCall"). LLVM can turn self-recursion into a loop, so self-
-// recursive methods poll, and methods that do not poll disable its tail call
-// optimizations ("disable-tail-calls"), which would otherwise turn mutual
-// recursion into a loop after inlining, or reuse the stack frame.
+// recursive methods poll before these calls. Methods with calls that the poll
+// does not come before disable its tail call optimizations
+// ("disable-tail-calls"), which would otherwise turn mutual recursion into a
+// loop after inlining, or reuse the stack frame.
 //
 // Not counted are calls that never return (they throw, and the dispatch of
 // an exception polls), helper calls (they do not recurse into managed code,
 // a class constructor runs once) and P/Invokes (which are safe points).
-// Reverse P/Invoke methods wait for a GC on entry already.
+// A handler that only an exception leads to starts a path of its own for the
+// same reason. Reverse P/Invoke methods wait for a GC on entry already.
 //
 void Llvm::InsertEntryGcPoll()
 {
@@ -827,12 +1027,26 @@ void Llvm::InsertEntryGcPoll()
         return;
     }
 
-    unsigned callCount = 0;
-    bool anyCalls = false;
-    bool isRecursive = false;
-    ArrayStack<BasicBlock*> callBlocks(_compiler->getAllocator(CMK_Codegen));
-    for (BasicBlock* const block : _compiler->Blocks())
+    FlowGraphDfsTree* dfsTree = _compiler->fgComputeDfs();
+    // The most calls on a path up to the end of a block, by its postorder number. Two stands for two or more.
+    unsigned*               callCounts = new (_compiler, CMK_Codegen) unsigned[dfsTree->GetPostOrderCount()];
+    ArrayStack<BasicBlock*> pollBlocks(_compiler->getAllocator(CMK_Codegen));     // Those that need the poll.
+    ArrayStack<BasicBlock*> tailCallBlocks(_compiler->getAllocator(CMK_Codegen)); // Those that may have a tail call.
+    for (unsigned i = dfsTree->GetPostOrderCount(); i > 0; i--)
     {
+        BasicBlock* block     = dfsTree->GetPostOrder(i - 1);
+        unsigned    callCount = 0;
+        for (BasicBlock* const pred : block->PredBlocks())
+        {
+            // The source of a back edge does not have a higher number than its target.
+            if (dfsTree->Contains(pred) && (pred->bbPostorderNum > block->bbPostorderNum))
+            {
+                callCount = max(callCount, callCounts[pred->bbPostorderNum]);
+            }
+        }
+
+        bool needsPoll       = false;
+        bool mayHaveTailCall = false;
         for (Statement* const stmt : block->Statements())
         {
             for (GenTree* const node : stmt->TreeList())
@@ -843,37 +1057,56 @@ void Llvm::InsertEntryGcPoll()
                 }
 
                 GenTreeCall* call = node->AsCall();
-                anyCalls = true;
-                if ((call->gtCallType == CT_USER_FUNC) && (call->gtCallMethHnd == m_info->compMethodHnd))
-                {
-                    isRecursive = true;
-                }
                 if (!call->IsNoReturn())
                 {
-                    callCount++;
-                    if (callBlocks.Empty() || (callBlocks.Top() != block))
-                    {
-                        callBlocks.Push(block);
-                    }
+                    callCount = min(callCount + 1, 2u);
+                    needsPoll |= (callCount == 2);
                 }
+                if ((call->gtCallType == CT_USER_FUNC) && (call->gtCallMethHnd == m_info->compMethodHnd))
+                {
+                    needsPoll = true;
+                }
+                // LLVM only makes a tail call of a call that a return follows. For a call that never returns, that is
+                // the case with emulated exceptions, which propagate by returns.
+                mayHaveTailCall |= !call->IsNoReturn() || (m_ehModel == CORINFO_LLVM_EH_EMULATED);
             }
+        }
+        callCounts[block->bbPostorderNum] = callCount;
+
+        if (needsPoll)
+        {
+            pollBlocks.Push(block);
+        }
+        if (mayHaveTailCall)
+        {
+            tailCallBlocks.Push(block);
         }
     }
 
-    if ((callCount < 2) && !isRecursive)
+    if (pollBlocks.Empty())
     {
         // Keep LLVM from removing the calls that bound this method's time without a poll.
-        m_disableTailCalls = anyCalls;
+        m_disableTailCalls = !tailCallBlocks.Empty();
         return;
     }
 
-    JITDUMP("Inserting a GC poll on entry: %u call sites%s\n", callCount, isRecursive ? ", recursive" : "");
+    FlowGraphDominatorTree* domTree = nullptr;
+    BasicBlock*             block   = getEntryGcPollBlock(pollBlocks, dfsTree, &domTree);
+    if (block != _compiler->fgFirstBB)
+    {
+        for (int i = 0; i < tailCallBlocks.Height(); i++)
+        {
+            m_disableTailCalls |= !domTree->Dominates(block, tailCallBlocks.Bottom(i));
+        }
+    }
+
+    JITDUMP("Inserting a GC poll on entry in " FMT_BB "%s\n", block->bbNum,
+            m_disableTailCalls ? ", which does not come before all calls" : "");
     if (_compiler->opts.OptimizationEnabled())
     {
         // Check the trap flag inline, like the loop polls, rather than call the poll helper on every entry:
         // a block that ends in the check runs before the rest of the method, or before the block that
-        // dominates the calls, so that the paths without calls do not poll.
-        BasicBlock* block = getEntryGcPollBlock(callBlocks);
+        // dominates the calls, so that the paths that make at most one call do not poll.
         if (block == _compiler->fgFirstBB)
         {
             _compiler->fgCreateNewInitBB();
@@ -890,7 +1123,6 @@ void Llvm::InsertEntryGcPoll()
 
     // A call poll in a block marked for one goes at its start. The first block has no predecessors, so no
     // back edge leaves it and "MarkLoopsForGcPolls" has not marked it for "fgInsertGCPolls".
-    BasicBlock* block = getEntryGcPollBlock(callBlocks);
     assert(!block->HasFlag(BBF_NEEDS_GCPOLL));
     block->SetFlags(BBF_NEEDS_GCPOLL);
     BasicBlock* pollBlock = _compiler->fgCreateGCPoll(Compiler::GCPOLL_CALL, block);
@@ -902,27 +1134,35 @@ void Llvm::InsertEntryGcPoll()
 // getEntryGcPollBlock: Find the block for the poll of "InsertEntryGcPoll".
 //
 // Arguments:
-//    callBlocks - The blocks with the calls that need the poll
+//    pollBlocks - The blocks that need the poll: those with a call that is not
+//                 the first one on some path, and those where the method calls
+//                 itself. There is at least one.
+//    dfsTree    - The depth-first search tree of the flow graph
+//    pDomTree   - [out] The dominator tree of the flow graph. Only set when
+//                 the returned block is not the first one.
 //
 // Return Value:
-//    The nearest common dominator of the calls outside of loops, so that
-//    the paths that make no call, such as the base case of a recursion,
-//    do not poll. The first block if there is no such block.
+//    The nearest common dominator of the blocks outside of loops, so that
+//    the paths that make at most one call, such as the base case of a
+//    recursion, do not poll. The first block if there is no such block.
 //
 // Notes:
-//    The poll still runs once before the calls of each invocation. If
-//    LLVM turns self-recursion into a loop, the poll is on that loop's
-//    path too, since it dominates the recursive call.
+//    The poll still runs once before the second call of each path: it is on
+//    all paths to the blocks that it dominates. So a path makes at most one
+//    call before it gets to the poll, and at most one in all if it does not
+//    get there. If LLVM turns self-recursion into a loop, the poll is on that
+//    loop's path too, since it dominates the recursive call.
 //
-BasicBlock* Llvm::getEntryGcPollBlock(ArrayStack<BasicBlock*>& callBlocks)
+BasicBlock* Llvm::getEntryGcPollBlock(ArrayStack<BasicBlock*>& pollBlocks,
+                                      FlowGraphDfsTree*        dfsTree,
+                                      FlowGraphDominatorTree** pDomTree)
 {
     BasicBlock* firstBlock = _compiler->fgFirstBB;
-    if (!m_context->SinkEntryGcPoll || callBlocks.Empty() || (_compiler->compHndBBtabCount != 0))
+    if (!m_context->SinkEntryGcPoll || (_compiler->compHndBBtabCount != 0))
     {
         return firstBlock;
     }
 
-    FlowGraphDfsTree* dfsTree = _compiler->fgComputeDfs();
     FlowGraphNaturalLoops* loops = FlowGraphNaturalLoops::Find(dfsTree);
     if (loops->ImproperLoopHeaders() != 0)
     {
@@ -931,15 +1171,10 @@ BasicBlock* Llvm::getEntryGcPollBlock(ArrayStack<BasicBlock*>& callBlocks)
     FlowGraphDominatorTree* domTree = FlowGraphDominatorTree::Build(dfsTree);
     BlockToNaturalLoopMap* blockToLoop = BlockToNaturalLoopMap::Build(loops);
 
-    BasicBlock* block = nullptr;
-    for (int i = 0; i < callBlocks.Height(); i++)
+    BasicBlock* block = pollBlocks.Bottom();
+    for (int i = 1; i < pollBlocks.Height(); i++)
     {
-        BasicBlock* callBlock = callBlocks.Bottom(i);
-        if (!dfsTree->Contains(callBlock))
-        {
-            continue;
-        }
-        block = (block == nullptr) ? callBlock : domTree->Intersect(block, callBlock);
+        block = domTree->Intersect(block, pollBlocks.Bottom(i));
     }
     while ((block != nullptr) && (blockToLoop->GetLoop(block) != nullptr))
     {
@@ -951,6 +1186,7 @@ BasicBlock* Llvm::getEntryGcPollBlock(ArrayStack<BasicBlock*>& callBlocks)
     {
         return firstBlock;
     }
+    *pDomTree = domTree;
     return block;
 }
 
