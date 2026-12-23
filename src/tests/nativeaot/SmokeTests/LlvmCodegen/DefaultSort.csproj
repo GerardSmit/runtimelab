@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestPriority>0</CLRTestPriority>
+    <CLRTestExitCode>100</CLRTestExitCode>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The default sort of arrays, spans and lists on all LLVM targets. eng/pipelines/runtimelab/test-native.ps1 runs it on the native ones. -->
+    <CLRTestTargetUnsupported Condition="'$(TargetsWasm)' != 'true' and '$(NativeCodeGen)' != 'llvm'">true</CLRTestTargetUnsupported>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="DefaultSort.cs" />
+  </ItemGroup>
+</Project>

@@ -138,6 +138,11 @@ namespace Internal.IL
                 if (method.Name == "Create"u8 && owningType.Namespace == "System.Collections.Generic"u8)
                     return ComparerIntrinsics.EmitEqualityComparerCreate(method);
             }
+            else if (owningType.Name == "ArraySortHelper`1"u8 || owningType.Name == "ArraySortHelper`2"u8) // NAOT-LLVM: compare value types without a delegate
+            {
+                if (method.Name == "CreateArraySortHelper"u8 && owningType.Namespace == "System.Collections.Generic"u8)
+                    return ArraySortHelperIntrinsics.EmitCreateArraySortHelper(method);
+            }
             else if (owningType.Name == "ComparerHelpers"u8)
             {
                 if (owningType.Namespace != "Internal.IntrinsicSupport"u8)
