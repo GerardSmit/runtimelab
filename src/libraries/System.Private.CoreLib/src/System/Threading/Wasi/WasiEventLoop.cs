@@ -166,18 +166,28 @@ namespace System.Threading
             s_pollables.Clear();
             s_hooks.Clear();
 
-            if (pending.Count > 0)
+            if (pending.Count > 0
+#if NATIVEAOT
+                || WasiAsyncEventLoop.IsSupported // NAOT-LLVM: this also waits for the timer of preview 3.
+#endif
+                )
             {
                 var resolvedPollableIndex = -1;
                 // if there is CPU-bound work to do, we should not block on PollInterop.Poll below
                 // so we will append pollable resolved in 0ms
                 // in effect, the PollInterop.Poll would not block us
                 Pollable? freshPollable = null;
-                if (ThreadPool.PendingWorkItemCount > 0 || (s_mainTask != null && s_mainTask.IsCompleted)
 #if NATIVEAOT
-                    || WasiAsyncEventLoop.IsSupported // NAOT-LLVM: see ScheduleCheck.
+                // NAOT-LLVM: the event loop of preview 3 says how long the poll may wait.
+                if (WasiAsyncEventLoop.IsSupported)
+                {
+                    resolvedPollableIndex = pending.Count;
+                    freshPollable = MonotonicClockInterop.SubscribeDuration(WasiAsyncEventLoop.GetPollTimeout());
+                    pending.Add(freshPollable);
+                }
+                else
 #endif
-                    )
+                if (ThreadPool.PendingWorkItemCount > 0 || (s_mainTask != null && s_mainTask.IsCompleted))
                 {
                     resolvedPollableIndex = pending.Count;
                     // wasmtime only processes host I/O readiness when a poll can't complete immediately, so an
@@ -204,6 +214,21 @@ namespace System.Threading
                 var readyIndexes = IPollImports.Poll(pending);
                 freshPollable?.Dispose();
 
+#if NATIVEAOT
+                // NAOT-LLVM: the code that a pollable completes can run right below, and block on another one on preview 3.
+                // The check of that wait looks for the pollables in these lists, so put them back first.
+                if (WasiAsyncEventLoop.IsSupported)
+                {
+                    if (readyIndexes.Length > 1 || readyIndexes[0] != resolvedPollableIndex)
+                    {
+                        WasiAsyncEventLoop.OnPollableReady();
+                    }
+                    s_pollables.AddRange(holders);
+                    s_hooks.AddRange(activeHooks);
+                    activeHooks.Clear();
+                }
+#endif
+
                 var holdersCount = holders.Count;
                 for (int i = 0; i < readyIndexes.Length; i++)
                 {
@@ -219,6 +244,13 @@ namespace System.Threading
                         hook.Resolve();
                     }
                 }
+
+#if NATIVEAOT
+                if (WasiAsyncEventLoop.IsSupported)
+                {
+                    holders.Clear(); // NAOT-LLVM: see above.
+                }
+#endif
 
                 for (int i = 0; i < holders.Count; i++)
                 {

@@ -137,8 +137,15 @@ namespace System.Net.Sockets
                             {
                                 streams = &(socket->state.state.connected.streams);
                             }
-                            pollableHandles.Add(EnsurePollable(SubscribeKindIncomingDatagramStream, streams->incoming.handle, ref streams->incoming_pollable.handle));
-                            pollableHandles.Add(EnsurePollable(SubscribeKindOutgoingDatagramStream, streams->outgoing.handle, ref streams->outgoing_pollable.handle));
+                            // NAOT-LLVM: as for TCP, only wait for what has a pending operation. Sending is almost always possible.
+                            if (context.IsReadWaiting)
+                            {
+                                pollableHandles.Add(EnsurePollable(SubscribeKindIncomingDatagramStream, streams->incoming.handle, ref streams->incoming_pollable.handle));
+                            }
+                            if (context.IsWriteWaiting)
+                            {
+                                pollableHandles.Add(EnsurePollable(SubscribeKindOutgoingDatagramStream, streams->outgoing.handle, ref streams->outgoing_pollable.handle));
+                            }
                             break;
                         }
 
