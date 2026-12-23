@@ -866,6 +866,7 @@ private:
     Value* consumeSimdScalarOperand(GenTree* operand, var_types simdBaseType);
     Value* buildSimdCompare(NamedIntrinsic id, var_types simdBaseType, Value* op1Value, Value* op2Value);
     Value* buildSimdAllLanes(Value* maskValue, bool any);
+    Value* buildSimdEquals(var_types simdBaseType, Value* op1Value, Value* op2Value);
     Value* buildSimdHalf(Value* vectorValue, bool upper);
     Value* buildSimdWiden(Value* vectorValue, bool upper, bool isSigned);
     Value* buildSimdConcatWithZero(Value* halfValue);

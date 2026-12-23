@@ -10,7 +10,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
-internal static class Program
+internal static partial class Program
 {
     private static int s_failures;
 
@@ -23,6 +23,7 @@ internal static class Program
         MutualRecursionWithoutPoll();
         ForwardedArguments();
         ThrowingLeafMethods();
+        VectorCompares();
 
         Console.WriteLine(s_failures == 0 ? "PASSED" : $"{s_failures} checks FAILED");
         return s_failures == 0 ? 100 : 1;
