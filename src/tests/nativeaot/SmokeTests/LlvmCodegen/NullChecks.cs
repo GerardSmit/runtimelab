@@ -175,6 +175,36 @@ internal static unsafe partial class Program
         return sum;
     }
 
+    // The pointers are outside of the null region, and the accesses are in it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long ReadAfter(int* p)
+    {
+        long value = p[1];
+        s_pointerEffects++;
+        return value;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WriteBefore(byte* p)
+    {
+        p[-1024] = 1;
+        s_pointerEffects++;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long SumFromOne(int* p, int count)
+    {
+        int* one = p - 1;
+        long sum = 0;
+        for (int i = 1; i <= count; i++)
+        {
+            sum += one[i];
+        }
+
+        s_pointerEffects++;
+        return sum + one[1];
+    }
+
     private static void CheckNullPointer(Action access, string what, int effects = 0)
     {
         s_pointerEffects = 0;
@@ -235,6 +265,9 @@ internal static unsafe partial class Program
             CheckNullPointer(() => ReadByte((byte*)Opaque(8L), Opaque(1)), "a byte read next to null");
         }
 
+        CheckNullPointer(() => ReadAfter((int*)Opaque((nint)(-4))), "a read after the last address");
+        CheckNullPointer(() => WriteBefore((byte*)Opaque((nint)1024)), "a write of null from an address after it");
+        CheckNullPointer(() => SumFromOne(null, Opaque(4)), "a loop with indexes from one");
         CheckNullPointer(() => SumForward(null, Opaque(4)), "a loop of reads");
         // The first iteration counts its side effect before it writes.
         CheckNullPointer(() => FillInLoop(null, Opaque(2), 4), "a loop of writes", effects: 1);
@@ -254,6 +287,8 @@ internal static unsafe partial class Program
         {
             buffer[i] = i + 1;
         }
+
+        Check(SumFromOne(buffer, Opaque(4)) == 11, "loop with indexes from one");
 
         int* end = buffer + Opaque(8);
         Check(ReadInt(end, Opaque(-1)) == 8, "read before the end of a buffer");

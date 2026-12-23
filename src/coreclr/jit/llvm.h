@@ -919,6 +919,7 @@ private:
 
     Value* consumeAddressAndEmitNullCheck(GenTreeIndir* indir);
     void emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenTree* indir));
+    Value* buildPointerNearNullTest(Value* pointerValue);
     GenTree* getNullCheckBase(GenTree* addr);
     bool testsRawPointer(GenTree* addr);
     bool isAddressNullOrValid(GenTree* addr);

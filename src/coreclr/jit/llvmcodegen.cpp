@@ -5778,7 +5778,14 @@ Value* Llvm::consumeAddressAndEmitNullCheck(GenTreeIndir* indir)
         // Note how we emit the check **before** the inbounds GEP so as to avoid the latter producing poison.
         GenTree* checkAddr = getNullCheckBase(addr);
         Value*   checkValue = (checkAddr == addr) ? addrValue : consumeValue(checkAddr, getPtrLlvmType());
-        emitNullCheckForAddress(checkAddr, checkValue DEBUGARG(indir));
+        if ((checkAddr != addr) && testsRawPointer(addr))
+        {
+            emitJumpToThrowHelper(buildPointerNearNullTest(checkValue), CORINFO_HELP_THROWNULLREF DEBUGARG(indir));
+        }
+        else
+        {
+            emitNullCheckForAddress(checkAddr, checkValue DEBUGARG(indir));
+        }
     }
 
     addrValue = gepOrAddrInBounds(addrValue, offset);
@@ -5842,6 +5849,38 @@ void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenT
 }
 
 //------------------------------------------------------------------------
+// buildPointerNearNullTest: Test whether a raw pointer plus an offset that
+// "getNullCheckBase" removed can be in the null region.
+//
+// Arguments:
+//    pointerValue - The pointer, without the offset
+//
+// Return Value:
+//    The "i1" result of the test.
+//
+// Notes:
+//    The pointer itself does not have to be in the null region: code can form
+//    "p - 1" from a null pointer and access element 1 of that. So test for all
+//    pointers from which an offset can get there. These are never valid: the
+//    region is at most half as large as what is unmapped at the low end of the
+//    address space, and the high end belongs to the kernel. An index on macOS
+//    ARM64 can also lead there from above 4 GiB. These pointers pass the
+//    test, since the image can start at 4 GiB.
+//
+Value* Llvm::buildPointerNearNullTest(Value* pointerValue)
+{
+    const uint64_t      limit    = _compiler->compMaxUncheckedOffsetForNullObject;
+    const llvm::Triple& triple   = m_context->Module.getTargetTriple();
+    const bool          isMacArm = (triple.getArch() == llvm::Triple::aarch64) && triple.isOSDarwin();
+    const uint64_t      below    = isMacArm ? ((uint64_t(1) << 32) + limit) : limit;
+    const uint64_t      above    = isMacArm ? (uint64_t(1) << 32) : (2 * limit + 1);
+
+    Value* distanceValue = _builder.CreatePtrToInt(pointerValue, getIntPtrLlvmType());
+    distanceValue = _builder.CreateAdd(distanceValue, getIntPtrConst(static_cast<target_size_t>(below)));
+    return _builder.CreateICmpULT(distanceValue, getIntPtrConst(static_cast<target_size_t>(below + above)));
+}
+
+//------------------------------------------------------------------------
 // getNullCheckBase: The part of an address that its null check tests.
 //
 // Arguments:
@@ -5863,7 +5902,8 @@ void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenT
 //    other one can be zero. Only a value that is never a valid address is
 //    certainly the offset: a constant within the null page, and on macOS
 //    ARM64 also a 32-bit index of elements of up to two bytes, since the
-//    kernel keeps the first 4 GiB unmapped there.
+//    kernel keeps the first 4 GiB unmapped there. The offset can still move a
+//    pointer into the null region, see "buildPointerNearNullTest".
 //
 GenTree* Llvm::getNullCheckBase(GenTree* addr)
 {
