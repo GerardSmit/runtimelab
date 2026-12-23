@@ -318,7 +318,8 @@ jobs:
   host-windows:
     name: win-x64 host
     needs: build-id
-    if: github.event_name != 'schedule' && needs.build-id.outputs.host-windows-run == ''
+    # The nightly run needs it for the win-x86 native job.
+    if: needs.build-id.outputs.host-windows-run == ''
     runs-on: windows-2025
     timeout-minutes: 300
     env:
@@ -607,7 +608,7 @@ jobs:
     name: win-x64 native LLVM
     needs: [build-id, host-windows]
     if: >-
-      !cancelled() && needs.build-id.outputs.native == 'true' &&
+      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.native == 'true' &&
       (needs.host-windows.result == 'success' || needs.build-id.outputs.host-windows-run != '')
     runs-on: windows-2025
     timeout-minutes: 150
