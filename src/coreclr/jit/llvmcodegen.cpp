@@ -796,14 +796,14 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
         if (!copy)
         {
             // Otherwise, the nearest common dominator of the targets comes before each of them on every path
-            // from these stores, which it must be dominated by.
+            // from these stores, which it must be dominated by. In a cycle, it could store these values again
+            // over later ones.
             llvm::BasicBlock* dominator = targets[0];
             for (llvm::BasicBlock* target : targets)
             {
                 dominator = dominators.findNearestCommonDominator(dominator, target);
             }
-            if ((dominator == block) || !dominators.dominates(block, dominator) ||
-                (loops.getLoopFor(dominator) != nullptr))
+            if ((dominator == block) || !dominators.dominates(block, dominator) || isInCycle(dominator))
             {
                 continue;
             }
