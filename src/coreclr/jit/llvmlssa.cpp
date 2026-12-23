@@ -335,7 +335,13 @@ private:
 
         Llvm* m_llvm;
         ShadowStackAllocator* m_lssa;
-        SmallHashTable<GenTree*, unsigned, 8, DeterministicNodeHashInfo> m_liveSdsuGcDefs;
+        // A spilled SDSU: the local of its shadow slot, and the def of the local that has its value.
+        struct SdsuSpill
+        {
+            unsigned LclNum = BAD_VAR_NUM;
+            GenTreeLclVar* ValueDef = nullptr;
+        };
+        SmallHashTable<GenTree*, SdsuSpill, 8, DeterministicNodeHashInfo> m_liveSdsuGcDefs;
         ArrayStack<unsigned> m_spillLclsRef;
         ArrayStack<unsigned> m_spillLclsByref;
         ArrayStack<GenTree*> m_containedOperands;
@@ -504,20 +510,22 @@ private:
 
             if ((node->gtLIRFlags & LIR::Flags::Mark) != 0)
             {
-                unsigned spillLclNum = BAD_VAR_NUM;
-                bool operandWasRemoved = m_liveSdsuGcDefs.TryRemove(node, &spillLclNum);
+                SdsuSpill spill;
+                bool operandWasRemoved = m_liveSdsuGcDefs.TryRemove(node, &spill);
                 assert(operandWasRemoved);
 
-                if (spillLclNum != BAD_VAR_NUM)
+                if (spill.LclNum != BAD_VAR_NUM)
                 {
-                    GenTree* lclVarNode = m_compiler->gtNewLclVarNode(spillLclNum);
+                    // We depend here on the conservativeness of GC in not reloading after a safepoint.
+                    assert(m_lssa->IsGcConservative());
+                    GenTree* lclVarNode = NewSdsuValueUse(block, spill.ValueDef);
 
                     *use = lclVarNode;
                     LIR::AsRange(block).InsertBefore(user, lclVarNode);
-                    ReleaseSdsuSpillLocal(spillLclNum);
+                    ReleaseSdsuSpillLocal(spill.LclNum);
 
                     JITDUMP("Spilled [%06u] used by [%06u] replaced with V%02u:\n",
-                        Compiler::dspTreeID(node), Compiler::dspTreeID(user), spillLclNum);
+                        Compiler::dspTreeID(node), Compiler::dspTreeID(user), lclVarNode->AsLclVar()->GetLclNum());
                     DISPNODE(lclVarNode);
                 }
 
@@ -575,7 +583,7 @@ private:
                 JITDUMP("Found GC SDSUs live across it:\n");
                 for (auto def : m_liveSdsuGcDefs)
                 {
-                    SpillSdsuValue(LIR::AsRange(block), def.Key(), &def.Value());
+                    SpillSdsuValue(block, def.Key(), node, &def.Value());
                 }
             }
             if (m_anyCandidates)
@@ -631,7 +639,7 @@ private:
                 lclNum = m_compiler->lvaGrabTemp(true DEBUGARG("GC SDSU live across a safepoint"));
                 LclVarDsc* varDsc = m_compiler->lvaGetDesc(lclNum);
                 varDsc->lvType = type;
-                varDsc->SetRegNum(REG_STK_CANDIDATE_UNCONDITIONAL); // TODO-LLVM-LSSA-CQ: improve, no need to reload.
+                varDsc->SetRegNum(REG_STK_CANDIDATE_UNCONDITIONAL);
                 if (type == TYP_STRUCT)
                 {
                     m_compiler->lvaSetStruct(lclNum, layout, false);
@@ -654,7 +662,40 @@ private:
             }
         }
 
-        void SpillSdsuValue(LIR::Range& blockRange, GenTree* defNode, unsigned* pSpillLclNum)
+        // An SDSU cannot have both the store to its shadow slot and its own user as users. Give its value to a new local,
+        // which they share, so that like with candidates, only the GC looks at the slot.
+        GenTreeLclVar* NewSdsuValueDef(BasicBlock* block, GenTree* node)
+        {
+            unsigned lclNum = m_compiler->lvaGrabTemp(true DEBUGARG("value of a spilled GC SDSU"));
+            LclVarDsc* varDsc = m_compiler->lvaGetDesc(lclNum);
+            varDsc->lvType = node->TypeGet();
+            if (node->TypeIs(TYP_STRUCT))
+            {
+                m_compiler->lvaSetStruct(lclNum, node->GetLayout(m_compiler), false);
+            }
+            varDsc->SetRegNum(REG_LLVM);
+            varDsc->lvInSsa = 1;
+
+            // It only exists as this one def: there is nothing to initialize in the prolog.
+            varDsc->lvImplicitlyReferenced = 0;
+            varDsc->setLvRefCnt(0);
+
+            GenTreeLclVar* def = m_compiler->gtNewStoreLclVarNode(lclNum, node);
+            def->SetSsaNum(varDsc->lvPerSsaData.AllocSsaNum(m_compiler->getAllocator(CMK_SSA), block, def));
+            def->SetRegNum(REG_LLVM);
+            return def;
+        }
+
+        GenTreeLclVar* NewSdsuValueUse(BasicBlock* block, GenTreeLclVar* valueDef)
+        {
+            GenTreeLclVar* value = m_compiler->gtNewLclVarNode(valueDef->GetLclNum());
+            value->SetSsaNum(valueDef->GetSsaNum());
+            m_compiler->lvaGetDesc(value)->GetPerSsaData(value->GetSsaNum())->AddUse(block);
+            value->SetRegNum(REG_LLVM);
+            return value;
+        }
+
+        void SpillSdsuValue(BasicBlock* block, GenTree* defNode, GenTree* safePoint, SdsuSpill* pSpill)
         {
             // Like with candidates, the GC status of an SDSU can change during its lifetime, so we need to check it
             // at every safepoint, in the general case. We could tighten this by filtering out more SDSUs early (like
@@ -666,7 +707,7 @@ private:
                 return;
             }
 
-            if (*pSpillLclNum != BAD_VAR_NUM)
+            if (pSpill->LclNum != BAD_VAR_NUM)
             {
                 // We may have already spilled this def live across multiple safe points.
                 JITDUMP("[%06u] is live, but not exposed: already spilled\n", Compiler::dspTreeID(defNode));
@@ -677,10 +718,14 @@ private:
             JITDUMP("Spilling as V%02u:\n", spillLclNum);
             DISPNODE(defNode);
 
-            GenTree* store = m_compiler->gtNewTempStore(spillLclNum, defNode);
-            blockRange.InsertAfter(defNode, store);
+            GenTreeLclVar* valueDef = NewSdsuValueDef(block, defNode);
+            GenTree* value = NewSdsuValueUse(block, valueDef);
+            GenTree* store = m_compiler->gtNewTempStore(spillLclNum, value);
+            LIR::AsRange(block).InsertAfter(defNode, valueDef);
+            // The slot may have been in use by another value until just before this safe point.
+            LIR::AsRange(block).InsertBefore(safePoint, value, store);
 
-            *pSpillLclNum = spillLclNum;
+            *pSpill = {spillLclNum, valueDef};
         }
 
         void SpillLocalValue(unsigned lclNum, unsigned ssaNum DEBUGARG(GenTree* safePoint))
@@ -902,7 +947,7 @@ private:
             else if (node->IsValue() && !node->IsUnusedValue() && IsGcExposedType(node))
             {
                 node->gtLIRFlags |= LIR::Flags::Mark;
-                m_liveSdsuGcDefs.AddOrUpdate(node, BAD_VAR_NUM);
+                m_liveSdsuGcDefs.AddOrUpdate(node, SdsuSpill());
             }
         }
 

@@ -40,7 +40,7 @@
   .method private static void Optimized_ExposedSdsu_AddressExposed(int8& obj) noinlining
   {
     .custom instance void System.Runtime.JitTesting.LSSATestAttribute::.ctor(string) =
-      {string('BB01:\n  ZEROINIT SS01\n  STORE SS00 ARG00 ARG00\n  LOAD SS00 ARG00\n  STORE SS01 TMP00 SDSU\n  LOAD SS01 TMP00')}
+      {string('BB01:\n  ZEROINIT SS01\n  STORE SS00 ARG00 ARG00\n  LOAD SS00 ARG00\n  STORE SS01 TMP00 TMP01/1')}
     .locals (int32 zeroOffset)
 
     // Test that we spill an address-exposed local's value to a "safe" location
@@ -63,7 +63,7 @@
   .method private static void Optimized_ExposedSdsu_DerivedFromAddressExposed(int8& obj) noinlining
   {
     .custom instance void System.Runtime.JitTesting.LSSATestAttribute::.ctor(string) =
-      {string('BB01:\n  ZEROINIT SS01\n  STORE SS00 ARG00 ARG00\n  LOAD SS00 ARG00\n  STORE SS01 TMP00 SDSU\n  LOAD SS01 TMP00')}
+      {string('BB01:\n  ZEROINIT SS01\n  STORE SS00 ARG00 ARG00\n  LOAD SS00 ARG00\n  STORE SS01 TMP00 TMP01/1')}
 
     ldarga obj
     call void .this::SafePointCapture(void*)
