@@ -37,6 +37,7 @@
   <ItemGroup>
     <Compile Include="HostServerExtensions.cs" />
     <Compile Include="AspNetCoreHostRequest.cs" Condition="'$(TargetPlatformIdentifier)' != ''" />
+    <Compile Include="DataProtectionKeys.cs" Condition="'$(TargetPlatformIdentifier)' != ''" />
     <Compile Include="JSHostServer.cs" Condition="'$(TargetPlatformIdentifier)' == 'browser'" />
     <None Include="buildTransitive\*" Pack="true" PackagePath="buildTransitive" />
   </ItemGroup>
