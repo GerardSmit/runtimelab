@@ -250,6 +250,10 @@ namespace System.Runtime.InteropServices.Wasi
 
         internal readonly bool HasCopies => _copies is not null;
 
+        // Whether one more element of a stream can go into the same write. Not after one with handles, which the scope takes
+        // back when the reader does not get to it, and not when the strings and lists need a second block.
+        internal readonly bool CanTakeMore => _copies is null && _given is null && (_blocks == null || *(byte**)_blocks == null);
+
         /// <summary>Starts to write the streams and futures that were passed on, and returns when they end, or null without any.</summary>
         public Task? RunCopies(CancellationToken cancellationToken = default)
         {

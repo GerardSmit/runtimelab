@@ -27,6 +27,8 @@ interface peer {
   items: async func(count: u32) -> tuple<stream<item>, future<result<u32, problem>>>;
   // The names of the items, or "refused" when there are none.
   collect: async func(items: stream<item>) -> result<list<string>, problem>;
+  // Reads as many numbers as it gets, or stops after some.
+  sum: async func(numbers: stream<u32>, limit: u32) -> u64;
   tokens: async func(count: u32) -> stream<token>;
   describe: async func(value: future<result<string, problem>>, done: future) -> string;
   // Completed when the function returns.
