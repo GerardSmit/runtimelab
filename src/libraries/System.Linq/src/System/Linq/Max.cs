@@ -129,6 +129,11 @@ namespace System.Linq
                     return span[^1];
                 }
 
+                if (System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated) // NAOT-LLVM: vectorized
+                {
+                    return MemoryExtensions.Max(span.Slice(i));
+                }
+
                 for (value = span[i]; (uint)i < (uint)span.Length; i++)
                 {
                     if (span[i] > value)

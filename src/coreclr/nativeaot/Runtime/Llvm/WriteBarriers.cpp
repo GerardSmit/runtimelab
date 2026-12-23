@@ -36,8 +36,20 @@ FCIMPLEND
 FCIMPL_NO_SS(void, RhpCheckedAssignRef, Object** dst, Object* ref)
 {
     // Note: the caller (codegen) is responsible for null checking.
+#ifdef FEATURE_LLVM_WEAK_ORDERING
+    // A destination outside the GC heap, usually the stack, needs no ordering. Keep in sync with
+    // "RuntimeHelpers::barrier" in "llvminline.cpp".
+    if (((uint8_t*)dst < g_lowest_address) || ((uint8_t*)dst >= g_highest_address))
+    {
+        *dst = ref;
+        return;
+    }
+    StoreObjectReference(dst, ref);
+    InlineWriteBarrier(dst, ref);
+#else
     StoreObjectReference(dst, ref);
     InlineCheckedWriteBarrier(dst, ref);
+#endif
 }
 FCIMPLEND
 

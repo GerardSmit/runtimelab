@@ -257,6 +257,8 @@
     <Compile Include="..\..\Common\TypeSystem\IL\StackValueKind.cs">
       <Link>IL\StackValueKind.cs</Link>
     </Compile>
+    <!-- NAOT-LLVM: the sort helper of value types is chosen at compile time -->
+    <Compile Include="..\..\Common\TypeSystem\IL\Stubs\ArraySortHelperIntrinsics.cs" Link="IL\Stubs\ArraySortHelperIntrinsics.cs" />
     <Compile Include="..\..\Common\TypeSystem\IL\Stubs\AssemblyGetExecutingAssemblyMethodThunk.cs">
       <Link>IL\Stubs\AssemblyGetExecutingAssemblyMethodThunk.cs</Link>
     </Compile>

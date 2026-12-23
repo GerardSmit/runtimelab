@@ -2281,7 +2281,14 @@ bool ReplaceVisitor::ReplaceReturnedStructLocal(GenTreeOp* ret, GenTree** use, G
         return true;
     }
 
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: LLVM codegen cannot return a field list.
+    // TODO-LLVM: returned promoted structs are kept whole instead of being decomposed into field lists; remove
+    // once LLVM codegen supports these. See issue #403.
+    GenTreeFieldList* fieldList = nullptr;
+#else
     GenTreeFieldList* fieldList = CreateFieldListForStructLocal(value);
+#endif
 
     if (fieldList == nullptr)
     {

@@ -7,10 +7,17 @@
     <RequiresProcessIsolation>true</RequiresProcessIsolation>
     <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <!-- Regressions of the LLVM code generator, run by eng/pipelines/runtimelab/test-native.ps1. -->
-    <CLRTestTargetUnsupported Condition="'$(NativeCodeGen)' != 'llvm' or ('$(TargetOS)' != 'windows' and '$(TargetOS)' != 'linux' and '$(TargetOS)' != 'osx')">true</CLRTestTargetUnsupported>
+    <!-- Regressions of the LLVM code generator, for WASM and for the native targets, where eng/pipelines/runtimelab/test-native.ps1 runs them. -->
+    <CLRTestTargetUnsupported Condition="'$(TargetsWasm)' != 'true' and '$(NativeCodeGen)' != 'llvm'">true</CLRTestTargetUnsupported>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="LlvmCodegen.cs" />
+    <Compile Include="EarlyExits.cs" />
+    <Compile Include="FieldAccesses.cs" />
+    <Compile Include="NullChecks.cs" />
+    <Compile Include="VectorCompares.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="LlvmCodegen.IL.ilproj" />
   </ItemGroup>
 </Project>

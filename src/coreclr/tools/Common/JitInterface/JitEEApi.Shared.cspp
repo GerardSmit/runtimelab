@@ -36,6 +36,8 @@ enum CorJitApiId
     CJAI_WriteBitcode,
     // NAOT-LLVM: All modules must agree on the convention for direct managed calls.
     CJAI_SelectManagedCallingConvention,
+    // NAOT-LLVM: The call graph of the methods without a GC poll spans all modules.
+    CJAI_RestrictUnpolledTailCalls,
     CJAI_Count
 };
 
@@ -93,6 +95,8 @@ enum EEApiId
     // in the target byte order. See issue #395.
     EEAI_GetArrayInitializationData,
     EEAI_GetCompactAllocationSize,
+    EEAI_GetLikelyClass,
+    EEAI_GetObjectSizeBound,
     EEAI_Count
 };
 

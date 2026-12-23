@@ -49,6 +49,7 @@ namespace ILCompiler.ObjectWriter
         private readonly HashSet<string> _definedNames = [];
         private readonly Dictionary<string, ISymbolNode> _referencedNames = [];
         private readonly HashSet<string> _addressTaken = [];
+        private readonly HashSet<string> _localNames = []; // Symbols that have to be in this image.
         private bool _emittingStackTrace;
         private readonly Utf8StringBuilder _utf8StringBuilder = new();
         private readonly List<string> _usedGlobals = [];
@@ -281,9 +282,10 @@ namespace ILCompiler.ObjectWriter
                 if (_definedNames.Contains(name))
                     continue;
 
+                string preemption = _localNames.Contains(name) ? "dso_local " : "";
                 if (!LlvmFunctionSignature.IsFunction(symbol))
                 {
-                    output.Write($"{name} = external global i8\n");
+                    output.Write($"{name} = external {preemption}global i8\n");
                     continue;
                 }
 
@@ -292,12 +294,12 @@ namespace ILCompiler.ObjectWriter
                 string declaration;
                 if (TryGetFunctionType(symbol, out LlvmFunctionType type))
                 {
-                    declaration = $"declare {type.ReturnSignature} {name}({string.Join(", ", GetLlvmParameterTypes(type))})";
+                    declaration = $"declare {preemption}{type.ReturnSignature} {name}({string.Join(", ", GetLlvmParameterTypes(type))})";
                 }
                 else if (!_factory.Target.IsWasm)
                 {
                     // NAOT-LLVM: native linkers do not check the signatures of external functions.
-                    declaration = $"declare void {name}()";
+                    declaration = $"declare {preemption}void {name}()";
                 }
                 else
                 {
@@ -403,11 +405,11 @@ namespace ILCompiler.ObjectWriter
         }
 
         // A constant expression for "symbol + offset" of pointer type.
-        private string SymbolAddressExpression(ISymbolNode target, long addend)
+        private string SymbolAddressExpression(ISymbolNode target, long addend, bool inBounds = false)
         {
             string name = ReferenceSymbol(target);
             addend += target.Offset;
-            return addend == 0 ? name : $"getelementptr (i8, ptr {name}, {_intPtrType} {addend})";
+            return addend == 0 ? name : $"getelementptr {(inBounds ? "inbounds " : "")}(i8, ptr {name}, {_intPtrType} {addend})";
         }
 
         //
@@ -478,8 +480,11 @@ namespace ILCompiler.ObjectWriter
                 {
                     // Use the containing global (not an alias) as the base so LLVM can
                     // fold the subtraction into a PC-relative relocation even on COFF.
-                    string target = SymbolAddressExpression(reloc.Target, addend);
-                    string field = $"getelementptr (i8, ptr {globalName}, i64 {reloc.Offset})";
+                    // LLVM only keeps the data read-only if it can tell that the distance is known when linking: the
+                    // target has to be local to the image, and both addresses "inbounds".
+                    string target = SymbolAddressExpression(reloc.Target, addend, inBounds: true);
+                    _localNames.Add(GetSymbolName(reloc.Target));
+                    string field = $"getelementptr inbounds (i8, ptr {globalName}, i64 {reloc.Offset})";
                     types.Add("i32");
                     values.Add($"i32 trunc (i64 sub (i64 ptrtoint (ptr {target} to i64), i64 ptrtoint (ptr {field} to i64)) to i32)");
                 }
@@ -546,8 +551,10 @@ namespace ILCompiler.ObjectWriter
                 }
             }
 
-            // The modules section is referenced by start/stop symbols only, keep it alive.
-            if (data.DefinedSymbols.Any(s => s is ModulesSectionNode))
+            // The modules section is referenced by start/stop symbols only, keep it alive. "GetSectionAttribute" cannot
+            // keep the contents of a zero-fill section.
+            if (data.DefinedSymbols.Any(s => s is ModulesSectionNode) ||
+                (_factory.Target.IsApplePlatform && section.Type == SectionType.Uninitialized && !IsStandardSection(section)))
             {
                 _usedGlobals.Add(globalName);
             }
@@ -622,7 +629,15 @@ namespace ILCompiler.ObjectWriter
                 // The contents of these sections are laid out by the compiler (e. g. the dehydrated data is
                 // rehydrated into "__hydrated" by offset), so ld64 must not dead-strip the unreferenced atoms.
                 string machSection = name.StartsWith("__", StringComparison.Ordinal) ? name : "__" + name.TrimStart('.');
-                return $"__DATA,{machSection},regular,no_dead_strip";
+                // Tools that read object files reject a zero-fill section with attributes: "EmitData" marks its contents.
+                string machType = section.Type == SectionType.Uninitialized ? "zerofill" : "regular,no_dead_strip";
+                return $"__DATA,{machSection},{machType}";
+            }
+            if (section.Type == SectionType.Uninitialized && !_factory.Target.IsWindows)
+            {
+                // LLVM and the linkers leave the contents of a section out of the file if its name has this prefix.
+                // TODO-LLVM: Windows images contain the zeros, as LLVM has no such prefix for COFF.
+                return ".bss." + name;
             }
             if (_factory.Target.IsWindows || name.StartsWith('.') || name.StartsWith('_'))
             {

@@ -134,13 +134,17 @@ namespace ILCompiler.DependencyAnalysis.Llvm
     public static class LlvmAbi
     {
         // Whether thread statics are read through the inlined thread statics block, on targets where RyuJIT does not
-        // do that. LLVM emits the access sequence of the target for the thread-local root of the block, so the
-        // 32-bit x86 targets of Windows and Linux get the fast path that RyuJIT has on x64 and arm64.
-        // TODO-LLVM: WASM (its object writer emits no thread-local data) and the other 32-bit targets.
+        // do that. LLVM emits the access sequence of the target for the thread-local root of the block. RyuJIT
+        // inlines the access on x64 and arm64 of Windows and Linux, but not on 32-bit x86, and not on macOS, where
+        // each access is a chain of helper calls that each look up a thread local.
+        // TODO-LLVM: WASM (its object writer emits no thread-local data), macOS on x64 (not tested) and the 32-bit
+        // targets other than x86.
         public static bool InlinesThreadStatics(TargetDetails target)
         {
-            return target.IsLlvmCodegen && (target.Architecture == TargetArchitecture.X86) &&
-                   (target.IsWindows || (target.OperatingSystem == TargetOS.Linux));
+            return target.IsLlvmCodegen &&
+                   (((target.Architecture == TargetArchitecture.ARM64) && (target.OperatingSystem == TargetOS.OSX)) ||
+                    ((target.Architecture == TargetArchitecture.X86) &&
+                     (target.IsWindows || (target.OperatingSystem == TargetOS.Linux))));
         }
 
         // COFF decorations count the original native parameter widths. After ABI

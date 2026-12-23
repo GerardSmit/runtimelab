@@ -125,6 +125,11 @@ namespace System.Runtime.CompilerServices
         [ThreadStatic]
         private static unsafe byte* t_sufficientStackLimit;
 
+#if TARGET_LLVM
+        // NAOT-LLVM: when inlined into a method with a finally or a filter, "limit" is on the shadow stack, so its
+        // address says nothing about the native stack.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+#endif
         public static unsafe void EnsureSufficientExecutionStack()
         {
             byte* limit = t_sufficientStackLimit;
@@ -135,12 +140,15 @@ namespace System.Runtime.CompilerServices
             if (currentStackPtr < limit)
                 throw new InsufficientExecutionStackException();
 #if TARGET_LLVM
-            // NAOT-LLVM: managed code also uses the shadow stack.
-            if (!RuntimeImports.RhpHasSufficientShadowStack())
+            // NAOT-LLVM: managed code also uses the shadow stack, and fails fast before the end of the native stack.
+            if (!RuntimeImports.RhpHasSufficientExecutionStack())
                 throw new InsufficientExecutionStackException();
 #endif
         }
 
+#if TARGET_LLVM
+        [MethodImpl(MethodImplOptions.NoInlining)] // NAOT-LLVM: see "EnsureSufficientExecutionStack".
+#endif
         public static unsafe bool TryEnsureSufficientExecutionStack()
         {
             byte* limit = t_sufficientStackLimit;
@@ -149,8 +157,8 @@ namespace System.Runtime.CompilerServices
 
             byte* currentStackPtr = (byte*)(&limit);
 #if TARGET_LLVM
-            // NAOT-LLVM: managed code also uses the shadow stack.
-            return (currentStackPtr >= limit) && RuntimeImports.RhpHasSufficientShadowStack();
+            // NAOT-LLVM: see "EnsureSufficientExecutionStack".
+            return (currentStackPtr >= limit) && RuntimeImports.RhpHasSufficientExecutionStack();
 #else
             return (currentStackPtr >= limit);
 #endif

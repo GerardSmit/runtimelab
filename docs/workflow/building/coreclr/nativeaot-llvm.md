@@ -25,7 +25,7 @@ The native test script builds the P/Invoke and shared library dependencies, then
 
 | MSBuild property | Behavior |
 | --- | --- |
-| `IlcLlvmExceptionHandlingModel` | Windows x64 uses SEH and Linux x64 uses the system unwinder by default. Choose `emulated` for the thread-local exception flag. Other native targets default to `emulated`. |
+| `IlcLlvmExceptionHandlingModel` | By default, Windows x64 uses SEH, and Linux x64 and macOS ARM64 use the system unwinder. Choose `emulated` for the thread-local exception flag. Other native targets default to `emulated`. |
 | `IlcLlvmMethodLevelVirtualUnwindModel` | Native targets default to `precise`, including builds with stack traces disabled. The legacy value `native` selects sparse frames and conservative scanning. This setting is independent of the exception transport. |
 | `IlcMaxLlvmModuleCount` | Limits compilation units. ILC partitions method and data bitcode separately. Ordered sections and image-relative references stay together. |
 | `NativeDebugSymbols` | Enables CodeView on Windows or DWARF on Unix. The platform linker produces the final debug artifacts. |

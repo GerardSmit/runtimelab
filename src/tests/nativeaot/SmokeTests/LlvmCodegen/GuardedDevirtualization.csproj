@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestPriority>0</CLRTestPriority>
+    <CLRTestExitCode>100</CLRTestExitCode>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Guarded devirtualization on all LLVM targets. eng/pipelines/runtimelab/test-native.ps1 runs it on the native ones. -->
+    <CLRTestTargetUnsupported Condition="'$(TargetsWasm)' != 'true' and '$(NativeCodeGen)' != 'llvm'">true</CLRTestTargetUnsupported>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="GuardedDevirtualization.cs" />
+  </ItemGroup>
+</Project>

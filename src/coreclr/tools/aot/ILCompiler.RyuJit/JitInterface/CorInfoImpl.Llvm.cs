@@ -88,6 +88,83 @@ namespace Internal.JitInterface
             return name;
         }
 
+        // Uses one helper for the check of the static constructor and the base of the inlined thread statics, if the
+        // constructor can run at any time before the first access ("beforefieldinit"). The JIT can move this call out of a
+        // loop. It cannot move a separate check, because nothing would keep the access behind it. NativeAOT has no other
+        // use for this helper. The JIT always expands it ("fgExpandStaticInitForCall"): the entry point only runs the
+        // constructor, its result is not the base.
+        private void MergeStaticConstructorCheck(FieldDesc field, ref CORINFO_FIELD_ACCESSOR accessor, ref CORINFO_FIELD_FLAGS flags,
+            ref CorInfoHelpFunc helper, ref ReadyToRunHelperId helperId)
+        {
+            if (_compilation.NodeFactory.Target.IsLlvmCodegen &&
+                accessor == CORINFO_FIELD_ACCESSOR.CORINFO_FIELD_STATIC_TLS_MANAGED &&
+                (flags & CORINFO_FIELD_FLAGS.CORINFO_FLG_FIELD_INITCLASS) != 0 &&
+                ((MetadataType)field.OwningType).IsBeforeFieldInit)
+            {
+                accessor = CORINFO_FIELD_ACCESSOR.CORINFO_FIELD_STATIC_SHARED_STATIC_HELPER;
+                flags &= ~CORINFO_FIELD_FLAGS.CORINFO_FLG_FIELD_INITCLASS;
+                helper = CorInfoHelpFunc.CORINFO_HELP_READYTORUN_NONGCTHREADSTATIC_BASE;
+                helperId = ReadyToRunHelperId.GetNonGCStaticBase;
+            }
+        }
+
+        // The methods that the default comparer of string keys calls. Lookups in collections spend much of their time there.
+        private static bool IsStringKeyHelper(MethodDesc method) =>
+            method.OwningType.IsString &&
+            ((method.Name == "GetNonRandomizedHashCode"u8 && !method.Signature.IsStatic) ||
+             (method.Name == "Equals"u8 && method.Signature.IsStatic && method.Signature.Length == 2));
+
+        // The class of the object that a call of "ftn" most likely gets, when there are too many classes to check for each
+        // one, and the method of that class's own interface that the call stands for.
+        [UnmanagedCallersOnly]
+        private static CORINFO_CLASS_STRUCT_* getLikelyClass(IntPtr thisHandle, CORINFO_METHOD_STRUCT_* ftn, CORINFO_METHOD_STRUCT_** exactMethod)
+        {
+            CorInfoImpl _this = GetThis(thisHandle);
+            MethodDesc method = _this.HandleToObject(ftn);
+            ModuleDesc systemModule = method.Context.SystemModule;
+            *exactMethod = null;
+
+            // The collections of the framework wrap the default comparer of strings, the most common keys, in a class of
+            // their own. They call it from generic code that all reference types share.
+            if (method.OwningType is not { IsInterface: true, Instantiation: { Length: 1 } instantiation } ||
+                !(instantiation[0].IsString || instantiation[0].IsCanonicalDefinitionType(CanonicalFormKind.Specific)) ||
+                systemModule.GetType("System.Collections.Generic"u8, "IEqualityComparer`1"u8, throwIfNotFound: false) is not MetadataType comparerInterface ||
+                method.OwningType.GetTypeDefinition() != comparerInterface ||
+                systemModule.GetType("System.Collections.Generic"u8, "NonRandomizedStringEqualityComparer"u8, throwIfNotFound: false)?
+                    .GetNestedType("OrdinalComparer"u8) is not MetadataType likelyClass)
+            {
+                return null;
+            }
+
+            InstantiatedType stringInterface = comparerInterface.MakeInstantiatedType(method.Context.GetWellKnownType(WellKnownType.String));
+            *exactMethod = _this.ObjectToHandle(stringInterface.FindMethodOnTypeWithMatchingTypicalMethod(method));
+            return _this.ObjectToHandle(likelyClass);
+        }
+
+        // The number of bytes that every object has to which a reference of this class can refer, or zero if it is not known.
+        [UnmanagedCallersOnly]
+        private static int getObjectSizeBound(IntPtr thisHandle, CORINFO_CLASS_STRUCT_* cls)
+        {
+            try
+            {
+                if (GetThis(thisHandle).HandleToObject(cls) is DefType { IsValueType: false, IsInterface: false, IsString: false } type &&
+                    !IsRawArrayData(type) && !type.InstanceByteCount.IsIndeterminate)
+                {
+                    return type.InstanceByteCount.AsInt;
+                }
+            }
+            catch (TypeSystemException)
+            {
+                // The method can still be fine: a reference to a class that cannot be loaded is always null.
+            }
+            return 0;
+        }
+
+        // CoreLib reinterprets references to arrays, also to those without elements, as references to this class.
+        private static bool IsRawArrayData(TypeDesc type) =>
+            type is EcmaType ecmaType && ecmaType.Name == "RawArrayData"u8 &&
+            ecmaType.Namespace == "System.Runtime.CompilerServices"u8 && ecmaType.Module == type.Context.SystemModule;
+
         [UnmanagedCallersOnly]
         public static byte* getMangledMethodName(IntPtr thisHandle, CORINFO_METHOD_STRUCT_* ftn)
         {
@@ -701,6 +778,8 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_GetSymbolOffset] = (delegate* unmanaged<IntPtr, void*, int>)&getSymbolOffset;
             jitImports[(int)EEApiId.EEAI_GetArrayInitializationData] = (delegate* unmanaged<IntPtr, CORINFO_FIELD_STRUCT_*, uint, uint, void*>)&getArrayInitializationDataForElements;
             jitImports[(int)EEApiId.EEAI_GetCompactAllocationSize] = (delegate* unmanaged<IntPtr, void*, int>)&getCompactAllocationSize;
+            jitImports[(int)EEApiId.EEAI_GetLikelyClass] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_METHOD_STRUCT_**, CORINFO_CLASS_STRUCT_*>)&getLikelyClass;
+            jitImports[(int)EEApiId.EEAI_GetObjectSizeBound] = (delegate* unmanaged<IntPtr, CORINFO_CLASS_STRUCT_*, int>)&getObjectSizeBound;
             jitImports[(int)EEApiId.EEAI_Count] = (void*)0x1234;
 
 #if DEBUG
@@ -742,6 +821,16 @@ namespace Internal.JitInterface
             {
                 var select = (delegate* unmanaged<IntPtr*, int, byte*, nuint, void>)GetJitExport(CorJitApiId.CJAI_SelectManagedCallingConvention);
                 select(pContexts, contexts.Length, pNames, (nuint)methodNames.Length);
+            }
+        }
+
+        internal static void JitRestrictUnpolledTailCalls(IEnumerable<CorInfoImpl> modules)
+        {
+            IntPtr[] contexts = modules.Select(module => (IntPtr)module._pNativeContext).ToArray();
+            fixed (IntPtr* pContexts = contexts)
+            {
+                var restrict = (delegate* unmanaged<IntPtr*, int, void>)GetJitExport(CorJitApiId.CJAI_RestrictUnpolledTailCalls);
+                restrict(pContexts, contexts.Length);
             }
         }
 

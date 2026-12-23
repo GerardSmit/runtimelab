@@ -9,8 +9,9 @@ using System.Threading;
 // Overflowing the shadow stack (deep recursion) or the native stack (deep recursion through native frames, or a large
 // stackalloc) must fail fast with a stack overflow message instead of corrupting memory. The test script runs this
 // program with each of the modes below and checks the message and exit code. Without arguments, it checks that the
-// stacks can be used up to their limits, that "RuntimeHelpers.TryEnsureSufficientExecutionStack" reports the end of
-// the shadow stack before it overflows, and that 64 bit locals on the shadow stack are aligned for atomic accesses.
+// stacks can be used up to their limits, that "RuntimeHelpers.TryEnsureSufficientExecutionStack" and
+// "RuntimeHelpers.EnsureSufficientExecutionStack" report the end of each stack before it overflows, and that 64 bit
+// locals on the shadow stack are aligned for atomic accesses.
 //
 // To test frames at the exact end of the shadow stack, "Probe" returns the shadow stack pointer of its caller's
 // callees, and "RunAt" recurses through methods with shadow frames of known sizes until the shadow stack pointer
@@ -95,6 +96,7 @@ internal static unsafe class Program
             success = false;
         }
 
+        success &= TestSufficientNativeStack();
         success &= TestAlignedLocals();
         success &= TestExactFit();
 
@@ -169,6 +171,76 @@ internal static unsafe class Program
 
         GC.KeepAlive(references[depth % 256]);
         return result;
+    }
+
+    private static nint s_firstBuffer;
+    private static nint s_lastBuffer;
+
+    // These recursions only use the native stack. Both methods must report its end when 128 KB are left, well before
+    // generated code fails fast, which it does when less than 64 KB are left.
+    private static bool TestSufficientNativeStack()
+    {
+        bool success = RecurseWhileSufficientNativeStack(0) > 0;
+        success &= CheckRemainingNativeStack("TryEnsureSufficientExecutionStack returned false");
+
+        try
+        {
+            StackAllocUntilInsufficient(0);
+        }
+        catch (InsufficientExecutionStackException)
+        {
+        }
+        success &= CheckRemainingNativeStack("EnsureSufficientExecutionStack threw");
+
+        if (!success)
+        {
+            Console.WriteLine("FAILED: TestSufficientNativeStack");
+        }
+        return success;
+    }
+
+    // The distance between the buffers leaves out what the callers of the first level use, so a bit more than 128 KB
+    // seem to be left.
+    private static bool CheckRemainingNativeStack(string result)
+    {
+        nint remaining = StackSize - (s_firstBuffer - s_lastBuffer);
+        Console.WriteLine($"{result} with about {remaining / 1024} KB of native stack left");
+        return remaining >= 96 * 1024 && remaining <= 192 * 1024;
+    }
+
+    // Storing the address also keeps LLVM from removing the buffer.
+    private static void RecordBuffer(int depth, void* buffer)
+    {
+        if (depth == 0)
+        {
+            s_firstBuffer = (nint)buffer;
+        }
+        s_lastBuffer = (nint)buffer;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int RecurseWhileSufficientNativeStack(int depth)
+    {
+        Bytes bytes = default;
+        bytes[depth % 4096] = (byte)depth;
+        RecordBuffer(depth, &bytes);
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return depth;
+        }
+
+        int result = RecurseWhileSufficientNativeStack(depth + 1);
+        return bytes[depth % 4096] == (byte)depth ? result : -1;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int StackAllocUntilInsufficient(int depth)
+    {
+        byte* buffer = stackalloc byte[4096];
+        buffer[depth % 4096] = (byte)depth;
+        RecordBuffer(depth, buffer);
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        return StackAllocUntilInsufficient(depth + 1) + buffer[depth % 4096];
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -345,12 +417,13 @@ internal static unsafe class Program
     }
 
     // The runtime function behind "TryEnsureSufficientExecutionStack" on WASM: whether the given shadow stack
-    // pointer is at least 64 KB below the limit. Its argument is the shadow stack that runtime functions expect.
-    [DllImport("*", EntryPoint = "RhpHasSufficientShadowStack")]
+    // pointer is at least 64 KB below the limit (the native stack is sufficient wherever this is called). Its argument
+    // is the shadow stack that runtime functions expect.
+    [DllImport("*", EntryPoint = "RhpHasSufficientExecutionStack")]
     [SuppressGCTransition]
-    private static extern int HasSufficientShadowStack(nint shadowStack);
+    private static extern int HasSufficientExecutionStack(nint shadowStack);
 
-    private static bool IsSufficientStackAt(nint shadowStack) => HasSufficientShadowStack(shadowStack) != 0;
+    private static bool IsSufficientStackAt(nint shadowStack) => HasSufficientExecutionStack(shadowStack) != 0;
 
     // Returns the shadow stack limit.
     private static nint FindLimit()

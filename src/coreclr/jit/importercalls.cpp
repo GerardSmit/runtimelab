@@ -8772,6 +8772,14 @@ void Compiler::considerGuardedDevirtualization(GenTreeCall*            call,
     // from both.
     if (!hasPgoData && (baseClass != NO_CLASS_HANDLE) && JitConfig.JitEnableExactDevirtualization())
     {
+#ifdef TARGET_LLVM
+        // NAOT-LLVM: classes that inherit the same method can share a candidate, which needs fewer type checks.
+        if (considerGuardedDevirtualizationByMethod(call, baseMethod, baseClass, originalContext))
+        {
+            return;
+        }
+
+#endif // TARGET_LLVM
         int maxTypeChecks = min(getGDVMaxTypeChecks(), MAX_GDV_TYPE_CHECKS);
 
         CORINFO_CLASS_HANDLE exactClasses[MAX_GDV_TYPE_CHECKS];

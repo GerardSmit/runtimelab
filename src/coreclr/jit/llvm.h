@@ -209,6 +209,7 @@ enum CallSiteFacts
     CSF_NONE = 0,
     CSF_NO_THROW = 1,
     CSF_NO_VIRTUAL_UNWIND = 1 << 1,
+    CSF_NO_RETURN = 1 << 2,
     CSF_FUNCLET = 1 << 16,
 };
 
@@ -343,6 +344,7 @@ enum class LlvmMemoryRegion : uint8_t
 };
 
 llvm::MDNode* GetMemoryRegionTag(llvm::LLVMContext& context, LlvmMemoryRegion region);
+llvm::MDNode* GetObjectPartTag(llvm::LLVMContext& context, unsigned offset, unsigned size);
 
 class SingleThreadedCompilationContext
 {
@@ -373,7 +375,7 @@ public:
     // Also use the checks that passed, and check the pointer of a loop only on entry, see "ProvenAddressChecks".
     bool ProvenAddressLoopEntry = false;
     // On 32-bit targets, also treat loops that step the address of an access by small steps as bounded, see
-    // "isBoundedLoopWithoutCalls".
+    // "getLoopGcPoll".
     bool BoundedAddressLoops = false;
     // Also align the loops whose calls are on conditional paths, see "AlignTightLoops".
     bool AlignLoopsWithRareCalls = true;
@@ -429,7 +431,7 @@ private:
     BooleanFact m_anyVirtuallyUnwindableCalleesViaLowering = BooleanFact::Unknown;
     bool m_anyReturnsViaLowering = false;
 
-    // Set by "InsertEntryGcPoll" for codegen: this method calls but does not poll on entry.
+    // Set by "InsertEntryGcPoll" for codegen: this method makes calls that no GC poll on entry comes before.
     bool m_disableTailCalls = false;
 
     // Shared between virtual unwind frame insertion and LSSA.
@@ -455,6 +457,7 @@ private:
     JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_hostImportCalls; // Calls to imports the host may not provide.
     JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_arrayLengthLoads; // Loads of an array or string length.
     JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, LlvmMemoryRegion> m_indirRegions; // Known regions of indirections.
+    JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, unsigned> m_loadedObjectSizes; // Least sizes of the objects that loaded references refer to.
     jitstd::vector<PhiPair> m_phiPairs;
     jitstd::vector<std::pair<llvm::CallInst*, llvm::BasicBlock*>> m_tailCalls;
     FunctionInfo* m_functions;
@@ -511,8 +514,11 @@ public:
 
     var_types GetArgTypeForStruct(CORINFO_CLASS_HANDLE structHnd, CorInfoCallConvExtension callConv, structPassingKind* pPassKind);
     var_types GetReturnTypeForStruct(CORINFO_CLASS_HANDLE structHnd, CorInfoCallConvExtension callConv, structPassingKind* pPassKind);
+    CORINFO_CLASS_HANDLE GetLikelyClass(CORINFO_METHOD_HANDLE method, CORINFO_METHOD_HANDLE* pExactMethod);
 
 private:
+    int GetObjectSizeBound(CORINFO_CLASS_HANDLE objClass);
+
     LIR::Range& CurrentRange()
     {
         return *m_currentRange;
@@ -618,10 +624,26 @@ public:
     void AddUnhandledExceptionHandler();
     bool NeedsSingleEntryTryRegions() const;
     void RecordInlineeLocals(InlineInfo* inlineInfo);
+    // Where a loop polls for a GC, see "getLoopGcPoll".
+    struct LoopGcPoll
+    {
+        enum PollKind
+        {
+            None,
+            BackEdges,
+            ZeroStep,  // On the back edges, but only if the value of the local "StepLclNum" is zero.
+            CallBlock, // In "Block", which every iteration that makes a call passes through.
+        };
+        PollKind Kind;
+        unsigned StepLclNum;
+        BasicBlock* Block;
+    };
     void MarkLoopsForGcPolls();
-    bool isBoundedLoopWithoutCalls(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree);
+    BasicBlock* addZeroStepBlock(BasicBlock* block, unsigned stepLclNum);
+    LoopGcPoll getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree);
     void InsertEntryGcPoll();
-    BasicBlock* getEntryGcPollBlock(ArrayStack<BasicBlock*>& callBlocks);
+    BasicBlock* getEntryGcPollBlock(ArrayStack<BasicBlock*>& pollBlocks, FlowGraphDfsTree* dfsTree,
+                                    FlowGraphDominatorTree** pDomTree);
     void Lower();
 
 private:
@@ -639,6 +661,8 @@ private:
     bool tryUnrollSpanHelper(GenTreeCall* callNode);
     void lowerRethrow(GenTreeCall* callNode);
     void lowerIndir(GenTreeIndir* indirNode);
+    void recordFieldObjects(GenTreeIndir* indirNode);
+    void recordLoadedObject(GenTree* loadNode, CORINFO_CLASS_HANDLE objClass);
     void lowerIndirAlignment(GenTreeIndir* indir);
     void lowerStoreBlk(GenTreeBlk* storeBlkNode);
     void lowerArrLength(GenTreeArrCommon* node);
@@ -656,6 +680,7 @@ private:
     void lowerAddressToAddressMode(GenTreeIndir* indir);
     bool isAddressInBounds(GenTree* addr, FieldSeq* fieldSeq, target_size_t offset);
     unsigned getObjectSizeBound(GenTree* obj);
+    unsigned getObjectSizeBound(CORINFO_CLASS_HANDLE objClass);
 
     GenTree* normalizeStructUse(LIR::Use& use, ClassLayout* layout);
 
@@ -849,6 +874,7 @@ private:
     Value* consumeSimdScalarOperand(GenTree* operand, var_types simdBaseType);
     Value* buildSimdCompare(NamedIntrinsic id, var_types simdBaseType, Value* op1Value, Value* op2Value);
     Value* buildSimdAllLanes(Value* maskValue, bool any);
+    Value* buildSimdEquals(var_types simdBaseType, Value* op1Value, Value* op2Value);
     Value* buildSimdHalf(Value* vectorValue, bool upper);
     Value* buildSimdWiden(Value* vectorValue, bool upper, bool isSigned);
     Value* buildSimdConcatWithZero(Value* halfValue);
@@ -879,6 +905,10 @@ public:
                (strcmp(name, (size == 32) ? "Vector256`1" : "Vector512`1") == 0);
     }
     bool SupportsNativeVector128() const;
+    bool IsArm64() const
+    {
+        return m_context->Module.getTargetTriple().isAArch64();
+    }
     bool SupportsVectorFmaEstimate() const;
     bool UsesConsoleWordShuffle() const;
     bool PrefersScalarVectorFallback() const;
@@ -889,7 +919,9 @@ private:
 
     Value* consumeAddressAndEmitNullCheck(GenTreeIndir* indir);
     void emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenTree* indir));
+    Value* buildPointerNearNullTest(Value* pointerValue);
     GenTree* getNullCheckBase(GenTree* addr);
+    bool testsRawPointer(GenTree* addr);
     bool isAddressNullOrValid(GenTree* addr);
     void emitAlignmentCheckForAddress(GenTree* addr, Value* addrValue, unsigned alignment DEBUGARG(GenTree* indir));
     Value* emitAtomicForAddress(GenTree*                             addr,
