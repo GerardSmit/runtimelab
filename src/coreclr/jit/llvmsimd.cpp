@@ -1176,6 +1176,15 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
             assert(isFloating);
             Value* op1Value = simdOp(1);
             Value* op2Value = simdOp(2);
+            if (m_context->Module.getTargetTriple().isAArch64())
+            {
+                // These are "MinNative" and "MaxNative" here, which leave NaNs and the signs of zeros to the instructions of
+                // the target.
+                result = _builder.CreateBinaryIntrinsic((id == NI_PackedSimd_PseudoMin) ? llvm::Intrinsic::minimum
+                                                                                        : llvm::Intrinsic::maximum,
+                                                        op1Value, op2Value);
+                break;
+            }
             Value* condValue = (id == NI_PackedSimd_PseudoMin) ? _builder.CreateFCmpOLT(op2Value, op1Value)
                                                                : _builder.CreateFCmpOLT(op1Value, op2Value);
             result = _builder.CreateSelect(condValue, op2Value, op1Value);
