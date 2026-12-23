@@ -21,6 +21,7 @@
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/Transforms/InstCombine/InstCombine.h"
 #pragma pop_macro("__valid")
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/IR/PatternMatch.h"
@@ -130,6 +131,8 @@ static bool isInCycle(llvm::BasicBlock* block)
     }
     return false;
 }
+
+#include "llvmexceptioncheck.inl"
 
 // A successful faulting read of base on Windows x64 puts it outside the
 // low 64 KiB and below the high reserved address range. Adding a small
@@ -1127,6 +1130,26 @@ void Llvm::Compile()
     generateBlocks();
     generatePhis();
     finalizeTailCalls();
+    if ((m_ehModel == CORINFO_LLVM_EH_EMULATED) && _compiler->opts.OptimizationEnabled())
+    {
+        for (unsigned funcIdx = 0; funcIdx < _compiler->compFuncCount(); funcIdx++)
+        {
+            FunctionInfo& funcInfo = getLlvmFunctionInfoForIndex(funcIdx);
+            if (funcInfo.ExceptionFlagAddress == nullptr)
+            {
+                continue;
+            }
+            if (funcInfo.ExceptionThrownReturnLlvmBlock != nullptr)
+            {
+                removeTailExceptionChecks(funcInfo.ExceptionFlagAddress,
+                                          funcInfo.ExceptionThrownReturnLlvmBlock);
+            }
+            if (auto* address = llvm::dyn_cast<Instruction>(funcInfo.ExceptionFlagAddress))
+            {
+                sinkExceptionFlagAddress(funcInfo.LlvmFunction, address);
+            }
+        }
+    }
     FunctionInfo& root = getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX);
     if (root.HasLoweredIntrinsic && _compiler->opts.OptimizationEnabled() && (_compiler->compHndBBtabCount == 0) &&
         (m_virtualUnwindModel == CILVUM_Precise) && (getShadowFrameSize(ROOT_FUNC_IDX) == TARGET_POINTER_SIZE) &&
