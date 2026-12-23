@@ -12,6 +12,7 @@ using System.Runtime.Intrinsics;
 
 internal static partial class Program
 {
+    private static readonly bool s_isWasm = OperatingSystem.IsBrowser() || OperatingSystem.IsWasi();
     private static int s_failures;
 
     private static int Main()
@@ -23,6 +24,7 @@ internal static partial class Program
         MutualRecursionWithoutPoll();
         ForwardedArguments();
         ThrowingLeafMethods();
+        NullChecks();
         VectorCompares();
 
         Console.WriteLine(s_failures == 0 ? "PASSED" : $"{s_failures} checks FAILED");
@@ -37,6 +39,10 @@ internal static partial class Program
             Console.WriteLine($"FAILED: {test}: {what}");
         }
     }
+
+    // Hides the value of an argument from the optimizer.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static T Opaque<T>(T value) => value;
 
     // A struct with a reference is stored field by field, so that the reference gets a write barrier. Both halves
     // of a "Vector256<T>" are one LLVM vector, which was stored once for each half: at the second half's offset,

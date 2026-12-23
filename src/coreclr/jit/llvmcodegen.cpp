@@ -301,9 +301,10 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
     auto* test = branch && branch->isConditional()
                      ? llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition())
                      : nullptr;
-    bool guarded = test && (test == info.FirstNullCheck) && (test->getPredicate() == llvm::ICmpInst::ICMP_EQ) &&
-                   llvm::isa<llvm::Argument>(test->getOperand(0)) &&
-                   llvm::isa<llvm::ConstantPointerNull>(test->getOperand(1));
+    // The test of a raw pointer is one for the whole null region, see "testsRawPointer".
+    bool guarded = test && (test == info.FirstNullCheck) &&
+                   (!implicitChecks || (test->getPredicate() == llvm::ICmpInst::ICMP_EQ)) &&
+                   llvm::isa<llvm::Argument>(test->getOperand(0));
     if (!guarded && !llvm::isa<llvm::ReturnInst>(prolog->getTerminator()))
         return;
 
@@ -5521,8 +5522,50 @@ void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenT
 //    address. A constant base, as in "Unsafe.Add(ref Unsafe.NullRef<T>(), n)",
 //    is left alone: code can use it to form a byref to an absolute address.
 //
+//    In a sum of native integers either operand can be the pointer, and the
+//    other one can be zero. Only a value that is never a valid address is
+//    certainly the offset: a constant within the null page, and on macOS
+//    ARM64 also a 32-bit index of elements of up to two bytes, since the
+//    kernel keeps the first 4 GiB unmapped there.
+//
 GenTree* Llvm::getNullCheckBase(GenTree* addr)
 {
+    if (testsRawPointer(addr))
+    {
+        auto removeOffset = [&addr](auto isOffset) {
+            if (addr->OperIs(GT_ADD) && !addr->gtOverflow())
+            {
+                GenTree* base = addr->gtGetOp1();
+                GenTree* offset = addr->gtGetOp2();
+                if (isOffset(base))
+                {
+                    std::swap(base, offset);
+                }
+                if (isOffset(offset) && !isOffset(base) && !base->isContained() && !base->IsIntegralConst())
+                {
+                    addr = base;
+                }
+            }
+        };
+
+        const ssize_t limit = static_cast<ssize_t>(_compiler->compMaxUncheckedOffsetForNullObject);
+        removeOffset([limit](GenTree* node) {
+            return node->IsCnsIntOrI() && (-limit <= node->AsIntCon()->IconValue()) &&
+                   (node->AsIntCon()->IconValue() <= limit);
+        });
+
+        const llvm::Triple& triple = m_context->Module.getTargetTriple();
+        if ((triple.getArch() == llvm::Triple::aarch64) && triple.isOSDarwin())
+        {
+            removeOffset([](GenTree* node) {
+                bool isScaled = node->OperIs(GT_LSH) && node->gtGetOp2()->IsIntegralConst(1);
+                GenTree* index = isScaled ? node->gtGetOp1() : node;
+                return index->OperIs(GT_CAST) && varTypeIsInt(index->AsCast()->CastOp()) &&
+                       !(isScaled && index->IsUnsigned());
+            });
+        }
+    }
+
     while (addr->OperIs(GT_ADD) && addr->TypeIs(TYP_BYREF) && !addr->gtOverflow())
     {
         GenTree* base = addr->gtGetOp1();
@@ -5540,11 +5583,36 @@ GenTree* Llvm::getNullCheckBase(GenTree* addr)
     return addr;
 }
 
+//------------------------------------------------------------------------
+// testsRawPointer: Does the null check of a native integer address test the
+// pointer in it, without the offset, for the whole null region?
+//
+// Arguments:
+//    addr - The address of an indirection
+//
+// Return Value:
+//    True if "getNullCheckBase" looks for the pointer, and the pointer is
+//    not taken for null or valid, since it can have any value. The test is
+//    then the same one for all accesses at an offset from the pointer.
+//    False for x64 Windows and Linux, which find small loops over raw
+//    vectors by the tests of their addresses, see "optimizeIntrinsicFrame",
+//    and for WASM, where an access below zero traps.
+//
+bool Llvm::testsRawPointer(GenTree* addr)
+{
+    return addr->TypeIs(TYP_I_IMPL) && !isWasm() && !m_context->ImplicitChecks;
+}
+
 bool Llvm::isAddressNullOrValid(GenTree* addr)
 {
     if (addr->TypeIs(TYP_REF))
     {
         return true;
+    }
+
+    if (testsRawPointer(addr))
+    {
+        return false;
     }
 
     // Weed out transient byrefs that could've been created by "fgMorphField". This is not as easy as it may look

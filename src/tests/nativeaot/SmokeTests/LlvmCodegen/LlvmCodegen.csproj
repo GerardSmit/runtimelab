@@ -12,6 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="LlvmCodegen.cs" />
+    <Compile Include="NullChecks.cs" />
     <Compile Include="VectorCompares.cs" />
   </ItemGroup>
 </Project>

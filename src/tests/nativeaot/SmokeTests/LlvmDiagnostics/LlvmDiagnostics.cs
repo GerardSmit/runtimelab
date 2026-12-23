@@ -38,8 +38,8 @@ internal static class Program
                     Console.WriteLine((ulong)(delegate*<void>)&SampleLoop);
                     return 0;
                 case "fault":
-                    // A non-null pointer in the unmapped low page takes a hardware fault.
-                    return ReadAddress((int*)1);
+                    // A pointer to the unmapped low pages takes a hardware fault above the addresses that count as null.
+                    return ReadAddress((int*)0x8000);
                 case "overflow":
                     return Recurse(0);
                 case "shadowoverflow":
