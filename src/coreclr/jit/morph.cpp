@@ -3187,6 +3187,13 @@ GenTree* Compiler::fgMorphIndexAddr(GenTreeIndexAddr* indexAddr)
         groupArrayRefWithElemOffset = false;
     }
 #endif
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: the target triple decides the architecture, not the build of the JIT. In a loop, LLVM hoists
+    // "arrRef + elemOffset" and scales the index in the access. Elsewhere, several arrays with the same index can
+    // share "index + elemOffset".
+    groupArrayRefWithElemOffset =
+        m_llvm->IsArm64() && compCurBB->HasFlag(BBF_BACKWARD_JUMP) && !varTypeIsStruct(elemTyp);
+#endif // TARGET_LLVM
     bool groupArrayRefWithIndex = false;
 #if defined(TARGET_RISCV64)
     groupArrayRefWithIndex = true;

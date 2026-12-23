@@ -896,6 +896,10 @@ public:
                (strcmp(name, (size == 32) ? "Vector256`1" : "Vector512`1") == 0);
     }
     bool SupportsNativeVector128() const;
+    bool IsArm64() const
+    {
+        return m_context->Module.getTargetTriple().isAArch64();
+    }
     bool SupportsVectorFmaEstimate() const;
     bool UsesConsoleWordShuffle() const;
     bool PrefersScalarVectorFallback() const;
