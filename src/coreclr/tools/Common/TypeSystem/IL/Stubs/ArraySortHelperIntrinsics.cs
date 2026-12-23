@@ -12,11 +12,20 @@ namespace Internal.IL.Stubs
     /// </summary>
     public static class ArraySortHelperIntrinsics
     {
+        public static bool IsDefaultHelperMethod(MethodDesc method)
+            => method.Name == "Sort"u8
+                && method.OwningType.GetTypeDefinition() is MetadataType helper
+                && helper.Name == "DefaultHelper"u8
+                && helper.ContainingType is MetadataType owningType
+                && (owningType.Name == "ArraySortHelper`1"u8 || owningType.Name == "ArraySortHelper`2"u8)
+                && owningType.Namespace == "System.Collections.Generic"u8;
+
         /// <summary>
-        /// Generates the body of CreateArraySortHelper that returns a GenericArraySortHelper, which calls
-        /// IComparable&lt;T&gt;.CompareTo directly. Returns null to keep the body of the class library.
+        /// Generates the body of ArraySortHelper.DefaultHelper.Sort that calls the same method of
+        /// GenericArraySortHelper, which calls IComparable&lt;T&gt;.CompareTo directly. Returns null to keep the body of
+        /// the class library.
         /// </summary>
-        public static MethodIL EmitCreateArraySortHelper(MethodDesc target)
+        public static MethodIL EmitDefaultHelperMethod(MethodDesc target)
         {
             // We expect the method to be fully instantiated
             Debug.Assert(!target.IsTypicalMethodDefinition);
@@ -37,10 +46,24 @@ namespace Internal.IL.Stubs
             MetadataType helperType = target.Context.SystemModule.GetKnownType("System.Collections.Generic"u8,
                 instantiation.Length == 1 ? "GenericArraySortHelper`1"u8 : "GenericArraySortHelper`2"u8);
 
+            MethodDesc helperMethod = null;
+            foreach (MethodDesc method in helperType.MakeInstantiatedType(instantiation).GetMethods())
+            {
+                if (!method.Signature.IsStatic && (method.Name == target.Name))
+                {
+                    Debug.Assert(helperMethod == null && method.Signature.Length == target.Signature.Length);
+                    helperMethod = method;
+                }
+            }
+
             ILEmitter emitter = new ILEmitter();
             var codeStream = emitter.NewCodeStream();
 
-            codeStream.Emit(ILOpcode.newobj, emitter.NewToken(helperType.MakeInstantiatedType(instantiation).GetParameterlessConstructor()));
+            // The methods do not use the instance, but the compiler removes the instance methods of a class without any.
+            codeStream.Emit(ILOpcode.newobj, emitter.NewToken(helperMethod.OwningType.GetParameterlessConstructor()));
+            for (int i = 1; i <= target.Signature.Length; i++)
+                codeStream.EmitLdArg(i);
+            codeStream.Emit(ILOpcode.call, emitter.NewToken(helperMethod));
             codeStream.Emit(ILOpcode.ret);
 
             return emitter.Link(target);
