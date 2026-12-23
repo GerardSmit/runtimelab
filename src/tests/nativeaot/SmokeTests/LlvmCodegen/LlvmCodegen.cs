@@ -24,6 +24,14 @@ internal static partial class Program
         MutualRecursionWithoutPoll();
         ForwardedArguments();
         ThrowingLeafMethods();
+        EarlyExits();
+        ArgumentChecks();
+        if (!s_isWasm)
+        {
+            // WASM only guarantees tail calls with a proposal that the generated code does not use.
+            ExplicitTailCalls();
+        }
+
         NullChecks();
         VectorCompares();
 

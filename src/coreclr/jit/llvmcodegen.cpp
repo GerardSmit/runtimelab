@@ -27,6 +27,7 @@
 #include "llvm/IR/Verifier.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/IntrinsicsX86.h"
@@ -35,6 +36,8 @@
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/SetVector.h"
+#include "llvm/Analysis/CFG.h"
+#include "llvm/Analysis/InlineCost.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/CodeExtractor.h"
@@ -1025,6 +1028,299 @@ static bool sinkShadowStackOverflowCheck(
 }
 
 //------------------------------------------------------------------------
+// splitEarlyExits: Move the code that a recursive method runs after its
+// early exits into a function of its own.
+//
+// Arguments:
+//    llvmFunc - The function of the method, which has no exception handlers
+//
+// Return Value:
+//    The function with the moved code, or null if nothing was moved.
+//
+// Notes:
+//    A method that calls itself more than once, like one that visits a tree
+//    or sorts by dividing, exits early in at least half of its calls ("if
+//    (node == null) return"). These calls still save the registers that the
+//    rest of the method uses: LLVM merges all returns of a function, and
+//    then cannot move the saves behind the tests. With the rest elsewhere,
+//    the method is only the tests and the exits, which LLVM inlines into the
+//    recursive calls, so that they only call to do the actual work.
+//
+static Function* splitEarlyExits(Function* llvmFunc)
+{
+    if (llvmFunc->hasFnAttribute(llvm::Attribute::NoInline))
+    {
+        return nullptr;
+    }
+
+    const unsigned maxInstructions = 16;
+    const unsigned maxExitBlocks = 3;
+    const unsigned maxParameters = 8;
+
+    struct EarlyExit
+    {
+        llvm::BranchInst* Branch;
+        unsigned SuccessorIndex;
+        llvm::SmallVector<llvm::BasicBlock*, 3> Blocks;
+    };
+
+    unsigned instructionCount = 0;
+    auto isCheap = [&](llvm::BasicBlock* block) {
+        for (Instruction& inst : *block)
+        {
+            if (inst.mayHaveSideEffects() || llvm::isa<llvm::AllocaInst>(inst) || (++instructionCount > maxInstructions))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    // An exit returns or throws, maybe after some jumps.
+    auto findExit = [&](llvm::BranchInst* branch, unsigned successorIndex, EarlyExit* exit) {
+        *exit = {branch, successorIndex, {}};
+        llvm::BasicBlock* block = branch->getSuccessor(successorIndex);
+        while ((block != nullptr) && (exit->Blocks.size() < maxExitBlocks))
+        {
+            exit->Blocks.push_back(block);
+            if (llvm::isa<llvm::UnreachableInst>(block->getTerminator()))
+            {
+                return block->size() <= maxInstructions;
+            }
+            if (!isCheap(block))
+            {
+                return false;
+            }
+            if (llvm::isa<llvm::ReturnInst>(block->getTerminator()))
+            {
+                return true;
+            }
+            block = block->getUniqueSuccessor();
+        }
+        return false;
+    };
+
+    // Find the tests on entry, and the block after the last one that can return.
+    llvm::SmallVector<llvm::BasicBlock*, 8> tests;
+    llvm::SmallVector<EarlyExit, 4> exits;
+    size_t testCount = 0;
+    size_t exitCount = 0;
+    llvm::BasicBlock* rest = nullptr;
+    for (llvm::BasicBlock* block = &llvmFunc->getEntryBlock(); (block != nullptr) && isCheap(block);)
+    {
+        tests.push_back(block);
+        llvm::BasicBlock* next = block->getUniqueSuccessor();
+        auto* branch = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
+        if ((next == nullptr) && (branch != nullptr))
+        {
+            EarlyExit exit;
+            unsigned exitIndex = 0;
+            unsigned countBefore = instructionCount;
+            if (!findExit(branch, 0, &exit))
+            {
+                instructionCount = countBefore;
+                exitIndex = 1;
+                if (!findExit(branch, 1, &exit))
+                {
+                    break;
+                }
+            }
+            next = branch->getSuccessor(1 - exitIndex);
+            exits.push_back(exit);
+            if (llvm::isa<llvm::ReturnInst>(exit.Blocks.back()->getTerminator()))
+            {
+                testCount = tests.size();
+                exitCount = exits.size();
+                rest = next;
+            }
+        }
+        block = ((next != nullptr) && (next->getSinglePredecessor() == block)) ? next : nullptr;
+    }
+    if (rest == nullptr)
+    {
+        return nullptr;
+    }
+    tests.resize(testCount);
+    exits.resize(exitCount);
+
+    // With one call on each path, only the last call exits early, and LLVM may turn the recursion into a loop.
+    llvm::SmallVector<llvm::CallInst*, 4> calls;
+    for (llvm::User* user : llvmFunc->users())
+    {
+        auto* call = llvm::dyn_cast<llvm::CallInst>(user);
+        if ((call != nullptr) && (call->getCalledOperand() == llvmFunc) && (call->getFunction() == llvmFunc))
+        {
+            calls.push_back(call);
+        }
+    }
+    bool callsAgain = llvm::any_of(calls, [&](llvm::CallInst* call) {
+        return llvm::any_of(calls, [&](llvm::CallInst* other) {
+            return llvm::isPotentiallyReachable(call->getNextNode(), other);
+        });
+    });
+    if (!callsAgain)
+    {
+        return nullptr;
+    }
+
+    // The rest gets what the tests read from memory as parameters and computes other values again.
+    llvm::SmallPtrSet<llvm::BasicBlock*, 8> testSet(tests.begin(), tests.end());
+    llvm::SmallSetVector<Instruction*, 8> usedValues;
+    for (llvm::BasicBlock* block : llvm::reverse(tests))
+    {
+        for (Instruction& inst : llvm::reverse(*block))
+        {
+            bool isUsed = llvm::any_of(inst.users(), [&](llvm::User* user) {
+                auto* userInst = llvm::cast<Instruction>(user);
+                return !testSet.contains(userInst->getParent()) ||
+                       (usedValues.contains(userInst) && !userInst->mayReadFromMemory());
+            });
+            if (isUsed)
+            {
+                usedValues.insert(&inst);
+            }
+        }
+    }
+    llvm::SmallVector<Type*, 8> parameterTypes(llvmFunc->getFunctionType()->params());
+    llvm::SmallVector<Value*, 8> arguments;
+    for (llvm::Argument& argument : llvmFunc->args())
+    {
+        arguments.push_back(&argument);
+    }
+    for (Instruction* inst : usedValues)
+    {
+        if (inst->mayReadFromMemory())
+        {
+            parameterTypes.push_back(inst->getType());
+            arguments.push_back(inst);
+        }
+    }
+    if (parameterTypes.size() > maxParameters)
+    {
+        return nullptr;
+    }
+
+    // The callee of a guaranteed tail call needs the prototype of the caller.
+    const bool hasMustTailCall = llvm::any_of(*llvmFunc, [](llvm::BasicBlock& block) {
+        return block.getTerminatingMustTailCall() != nullptr;
+    });
+    if (hasMustTailCall && (parameterTypes.size() != llvmFunc->arg_size()))
+    {
+        return nullptr;
+    }
+
+    // The rest of the method may also get to the exits, so the tests get copies.
+    llvm::LLVMContext& context = llvmFunc->getContext();
+    const llvm::RemapFlags remapFlags = llvm::RF_IgnoreMissingLocals | llvm::RF_NoModuleLevelChanges;
+    for (EarlyExit& exit : exits)
+    {
+        llvm::BasicBlock* pred = exit.Branch->getParent();
+        llvm::BasicBlock* copy = llvm::BasicBlock::Create(context, "exit", llvmFunc);
+        llvm::ValueToValueMapTy map;
+        exit.Branch->setSuccessor(exit.SuccessorIndex, copy);
+        for (llvm::BasicBlock* block : exit.Blocks)
+        {
+            for (Instruction& inst : *block)
+            {
+                if (auto* phi = llvm::dyn_cast<llvm::PHINode>(&inst))
+                {
+                    Value* value = phi->getIncomingValueForBlock(pred);
+                    Value* mappedValue = map.lookup(value);
+                    map[phi] = (mappedValue != nullptr) ? mappedValue : value;
+                }
+                else if (!inst.isTerminator() || (block == exit.Blocks.back()))
+                {
+                    Instruction* clone = inst.clone();
+                    clone->insertInto(copy, copy->end());
+                    llvm::RemapInstruction(clone, map, remapFlags);
+                    map[&inst] = clone;
+                }
+            }
+            pred = block;
+        }
+        exit.Blocks.front()->removePredecessor(exit.Branch->getParent());
+        testSet.insert(copy);
+    }
+    llvm::EliminateUnreachableBlocks(*llvmFunc);
+
+    auto* restType = FunctionType::get(llvmFunc->getReturnType(), parameterTypes, /* isVarArg */ false);
+    Function* restFunc = Function::Create(restType, Function::InternalLinkage, llvmFunc->getName() + "$rest");
+    llvmFunc->getParent()->getFunctionList().insertAfter(llvmFunc->getIterator(), restFunc);
+    restFunc->copyAttributesFrom(llvmFunc);
+    restFunc->setVisibility(llvm::GlobalValue::DefaultVisibility);
+    restFunc->addFnAttr(llvm::Attribute::NoInline);
+    restFunc->setSubprogram(llvmFunc->getSubprogram());
+    llvmFunc->setSubprogram(nullptr);
+
+    llvm::BasicBlock* entry = llvm::BasicBlock::Create(context, "entry", restFunc);
+    Instruction* entryJump = llvm::BranchInst::Create(rest, entry);
+    for (llvm::BasicBlock& block : llvm::make_early_inc_range(*llvmFunc))
+    {
+        if (!testSet.contains(&block))
+        {
+            block.removeFromParent();
+            block.insertInto(restFunc);
+        }
+    }
+    rest->replacePhiUsesWith(tests.back(), entry);
+
+    llvm::ValueToValueMapTy map;
+    for (size_t i = 0; i < arguments.size(); i++)
+    {
+        map[arguments[i]] = restFunc->getArg(static_cast<unsigned>(i));
+    }
+    for (llvm::BasicBlock* block : tests)
+    {
+        for (Instruction& inst : *block)
+        {
+            entryJump->cloneDebugInfoFrom(&inst);
+            if (usedValues.contains(&inst) && !inst.mayReadFromMemory())
+            {
+                Instruction* clone = inst.clone();
+                clone->insertBefore(entryJump->getIterator());
+                map[&inst] = clone;
+            }
+        }
+    }
+    for (Instruction& inst : llvm::instructions(restFunc))
+    {
+        llvm::RemapInstruction(&inst, map, remapFlags);
+        for (llvm::DbgVariableRecord& record : llvm::filterDbgVars(inst.getDbgRecordRange()))
+        {
+            llvm::SmallVector<Value*, 4> values(record.location_ops());
+            for (Value* value : values)
+            {
+                if (Value* mappedValue = map.lookup(value))
+                {
+                    record.replaceVariableLocationOp(value, mappedValue);
+                }
+                else if (llvm::isa<Instruction>(value) && (llvm::cast<Instruction>(value)->getFunction() == llvmFunc))
+                {
+                    record.setKillLocation();
+                    break;
+                }
+            }
+        }
+    }
+
+    // The debug information describes the rest of the method. The tests have none, so once they are part of a caller,
+    // they belong to the line of the call.
+    for (Instruction& inst : llvm::instructions(llvmFunc))
+    {
+        inst.setDebugLoc(llvm::DebugLoc());
+        inst.dropDbgRecords();
+    }
+
+    llvm::BasicBlock* callBlock = llvm::BasicBlock::Create(context, "rest", llvmFunc);
+    tests.back()->getTerminator()->replaceSuccessorWith(rest, callBlock);
+    llvm::CallInst* call = llvm::CallInst::Create(restFunc, arguments, "", callBlock);
+    call->setCallingConv(restFunc->getCallingConv());
+    call->setAttributes(restFunc->getAttributes().removeFnAttributes(context));
+    call->setTailCallKind(hasMustTailCall ? llvm::CallInst::TCK_MustTail : llvm::CallInst::TCK_Tail);
+    llvm::ReturnInst::Create(context, call->getType()->isVoidTy() ? nullptr : call, callBlock);
+    return restFunc;
+}
+
+//------------------------------------------------------------------------
 // splitHugeFunction: Move the code of a function with very many blocks into
 // functions of its own, each with a part of the blocks.
 //
@@ -1219,9 +1515,24 @@ void Llvm::Compile()
     if (root.BoundedLoopBody && m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86_64)
         splitVectorRecurrence(root.BoundedLoopBody);
 
+    // Without precise unwind frames, stack traces have the names that the browser gives to the functions, and it only
+    // knows the functions of the methods.
+    Function* bodyFunc = root.LlvmFunction;
+    if (_compiler->opts.OptimizationEnabled() && (_compiler->opts.compCodeOpt != Compiler::SMALL_CODE) &&
+        (_compiler->compHndBBtabCount == 0) && !_compiler->opts.IsReversePInvoke() &&
+        (m_virtualUnwindModel == CILVUM_Precise))
+    {
+        if (Function* restFunc = splitEarlyExits(root.LlvmFunction))
+        {
+            JITDUMPEXEC(displayValue(restFunc));
+            assert(!llvm::verifyFunction(*restFunc, &llvm::errs()));
+            bodyFunc = restFunc;
+        }
+    }
+
     if ((_compiler->compHndBBtabCount == 0) && m_context->Module.getTargetTriple().isWasm())
     {
-        splitHugeFunction(root.LlvmFunction);
+        splitHugeFunction(bodyFunc);
     }
 
     displayGeneratedCode();
