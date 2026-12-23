@@ -81,7 +81,7 @@ try
              'Exceptions', 'UnitTests', 'Reflection', 'DynamicGenerics', 'FrameworkStrings/Baseline',
              'StackTraceMetadata', 'Preinitialization', 'LlvmDiagnostics', 'LlvmCodegen', 'LlvmCodegen/ShadowStackStaleRoots',
              'LlvmCodegen/SufficientExecutionStack', 'LlvmCodegen/DefaultSort', 'LlvmCodegen/NativeExceptionUnwind',
-             'LlvmCodegen/ThreadData')
+             'LlvmCodegen/GuardedDevirtualization', 'LlvmCodegen/ThreadData')
     {
         Test-NativeProject $Project
     }

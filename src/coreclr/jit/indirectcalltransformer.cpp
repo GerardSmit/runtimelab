@@ -947,7 +947,15 @@ private:
             }
             GenTree* store = m_compiler->gtNewTempStore(thisTemp, newThisObj);
 
+#ifdef TARGET_LLVM
+            // NAOT-LLVM: a shared candidate without a type check can get an object of any class that inherits the
+            // method.
+            const bool isAnyInheritingClass = inlineInfo->guardedClassIsShared &&
+                                              ((m_origCall->gtCallMoreFlags & GTF_CALL_M_GUARDED_DEVIRT_EXACT) != 0);
+            if ((clsHnd != NO_CLASS_HANDLE) && !isAnyInheritingClass)
+#else
             if (clsHnd != NO_CLASS_HANDLE)
+#endif // TARGET_LLVM
             {
                 m_compiler->lvaSetClass(thisTemp, clsHnd, true);
             }

@@ -8310,6 +8310,14 @@ public:
                                          CORINFO_CLASS_HANDLE    baseClass,
                                          CORINFO_CONTEXT_HANDLE* pContextHandle);
 
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: guards the methods that a call with a complete set of classes can reach, see "targetllvm.cpp".
+    bool considerGuardedDevirtualizationByMethod(GenTreeCall*           call,
+                                                 CORINFO_METHOD_HANDLE  baseMethod,
+                                                 CORINFO_CLASS_HANDLE   baseClass,
+                                                 CORINFO_CONTEXT_HANDLE context);
+#endif // TARGET_LLVM
+
     bool isCompatibleMethodGDV(GenTreeCall* call, CORINFO_METHOD_HANDLE gdvTarget);
 
     void addGuardedDevirtualizationCandidate(GenTreeCall*            call,

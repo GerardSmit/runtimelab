@@ -600,6 +600,11 @@ struct InlineCandidateInfo : public HandleHistogramProfileCandidateInfo
     CORINFO_RESOLVED_TOKEN guardedMethodUnboxedResolvedToken; // hMethod is the unboxed entry; token data is used by R2R
     unsigned               likelihood;
 
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: classes other than "guardedClassHandle" also reach this exact GDV candidate.
+    bool guardedClassIsShared = false;
+#endif // TARGET_LLVM
+
     CORINFO_METHOD_INFO methInfo;
 
     // the logical IL caller of this inlinee.
