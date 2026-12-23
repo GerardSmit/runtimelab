@@ -103,6 +103,11 @@ namespace System.Linq
                     ThrowHelper.ThrowNoElementsException();
                 }
 
+                if (System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated) // NAOT-LLVM: vectorized
+                {
+                    return MemoryExtensions.Min(span);
+                }
+
                 value = span[0];
                 for (int i = 1; (uint)i < (uint)span.Length; i++)
                 {
