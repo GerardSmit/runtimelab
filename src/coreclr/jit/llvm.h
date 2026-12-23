@@ -835,6 +835,7 @@ private:
         return m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86;
     }
     llvm::Align getAddressAlignment(GenTree* addr);
+    llvm::Align getBlockAlignment(GenTreeBlk* blk);
     void setLocalFieldAccessAlignment(Value* lclAddrValue, unsigned lclOffs, Instruction* loadOrStore);
 #ifdef FEATURE_SIMD
     void buildCnsVec(GenTreeVecCon* node);
