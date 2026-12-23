@@ -317,7 +317,7 @@ void ThreadStore::SuspendAllThreads(bool waitForGCEvent)
         }
     }
 
-#if defined(TARGET_ARM) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(FEATURE_LLVM_WEAK_ORDERING) // NAOT-LLVM
+#if defined(TARGET_ARM) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(FEATURE_LLVM_WEAK_ORDERING) || defined(FEATURE_WASM_MANAGED_THREADS) // NAOT-LLVM: the host of WASM can be weakly ordered
     // Flush the store buffers on all CPUs, to ensure that all changes made so far are seen
     // by the GC threads. This only matters on weak memory ordered processors as
     // the strong memory ordered processors wouldn't have reordered the relevant writes.
@@ -346,7 +346,13 @@ void ThreadStore::ResumeAllThreads(bool waitForGCEvent)
         minipal_memory_barrier_process_wide();
 #endif //TARGET_ARM || TARGET_ARM64 || TARGET_LOONGARCH64
 
+#ifdef FEATURE_WASM_MANAGED_THREADS
+    // NAOT-LLVM: WASM cannot flush the other CPUs. Instead, a thread that sees the flag cleared also sees all changes
+    // made before, see "ThreadStore::IsTrapThreadsRequested".
+    __atomic_fetch_and(&RhpTrapThreads, ~(uint32_t)TrapThreadsFlags::TrapThreads, __ATOMIC_RELEASE);
+#else
     RhpTrapThreads &= ~(uint32_t)TrapThreadsFlags::TrapThreads;
+#endif
     GCHeapUtilities::GetGCHeap()->SetSuspensionPending(false);
 
     RhpSuspendingThread = NULL;
