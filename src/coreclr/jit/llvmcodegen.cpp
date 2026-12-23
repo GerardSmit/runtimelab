@@ -4443,11 +4443,16 @@ void Llvm::buildStoreInd(GenTreeStoreInd* storeIndOp)
     Value* addrValue = consumeAddressAndEmitNullCheck(storeIndOp);
     Value* dataValue = consumeValue(storeIndOp->Data(), storeLlvmType);
 
-    // A write barrier helper performs the store on our behalf. Order preceding writes before the call.
-    if ((wbf != GCInfo::WBF_NoBarrier) && storeIndOp->IsVolatile() && orderedVolatileAccesses())
+    // A write barrier helper performs the store on our behalf, as a release store where order matters. Only the checked
+    // one of native targets uses a plain store for a destination outside the GC heap ("RhpCheckedAssignRef"), so order
+    // preceding writes before its call.
+#ifndef TARGET_WASM
+    if ((wbf != GCInfo::WBF_NoBarrier) && (wbf != GCInfo::WBF_BarrierUnchecked) && storeIndOp->IsVolatile() &&
+        orderedVolatileAccesses())
     {
         _builder.CreateFence(llvm::AtomicOrdering::Release);
     }
+#endif
 
     switch (wbf)
     {
