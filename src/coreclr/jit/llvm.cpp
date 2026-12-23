@@ -13,9 +13,11 @@
 #pragma warning (disable : 4267)
 #include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/AsmParser/Parser.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/InstIterator.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/Support/CodeGen.h"
@@ -28,6 +30,7 @@
 // PAL annotations collide with identifiers in the standard library.
 #pragma push_macro("__valid")
 #undef __valid
+#include <map>
 #include <mutex>
 #pragma pop_macro("__valid")
 
@@ -1489,6 +1492,370 @@ static void RestrictUnpolledTailCalls(SingleThreadedCompilationContext** context
     }
 }
 
+//------------------------------------------------------------------------
+// IsCallInMachineCode: Is the given instruction a call once compiled?
+//
+// Arguments:
+//    call - The call instruction
+//
+// Return Value:
+//    False for intrinsics that do not become calls of library functions.
+//
+static bool IsCallInMachineCode(const llvm::CallBase& call)
+{
+    switch (call.getIntrinsicID())
+    {
+        case llvm::Intrinsic::not_intrinsic:
+        case llvm::Intrinsic::pow:
+        case llvm::Intrinsic::powi:
+        case llvm::Intrinsic::exp:
+        case llvm::Intrinsic::exp2:
+        case llvm::Intrinsic::exp10:
+        case llvm::Intrinsic::log:
+        case llvm::Intrinsic::log2:
+        case llvm::Intrinsic::log10:
+        case llvm::Intrinsic::sin:
+        case llvm::Intrinsic::cos:
+        case llvm::Intrinsic::sincos:
+        case llvm::Intrinsic::tan:
+        case llvm::Intrinsic::asin:
+        case llvm::Intrinsic::acos:
+        case llvm::Intrinsic::atan:
+        case llvm::Intrinsic::atan2:
+        case llvm::Intrinsic::sinh:
+        case llvm::Intrinsic::cosh:
+        case llvm::Intrinsic::tanh:
+            return true;
+
+        case llvm::Intrinsic::memcpy:
+        case llvm::Intrinsic::memmove:
+        case llvm::Intrinsic::memset:
+            return !llvm::isa<llvm::ConstantInt>(llvm::cast<llvm::MemIntrinsic>(call).getLength());
+
+        default:
+            return false;
+    }
+}
+
+//------------------------------------------------------------------------
+// CanMustTailFrom: Can the backend lower a "musttail" call of a function
+// with the prototype of the given one?
+//
+// Arguments:
+//    function - The caller
+//
+// Return Value:
+//    False if the call could fail to lower, or if the function is not one
+//    that benefits from it.
+//
+static bool CanMustTailFrom(const Function& function)
+{
+    if (function.hasPersonalityFn() || function.isVarArg() || function.hasFnAttribute(llvm::Attribute::Naked) ||
+        function.hasFnAttribute(llvm::Attribute::OptimizeNone) ||
+        function.hasFnAttribute(llvm::Attribute::AlwaysInline))
+    {
+        return false;
+    }
+
+    if ((function.getCallingConv() != llvm::CallingConv::C) && (function.getCallingConv() != llvm::CallingConv::Fast))
+    {
+        return false;
+    }
+
+    const llvm::AttributeList attributes = function.getAttributes();
+    for (llvm::Attribute::AttrKind kind :
+         {llvm::Attribute::StructRet, llvm::Attribute::ByVal, llvm::Attribute::ByRef, llvm::Attribute::InReg,
+          llvm::Attribute::InAlloca, llvm::Attribute::Preallocated, llvm::Attribute::SwiftSelf,
+          llvm::Attribute::SwiftAsync, llvm::Attribute::SwiftError, llvm::Attribute::StackAlignment})
+    {
+        if (attributes.hasAttrSomewhere(kind))
+        {
+            return false;
+        }
+    }
+
+    const llvm::Triple&     triple     = function.getParent()->getTargetTriple();
+    const llvm::DataLayout& dataLayout = function.getParent()->getDataLayout();
+
+    auto isScalarOfAtMost = [&](Type* type, unsigned bits) {
+        return type->isSingleValueType() && !type->isScalableTy() && (dataLayout.getTypeSizeInBits(type) <= bits);
+    };
+
+    // A return value that does not fit in registers takes a hidden buffer in the frame of the caller.
+    Type* returnType = function.getReturnType();
+    if (!returnType->isVoidTy() && !isScalarOfAtMost(returnType, 128))
+    {
+        return false;
+    }
+
+    for (const llvm::Argument& argument : function.args())
+    {
+        if (argument.getType()->isScalableTy())
+        {
+            return false;
+        }
+
+        // Windows x64 passes larger values by the address of a copy in the frame of the caller.
+        if (triple.isOSWindows() && triple.isX86_64() && !isScalarOfAtMost(argument.getType(), 64))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+//------------------------------------------------------------------------
+// FindNoReturnCalls: Find the calls of a function whose only calls never
+// return and can be made from a stub with the prototype of the function.
+//
+// Arguments:
+//    function - The function
+//    calls    - [out] The calls, in the order of the blocks
+//
+// Return Value:
+//    False if the function needs a stack frame anyway.
+//
+static bool FindNoReturnCalls(Function& function, llvm::SmallVectorImpl<llvm::CallInst*>& calls)
+{
+    // The check of the shadow stack can be disabled by making its branch constant, which leaves its failure call
+    // in a block that is never reached.
+    llvm::SmallPtrSet<llvm::BasicBlock*, 32> reachable;
+    llvm::SmallVector<llvm::BasicBlock*, 16> worklist{&function.getEntryBlock()};
+    while (!worklist.empty())
+    {
+        llvm::BasicBlock* block = worklist.pop_back_val();
+        if (!reachable.insert(block).second)
+        {
+            continue;
+        }
+
+        auto* branch = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
+        if ((branch != nullptr) && branch->isConditional())
+        {
+            if (auto* condition = llvm::dyn_cast<llvm::ConstantInt>(branch->getCondition()))
+            {
+                worklist.push_back(branch->getSuccessor(condition->isZero() ? 1 : 0));
+                continue;
+            }
+        }
+        llvm::append_range(worklist, llvm::successors(block));
+    }
+
+    for (llvm::BasicBlock& block : function)
+    {
+        if (block.getTerminatingMustTailCall() != nullptr)
+        {
+            return false;
+        }
+        if (!reachable.contains(&block))
+        {
+            continue;
+        }
+
+        for (Instruction& instruction : block)
+        {
+            auto* anyCall = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if ((anyCall == nullptr) || !IsCallInMachineCode(*anyCall))
+            {
+                continue;
+            }
+
+            auto* call = llvm::dyn_cast<llvm::CallInst>(anyCall);
+            if ((call == nullptr) || (call->getCalledFunction() == nullptr) || call->hasOperandBundles())
+            {
+                return false;
+            }
+
+            Instruction* next = call->getNextNode();
+            while (llvm::isa<llvm::DbgInfoIntrinsic>(next))
+            {
+                next = next->getNextNode();
+            }
+            if (!llvm::isa<llvm::UnreachableInst>(next))
+            {
+                return false;
+            }
+
+            // The stub gets the first argument from its caller, and repeats the others.
+            for (unsigned i = 0; i < call->arg_size(); i++)
+            {
+                llvm::Value* argument = call->getArgOperand(i);
+                if (llvm::isa<llvm::Constant>(argument))
+                {
+                    continue;
+                }
+
+                // Only a pointer into the shadow stack of the caller is known to outlive the frame of the caller.
+                if ((i != 0) || function.arg_empty() || (argument->getType() != function.getArg(0)->getType()) ||
+                    !argument->getType()->isPointerTy() ||
+                    (llvm::getUnderlyingObject(argument, /* MaxLookup */ 0) != function.getArg(0)))
+                {
+                    return false;
+                }
+            }
+
+            calls.push_back(call);
+        }
+    }
+
+    return !calls.empty();
+}
+
+//------------------------------------------------------------------------
+// TailCallNoReturnCalls: Leave the methods whose only calls never return,
+// such as calls of throw helpers, with jumps, so that they need no stack
+// frame.
+//
+// LLVM removes or merges the return after a plain tail call that does not
+// return, so the calls have to be "musttail", which takes a callee with the
+// prototype of the caller. Each such call goes to a stub with that prototype,
+// which calls the helper. A method records itself in its frame on the shadow
+// stack before the call, from which stack traces are built, so they still
+// have the method. The unwinder continues at the caller of the method, which
+// has nothing to run in the method itself. Debuggers do not see the frame of
+// the method on the native stack.
+//
+// Arguments:
+//    module - The module
+//
+static void TailCallNoReturnCalls(Module& module)
+{
+    // Backends for 32-bit targets can fail to lower a "musttail" call.
+    if (!module.getTargetTriple().isAArch64() && !module.getTargetTriple().isX86_64())
+    {
+        return;
+    }
+
+    // Stubs are added to the module during the traversal and must not be visited.
+    llvm::SmallVector<Function*, 0> functions;
+    for (Function& function : module)
+    {
+        if (!function.isDeclaration() && CanMustTailFrom(function))
+        {
+            functions.push_back(&function);
+        }
+    }
+
+    // Keyed by everything that the stub depends on. The map is only used for lookups.
+    std::map<llvm::SmallVector<const void*, 16>, Function*> stubs;
+
+    for (Function* function : functions)
+    {
+        llvm::SmallVector<llvm::CallInst*, 8> calls;
+        if (!FindNoReturnCalls(*function, calls))
+        {
+            continue;
+        }
+
+        llvm::LLVMContext& context = module.getContext();
+        FunctionType*      type    = function->getFunctionType();
+
+        // The extension of the return value is part of what a tail call has to agree on.
+        llvm::AttributeList returnExtension;
+        for (llvm::Attribute::AttrKind kind : {llvm::Attribute::SExt, llvm::Attribute::ZExt})
+        {
+            if (function->hasRetAttribute(kind))
+            {
+                returnExtension = returnExtension.addRetAttribute(context, kind);
+            }
+        }
+
+        llvm::SmallVector<llvm::Attribute, 8> stubAttributes;
+        for (llvm::StringRef name : {"frame-pointer", "target-cpu", "tune-cpu", "target-features"})
+        {
+            if (function->hasFnAttribute(name))
+            {
+                stubAttributes.push_back(function->getFnAttribute(name));
+            }
+        }
+        if (function->hasFnAttribute(llvm::Attribute::UWTable))
+        {
+            stubAttributes.push_back(function->getFnAttribute(llvm::Attribute::UWTable));
+        }
+
+        for (llvm::CallInst* call : calls)
+        {
+            Function* helper           = call->getCalledFunction();
+            bool      forwardsArgument = (call->arg_size() != 0) && !llvm::isa<llvm::Constant>(call->getArgOperand(0));
+
+            llvm::SmallVector<const void*, 16> key{helper, type,
+                                                   reinterpret_cast<const void*>(
+                                                       static_cast<uintptr_t>(function->getCallingConv())),
+                                                   reinterpret_cast<const void*>(static_cast<uintptr_t>(call->getCallingConv())),
+                                                   call->getAttributes().getRawPointer(),
+                                                   returnExtension.getRawPointer()};
+            for (llvm::Attribute attribute : stubAttributes)
+            {
+                key.push_back(attribute.getRawPointer());
+            }
+            for (unsigned i = 0; i < call->arg_size(); i++)
+            {
+                key.push_back(((i == 0) && forwardsArgument) ? nullptr : call->getArgOperand(i));
+            }
+
+            Function*& stub = stubs[key];
+            if (stub == nullptr)
+            {
+                stub = Function::Create(type, Function::InternalLinkage, helper->getName() + ".tail", &module);
+                stub->setCallingConv(function->getCallingConv());
+                stub->setAttributes(returnExtension);
+                stub->addFnAttr(llvm::Attribute::Cold);
+                stub->addFnAttr(llvm::Attribute::NoReturn);
+                stub->addFnAttr(llvm::Attribute::NoInline);
+                for (llvm::Attribute attribute : stubAttributes)
+                {
+                    stub->addFnAttr(attribute);
+                }
+
+                llvm::IRBuilder<> builder(llvm::BasicBlock::Create(context, "", stub));
+                llvm::SmallVector<llvm::Value*, 8> arguments(call->args());
+                if (forwardsArgument)
+                {
+                    arguments[0] = stub->getArg(0);
+                }
+                llvm::CallInst* helperCall = builder.CreateCall(helper, arguments);
+                helperCall->setCallingConv(call->getCallingConv());
+                helperCall->setAttributes(call->getAttributes());
+                builder.CreateUnreachable();
+            }
+
+            llvm::SmallVector<llvm::Value*, 16> arguments;
+            for (llvm::Argument& parameter : function->args())
+            {
+                arguments.push_back(llvm::PoisonValue::get(parameter.getType()));
+            }
+            if (forwardsArgument)
+            {
+                arguments[0] = call->getArgOperand(0);
+            }
+
+            llvm::Instruction* unreachable = call->getParent()->getTerminator();
+            llvm::IRBuilder<>  builder(unreachable);
+            builder.SetCurrentDebugLocation(call->getDebugLoc());
+            llvm::CallInst* jump = builder.CreateCall(stub, arguments);
+            jump->setCallingConv(function->getCallingConv());
+            jump->setAttributes(returnExtension);
+            jump->setTailCallKind(llvm::CallInst::TCK_MustTail);
+            if (type->getReturnType()->isVoidTy())
+            {
+                builder.CreateRetVoid();
+            }
+            else
+            {
+                builder.CreateRet(jump);
+            }
+
+            unreachable->eraseFromParent();
+            if (!call->getType()->isVoidTy())
+            {
+                call->replaceAllUsesWith(llvm::PoisonValue::get(call->getType()));
+            }
+            call->eraseFromParent();
+        }
+    }
+}
+
 // Returns true on success. On failure, writes a message naming the module file to "errorBuffer" (NUL-terminated).
 static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* context, const char* methodOrder,
                                             char* errorBuffer, int errorBufferSize)
@@ -1505,6 +1872,7 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     if (!module.getTargetTriple().isWasm())
     {
         context->InlineRuntimeHelpers();
+        TailCallNoReturnCalls(module);
     }
     context->AlignTightLoops();
     if (methodOrder != nullptr)
