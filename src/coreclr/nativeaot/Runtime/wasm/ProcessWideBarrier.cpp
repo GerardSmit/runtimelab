@@ -12,8 +12,9 @@
 //   every GC poll of managed code call "RhpGcPoll".
 // - A thread in cooperative mode fences in "RhpGcPoll" and records the barrier number it saw.
 // - A thread in preemptive mode runs no managed code. It released its accesses with the switch to preemptive
-//   mode and fences when it switches back (see "Thread::EnterCooperativeModeForTrapCheck"), so it counts as
-//   having passed the barrier.
+//   mode. When it switches back, it stores its mode and then reads the trap flag, both sequentially consistent
+//   (see "Thread::EnterCooperativeModeForTrapCheck"): either the caller sees the switch and waits for the thread,
+//   or the thread sees the flag and with it what the caller wrote before. So it counts as having passed the barrier.
 // - The caller waits until every other thread has passed the barrier.
 //
 // Each thread's accesses are thus split by a full fence at a point between the start and the end of the
@@ -66,7 +67,7 @@ bool Thread::HasPassedProcessWideBarrier(uint64_t barrier)
     }
 
     // In preemptive mode, or not started yet (TOP_OF_STACK_MARKER).
-    return __atomic_load_n(&m_pTransitionFrame, __ATOMIC_ACQUIRE) != NULL;
+    return __atomic_load_n(&m_pTransitionFrame, __ATOMIC_SEQ_CST) != NULL;
 }
 
 void MemoryBarrierProcessWideAtGcPolls()

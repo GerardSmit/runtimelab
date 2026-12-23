@@ -39,6 +39,7 @@ public static partial class Program
         Run(nameof(WarnOnBlockingWait), WarnOnBlockingWait);
         Run(nameof(StackLimitsOnOtherThreads), StackLimitsOnOtherThreads);
         Run(nameof(EnterCooperativeModeWhileCompacting), EnterCooperativeModeWhileCompacting);
+        Run(nameof(MemoryBarrierOrdersStoreAndLoad), MemoryBarrierOrdersStoreAndLoad);
         Run(nameof(VolatileFieldsOfPackedStructs), VolatileFieldsOfPackedStructs);
         Run(nameof(VolatileFieldOfPackedLocal), VolatileFieldOfPackedLocal);
         Run(nameof(VolatileBlockOperations), VolatileBlockOperations);

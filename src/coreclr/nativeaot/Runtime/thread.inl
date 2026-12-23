@@ -177,12 +177,22 @@ inline void VolatileStoreWithoutBarrier(PInvokeTransitionFrame** frameRef, PInvo
 // check goes through here, so the store is ordered before the check the same way on each of them.
 FORCEINLINE void Thread::EnterCooperativeModeForTrapCheck()
 {
+#ifdef FEATURE_WASM_MANAGED_THREADS
+    // NAOT-LLVM: this thread stores its mode and then reads the trap flag. The suspending thread sets the flag and then
+    // reads the mode of this one ("ThreadStore::SuspendAllThreads"). One of the two must see what the other one stored,
+    // or the GC takes a running thread for a stopped one. No host, x64 included, keeps a plain store before a later
+    // plain load, so on both sides both accesses are sequentially consistent: they have one order that all threads
+    // agree on, in which the last of the two stores comes before the load that follows it. This is cheaper than a
+    // fence, which each return from native code would execute.
+    __atomic_store_n(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr, __ATOMIC_SEQ_CST);
+#else
     VolatileStoreWithoutBarrier(&m_pTransitionFrame, (PInvokeTransitionFrame*)nullptr);
 #if defined(FEATURE_LLVM_MANAGED_THREADS) && !defined(HOST_WINDOWS)
     // NAOT-LLVM: Windows orders this store against the trap flag read with
-    // FlushProcessWriteBuffers on the suspending thread. WASM must fence here.
+    // FlushProcessWriteBuffers on the suspending thread. Other targets must fence here.
     PalMemoryBarrier();
 #endif
+#endif // FEATURE_WASM_MANAGED_THREADS
 }
 
 FORCEINLINE void Thread::InlineReversePInvokeReturn(ReversePInvokeFrame* pFrame)

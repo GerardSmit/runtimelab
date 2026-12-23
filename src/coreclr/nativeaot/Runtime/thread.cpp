@@ -148,7 +148,12 @@ bool Thread::CacheTransitionFrameForSuspend()
     // It may temporarily set the frame to NULL when checking the trap flag, but will revert.
     // We can safely return true here and ache the frame.
     // Make sure compiler emits only one read.
+#ifdef FEATURE_WASM_MANAGED_THREADS
+    // NAOT-LLVM: ordered after the store of the trap flag, see "EnterCooperativeModeForTrapCheck".
+    PInvokeTransitionFrame* temp = __atomic_load_n(&m_pTransitionFrame, __ATOMIC_SEQ_CST);
+#else
     PInvokeTransitionFrame* temp = VolatileLoadWithoutBarrier(&m_pTransitionFrame);
+#endif
     if (temp == NULL)
         return false;
 
