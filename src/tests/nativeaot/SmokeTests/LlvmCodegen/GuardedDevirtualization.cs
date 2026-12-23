@@ -5,9 +5,15 @@
 // against the classes that exist. Classes that inherit the same method can share one direct call, and then the code of
 // that call must not assume which of those classes the receiver has. The implementations are marked for inlining, as
 // calls that cannot be inlined are not expanded.
+//
+// Calls of equality comparers for strings are guarded with a guess, the comparer that the collections use by default.
+// Every other comparer must still get the call.
 
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 internal static class Program
 {
@@ -23,6 +29,13 @@ internal static class Program
         TestGenericBase();
         TestDistinctMethods();
         TestStructToString();
+        TestStringDictionary();
+        TestNullKeys();
+        TestReferenceKeys();
+        TestContravariantComparer();
+        TestStringSets();
+        TestCollidingStrings();
+        TestComparerCalls();
 
         return s_success ? 100 : 1;
     }
@@ -487,5 +500,298 @@ internal static class Program
         }
         CheckThrowsOnNull(() => CallObjectToString(null), "object.ToString");
         CheckThrowsOnNull(() => CallInterfaceToString(null), "IText.ToString");
+    }
+
+    // Compares only the first character.
+    private sealed class FirstCharComparer : IEqualityComparer<string>
+    {
+        public int Calls;
+
+        public bool Equals(string x, string y)
+        {
+            Calls++;
+            return (x.Length == 0 || y.Length == 0) ? x.Length == y.Length : x[0] == y[0];
+        }
+
+        public int GetHashCode(string value)
+        {
+            Calls++;
+            return value.Length == 0 ? 0 : value[0];
+        }
+    }
+
+    // A string with the same contents that is a different object, unless it is empty.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string Copy(string value) => new string(value.ToCharArray());
+
+    private static void TestStringDictionary()
+    {
+        CheckStringDictionary(new Dictionary<string, int>(), EqualityComparer<string>.Default, false, false, "default");
+        CheckStringDictionary(new Dictionary<string, int>(StringComparer.Ordinal), StringComparer.Ordinal,
+            false, false, "Ordinal");
+        CheckStringDictionary(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
+            StringComparer.OrdinalIgnoreCase, true, false, "OrdinalIgnoreCase");
+
+        FirstCharComparer firstChar = new FirstCharComparer();
+        CheckStringDictionary(new Dictionary<string, int>(firstChar), firstChar, false, true, "FirstChar");
+        Check(firstChar.Calls > 0, true, "FirstChar calls");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CheckStringDictionary(Dictionary<string, int> dictionary,
+        IEqualityComparer<string> comparer, bool ignoresCase, bool firstCharOnly, string name)
+    {
+        Check<object>(dictionary.Comparer, comparer, $"{name} Comparer");
+
+        dictionary.Add(Copy("alpha"), 1);
+        dictionary.Add(Copy("bravo"), 2);
+        dictionary.Add(Copy(""), 3);
+        Check(dictionary.TryAdd(Copy("alpha"), 4), false, $"{name} TryAdd");
+
+        Check(dictionary.TryGetValue(Copy("alpha"), out int value) ? value : -1, 1, $"{name} present");
+        Check(dictionary.TryGetValue(Copy("bravo"), out value) ? value : -1, 2, $"{name} second present");
+        Check(dictionary.TryGetValue(Copy(""), out value) ? value : -1, 3, $"{name} empty");
+        Check(dictionary.ContainsKey(Copy("zulus")), false, $"{name} absent");
+        Check(dictionary.ContainsKey(Copy("zu")), false, $"{name} absent of another length");
+        Check(dictionary.ContainsKey(Copy("ALPHA")), ignoresCase, $"{name} other case");
+        Check(dictionary.ContainsKey(Copy("axxxx")), firstCharOnly, $"{name} same first character");
+
+        dictionary[Copy("alpha")] = 5;
+        Check(dictionary[Copy("alpha")], 5, $"{name} overwrite");
+        Check(dictionary.Count, 3, $"{name} Count");
+
+        Check(dictionary.Remove(Copy("zulus")), false, $"{name} Remove absent");
+        Check(dictionary.Remove(Copy("alpha")), true, $"{name} Remove");
+        Check(dictionary.ContainsKey(Copy("alpha")), false, $"{name} removed");
+        Check(dictionary.Remove(Copy("")), true, $"{name} Remove empty");
+        Check(dictionary.ContainsKey(Copy("")), false, $"{name} removed empty");
+        Check(dictionary.Count, 1, $"{name} Count after Remove");
+        Check<object>(dictionary.Comparer, comparer, $"{name} Comparer after use");
+    }
+
+    private static void TestNullKeys()
+    {
+        CheckNullKey(new Dictionary<string, int>(), "default");
+        CheckNullKey(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase), "OrdinalIgnoreCase");
+        CheckNullKey(new Dictionary<string, int>(new FirstCharComparer()), "FirstChar");
+
+        HashSet<string> set = new HashSet<string> { Copy("alpha") };
+        Check(set.Contains(null), false, "HashSet null absent");
+        Check(set.Add(null), true, "HashSet Add null");
+        Check(set.Add(null), false, "HashSet Add null again");
+        Check(set.Contains(null), true, "HashSet null");
+        Check(set.Contains(Copy("")), false, "HashSet null is not empty");
+        Check(set.Remove(null), true, "HashSet Remove null");
+        Check(set.Count, 1, "HashSet Count");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CheckNullKey(Dictionary<string, int> dictionary, string name)
+    {
+        dictionary.Add(Copy("alpha"), 1);
+        try
+        {
+            dictionary.TryGetValue(null, out _);
+            Console.WriteLine($"FAILED: {name} null key: no ArgumentNullException");
+            s_success = false;
+        }
+        catch (ArgumentNullException)
+        {
+        }
+    }
+
+    private sealed class Key
+    {
+        private readonly int _id;
+
+        public Key(int id) => _id = id;
+
+        public override bool Equals(object obj) => obj is Key other && other._id == _id;
+
+        public override int GetHashCode() => _id;
+    }
+
+    private static void TestReferenceKeys()
+    {
+        Dictionary<object, int> objects = new Dictionary<object, int>
+        {
+            { Copy("alpha"), 1 }, { new Key(1), 2 }, { 1, 3 }, { typeof(string), 4 }
+        };
+        Check(objects[Copy("alpha")], 1, "object key string");
+        Check(objects[new Key(1)], 2, "object key Key");
+        Check(objects[1], 3, "object key int");
+        Check(objects[typeof(string)], 4, "object key Type");
+        Check(objects.ContainsKey(Copy("ALPHA")), false, "object key absent string");
+        Check(objects.ContainsKey(new Key(2)), false, "object key absent Key");
+
+        Dictionary<Type, int> types = new Dictionary<Type, int> { { typeof(int), 1 }, { typeof(string), 2 } };
+        Check(types[typeof(int)], 1, "Type key int");
+        Check(types[typeof(string)], 2, "Type key string");
+        Check(types.ContainsKey(typeof(object)), false, "Type key absent");
+
+        Dictionary<Key, int> keys = new Dictionary<Key, int> { { new Key(1), 1 }, { new Key(2), 2 } };
+        Check(keys[new Key(1)], 1, "Key 1");
+        Check(keys[new Key(2)], 2, "Key 2");
+        Check(keys.ContainsKey(new Key(3)), false, "Key absent");
+        Check(keys.Remove(new Key(1)), true, "Key Remove");
+        Check(keys.ContainsKey(new Key(1)), false, "Key removed");
+    }
+
+    private sealed class LengthComparer : IEqualityComparer<object>
+    {
+        public new bool Equals(object x, object y) => ((string)x).Length == ((string)y).Length;
+
+        public int GetHashCode(object value) => ((string)value).Length;
+    }
+
+    private static void TestContravariantComparer()
+    {
+        LengthComparer comparer = new LengthComparer();
+        Dictionary<string, int> dictionary = new Dictionary<string, int>(comparer) { { Copy("alpha"), 1 } };
+        Check(dictionary.TryGetValue(Copy("zulus"), out int value) ? value : -1, 1, "contravariant present");
+        Check(dictionary.ContainsKey(Copy("zu")), false, "contravariant absent");
+        Check<object>(dictionary.Comparer, comparer, "contravariant Comparer");
+    }
+
+    private static void TestStringSets()
+    {
+        CheckStringSet(new HashSet<string>(), false, "HashSet");
+        CheckStringSet(new HashSet<string>(StringComparer.OrdinalIgnoreCase), true, "HashSet ignoring case");
+        CheckConcurrentDictionary(new ConcurrentDictionary<string, int>(), false, "ConcurrentDictionary");
+        CheckConcurrentDictionary(new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase), true,
+            "ConcurrentDictionary ignoring case");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CheckStringSet(HashSet<string> set, bool ignoresCase, string name)
+    {
+        Check(set.Add(Copy("alpha")), true, $"{name} Add");
+        Check(set.Add(Copy("alpha")), false, $"{name} Add again");
+        Check(set.Contains(Copy("alpha")), true, $"{name} present");
+        Check(set.Contains(Copy("zulus")), false, $"{name} absent");
+        Check(set.Contains(Copy("ALPHA")), ignoresCase, $"{name} other case");
+        Check(set.Remove(Copy("alpha")), true, $"{name} Remove");
+        Check(set.Contains(Copy("alpha")), false, $"{name} removed");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CheckConcurrentDictionary(ConcurrentDictionary<string, int> dictionary, bool ignoresCase,
+        string name)
+    {
+        Check(dictionary.TryAdd(Copy("alpha"), 1), true, $"{name} TryAdd");
+        Check(dictionary.TryAdd(Copy("alpha"), 2), false, $"{name} TryAdd again");
+        Check(dictionary.TryGetValue(Copy("alpha"), out int value) ? value : -1, 1, $"{name} present");
+        Check(dictionary.ContainsKey(Copy("zulus")), false, $"{name} absent");
+        Check(dictionary.ContainsKey(Copy("ALPHA")), ignoresCase, $"{name} other case");
+        Check(dictionary.TryRemove(Copy("alpha"), out _), true, $"{name} TryRemove");
+        Check(dictionary.ContainsKey(Copy("alpha")), false, $"{name} removed");
+    }
+
+    // String.GetNonRandomizedHashCode for lengths that are a multiple of four. If it differs from the library's method,
+    // the strings below do not collide, and the collections never switch to randomized hashing.
+    private static int NonRandomizedHashCode(string value)
+    {
+        ReadOnlySpan<uint> data = MemoryMarshal.Cast<char, uint>(value.AsSpan());
+        uint hash1 = (5381 << 16) + 5381;
+        uint hash2 = hash1;
+        for (int i = 0; i < data.Length; i += 2)
+        {
+            hash1 = Mix(hash1) ^ data[i];
+            hash2 = Mix(hash2) ^ data[i + 1];
+        }
+        return (int)(hash1 + (hash2 * 1566083941));
+    }
+
+    private static uint Mix(uint hash) => ((hash << 5) | (hash >> 27)) + hash;
+
+    // Strings of eight characters that differ in the first one. The fifth and sixth characters are solved for, so that
+    // the first lane of the hash ends at zero; the second lane only sees characters that all the strings share.
+    private static string CollidingString(int index)
+    {
+        char[] chars = { (char)('A' + index), 'b', 'c', 'd', '\0', '\0', 'g', 'h' };
+        Span<uint> data = MemoryMarshal.Cast<char, uint>(chars.AsSpan());
+        data[2] = Mix(Mix((5381 << 16) + 5381) ^ data[0]);
+        return new string(chars);
+    }
+
+    private static void TestCollidingStrings()
+    {
+        // More than HashHelpers.HashCollisionThreshold, so that the collections switch to randomized hashing.
+        const int Count = 110;
+
+        Dictionary<string, int> dictionary = new Dictionary<string, int> { { Copy("alpha"), -1 } };
+        HashSet<string> set = new HashSet<string> { Copy("alpha") };
+        int hashCode = NonRandomizedHashCode(CollidingString(0));
+        for (int i = 0; i < Count; i++)
+        {
+            string key = CollidingString(i);
+            Check(NonRandomizedHashCode(key), hashCode, "collision");
+            dictionary.Add(key, i);
+            Check(set.Add(key), true, "colliding Add");
+        }
+
+        for (int i = 0; i < Count; i++)
+        {
+            Check(dictionary.TryGetValue(CollidingString(i), out int value) ? value : -1, i, "colliding key");
+            Check(set.Contains(CollidingString(i)), true, "colliding element");
+        }
+        string absent = CollidingString(Count);
+        Check(NonRandomizedHashCode(absent), hashCode, "absent collision");
+        Check(dictionary.ContainsKey(absent), false, "absent colliding key");
+        Check(set.Contains(absent), false, "absent colliding element");
+
+        Check(dictionary[Copy("alpha")], -1, "key added before the collisions");
+        Check(set.Contains(Copy("alpha")), true, "element added before the collisions");
+        Check(dictionary.Remove(CollidingString(0)), true, "Remove colliding key");
+        Check(dictionary.ContainsKey(CollidingString(0)), false, "removed colliding key");
+        Check(set.Remove(CollidingString(0)), true, "Remove colliding element");
+        Check(set.Contains(CollidingString(0)), false, "removed colliding element");
+        Check<object>(dictionary.Comparer, EqualityComparer<string>.Default, "Comparer after collisions");
+        Check<object>(set.Comparer, EqualityComparer<string>.Default, "HashSet Comparer after collisions");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool AreEqual<T>(IEqualityComparer<T> comparer, T first, T second) => comparer.Equals(first, second);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Hash<T>(IEqualityComparer<T> comparer, T value) => comparer.GetHashCode(value);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool AreEqualStrings(IEqualityComparer<string> comparer, string first, string second) =>
+        comparer.Equals(first, second);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int HashString(IEqualityComparer<string> comparer, string value) => comparer.GetHashCode(value);
+
+    private static void TestComparerCalls()
+    {
+        IEqualityComparer<string> strings = EqualityComparer<string>.Default;
+        Check(AreEqual(strings, Copy("alpha"), Copy("alpha")), true, "default equal");
+        Check(AreEqual(strings, Copy("alpha"), Copy("ALPHA")), false, "default unequal");
+        Check(AreEqual(strings, null, null), true, "default nulls");
+        Check(AreEqual(strings, Copy("alpha"), null), false, "default null");
+        Check(Hash(strings, Copy("alpha")), "alpha".GetHashCode(), "default hash");
+        Check(AreEqualStrings(strings, Copy("alpha"), Copy("alpha")), true, "default equal, not shared");
+        Check(AreEqualStrings(strings, Copy("alpha"), Copy("ALPHA")), false, "default unequal, not shared");
+        Check(HashString(strings, Copy("alpha")), "alpha".GetHashCode(), "default hash, not shared");
+
+        FirstCharComparer firstChar = new FirstCharComparer();
+        Check(AreEqual<string>(firstChar, Copy("alpha"), Copy("axxxx")), true, "FirstChar equal");
+        Check(Hash<string>(firstChar, Copy("alpha")), 'a', "FirstChar hash");
+        Check(AreEqualStrings(firstChar, Copy("alpha"), Copy("axxxx")), true, "FirstChar equal, not shared");
+        Check(HashString(firstChar, Copy("alpha")), 'a', "FirstChar hash, not shared");
+        Check(firstChar.Calls, 4, "FirstChar direct calls");
+
+        Check(AreEqual(EqualityComparer<object>.Default, new Key(1), new Key(1)), true, "object equal");
+        Check(Hash(EqualityComparer<object>.Default, new Key(7)), 7, "object hash");
+        Check(AreEqual(EqualityComparer<Key>.Default, new Key(1), new Key(2)), false, "Key unequal");
+        Check(Hash(EqualityComparer<Key>.Default, new Key(7)), 7, "Key hash");
+
+        CheckThrowsOnNull(() => AreEqual<string>(null, "alpha", "alpha"), "string Equals");
+        CheckThrowsOnNull(() => Hash<string>(null, "alpha"), "string GetHashCode");
+        CheckThrowsOnNull(() => AreEqualStrings(null, "alpha", "alpha"), "string Equals, not shared");
+        CheckThrowsOnNull(() => HashString(null, "alpha"), "string GetHashCode, not shared");
+        CheckThrowsOnNull(() => AreEqual<Key>(null, new Key(1), new Key(1)), "Key Equals");
+        CheckThrowsOnNull(() => Hash<Key>(null, new Key(1)), "Key GetHashCode");
     }
 }

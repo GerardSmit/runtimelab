@@ -841,6 +841,11 @@ int Llvm::GetCompactAllocationSize(void* handle)
     return CallEEApi<EEAI_GetCompactAllocationSize, int>(m_pEECorInfo, handle);
 }
 
+CORINFO_CLASS_HANDLE Llvm::GetLikelyClass(CORINFO_METHOD_HANDLE method, CORINFO_METHOD_HANDLE* pExactMethod)
+{
+    return CallEEApi<EEAI_GetLikelyClass, CORINFO_CLASS_HANDLE>(m_pEECorInfo, method, pExactMethod);
+}
+
 int Llvm::GetSymbolOffset(void* handle)
 {
     return CallEEApi<EEAI_GetSymbolOffset, int>(m_pEECorInfo, handle);

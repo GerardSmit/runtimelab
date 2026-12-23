@@ -8311,7 +8311,7 @@ public:
                                          CORINFO_CONTEXT_HANDLE* pContextHandle);
 
 #ifdef TARGET_LLVM
-    // NAOT-LLVM: guards the methods that a call with a complete set of classes can reach, see "targetllvm.cpp".
+    // NAOT-LLVM: guards the methods that a call can reach or likely reaches, see "targetllvm.cpp".
     bool considerGuardedDevirtualizationByMethod(GenTreeCall*           call,
                                                  CORINFO_METHOD_HANDLE  baseMethod,
                                                  CORINFO_CLASS_HANDLE   baseClass,

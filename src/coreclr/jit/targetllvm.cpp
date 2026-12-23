@@ -70,7 +70,7 @@ ABIPassingInformation LlvmClassifier::Classify(Compiler*    comp,
 
 //------------------------------------------------------------------------
 // considerGuardedDevirtualizationByMethod: expand a call with a known set of classes by the methods that can be
-//    called, when some of the classes share a method.
+//    called, when some of the classes share a method, and a call without such a set by the method of a likely class.
 //
 // Arguments:
 //    call       - potential guarded devirtualization candidate
@@ -96,7 +96,31 @@ bool Compiler::considerGuardedDevirtualizationByMethod(GenTreeCall*           ca
     CORINFO_CLASS_HANDLE classes[maxClasses];
     const int            numClasses = info.compCompHnd->getExactClasses(baseClass, maxClasses, classes);
 
-    // Unknown classes, or nothing to share.
+    if ((numClasses < 0) && (maxTypeChecks > 0) && (compCodeOpt() != SMALL_CODE))
+    {
+        CORINFO_DEVIRTUALIZATION_INFO dvInfo;
+        dvInfo.objClass                    = m_llvm->GetLikelyClass(baseMethod, &dvInfo.virtualMethod);
+        dvInfo.context                     = nullptr;
+        dvInfo.pResolvedTokenVirtualMethod = nullptr;
+
+        if ((dvInfo.objClass == NO_CLASS_HANDLE) || !info.compCompHnd->resolveVirtualMethod(&dvInfo))
+        {
+            return false;
+        }
+
+        // All other classes still make the original call.
+        const unsigned likelihood = 70;
+        addGuardedDevirtualizationCandidate(call, dvInfo.devirtualizedMethod, dvInfo.objClass,
+                                            dvInfo.tokenLookupContext,
+                                            info.compCompHnd->getMethodAttribs(dvInfo.devirtualizedMethod),
+                                            info.compCompHnd->getClassAttribs(dvInfo.objClass), likelihood,
+                                            &dvInfo.instParamLookup, baseMethod,
+                                            &dvInfo.resolvedTokenDevirtualizedMethod,
+                                            &dvInfo.resolvedTokenDevirtualizedUnboxedMethod);
+        return true;
+    }
+
+    // Nothing to share.
     if (numClasses <= 1)
     {
         return false;

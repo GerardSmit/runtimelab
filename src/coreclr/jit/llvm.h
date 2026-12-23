@@ -511,6 +511,7 @@ public:
 
     var_types GetArgTypeForStruct(CORINFO_CLASS_HANDLE structHnd, CorInfoCallConvExtension callConv, structPassingKind* pPassKind);
     var_types GetReturnTypeForStruct(CORINFO_CLASS_HANDLE structHnd, CorInfoCallConvExtension callConv, structPassingKind* pPassKind);
+    CORINFO_CLASS_HANDLE GetLikelyClass(CORINFO_METHOD_HANDLE method, CORINFO_METHOD_HANDLE* pExactMethod);
 
 private:
     LIR::Range& CurrentRange()

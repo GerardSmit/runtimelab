@@ -88,6 +88,33 @@ namespace Internal.JitInterface
             return name;
         }
 
+        // The class of the object that a call of "ftn" most likely gets, when there are too many classes to check for each
+        // one, and the method of that class's own interface that the call stands for.
+        [UnmanagedCallersOnly]
+        private static CORINFO_CLASS_STRUCT_* getLikelyClass(IntPtr thisHandle, CORINFO_METHOD_STRUCT_* ftn, CORINFO_METHOD_STRUCT_** exactMethod)
+        {
+            CorInfoImpl _this = GetThis(thisHandle);
+            MethodDesc method = _this.HandleToObject(ftn);
+            ModuleDesc systemModule = method.Context.SystemModule;
+            *exactMethod = null;
+
+            // The collections of the framework wrap the default comparer of strings, the most common keys, in a class of
+            // their own. They call it from generic code that all reference types share.
+            if (method.OwningType is not { IsInterface: true, Instantiation: { Length: 1 } instantiation } ||
+                !(instantiation[0].IsString || instantiation[0].IsCanonicalDefinitionType(CanonicalFormKind.Specific)) ||
+                systemModule.GetType("System.Collections.Generic"u8, "IEqualityComparer`1"u8, throwIfNotFound: false) is not MetadataType comparerInterface ||
+                method.OwningType.GetTypeDefinition() != comparerInterface ||
+                systemModule.GetType("System.Collections.Generic"u8, "NonRandomizedStringEqualityComparer"u8, throwIfNotFound: false)?
+                    .GetNestedType("OrdinalComparer"u8) is not MetadataType likelyClass)
+            {
+                return null;
+            }
+
+            InstantiatedType stringInterface = comparerInterface.MakeInstantiatedType(method.Context.GetWellKnownType(WellKnownType.String));
+            *exactMethod = _this.ObjectToHandle(stringInterface.FindMethodOnTypeWithMatchingTypicalMethod(method));
+            return _this.ObjectToHandle(likelyClass);
+        }
+
         [UnmanagedCallersOnly]
         public static byte* getMangledMethodName(IntPtr thisHandle, CORINFO_METHOD_STRUCT_* ftn)
         {
@@ -701,6 +728,7 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_GetSymbolOffset] = (delegate* unmanaged<IntPtr, void*, int>)&getSymbolOffset;
             jitImports[(int)EEApiId.EEAI_GetArrayInitializationData] = (delegate* unmanaged<IntPtr, CORINFO_FIELD_STRUCT_*, uint, uint, void*>)&getArrayInitializationDataForElements;
             jitImports[(int)EEApiId.EEAI_GetCompactAllocationSize] = (delegate* unmanaged<IntPtr, void*, int>)&getCompactAllocationSize;
+            jitImports[(int)EEApiId.EEAI_GetLikelyClass] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_METHOD_STRUCT_**, CORINFO_CLASS_STRUCT_*>)&getLikelyClass;
             jitImports[(int)EEApiId.EEAI_Count] = (void*)0x1234;
 
 #if DEBUG
