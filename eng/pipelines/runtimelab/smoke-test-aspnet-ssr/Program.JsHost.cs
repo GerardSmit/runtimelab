@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 #if JS_HOST || WASI_HOST
-using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,14 +29,12 @@ internal static partial class Program
 #else
         builder.WebHost.UseWasiHttpServer();
 #endif
-        // TODO-LLVM: replaces the antiforgery service, whose data protection needs AES, which WASI and the browser build lack;
-        // remove once they support it. See issue #537.
-        builder.Services.AddSingleton<IAntiforgery, NoAntiforgery>();
         builder.Services.AddRouting();
         builder.Services.AddRazorComponents();
 
         WebApplication app = builder.Build();
-        app.MapRazorComponents<App>().DisableAntiforgery();
+        app.UseAntiforgery();
+        app.MapRazorComponents<App>();
         // Minimal API endpoints: a request body, and a response flushed in chunks.
         app.MapGet("/api/hello", context => context.Response.WriteAsync("Hello from a minimal API"));
         app.MapPost("/api/echo", async context =>

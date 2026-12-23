@@ -23,6 +23,9 @@ $Tests = @(
     @{ name = 'System.Linq.Tests'; target_os = 'browser'; engine = 'Chrome'; project = 'System.Linq/tests/System.Linq.Tests.csproj' }
     @{ name = 'System.Collections.Specialized.Tests'; target_os = 'browser'; engine = 'Chrome'; project = 'System.Collections.Specialized/tests/System.Collections.Specialized.Tests.csproj' }
     @{ name = 'System.Diagnostics.StackTrace.Tests'; target_os = 'browser'; engine = 'Chrome'; project = 'System.Diagnostics.StackTrace/tests/System.Diagnostics.StackTrace.Tests.csproj' }
+    # NAOT-LLVM: the managed AES of the WebAssembly targets.
+    @{ name = 'System.Security.Cryptography.Aes.Tests'; target_os = 'browser'; engine = 'NodeJS'; project = 'System.Security.Cryptography/tests/AesTests/System.Security.Cryptography.Aes.Tests.csproj' }
+    @{ name = 'System.Security.Cryptography.Aes.Tests'; target_os = 'wasi'; engine = 'wasmtime'; project = 'System.Security.Cryptography/tests/AesTests/System.Security.Cryptography.Aes.Tests.csproj' }
     # NAOT-LLVM: the System.Net suites which need no server.
     @{ name = 'System.Net.Primitives.Functional.Tests'; target_os = 'browser'; engine = 'NodeJS'; project = 'System.Net.Primitives/tests/FunctionalTests/System.Net.Primitives.Functional.Tests.csproj' }
     @{ name = 'System.Net.Http.Unit.Tests'; target_os = 'browser'; engine = 'NodeJS'; project = 'System.Net.Http/tests/UnitTests/System.Net.Http.Unit.Tests.csproj' }

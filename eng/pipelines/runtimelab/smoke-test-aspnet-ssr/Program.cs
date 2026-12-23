@@ -2,8 +2,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Text;
-using Microsoft.AspNetCore.Antiforgery;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Http;
@@ -23,14 +24,14 @@ internal static class Program
         WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
         builder.Services.AddSingleton<InProcessServer>();
         builder.Services.AddSingleton<IServer>(sp => sp.GetRequiredService<InProcessServer>());
-        // TODO-LLVM: replaces the antiforgery service, whose data protection needs AES, which WASI and the browser build lack;
-        // remove once they support it. See issue #537.
-        builder.Services.AddSingleton<IAntiforgery, NoAntiforgery>();
+        // The keys for the antiforgery tokens stay in memory: the application answers all requests itself, and ends.
+        builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddRouting();
         builder.Services.AddRazorComponents();
 
         WebApplication app = builder.Build();
-        app.MapRazorComponents<App>().DisableAntiforgery();
+        app.UseAntiforgery();
+        app.MapRazorComponents<App>();
         await app.StartAsync();
         Console.WriteLine("started");
 
@@ -41,6 +42,7 @@ internal static class Program
         Console.WriteLine($"{slow.status} {slow.body}");
         (int status, string body) missing = await server.GetAsync("/missing");
         Console.WriteLine($"{missing.status} {missing.body}");
+        bool formOk = await CheckFormAsync(server);
         await app.StopAsync();
 
         bool ok = hello.status == 200
@@ -50,30 +52,40 @@ internal static class Program
             && hello.body.Contains("<li>gamma &lt;b&gt; &amp; escaped &lt;9&gt;</li>")
             && slow.status == 200 && slow.body.Contains("Delay finished")
             && slow.body.Contains("Loading...")
-            && missing.status == 404;
+            && missing.status == 404
+            && formOk;
 
         Console.WriteLine(ok ? "PASSED" : "FAILED");
         return ok ? 100 : 1;
     }
+
+    // A form is accepted with the antiforgery token of its page, and refused without it, with a changed one, or without the
+    // cookie that belongs to it.
+    private static async Task<bool> CheckFormAsync(InProcessServer server)
+    {
+        (int status, string body, string cookie) page = await server.SendAsync("GET", "/form");
+        string token = Regex.Match(page.body, "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+        // Not the last character, which has unused bits.
+        char changed = token.Length > 40 && token[40] == 'A' ? 'B' : 'A';
+        string changedToken = token.Length > 40 ? token[..40] + changed + token[41..] : "";
+
+        async Task<bool> Post(string token, string cookie, int expectedStatus)
+        {
+            string form = $"_handler=message&text=some+text&__RequestVerificationToken={Uri.EscapeDataString(token)}";
+            (int status, string body, _) = await server.SendAsync("POST", "/form", form, cookie);
+            Console.WriteLine($"/form: {status}");
+            return status == expectedStatus && body.Contains("<h1>Got some text</h1>") == (expectedStatus == 200);
+        }
+
+        return page.status == 200 && token != "" && page.cookie != ""
+            && await Post(token, page.cookie, 200)
+            && await Post(changedToken, page.cookie, 400)
+            && await Post("", page.cookie, 400)
+            && await Post(token, "", 400);
+    }
 }
 
 #endif
-
-// The pages have no form, so no token is ever needed.
-internal sealed class NoAntiforgery : IAntiforgery
-{
-    private static readonly AntiforgeryTokenSet s_tokens = new("", "", "form", "header");
-
-    public AntiforgeryTokenSet GetAndStoreTokens(HttpContext httpContext) => s_tokens;
-
-    public AntiforgeryTokenSet GetTokens(HttpContext httpContext) => s_tokens;
-
-    public Task<bool> IsRequestValidAsync(HttpContext httpContext) => Task.FromResult(true);
-
-    public Task ValidateRequestAsync(HttpContext httpContext) => Task.CompletedTask;
-
-    public void SetCookieTokenAndHeader(HttpContext httpContext) { }
-}
 
 #if !JS_HOST && !WASI_HOST
 internal sealed class InProcessServer : IServer
@@ -107,15 +119,33 @@ internal sealed class InProcessServer : IServer
 
     public async Task<(int Status, string Body)> GetAsync(string path)
     {
+        (int status, string body, _) = await SendAsync("GET", path);
+        return (status, body);
+    }
+
+    // Returns the first cookie of the response too, as "name=value".
+    public async Task<(int Status, string Body, string Cookie)> SendAsync(string method, string path, string form = "", string cookie = "")
+    {
         MemoryStream body = new();
         HttpResponseFeature response = new() { Body = body };
+        IHeaderDictionary headers = new HeaderDictionary { ["Host"] = "localhost" };
+        byte[] content = Encoding.UTF8.GetBytes(form);
+        if (content.Length != 0)
+        {
+            headers.ContentType = "application/x-www-form-urlencoded";
+            headers.ContentLength = content.Length;
+        }
+        if (cookie != "")
+        {
+            headers.Cookie = cookie;
+        }
         FeatureCollection features = new();
-        features.Set<IHttpRequestFeature>(new HttpRequestFeature { Method = "GET", Scheme = "http", Path = path, PathBase = "", Protocol = "HTTP/1.1", Headers = new HeaderDictionary { ["Host"] = "localhost" } });
+        features.Set<IHttpRequestFeature>(new HttpRequestFeature { Method = method, Scheme = "http", Path = path, PathBase = "", Protocol = "HTTP/1.1", Headers = headers, Body = new MemoryStream(content) });
         features.Set<IHttpResponseFeature>(response);
         features.Set<IHttpResponseBodyFeature>(new StreamResponseBodyFeature(body));
 
         await _handler!(features);
-        return (response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
+        return (response.StatusCode, Encoding.UTF8.GetString(body.ToArray()), response.Headers.SetCookie.ToString().Split(';')[0]);
     }
 }
 #endif

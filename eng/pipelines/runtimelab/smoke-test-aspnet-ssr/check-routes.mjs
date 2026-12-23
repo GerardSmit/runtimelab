@@ -50,6 +50,25 @@ export async function checkRoutes(send, { exactChunks = false } = {}) {
     if (chunks.status !== 200 || chunks.text !== "chunk 0\nchunk 1\nchunk 2\n"
         || (exactChunks ? chunks.chunks.length !== 3 : chunks.chunks.length < 2)) fail("the chunks of /api/chunks");
 
+    // A form is accepted with the antiforgery token of its page, and refused without it, with a changed one, or without the
+    // cookie that belongs to it. The default services protect the tokens.
+    const form = await request("/form");
+    const token = /name="__RequestVerificationToken" value="([^"]+)"/.exec(form.text)?.[1] ?? "";
+    const cookie = form.headers.get("set-cookie")?.split(";")[0] ?? "";
+    // Not the last character, which has unused bits.
+    const changedToken = token.slice(0, 40) + (token[40] === "A" ? "B" : "A") + token.slice(41);
+    if (form.status !== 200 || token.length < 100 || !cookie) fail(`/form returned ${form.status} ${form.text}, cookie "${cookie}"`);
+    for (const [what, sentToken, sentCookie, status] of [
+        ["its token", token, cookie, 200], ["a changed token", changedToken, cookie, 400], ["no token", undefined, cookie, 400], ["no cookie", token, undefined, 400]]) {
+        const body = new URLSearchParams({ _handler: "message", text: "some text" });
+        if (sentToken) body.set("__RequestVerificationToken", sentToken);
+        const headers = { "Content-Type": "application/x-www-form-urlencoded" };
+        if (sentCookie) headers.Cookie = sentCookie;
+        const response = await request("/form", { method: "POST", headers, body: body.toString() });
+        console.log(`/form with ${what}: ${response.status}`);
+        if (response.status !== status || response.text.includes("<h1>Got some text</h1>") !== (status === 200)) fail(`/form with ${what} returned ${response.status} ${response.text}`);
+    }
+
     // An endpoint that throws before the response starts gets an empty 500.
     const failed = await request("/api/fail");
     if (failed.status !== 500 || failed.text !== "") fail(`/api/fail returned ${failed.status} ${failed.text}`);

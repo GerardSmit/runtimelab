@@ -6,6 +6,7 @@
 // for WASI preview 3, whose instances handle requests at the same time.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import { checkRoutes } from "./check-routes.mjs";
@@ -15,12 +16,14 @@ const preview3 = !!process.env.ASPNETCORE_TEST_WASI_P3;
 const wasmtime = preview3 && process.env.WASMTIME_P3 || "wasmtime";
 // The host of ASP.NET Core needs its content root, "/", to exist.
 const root = fileURLToPath(new URL(".", import.meta.url));
+// Data protection keeps its keys in ".aspnet" there, and needs the folder for temporary files to write them.
+mkdirSync(new URL("./tmp", import.meta.url), { recursive: true });
 
 // Starts the host, with the way in which Main waits ("run", "catch", "wait", or "" for RunAsync).
-async function startHost(main = "") {
+async function startHost(main = "", env = []) {
     // The application has more functions than the default limits of the pool that "wasmtime serve" allocates instances from.
     const child = spawn(wasmtime, ["serve", "-S", "cli", "-O", "pooling-allocator=n", "--dir", `${root}::/`,
-        "--env", `ASPNETCORE_TEST_MAIN=${main}`, "--addr", "127.0.0.1:0", module], { stdio: ["ignore", "pipe", "pipe"] });
+        "--env", `ASPNETCORE_TEST_MAIN=${main}`, ...env.flatMap(variable => ["--env", variable]), "--addr", "127.0.0.1:0", module], { stdio: ["ignore", "pipe", "pipe"] });
     const host = { output: "", base: undefined, stop() { child.removeAllListeners("exit"); child.kill(); } };
     try {
         host.base = await new Promise((resolve, reject) => {
@@ -152,6 +155,14 @@ await fetch(`${waitHost.base}/api/together`, { signal: AbortSignal.timeout(30000
 waitHost.stop();
 check(waitHost.output.includes("await app.RunAsync()"), "the error for another blocking wait names RunAsync");
 if (!waitHost.output.includes("await app.RunAsync()")) console.log(`The output of wasmtime:\n${waitHost.output}`);
+
+// Without a folder for the data protection keys, they stay in memory, and the application tells that. No folder can be in a file.
+const memoryHost = await startHost("", ["LOCALAPPDATA=/AspNetSsrSmokeTest.wasm"]);
+const memoryStatus = await fetch(`${memoryHost.base}/form`, { signal: AbortSignal.timeout(30000) }).then(response => response.status, error => error);
+memoryHost.stop();
+const hasWarning = output => output.includes("data protection key is only in memory");
+check(memoryStatus === 200 && hasWarning(memoryHost.output) && !hasWarning(host.output), `keys in memory: ${memoryStatus}, with a warning`);
+if (!hasWarning(memoryHost.output)) console.log(`The output of wasmtime:\n${memoryHost.output}`);
 
 console.log(ok ? "PASSED" : "FAILED");
 process.exit(ok ? 100 : 1);
