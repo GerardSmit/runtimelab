@@ -59,7 +59,7 @@ Use `CreateEmptyBuilder`: `CreateBuilder` and `CreateSlimBuilder` add Kestrel.
 
 What had to be done to get there:
 
-- **References**: the ASP.NET Core shared framework has no runtime pack for `browser-wasm` and `wasi-wasm`. The project downloads the `linux-x64` runtime pack (the managed assemblies are portable) and references its implementation assemblies; it does not use the framework reference, because the reference assemblies would win over them. Set `<TrimmerRootAssembly>` for the application assembly, since the router finds the pages by reflection.
+- **References**: the project has a `FrameworkReference` to `Microsoft.AspNetCore.App` or uses the Web SDK; the compiler package supplies the implementation (see [the ASP.NET Core shared framework](aspnetcore-server.md#the-aspnet-core-shared-framework)). Set `<TrimmerRootAssembly>` for the application assembly, since the router finds the pages by reflection.
 - **Size**: the smoke test is 16.4 MiB raw (3.8 MiB with brotli) as `browser-wasm` and 19.3 MiB raw (4.1 MiB with brotli) as `wasi-wasm`. The trimmer cannot remove much of the framework, because the Razor components endpoints are not trim-safe (`AddRazorComponents` is marked as requiring unreferenced code).
 - **Hashing and random numbers on WASI**: `System.Security.Cryptography` was the "platform not supported" assembly on WASI, and Blazor hashes with SHA-256 for its persistent component state and the antiforgery cookie name. The assembly is now built for `net11.0-wasi` with the managed hashes and the random number generator of the browser build.
 - **Workers**: the host must not be built in the global scope of the Worker, because starting it generates random values, which Workers does not allow there ("Disallowed operation called within global scope", from `crypto.getRandomValues`). Build it in the first request. Checked locally in workerd, not on Cloudflare: the three routes return the same output as on Node.js; the first request took about 2.5 s (it compiles and starts everything), later requests 55-180 ms. The module is 12.2 MiB (2.8 MiB with brotli, 4.3 MiB with gzip), against 3.2 MiB for `HtmlRenderer`, so a Worker that uses the host needs the paid plan.
@@ -95,11 +95,9 @@ The first failure of each target when running the full pipeline, in the order th
 
 - **Kestrel and `WebApplication.Run()`**: the single-threaded runtime cannot start threads, and the targets have no inbound sockets to listen on: a Worker receives requests from the `fetch` handler, and Node.js and WASI hosts hand requests to the module through their own APIs. Use a server that takes the requests from the host: the package `Microsoft.DotNet.ILCompiler.LLVM.AspNetCore` has one for Node.js and Cloudflare Workers, and one for WASI (see [ASP.NET Core on a WebAssembly host](aspnetcore-server.md)).
 - **Data protection keys**: they are not kept unless the application configures a place for them: see [data protection keys](aspnetcore-server.md#data-protection-keys).
-- **Shared framework reference**: the project needs the extra target that references the implementation assemblies (issue #536).
 - **Interactive server components on Workers and WASI**: they run in Node.js (see [ASP.NET Core on a WebAssembly host](aspnetcore-server.md#interactive-server-components)). A Worker would need all requests of a circuit in one isolate, which only a Durable Object gives, and `wasmtime serve` creates an instance for each request.
 - An interactive page can be built on `HtmlRenderer` and a `Renderer` subclass instead: the host keeps one renderer per circuit, dispatches events with `Renderer.DispatchEventAsync` and sends the new HTML to the client. The prototype did this over a Durable Object WebSocket with the hibernation API (about 2-3 ms of CPU per event, 73-145 KiB of GC heap per circuit), without `blazor.web.js`.
 
 ## Open
 
 - A server for the incoming HTTP handler of WASI.
-- The runtime pack of the shared framework for the WebAssembly targets: issue #536.

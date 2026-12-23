@@ -20,7 +20,7 @@ import { createNodeRequestListener, serverAssembly } from "./dotnet.aspnetcore.j
 const { runMain, getAssemblyExports } = await dotnet.withMainAssembly("BlazorServerSmokeTest").create();
 await runMain("BlazorServerSmokeTest", []);
 const listener = createNodeRequestListener(await getAssemblyExports(serverAssembly));
-const blazorWebJs = await readFile(fileURLToPath(new URL("./_framework/blazor.web.js", import.meta.url)));
+const blazorWebJs = await readFile(fileURLToPath(new URL("./wwwroot/_framework/blazor.web.js", import.meta.url)));
 
 // blazor.web.js is a static file; the application handles everything else.
 const server = createServer((request, response) => {
