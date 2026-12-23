@@ -88,6 +88,26 @@ namespace Internal.JitInterface
             return name;
         }
 
+        // Uses one helper for the check of the static constructor and the base of the inlined thread statics, if the
+        // constructor can run at any time before the first access ("beforefieldinit"). The JIT can move this call out of a
+        // loop. It cannot move a separate check, because nothing would keep the access behind it. NativeAOT has no other
+        // use for this helper. The JIT always expands it ("fgExpandStaticInitForCall"): the entry point only runs the
+        // constructor, its result is not the base.
+        private void MergeStaticConstructorCheck(FieldDesc field, ref CORINFO_FIELD_ACCESSOR accessor, ref CORINFO_FIELD_FLAGS flags,
+            ref CorInfoHelpFunc helper, ref ReadyToRunHelperId helperId)
+        {
+            if (_compilation.NodeFactory.Target.IsLlvmCodegen &&
+                accessor == CORINFO_FIELD_ACCESSOR.CORINFO_FIELD_STATIC_TLS_MANAGED &&
+                (flags & CORINFO_FIELD_FLAGS.CORINFO_FLG_FIELD_INITCLASS) != 0 &&
+                ((MetadataType)field.OwningType).IsBeforeFieldInit)
+            {
+                accessor = CORINFO_FIELD_ACCESSOR.CORINFO_FIELD_STATIC_SHARED_STATIC_HELPER;
+                flags &= ~CORINFO_FIELD_FLAGS.CORINFO_FLG_FIELD_INITCLASS;
+                helper = CorInfoHelpFunc.CORINFO_HELP_READYTORUN_NONGCTHREADSTATIC_BASE;
+                helperId = ReadyToRunHelperId.GetNonGCStaticBase;
+            }
+        }
+
         // The class of the object that a call of "ftn" most likely gets, when there are too many classes to check for each
         // one, and the method of that class's own interface that the call stands for.
         [UnmanagedCallersOnly]

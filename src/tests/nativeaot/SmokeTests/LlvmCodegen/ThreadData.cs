@@ -7,6 +7,7 @@
 // in callbacks from native code and at the end of a deep recursion, and checks that each thread has its own.
 
 using System;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -39,6 +40,40 @@ internal static unsafe class Program
         public static T t_value;
     }
 
+    private struct Numbers : IEquatable<Numbers>
+    {
+        public int First;
+        public Vector4 Others;
+
+        public readonly bool Equals(Numbers other) => First == other.First && Others == other.Others;
+    }
+
+    // NativeAOT can run the static constructors that the compiler creates for these classes a bit before the first
+    // access, but on the same thread. They set the fields only for that thread.
+    private static class ImplicitConstructor<T> where T : unmanaged
+    {
+        [ThreadStatic]
+        public static T t_value = CreateValue<T>();
+    }
+
+    private static class ImplicitNodeConstructor
+    {
+        [ThreadStatic]
+        public static Node t_node = CreateNode(1);
+    }
+
+    // An explicit static constructor runs at the first access.
+    private static class ExplicitConstructor
+    {
+        [ThreadStatic]
+        public static int t_value;
+
+        static ExplicitConstructor() => s_log += "constructor ";
+    }
+
+    private static string s_log = "";
+    private static int s_iterationCount;
+
     [ThreadStatic]
     private static int t_number;
 
@@ -64,6 +99,7 @@ internal static unsafe class Program
         LargeStack();
         ShortLivedThreads();
         DeepRecursion();
+        StaticConstructors();
 
         Console.WriteLine(s_failures == 0 ? "PASSED" : $"{s_failures} checks FAILED");
         return s_failures == 0 ? 100 : 1;
@@ -152,6 +188,86 @@ internal static unsafe class Program
         Node node = CreateNode(depth);
         int level = ++t_number;
         return Recurse(depth - 1) && node.Value == depth && t_number-- == level;
+    }
+
+    // Loops check only once for a constructor that may run early, but must not access the fields before they do so.
+    private static void StaticConstructors()
+    {
+        Check(LoopWithExplicitConstructor(0) == 0 && s_log == "", $"the constructor ran without an access: {s_log}");
+        Check(LoopWithExplicitConstructor(3) == 3 && s_log == "loop constructor loop loop ", $"wrong order: {s_log}");
+
+        LoopsWithImplicitConstructor<int>();
+        LoopsWithImplicitConstructor<float>();
+        LoopsWithImplicitConstructor<Vector4>();
+        LoopsWithImplicitConstructor<Numbers>();
+        Check(ReplaceNodes(1) == 1, "wrong object from the constructor");
+        RunThreads(ThreadCount, maxStackSize: 0, index => ReplaceNodes(index + 1) == index * (index + 1) / 2);
+    }
+
+    private static void LoopsWithImplicitConstructor<T>() where T : unmanaged, IEquatable<T>
+    {
+        Check(ReadInLoop(CreateValue<T>()), $"wrong {typeof(T)} from the constructor");
+        RunThreads(ThreadCount, maxStackSize: 0, _ => ReadInLoop(default(T)) && WriteInLoop(CreateValue<T>()));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int LoopWithExplicitConstructor(int count)
+    {
+        int sum = 0;
+        for (int i = 0; i < count; i++)
+        {
+            s_log += "loop ";
+            sum += ExplicitConstructor.t_value;
+            ExplicitConstructor.t_value = i + 1;
+        }
+        return sum;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool ReadInLoop<T>(T expected) where T : unmanaged, IEquatable<T>
+    {
+        bool success = true;
+        for (int i = 0; i < RoundCount; i++)
+        {
+            s_iterationCount++;
+            T value = ImplicitConstructor<T>.t_value;
+            success &= value.Equals(expected);
+        }
+        return success;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool WriteInLoop<T>(T value) where T : unmanaged, IEquatable<T>
+    {
+        bool success = true;
+        for (int i = 0; i < RoundCount; i++)
+        {
+            success &= ImplicitConstructor<T>.t_value.Equals(i == 0 ? default : value);
+            ImplicitConstructor<T>.t_value = value;
+        }
+        return success;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ReplaceNodes(int count)
+    {
+        int sum = 0;
+        for (int i = 0; i < count; i++)
+        {
+            AllocateGarbage();
+            sum += ImplicitNodeConstructor.t_node?.Value ?? 0;
+            ImplicitNodeConstructor.t_node = CreateNode(i + 1);
+        }
+        return sum;
+    }
+
+    // Sets all bytes to one.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static T CreateValue<T>() where T : unmanaged
+    {
+        T value;
+        new Span<byte>(&value, sizeof(T)).Fill(1);
+        return value;
     }
 
     // The JIT does not know that the caller keeps the object to itself, so it allocates it on the heap.

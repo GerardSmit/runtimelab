@@ -2277,6 +2277,9 @@ namespace Internal.JitInterface
 
                         pResult->helper = CorInfoHelpFunc.CORINFO_HELP_READYTORUN_THREADSTATIC_BASE;
                         helperId = ReadyToRunHelperId.GetThreadStaticBase;
+
+                        // NAOT-LLVM: a loop needs to check only once for a constructor that may run early.
+                        MergeStaticConstructorCheck(field, ref fieldAccessor, ref fieldFlags, ref pResult->helper, ref helperId);
                     }
                     else if (!_compilation.HasLazyStaticConstructor(field.OwningType))
                     {
