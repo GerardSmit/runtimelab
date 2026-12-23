@@ -741,12 +741,26 @@ class RuntimeHelpers
         auto* done = block(fn, "done");
         // Publish the object: on weakly ordered targets, its initialization must be visible to
         // any thread that observes the reference. GC references are always pointer-aligned.
-        llvm::StoreInst* store = inRegion(ir.CreateAlignedStore(ref, dst, llvm::Align(TARGET_POINTER_SIZE)),
-                                          LlvmMemoryRegion::Heap);
-        store->setAtomic(llvm::AtomicOrdering::Release);
-        if (checked)
+        auto store = [&]() {
+            return inRegion(ir.CreateAlignedStore(ref, dst, llvm::Align(TARGET_POINTER_SIZE)), LlvmMemoryRegion::Heap);
+        };
+        llvm::BasicBlock* heap = checked ? block(fn, "heap") : nullptr;
+        // A checked destination outside the GC heap, usually the stack, needs no ordering, and a load that follows an
+        // ordered store to the same address is slow on arm64. On x86 and x64 a release store is a plain store, so one
+        // store before the range test serves both paths.
+        bool testFirst = checked && !module.getTargetTriple().isX86();
+        if (testFirst)
         {
-            auto* heap = block(fn, "heap");
+            auto* other = block(fn, "other");
+            ir.CreateCondBr(inRange(dst, "g_lowest_address", "g_highest_address"), heap, other);
+            ir.SetInsertPoint(other);
+            store();
+            ir.CreateBr(done);
+            ir.SetInsertPoint(heap);
+        }
+        store()->setAtomic(llvm::AtomicOrdering::Release);
+        if (checked && !testFirst)
+        {
             ir.CreateCondBr(inRange(dst, "g_lowest_address", "g_highest_address"), heap, done);
             ir.SetInsertPoint(heap);
         }
