@@ -86,7 +86,8 @@ namespace System.Net.Http.Functional.Tests
                 }
             }, async server =>
             {
-                await IgnoreExceptions(server.AcceptConnectionAsync(connection => serverRelease.Task));
+                // NAOT-LLVM: wasi:http can drop a canceled request before it connects, and then no connection arrives.
+                await Task.WhenAny(IgnoreExceptions(server.AcceptConnectionAsync(connection => serverRelease.Task)), serverRelease.Task);
             });
         }
 

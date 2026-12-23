@@ -4,6 +4,7 @@
 # With -All these are all of them. Otherwise, -ChangedFiles names a file with the paths that a pull request changes, one
 # per line, and only the tests for those run:
 #   - src/libraries/<library>/: the tests whose project is in that library.
+#   - A folder of Common that belongs to one library (see $CommonLibraryPaths): the tests of that library.
 #   - Code that every library or test uses (see $SharedPaths): the entries marked "shared". They are a small set that
 #     covers the base library, tasks, sockets, and a test project that compiles the product sources itself.
 [CmdletBinding()]
@@ -52,6 +53,9 @@ $Tests = @(
 
 $SharedPaths = '^(src/libraries/(Common|System\.Private\.CoreLib)/|src/libraries/[^/]+$|src/native/libs/|eng/testing/)'
 
+# Only the tests of System.Net.Http compile these files. The other folders of Common count as shared.
+$CommonLibraryPaths = @{ 'System.Net.Http' = '^src/libraries/Common/(src|tests)/System/Net/Http/' }
+
 if (!$All -and !$ChangedFiles) { throw 'Pass -All or -ChangedFiles.' }
 
 $LibraryChanges = @{}
@@ -61,7 +65,9 @@ if (!$All)
     foreach ($File in Get-Content $ChangedFiles)
     {
         if ($File -match '\.md$') { continue }
-        if ($File -match $SharedPaths) { $SharedChange ??= $File }
+        $Owner = $CommonLibraryPaths.Keys | Where-Object { $File -match $CommonLibraryPaths[$_] } | Select-Object -First 1
+        if ($Owner) { $LibraryChanges[$Owner] ??= $File }
+        elseif ($File -match $SharedPaths) { $SharedChange ??= $File }
         elseif ($File -match '^src/libraries/([^/]+)/') { $LibraryChanges[$Matches[1]] ??= $File }
     }
 }
