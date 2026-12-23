@@ -225,15 +225,19 @@ The .NET Foundation licenses this file to you under the MIT license.
       <_WasmModuleToOptimize>$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))</_WasmModuleToOptimize>
       <_WasmOpt>$(_NativeWasmSdkBinPath)wasm-opt$(_HostToolExeExt)</_WasmOpt>
       <_WasmOptKeepNames Condition="'$(WasmKeepFunctionNames)' == 'true'">-g</_WasmOptKeepNames>
+      <!-- TODO-LLVM: leaves out the passes that delete every "atomic.fence", which an app with threads needs to suspend
+           its threads and to order its memory; remove once the wasm-opt of the Emscripten SDK keeps the fences. See
+           issue #413. -->
+      <_WasmOptKeepFences Condition="'$(WasmEnableThreads)' == 'true'">--skip-pass=precompute --skip-pass=precompute-propagate</_WasmOptKeepFences>
     </PropertyGroup>
 
     <Warning Condition="'$(NativeDebugSymbols)' == 'true'"
              Text="WasmOptimizeModule=true: the native debug information no longer matches the optimized module. Set NativeDebugSymbols=false." />
 
     <Exec Condition="'$(_WasmOptimizeModuleWithStackTraces)' != 'true'"
-          Command="&quot;$(_WasmOpt)&quot; $(WasmOptimizeModuleFlags) $(_WasmOptKeepNames) &quot;$(_WasmModuleToOptimize)&quot; -o &quot;$(_WasmModuleToOptimize)&quot;" />
+          Command="&quot;$(_WasmOpt)&quot; $(WasmOptimizeModuleFlags) $(_WasmOptKeepFences) $(_WasmOptKeepNames) &quot;$(_WasmModuleToOptimize)&quot; -o &quot;$(_WasmModuleToOptimize)&quot;" />
     <PropertyGroup Condition="'$(_WasmOptimizeModuleWithStackTraces)' == 'true'">
-      <_WasmOptimizeModuleTaskFlags>$(WasmOptimizeModuleFlags) --skip-pass=merge-similar-functions</_WasmOptimizeModuleTaskFlags>
+      <_WasmOptimizeModuleTaskFlags>$(WasmOptimizeModuleFlags) $(_WasmOptKeepFences) --skip-pass=merge-similar-functions</_WasmOptimizeModuleTaskFlags>
       <!-- As ILC's method body folding: methods with identical code are only folded into one on request, since
            a folded method then has the name of the other one in stack traces and "DiagnosticMethodInfo". -->
       <_WasmOptimizeModuleTaskFlags Condition="'$(IlcFoldIdenticalMethodBodies)' != 'true'">$(_WasmOptimizeModuleTaskFlags) --skip-pass=duplicate-function-elimination</_WasmOptimizeModuleTaskFlags>
