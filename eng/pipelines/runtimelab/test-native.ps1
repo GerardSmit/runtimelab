@@ -80,7 +80,7 @@ try
     foreach ($Project in 'PInvoke', 'SharedLibrary', 'WasmThreads', 'WasmThreads/GcPollLoops',
              'Exceptions', 'UnitTests', 'Reflection', 'DynamicGenerics', 'FrameworkStrings/Baseline',
              'StackTraceMetadata', 'Preinitialization', 'LlvmDiagnostics', 'LlvmCodegen', 'LlvmCodegen/ShadowStackStaleRoots',
-             'LlvmCodegen/SufficientExecutionStack')
+             'LlvmCodegen/SufficientExecutionStack', 'LlvmCodegen/NativeExceptionUnwind')
     {
         Test-NativeProject $Project
     }

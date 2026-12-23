@@ -60,6 +60,8 @@ add_library(NativeExceptionHandling STATIC NativeExceptionHandling.cpp)
 if(CLR_CMAKE_TARGET_WIN32 AND CLR_CMAKE_TARGET_ARCH_AMD64)
   # Capturing and restoring the nonvolatile registers for the direct unwind to a landing pad.
   target_sources(NativeExceptionHandling PRIVATE amd64/NativeExceptionHandling.asm)
+elseif(CLR_CMAKE_TARGET_OSX AND CLR_CMAKE_TARGET_ARCH_ARM64)
+  target_sources(NativeExceptionHandling PRIVATE arm64/NativeExceptionHandling.S)
 endif()
 if(CLR_CMAKE_TARGET_UNIX)
   target_compile_options(NativeExceptionHandling PRIVATE -fexceptions)

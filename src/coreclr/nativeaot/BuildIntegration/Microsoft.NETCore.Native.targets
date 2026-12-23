@@ -208,7 +208,7 @@ The .NET Foundation licenses this file to you under the MIT license.
   <!-- NAOT-LLVM: ILC derives the triple and data layout from the target architecture and OS. -->
   <PropertyGroup Condition="'$(_IlcNativeLlvm)' == 'true'">
     <!-- NAOT-LLVM: use the platform unwinder on hosts with native EH coverage. -->
-    <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == '' and '$(_targetArchitecture)' == 'x64' and ('$(_targetOS)' == 'win' or '$(_targetOS)' == 'linux')">native</IlcLlvmExceptionHandlingModel>
+    <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == '' and (('$(_targetArchitecture)' == 'x64' and ('$(_targetOS)' == 'win' or '$(_targetOS)' == 'linux')) or ('$(_targetArchitecture)' == 'arm64' and '$(_targetOS)' == 'osx'))">native</IlcLlvmExceptionHandlingModel>
     <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == ''">emulated</IlcLlvmExceptionHandlingModel>
 
     <!-- The native LLVM toolchain (clang) used to compile the bitcode/IR produced by ILC. -->

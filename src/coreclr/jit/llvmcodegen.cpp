@@ -1383,6 +1383,14 @@ void Llvm::annotateFunctions()
             llvmFunc->setUWTableKind(llvm::UWTableKind::Sync);
         }
 
+        // The ABI of macOS on arm64 wants a frame record in each function that makes calls, and reserves the frame
+        // pointer for it. The unwind information of a function without one takes the larger DWARF form.
+        const llvm::Triple& triple = m_context->Module.getTargetTriple();
+        if (triple.isAArch64() && triple.isOSDarwin())
+        {
+            llvmFunc->addFnAttr("frame-pointer", "non-leaf");
+        }
+
         if ((funcIdx != ROOT_FUNC_IDX) && funcHasProtectedRegion[funcIdx])
         {
             llvmFunc->addFnAttr(llvm::Attribute::NoInline);
