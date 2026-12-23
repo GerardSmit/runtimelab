@@ -24,6 +24,7 @@ internal static class Program
         await Run(nameof(TestSynchronousCompletion), TestSynchronousCompletion);
         await Run(nameof(TestAwaitInLoops), TestAwaitInLoops);
         await Run(nameof(TestLocalsAcrossAwaits), TestLocalsAcrossAwaits);
+        await Run(nameof(TestThreadStaticsAcrossAwaits), TestThreadStaticsAcrossAwaits);
         await Run(nameof(TestArgumentsAcrossAwaits), TestArgumentsAcrossAwaits);
         await Run(nameof(TestNativeIntArguments), TestNativeIntArguments);
         await Run(nameof(TestReturnValues), TestReturnValues);
@@ -276,6 +277,82 @@ internal static class Program
         await Task.Yield();
         Collect();
         Check(between == "bbb");
+    }
+
+    // The static constructor can run early, so the compiler can move the check for it out of a loop, together with the
+    // address of the thread statics. Only the thread that runs it gets these values.
+    private static class LazyThreadStatics
+    {
+        [ThreadStatic]
+        public static int t_count = CreateCount();
+
+        [ThreadStatic]
+        public static string? t_text = CreateText();
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int CreateCount() => 1000 + s_failures;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string CreateText() => new string('i', 1 + s_failures);
+    }
+
+    // Resumes on a new thread where there are threads.
+    private readonly struct NewThreadAwaitable : INotifyCompletion
+    {
+        public static bool IsSupported => !OperatingSystem.IsBrowser() && !OperatingSystem.IsWasi();
+
+        public bool IsCompleted => false;
+
+        public NewThreadAwaitable GetAwaiter() => this;
+
+        public void GetResult()
+        {
+        }
+
+        public void OnCompleted(Action continuation)
+        {
+            if (IsSupported)
+            {
+                new Thread(() => continuation()).Start();
+            }
+            else
+            {
+                Task.Yield().GetAwaiter().OnCompleted(continuation);
+            }
+        }
+    }
+
+    private static async Task TestThreadStaticsAcrossAwaits()
+    {
+        const int Count = 50;
+
+        // The accesses before and after an await are to the fields of different threads.
+        int sum = 0;
+        bool textsMatch = true;
+        for (int i = 0; i < Count; i++)
+        {
+            LazyThreadStatics.t_count++;
+            sum += LazyThreadStatics.t_count;
+            LazyThreadStatics.t_text += "x";
+            await new NewThreadAwaitable();
+            sum += LazyThreadStatics.t_count;
+            textsMatch &= LazyThreadStatics.t_text == (NewThreadAwaitable.IsSupported ? null : $"i{new string('x', i + 1)}");
+        }
+
+        if (NewThreadAwaitable.IsSupported)
+        {
+            // Each new thread starts with zero, and increments its own field once. The first thread starts with 1000.
+            Check(sum == 1001 + (Count - 1));
+            Check(LazyThreadStatics.t_count == 0);
+        }
+        else
+        {
+            Check(sum == 2 * (1000 * Count + Count * (Count + 1) / 2));
+        }
+        Check(textsMatch);
+
+        // The next tests do not need the thread.
+        await Task.Yield();
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
