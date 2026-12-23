@@ -59,7 +59,8 @@ ABIPassingInformation LlvmClassifier::Classify(Compiler*    comp,
         passedByRef = wbPassStruct == structPassingKind::SPK_ByReference;
     }
 
-    unsigned typeSize = type == TYP_STRUCT ? structLayout->GetSize() : genTypeSize(type);
+    // A struct can be smaller than the primitive type that passes it.
+    unsigned typeSize = ((structLayout != nullptr) && !passedByRef) ? structLayout->GetSize() : genTypeSize(type);
 
     ABIPassingSegment segment = ABIPassingSegment::OnStack(m_stackArgSize, 0, typeSize);
     m_stackArgSize += roundUp(typeSize, TARGET_POINTER_SIZE); // We will effect alignment on the "stack" sizes.
