@@ -26,12 +26,7 @@ internal static partial class Program
         ThrowingLeafMethods();
         EarlyExits();
         ArgumentChecks();
-        if (!s_isWasm)
-        {
-            // WASM only guarantees tail calls with a proposal that the generated code does not use.
-            ExplicitTailCalls();
-        }
-
+        ExplicitTailCalls();
         FieldAccesses();
         NullChecks();
         VectorCompares();

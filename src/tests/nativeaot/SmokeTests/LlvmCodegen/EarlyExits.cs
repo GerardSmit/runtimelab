@@ -1151,27 +1151,28 @@ internal static partial class Program
     private static void ExplicitTailCalls()
     {
         // The chain of right children is far too long to take stack space for each of them.
-        const int Length = 1_000_000;
+        // TODO-LLVM: 32-bit targets do not guarantee explicit tail calls, so their chain has to fit in the stack.
+        int length = IntPtr.Size == 8 ? 1_000_000 : 1000;
         var leaf = new TailNode { Value = 2 };
         TailNode chain = null;
-        for (int i = 0; i < Length; i++)
+        for (int i = 0; i < length; i++)
         {
             chain = new TailNode { Value = 1, Left = (i % 1000 == 0) ? leaf : null, Right = chain };
         }
 
-        long expected = Length + (2 * (Length / 1000));
+        long expected = length + (2 * (length / 1000));
         long sum = TailTrees.Sum(chain, Opaque(5L));
         Check(sum == expected + 5, $"tail calls after a test of the arguments: {sum}");
 
         long untilZero = TailTrees.SumUntilZero(chain, Opaque(5L));
         // The value of a node is added before both calls.
-        long untilZeroExpected = (2 * Length) + (2 * (2 * (Length / 1000))) + 5;
+        long untilZeroExpected = (2 * length) + (2 * (2 * (length / 1000))) + 5;
         Check(untilZero == untilZeroExpected, $"tail calls after a test of a field: {untilZero}, expected {untilZeroExpected}");
 
         // The nodes of the chain alternate between the two methods, the first of which adds and the second of which
         // subtracts, so the chain adds nothing. All leaves hang from nodes that the second method visits.
         long even = TailTrees.SumEven(chain, Opaque(5L));
-        long evenExpected = 5 - (2 * (Length / 1000));
+        long evenExpected = 5 - (2 * (length / 1000));
         Check(even == evenExpected, $"tail calls between two methods: {even}, expected {evenExpected}");
     }
 }
