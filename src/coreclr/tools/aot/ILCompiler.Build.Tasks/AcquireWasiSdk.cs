@@ -40,6 +40,9 @@ namespace Build.Tasks
 
         public bool AllowDownload { get; set; }
 
+        /// <summary>How long the download may get no data before the attempt counts as failed.</summary>
+        public int StallTimeoutSeconds { get; set; } = 60;
+
         /// <summary>The directory of the SDK, or empty if it is not in the cache and downloading is not allowed.</summary>
         [Output]
         public string SdkDirectory { get; set; }
@@ -73,7 +76,7 @@ namespace Build.Tasks
                 {
                     Download(archive, directory);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
                 {
                     return false;
                 }
@@ -157,23 +160,37 @@ namespace Build.Tasks
 
         private FileStream LockFile(string path)
         {
-            for (bool first = true; ; first = false)
+            for (int seconds = 0; ; seconds++)
             {
                 try
                 {
                     return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                 }
-                catch (IOException)
+                // Only for a file which is in use. Any other error, such as a disk which is read-only or full, stays.
+                catch (IOException e) when (IsInUse(e))
                 {
-                    if (first)
+                    if (seconds % 30 == 0)
                     {
-                        Log.LogMessage(MessageImportance.High, $"Waiting for another build which holds '{path}'.");
+                        Log.LogMessage(MessageImportance.High, $"Waiting for another build which holds '{path}' ({seconds} s).");
                     }
 
                     _cancellation.Token.WaitHandle.WaitOne(1000);
                     _cancellation.Token.ThrowIfCancellationRequested();
                 }
             }
+        }
+
+        private static bool IsInUse(IOException e)
+        {
+            const int SharingViolation = unchecked((int)0x80070020);
+            const int LockViolation = unchecked((int)0x80070021);
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                return e.HResult is SharingViolation or LockViolation;
+            }
+
+            // On Unix, the HResult is the error number of "flock": EWOULDBLOCK, which is 35 on macOS and 11 on Linux.
+            return e.HResult == (RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? 35 : 11);
         }
 
         private void Fetch(string url, string file)
@@ -203,13 +220,60 @@ namespace Build.Tasks
 
         private async System.Threading.Tasks.Task FetchAsync(string url, string file)
         {
-            using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
-            using HttpResponseMessage response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, _cancellation.Token).ConfigureAwait(false);
+            // The timeout of the client only covers the time until the headers of the response.
+            var stallTimeout = TimeSpan.FromSeconds(StallTimeoutSeconds);
+            using var client = new HttpClient { Timeout = stallTimeout };
+
+            HttpResponseMessage headers;
+            try
+            {
+                headers = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, _cancellation.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!_cancellation.IsCancellationRequested)
+            {
+                throw new IOException($"The server sent no answer for {StallTimeoutSeconds} seconds.");
+            }
+
+            using HttpResponseMessage response = headers;
             response.EnsureSuccessStatusCode();
+            long total = response.Content.Headers.ContentLength ?? 0;
 
             using Stream source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
             using var target = new FileStream(file, FileMode.Create, FileAccess.Write);
-            await source.CopyToAsync(target, 81920, _cancellation.Token).ConfigureAwait(false);
+            var buffer = new byte[81920];
+            long received = 0;
+            int reported = 0;
+            while (true)
+            {
+                Task<int> read = source.ReadAsync(buffer, 0, buffer.Length, _cancellation.Token);
+                if (await System.Threading.Tasks.Task.WhenAny(read, System.Threading.Tasks.Task.Delay(stallTimeout, _cancellation.Token)).ConfigureAwait(false) != read)
+                {
+                    _cancellation.Token.ThrowIfCancellationRequested();
+
+                    // Disposing the response ends the read, whose exception nobody else looks at.
+                    _ = read.ContinueWith(static t => _ = t.Exception, TaskScheduler.Default);
+                    throw new IOException($"The download got no data for {StallTimeoutSeconds} seconds.");
+                }
+
+                int count = await read.ConfigureAwait(false);
+                if (count == 0)
+                {
+                    break;
+                }
+
+                await target.WriteAsync(buffer, 0, count, _cancellation.Token).ConfigureAwait(false);
+                received += count;
+                if (total > 0 && received * 10 / total > reported)
+                {
+                    reported = (int)(received * 10 / total);
+                    Log.LogMessage(MessageImportance.High, $"Downloading WASI SDK {Version}: {reported * 10}% of {total / (1024 * 1024)} MB.");
+                }
+            }
+
+            if (received < total)
+            {
+                throw new IOException($"The download ended after {received} of {total} bytes.");
+            }
         }
 
         private static string GetSha256(string file)

@@ -46,10 +46,10 @@ $Project = Join-Path $WorkDir "download.proj"
 </Project>
 "@ > $Project
 
-function Get-Arguments([string]$Cache, [string]$Url = $Archive, [string]$Hash = $Sha256, [string]$Download = "true")
+function Get-Arguments([string]$Cache, [string]$Url = $Archive, [string]$Hash = $Sha256, [string]$Download = "true", [string]$Stall = "60")
 {
     "msbuild", $Project, "-nologo", "-t:Test", "-p:IlcWasiSdkCacheDirectory=$(Join-Path $WorkDir $Cache)",
-        "-p:TestUrl=$Url", "-p:TestSha256=$Hash", "-p:IlcWasiSdkDownload=$Download"
+        "-p:TestUrl=$Url", "-p:TestSha256=$Hash", "-p:IlcWasiSdkDownload=$Download", "-p:_IlcWasiSdkStallTimeoutSeconds=$Stall"
 }
 
 function Invoke-Download([string]$Case, [bool]$Succeeds, [string]$Expected, [hashtable]$Parameters)
@@ -72,6 +72,36 @@ Invoke-Download "cut off archive" $false "failed" @{ Cache = "cache"; Url = $Pro
 Invoke-Download "download" $true "SDK=[$Sdk]" @{ Cache = "cache" }
 if (!(Test-Path (Join-Path $Sdk "VERSION"))) { throw "The downloaded SDK has no VERSION file" }
 Invoke-Download "from the cache" $true "SDK=[$Sdk]" @{ Cache = "cache"; Url = "missing"; Download = "false" }
+
+# A cache which can't be written fails the build, and does not wait for it.
+New-Item -ItemType Directory -Force (Join-Path $WorkDir "unusable" "$Name.lock") | Out-Null
+Invoke-Download "unusable cache" $false "failed" @{ Cache = "unusable" }
+
+# A server which stops in the middle of the archive: each attempt ends after the stall timeout.
+$Listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$Listener.Start()
+$Server = Start-ThreadJob -ScriptBlock {
+    param($Listener)
+    $Clients = @()
+    while ($true)
+    {
+        $Client = $Listener.AcceptTcpClient()
+        $Clients += $Client
+        $Stream = $Client.GetStream()
+        $null = $Stream.Read([byte[]]::new(4096), 0, 4096)
+        $Response = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: 1000`r`n`r`npartial")
+        $Stream.Write($Response, 0, $Response.Length)
+    }
+} -ArgumentList $Listener
+try
+{
+    Invoke-Download "stalled download" $false "got no data for 2 seconds" @{ Cache = "stalled"; Url = "http://127.0.0.1:$($Listener.LocalEndpoint.Port)/sdk"; Stall = "2" }
+}
+finally
+{
+    $Listener.Stop()
+    Remove-Job $Server -Force
+}
 
 # Builds which run at the same time.
 $Jobs = 1..3 | ForEach-Object {
