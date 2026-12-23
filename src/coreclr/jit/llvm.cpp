@@ -1908,6 +1908,19 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
 
     SetDebugFormat(module);
 
+    // The data that code refers to is defined by the data modules and the runtime, which end up in the same image.
+    // LLVM otherwise expects it in any image and loads the address of each symbol from the global offset table.
+    if (!module.getTargetTriple().isWasm())
+    {
+        for (llvm::GlobalVariable& global : module.globals())
+        {
+            if (global.isDeclaration())
+            {
+                global.setDSOLocal(true);
+            }
+        }
+    }
+
     // The thread locals of an executable are at a fixed offset from the thread pointer. With the default model of
     // position independent code, each access calls the runtime to find its thread local, which also takes the
     // registers that are live across the call. The linker only rewrites that sequence afterwards.
