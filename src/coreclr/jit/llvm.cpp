@@ -1935,15 +1935,20 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
         }
     }
 
-    // Reserve the fat pointer tag in native code addresses, including ARM Thumb pointers.
+    // Reserve the fat pointer tag in native code addresses, including ARM Thumb pointers. Unlike for other CPUs, LLVM
+    // does not align functions any further for those of Apple. The speed of a short method then depends on where it
+    // happens to start, so give fast code the alignment that ILC asks for from RyuJIT ("OptimumFunctionAlignment").
     if (!module.getTargetTriple().isWasm())
     {
         llvm::Align minAlignment(2 * JitConfig.JitFatPointerMask());
+        llvm::Align fastAlignment = module.getTargetTriple().isOSDarwin() ? llvm::Align(16) : minAlignment;
         for (llvm::Function& function : module)
         {
-            if (!function.isDeclaration() && (function.getAlign().valueOrOne() < minAlignment))
+            bool        isFast    = !function.hasOptSize() && !function.hasFnAttribute(llvm::Attribute::Cold);
+            llvm::Align alignment = isFast ? fastAlignment : minAlignment;
+            if (!function.isDeclaration() && (function.getAlign().valueOrOne() < alignment))
             {
-                function.setAlignment(minAlignment);
+                function.setAlignment(alignment);
             }
         }
     }
