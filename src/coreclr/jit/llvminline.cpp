@@ -24,6 +24,7 @@
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #pragma warning(pop)
 #include "llvmjitassert.h"
+#include "../nativeaot/Runtime/Llvm/ShadowStackHeader.h"
 
 // Use the offsets checked by the target runtime's AsmOffsetsVerify.cpp. The compiler
 // process and the target may have different pointer widths.
@@ -53,6 +54,7 @@ class RuntimeHelpers
     Type* ptr;
     llvm::IntegerType* sizeType;
     llvm::SmallVector<std::pair<llvm::CallBase*, Function*>, 0> threadCalls;
+    llvm::DenseMap<Function*, llvm::CallInst*> reversePInvokes;
 
     llvm::BasicBlock* block(Function* fn, const char* name)
     {
@@ -77,6 +79,119 @@ class RuntimeHelpers
     {
         Function* fn = ir.GetInsertBlock()->getParent();
         return fn->getArg(static_cast<unsigned>(fn->arg_size() - 1));
+    }
+
+    // Whether generated code finds the data of the current thread through the shadow stack, see ShadowStackHeader.h.
+    bool hasShadowStackHeader()
+    {
+        return module.getTargetTriple().isMacOSX();
+    }
+
+    // Find the calls that return the shadow stack pointer to the methods that native code calls. They are in the entry
+    // block, before anything that uses the pointer. All other functions get it as their first parameter.
+    void findReversePInvokes()
+    {
+        for (const char* name : {"RhpReversePInvoke", "RhpReversePInvokeAndPushSparseVirtualUnwindFrame"})
+        {
+            Function* helper = module.getFunction(name);
+            if (helper == nullptr)
+            {
+                continue;
+            }
+            for (auto* user : helper->users())
+            {
+                auto* call = llvm::dyn_cast<llvm::CallInst>(user);
+                if ((call != nullptr) && (call->getCalledFunction() == helper))
+                {
+                    assert(call->getParent()->isEntryBlock());
+                    reversePInvokes[call->getFunction()] = call;
+                }
+            }
+        }
+    }
+
+    // The address of a field in the header of the shadow stack that "fn" runs on. The pointer is masked as an integer
+    // and not with "llvm.ptrmask": LLVM's alias analysis takes the result of that intrinsic for the unmasked pointer,
+    // so it would mistake the field for the slot of the frame that has the same offset.
+    Value* headerField(Function* fn, unsigned fieldOffset)
+    {
+        Value* shadowStack = reversePInvokes.lookup(fn);
+        if (shadowStack == nullptr)
+        {
+            shadowStack = fn->getArg(0);
+        }
+        Value* start = ir.CreateAnd(ir.CreatePtrToInt(shadowStack, sizeType), ~(SHADOW_STACK_MAPPING_ALIGNMENT - 1));
+        return offset(ir.CreateIntToPtr(start, ptr), fieldOffset);
+    }
+
+    // Replace the thread-local variables that have a field in the header of the shadow stack. This is left to the end
+    // of the module because the passes that move the initialization of the shadow frame and the check of the limit to
+    // the paths that need them take every use of the shadow stack pointer for a use of the frame.
+    void useShadowStackHeader()
+    {
+        const std::pair<const char*, unsigned> fields[] = {
+            {"tls_InlinedThreadStatics", OFFSETOF__ShadowStackHeader__m_threadStaticRoot},
+            {"RhpShadowStackLimit", OFFSETOF__ShadowStackHeader__m_pShadowStackLimit},
+            {"RhpNativeStackLimit", OFFSETOF__ShadowStackHeader__m_pNativeStackLimit},
+        };
+        for (auto& [name, fieldOffset] : fields)
+        {
+            llvm::GlobalVariable* variable = module.getGlobalVariable(name);
+            if (variable == nullptr)
+            {
+                continue;
+            }
+            for (llvm::Use& use : llvm::make_early_inc_range(variable->uses()))
+            {
+                auto* user = llvm::cast<Instruction>(use.getUser());
+                ir.SetInsertPoint(user);
+                Value* address = headerField(user->getFunction(), fieldOffset);
+                if (llvm::isa<llvm::LoadInst>(user))
+                {
+                    use.set(address);
+                }
+                else
+                {
+                    assert(llvm::cast<llvm::IntrinsicInst>(user)->getIntrinsicID() ==
+                           llvm::Intrinsic::threadlocal_address);
+                    user->replaceAllUsesWith(address);
+                    user->eraseFromParent();
+                }
+            }
+        }
+    }
+
+    // The current thread, for the calls that "home" dominates. It is a thread-local variable, and the header of the
+    // shadow stack, where there is one, has its address.
+    Value* lookUpThread(llvm::BasicBlock* home)
+    {
+        ir.SetInsertPoint(home, home->getFirstInsertionPt());
+        if (!hasShadowStackHeader())
+        {
+            return ir.CreateThreadLocalAddress(threadStorage());
+        }
+
+        Function* fn = home->getParent();
+        llvm::CallInst* reversePInvoke = reversePInvokes.lookup(fn);
+        if ((reversePInvoke != nullptr) && (reversePInvoke->getParent() == home))
+        {
+            ir.SetInsertPoint(reversePInvoke->getNextNode());
+        }
+
+        // The runtime writes the field before managed code runs on the thread, and never changes it.
+        auto* current = ir.CreateLoad(ptr, headerField(fn, OFFSETOF__ShadowStackHeader__m_pThread));
+        llvm::MDBuilder builder(module.getContext());
+        llvm::MDNode* empty = llvm::MDNode::get(module.getContext(), {});
+        auto number = [&](uint64_t value) {
+            return llvm::MDNode::get(module.getContext(), builder.createConstant(ir.getInt64(value)));
+        };
+        current->setMetadata(llvm::LLVMContext::MD_invariant_load, empty);
+        current->setMetadata(llvm::LLVMContext::MD_nonnull, empty);
+        current->setMetadata(llvm::LLVMContext::MD_noundef, empty);
+        current->setMetadata(llvm::LLVMContext::MD_align, number(TARGET_POINTER_SIZE));
+        current->setMetadata(llvm::LLVMContext::MD_dereferenceable,
+                             number(Thread_m_pTransitionFrame + TARGET_POINTER_SIZE));
+        return inRegion(current, LlvmMemoryRegion::RuntimeData);
     }
 
     Function* redirect(Function* helper, bool takesThread = false, bool redirectAll = true, bool shareAllocations = false)
@@ -255,8 +370,7 @@ class RuntimeHelpers
             llvm::DenseMap<llvm::BasicBlock*, Value*> lookups;
             for (llvm::BasicBlock* home : blocks)
             {
-                ir.SetInsertPoint(home, home->getFirstInsertionPt());
-                lookups[home] = ir.CreateThreadLocalAddress(threadStorage());
+                lookups[home] = lookUpThread(home);
             }
 
             for (auto& [call, fn] : calls)
@@ -922,6 +1036,11 @@ public:
         allocation("RhpNewArrayFast", true);
         allocation("RhpNewPtrArrayFast", true);
         allocation("RhNewString", true);
+        if (hasShadowStackHeader())
+        {
+            findReversePInvokes();
+            useShadowStackHeader();
+        }
         passThread();
     }
 };

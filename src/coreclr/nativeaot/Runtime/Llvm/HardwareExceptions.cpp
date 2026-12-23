@@ -24,6 +24,9 @@ static const char stackOverflow[] = "\nProcess is terminating due to StackOverfl
 static const char accessViolation[] = "\nProcess is terminating due to AccessViolationException.\n";
 static const char arithmeticFault[] = "\nProcess is terminating due to a hardware arithmetic exception.\n";
 
+// See StackOverflow.cpp.
+size_t GetShadowStackSize(size_t nativeSize);
+
 static bool IsStackFault(Thread* thread, uintptr_t address)
 {
     void* low;
@@ -31,7 +34,7 @@ static bool IsStackFault(Thread* thread, uintptr_t address)
     thread->GetStackBounds(&low, &high);
     uintptr_t limit = reinterpret_cast<uintptr_t>(low);
     uintptr_t shadowEnd = reinterpret_cast<uintptr_t>(thread->GetShadowStackBottom()) +
-        (reinterpret_cast<uintptr_t>(high) - limit);
+        GetShadowStackSize(reinterpret_cast<uintptr_t>(high) - limit);
     // A native frame may cross the low guard page before its first access.
     // The shadow stack grows upwards and ends in a page-aligned guard.
     constexpr size_t guardRange = 64 * 1024;
