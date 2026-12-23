@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -41,6 +42,7 @@ public static partial class Program
         Run(nameof(VolatileFieldsOfPackedStructs), VolatileFieldsOfPackedStructs);
         Run(nameof(VolatileFieldOfPackedLocal), VolatileFieldOfPackedLocal);
         Run(nameof(VolatileBlockOperations), VolatileBlockOperations);
+        Run(nameof(DispatchWhileCellsChange), DispatchWhileCellsChange);
 
         Console.WriteLine(s_failed == 0 ? "All passed" : $"{s_failed} failed");
         return s_failed == 0 ? 100 : 1;
@@ -543,6 +545,77 @@ public static partial class Program
             sum += task.Result;
         }
         return sum == 140 && Parallel.For(0, 100, _ => { }).IsCompleted;
+    }
+
+    private interface INumbered
+    {
+        int GetNumber();
+    }
+
+    // The code of each instantiation adds another size. There are more instantiations than the compiler compares types
+    // for at a call site, so that the calls keep their dispatch cells.
+    private sealed class Numbered<T>(int number) : INumbered where T : unmanaged
+    {
+        private readonly int _number = number;
+
+        public int GetNumber() => _number + Unsafe.SizeOf<T>();
+    }
+
+    // Call sites that see all the types, so that their dispatch cells change to the type that they see most.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int GetNumberAtFirstSite(INumbered value) => value.GetNumber();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int GetNumberAtSecondSite(INumbered value) => value.GetNumber();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int GetNumberAtThirdSite(INumbered value) => value.GetNumber();
+
+    // The runtime stops the threads to give a dispatch cell another type. Calls on other threads must never combine the
+    // type of one state of the cell with the code of another.
+    private static bool DispatchWhileCellsChange()
+    {
+        bool correct = true;
+        int phase = 0;
+        var threads = new Thread[3];
+        for (int i = 0; i < threads.Length; i++)
+        {
+            threads[i] = new Thread(() =>
+            {
+                INumbered[] values = [new Numbered<byte>(100), new Numbered<short>(200), new Numbered<int>(300),
+                    new Numbered<long>(400), new Numbered<Int128>(500), new Numbered<Vector256<byte>>(600)];
+                int[] expected = [101, 202, 304, 408, 516, 632];
+                int currentPhase;
+                for (int call = 0; (currentPhase = Volatile.Read(ref phase)) >= 0; call++)
+                {
+                    // Mostly the type of the phase, so that it wins the vote, and the others in between.
+                    int index = (call % 8 == 0 ? call / 8 : currentPhase) % values.Length;
+                    INumbered value = values[index];
+                    if (GetNumberAtFirstSite(value) != expected[index] || GetNumberAtSecondSite(value) != expected[index] ||
+                        GetNumberAtThirdSite(value) != expected[index])
+                    {
+                        Volatile.Write(ref correct, false);
+                        return;
+                    }
+                }
+            });
+            threads[i].Start();
+        }
+
+        for (int i = 0; i < 100; i++)
+        {
+            Thread.Sleep(2);
+            Volatile.Write(ref phase, i);
+            // The runtime looks for cells to change after each collection.
+            GC.Collect(0);
+        }
+
+        Volatile.Write(ref phase, -1);
+        foreach (Thread thread in threads)
+        {
+            thread.Join();
+        }
+        return correct;
     }
 
     // More threads than the browser loads workers for, one after the other, while Main waits: a thread which ended gives
