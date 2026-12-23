@@ -69,7 +69,9 @@ namespace System.Net.Sockets
 
             if (isReady != 0)
             {
-                context.HandleEventsInline(Interop.Sys.SocketEvents.Read | Interop.Sys.SocketEvents.Write);
+                // Not in the hook, which runs in the middle of the event loop's check of its pollables: a continuation
+                // which waits for a pollable there would be lost. The work item also keeps the next check from blocking.
+                ThreadPool.UnsafeQueueUserWorkItem(HandleSocketEvent, context);
                 return [];
             }
 

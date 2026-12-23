@@ -32,6 +32,7 @@ void __wrap_poll_poll(NaotPollableList* pollables, NaotReadyList* ready);
 static int32_t* s_handles;
 static int32_t s_capacity;
 static int32_t s_count;
+static bool s_overflow;
 
 void __wrap_poll_poll(NaotPollableList* pollables, NaotReadyList* ready)
 {
@@ -41,8 +42,14 @@ void __wrap_poll_poll(NaotPollableList* pollables, NaotReadyList* ready)
         return;
     }
 
-    for (size_t i = 0; i < pollables->len && s_count < s_capacity; i++)
+    for (size_t i = 0; i < pollables->len; i++)
     {
+        if (s_count == s_capacity)
+        {
+            s_overflow = true;
+            break;
+        }
+
         s_handles[s_count++] = pollables->ptr[i].handle;
     }
 
@@ -72,6 +79,7 @@ int32_t SystemNative_WasiGetSocketPollables(
     s_handles = handles;
     s_capacity = capacity;
     s_count = 0;
+    s_overflow = false;
 
     // Without a timeout, so that the only pollables are the ones of the socket.
     int result = poll(&descriptor, 1, -1);
@@ -86,6 +94,11 @@ int32_t SystemNative_WasiGetSocketPollables(
     {
         // "poll" has added a timeout of zero for a socket which is ready already.
         *isReady = 1;
+    }
+    else if (s_overflow)
+    {
+        // A pollable which is left out would leave its operation waiting forever.
+        return Error_ENOBUFS;
     }
     else
     {
