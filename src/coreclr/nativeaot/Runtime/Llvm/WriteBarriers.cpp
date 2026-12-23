@@ -14,11 +14,12 @@ class Object;
 
 #include "VirtualUnwind.h"
 
-// Publish the object: on weakly ordered targets, its initialization must be visible to any thread
-// that observes the reference. Keep in sync with "RuntimeHelpers::barrier" in "llvminline.cpp".
+// Publish the object: on weakly ordered targets, and on threaded WASM, whose host can be one, its
+// initialization must be visible to any thread that observes the reference. Keep in sync with
+// "RuntimeHelpers::barrier" in "llvminline.cpp".
 FORCEINLINE void StoreObjectReference(Object** dst, Object* ref)
 {
-#ifdef FEATURE_LLVM_WEAK_ORDERING
+#if defined(FEATURE_LLVM_WEAK_ORDERING) || defined(FEATURE_WASM_MANAGED_THREADS)
     VolatileStore(dst, ref);
 #else
     *dst = ref;

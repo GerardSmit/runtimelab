@@ -183,6 +183,9 @@ T VolatileLoad(T const * pt)
         __dmb(_ARM64_BARRIER_ISHLD);
     }
 #pragma warning(pop)
+#elif defined(__wasm_atomics__) // NAOT-LLVM: the host of a threaded WASM module can be weakly ordered
+    T val;
+    __atomic_load(pt, const_cast<typename RemoveVolatile<T>::type *>(&val), __ATOMIC_ACQUIRE);
 #else
     T val = *(T volatile const *)pt;
     VOLATILE_MEMORY_BARRIER();
@@ -262,6 +265,8 @@ void VolatileStore(T* pt, T val)
         *(T volatile *)pt = val;
     }
 #pragma warning(pop)
+#elif defined(__wasm_atomics__) // NAOT-LLVM: see VolatileLoad
+    __atomic_store(pt, &val, __ATOMIC_RELEASE);
 #else
     VOLATILE_MEMORY_BARRIER();
     *(T volatile *)pt = val;
