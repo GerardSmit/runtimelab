@@ -112,6 +112,21 @@ And item groups:
 
 Threaded builds (`WasmEnableThreads`) use the workstation GC with background GC, as on other platforms: a full collection marks the heap on a background thread while the app's threads keep running, so they pause only briefly. The background GC thread needs a thread of its own (a web worker on the browser), and while a background GC runs, reference stores also record the pages they change. Set the [`ConcurrentGarbageCollection`](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector#background-gc) MSBuild property to `false` (or `DOTNET_gcConcurrent=0`) to make all full collections blocking. There is no server GC on WebAssembly: `ServerGarbageCollection` is ignored.
 
+## Choosing the WASI SDK
+
+A `wasi-wasm` app links with the C library and the linker of a [WASI SDK](prerequisites.md#wasi-sdk). Two versions are supported:
+
+- 33 is the default. It is the version that .NET itself uses, and the one that the runtime of the packages is built with.
+- 35 has newer versions of clang, of the linkers and of the C library. For now it only builds preview 1 apps (`WasiVersion=p1`): choose it when such an app, or a native library that it links, needs it.
+
+```xml
+<PropertyGroup>
+  <IlcWasiSdkVersion>35</IlcWasiSdkVersion>
+</PropertyGroup>
+```
+
+The SDK is the one in `IlcWasiSdkPath`, or else in the `WASI_SDK_PATH` environment variable if it has the chosen version, or else in `WASI_SDK_PATH_<version>`, such as `WASI_SDK_PATH_35`. So two SDKs can be installed side by side, and the same settings work in a container and in CI. Without `IlcWasiSdkVersion`, the SDK in `WASI_SDK_PATH` is used whatever its version is, with a warning for a version that is not supported.
+
 ## WASI host services
 
 The package `Microsoft.DotNet.ILCompiler.LLVM.Wasi`, in the version of the compiler package, gives an application access to services of its WASI host:

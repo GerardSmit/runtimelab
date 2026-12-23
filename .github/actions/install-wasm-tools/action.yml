@@ -26,6 +26,11 @@ inputs:
       Also install the wasmtime for WASI preview 3 (eng/pipelines/runtimelab/wasmtime-p3-version.txt), named by
       the WASMTIME_P3 variable
     default: 'false'
+  wasi-sdk-p3:
+    description: >-
+      Also install the second WASI SDK (eng/pipelines/runtimelab/wasi-sdk-p3-version.txt), named by the
+      WASI_SDK_PATH_35 variable
+    default: 'false'
   jco:
     description: >-
       Also install what the wasi runtime tests of components use: Node.js and jco (SharedLibrary, WitBindings)
@@ -56,6 +61,11 @@ runs:
       if: inputs.target-os == 'wasi'
       shell: pwsh
       run: ./eng/pipelines/runtimelab/install-wasi-sdk.ps1 -InstallDir "${{ inputs.install-dir }}" -CI
+
+    - name: Install the second WASI SDK
+      if: inputs.target-os == 'wasi' && inputs.wasi-sdk-p3 == 'true'
+      shell: pwsh
+      run: ./eng/pipelines/runtimelab/install-wasi-sdk.ps1 -InstallDir "${{ inputs.install-dir }}" -CI -Preview3
 
     - name: Install wasmtime
       if: inputs.target-os == 'wasi' && inputs.test-tools == 'true'

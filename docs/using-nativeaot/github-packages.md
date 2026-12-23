@@ -53,6 +53,7 @@ The packages are built and tested with the same WebAssembly tool versions as .NE
 | --- | --- | --- |
 | Emscripten | 6.0.2 | `src/mono/browser/emscripten-version.txt` |
 | WASI SDK | 33.0 | `eng/wasm/wasi-sdk-version.txt` |
+| WASI SDK, [optional second version](compiling.md#choosing-the-wasi-sdk) | 35.0 | `eng/pipelines/runtimelab/wasi-sdk-p3-version.txt` |
 | wasmtime (for running/testing) | 45.0.0 | `src/mono/wasi/wasmtime-version.txt` |
 | wasmtime (for running/testing threaded WASI) | see [threads on WASI](wasi-threads.md) | `eng/pipelines/runtimelab/wasmtime-threads-version.txt` |
 
