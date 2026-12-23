@@ -13,7 +13,13 @@ Reference it with the version of the compiler packages:
 </ItemGroup>
 ```
 
-The project also references the ASP.NET Core assemblies, which the package does not bring. There is no ASP.NET Core runtime pack for WebAssembly yet, so the project takes the portable assemblies of another one; see [Server-side rendering of Blazor components](blazor-ssr.md) and `eng/pipelines/runtimelab/smoke-test-aspnet-ssr`.
+The package brings the reference to the ASP.NET Core shared framework, so the project needs no other package or `FrameworkReference`. A project of the Web SDK (`Microsoft.NET.Sdk.Web`) works too.
+
+### The ASP.NET Core shared framework
+
+There is no runtime pack of the shared framework for WebAssembly. The compiler package takes the assemblies from the .NET SDK that builds the application, which includes the shared framework for its own platform; they are portable. So nothing is downloaded for it, and its version is the one of the SDK. This works for each project that has the framework reference, also without a server of this package.
+
+Some SDKs, such as those of a Linux distribution or a container image, can come without the shared framework, or with one that the compiler does not accept (for example compiled as a composite image). To use other assemblies in that case, or for a fixed version, set `IlcAspNetCoreFrameworkPath` to their directory. The runtime packs of other platforms have them, such as `runtimes/linux-x64/lib/net11.0` of the package `Microsoft.AspNetCore.App.Runtime.linux-x64`.
 
 ## JavaScript hosts
 
@@ -93,7 +99,7 @@ Blazor Server runs on this server in Node.js: `AddInteractiveServerComponents`, 
 
 - **Data protection**: the circuit ids and the markers of prerendered components are protected with ASP.NET Core data protection, whose keys are in memory by default: see [data protection keys](#data-protection-keys).
 - **JSON**: Blazor Server serializes with reflection based `System.Text.Json` (the JS initializers of the circuit, JS interop). Set `JsonSerializerIsReflectionEnabledByDefault` to `true`, as the Blazor WebAssembly SDK does; a trimmed application turns it off.
-- **blazor.web.js** comes from the `Microsoft.AspNetCore.App.Internal.Assets` package, which the Web SDK serves as a static web asset; the host serves it as a file.
+- **blazor.web.js** is a static web asset of the Web SDK, which publishes it to `wwwroot/_framework`; the host serves it as a file.
 - **Size**: the module of the smoke test is 20.8 MiB raw (7.0 MiB with gzip), against 15.6 MiB for the same host with Razor components only.
 - **Cloudflare Workers**: the requests of a circuit must reach the same isolate, which only a Durable Object gives.
 

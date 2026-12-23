@@ -7,4 +7,4 @@ Kestrel does not run on WebAssembly: the host has the connections. This package 
 - `browser-wasm`, in Node.js or Cloudflare Workers: set `DotNetJsApi` to `true`, call `builder.WebHost.UseJSHostServer()` and hand the requests in with `dotnet.aspnetcore.js`, which is published with the application.
 - `wasi-wasm`, in `wasmtime serve` and other hosts of `wasi:http`: set `WasiAspNetCoreServer` to `true` and call `builder.WebHost.UseWasiHttpServer()`.
 
-The application references the ASP.NET Core assemblies itself. `docs/using-nativeaot/aspnetcore-server.md` in the repository describes both servers.
+The package brings the reference to the ASP.NET Core shared framework. `docs/using-nativeaot/aspnetcore-server.md` in the repository describes both servers.
