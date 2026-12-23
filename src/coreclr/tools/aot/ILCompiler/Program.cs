@@ -80,7 +80,7 @@ namespace ILCompiler
             if (Get(_command.NoAotWarn))
                 suppressedWarningCategories.Add(MessageSubCategory.AotAnalysis);
 
-            ILProvider ilProvider = new NativeAotILProvider();
+            ILProvider ilProvider = new NativeAotILProvider { OptimizeForSize = _command.OptimizationMode == OptimizationMode.PreferSize }; // NAOT-LLVM
 
             Dictionary<int, bool> warningsAsErrors = new Dictionary<int, bool>();
             foreach (int warning in ProcessWarningCodes(Get(_command.WarningsAsErrorsEnable)))

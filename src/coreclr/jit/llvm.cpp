@@ -11,9 +11,13 @@
 #pragma warning (disable : 4244)
 #pragma warning (disable : 4459)
 #pragma warning (disable : 4267)
+#include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/AsmParser/Parser.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
+#include "llvm/IR/InstIterator.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/Support/CodeGen.h"
@@ -26,6 +30,7 @@
 // PAL annotations collide with identifiers in the standard library.
 #pragma push_macro("__valid")
 #undef __valid
+#include <map>
 #include <mutex>
 #pragma pop_macro("__valid")
 
@@ -111,6 +116,16 @@ void Compiler::gtTargetToHostOrder(var_types type, uint8_t* value)
     }
 }
 
+static llvm::MDNode* GetMemoryRegionType(llvm::LLVMContext& context, LlvmMemoryRegion region)
+{
+    static const char* const regionNames[] = {"naot.heap", "naot.shadow", "naot.runtime", "naot.gctable", "naot.gccard"};
+    static_assert(ArrLen(regionNames) == static_cast<size_t>(LlvmMemoryRegion::Count), "Update the region names");
+
+    llvm::MDBuilder builder(context);
+    llvm::MDNode* root = builder.createTBAARoot("NAOT-LLVM memory regions");
+    return builder.createTBAANode(regionNames[static_cast<size_t>(region)], root);
+}
+
 //------------------------------------------------------------------------
 // GetMemoryRegionTag: Get the TBAA access tag of a region of memory.
 //
@@ -120,12 +135,36 @@ void Compiler::gtTargetToHostOrder(var_types type, uint8_t* value)
 //
 llvm::MDNode* GetMemoryRegionTag(llvm::LLVMContext& context, LlvmMemoryRegion region)
 {
-    static const char* const regionNames[] = {"naot.heap", "naot.shadow", "naot.runtime", "naot.gctable", "naot.gccard"};
-    static_assert(ArrLen(regionNames) == static_cast<size_t>(LlvmMemoryRegion::Count), "Update the region names");
+    llvm::MDNode* type = GetMemoryRegionType(context, region);
+    return llvm::MDBuilder(context).createTBAAStructTagNode(type, type, 0);
+}
 
+//------------------------------------------------------------------------
+// GetObjectPartTag: Get the TBAA access tag of a part of any heap object.
+//
+// Arguments:
+//    context - The LLVM context
+//    offset  - The offset of the part from the start of the object
+//    size    - The size of the part
+//
+// Notes:
+//    Different objects share no memory, so accesses at different offsets never alias, whichever objects and classes
+//    they are to. Each eight bytes of an object are a type below the heap, and each half of these a type below that.
+//    An access that crosses the border between two types gets the type that contains both.
+//
+llvm::MDNode* GetObjectPartTag(llvm::LLVMContext& context, unsigned offset, unsigned size)
+{
     llvm::MDBuilder builder(context);
-    llvm::MDNode* root = builder.createTBAARoot("NAOT-LLVM memory regions");
-    llvm::MDNode* type = builder.createTBAANode(regionNames[static_cast<size_t>(region)], root);
+    llvm::MDNode* type = GetMemoryRegionType(context, LlvmMemoryRegion::Heap);
+    for (unsigned partSize = 8; partSize >= 4; partSize /= 2)
+    {
+        unsigned partOffset = llvm::alignDown(offset, partSize);
+        if ((offset - partOffset + size) > partSize)
+        {
+            break;
+        }
+        type = builder.createTBAANode("naot.heap." + std::to_string(partOffset) + "." + std::to_string(partSize), type);
+    }
     return builder.createTBAAStructTagNode(type, type, 0);
 }
 
@@ -153,6 +192,7 @@ Llvm::Llvm(Compiler* compiler)
     , m_hostImportCalls(compiler->getAllocator(CMK_Codegen))
     , m_arrayLengthLoads(compiler->getAllocator(CMK_Codegen))
     , m_indirRegions(compiler->getAllocator(CMK_Codegen))
+    , m_loadedObjectSizes(compiler->getAllocator(CMK_Codegen))
     , m_phiPairs(compiler->getAllocator(CMK_Codegen))
     , m_tailCalls(compiler->getAllocator(CMK_Codegen))
     , m_ehModel(GetExceptionHandlingModel())
@@ -836,6 +876,16 @@ int Llvm::GetCompactAllocationSize(void* handle)
     return CallEEApi<EEAI_GetCompactAllocationSize, int>(m_pEECorInfo, handle);
 }
 
+CORINFO_CLASS_HANDLE Llvm::GetLikelyClass(CORINFO_METHOD_HANDLE method, CORINFO_METHOD_HANDLE* pExactMethod)
+{
+    return CallEEApi<EEAI_GetLikelyClass, CORINFO_CLASS_HANDLE>(m_pEECorInfo, method, pExactMethod);
+}
+
+int Llvm::GetObjectSizeBound(CORINFO_CLASS_HANDLE objClass)
+{
+    return CallEEApi<EEAI_GetObjectSizeBound, int>(m_pEECorInfo, objClass);
+}
+
 int Llvm::GetSymbolOffset(void* handle)
 {
     return CallEEApi<EEAI_GetSymbolOffset, int>(m_pEECorInfo, handle);
@@ -1273,6 +1323,588 @@ static void SelectManagedCallingConvention(SingleThreadedCompilationContext** co
     }
 }
 
+// A method without a GC poll in the call graph of such methods.
+struct UnpolledMethod
+{
+    llvm::SmallVector<UnpolledMethod*, 2> Callees;
+    unsigned                              Component = 0;
+};
+
+template <>
+struct llvm::GraphTraits<UnpolledMethod*>
+{
+    using NodeRef           = UnpolledMethod*;
+    using ChildIteratorType = UnpolledMethod**;
+
+    static NodeRef getEntryNode(NodeRef node)
+    {
+        return node;
+    }
+    static ChildIteratorType child_begin(NodeRef node)
+    {
+        return node->Callees.begin();
+    }
+    static ChildIteratorType child_end(NodeRef node)
+    {
+        return node->Callees.end();
+    }
+};
+
+//------------------------------------------------------------------------
+// RestrictUnpolledTailCalls: Allow tail calls in methods that do not poll
+// for a GC, except for calls that can be part of a cycle.
+//
+// The JIT disables all tail calls of such methods ("disable-tail-calls"), as
+// a method cannot tell which of its callees lead back to it. With all modules
+// at hand, only two kinds of calls have to keep their frames: indirect calls,
+// which can go anywhere, and direct calls between methods of one strongly
+// connected component of the call graph. Every cycle of unpolled calls
+// contains either an indirect call or only direct calls between methods of
+// one component. Both keep their frames, so the stack still bounds each
+// chain. A direct call to anything else is safe: the callee polls before its
+// calls, makes no calls that return, or is native code.
+//
+// Arguments:
+//    contexts - The JIT modules of the compilation, none of them in use
+//    count    - The number of modules
+//
+static void RestrictUnpolledTailCalls(SingleThreadedCompilationContext** contexts, int count)
+{
+    const unsigned None     = UINT_MAX;
+    const unsigned Indirect = UINT_MAX - 1;
+
+    struct Method
+    {
+        Function* LlvmFunction;
+        unsigned  Node;
+    };
+    struct Call
+    {
+        llvm::CallBase* Instruction;
+        unsigned        Callee;
+    };
+
+    // Modules declare the methods of other modules by name. The names live as long as the modules.
+    llvm::DenseMap<StringRef, unsigned>                externalNodes;
+    llvm::DenseMap<const llvm::GlobalValue*, unsigned> localNodes;
+    llvm::SmallVector<Method, 0>                       methods;
+    unsigned                                           nodeCount = 0;
+
+    auto findNode = [&](const llvm::GlobalValue* value) -> unsigned {
+        if (value->hasLocalLinkage())
+        {
+            auto local = localNodes.find(value);
+            return (local != localNodes.end()) ? local->second : None;
+        }
+
+        StringRef name = value->getName();
+        auto      node = externalNodes.find(name);
+        // An unboxing stub, which ILC emits into a data module, tail calls the method that it is named after.
+        if ((node == externalNodes.end()) && name.consume_front("unbox_"))
+        {
+            node = externalNodes.find(name);
+        }
+        return (node != externalNodes.end()) ? node->second : None;
+    };
+
+    for (int i = 0; i < count; i++)
+    {
+        for (Function& function : contexts[i]->Module)
+        {
+            if (function.isDeclaration() || !function.getFnAttribute("disable-tail-calls").getValueAsBool())
+            {
+                continue;
+            }
+
+            unsigned node = nodeCount;
+            if (function.hasLocalLinkage())
+            {
+                localNodes[&function] = node;
+                nodeCount++;
+            }
+            else
+            {
+                auto entry = externalNodes.try_emplace(function.getName(), node);
+                node       = entry.first->second;
+                nodeCount += entry.second ? 1 : 0;
+            }
+            methods.push_back({&function, node});
+        }
+    }
+
+    // Exported methods can also be called by their other names.
+    for (int i = 0; i < count; i++)
+    {
+        for (llvm::GlobalAlias& alias : contexts[i]->Module.aliases())
+        {
+            auto*    function = llvm::dyn_cast_or_null<Function>(alias.getAliaseeObject());
+            unsigned node     = (function != nullptr) ? findNode(function) : None;
+            if (node == None)
+            {
+                continue;
+            }
+            if (alias.hasLocalLinkage())
+            {
+                localNodes[&alias] = node;
+            }
+            else
+            {
+                externalNodes.try_emplace(alias.getName(), node);
+            }
+        }
+    }
+
+    // The last node is a root that reaches all others, for the traversal of the graph.
+    std::vector<UnpolledMethod> graph(nodeCount + 1);
+    UnpolledMethod*             root = &graph[nodeCount];
+    for (unsigned i = 0; i < nodeCount; i++)
+    {
+        root->Callees.push_back(&graph[i]);
+    }
+
+    llvm::SmallVector<Call, 0>   calls;
+    llvm::SmallVector<size_t, 0> callEnds;
+    for (const Method& method : methods)
+    {
+        for (Instruction& instruction : llvm::instructions(method.LlvmFunction))
+        {
+            auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if ((call == nullptr) || call->isInlineAsm())
+            {
+                continue;
+            }
+
+            unsigned callee = Indirect;
+            if (auto* target = llvm::dyn_cast<llvm::GlobalValue>(call->getCalledOperand()))
+            {
+                auto* function = llvm::dyn_cast<Function>(target);
+                if ((function != nullptr) && function->isIntrinsic())
+                {
+                    continue;
+                }
+                callee = findNode(target);
+                if (callee == None)
+                {
+                    continue;
+                }
+                graph[method.Node].Callees.push_back(&graph[callee]);
+            }
+            calls.push_back({call, callee});
+        }
+        callEnds.push_back(calls.size());
+    }
+
+    unsigned component = 0;
+    for (auto scc = llvm::scc_begin(root); !scc.isAtEnd(); ++scc, ++component)
+    {
+        for (UnpolledMethod* node : *scc)
+        {
+            node->Component = component;
+        }
+    }
+
+    size_t callIndex = 0;
+    for (size_t i = 0; i < methods.size(); i++)
+    {
+        const Method& method        = methods[i];
+        bool          keepAttribute = false;
+        for (; callIndex < callEnds[i]; callIndex++)
+        {
+            const Call& call = calls[callIndex];
+            if ((call.Callee != Indirect) && (graph[call.Callee].Component != graph[method.Node].Component))
+            {
+                continue;
+            }
+
+            if (auto* plainCall = llvm::dyn_cast<llvm::CallInst>(call.Instruction))
+            {
+                if (!plainCall->isMustTailCall())
+                {
+                    plainCall->setTailCallKind(llvm::CallInst::TCK_NoTail);
+                }
+            }
+            else
+            {
+                // An invoke cannot be marked, and LLVM turns it into a call if the callee cannot throw.
+                keepAttribute = true;
+            }
+        }
+
+        if (!keepAttribute)
+        {
+            method.LlvmFunction->removeFnAttr("disable-tail-calls");
+        }
+    }
+}
+
+//------------------------------------------------------------------------
+// IsCallInMachineCode: Is the given instruction a call once compiled?
+//
+// Arguments:
+//    call - The call instruction
+//
+// Return Value:
+//    False for intrinsics that do not become calls of library functions.
+//
+static bool IsCallInMachineCode(const llvm::CallBase& call)
+{
+    switch (call.getIntrinsicID())
+    {
+        case llvm::Intrinsic::not_intrinsic:
+        case llvm::Intrinsic::pow:
+        case llvm::Intrinsic::powi:
+        case llvm::Intrinsic::exp:
+        case llvm::Intrinsic::exp2:
+        case llvm::Intrinsic::exp10:
+        case llvm::Intrinsic::log:
+        case llvm::Intrinsic::log2:
+        case llvm::Intrinsic::log10:
+        case llvm::Intrinsic::sin:
+        case llvm::Intrinsic::cos:
+        case llvm::Intrinsic::sincos:
+        case llvm::Intrinsic::tan:
+        case llvm::Intrinsic::asin:
+        case llvm::Intrinsic::acos:
+        case llvm::Intrinsic::atan:
+        case llvm::Intrinsic::atan2:
+        case llvm::Intrinsic::sinh:
+        case llvm::Intrinsic::cosh:
+        case llvm::Intrinsic::tanh:
+            return true;
+
+        case llvm::Intrinsic::memcpy:
+        case llvm::Intrinsic::memmove:
+        case llvm::Intrinsic::memset:
+            return !llvm::isa<llvm::ConstantInt>(llvm::cast<llvm::MemIntrinsic>(call).getLength());
+
+        default:
+            return false;
+    }
+}
+
+//------------------------------------------------------------------------
+// CanMustTailFrom: Can the backend lower a "musttail" call of a function
+// with the prototype of the given one?
+//
+// Arguments:
+//    function - The caller
+//
+// Return Value:
+//    False if the call could fail to lower, or if the function is not one
+//    that benefits from it.
+//
+static bool CanMustTailFrom(const Function& function)
+{
+    if (function.hasPersonalityFn() || function.isVarArg() || function.hasFnAttribute(llvm::Attribute::Naked) ||
+        function.hasFnAttribute(llvm::Attribute::OptimizeNone) ||
+        function.hasFnAttribute(llvm::Attribute::AlwaysInline))
+    {
+        return false;
+    }
+
+    if ((function.getCallingConv() != llvm::CallingConv::C) && (function.getCallingConv() != llvm::CallingConv::Fast))
+    {
+        return false;
+    }
+
+    const llvm::AttributeList attributes = function.getAttributes();
+    for (llvm::Attribute::AttrKind kind :
+         {llvm::Attribute::StructRet, llvm::Attribute::ByVal, llvm::Attribute::ByRef, llvm::Attribute::InReg,
+          llvm::Attribute::InAlloca, llvm::Attribute::Preallocated, llvm::Attribute::SwiftSelf,
+          llvm::Attribute::SwiftAsync, llvm::Attribute::SwiftError, llvm::Attribute::StackAlignment})
+    {
+        if (attributes.hasAttrSomewhere(kind))
+        {
+            return false;
+        }
+    }
+
+    const llvm::Triple&     triple     = function.getParent()->getTargetTriple();
+    const llvm::DataLayout& dataLayout = function.getParent()->getDataLayout();
+
+    auto isScalarOfAtMost = [&](Type* type, unsigned bits) {
+        return type->isSingleValueType() && !type->isScalableTy() && (dataLayout.getTypeSizeInBits(type) <= bits);
+    };
+
+    // A return value that does not fit in registers takes a hidden buffer in the frame of the caller.
+    Type* returnType = function.getReturnType();
+    if (!returnType->isVoidTy() && !isScalarOfAtMost(returnType, 128))
+    {
+        return false;
+    }
+
+    for (const llvm::Argument& argument : function.args())
+    {
+        if (argument.getType()->isScalableTy())
+        {
+            return false;
+        }
+
+        // Windows x64 passes larger values by the address of a copy in the frame of the caller.
+        if (triple.isOSWindows() && triple.isX86_64() && !isScalarOfAtMost(argument.getType(), 64))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+//------------------------------------------------------------------------
+// FindNoReturnCalls: Find the calls of a function whose only calls never
+// return and can be made from a stub with the prototype of the function.
+//
+// Arguments:
+//    function - The function
+//    calls    - [out] The calls, in the order of the blocks
+//
+// Return Value:
+//    False if the function needs a stack frame anyway.
+//
+static bool FindNoReturnCalls(Function& function, llvm::SmallVectorImpl<llvm::CallInst*>& calls)
+{
+    // The check of the shadow stack can be disabled by making its branch constant, which leaves its failure call
+    // in a block that is never reached.
+    llvm::SmallPtrSet<llvm::BasicBlock*, 32> reachable;
+    llvm::SmallVector<llvm::BasicBlock*, 16> worklist{&function.getEntryBlock()};
+    while (!worklist.empty())
+    {
+        llvm::BasicBlock* block = worklist.pop_back_val();
+        if (!reachable.insert(block).second)
+        {
+            continue;
+        }
+
+        auto* branch = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
+        if ((branch != nullptr) && branch->isConditional())
+        {
+            if (auto* condition = llvm::dyn_cast<llvm::ConstantInt>(branch->getCondition()))
+            {
+                worklist.push_back(branch->getSuccessor(condition->isZero() ? 1 : 0));
+                continue;
+            }
+        }
+        llvm::append_range(worklist, llvm::successors(block));
+    }
+
+    for (llvm::BasicBlock& block : function)
+    {
+        if (block.getTerminatingMustTailCall() != nullptr)
+        {
+            return false;
+        }
+        if (!reachable.contains(&block))
+        {
+            continue;
+        }
+
+        for (Instruction& instruction : block)
+        {
+            auto* anyCall = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if ((anyCall == nullptr) || !IsCallInMachineCode(*anyCall))
+            {
+                continue;
+            }
+
+            auto* call = llvm::dyn_cast<llvm::CallInst>(anyCall);
+            if ((call == nullptr) || (call->getCalledFunction() == nullptr) || call->hasOperandBundles())
+            {
+                return false;
+            }
+
+            Instruction* next = call->getNextNode();
+            while (llvm::isa<llvm::DbgInfoIntrinsic>(next))
+            {
+                next = next->getNextNode();
+            }
+            if (!llvm::isa<llvm::UnreachableInst>(next))
+            {
+                return false;
+            }
+
+            // The stub gets the first argument from its caller, and repeats the others.
+            for (unsigned i = 0; i < call->arg_size(); i++)
+            {
+                llvm::Value* argument = call->getArgOperand(i);
+                if (llvm::isa<llvm::Constant>(argument))
+                {
+                    continue;
+                }
+
+                // Only a pointer into the shadow stack of the caller is known to outlive the frame of the caller.
+                if ((i != 0) || function.arg_empty() || (argument->getType() != function.getArg(0)->getType()) ||
+                    !argument->getType()->isPointerTy() ||
+                    (llvm::getUnderlyingObject(argument, /* MaxLookup */ 0) != function.getArg(0)))
+                {
+                    return false;
+                }
+            }
+
+            calls.push_back(call);
+        }
+    }
+
+    return !calls.empty();
+}
+
+//------------------------------------------------------------------------
+// TailCallNoReturnCalls: Leave the methods whose only calls never return,
+// such as calls of throw helpers, with jumps, so that they need no stack
+// frame.
+//
+// LLVM removes or merges the return after a plain tail call that does not
+// return, so the calls have to be "musttail", which takes a callee with the
+// prototype of the caller. Each such call goes to a stub with that prototype,
+// which calls the helper. A method records itself in its frame on the shadow
+// stack before the call, from which stack traces are built, so they still
+// have the method. The unwinder continues at the caller of the method, which
+// has nothing to run in the method itself. Debuggers do not see the frame of
+// the method on the native stack.
+//
+// Arguments:
+//    module - The module
+//
+static void TailCallNoReturnCalls(Module& module)
+{
+    // Backends for 32-bit targets can fail to lower a "musttail" call.
+    if (!module.getTargetTriple().isAArch64() && !module.getTargetTriple().isX86_64())
+    {
+        return;
+    }
+
+    // Stubs are added to the module during the traversal and must not be visited.
+    llvm::SmallVector<Function*, 0> functions;
+    for (Function& function : module)
+    {
+        if (!function.isDeclaration() && CanMustTailFrom(function))
+        {
+            functions.push_back(&function);
+        }
+    }
+
+    // Keyed by everything that the stub depends on. The map is only used for lookups.
+    std::map<llvm::SmallVector<const void*, 16>, Function*> stubs;
+
+    for (Function* function : functions)
+    {
+        llvm::SmallVector<llvm::CallInst*, 8> calls;
+        if (!FindNoReturnCalls(*function, calls))
+        {
+            continue;
+        }
+
+        llvm::LLVMContext& context = module.getContext();
+        FunctionType*      type    = function->getFunctionType();
+
+        // The extension of the return value is part of what a tail call has to agree on.
+        llvm::AttributeList returnExtension;
+        for (llvm::Attribute::AttrKind kind : {llvm::Attribute::SExt, llvm::Attribute::ZExt})
+        {
+            if (function->hasRetAttribute(kind))
+            {
+                returnExtension = returnExtension.addRetAttribute(context, kind);
+            }
+        }
+
+        llvm::SmallVector<llvm::Attribute, 8> stubAttributes;
+        for (llvm::StringRef name : {"frame-pointer", "target-cpu", "tune-cpu", "target-features"})
+        {
+            if (function->hasFnAttribute(name))
+            {
+                stubAttributes.push_back(function->getFnAttribute(name));
+            }
+        }
+        if (function->hasFnAttribute(llvm::Attribute::UWTable))
+        {
+            stubAttributes.push_back(function->getFnAttribute(llvm::Attribute::UWTable));
+        }
+
+        for (llvm::CallInst* call : calls)
+        {
+            Function* helper           = call->getCalledFunction();
+            bool      forwardsArgument = (call->arg_size() != 0) && !llvm::isa<llvm::Constant>(call->getArgOperand(0));
+
+            llvm::SmallVector<const void*, 16> key{helper, type,
+                                                   reinterpret_cast<const void*>(
+                                                       static_cast<uintptr_t>(function->getCallingConv())),
+                                                   reinterpret_cast<const void*>(static_cast<uintptr_t>(call->getCallingConv())),
+                                                   call->getAttributes().getRawPointer(),
+                                                   returnExtension.getRawPointer()};
+            for (llvm::Attribute attribute : stubAttributes)
+            {
+                key.push_back(attribute.getRawPointer());
+            }
+            for (unsigned i = 0; i < call->arg_size(); i++)
+            {
+                key.push_back(((i == 0) && forwardsArgument) ? nullptr : call->getArgOperand(i));
+            }
+
+            Function*& stub = stubs[key];
+            if (stub == nullptr)
+            {
+                stub = Function::Create(type, Function::InternalLinkage, helper->getName() + ".tail", &module);
+                stub->setCallingConv(function->getCallingConv());
+                stub->setAttributes(returnExtension);
+                stub->addFnAttr(llvm::Attribute::Cold);
+                stub->addFnAttr(llvm::Attribute::NoReturn);
+                stub->addFnAttr(llvm::Attribute::NoInline);
+                for (llvm::Attribute attribute : stubAttributes)
+                {
+                    stub->addFnAttr(attribute);
+                }
+
+                llvm::IRBuilder<> builder(llvm::BasicBlock::Create(context, "", stub));
+                llvm::SmallVector<llvm::Value*, 8> arguments(call->args());
+                if (forwardsArgument)
+                {
+                    arguments[0] = stub->getArg(0);
+                }
+                llvm::CallInst* helperCall = builder.CreateCall(helper, arguments);
+                helperCall->setCallingConv(call->getCallingConv());
+                helperCall->setAttributes(call->getAttributes());
+                builder.CreateUnreachable();
+            }
+
+            llvm::SmallVector<llvm::Value*, 16> arguments;
+            for (llvm::Argument& parameter : function->args())
+            {
+                arguments.push_back(llvm::PoisonValue::get(parameter.getType()));
+            }
+            if (forwardsArgument)
+            {
+                arguments[0] = call->getArgOperand(0);
+            }
+
+            llvm::Instruction* unreachable = call->getParent()->getTerminator();
+            llvm::IRBuilder<>  builder(unreachable);
+            builder.SetCurrentDebugLocation(call->getDebugLoc());
+            llvm::CallInst* jump = builder.CreateCall(stub, arguments);
+            jump->setCallingConv(function->getCallingConv());
+            jump->setAttributes(returnExtension);
+            if (llvm::Attribute cost = call->getFnAttr("call-inline-cost"); cost.isValid())
+            {
+                jump->addFnAttr(cost);
+            }
+            jump->setTailCallKind(llvm::CallInst::TCK_MustTail);
+            if (type->getReturnType()->isVoidTy())
+            {
+                builder.CreateRetVoid();
+            }
+            else
+            {
+                builder.CreateRet(jump);
+            }
+
+            unreachable->eraseFromParent();
+            if (!call->getType()->isVoidTy())
+            {
+                call->replaceAllUsesWith(llvm::PoisonValue::get(call->getType()));
+            }
+            call->eraseFromParent();
+        }
+    }
+}
+
 // Returns true on success. On failure, writes a message naming the module file to "errorBuffer" (NUL-terminated).
 static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* context, const char* methodOrder,
                                             char* errorBuffer, int errorBufferSize)
@@ -1289,6 +1921,7 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     if (!module.getTargetTriple().isWasm())
     {
         context->InlineRuntimeHelpers();
+        TailCallNoReturnCalls(module);
     }
     context->AlignTightLoops();
     if (methodOrder != nullptr)
@@ -1319,6 +1952,19 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
 
     SetDebugFormat(module);
 
+    // The data that code refers to is defined by the data modules and the runtime, which end up in the same image.
+    // LLVM otherwise expects it in any image and loads the address of each symbol from the global offset table.
+    if (!module.getTargetTriple().isWasm())
+    {
+        for (llvm::GlobalVariable& global : module.globals())
+        {
+            if (global.isDeclaration())
+            {
+                global.setDSOLocal(true);
+            }
+        }
+    }
+
     // The thread locals of an executable are at a fixed offset from the thread pointer. With the default model of
     // position independent code, each access calls the runtime to find its thread local, which also takes the
     // registers that are live across the call. The linker only rewrites that sequence afterwards.
@@ -1333,15 +1979,20 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
         }
     }
 
-    // Reserve the fat pointer tag in native code addresses, including ARM Thumb pointers.
+    // Reserve the fat pointer tag in native code addresses, including ARM Thumb pointers. Unlike for other CPUs, LLVM
+    // does not align functions any further for those of Apple. The speed of a short method then depends on where it
+    // happens to start, so give fast code the alignment that ILC asks for from RyuJIT ("OptimumFunctionAlignment").
     if (!module.getTargetTriple().isWasm())
     {
         llvm::Align minAlignment(2 * JitConfig.JitFatPointerMask());
+        llvm::Align fastAlignment = module.getTargetTriple().isOSDarwin() ? llvm::Align(16) : minAlignment;
         for (llvm::Function& function : module)
         {
-            if (!function.isDeclaration() && (function.getAlign().valueOrOne() < minAlignment))
+            bool        isFast    = !function.hasOptSize() && !function.hasFnAttribute(llvm::Attribute::Cold);
+            llvm::Align alignment = isFast ? fastAlignment : minAlignment;
+            if (!function.isDeclaration() && (function.getAlign().valueOrOne() < alignment))
             {
-                function.setAlignment(minAlignment);
+                function.setAlignment(alignment);
             }
         }
     }
@@ -1426,6 +2077,7 @@ extern "C" DLLEXPORT int registerLlvmCallbacks(void** jitImports, void** jitExpo
     jitExports[CJAI_GetDataLayout] = (void*)&GetDataLayout;
     jitExports[CJAI_WriteBitcode] = (void*)&WriteBitcode;
     jitExports[CJAI_SelectManagedCallingConvention] = (void*)&SelectManagedCallingConvention;
+    jitExports[CJAI_RestrictUnpolledTailCalls] = (void*)&RestrictUnpolledTailCalls;
     jitExports[CJAI_Count] = (void*)0x1234;
 
     for (int i = 0; i < CJAI_Count; i++)

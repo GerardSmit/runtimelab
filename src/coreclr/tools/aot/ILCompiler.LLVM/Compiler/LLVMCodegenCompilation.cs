@@ -97,6 +97,7 @@ namespace ILCompiler
                 // NAOT-LLVM: on native targets, stubs and data can expose method addresses. Finalize the managed calling
                 // convention only after the object writer has recorded those uses and before serializing any method.
                 EmitObject(dumper);
+                CorInfoImpl.JitRestrictUnpolledTailCalls(_compilationContexts.Values);
                 FinishModules();
                 // The arguments of clang which select the CPU and the features of the compilation.
                 File.WriteAllText(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "cpu.txt"), GetClangCpuArguments());

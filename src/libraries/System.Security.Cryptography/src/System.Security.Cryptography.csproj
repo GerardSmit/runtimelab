@@ -886,7 +886,9 @@
              Link="Common\System\Security\Cryptography\SlhDsaImplementation.NotSupported.cs" />
     <Compile Include="System\Security\Cryptography\AesCcm.NotSupported.cs" />
     <Compile Include="System\Security\Cryptography\AesGcm.NotSupported.cs" />
-    <Compile Include="System\Security\Cryptography\AesImplementation.NotSupported.cs" />
+    <!-- NAOT-LLVM: a managed AES instead of AesImplementation.NotSupported.cs. -->
+    <Compile Include="System\Security\Cryptography\AesBitsliced.Llvm.cs" />
+    <Compile Include="System\Security\Cryptography\AesImplementation.Llvm.cs" />
     <Compile Include="System\Security\Cryptography\AsnFormatter.Managed.cs" />
     <Compile Include="System\Security\Cryptography\CapiHelper.Browser.cs" />
     <Compile Include="System\Security\Cryptography\ChaCha20Poly1305.NotSupported.cs" />

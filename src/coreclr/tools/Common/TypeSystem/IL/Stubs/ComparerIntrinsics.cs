@@ -199,6 +199,10 @@ namespace Internal.IL.Stubs
         public static bool? ImplementsIEquatable(TypeDesc type)
             => ImplementsInterfaceOfSelf(type, "IEquatable`1"u8);
 
+        // NAOT-LLVM: used to choose the array sort helper
+        public static bool? ImplementsIComparable(TypeDesc type)
+            => ImplementsInterfaceOfSelf(type, "IComparable`1"u8);
+
         private static bool? ImplementsInterfaceOfSelf(TypeDesc type, ReadOnlySpan<byte> interfaceName)
         {
             MetadataType interfaceType = null;

@@ -172,7 +172,7 @@ namespace System
 
                 if (comparer == Comparer<T>.Default)
                 {
-                    for (int i = 1; i < span.Length; i++)
+                    for (int i = MinMaxFloatBlocks<T, TDirection>(span, ref value); i < span.Length; i++) // NAOT-LLVM: vectorized
                     {
                         T next = span[i];
                         if (TDirection.CompareResult(Comparer<T>.Default.Compare(next, value)))
@@ -259,6 +259,7 @@ namespace System
                 ReadOnlySpan<T> data = span;
                 Vector128<T> best = Vector128.Create(data);
                 data = data.Slice(Vector128<T>.Count);
+                best = MinMaxIntegerBlocks<T, TMinMax>(best, ref data); // NAOT-LLVM: several vectors at a time
 
                 while (data.Length > Vector128<T>.Count)
                 {

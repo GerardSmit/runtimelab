@@ -180,6 +180,7 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <!-- NAOT-LLVM: C# bindings generated from the WIT worlds of the application (WasmWitBindings). -->
   <Import Project="$(MSBuildThisFileDirectory)Microsoft.NETCore.Native.Wit.targets" Condition="'$(_targetOS)' == 'wasi'" />
+  <Import Project="$(MSBuildThisFileDirectory)Microsoft.NETCore.Native.AspNetCore.targets" />
 
   <!-- NAOT-LLVM: WasiAspNetCoreServer=true serves an ASP.NET Core application through the "wasi:http" handler of
        WASI preview 2 or 3 that the component exports. The host starts no "main" then: it initializes a library ("reactor"), and the first

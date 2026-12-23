@@ -1519,6 +1519,15 @@ bool Compiler::fgExpandStaticInitForCall(BasicBlock** pBlock, Statement* stmt, G
         }
     }
 
+#ifdef TARGET_LLVM
+    if (call->IsHelperCall(CORINFO_HELP_READYTORUN_NONGCTHREADSTATIC_BASE))
+    {
+        // NAOT-LLVM: the value of the call is the base of the inlined thread statics, the next phase looks it up.
+        replacementNode = fgMorphArgs(gtNewHelperCallNode(CORINFO_HELP_READYTORUN_THREADSTATIC_BASE_NOCTOR, TYP_BYREF));
+        setMethodHasTlsFieldAccess();
+    }
+#endif // TARGET_LLVM
+
     if (replacementNode == nullptr)
     {
         (*callUse)->gtBashToNOP();

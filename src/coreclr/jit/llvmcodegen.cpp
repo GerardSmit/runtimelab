@@ -27,6 +27,7 @@
 #include "llvm/IR/Verifier.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/IntrinsicsX86.h"
@@ -35,6 +36,8 @@
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/SetVector.h"
+#include "llvm/Analysis/CFG.h"
+#include "llvm/Analysis/InlineCost.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/CodeExtractor.h"
@@ -281,6 +284,9 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
         if (auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(&*it);
             intrinsic && (intrinsic->getIntrinsicID() == llvm::Intrinsic::threadlocal_address))
             continue;
+        if (auto* init = llvm::dyn_cast<llvm::MemSetInst>(&*it);
+            init && !init->isVolatile() && llvm::isa<llvm::AllocaInst>(init->getDest()))
+            continue;
         auto* init = llvm::dyn_cast<llvm::StoreInst>(&*it);
         if (!init || !init->isSimple() || !llvm::isa<llvm::AllocaInst>(init->getPointerOperand()) ||
             (init->getValueOperand() == shadow))
@@ -298,9 +304,10 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
     auto* test = branch && branch->isConditional()
                      ? llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition())
                      : nullptr;
-    bool guarded = test && (test == info.FirstNullCheck) && (test->getPredicate() == llvm::ICmpInst::ICMP_EQ) &&
-                   llvm::isa<llvm::Argument>(test->getOperand(0)) &&
-                   llvm::isa<llvm::ConstantPointerNull>(test->getOperand(1));
+    // The test of a raw pointer is one for the whole null region, see "testsRawPointer".
+    bool guarded = test && (test == info.FirstNullCheck) &&
+                   (!implicitChecks || (test->getPredicate() == llvm::ICmpInst::ICMP_EQ)) &&
+                   llvm::isa<llvm::Argument>(test->getOperand(0));
     if (!guarded && !llvm::isa<llvm::ReturnInst>(prolog->getTerminator()))
         return;
 
@@ -796,14 +803,14 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
         if (!copy)
         {
             // Otherwise, the nearest common dominator of the targets comes before each of them on every path
-            // from these stores, which it must be dominated by.
+            // from these stores, which it must be dominated by. In a cycle, it could store these values again
+            // over later ones.
             llvm::BasicBlock* dominator = targets[0];
             for (llvm::BasicBlock* target : targets)
             {
                 dominator = dominators.findNearestCommonDominator(dominator, target);
             }
-            if ((dominator == block) || !dominators.dominates(block, dominator) ||
-                (loops.getLoopFor(dominator) != nullptr))
+            if ((dominator == block) || !dominators.dominates(block, dominator) || isInCycle(dominator))
             {
                 continue;
             }
@@ -1021,6 +1028,299 @@ static bool sinkShadowStackOverflowCheck(
 }
 
 //------------------------------------------------------------------------
+// splitEarlyExits: Move the code that a recursive method runs after its
+// early exits into a function of its own.
+//
+// Arguments:
+//    llvmFunc - The function of the method, which has no exception handlers
+//
+// Return Value:
+//    The function with the moved code, or null if nothing was moved.
+//
+// Notes:
+//    A method that calls itself more than once, like one that visits a tree
+//    or sorts by dividing, exits early in at least half of its calls ("if
+//    (node == null) return"). These calls still save the registers that the
+//    rest of the method uses: LLVM merges all returns of a function, and
+//    then cannot move the saves behind the tests. With the rest elsewhere,
+//    the method is only the tests and the exits, which LLVM inlines into the
+//    recursive calls, so that they only call to do the actual work.
+//
+static Function* splitEarlyExits(Function* llvmFunc)
+{
+    if (llvmFunc->hasFnAttribute(llvm::Attribute::NoInline))
+    {
+        return nullptr;
+    }
+
+    const unsigned maxInstructions = 16;
+    const unsigned maxExitBlocks = 3;
+    const unsigned maxParameters = 8;
+
+    struct EarlyExit
+    {
+        llvm::BranchInst* Branch;
+        unsigned SuccessorIndex;
+        llvm::SmallVector<llvm::BasicBlock*, 3> Blocks;
+    };
+
+    unsigned instructionCount = 0;
+    auto isCheap = [&](llvm::BasicBlock* block) {
+        for (Instruction& inst : *block)
+        {
+            if (inst.mayHaveSideEffects() || llvm::isa<llvm::AllocaInst>(inst) || (++instructionCount > maxInstructions))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    // An exit returns or throws, maybe after some jumps.
+    auto findExit = [&](llvm::BranchInst* branch, unsigned successorIndex, EarlyExit* exit) {
+        *exit = {branch, successorIndex, {}};
+        llvm::BasicBlock* block = branch->getSuccessor(successorIndex);
+        while ((block != nullptr) && (exit->Blocks.size() < maxExitBlocks))
+        {
+            exit->Blocks.push_back(block);
+            if (llvm::isa<llvm::UnreachableInst>(block->getTerminator()))
+            {
+                return block->size() <= maxInstructions;
+            }
+            if (!isCheap(block))
+            {
+                return false;
+            }
+            if (llvm::isa<llvm::ReturnInst>(block->getTerminator()))
+            {
+                return true;
+            }
+            block = block->getUniqueSuccessor();
+        }
+        return false;
+    };
+
+    // Find the tests on entry, and the block after the last one that can return.
+    llvm::SmallVector<llvm::BasicBlock*, 8> tests;
+    llvm::SmallVector<EarlyExit, 4> exits;
+    size_t testCount = 0;
+    size_t exitCount = 0;
+    llvm::BasicBlock* rest = nullptr;
+    for (llvm::BasicBlock* block = &llvmFunc->getEntryBlock(); (block != nullptr) && isCheap(block);)
+    {
+        tests.push_back(block);
+        llvm::BasicBlock* next = block->getUniqueSuccessor();
+        auto* branch = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
+        if ((next == nullptr) && (branch != nullptr))
+        {
+            EarlyExit exit;
+            unsigned exitIndex = 0;
+            unsigned countBefore = instructionCount;
+            if (!findExit(branch, 0, &exit))
+            {
+                instructionCount = countBefore;
+                exitIndex = 1;
+                if (!findExit(branch, 1, &exit))
+                {
+                    break;
+                }
+            }
+            next = branch->getSuccessor(1 - exitIndex);
+            exits.push_back(exit);
+            if (llvm::isa<llvm::ReturnInst>(exit.Blocks.back()->getTerminator()))
+            {
+                testCount = tests.size();
+                exitCount = exits.size();
+                rest = next;
+            }
+        }
+        block = ((next != nullptr) && (next->getSinglePredecessor() == block)) ? next : nullptr;
+    }
+    if (rest == nullptr)
+    {
+        return nullptr;
+    }
+    tests.resize(testCount);
+    exits.resize(exitCount);
+
+    // With one call on each path, only the last call exits early, and LLVM may turn the recursion into a loop.
+    llvm::SmallVector<llvm::CallInst*, 4> calls;
+    for (llvm::User* user : llvmFunc->users())
+    {
+        auto* call = llvm::dyn_cast<llvm::CallInst>(user);
+        if ((call != nullptr) && (call->getCalledOperand() == llvmFunc) && (call->getFunction() == llvmFunc))
+        {
+            calls.push_back(call);
+        }
+    }
+    bool callsAgain = llvm::any_of(calls, [&](llvm::CallInst* call) {
+        return llvm::any_of(calls, [&](llvm::CallInst* other) {
+            return llvm::isPotentiallyReachable(call->getNextNode(), other);
+        });
+    });
+    if (!callsAgain)
+    {
+        return nullptr;
+    }
+
+    // The rest gets what the tests read from memory as parameters and computes other values again.
+    llvm::SmallPtrSet<llvm::BasicBlock*, 8> testSet(tests.begin(), tests.end());
+    llvm::SmallSetVector<Instruction*, 8> usedValues;
+    for (llvm::BasicBlock* block : llvm::reverse(tests))
+    {
+        for (Instruction& inst : llvm::reverse(*block))
+        {
+            bool isUsed = llvm::any_of(inst.users(), [&](llvm::User* user) {
+                auto* userInst = llvm::cast<Instruction>(user);
+                return !testSet.contains(userInst->getParent()) ||
+                       (usedValues.contains(userInst) && !userInst->mayReadFromMemory());
+            });
+            if (isUsed)
+            {
+                usedValues.insert(&inst);
+            }
+        }
+    }
+    llvm::SmallVector<Type*, 8> parameterTypes(llvmFunc->getFunctionType()->params());
+    llvm::SmallVector<Value*, 8> arguments;
+    for (llvm::Argument& argument : llvmFunc->args())
+    {
+        arguments.push_back(&argument);
+    }
+    for (Instruction* inst : usedValues)
+    {
+        if (inst->mayReadFromMemory())
+        {
+            parameterTypes.push_back(inst->getType());
+            arguments.push_back(inst);
+        }
+    }
+    if (parameterTypes.size() > maxParameters)
+    {
+        return nullptr;
+    }
+
+    // The callee of a guaranteed tail call needs the prototype of the caller.
+    const bool hasMustTailCall = llvm::any_of(*llvmFunc, [](llvm::BasicBlock& block) {
+        return block.getTerminatingMustTailCall() != nullptr;
+    });
+    if (hasMustTailCall && (parameterTypes.size() != llvmFunc->arg_size()))
+    {
+        return nullptr;
+    }
+
+    // The rest of the method may also get to the exits, so the tests get copies.
+    llvm::LLVMContext& context = llvmFunc->getContext();
+    const llvm::RemapFlags remapFlags = llvm::RF_IgnoreMissingLocals | llvm::RF_NoModuleLevelChanges;
+    for (EarlyExit& exit : exits)
+    {
+        llvm::BasicBlock* pred = exit.Branch->getParent();
+        llvm::BasicBlock* copy = llvm::BasicBlock::Create(context, "exit", llvmFunc);
+        llvm::ValueToValueMapTy map;
+        exit.Branch->setSuccessor(exit.SuccessorIndex, copy);
+        for (llvm::BasicBlock* block : exit.Blocks)
+        {
+            for (Instruction& inst : *block)
+            {
+                if (auto* phi = llvm::dyn_cast<llvm::PHINode>(&inst))
+                {
+                    Value* value = phi->getIncomingValueForBlock(pred);
+                    Value* mappedValue = map.lookup(value);
+                    map[phi] = (mappedValue != nullptr) ? mappedValue : value;
+                }
+                else if (!inst.isTerminator() || (block == exit.Blocks.back()))
+                {
+                    Instruction* clone = inst.clone();
+                    clone->insertInto(copy, copy->end());
+                    llvm::RemapInstruction(clone, map, remapFlags);
+                    map[&inst] = clone;
+                }
+            }
+            pred = block;
+        }
+        exit.Blocks.front()->removePredecessor(exit.Branch->getParent());
+        testSet.insert(copy);
+    }
+    llvm::EliminateUnreachableBlocks(*llvmFunc);
+
+    auto* restType = FunctionType::get(llvmFunc->getReturnType(), parameterTypes, /* isVarArg */ false);
+    Function* restFunc = Function::Create(restType, Function::InternalLinkage, llvmFunc->getName() + "$rest");
+    llvmFunc->getParent()->getFunctionList().insertAfter(llvmFunc->getIterator(), restFunc);
+    restFunc->copyAttributesFrom(llvmFunc);
+    restFunc->setVisibility(llvm::GlobalValue::DefaultVisibility);
+    restFunc->addFnAttr(llvm::Attribute::NoInline);
+    restFunc->setSubprogram(llvmFunc->getSubprogram());
+    llvmFunc->setSubprogram(nullptr);
+
+    llvm::BasicBlock* entry = llvm::BasicBlock::Create(context, "entry", restFunc);
+    Instruction* entryJump = llvm::BranchInst::Create(rest, entry);
+    for (llvm::BasicBlock& block : llvm::make_early_inc_range(*llvmFunc))
+    {
+        if (!testSet.contains(&block))
+        {
+            block.removeFromParent();
+            block.insertInto(restFunc);
+        }
+    }
+    rest->replacePhiUsesWith(tests.back(), entry);
+
+    llvm::ValueToValueMapTy map;
+    for (size_t i = 0; i < arguments.size(); i++)
+    {
+        map[arguments[i]] = restFunc->getArg(static_cast<unsigned>(i));
+    }
+    for (llvm::BasicBlock* block : tests)
+    {
+        for (Instruction& inst : *block)
+        {
+            entryJump->cloneDebugInfoFrom(&inst);
+            if (usedValues.contains(&inst) && !inst.mayReadFromMemory())
+            {
+                Instruction* clone = inst.clone();
+                clone->insertBefore(entryJump->getIterator());
+                map[&inst] = clone;
+            }
+        }
+    }
+    for (Instruction& inst : llvm::instructions(restFunc))
+    {
+        llvm::RemapInstruction(&inst, map, remapFlags);
+        for (llvm::DbgVariableRecord& record : llvm::filterDbgVars(inst.getDbgRecordRange()))
+        {
+            llvm::SmallVector<Value*, 4> values(record.location_ops());
+            for (Value* value : values)
+            {
+                if (Value* mappedValue = map.lookup(value))
+                {
+                    record.replaceVariableLocationOp(value, mappedValue);
+                }
+                else if (llvm::isa<Instruction>(value) && (llvm::cast<Instruction>(value)->getFunction() == llvmFunc))
+                {
+                    record.setKillLocation();
+                    break;
+                }
+            }
+        }
+    }
+
+    // The debug information describes the rest of the method. The tests have none, so once they are part of a caller,
+    // they belong to the line of the call.
+    for (Instruction& inst : llvm::instructions(llvmFunc))
+    {
+        inst.setDebugLoc(llvm::DebugLoc());
+        inst.dropDbgRecords();
+    }
+
+    llvm::BasicBlock* callBlock = llvm::BasicBlock::Create(context, "rest", llvmFunc);
+    tests.back()->getTerminator()->replaceSuccessorWith(rest, callBlock);
+    llvm::CallInst* call = llvm::CallInst::Create(restFunc, arguments, "", callBlock);
+    call->setCallingConv(restFunc->getCallingConv());
+    call->setAttributes(restFunc->getAttributes().removeFnAttributes(context));
+    call->setTailCallKind(hasMustTailCall ? llvm::CallInst::TCK_MustTail : llvm::CallInst::TCK_Tail);
+    llvm::ReturnInst::Create(context, call->getType()->isVoidTy() ? nullptr : call, callBlock);
+    return restFunc;
+}
+
+//------------------------------------------------------------------------
 // splitHugeFunction: Move the code of a function with very many blocks into
 // functions of its own, each with a part of the blocks.
 //
@@ -1215,9 +1515,24 @@ void Llvm::Compile()
     if (root.BoundedLoopBody && m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86_64)
         splitVectorRecurrence(root.BoundedLoopBody);
 
+    // Without precise unwind frames, stack traces have the names that the browser gives to the functions, and it only
+    // knows the functions of the methods.
+    Function* bodyFunc = root.LlvmFunction;
+    if (_compiler->opts.OptimizationEnabled() && (_compiler->opts.compCodeOpt != Compiler::SMALL_CODE) &&
+        (_compiler->compHndBBtabCount == 0) && !_compiler->opts.IsReversePInvoke() &&
+        (m_virtualUnwindModel == CILVUM_Precise))
+    {
+        if (Function* restFunc = splitEarlyExits(root.LlvmFunction))
+        {
+            JITDUMPEXEC(displayValue(restFunc));
+            assert(!llvm::verifyFunction(*restFunc, &llvm::errs()));
+            bodyFunc = restFunc;
+        }
+    }
+
     if ((_compiler->compHndBBtabCount == 0) && m_context->Module.getTargetTriple().isWasm())
     {
-        splitHugeFunction(root.LlvmFunction);
+        splitHugeFunction(bodyFunc);
     }
 
     displayGeneratedCode();
@@ -1380,6 +1695,14 @@ void Llvm::annotateFunctions()
             llvmFunc->setUWTableKind(llvm::UWTableKind::Sync);
         }
 
+        // The ABI of macOS on arm64 wants a frame record in each function that makes calls, and reserves the frame
+        // pointer for it. The unwind information of a function without one takes the larger DWARF form.
+        const llvm::Triple& triple = m_context->Module.getTargetTriple();
+        if (triple.isAArch64() && triple.isOSDarwin())
+        {
+            llvmFunc->addFnAttr("frame-pointer", "non-leaf");
+        }
+
         if ((funcIdx != ROOT_FUNC_IDX) && funcHasProtectedRegion[funcIdx])
         {
             llvmFunc->addFnAttr(llvm::Attribute::NoInline);
@@ -1467,8 +1790,8 @@ void Llvm::annotateFunctions()
                 }
 
                 // Objects are aligned to the pointer size, and so are structs that contain object references (see
-                // "getBlockAlignment"). The "this" object is not marked non-null: a call (not callvirt) on a null
-                // receiver, or a delegate closed over null, is valid in .NET.
+                // "getBlockAlignment"). Objects are dereferenceable too. The "this" object is not marked non-null: a
+                // call (not callvirt) on a null receiver, or a delegate closed over null, is valid in .NET.
                 if (!_compiler->opts.IsReversePInvoke())
                 {
                     for (unsigned lclNum = 0; lclNum < m_info->compArgsCount; lclNum++)
@@ -1485,6 +1808,11 @@ void Llvm::annotateFunctions()
                             llvmFunc->addParamAttr(varDsc->lvLlvmArgNum,
                                                    llvm::Attribute::getWithAlignment(m_context->Context,
                                                                                      llvm::Align(TARGET_POINTER_SIZE)));
+                            if (varDsc->TypeIs(TYP_REF))
+                            {
+                                addDerefAttr(llvmFunc, varDsc->lvLlvmArgNum, getObjectSizeBound(varDsc->lvClassHnd),
+                                             /* mayBeNull */ true);
+                            }
                         }
                     }
                 }
@@ -1667,7 +1995,13 @@ void Llvm::initializeLocals()
             allocas[lclNum] = allocaInst;
             JITDUMPEXEC(displayValue(allocaInst));
 
-            if (initValue != nullptr)
+            if ((initValueKind == ValueInitKind::Zero) && varDsc->TypeIs(TYP_STRUCT))
+            {
+                // LLVM splits the store of a struct value into one store per field, which for a large buffer is slow to
+                // compile.
+                emitMemSet(allocaInst, 0, varDsc->GetLayout()->GetSize(), allocaInst->getAlign());
+            }
+            else if (initValue != nullptr)
             {
                 Instruction* storeInst = _builder.CreateStore(initValue, allocaInst);
                 JITDUMPEXEC(displayValue(storeInst));
@@ -4311,6 +4645,19 @@ void Llvm::setIndirRegion(GenTreeIndir* indir, Instruction* access)
         return;
     }
 
+    if ((region == LlvmMemoryRegion::Heap) && _compiler->opts.OptimizationEnabled())
+    {
+        GenTree* obj = indir->Addr();
+        target_ssize_t offset;
+        _compiler->gtPeelOffsets(&obj, &offset);
+        if ((obj != nullptr) && obj->TypeIs(TYP_REF) && (offset >= 0))
+        {
+            llvm::MDNode* tag = GetObjectPartTag(m_context->Context, static_cast<unsigned>(offset), indir->Size());
+            access->setMetadata(llvm::LLVMContext::MD_tbaa, tag);
+            return;
+        }
+    }
+
     setRegion(access, region);
 }
 
@@ -4381,8 +4728,11 @@ static bool isHeapObjectAccess(Compiler* compiler, GenTreeIndir* indir)
 //    call. The annotation is therefore added by the address: the method table
 //    of an object, read-only data and lengths (see "isImmutableMemory").
 //    "GTF_IND_NONNULL" becomes "!nonnull" (only valid for a pointer-typed
-//    load). An object reference is aligned to the pointer size: "!align". Array
-//    and string lengths are never negative: "!range".
+//    load). Array and string lengths are never negative: "!range".
+//    Object references are aligned and either null or refer to at least as
+//    many bytes as their static type has. With that and a null check, LLVM
+//    can load a field ahead of the code that the load is conditional on, and
+//    hoist it out of a loop.
 //
 void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
 {
@@ -4406,9 +4756,14 @@ void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
     }
     if (isLoadInst && indir->TypeIs(TYP_REF))
     {
-        llvm::Constant* alignment = llvm::ConstantInt::get(Type::getInt64Ty(context), TARGET_POINTER_SIZE);
-        load->setMetadata(llvm::LLVMContext::MD_align,
-                          llvm::MDNode::get(context, llvm::ConstantAsMetadata::get(alignment)));
+        unsigned objSize = MIN_HEAP_OBJ_SIZE;
+        m_loadedObjectSizes.Lookup(indir, &objSize);
+        auto createNumber = [&](uint64_t number) {
+            llvm::Constant* value = llvm::ConstantInt::get(Type::getInt64Ty(context), number);
+            return llvm::MDNode::get(context, llvm::ConstantAsMetadata::get(value));
+        };
+        load->setMetadata(llvm::LLVMContext::MD_align, createNumber(TARGET_POINTER_SIZE));
+        load->setMetadata(llvm::LLVMContext::MD_dereferenceable_or_null, createNumber(objSize));
     }
     if (load->getType()->isIntegerTy(32) && isArrayLength)
     {
@@ -5423,7 +5778,14 @@ Value* Llvm::consumeAddressAndEmitNullCheck(GenTreeIndir* indir)
         // Note how we emit the check **before** the inbounds GEP so as to avoid the latter producing poison.
         GenTree* checkAddr = getNullCheckBase(addr);
         Value*   checkValue = (checkAddr == addr) ? addrValue : consumeValue(checkAddr, getPtrLlvmType());
-        emitNullCheckForAddress(checkAddr, checkValue DEBUGARG(indir));
+        if ((checkAddr != addr) && testsRawPointer(addr))
+        {
+            emitJumpToThrowHelper(buildPointerNearNullTest(checkValue), CORINFO_HELP_THROWNULLREF DEBUGARG(indir));
+        }
+        else
+        {
+            emitNullCheckForAddress(checkAddr, checkValue DEBUGARG(indir));
+        }
     }
 
     addrValue = gepOrAddrInBounds(addrValue, offset);
@@ -5487,6 +5849,38 @@ void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenT
 }
 
 //------------------------------------------------------------------------
+// buildPointerNearNullTest: Test whether a raw pointer plus an offset that
+// "getNullCheckBase" removed can be in the null region.
+//
+// Arguments:
+//    pointerValue - The pointer, without the offset
+//
+// Return Value:
+//    The "i1" result of the test.
+//
+// Notes:
+//    The pointer itself does not have to be in the null region: code can form
+//    "p - 1" from a null pointer and access element 1 of that. So test for all
+//    pointers from which an offset can get there. These are never valid: the
+//    region is at most half as large as what is unmapped at the low end of the
+//    address space, and the high end belongs to the kernel. An index on macOS
+//    ARM64 can also lead there from above 4 GiB. These pointers pass the
+//    test, since the image can start at 4 GiB.
+//
+Value* Llvm::buildPointerNearNullTest(Value* pointerValue)
+{
+    const uint64_t      limit    = _compiler->compMaxUncheckedOffsetForNullObject;
+    const llvm::Triple& triple   = m_context->Module.getTargetTriple();
+    const bool          isMacArm = (triple.getArch() == llvm::Triple::aarch64) && triple.isOSDarwin();
+    const uint64_t      below    = isMacArm ? ((uint64_t(1) << 32) + limit) : limit;
+    const uint64_t      above    = isMacArm ? (uint64_t(1) << 32) : (2 * limit + 1);
+
+    Value* distanceValue = _builder.CreatePtrToInt(pointerValue, getIntPtrLlvmType());
+    distanceValue = _builder.CreateAdd(distanceValue, getIntPtrConst(static_cast<target_size_t>(below)));
+    return _builder.CreateICmpULT(distanceValue, getIntPtrConst(static_cast<target_size_t>(below + above)));
+}
+
+//------------------------------------------------------------------------
 // getNullCheckBase: The part of an address that its null check tests.
 //
 // Arguments:
@@ -5504,8 +5898,51 @@ void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenT
 //    address. A constant base, as in "Unsafe.Add(ref Unsafe.NullRef<T>(), n)",
 //    is left alone: code can use it to form a byref to an absolute address.
 //
+//    In a sum of native integers either operand can be the pointer, and the
+//    other one can be zero. Only a value that is never a valid address is
+//    certainly the offset: a constant within the null page, and on macOS
+//    ARM64 also a 32-bit index of elements of up to two bytes, since the
+//    kernel keeps the first 4 GiB unmapped there. The offset can still move a
+//    pointer into the null region, see "buildPointerNearNullTest".
+//
 GenTree* Llvm::getNullCheckBase(GenTree* addr)
 {
+    if (testsRawPointer(addr))
+    {
+        auto removeOffset = [&addr](auto isOffset) {
+            if (addr->OperIs(GT_ADD) && !addr->gtOverflow())
+            {
+                GenTree* base = addr->gtGetOp1();
+                GenTree* offset = addr->gtGetOp2();
+                if (isOffset(base))
+                {
+                    std::swap(base, offset);
+                }
+                if (isOffset(offset) && !isOffset(base) && !base->isContained() && !base->IsIntegralConst())
+                {
+                    addr = base;
+                }
+            }
+        };
+
+        const ssize_t limit = static_cast<ssize_t>(_compiler->compMaxUncheckedOffsetForNullObject);
+        removeOffset([limit](GenTree* node) {
+            return node->IsCnsIntOrI() && (-limit <= node->AsIntCon()->IconValue()) &&
+                   (node->AsIntCon()->IconValue() <= limit);
+        });
+
+        const llvm::Triple& triple = m_context->Module.getTargetTriple();
+        if ((triple.getArch() == llvm::Triple::aarch64) && triple.isOSDarwin())
+        {
+            removeOffset([](GenTree* node) {
+                bool isScaled = node->OperIs(GT_LSH) && node->gtGetOp2()->IsIntegralConst(1);
+                GenTree* index = isScaled ? node->gtGetOp1() : node;
+                return index->OperIs(GT_CAST) && varTypeIsInt(index->AsCast()->CastOp()) &&
+                       !(isScaled && index->IsUnsigned());
+            });
+        }
+    }
+
     while (addr->OperIs(GT_ADD) && addr->TypeIs(TYP_BYREF) && !addr->gtOverflow())
     {
         GenTree* base = addr->gtGetOp1();
@@ -5523,11 +5960,36 @@ GenTree* Llvm::getNullCheckBase(GenTree* addr)
     return addr;
 }
 
+//------------------------------------------------------------------------
+// testsRawPointer: Does the null check of a native integer address test the
+// pointer in it, without the offset, for the whole null region?
+//
+// Arguments:
+//    addr - The address of an indirection
+//
+// Return Value:
+//    True if "getNullCheckBase" looks for the pointer, and the pointer is
+//    not taken for null or valid, since it can have any value. The test is
+//    then the same one for all accesses at an offset from the pointer.
+//    False for x64 Windows and Linux, which find small loops over raw
+//    vectors by the tests of their addresses, see "optimizeIntrinsicFrame",
+//    and for WASM, where an access below zero traps.
+//
+bool Llvm::testsRawPointer(GenTree* addr)
+{
+    return addr->TypeIs(TYP_I_IMPL) && !isWasm() && !m_context->ImplicitChecks;
+}
+
 bool Llvm::isAddressNullOrValid(GenTree* addr)
 {
     if (addr->TypeIs(TYP_REF))
     {
         return true;
+    }
+
+    if (testsRawPointer(addr))
+    {
+        return false;
     }
 
     // Weed out transient byrefs that could've been created by "fgMorphField". This is not as easy as it may look
@@ -6013,6 +6475,16 @@ llvm::CallBase* Llvm::emitCallOrInvoke(llvm::FunctionCallee callee, ArrayRef<Val
         }
     }
 
+    if (((callSiteFacts & CSF_NO_RETURN) != 0) && (m_ehModel == CORINFO_LLVM_EH_NATIVE) &&
+        (_compiler->opts.compCodeOpt != Compiler::SMALL_CODE))
+    {
+        // The inliner of LLVM adds a penalty to each call, for the registers that are saved around it. Nothing is saved
+        // around a call that only throws, and with the penalty a few checks make a small method too expensive. This is
+        // the cost without it.
+        size_t cost = llvm::InlineConstants::getInstrCost() * (args.size() + 1);
+        callInst->addFnAttr(llvm::Attribute::get(m_context->Context, "call-inline-cost", std::to_string(cost)));
+    }
+
     if (isThrowingCall && (m_ehModel == CORINFO_LLVM_EH_EMULATED))
     {
         // In the emulated EH model, top-level calls also need to return early if they throw.
@@ -6353,6 +6825,10 @@ CallSiteFacts Llvm::getCallSiteFactsForCall(GenTreeCall* call)
         }
 #endif // DEBUG
     }
+    if (call->IsNoReturn())
+    {
+        facts |= CSF_NO_RETURN;
+    }
     return facts;
 }
 
@@ -6370,6 +6846,10 @@ CallSiteFacts Llvm::getCallSiteFactsForHelper(CorInfoHelpFunc helperFunc)
             facts |= CSF_NO_VIRTUAL_UNWIND;
         }
 #endif // DEBUG
+    }
+    if (helperCallAlwaysThrows(helperFunc))
+    {
+        facts |= CSF_NO_RETURN;
     }
     return facts;
 }

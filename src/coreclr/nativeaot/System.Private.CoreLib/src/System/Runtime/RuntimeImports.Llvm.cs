@@ -8,7 +8,7 @@ namespace System.Runtime
     internal static partial class RuntimeImports
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        [RuntimeImport(RuntimeLibrary, "RhpHasSufficientShadowStack")]
-        internal static extern bool RhpHasSufficientShadowStack();
+        [RuntimeImport(RuntimeLibrary, "RhpHasSufficientExecutionStack")]
+        internal static extern bool RhpHasSufficientExecutionStack();
     }
 }

@@ -5,12 +5,14 @@
 // compiled wrongly with LLVM. Each case is the reduced program of one bug.
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
-internal static class Program
+internal static partial class Program
 {
+    private static readonly bool s_isWasm = OperatingSystem.IsBrowser() || OperatingSystem.IsWasi();
     private static int s_failures;
 
     private static int Main()
@@ -19,6 +21,15 @@ internal static class Program
         FinallyAtEndOfLoop();
         StackObjectInStructParameter();
         StackArrayLength();
+        MutualRecursionWithoutPoll();
+        ForwardedArguments();
+        ThrowingLeafMethods();
+        EarlyExits();
+        ArgumentChecks();
+        ExplicitTailCalls();
+        FieldAccesses();
+        NullChecks();
+        VectorCompares();
 
         Console.WriteLine(s_failures == 0 ? "PASSED" : $"{s_failures} checks FAILED");
         return s_failures == 0 ? 100 : 1;
@@ -32,6 +43,10 @@ internal static class Program
             Console.WriteLine($"FAILED: {test}: {what}");
         }
     }
+
+    // Hides the value of an argument from the optimizer.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static T Opaque<T>(T value) => value;
 
     // A struct with a reference is stored field by field, so that the reference gets a write barrier. Both halves
     // of a "Vector256<T>" are one LLVM vector, which was stored once for each half: at the second half's offset,
@@ -239,4 +254,218 @@ internal static class Program
         Checksum(bytes[0]);
         return s_result;
     }
+
+    // Methods with a single call do not poll for a GC. LLVM must not turn the calls between two of them into tail
+    // calls, which would make their recursion a loop without a safe point, so each call takes stack space.
+    private static void MutualRecursionWithoutPoll()
+    {
+        const int Depth = 1000;
+        byte top = 0;
+        nint size = DescendFirst(Depth, ref top);
+        Check(size >= Depth * 8, $"stack used by {Depth} calls: {size} bytes");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static nint DescendFirst(int depth, ref byte top)
+    {
+        if (depth == 0)
+        {
+            byte bottom = 0;
+            return Unsafe.ByteOffset(ref bottom, ref top);
+        }
+
+        return DescendSecond(depth - 1, ref top);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static nint DescendSecond(int depth, ref byte top)
+    {
+        if (depth == 0)
+        {
+            byte bottom = 0;
+            return Unsafe.ByteOffset(ref bottom, ref top);
+        }
+
+        return DescendFirst(depth - 1, ref top);
+    }
+
+    // Methods which only forward their arguments to a method that cannot call them back may tail call it.
+    private record struct Triple(long First, long Second, long Third);
+
+    private record struct Arguments(int Int, long Long, string Text, Triple Triple, double Double);
+
+    private static void ForwardedArguments()
+    {
+        var expected = new Arguments(-1, 1L << 40, "forwarded", new Triple(2, 3, 4), 0.5);
+        Arguments actual = Forward(expected.Int, expected.Long, expected.Text, expected.Triple, expected.Double);
+        Check(actual == expected, $"{actual}");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Arguments Forward(int number, long wide, string text, Triple triple, double real) =>
+        ForwardReordered(real, triple, text, wide, number);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Arguments ForwardReordered(double real, Triple triple, string text, long wide, int number) =>
+        CollectArguments(number, wide, text, triple, real);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Arguments CollectArguments(int number, long wide, string text, Triple triple, double real) =>
+        new Arguments(number, wide, text, triple, real);
+
+    // On 64-bit targets, a method whose only calls never return leaves to them with a jump and has no stack frame.
+    // Its exceptions must still have it in their stack traces, and the values of its callers must survive.
+    private struct ThreeLongs
+    {
+        public long First, Second, Third;
+    }
+
+    private sealed class Cell
+    {
+        public int Value;
+    }
+
+    private static void ThrowingLeafMethods()
+    {
+        for (int leaf = 0; leaf < 8; leaf++)
+        {
+            CatchFromLeaf(leaf, new object(), 100 + leaf);
+        }
+
+        int[] values = { 1, 2, 3, 4 };
+        int sum = 0;
+        for (int i = 0; i < 1000; i++)
+        {
+            sum += LeafSum(values, values.Length);
+        }
+
+        Check(sum == 10_000, $"sum of the normal path: {sum}");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CatchFromLeaf(int leaf, object reference, int seed)
+    {
+        string text = seed.ToString();
+        long wide = (long)seed << 32;
+        double real = seed + 0.5;
+        int[] array = { seed, seed + 1 };
+        Exception caught = null;
+        Type expected = null;
+        string name = null;
+
+        try
+        {
+            switch (leaf)
+            {
+                case 0:
+                    expected = typeof(NullReferenceException);
+                    name = nameof(LeafNullReference);
+                    LeafNullReference(null);
+                    break;
+                case 1:
+                    expected = typeof(IndexOutOfRangeException);
+                    name = nameof(LeafElement);
+                    LeafElement(array, array.Length);
+                    break;
+                case 2:
+                    expected = typeof(DivideByZeroException);
+                    name = nameof(LeafDivide);
+                    LeafDivide(seed, 0);
+                    break;
+                case 3:
+                    expected = typeof(OverflowException);
+                    name = nameof(LeafAdd);
+                    LeafAdd(int.MaxValue, seed);
+                    break;
+                case 4:
+                    expected = typeof(ArgumentOutOfRangeException);
+                    name = nameof(LeafThrowHelper);
+                    LeafThrowHelper(-seed);
+                    break;
+                case 5:
+                    expected = typeof(IndexOutOfRangeException);
+                    name = nameof(LeafSum);
+                    LeafSum(array, array.Length + 1);
+                    break;
+                case 6:
+                    expected = typeof(IndexOutOfRangeException);
+                    name = nameof(LeafStruct);
+                    LeafStruct(new long[2], 0);
+                    break;
+                default:
+                    expected = typeof(IndexOutOfRangeException);
+                    name = nameof(LeafManyParameters);
+                    LeafManyParameters(array, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9.0, array.Length);
+                    break;
+            }
+        }
+        catch (Exception e)
+        {
+            caught = e;
+        }
+
+        GC.Collect();
+        Check(caught?.GetType() == expected, $"exception of {name}: {caught?.GetType()}");
+        Check((reference != null) && (text == seed.ToString()) && (wide == ((long)seed << 32)) &&
+              (real == seed + 0.5) && (array[0] == seed) && (array[1] == seed + 1), $"values live across {name}");
+
+        // The frames of throw helpers come before the one of the leaf method.
+        string[] trace = (caught?.StackTrace ?? "").Split('\n');
+        int first = Array.FindIndex(trace, line => line.Contains("at Program."));
+        if (leaf == 4)
+        {
+            Check((first >= 0) && trace[first].Contains(nameof(ThrowOutOfRange)), $"throw helper in the trace: {caught?.StackTrace}");
+            first++;
+        }
+
+        Check((first >= 0) && (first + 1 < trace.Length) && trace[first].Contains(name) &&
+              trace[first + 1].Contains(nameof(CatchFromLeaf)), $"trace of {name}: {caught?.StackTrace}");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int LeafNullReference(Cell cell) => cell.Value;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static double LeafElement(int[] array, int index) => array[index] * 0.5;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int LeafDivide(int dividend, int divisor) => dividend / divisor;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int LeafAdd(int left, int right) => checked(left + right);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int LeafThrowHelper(int value)
+    {
+        if (value < 0)
+        {
+            ThrowOutOfRange(17);
+        }
+
+        return value;
+    }
+
+    [DoesNotReturn]
+    private static void ThrowOutOfRange(int code) => throw new ArgumentOutOfRangeException(code.ToString());
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int LeafSum(int[] array, int count)
+    {
+        int sum = 0;
+        for (int i = 0; i < count; i++)
+        {
+            sum += array[i];
+        }
+
+        return sum;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ThreeLongs LeafStruct(long[] array, int index) =>
+        new ThreeLongs { First = array[index], Second = array[index + 1], Third = array[index + 2] };
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static double LeafManyParameters(
+        int[] array, int a, int b, int c, int d, int e, int f, int g, int h, int i, double j, int index) =>
+        array[index] + a + b + c + d + e + f + g + h + i + j;
 }

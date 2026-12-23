@@ -1210,6 +1210,13 @@ namespace Internal.JitInterface
             {
                 result |= CorInfoFlag.CORINFO_FLG_FORCEINLINE;
             }
+#if !READYTORUN
+            // NAOT-LLVM: without profile data, the JIT takes these methods for too large to inline.
+            else if (IsStringKeyHelper(method) && !JitConfigProvider.Instance.HasFlag(CorJitFlag.CORJIT_FLAG_SIZE_OPT))
+            {
+                result |= CorInfoFlag.CORINFO_FLG_FORCEINLINE;
+            }
+#endif
 
             if (method.OwningType.IsDelegate && method.Name == "Invoke"u8)
             {

@@ -16,6 +16,9 @@ namespace Internal.IL
 {
     public sealed class NativeAotILProvider : ILProvider
     {
+        // NAOT-LLVM: leaves out the intrinsics that make code faster but larger.
+        public bool OptimizeForSize { get; init; }
+
         private static MethodIL TryGetRuntimeImplementedMethodIL(MethodDesc method)
         {
             // Provides method bodies for runtime implemented methods. It can return null for
@@ -137,6 +140,10 @@ namespace Internal.IL
             {
                 if (method.Name == "Create"u8 && owningType.Namespace == "System.Collections.Generic"u8)
                     return ComparerIntrinsics.EmitEqualityComparerCreate(method);
+            }
+            else if (ArraySortHelperIntrinsics.IsDefaultHelperMethod(method)) // NAOT-LLVM: compare value types without a delegate
+            {
+                return ArraySortHelperIntrinsics.EmitDefaultHelperMethod(method);
             }
             else if (owningType.Name == "ComparerHelpers"u8)
             {
@@ -324,7 +331,7 @@ namespace Internal.IL
             if (method is MethodForInstantiatedType || method is InstantiatedMethod)
             {
                 // Intrinsics specialized per instantiation
-                if (method.IsIntrinsic)
+                if (method.IsIntrinsic && !(OptimizeForSize && ArraySortHelperIntrinsics.IsDefaultHelperMethod(method))) // NAOT-LLVM: see "OptimizeForSize"
                 {
                     MethodIL methodIL = TryGetPerInstantiationIntrinsicMethodIL(method);
                     if (methodIL != null)

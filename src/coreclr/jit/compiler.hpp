@@ -3988,6 +3988,13 @@ inline bool Compiler::IsStaticHelperEligibleForExpansion(GenTree* tree, bool* is
             gc     = true;
             retVal = SHRV_STATIC_BASE_PTR;
             break;
+#ifdef TARGET_LLVM
+        // NAOT-LLVM: ILC uses this helper for the check and the base of the inlined thread statics.
+        case CORINFO_HELP_READYTORUN_NONGCTHREADSTATIC_BASE:
+            result = true;
+            retVal = SHRV_VOID;
+            break;
+#endif // TARGET_LLVM
         case CORINFO_HELP_READYTORUN_NONGCSTATIC_BASE:
         case CORINFO_HELP_GET_NONGCSTATIC_BASE:
         case CORINFO_HELP_GETPINNED_NONGCSTATIC_BASE:

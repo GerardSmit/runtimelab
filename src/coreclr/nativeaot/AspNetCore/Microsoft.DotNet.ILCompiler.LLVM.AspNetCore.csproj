@@ -29,14 +29,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- TODO-LLVM: not a dependency of the package, since the SDK has no runtime pack of it for WebAssembly and would fail the
-         restore of the application, which references the assemblies itself; remove PrivateAssets once it has. See issue #536. -->
-    <FrameworkReference Include="Microsoft.AspNetCore.App" PrivateAssets="all" />
+    <!-- Applications get this reference with the package. The compiler package supplies the implementation for WebAssembly. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <ItemGroup>
     <Compile Include="HostServerExtensions.cs" />
     <Compile Include="AspNetCoreHostRequest.cs" Condition="'$(TargetPlatformIdentifier)' != ''" />
+    <Compile Include="DataProtectionKeys.cs" Condition="'$(TargetPlatformIdentifier)' != ''" />
     <Compile Include="JSHostServer.cs" Condition="'$(TargetPlatformIdentifier)' == 'browser'" />
     <None Include="buildTransitive\*" Pack="true" PackagePath="buildTransitive" />
   </ItemGroup>

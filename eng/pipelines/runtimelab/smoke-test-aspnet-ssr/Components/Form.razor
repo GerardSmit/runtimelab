@@ -1,0 +1,18 @@
+@page "/form"
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Http
+<h1>@_message</h1>
+<form method="post" @formname="message" @onsubmit="Submit">
+    <AntiforgeryToken />
+    <input name="text" />
+    <button>Send</button>
+</form>
+
+@code {
+    private string _message = "No message";
+
+    [CascadingParameter]
+    public HttpContext HttpContext { get; set; } = default!;
+
+    private void Submit() => _message = $"Got {HttpContext.Request.Form["text"]}";
+}

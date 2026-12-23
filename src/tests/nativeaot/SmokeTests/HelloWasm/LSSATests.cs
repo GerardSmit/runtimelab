@@ -326,20 +326,20 @@ public unsafe class LSSATests
 
     [MethodImpl(MethodImplOptions.NoInlining), LSSATest("""
      BB01:
-       STORE SS00 USR04 USR04/4
-     BB02:
-       STORE SS00 USR04 USR04/3
-     BB03:
        STORE SS00 USR04 USR04/2
+     BB02:
+       STORE SS00 USR04 USR04/4
+     BB03:
+       STORE SS00 USR04 USR04/3
      """, PreciseVirtualUnwindAllocation = """
      BB01:
        ZEROINIT SS00
      BB02:
-       STORE SS00 USR04 USR04/4
-     BB03:
-       STORE SS00 USR04 USR04/3
-     BB04:
        STORE SS00 USR04 USR04/2
+     BB03:
+       STORE SS00 USR04 USR04/4
+     BB04:
+       STORE SS00 USR04 USR04/3
      """)]
     private static unsafe object Optimized_ExplicitInit_NotExposed_MultipleDefsComplexFlow(int value, object* pObjOne, object* pObjTwo, object* pObjThree)
     {

@@ -163,6 +163,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <IlcInstructionSet Condition="'$(WasmEnableSIMD)' == 'true' and !$(IlcInstructionSet.Contains('simd128'))">$(IlcInstructionSet),simd128</IlcInstructionSet>
     <!-- Most browsers support WASM EH, so we enable it by default. This is aligned with the upstream behavior. -->
     <WasmEnableExceptionHandling Condition="'$(WasmEnableExceptionHandling)' == '' and '$(_targetOS)' == 'browser'">true</WasmEnableExceptionHandling>
+    <!-- NAOT-LLVM: The hosts for WASI preview 3 (Wasmtime 48) run WebAssembly exceptions without a flag. -->
+    <WasmEnableExceptionHandling Condition="'$(WasmEnableExceptionHandling)' == '' and '$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3'">true</WasmEnableExceptionHandling>
 
     <!-- These LLVM options are internal and not supported. -->
     <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) != 'Size' and '$(_targetOS)' == 'browser'">-O2</WasmOptimizationSetting> <!-- NAOT-LLVM: smaller than -O3 and as fast, see browser-size.md -->
@@ -208,7 +210,7 @@ The .NET Foundation licenses this file to you under the MIT license.
   <!-- NAOT-LLVM: ILC derives the triple and data layout from the target architecture and OS. -->
   <PropertyGroup Condition="'$(_IlcNativeLlvm)' == 'true'">
     <!-- NAOT-LLVM: use the platform unwinder on hosts with native EH coverage. -->
-    <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == '' and '$(_targetArchitecture)' == 'x64' and ('$(_targetOS)' == 'win' or '$(_targetOS)' == 'linux')">native</IlcLlvmExceptionHandlingModel>
+    <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == '' and (('$(_targetArchitecture)' == 'x64' and ('$(_targetOS)' == 'win' or '$(_targetOS)' == 'linux')) or ('$(_targetArchitecture)' == 'arm64' and '$(_targetOS)' == 'osx'))">native</IlcLlvmExceptionHandlingModel>
     <IlcLlvmExceptionHandlingModel Condition="'$(IlcLlvmExceptionHandlingModel)' == ''">emulated</IlcLlvmExceptionHandlingModel>
 
     <!-- The native LLVM toolchain (clang) used to compile the bitcode/IR produced by ILC. -->
@@ -677,6 +679,9 @@ The .NET Foundation licenses this file to you under the MIT license.
       <!-- NAOT-LLVM: the runtime verifies SSE4.2 (including CRC32) and POPCNT at startup. LLVM needs the CRC32
            feature explicitly to select the crc32 intrinsics. Added to, rather than replacing, the target's features. -->
       <_CompileLlvmArgs Condition="'$(_targetArchitecture)' == 'x64' or '$(_targetArchitecture)' == 'x86'">$(_CompileLlvmArgs) -msse4.2 -mcrc32 -mpopcnt</_CompileLlvmArgs>
+      <!-- NAOT-LLVM: "-O2" leaves a test that has the same result in every iteration in the middle of its loop, such as a null
+           or a range check. The low threshold moves out those that end the loop, and does not make copies of whole loops. -->
+      <_CompileLlvmArgs Condition="'$(IlcLlvmClangOptimization)' == '-O2'">$(_CompileLlvmArgs) -mllvm -enable-nontrivial-unswitch -mllvm -unswitch-threshold=5</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(_IlcLlvmLoopAlignment)' != ''">$(_CompileLlvmArgs) -falign-loops=$(_IlcLlvmLoopAlignment)</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' == 'win'">$(_CompileLlvmArgs) -g -gcodeview</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(NativeDebugSymbols)' == 'true' and '$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -g</_CompileLlvmArgs>

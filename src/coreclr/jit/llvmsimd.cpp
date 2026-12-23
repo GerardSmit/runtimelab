@@ -750,6 +750,29 @@ Value* Llvm::buildSimdAllLanes(Value* maskValue, bool any)
     return any ? _builder.CreateOrReduce(maskValue) : _builder.CreateAndReduce(maskValue);
 }
 
+// Returns the "i1" result of comparing two whole vectors.
+Value* Llvm::buildSimdEquals(var_types simdBaseType, Value* op1Value, Value* op2Value)
+{
+    if (!m_context->Module.getTargetTriple().isAArch64() || (op1Value->getType()->getPrimitiveSizeInBits() != 128))
+    {
+        return buildSimdAllLanes(buildSimdCompare(NI_Vector_op_Equality, simdBaseType, op1Value, op2Value), /* any */ false);
+    }
+
+    // LLVM reduces a mask with a maximum across all bytes ("UMAXV"). The pairwise maximum of a vector and itself is
+    // faster, and its lower half is not zero if the vector is not.
+    Value* differenceValue =
+        varTypeIsFloating(simdBaseType)
+            ? _builder.CreateSExt(_builder.CreateFCmpUNE(op1Value, op2Value),
+                                  llvm::VectorType::getInteger(llvm::cast<llvm::VectorType>(op1Value->getType())))
+            : _builder.CreateXor(op1Value, op2Value);
+    Type* wordVectorType = llvm::FixedVectorType::get(_builder.getInt32Ty(), 4);
+    differenceValue = _builder.CreateBitCast(differenceValue, wordVectorType);
+    Value* maximumValue = _builder.CreateIntrinsic(llvm::Intrinsic::aarch64_neon_umaxp, {wordVectorType},
+                                                   {differenceValue, differenceValue});
+    maximumValue = _builder.CreateBitCast(maximumValue, llvm::FixedVectorType::get(_builder.getInt64Ty(), 2));
+    return _builder.CreateIsNull(_builder.CreateExtractElement(maximumValue, _builder.getInt64(0)));
+}
+
 // Returns the lower ("upper": upper) half of the elements of a "<N x T>" vector, as a "<N/2 x T>" vector.
 Value* Llvm::buildSimdHalf(Value* vectorValue, bool upper)
 {
@@ -1176,6 +1199,15 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
             assert(isFloating);
             Value* op1Value = simdOp(1);
             Value* op2Value = simdOp(2);
+            if (m_context->Module.getTargetTriple().isAArch64())
+            {
+                // These are "MinNative" and "MaxNative" here, which leave NaNs and the signs of zeros to the instructions of
+                // the target.
+                result = _builder.CreateBinaryIntrinsic((id == NI_PackedSimd_PseudoMin) ? llvm::Intrinsic::minimum
+                                                                                        : llvm::Intrinsic::maximum,
+                                                        op1Value, op2Value);
+                break;
+            }
             Value* condValue = (id == NI_PackedSimd_PseudoMin) ? _builder.CreateFCmpOLT(op2Value, op1Value)
                                                                : _builder.CreateFCmpOLT(op1Value, op2Value);
             result = _builder.CreateSelect(condValue, op2Value, op1Value);
@@ -1389,10 +1421,10 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
 
         // Whole-vector comparisons, producing a bool.
         case NI_Vector_op_Equality:
-            result = buildSimdAllLanes(buildSimdCompare(id, simdBaseType, simdOp(1), simdOp(2)), /* any */ false);
+            result = buildSimdEquals(simdBaseType, simdOp(1), simdOp(2));
             break;
         case NI_Vector_op_Inequality:
-            result = buildSimdAllLanes(buildSimdCompare(id, simdBaseType, simdOp(1), simdOp(2)), /* any */ true);
+            result = _builder.CreateNot(buildSimdEquals(simdBaseType, simdOp(1), simdOp(2)));
             break;
         case NI_PackedSimd_AllTrue: // All elements are non-zero.
             result = buildSimdAllLanes(_builder.CreateIsNotNull(intSimdOp(1)), /* any */ false);
