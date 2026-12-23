@@ -47,7 +47,7 @@ internal class Handler : IHandler
     {
         string? path = request.GetPathWithQuery();
         request.Dispose();
-        return CreateResponse(path == "/together" ? await EndTogetherAsync() : await GetTextAsync(cancellationToken));
+        return CreateResponse(path == "/together" ? await EndTogetherAsync() : await GetTextAsync(path == "/meet", cancellationToken));
     }
 
     // Three calls, of which the first two end with the same event, and without anything left to do. The third one goes on
@@ -75,18 +75,22 @@ internal class Handler : IHandler
     private static readonly TaskCompletionSource s_bothArrived = new();
     private static int s_requests;
 
-    // The first two requests wait for each other, so they only complete when both run in this instance at the same time.
-    private static async Task<string> GetTextAsync(CancellationToken cancellationToken)
+    // Two requests to "/meet" wait for each other, so they only complete when both run in this instance at the same time.
+    // Others don't wait: the host decides when it starts a new instance, whose first request can also be its last one.
+    private static async Task<string> GetTextAsync(bool meet, CancellationToken cancellationToken)
     {
         int number = ++s_requests;
-        if (number == 2)
+        if (meet && number == 2)
         {
             s_bothArrived.SetResult();
         }
 
         try
         {
-            await s_bothArrived.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            if (meet)
+            {
+                await s_bothArrived.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            }
             // A blocking wait of one request while others wait for events.
             if (number % 2 == 1)
             {
