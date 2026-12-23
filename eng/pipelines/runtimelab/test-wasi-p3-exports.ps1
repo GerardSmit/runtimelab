@@ -18,8 +18,8 @@ Test-Export "add-later(2, 3)" "5"
 Test-Export "wait-in-async-export()" "42"
 Test-Export "wait-in-sync-export()" "true"
 
-# Two requests at the same time in one instance. The first two of an instance wait for each other, and wasmtime gives a
-# request that comes in while an instance handles another one to that instance.
+# Two requests at the same time in one instance. They wait for each other, and wasmtime gives a request that
+# comes in while an instance handles another one to that instance.
 $Listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $Listener.Start()
 $Port = $Listener.LocalEndpoint.Port
@@ -35,7 +35,7 @@ try
         Start-Sleep -Milliseconds 200
     }
     $Client.Timeout = [TimeSpan]::FromSeconds(30)
-    $Requests = 1..2 | ForEach-Object { $Client.GetStringAsync("http://127.0.0.1:$Port/"); Start-Sleep -Seconds 1 }
+    $Requests = 1..2 | ForEach-Object { $Client.GetStringAsync("http://127.0.0.1:$Port/meet"); Start-Sleep -Seconds 1 }
     [Threading.Tasks.Task]::WaitAll($Requests)
     $Responses = ($Requests | ForEach-Object Result | Sort-Object) -join ""
     Write-Host $Responses
@@ -51,17 +51,30 @@ try
 
     # Many requests, 12 at a time, that wait, block and stream their responses while others start and end.
     $Pending = [Collections.Generic.List[object]]::new()
+    $Started = @{}
     $Failures = 0
     $Timeouts = 0
     for ($i = 0; $i -lt 300 -or $Pending.Count -gt 0; $i++)
     {
-        if ($i -lt 300) { $Pending.Add($Client.GetStringAsync("http://127.0.0.1:$Port/")) }
+        if ($i -lt 300)
+        {
+            $Request = $Client.GetStringAsync("http://127.0.0.1:$Port/")
+            $Pending.Add($Request)
+            $Started[$Request.Id] = @{ Number = $i + 1; Time = [Diagnostics.Stopwatch]::StartNew() }
+        }
         if ($i -ge 300 -or $Pending.Count -ge 12)
         {
             $Request = $Pending[[Threading.Tasks.Task]::WaitAny($Pending.ToArray())]
             [void]$Pending.Remove($Request)
-            if ($Request.IsCanceled) { $Timeouts++ }
-            elseif ($Request.IsFaulted -or $Request.Result -notmatch '^Request (\d+) of \d+, part 0\nRequest \1 of \d+, part 1\nRequest \1 of \d+, part 2\n$') { $Failures++ }
+            $Reason = $null
+            if ($Request.IsCanceled) { $Timeouts++; $Reason = "it did not end in time" }
+            elseif ($Request.IsFaulted) { $Failures++; $Reason = $Request.Exception.InnerException.ToString() }
+            elseif ($Request.Result -notmatch '^Request (\d+) of \d+, part 0\nRequest \1 of \d+, part 1\nRequest \1 of \d+, part 2\n$')
+            {
+                $Failures++
+                $Reason = "its response is wrong: $(ConvertTo-Json $Request.Result)"
+            }
+            if ($Reason) { Write-Host "Request $($Started[$Request.Id].Number) of 300 failed after $($Started[$Request.Id].Time.ElapsedMilliseconds) ms: $Reason" }
         }
     }
     if ($Failures + $Timeouts -ne 0) { throw "$Failures of 300 requests failed, and $Timeouts did not end in 30 seconds" }
