@@ -172,7 +172,7 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
         }
         else
         {
-            # WebAssembly exceptions are off by default in wasmtime.
+            # WebAssembly exceptions are off by default in wasmtime before version 47.
             $EngineArgs = $EhModel -eq "wasm" ? @("-W", "exceptions=y") : @()
             Write-Host "Running: wasmtime run $EngineArgs -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 $WasiArgs $(Join-Path $PublishDir "$ProjectName.wasm")"
             $Output = & wasmtime run @EngineArgs -S http --env DOTNET_WASI_PRINT_EXIT_CODE=1 @WasiArgs (Join-Path $PublishDir "$ProjectName.wasm") 2>&1 | ForEach-Object { "$_" }
@@ -408,15 +408,16 @@ else
     }
     elseif ($TargetOS -eq "wasi")
     {
-        # WASI emulates exceptions by default; WasmEnableExceptionHandling=true selects WebAssembly exceptions.
+        # WASI preview 1 and 2 emulate exceptions by default; WasmEnableExceptionHandling=true selects WebAssembly exceptions.
         Test-Application "smoke-test" "SmokeTest" -Variant "-wasm-eh" -PublishArgs "-p:WasmEnableExceptionHandling=true" -EhModel "wasm"
         # WasiVersion=p1 makes a WASI preview 1 core module. Node.js only implements preview 1, so it runs nothing else.
         Test-Application "smoke-test" "SmokeTest" "run-wasi-preview1.mjs" -Variant "-p1" -PublishArgs "-p:WasiVersion=p1"
-        # WasiVersion=p3 runs the event loop on WASI preview 3. It needs wasmtime 46 or later (install-wasmtime.ps1 -Preview3).
-        Test-Application "smoke-test" "SmokeTest" -Variant "-p3" -PublishArgs "-p:WasiVersion=p3" -WasiPreview3
-        Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" -WasiPreview3
-        # The same application, reading its standard input while a timer fires.
-        Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" "smoke-test-wasi-p3/run-stdin.mjs" -Variant "-stdin"
+        # WasiVersion=p3 runs the event loop on WASI preview 3, and uses WebAssembly exceptions by default. It needs wasmtime 47
+        # or later (install-wasmtime.ps1 -Preview3), which runs them without a flag.
+        Test-Application "smoke-test" "SmokeTest" -Variant "-p3" -PublishArgs "-p:WasiVersion=p3" -EhModel "wasm" -WasiPreview3
+        Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" -EhModel "wasm" -WasiPreview3
+        # The same application with emulated exceptions, reading its standard input while a timer fires.
+        Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" "smoke-test-wasi-p3/run-stdin.mjs" -Variant "-stdin" -PublishArgs "-p:WasmEnableExceptionHandling=false" -EhModel "emulated"
         Test-WasiAsyncExports
         Test-WasiStreams
         # HttpClient on wasi:http 0.3. The script starts the server and wasmtime.

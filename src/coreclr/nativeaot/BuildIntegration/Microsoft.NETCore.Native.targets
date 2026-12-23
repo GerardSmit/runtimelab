@@ -163,6 +163,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <IlcInstructionSet Condition="'$(WasmEnableSIMD)' == 'true' and !$(IlcInstructionSet.Contains('simd128'))">$(IlcInstructionSet),simd128</IlcInstructionSet>
     <!-- Most browsers support WASM EH, so we enable it by default. This is aligned with the upstream behavior. -->
     <WasmEnableExceptionHandling Condition="'$(WasmEnableExceptionHandling)' == '' and '$(_targetOS)' == 'browser'">true</WasmEnableExceptionHandling>
+    <!-- NAOT-LLVM: The hosts for WASI preview 3 (Wasmtime 48) run WebAssembly exceptions without a flag. -->
+    <WasmEnableExceptionHandling Condition="'$(WasmEnableExceptionHandling)' == '' and '$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3'">true</WasmEnableExceptionHandling>
 
     <!-- These LLVM options are internal and not supported. -->
     <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) != 'Size' and '$(_targetOS)' == 'browser'">-O2</WasmOptimizationSetting> <!-- NAOT-LLVM: smaller than -O3 and as fast, see browser-size.md -->
