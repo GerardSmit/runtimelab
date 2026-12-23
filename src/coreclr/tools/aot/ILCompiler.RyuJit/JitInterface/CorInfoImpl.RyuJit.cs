@@ -923,7 +923,8 @@ namespace Internal.JitInterface
 
         private ObjectNode.ObjectData EncodeEHInfo()
         {
-            var builder = default(ObjectDataBuilder);
+            // NAOT-LLVM: the builder needs the target for its byte order.
+            var builder = new ObjectDataBuilder(_compilation.NodeFactory, relocsOnly: true);
             builder.RequireInitialAlignment(1);
 
             int totalClauses = _ehClauses.Length;
