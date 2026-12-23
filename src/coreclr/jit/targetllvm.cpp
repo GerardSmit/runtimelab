@@ -85,18 +85,25 @@ ABIPassingInformation LlvmClassifier::Classify(Compiler*    comp,
 //    One group of classes with the same method can do without a type check, as the last candidate of an exact
 //    guarded devirtualization. Every class outside of that group needs its own check.
 //
+//    Size-optimized code makes the virtual call: more calls inline or check here than without the sharing.
+//
 bool Compiler::considerGuardedDevirtualizationByMethod(GenTreeCall*           call,
                                                        CORINFO_METHOD_HANDLE  baseMethod,
                                                        CORINFO_CLASS_HANDLE   baseClass,
                                                        CORINFO_CONTEXT_HANDLE context)
 {
+    if (compCodeOpt() == SMALL_CODE)
+    {
+        return false;
+    }
+
     const int maxClasses    = 16;
     const int maxTypeChecks = min(getGDVMaxTypeChecks(), MAX_GDV_TYPE_CHECKS);
 
     CORINFO_CLASS_HANDLE classes[maxClasses];
     const int            numClasses = info.compCompHnd->getExactClasses(baseClass, maxClasses, classes);
 
-    if ((numClasses < 0) && (maxTypeChecks > 0) && (compCodeOpt() != SMALL_CODE))
+    if ((numClasses < 0) && (maxTypeChecks > 0))
     {
         CORINFO_DEVIRTUALIZATION_INFO dvInfo;
         dvInfo.objClass                    = m_llvm->GetLikelyClass(baseMethod, &dvInfo.virtualMethod);
