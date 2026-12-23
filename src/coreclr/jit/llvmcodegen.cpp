@@ -6435,6 +6435,16 @@ llvm::CallBase* Llvm::emitCallOrInvoke(llvm::FunctionCallee callee, ArrayRef<Val
         }
     }
 
+    if (((callSiteFacts & CSF_NO_RETURN) != 0) && (m_ehModel == CORINFO_LLVM_EH_NATIVE) &&
+        (_compiler->opts.compCodeOpt != Compiler::SMALL_CODE))
+    {
+        // The inliner of LLVM adds a penalty to each call, for the registers that are saved around it. Nothing is saved
+        // around a call that only throws, and with the penalty a few checks make a small method too expensive. This is
+        // the cost without it.
+        size_t cost = llvm::InlineConstants::getInstrCost() * (args.size() + 1);
+        callInst->addFnAttr(llvm::Attribute::get(m_context->Context, "call-inline-cost", std::to_string(cost)));
+    }
+
     if (isThrowingCall && (m_ehModel == CORINFO_LLVM_EH_EMULATED))
     {
         // In the emulated EH model, top-level calls also need to return early if they throw.
@@ -6775,6 +6785,10 @@ CallSiteFacts Llvm::getCallSiteFactsForCall(GenTreeCall* call)
         }
 #endif // DEBUG
     }
+    if (call->IsNoReturn())
+    {
+        facts |= CSF_NO_RETURN;
+    }
     return facts;
 }
 
@@ -6792,6 +6806,10 @@ CallSiteFacts Llvm::getCallSiteFactsForHelper(CorInfoHelpFunc helperFunc)
             facts |= CSF_NO_VIRTUAL_UNWIND;
         }
 #endif // DEBUG
+    }
+    if (helperCallAlwaysThrows(helperFunc))
+    {
+        facts |= CSF_NO_RETURN;
     }
     return facts;
 }

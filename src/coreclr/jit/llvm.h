@@ -209,6 +209,7 @@ enum CallSiteFacts
     CSF_NONE = 0,
     CSF_NO_THROW = 1,
     CSF_NO_VIRTUAL_UNWIND = 1 << 1,
+    CSF_NO_RETURN = 1 << 2,
     CSF_FUNCLET = 1 << 16,
 };
 

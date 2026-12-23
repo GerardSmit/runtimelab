@@ -1881,6 +1881,10 @@ static void TailCallNoReturnCalls(Module& module)
             llvm::CallInst* jump = builder.CreateCall(stub, arguments);
             jump->setCallingConv(function->getCallingConv());
             jump->setAttributes(returnExtension);
+            if (llvm::Attribute cost = call->getFnAttr("call-inline-cost"); cost.isValid())
+            {
+                jump->addFnAttr(cost);
+            }
             jump->setTailCallKind(llvm::CallInst::TCK_MustTail);
             if (type->getReturnType()->isVoidTy())
             {
