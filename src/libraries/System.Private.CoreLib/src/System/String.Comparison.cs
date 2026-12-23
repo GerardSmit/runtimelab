@@ -625,6 +625,7 @@ namespace System
 
         // Determines whether two Strings match.
         [Intrinsic] // Unrolled and vectorized for half-constant input
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] // NAOT-LLVM: too large for the JIT to inline without profile data
         public static bool Equals(string? a, string? b)
         {
             if (ReferenceEquals(a, b))
@@ -765,6 +766,7 @@ namespace System
         // restructure the comparison so that for odd-length spans, we simulate the null terminator and include
         // it in the hash computation exactly as does str.GetNonRandomizedHashCode().
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] // NAOT-LLVM: too large for the JIT to inline without profile data
         internal unsafe int GetNonRandomizedHashCode()
         {
             fixed (char* src = &_firstChar)
