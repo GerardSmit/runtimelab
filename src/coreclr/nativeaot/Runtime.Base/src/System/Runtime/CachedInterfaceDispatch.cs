@@ -93,6 +93,7 @@ namespace System.Runtime
             // If the dispatch cell doesn't cache anything yet, cache in the dispatch cell
             if (Interlocked.CompareExchange(ref pDispatchCell->Code, pTargetCode, 0) == 0)
             {
+                // NAOT-LLVM: "Llvm/StubDispatch.cpp" also changes cells, but not one that is between these two writes.
                 // Use release semantics so the reader's acquire-load of MethodTable
                 // guarantees the Code store is visible.
                 Volatile.Write(ref pDispatchCell->MethodTable, (nint)pInstanceType);

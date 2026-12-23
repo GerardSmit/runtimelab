@@ -115,6 +115,10 @@ static FORCEINLINE PCODE LookUpDispatchCache(DispatchCacheTable* pTable, Dispatc
 // A cell has two fields that dispatch sites read one after the other, so it can only change while no thread is between
 // the two reads. No GC poll separates them, so that holds while all threads are stopped.
 //
+// The managed resolver ("UpdateDispatchCellCache") fills a new cell in two steps, the code first and then the type. A
+// thread may be stopped between them, and writes its type later. So a cell without a type is not always one that was
+// emptied here, and only those that were get a type here ("m_emptied").
+//
 // A probe does not tell how often the current type of the cell hits. So a cell that keeps missing is first emptied,
 // which sends all of its calls here, and then gets the type that most of the next samples saw.
 //
@@ -138,6 +142,7 @@ struct DispatchSample
     MethodTable* m_pMethodTable;
     uint32_t m_votes;
     uint32_t m_count;
+    bool m_emptied; // The cell was emptied here and has no type yet. Only changes while all threads are stopped.
 };
 
 struct DispatchHistory
@@ -175,9 +180,14 @@ static bool ShouldChangeDispatchCell(const DispatchSample& sample)
     {
         return false;
     }
-    if (VolatileLoadWithoutBarrier(&pCell->m_pMethodTable) == nullptr)
+    if (sample.m_emptied)
     {
         return sample.m_count >= DispatchSamplesToDecide;
+    }
+    if (VolatileLoadWithoutBarrier(&pCell->m_pMethodTable) == nullptr)
+    {
+        // The managed resolver is filling the cell.
+        return false;
     }
 
     const DispatchHistory& history = s_dispatchHistory[HashDispatchCell(pCell) % ARRAY_SIZE(s_dispatchHistory)];
@@ -209,9 +219,10 @@ static NOINLINE void ChangeDispatchCells(void* pShadowStack)
         }
 
         DispatchCell* pCell = sample.m_pCell;
-        if (pCell->m_pMethodTable != nullptr)
+        if (!sample.m_emptied)
         {
             pCell->m_pMethodTable = nullptr;
+            sample.m_emptied = true;
             emptied = true;
         }
         // Threads write the fields of a sample without a lock, so the type may not belong to the cell. The lookup of
@@ -220,6 +231,7 @@ static NOINLINE void ChangeDispatchCells(void* pShadowStack)
         {
             pCell->m_pCode = pCode;
             pCell->m_pMethodTable = sample.m_pMethodTable;
+            sample.m_emptied = false;
 
             DispatchHistory& history = s_dispatchHistory[HashDispatchCell(pCell) % ARRAY_SIZE(s_dispatchHistory)];
             history.m_changes = (history.m_pCell == pCell) ? history.m_changes + 1 : 1;
@@ -252,10 +264,9 @@ static NOINLINE PCODE F_CALL_CONV SampleDispatchProbe(void* pShadowStack, Dispat
 
     // A majority vote over the types of a cell, and over the cells that share the entry.
     DispatchSample& sample = s_dispatchSamples[HashDispatchCell(pCell) % ARRAY_SIZE(s_dispatchSamples)];
-    DispatchCell* pSampledCell = sample.m_pCell;
-    if (pSampledCell != pCell)
+    if (sample.m_pCell != pCell)
     {
-        if ((pSampledCell != nullptr) && (VolatileLoadWithoutBarrier(&pSampledCell->m_pMethodTable) == nullptr))
+        if (sample.m_emptied)
         {
             // An empty cell keeps its entry until it has a type again.
             return pCode;
