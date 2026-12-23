@@ -8,6 +8,8 @@
     <XunitShowProgress Condition="'$(TargetOS)' == 'wasi'">true</XunitShowProgress>
   </PropertyGroup>
   <ItemGroup>
+    <!-- NAOT-LLVM: the event loop of WASI. -->
+    <Compile Include="SocketEventLoopWasiTest.cs" Condition="'$(TargetPlatformIdentifier)' == 'wasi'" />
     <Compile Include="Accept.cs" />
     <Compile Include="AgnosticListenerTest.cs" />
     <Compile Include="AssemblyInfo.cs" />

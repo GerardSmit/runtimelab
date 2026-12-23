@@ -409,6 +409,10 @@ PALEXPORT int32_t SystemNative_GetWasiSocketDescriptor(intptr_t socket, void** e
 
 PALEXPORT int32_t SystemNative_WasiSubscribeSocketPollable(int32_t kind, int32_t handle);
 
+// NAOT-LLVM: see pal_networking_wasi_pollables.c.
+PALEXPORT int32_t SystemNative_WasiGetSocketPollables(
+    intptr_t socket, int32_t read, int32_t write, int32_t* handles, int32_t capacity, int32_t* count, int32_t* isReady);
+
 PALEXPORT int32_t SystemNative_CreateSocketEventPort(intptr_t* port);
 
 PALEXPORT int32_t SystemNative_CloseSocketEventPort(intptr_t port);

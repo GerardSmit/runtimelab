@@ -200,6 +200,7 @@ static const Entry s_sysNative[] =
     DllImportEntry(SystemNative_WaitForSocketEvents)
     DllImportEntry(SystemNative_GetWasiSocketDescriptor)
     DllImportEntry(SystemNative_WasiSubscribeSocketPollable)
+    DllImportEntry(SystemNative_WasiGetSocketPollables) // NAOT-LLVM
     DllImportEntry(SystemNative_PlatformSupportsDualModeIPv4PacketInfo)
     DllImportEntry(SystemNative_GetDomainSocketSizes)
     DllImportEntry(SystemNative_GetMaximumAddressSize)

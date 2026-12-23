@@ -922,6 +922,7 @@ jobs:
           install-dir: ${{ runner.temp }}/wasm-tools
           test-tools: 'true'
           wasmtime-p3: 'true'
+          wasi-sdk-p3: 'true'
 
       - name: Download the host packages
         uses: actions/download-artifact@v4
@@ -2054,6 +2055,7 @@ jobs:
           install-dir: ${{ runner.temp }}/wasm-tools
           test-tools: 'true'
           wasmtime-p3: ${{ matrix.engine == 'wasmtime-p3' }}
+          wasi-sdk-p3: ${{ matrix.engine == 'wasmtime-p3' }}
 
       - name: Download the in-tree build
         uses: actions/download-artifact@v4

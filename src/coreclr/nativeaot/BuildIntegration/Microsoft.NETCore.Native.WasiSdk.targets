@@ -23,12 +23,13 @@
     <PropertyGroup>
       <IlcWasiSdkCacheDirectory Condition="'$(IlcWasiSdkCacheDirectory)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(USERPROFILE)\.dotnet\wasi-sdk</IlcWasiSdkCacheDirectory>
       <IlcWasiSdkCacheDirectory Condition="'$(IlcWasiSdkCacheDirectory)' == ''">$(HOME)/.dotnet/wasi-sdk</IlcWasiSdkCacheDirectory>
+      <_IlcWasiSdkStallTimeoutSeconds Condition="'$(_IlcWasiSdkStallTimeoutSeconds)' == ''">60</_IlcWasiSdkStallTimeoutSeconds>
       <_IlcWasiSdkAllowDownload>true</_IlcWasiSdkAllowDownload>
       <_IlcWasiSdkAllowDownload Condition="'$(IlcWasiSdkDownload)' == 'false'">false</_IlcWasiSdkAllowDownload>
     </PropertyGroup>
 
     <AcquireWasiSdk Version="$(_WasiSdkNeededVersion)" CacheDirectory="$(IlcWasiSdkCacheDirectory)" Archives="@(_IlcWasiSdkArchive)"
-                    AllowDownload="$(_IlcWasiSdkAllowDownload)">
+                    AllowDownload="$(_IlcWasiSdkAllowDownload)" StallTimeoutSeconds="$(_IlcWasiSdkStallTimeoutSeconds)">
       <Output TaskParameter="SdkDirectory" PropertyName="_WasiSdkPath" />
     </AcquireWasiSdk>
   </Target>

@@ -24,5 +24,9 @@ internal static partial class Interop
 
         [LibraryImport(Libraries.SystemNative, EntryPoint = "SystemNative_WasiSubscribeSocketPollable")]
         internal static partial int WasiSubscribeSocketPollable(int kind, int handle);
+
+        // NAOT-LLVM: see SocketAsyncEngine.Wasi.Llvm.cs.
+        [LibraryImport(Libraries.SystemNative, EntryPoint = "SystemNative_WasiGetSocketPollables")]
+        internal static unsafe partial Error WasiGetSocketPollables(IntPtr socket, int read, int write, int* handles, int capacity, int* count, int* isReady);
     }
 }

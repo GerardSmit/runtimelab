@@ -964,6 +964,14 @@ The .NET Foundation licenses this file to you under the MIT license.
       <!-- Newer linkers place the stack before the static data by default, which is incompatible with our global base. -->
       <CustomLinkerArg Include="-Wl,--no-stack-first" Condition="'$(_ActualWasiSdkVersion)' != '25.0' and '$(LinkerFlavor)' == 'lld'" />
       <CustomLinkerArg Include="-Wl,--append-lld-flag=--no-stack-first" Condition="'$(_ActualWasiSdkVersion)' != '25.0' and '$(LinkerFlavor)' != 'lld'" />
+      <!-- NAOT-LLVM: "libSystem.Native.a" wraps the function through which the "poll" of wasi-libc waits, to ask it for the
+           pollables of a socket (pal_networking_wasi_pollables.c). -->
+      <CustomLinkerArg Include="-Wl,--wrap=poll_poll" Condition="'$(LinkerFlavor)' == 'lld'" />
+      <CustomLinkerArg Include="-Wl,--append-lld-flag=--wrap=poll_poll" Condition="'$(LinkerFlavor)' != 'lld'" />
+      <!-- NAOT-LLVM: WASI SDK 35 ends a preview 2 process with an import that wasmtime only offers on request. -->
+      <CustomLinkerArg Include="-Wl,--append-lld-flag=--wrap=exit_exit_with_code" Condition="'$(_ActualWasiSdkMajorVersion)' == '35' and '$(LinkerFlavor)' != 'lld'" />
+      <!-- NAOT-LLVM: "libWasiPreview3Command.o" initializes the thread of the C library of WASI SDK 33, which 35 does not need. -->
+      <CustomLinkerArg Include="-Wl,--append-lld-flag=--undefined=__wasi_init_tp" Condition="'$(_ActualWasiSdkMajorVersion)' == '33' and '$(WasiVersion)' == 'p3' and '$(LinkerFlavor)' != 'lld'" />
       <CustomLinkerArg Include="-Wl,-z,stack-size=$(IlcWasmStackSize)" />
       <CustomLinkerArg Include="-Wl,--fatal-warnings" Condition="'$(IlcTreatWarningsAsErrors)' == 'true'" />
       <!-- NAOT-LLVM: "-fwasm-exceptions" selects the C++ libraries built for them, and "libunwind" defines the "__cpp_exception" tag. -->

@@ -47,8 +47,17 @@ namespace System.Net
                 hostName = Dns.GetHostName();
             }
 
-            if (IPAddress.TryParse(hostName, out _))
+            if (IPAddress.TryParse(hostName, out IPAddress? literal))
             {
+                // A numeric address of another family has no addresses. The getaddrinfo of WASI SDK 33 says so with an
+                // empty result, the one of 35 with an error.
+                if (family != AddressFamily.Unspecified && literal.AddressFamily != family)
+                {
+                    return justAddresses ?
+                        Task.FromResult(Array.Empty<IPAddress>()) :
+                        Task.FromResult(new IPHostEntry { HostName = hostName, Aliases = Array.Empty<string>(), AddressList = Array.Empty<IPAddress>() });
+                }
+
                 return null;
             }
 

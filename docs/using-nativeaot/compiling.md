@@ -118,8 +118,8 @@ Threaded builds (`WasmEnableThreads`) use the workstation GC with background GC,
 
 A `wasi-wasm` app links with the C library and the linker of a [WASI SDK](prerequisites.md#wasi-sdk). Two versions are supported:
 
-- 33 is the default. It is the version that .NET itself uses, and the one that the runtime of the packages is built with.
-- 35 has newer versions of clang, of the linkers and of the C library. For now it only builds preview 1 apps (`WasiVersion=p1`): choose it when such an app, or a native library that it links, needs it.
+- 33 is the default for preview 1 and 2 (`WasiVersion=p1` and `p2`). It is the version that .NET itself uses, and the one that the runtime of the packages is built with.
+- 35 is the default for preview 3 (`WasiVersion=p3`). It has newer versions of clang, of the linkers and of the C library: choose it for preview 1 or 2 when the app, or a native library that it links, needs them. In a preview 2 app built with 35, the process ends with `wasi:cli/exit.exit` as with 33, so that the app needs no `-S cli-exit-with-code` of wasmtime.
 
 ```xml
 <PropertyGroup>
@@ -129,7 +129,7 @@ A `wasi-wasm` app links with the C library and the linker of a [WASI SDK](prereq
 
 The SDK is the one in `IlcWasiSdkPath`, or else in the `WASI_SDK_PATH` environment variable if it has the chosen version, or else in `WASI_SDK_PATH_<version>`, such as `WASI_SDK_PATH_35`. So two SDKs can be installed side by side, and the same settings work in a container and in CI. Without `IlcWasiSdkVersion`, the SDK in `WASI_SDK_PATH` is used whatever its version is, with a warning for a version that is not supported.
 
-When none of these has the SDK, the publish downloads it from the [releases of the WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases), checks its SHA-256 against the one in the package, and keeps it in `.dotnet/wasi-sdk` of the user profile, for all projects. This happens on Windows (x64), Linux (x64 and arm64) and macOS, and only for versions 33 and 35. The archive has 650 MB on Windows and 190 MB on Linux and macOS. Restore and design-time builds download nothing.
+When none of these has the SDK, the publish downloads it from the [releases of the WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases), checks its SHA-256 against the one in the package, and keeps it in `.dotnet/wasi-sdk` of the user profile, for all projects. This happens on Windows (x64), Linux (x64 and arm64) and macOS, and only for versions 33 and 35. The archive has 650 MB on Windows and 190 MB on Linux and macOS, and the extracted SDK needs about 1.6 GB of disk space. The cache folder can be deleted at any time: the next publish downloads again. Restore and design-time builds download nothing.
 
 - `IlcWasiSdkDownload=false` turns the download off, for builds without network access. Install the SDK then as above; one that was downloaded before is still used.
 - `IlcWasiSdkCacheDirectory` puts the cache somewhere else.

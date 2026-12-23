@@ -422,11 +422,11 @@ else
         Test-WasiStreams
         # HttpClient on wasi:http 0.3. The script starts the server and wasmtime.
         Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs"
-        # IlcWasiSdkVersion=35 links with WASI SDK 35 (install-wasi-sdk.ps1 -Preview3) instead of the pinned version.
-        if ($env:WASI_SDK_PATH_35)
-        {
-            Test-Application "smoke-test" "SmokeTest" "run-wasi-preview1.mjs" -Variant "-p1-sdk35" -PublishArgs "-p:WasiVersion=p1", "-p:IlcWasiSdkVersion=35"
-        }
+        # Preview 3 builds with WASI SDK 35 (install-wasi-sdk.ps1 -Preview3) by default, and preview 1 and 2 with the pinned
+        # version. Each also builds with the other one.
+        Test-Application "smoke-test" "SmokeTest" "run-wasi-preview1.mjs" -Variant "-p1-sdk35" -PublishArgs "-p:WasiVersion=p1", "-p:IlcWasiSdkVersion=35"
+        Test-Application "smoke-test" "SmokeTest" -Variant "-sdk35" -PublishArgs "-p:IlcWasiSdkVersion=35"
+        Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" -Variant "-sdk33" -PublishArgs "-p:IlcWasiSdkVersion=33" -WasiPreview3
     }
     if ($TargetOS -eq "wasi")
     {

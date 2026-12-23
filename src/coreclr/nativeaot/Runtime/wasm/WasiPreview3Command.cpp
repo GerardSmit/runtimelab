@@ -9,7 +9,8 @@
 
 #include <stdint.h>
 
-extern "C" void __wasi_init_tp();
+// Weak: the C library of WASI SDK 33 has it, and the build links it in; the one of 35 does not.
+extern "C" void __wasi_init_tp() __attribute__((weak));
 extern "C" void __wasm_call_ctors();
 extern "C" int __main_void();
 extern "C" void __wasm_call_dtors();
@@ -21,7 +22,10 @@ extern "C" void WasiExitWithCode(int32_t code);
 __attribute__((export_name("wasi:cli/run@0.3.0#run")))
 extern "C" int32_t WasiPreview3Run()
 {
-    __wasi_init_tp();
+    if (&__wasi_init_tp != nullptr)
+    {
+        __wasi_init_tp();
+    }
     __wasm_call_ctors();
 
     int exitCode = __main_void();
