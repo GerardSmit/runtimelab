@@ -11,9 +11,11 @@
 #pragma warning (disable : 4244)
 #pragma warning (disable : 4459)
 #pragma warning (disable : 4267)
+#include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/AsmParser/Parser.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/Support/CodeGen.h"
@@ -1273,6 +1275,220 @@ static void SelectManagedCallingConvention(SingleThreadedCompilationContext** co
     }
 }
 
+// A method without a GC poll in the call graph of such methods.
+struct UnpolledMethod
+{
+    llvm::SmallVector<UnpolledMethod*, 2> Callees;
+    unsigned                              Component = 0;
+};
+
+template <>
+struct llvm::GraphTraits<UnpolledMethod*>
+{
+    using NodeRef           = UnpolledMethod*;
+    using ChildIteratorType = UnpolledMethod**;
+
+    static NodeRef getEntryNode(NodeRef node)
+    {
+        return node;
+    }
+    static ChildIteratorType child_begin(NodeRef node)
+    {
+        return node->Callees.begin();
+    }
+    static ChildIteratorType child_end(NodeRef node)
+    {
+        return node->Callees.end();
+    }
+};
+
+//------------------------------------------------------------------------
+// RestrictUnpolledTailCalls: Allow tail calls in methods that do not poll
+// for a GC, except for calls that can be part of a cycle.
+//
+// The JIT disables all tail calls of such methods ("disable-tail-calls"), as
+// a method cannot tell which of its callees lead back to it. With all modules
+// at hand, only two kinds of calls have to keep their frames: indirect calls,
+// which can go anywhere, and direct calls between methods of one strongly
+// connected component of the call graph. Every cycle of unpolled calls
+// contains either an indirect call or only direct calls between methods of
+// one component. Both keep their frames, so the stack still bounds each
+// chain. A direct call to anything else is safe: the callee polls before its
+// calls, makes no calls that return, or is native code.
+//
+// Arguments:
+//    contexts - The JIT modules of the compilation, none of them in use
+//    count    - The number of modules
+//
+static void RestrictUnpolledTailCalls(SingleThreadedCompilationContext** contexts, int count)
+{
+    const unsigned None     = UINT_MAX;
+    const unsigned Indirect = UINT_MAX - 1;
+
+    struct Method
+    {
+        Function* LlvmFunction;
+        unsigned  Node;
+    };
+    struct Call
+    {
+        llvm::CallBase* Instruction;
+        unsigned        Callee;
+    };
+
+    // Modules declare the methods of other modules by name. The names live as long as the modules.
+    llvm::DenseMap<StringRef, unsigned>                externalNodes;
+    llvm::DenseMap<const llvm::GlobalValue*, unsigned> localNodes;
+    llvm::SmallVector<Method, 0>                       methods;
+    unsigned                                           nodeCount = 0;
+
+    auto findNode = [&](const llvm::GlobalValue* value) -> unsigned {
+        if (value->hasLocalLinkage())
+        {
+            auto local = localNodes.find(value);
+            return (local != localNodes.end()) ? local->second : None;
+        }
+
+        StringRef name = value->getName();
+        auto      node = externalNodes.find(name);
+        // An unboxing stub, which ILC emits into a data module, tail calls the method that it is named after.
+        if ((node == externalNodes.end()) && name.consume_front("unbox_"))
+        {
+            node = externalNodes.find(name);
+        }
+        return (node != externalNodes.end()) ? node->second : None;
+    };
+
+    for (int i = 0; i < count; i++)
+    {
+        for (Function& function : contexts[i]->Module)
+        {
+            if (function.isDeclaration() || !function.getFnAttribute("disable-tail-calls").getValueAsBool())
+            {
+                continue;
+            }
+
+            unsigned node = nodeCount;
+            if (function.hasLocalLinkage())
+            {
+                localNodes[&function] = node;
+                nodeCount++;
+            }
+            else
+            {
+                auto entry = externalNodes.try_emplace(function.getName(), node);
+                node       = entry.first->second;
+                nodeCount += entry.second ? 1 : 0;
+            }
+            methods.push_back({&function, node});
+        }
+    }
+
+    // Exported methods can also be called by their other names.
+    for (int i = 0; i < count; i++)
+    {
+        for (llvm::GlobalAlias& alias : contexts[i]->Module.aliases())
+        {
+            auto*    function = llvm::dyn_cast_or_null<Function>(alias.getAliaseeObject());
+            unsigned node     = (function != nullptr) ? findNode(function) : None;
+            if (node == None)
+            {
+                continue;
+            }
+            if (alias.hasLocalLinkage())
+            {
+                localNodes[&alias] = node;
+            }
+            else
+            {
+                externalNodes.try_emplace(alias.getName(), node);
+            }
+        }
+    }
+
+    // The last node is a root that reaches all others, for the traversal of the graph.
+    std::vector<UnpolledMethod> graph(nodeCount + 1);
+    UnpolledMethod*             root = &graph[nodeCount];
+    for (unsigned i = 0; i < nodeCount; i++)
+    {
+        root->Callees.push_back(&graph[i]);
+    }
+
+    llvm::SmallVector<Call, 0>   calls;
+    llvm::SmallVector<size_t, 0> callEnds;
+    for (const Method& method : methods)
+    {
+        for (Instruction& instruction : llvm::instructions(method.LlvmFunction))
+        {
+            auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if ((call == nullptr) || call->isInlineAsm())
+            {
+                continue;
+            }
+
+            unsigned callee = Indirect;
+            if (auto* target = llvm::dyn_cast<llvm::GlobalValue>(call->getCalledOperand()))
+            {
+                auto* function = llvm::dyn_cast<Function>(target);
+                if ((function != nullptr) && function->isIntrinsic())
+                {
+                    continue;
+                }
+                callee = findNode(target);
+                if (callee == None)
+                {
+                    continue;
+                }
+                graph[method.Node].Callees.push_back(&graph[callee]);
+            }
+            calls.push_back({call, callee});
+        }
+        callEnds.push_back(calls.size());
+    }
+
+    unsigned component = 0;
+    for (auto scc = llvm::scc_begin(root); !scc.isAtEnd(); ++scc, ++component)
+    {
+        for (UnpolledMethod* node : *scc)
+        {
+            node->Component = component;
+        }
+    }
+
+    size_t callIndex = 0;
+    for (size_t i = 0; i < methods.size(); i++)
+    {
+        const Method& method        = methods[i];
+        bool          keepAttribute = false;
+        for (; callIndex < callEnds[i]; callIndex++)
+        {
+            const Call& call = calls[callIndex];
+            if ((call.Callee != Indirect) && (graph[call.Callee].Component != graph[method.Node].Component))
+            {
+                continue;
+            }
+
+            if (auto* plainCall = llvm::dyn_cast<llvm::CallInst>(call.Instruction))
+            {
+                if (!plainCall->isMustTailCall())
+                {
+                    plainCall->setTailCallKind(llvm::CallInst::TCK_NoTail);
+                }
+            }
+            else
+            {
+                // An invoke cannot be marked, and LLVM turns it into a call if the callee cannot throw.
+                keepAttribute = true;
+            }
+        }
+
+        if (!keepAttribute)
+        {
+            method.LlvmFunction->removeFnAttr("disable-tail-calls");
+        }
+    }
+}
+
 // Returns true on success. On failure, writes a message naming the module file to "errorBuffer" (NUL-terminated).
 static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* context, const char* methodOrder,
                                             char* errorBuffer, int errorBufferSize)
@@ -1426,6 +1642,7 @@ extern "C" DLLEXPORT int registerLlvmCallbacks(void** jitImports, void** jitExpo
     jitExports[CJAI_GetDataLayout] = (void*)&GetDataLayout;
     jitExports[CJAI_WriteBitcode] = (void*)&WriteBitcode;
     jitExports[CJAI_SelectManagedCallingConvention] = (void*)&SelectManagedCallingConvention;
+    jitExports[CJAI_RestrictUnpolledTailCalls] = (void*)&RestrictUnpolledTailCalls;
     jitExports[CJAI_Count] = (void*)0x1234;
 
     for (int i = 0; i < CJAI_Count; i++)

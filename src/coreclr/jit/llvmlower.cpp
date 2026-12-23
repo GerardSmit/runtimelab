@@ -1012,7 +1012,9 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
 // recursive methods poll before these calls. Methods with calls that the poll
 // does not come before disable its tail call optimizations
 // ("disable-tail-calls"), which would otherwise turn mutual recursion into a
-// loop after inlining, or reuse the stack frame.
+// loop after inlining, or reuse the stack frame. On native targets,
+// "RestrictUnpolledTailCalls" then limits this to the calls that can be part
+// of a cycle.
 //
 // Not counted are calls that never return (they throw, and the dispatch of
 // an exception polls), helper calls (they do not recurse into managed code,

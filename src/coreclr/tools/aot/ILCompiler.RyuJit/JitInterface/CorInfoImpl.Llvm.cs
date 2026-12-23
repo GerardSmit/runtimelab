@@ -745,6 +745,16 @@ namespace Internal.JitInterface
             }
         }
 
+        internal static void JitRestrictUnpolledTailCalls(IEnumerable<CorInfoImpl> modules)
+        {
+            IntPtr[] contexts = modules.Select(module => (IntPtr)module._pNativeContext).ToArray();
+            fixed (IntPtr* pContexts = contexts)
+            {
+                var restrict = (delegate* unmanaged<IntPtr*, int, void>)GetJitExport(CorJitApiId.CJAI_RestrictUnpolledTailCalls);
+                restrict(pContexts, contexts.Length);
+            }
+        }
+
         internal void JitFinishSingleThreadedCompilation(string methodOrder = null)
         {
             const int ErrorBufferSize = 4096;

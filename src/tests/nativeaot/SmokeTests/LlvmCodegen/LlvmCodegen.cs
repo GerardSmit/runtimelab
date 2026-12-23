@@ -19,6 +19,8 @@ internal static class Program
         FinallyAtEndOfLoop();
         StackObjectInStructParameter();
         StackArrayLength();
+        MutualRecursionWithoutPoll();
+        ForwardedArguments();
 
         Console.WriteLine(s_failures == 0 ? "PASSED" : $"{s_failures} checks FAILED");
         return s_failures == 0 ? 100 : 1;
@@ -239,4 +241,62 @@ internal static class Program
         Checksum(bytes[0]);
         return s_result;
     }
+
+    // Methods with a single call do not poll for a GC. LLVM must not turn the calls between two of them into tail
+    // calls, which would make their recursion a loop without a safe point, so each call takes stack space.
+    private static void MutualRecursionWithoutPoll()
+    {
+        const int Depth = 1000;
+        byte top = 0;
+        nint size = DescendFirst(Depth, ref top);
+        Check(size >= Depth * 8, $"stack used by {Depth} calls: {size} bytes");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static nint DescendFirst(int depth, ref byte top)
+    {
+        if (depth == 0)
+        {
+            byte bottom = 0;
+            return Unsafe.ByteOffset(ref bottom, ref top);
+        }
+
+        return DescendSecond(depth - 1, ref top);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static nint DescendSecond(int depth, ref byte top)
+    {
+        if (depth == 0)
+        {
+            byte bottom = 0;
+            return Unsafe.ByteOffset(ref bottom, ref top);
+        }
+
+        return DescendFirst(depth - 1, ref top);
+    }
+
+    // Methods which only forward their arguments to a method that cannot call them back may tail call it.
+    private record struct Triple(long First, long Second, long Third);
+
+    private record struct Arguments(int Int, long Long, string Text, Triple Triple, double Double);
+
+    private static void ForwardedArguments()
+    {
+        var expected = new Arguments(-1, 1L << 40, "forwarded", new Triple(2, 3, 4), 0.5);
+        Arguments actual = Forward(expected.Int, expected.Long, expected.Text, expected.Triple, expected.Double);
+        Check(actual == expected, $"{actual}");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Arguments Forward(int number, long wide, string text, Triple triple, double real) =>
+        ForwardReordered(real, triple, text, wide, number);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Arguments ForwardReordered(double real, Triple triple, string text, long wide, int number) =>
+        CollectArguments(number, wide, text, triple, real);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Arguments CollectArguments(int number, long wide, string text, Triple triple, double real) =>
+        new Arguments(number, wide, text, triple, real);
 }
