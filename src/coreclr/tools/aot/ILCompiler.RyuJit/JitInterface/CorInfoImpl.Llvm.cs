@@ -108,6 +108,12 @@ namespace Internal.JitInterface
             }
         }
 
+        // The methods that the default comparer of string keys calls. Lookups in collections spend much of their time there.
+        private static bool IsStringKeyHelper(MethodDesc method) =>
+            method.OwningType.IsString &&
+            ((method.Name == "GetNonRandomizedHashCode"u8 && !method.Signature.IsStatic) ||
+             (method.Name == "Equals"u8 && method.Signature.IsStatic && method.Signature.Length == 2));
+
         // The class of the object that a call of "ftn" most likely gets, when there are too many classes to check for each
         // one, and the method of that class's own interface that the call stands for.
         [UnmanagedCallersOnly]
