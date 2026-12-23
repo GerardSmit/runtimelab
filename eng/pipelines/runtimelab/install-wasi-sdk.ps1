@@ -33,4 +33,6 @@ if ($CI)
 {
     $Variable = $Preview3 ? "WASI_SDK_PATH_$WasiSdkVersion" : "WASI_SDK_PATH"
     Set-CIVariable $Variable "$InstallDir/$DirName"
+    # CI installs the SDKs that it tests with: a missing one is an error, and not a download by the build.
+    Set-CIVariable "IlcWasiSdkDownload" "false"
 }

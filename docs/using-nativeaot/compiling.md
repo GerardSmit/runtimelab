@@ -127,6 +127,11 @@ A `wasi-wasm` app links with the C library and the linker of a [WASI SDK](prereq
 
 The SDK is the one in `IlcWasiSdkPath`, or else in the `WASI_SDK_PATH` environment variable if it has the chosen version, or else in `WASI_SDK_PATH_<version>`, such as `WASI_SDK_PATH_35`. So two SDKs can be installed side by side, and the same settings work in a container and in CI. Without `IlcWasiSdkVersion`, the SDK in `WASI_SDK_PATH` is used whatever its version is, with a warning for a version that is not supported.
 
+When none of these has the SDK, the publish downloads it from the [releases of the WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases), checks its SHA-256 against the one in the package, and keeps it in `.dotnet/wasi-sdk` of the user profile, for all projects. This happens on Windows (x64), Linux (x64 and arm64) and macOS, and only for versions 33 and 35. The archive has 650 MB on Windows and 190 MB on Linux and macOS. Restore and design-time builds download nothing.
+
+- `IlcWasiSdkDownload=false` turns the download off, for builds without network access. Install the SDK then as above; one that was downloaded before is still used.
+- `IlcWasiSdkCacheDirectory` puts the cache somewhere else.
+
 ## WASI host services
 
 The package `Microsoft.DotNet.ILCompiler.LLVM.Wasi`, in the version of the compiler package, gives an application access to services of its WASI host:

@@ -427,6 +427,11 @@ else
             Test-Application "smoke-test" "SmokeTest" "run-wasi-preview1.mjs" -Variant "-p1-sdk35" -PublishArgs "-p:WasiVersion=p1", "-p:IlcWasiSdkVersion=35"
         }
     }
+    if ($TargetOS -eq "wasi")
+    {
+        & (Join-Path $PSScriptRoot "test-wasi-sdk-download.ps1") -PackagePath (Join-Path $env:NUGET_PACKAGES "microsoft.dotnet.ilcompiler.llvm" $PackageVersion.ToLowerInvariant()) `
+            -WorkDir (Join-Path $WorkDir "wasi-sdk-download") -Dotnet $Dotnet
+    }
     if (!$IsNative -and $AppConfig -eq "Release")
     {
         # Publish each mode from scratch so the test exercises the linked runtime callback table.
