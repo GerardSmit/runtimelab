@@ -2,7 +2,7 @@
 # Licensed to the .NET Foundation under one or more agreements.
 # The .NET Foundation licenses this file to you under the MIT license.
 
-"""Check that a small loop bounded by a byte needs no GC poll, and a loop bounded by an int does."""
+"""Check that a small loop bounded by a byte and a loop over an enumerator need no GC poll, and a loop bounded by an int does."""
 
 import argparse
 from pathlib import Path
@@ -20,7 +20,7 @@ using System.Runtime.Intrinsics.X86;
 
 unsafe class PollCheck
 {
-    static int Main() { byte* p = stackalloc byte[512]; Bounded(p); Unbounded(p, Environment.TickCount); return p[320]; }
+    static int Main() { byte* p = stackalloc byte[512]; Bounded(p); Unbounded(p, Environment.TickCount); return p[320] + Foreach(new Items(new int[] { 1 })); }
 
     // At most 255 iterations of a leaf body: the trap flag probe is redundant.
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -40,6 +40,41 @@ unsafe class PollCheck
         for (int i = 0; i < n; i++)
             x = Sse2.Max(x, Unsafe.ReadUnaligned<Vector128<byte>>(p + 144 + (i & 7) * 16));
         Unsafe.WriteUnaligned(p + 320, x);
+    }
+
+    // Like the enumerator of a list, with a separate path for the end.
+    struct Items
+    {
+        readonly int[] _items;
+        int _index;
+
+        public Items(int[] items) { _items = items; _index = 0; Current = 0; }
+        public Items GetEnumerator() => this;
+        public int Current { get; private set; }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool MoveNext()
+        {
+            if ((uint)_index < (uint)_items.Length)
+            {
+                Current = _items[_index];
+                _index++;
+                return true;
+            }
+
+            _index = -1;
+            return false;
+        }
+    }
+
+    // The index goes up to the length of the array. A poll would keep LLVM from vectorizing the loop.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int Foreach(Items items)
+    {
+        int sum = 0;
+        foreach (int value in items)
+            sum += value;
+        return sum;
     }
 }
 """
@@ -87,6 +122,9 @@ def main():
         unbounded = body(ir, "Unbounded")
         if "RhpGcPoll" in bounded or "RhpTrapThreads" in bounded:
             raise RuntimeError("The loop bounded by a byte still polls for GC suspension:\n" + bounded)
+        foreach = body(ir, "Foreach")
+        if "RhpGcPoll" in foreach or "RhpTrapThreads" in foreach:
+            raise RuntimeError("The loop over an enumerator polls for GC suspension:\n" + foreach)
         if "RhpGcPoll" not in unbounded or "RhpTrapThreads" not in unbounded:
             raise RuntimeError("The loop bounded by an int lost its GC poll:\n" + unbounded)
     print("Verified the GC poll of bounded and unbounded loops")
