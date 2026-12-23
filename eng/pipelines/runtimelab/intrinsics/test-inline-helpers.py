@@ -2,7 +2,7 @@
 # Licensed to the .NET Foundation under one or more agreements.
 # The .NET Foundation licenses this file to you under the MIT license.
 
-"""Check that the fast paths of the runtime helpers are inlined into their callers."""
+"""Check that the fast paths of the runtime helpers are inlined into their callers, except in code optimized for size."""
 
 import argparse
 from pathlib import Path
@@ -21,6 +21,8 @@ class InlineCheck
     static int Main()
     {
         var a = new object[4];
+        SetField(new Node(), a);
+        SetRef(ref a[1], a);
         return Store(a, Environment.TickCount & 3, "x") + (a[0] == null ? 0 : 1);
     }
 
@@ -32,8 +34,36 @@ class InlineCheck
         a[i] = o;
         return i;
     }
+
+    // A store into the heap, which needs a write barrier.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void SetField(Node n, object o) => n.Value = o;
+
+    // The reference can point outside of the heap, so the write barrier has to check that.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void SetRef(ref object r, object o) => r = o;
+}
+
+class Node
+{
+    public object Value;
 }
 """
+
+
+def compile_fixture(ilc, clang, corelib, directory, optimization):
+    for module in directory.glob("output.*"):
+        module.unlink()
+    subprocess.run([*ilc, "InlineCheck.exe", "-r", str(corelib), "--targetos:windows", "--targetarch:x64",
+                    "--codegen:llvm", "--codegenopt:MaxLlvmModuleCount=1", optimization, "--reflectiondata:none",
+                    "-o", "output.o"], cwd=directory, check=True)
+    ir = ""
+    for module in sorted(directory.glob("output.*.bc")):
+        # Optimize, so that the inlined fast paths show up in the caller.
+        subprocess.run([clang, "--target=x86_64-pc-windows-msvc", "-Wno-override-module", "-O2", "-S",
+                        "-emit-llvm", module.name, "-o", "output.ll"], cwd=directory, check=True)
+        ir += (directory / "output.ll").read_text(encoding="utf-8")
+    return ir
 
 
 def body(ir, name):
@@ -63,19 +93,18 @@ def main():
         (directory / "InlineCheck.cs").write_text(FIXTURE)
         subprocess.run([args.dotnet, str(csc), "/nologo", "/nostdlib", "/optimize", f"/r:{corelib}",
                         "/out:InlineCheck.exe", "InlineCheck.cs"], cwd=temp, check=True)
-        subprocess.run([*ilc, "InlineCheck.exe", "-r", str(corelib), "--targetos:windows", "--targetarch:x64",
-                        "--codegen:llvm", "--codegenopt:MaxLlvmModuleCount=1", "-O", "--reflectiondata:none",
-                        "-o", "output.o"], cwd=temp, check=True)
-        ir = ""
-        for module in sorted(directory.glob("output.*.bc")):
-            # Optimize, so that the inlined fast paths show up in the caller.
-            subprocess.run([args.clang, "--target=x86_64-pc-windows-msvc", "-Wno-override-module", "-O2", "-S",
-                            "-emit-llvm", module.name, "-o", "output.ll"], cwd=temp, check=True)
-            ir += (directory / "output.ll").read_text(encoding="utf-8")
-        store = body(ir, "Store")
-        if "TypeCast__StelemRef.inline.exit" not in store:
-            raise RuntimeError("The array element store does not inline its fast paths:\n" + store)
-    print("Verified the inlined array element store")
+        for optimization, inlined in ("-O", True), ("--Os", False):
+            ir = compile_fixture(ilc, args.clang, corelib, directory, optimization)
+            for name, helper, fast_path in (("Store", "TypeCast__StelemRef", "TypeCast__StelemRef.inline.exit"),
+                                            ("SetField", "RhpAssignRef", "@g_ephemeral_low"),
+                                            ("SetRef", "RhpCheckedAssignRef", "@g_lowest_address")):
+                text = body(ir, name)
+                if (fast_path in text) != inlined:
+                    problem = "does not inline" if inlined else "inlines"
+                    raise RuntimeError(f"With {optimization}, {name} {problem} the fast path of {helper}:\n{text}")
+                if not inlined and not re.search(rf"\bcall [^\n]*{helper}\(", text):
+                    raise RuntimeError(f"With {optimization}, {name} does not call {helper}:\n{text}")
+    print("Verified the array element store and the write barriers")
 
 
 if __name__ == "__main__":
