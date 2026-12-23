@@ -57,6 +57,7 @@ internal static class LlvmCodegenTests
         TestVector128(Vector128.Create(-1, 2, -3, 4), Vector128.Create((byte)15, 0, 1, 2, 16, 255, 7, 8, 3, 4, 5, 6, 9, 10, 11, 12));
         TestFloatToInteger();
         TestStructAccess();
+        TestTableNullChecks();
         TestOutOfLineIntrinsics();
         TestAtomics64(0x1_0000_0001);
         TestGenericVirtualMethods();
@@ -64,6 +65,47 @@ internal static class LlvmCodegenTests
         TestSerialize();
         TestNativeLibcalls(-0x123456789ABCDE, 0xF123456789ABCDEF, 0x100000005, -1099511627776.0, 9223372036854775808.0f);
         return 100;
+    }
+
+    // The null check of a table entry goes away only when the table itself was accessed before.
+    private static unsafe void TestTableNullChecks()
+    {
+        int* table = stackalloc int[] { 2, 10, 20, 30 };
+        if (ReadTableEntry(table, 1) != 10 || ReadEntryAfterCount(table, 1) != 20 || SumEntries(table, 2) != 30)
+            throw new Exception("Incorrect table entry");
+
+        ExpectNullReference(() => ReadTableEntry(null, 0));
+        ExpectNullReference(() => ReadTableEntry(null, 100));
+        ExpectNullReference(() => ReadEntryAfterCount(null, 0));
+        ExpectNullReference(() => SumEntries(null, 2));
+
+        static void ExpectNullReference(Func<int> read)
+        {
+            try
+            {
+                read();
+            }
+            catch (NullReferenceException)
+            {
+                return;
+            }
+            throw new Exception("Expected a null reference exception");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe int ReadTableEntry(int* table, byte index) => table[index];
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe int ReadEntryAfterCount(int* table, ushort index) => table[0] > index ? table[index + 1] : -1;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe int SumEntries(int* table, ushort count)
+    {
+        int sum = 0;
+        for (int* entry = table + count; entry != table; entry--)
+            sum += *entry;
+        return sum;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
