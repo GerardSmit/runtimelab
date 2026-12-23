@@ -2374,7 +2374,12 @@ PhaseStatus Compiler::optOptimizeFlow()
 {
     noway_assert(opts.OptimizationEnabled());
 
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: LLVM duplicates blocks itself, and can only replace branches with selects that were not split up before.
+    bool modified = fgUpdateFlowGraph(/* doTailDuplication */ false);
+#else
     bool modified = fgUpdateFlowGraph(/* doTailDuplication */ true);
+#endif // TARGET_LLVM
 
     // TODO: Always rely on profile synthesis to identify cold blocks.
     if (!fgIsUsingProfileWeights())
