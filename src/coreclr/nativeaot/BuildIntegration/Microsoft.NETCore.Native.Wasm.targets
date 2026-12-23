@@ -94,7 +94,7 @@ The .NET Foundation licenses this file to you under the MIT license.
   <!-- NAOT-LLVM: IlcWasiSdkVersion chooses the WASI SDK of an application (33 or 35), and IlcWasiSdkPath names its
        directory. Without a path, WASI_SDK_PATH is used if it has the version that is needed, and else
        WASI_SDK_PATH_<version>, so that two SDKs can be installed side by side. Without IlcWasiSdkVersion the needed
-       version is 33, and an SDK in WASI_SDK_PATH of any other version is used as well. Without an installed SDK of
+       version is 33, or 35 for preview 3; preview 1 and 2 then use an SDK in WASI_SDK_PATH of any other version too. Without an installed SDK of
        that version, the build downloads it ("Microsoft.NETCore.Native.WasiSdk.targets"). -->
   <Target Name="_FindWasiSdk"
           Condition="'$(_targetOS)' == 'wasi'">
@@ -106,6 +106,7 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- The versions are compared by their major number: "35", "35.0" and "35.0+m" are the same choice. -->
     <PropertyGroup>
       <_WasiSdkDefaultVersion>33</_WasiSdkDefaultVersion>
+      <_WasiSdkDefaultVersion Condition="'$(WasiVersion)' == 'p3'">35</_WasiSdkDefaultVersion>
       <_WasiSdkChosenVersion Condition="'$(IlcWasiSdkVersion)' != ''">$(IlcWasiSdkVersion.Split('.')[0])</_WasiSdkChosenVersion>
       <_WasiSdkNeededVersion>$(_WasiSdkChosenVersion)</_WasiSdkNeededVersion>
       <_WasiSdkNeededVersion Condition="'$(_WasiSdkNeededVersion)' == ''">$(_WasiSdkDefaultVersion)</_WasiSdkNeededVersion>
@@ -135,11 +136,6 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <Error Condition="'$(_WasiSdkChosenVersion)' != '' and '$(_ActualWasiSdkMajorVersion)' != '$(_WasiSdkChosenVersion)'"
            Text="IlcWasiSdkVersion is $(IlcWasiSdkVersion), but the SDK in '$(_WasiSdkPath)' is version $(_ActualWasiSdkVersion). Install WASI SDK $(_WasiSdkChosenVersion) from https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-$(_WasiSdkChosenVersion) and set the WASI_SDK_PATH_$(_WasiSdkChosenVersion) environment variable or the IlcWasiSdkPath property to it." />
-
-    <!-- TODO-LLVM: the runtime natives of the packages are built with WASI SDK 33 and use internals of its C library that 35
-         changed, so preview 2 and 3 apps do not link with 35; remove once they are built for both. See issue #698. -->
-    <Error Condition="'$(_ActualWasiSdkMajorVersion)' == '35' and '$(WasiVersion)' != 'p1'"
-           Text="WASI SDK 35 ('$(_WasiSdkPath)') only supports WasiVersion=p1 for now: the runtime libraries of the package do not link with it in preview 2 and 3 apps. Use WASI SDK 33, for example with IlcWasiSdkVersion=33." />
 
     <!-- Only a warning for another version, since it's possible that it works. -->
     <Warning Text="Wasi SDK version $(_ActualWasiSdkVersion) is being used. This differs from the expected 33.0 or 35.0 and might result in build or runtime failures."

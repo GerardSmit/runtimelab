@@ -116,8 +116,8 @@ Threaded builds (`WasmEnableThreads`) use the workstation GC with background GC,
 
 A `wasi-wasm` app links with the C library and the linker of a [WASI SDK](prerequisites.md#wasi-sdk). Two versions are supported:
 
-- 33 is the default. It is the version that .NET itself uses, and the one that the runtime of the packages is built with.
-- 35 has newer versions of clang, of the linkers and of the C library. For now it only builds preview 1 apps (`WasiVersion=p1`): choose it when such an app, or a native library that it links, needs it.
+- 33 is the default for preview 1 and 2 (`WasiVersion=p1` and `p2`). It is the version that .NET itself uses, and the one that the runtime of the packages is built with.
+- 35 is the default for preview 3 (`WasiVersion=p3`). It has newer versions of clang, of the linkers and of the C library: choose it for preview 1 or 2 when the app, or a native library that it links, needs them. In a preview 2 app built with 35, the process ends with `wasi:cli/exit.exit` as with 33, so that the app needs no `-S cli-exit-with-code` of wasmtime.
 
 ```xml
 <PropertyGroup>

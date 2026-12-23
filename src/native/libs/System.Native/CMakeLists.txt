@@ -60,6 +60,7 @@ else() # WASI
         list (APPEND NATIVE_SOURCES pal_networking_browser.c pal_threading.c)
     else ()
         list (APPEND NATIVE_SOURCES pal_networking.c pal_threading_wasi.c)
+        list (APPEND NATIVE_SOURCES pal_networking_wasi_pollables.c) # NAOT-LLVM
     endif ()
 endif()
 

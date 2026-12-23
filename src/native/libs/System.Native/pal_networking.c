@@ -3494,7 +3494,8 @@ static int32_t WaitForSocketEventsInner(int32_t port, SocketEvent* buffer, int32
 }
 #endif  // !HAVE_KQUEUE !HAVE_EPOLL
 
-#if defined(TARGET_WASI)
+// NAOT-LLVM: the event loop uses pal_networking_wasi_pollables.c, and wasi-libc of WASI SDK 35 has no "descriptor_table_get_ref".
+#if defined(TARGET_WASI) && 0
 // from https://github.com/WebAssembly/wasi-libc/blob/161b3195fc25/libc-bottom-half/headers/private/wasi/descriptor_table.h
 // The descriptor table entry is a "fat pointer":
 //   typedef struct { void* data; descriptor_vtable_t* vtable; } descriptor_table_entry_t;
