@@ -27,9 +27,16 @@ extern "C" LLVM_RUNTIME_THREAD_LOCAL void* RhpNativeStackLimit = nullptr;
 static const size_t SHADOW_STACK_GUARD_SIZE = 16 * 1024;
 
 // Below the native stack limit: room for the native code that runs on top of a "localloc", such as the GC or
-// the fail fast itself. The same as the minimum that "RuntimeHelpers.EnsureSufficientExecutionStack" keeps
-// free on 32 bit targets.
+// the fail fast itself.
 static const size_t NATIVE_STACK_RESERVE_SIZE = 64 * 1024;
+
+#ifndef HOST_64BIT
+// Where the native stack becomes insufficient for "RuntimeHelpers.EnsureSufficientExecutionStack": twice the reserve
+// above the end of the stack, so that the exception can be thrown and caught before generated code fails fast. The
+// managed code only keeps 64 KB free on 32 bit targets, no more than the reserve of a stack of 256 KB or larger. On
+// 64 bit targets, it keeps 128 KB free.
+static LLVM_RUNTIME_THREAD_LOCAL void* t_sufficientNativeStackLimit = nullptr;
+#endif
 
 // What "RuntimeHelpers.EnsureSufficientExecutionStack" keeps free on the shadow stack.
 static const size_t SUFFICIENT_SHADOW_STACK_SIZE = 64 * 1024;
@@ -105,6 +112,9 @@ void Thread::InitializeShadowStack()
     size_t nativeStackReserveSize = NATIVE_STACK_RESERVE_SIZE < nativeSize / 4 ? NATIVE_STACK_RESERVE_SIZE : nativeSize / 4;
     RhpShadowStackLimit = m_pShadowStackBottom + stackSize - shadowStackGuardSize;
     RhpNativeStackLimit = (uint8_t*)m_pStackLow + nativeStackReserveSize;
+#ifndef HOST_64BIT
+    t_sufficientNativeStackLimit = (uint8_t*)RhpNativeStackLimit + nativeStackReserveSize;
+#endif
 }
 
 #ifndef HOST_WASM
@@ -139,10 +149,18 @@ extern "C" NOINLINE void RhpCheckNativeStack()
 }
 #endif // HOST_WASM
 
-// Whether the shadow stack has enough room left for "RuntimeHelpers.EnsureSufficientExecutionStack". The
-// native stack is checked by the managed code.
-FCIMPL0(FC_BOOL_RET, RhpHasSufficientShadowStack)
+// Whether both stacks have enough room left for "RuntimeHelpers.EnsureSufficientExecutionStack". The managed code
+// also compares the native stack with its end, which is enough on 64 bit targets.
+FCIMPL0(FC_BOOL_RET, RhpHasSufficientExecutionStack)
 {
+#ifndef HOST_64BIT
+    // The argument is on the native stack once its address is taken.
+    if ((uint8_t*)&pShadowStack < (uint8_t*)t_sufficientNativeStackLimit)
+    {
+        FC_RETURN_BOOL(false);
+    }
+#endif
+
     // "pShadowStack" is the shadow stack of the managed caller's callees. On native targets, frames that rely on
     // the guard page instead of a check may leave it in the guard zone above the limit.
     if ((uint8_t*)pShadowStack > (uint8_t*)RhpShadowStackLimit)
