@@ -1,6 +1,8 @@
 param(
     $InstallDir,
-    [switch]$CI
+    [switch]$CI,
+    # WASI SDK 35, next to the one that the repository pins: its directory is named by WASI_SDK_PATH_35.
+    [switch]$Preview3
 )
 
 $ErrorActionPreference = "Stop"
@@ -8,7 +10,8 @@ $ProgressPreference = "SilentlyContinue"
 . $PSScriptRoot/ci-variables.ps1
 
 # Use the same WASI SDK version as the rest of the repository ("<major>.<minor>").
-$WasiSdkFullVersion = Get-RepoToolVersion "eng/wasm/wasi-sdk-version.txt"
+$VersionFile = $Preview3 ? "eng/pipelines/runtimelab/wasi-sdk-p3-version.txt" : "eng/wasm/wasi-sdk-version.txt"
+$WasiSdkFullVersion = Get-RepoToolVersion $VersionFile
 $WasiSdkVersion = $WasiSdkFullVersion.Split(".")[0]
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
@@ -23,9 +26,13 @@ $WasiSdkGzFile = "$WasiSdkDirName.tar.gz"
 Save-VerifiedDownload -Uri https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-$WasiSdkVersion/$WasiSdkGzFile -OutFile $WasiSdkGzFile
 
 tar -xzf $WasiSdkGzFile
-mv $WasiSdkDirName wasi-sdk
+$DirName = $Preview3 ? "wasi-sdk-$WasiSdkVersion" : "wasi-sdk"
+mv $WasiSdkDirName $DirName
 
 if ($CI)
 {
-    Set-CIVariable "WASI_SDK_PATH" "$InstallDir/wasi-sdk"
+    $Variable = $Preview3 ? "WASI_SDK_PATH_$WasiSdkVersion" : "WASI_SDK_PATH"
+    Set-CIVariable $Variable "$InstallDir/$DirName"
+    # CI installs the SDKs that it tests with: a missing one is an error, and not a download by the build.
+    Set-CIVariable "IlcWasiSdkDownload" "false"
 }

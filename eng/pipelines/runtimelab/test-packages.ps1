@@ -422,6 +422,16 @@ else
         Test-WasiStreams
         # HttpClient on wasi:http 0.3. The script starts the server and wasmtime.
         Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs"
+        # IlcWasiSdkVersion=35 links with WASI SDK 35 (install-wasi-sdk.ps1 -Preview3) instead of the pinned version.
+        if ($env:WASI_SDK_PATH_35)
+        {
+            Test-Application "smoke-test" "SmokeTest" "run-wasi-preview1.mjs" -Variant "-p1-sdk35" -PublishArgs "-p:WasiVersion=p1", "-p:IlcWasiSdkVersion=35"
+        }
+    }
+    if ($TargetOS -eq "wasi")
+    {
+        & (Join-Path $PSScriptRoot "test-wasi-sdk-download.ps1") -PackagePath (Join-Path $env:NUGET_PACKAGES "microsoft.dotnet.ilcompiler.llvm" $PackageVersion.ToLowerInvariant()) `
+            -WorkDir (Join-Path $WorkDir "wasi-sdk-download") -Dotnet $Dotnet
     }
     if (!$IsNative -and $AppConfig -eq "Release")
     {

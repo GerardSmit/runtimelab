@@ -13,6 +13,7 @@ The following pre-requisites need to be installed for building .NET projects wit
 
 ## WASI SDK
 
-* Only needed when targeting `wasi-wasm`.
+* Only needed when targeting `wasi-wasm`. The publish [downloads the SDK](compiling.md#choosing-the-wasi-sdk) when none is installed; install it yourself for builds without network access, or to use the same one elsewhere.
 * Download [the WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases), extract it and set the `WASI_SDK_PATH` environment variable to the directory containing `share/wasi-sysroot`.
 * We strongly recommend using the same version that we test against, which is the version .NET 11 itself uses: see [wasi-sdk-version.txt](../../eng/wasm/wasi-sdk-version.txt).
+* WASI SDK 35 is supported too. To have both installed, set `WASI_SDK_PATH_33` and `WASI_SDK_PATH_35` to their directories: see [`IlcWasiSdkVersion`](compiling.md#choosing-the-wasi-sdk).

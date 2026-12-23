@@ -91,28 +91,62 @@ The .NET Foundation licenses this file to you under the MIT license.
     </PropertyGroup>
   </Target>
 
-  <Target Name="_InitializeWasiSdk"
+  <!-- NAOT-LLVM: IlcWasiSdkVersion chooses the WASI SDK of an application (33 or 35), and IlcWasiSdkPath names its
+       directory. Without a path, WASI_SDK_PATH is used if it has the version that is needed, and else
+       WASI_SDK_PATH_<version>, so that two SDKs can be installed side by side. Without IlcWasiSdkVersion the needed
+       version is 33, and an SDK in WASI_SDK_PATH of any other version is used as well. Without an installed SDK of
+       that version, the build downloads it ("Microsoft.NETCore.Native.WasiSdk.targets"). -->
+  <Target Name="_FindWasiSdk"
           Condition="'$(_targetOS)' == 'wasi'">
-    <Error Text="Wasi SDK not found, not compiling to WebAssembly. To enable WebAssembly compilation, install Wasi SDK and ensure the WASI_SDK_PATH environment variable points to the directory containing share/wasi-sysroot"
-           Condition="'$(WASI_SDK_PATH)' == ''" />
-
-    <!-- Verify the SDK version. We only issue a warning since it's **possible** a newer SDK might work. The version may carry build metadata ("33.0+m"). -->
-    <PropertyGroup>
-      <_ExpectedWasiSdkVersions>33.0</_ExpectedWasiSdkVersions>
-      <_ActualWasiSdkVersion>?</_ActualWasiSdkVersion>
-      <_ActualWasiSdkVersion Condition="Exists('$(WASI_SDK_PATH)/VERSION')">$([System.IO.File]::ReadAllText('$(WASI_SDK_PATH)/VERSION').Split()[0].Split('+')[0])</_ActualWasiSdkVersion>
-    </PropertyGroup>
-
-    <Warning Text="Wasi SDK version $(_ActualWasiSdkVersion) is being used. This differs from the expected $(_ExpectedWasiSdkVersions) and might result in build or runtime failures."
-             Condition="!$(_ExpectedWasiSdkVersions.Contains($(_ActualWasiSdkVersion)))" />
-
     <Error Condition="'$(WasiVersion)' != 'p1' and '$(WasiVersion)' != 'p2' and '$(WasiVersion)' != 'p3'"
            Text="WasiVersion must be 'p1', 'p2' or 'p3'." />
     <Error Condition="'$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' != 'p1'"
            Text="WasmEnableThreads needs WasiVersion=p1: wasi-threads is only defined for WASI preview 1." />
 
+    <!-- The versions are compared by their major number: "35", "35.0" and "35.0+m" are the same choice. -->
     <PropertyGroup>
-      <_NativeWasmSdkBinPath>$([MSBuild]::NormalizeDirectory('$(WASI_SDK_PATH)', 'bin'))</_NativeWasmSdkBinPath>
+      <_WasiSdkDefaultVersion>33</_WasiSdkDefaultVersion>
+      <_WasiSdkChosenVersion Condition="'$(IlcWasiSdkVersion)' != ''">$(IlcWasiSdkVersion.Split('.')[0])</_WasiSdkChosenVersion>
+      <_WasiSdkNeededVersion>$(_WasiSdkChosenVersion)</_WasiSdkNeededVersion>
+      <_WasiSdkNeededVersion Condition="'$(_WasiSdkNeededVersion)' == ''">$(_WasiSdkDefaultVersion)</_WasiSdkNeededVersion>
+
+      <_EnvironmentWasiSdkVersion Condition="'$(WASI_SDK_PATH)' != '' and Exists('$(WASI_SDK_PATH)/VERSION')">$([System.IO.File]::ReadAllText('$(WASI_SDK_PATH)/VERSION').Split()[0].Split('.')[0])</_EnvironmentWasiSdkVersion>
+
+      <_WasiSdkPath>$(IlcWasiSdkPath)</_WasiSdkPath>
+      <_WasiSdkPath Condition="'$(_WasiSdkPath)' == '' and '$(_EnvironmentWasiSdkVersion)' == '$(_WasiSdkNeededVersion)'">$(WASI_SDK_PATH)</_WasiSdkPath>
+      <_WasiSdkPath Condition="'$(_WasiSdkPath)' == '' and '$(_WasiSdkChosenVersion)' == '' and '$(_WasiSdkNeededVersion)' == '33'">$(WASI_SDK_PATH)</_WasiSdkPath>
+      <_WasiSdkPath Condition="'$(_WasiSdkPath)' == ''">$([System.Environment]::GetEnvironmentVariable('WASI_SDK_PATH_$(_WasiSdkNeededVersion)'))</_WasiSdkPath>
+    </PropertyGroup>
+  </Target>
+
+  <Import Project="$(MSBuildThisFileDirectory)Microsoft.NETCore.Native.WasiSdk.targets" Condition="'$(_targetOS)' == 'wasi'" />
+
+  <Target Name="_InitializeWasiSdk"
+          Condition="'$(_targetOS)' == 'wasi'"
+          DependsOnTargets="_FindWasiSdk;_DownloadWasiSdk">
+    <Error Condition="'$(_WasiSdkPath)' == ''"
+           Text="WASI SDK $(_WasiSdkNeededVersion) not found, not compiling to WebAssembly. The build downloads WASI SDK 33 and 35 unless IlcWasiSdkDownload is false. Else install it from https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-$(_WasiSdkNeededVersion) and set the WASI_SDK_PATH_$(_WasiSdkNeededVersion) or WASI_SDK_PATH environment variable, or the IlcWasiSdkPath property, to the directory containing share/wasi-sysroot. The property IlcWasiSdkVersion chooses the version." />
+
+    <PropertyGroup>
+      <_ActualWasiSdkVersion>?</_ActualWasiSdkVersion>
+      <_ActualWasiSdkVersion Condition="Exists('$(_WasiSdkPath)/VERSION')">$([System.IO.File]::ReadAllText('$(_WasiSdkPath)/VERSION').Split()[0].Split('+')[0])</_ActualWasiSdkVersion>
+      <_ActualWasiSdkMajorVersion>$(_ActualWasiSdkVersion.Split('.')[0])</_ActualWasiSdkMajorVersion>
+    </PropertyGroup>
+
+    <Error Condition="'$(_WasiSdkChosenVersion)' != '' and '$(_ActualWasiSdkMajorVersion)' != '$(_WasiSdkChosenVersion)'"
+           Text="IlcWasiSdkVersion is $(IlcWasiSdkVersion), but the SDK in '$(_WasiSdkPath)' is version $(_ActualWasiSdkVersion). Install WASI SDK $(_WasiSdkChosenVersion) from https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-$(_WasiSdkChosenVersion) and set the WASI_SDK_PATH_$(_WasiSdkChosenVersion) environment variable or the IlcWasiSdkPath property to it." />
+
+    <!-- TODO-LLVM: the runtime natives of the packages are built with WASI SDK 33 and use internals of its C library that 35
+         changed, so preview 2 and 3 apps do not link with 35; remove once they are built for both. See issue #698. -->
+    <Error Condition="'$(_ActualWasiSdkMajorVersion)' == '35' and '$(WasiVersion)' != 'p1'"
+           Text="WASI SDK 35 ('$(_WasiSdkPath)') only supports WasiVersion=p1 for now: the runtime libraries of the package do not link with it in preview 2 and 3 apps. Use WASI SDK 33, for example with IlcWasiSdkVersion=33." />
+
+    <!-- Only a warning for another version, since it's possible that it works. -->
+    <Warning Text="Wasi SDK version $(_ActualWasiSdkVersion) is being used. This differs from the expected 33.0 or 35.0 and might result in build or runtime failures."
+             Condition="'$(_ActualWasiSdkVersion)' != '33.0' and '$(_ActualWasiSdkVersion)' != '35.0'" />
+
+    <PropertyGroup>
+      <_NativeWasmSdkBinPath>$([MSBuild]::NormalizeDirectory('$(_WasiSdkPath)', 'bin'))</_NativeWasmSdkBinPath>
 
       <CppCompiler Condition="'$(CppCompiler)' == ''">&quot;$(_NativeWasmSdkBinPath)clang&quot;</CppCompiler>
       <CppLinker Condition="'$(CppLinker)' == ''">$(CppCompiler)</CppLinker>

@@ -1,0 +1,35 @@
+<Project>
+  <!-- NAOT-LLVM: the WASI SDK releases that the build downloads when none is installed, with the SHA-256 of each archive.
+       They are the releases of https://github.com/WebAssembly/wasi-sdk, and the hashes are the ones of eng/pipelines/runtimelab/tools.json. -->
+  <ItemGroup>
+    <_IlcWasiSdkArchive Include="wasi-sdk-33.0-x86_64-windows.tar.gz" Sha256="df14ca2a2127c2d6b6be07e6f5549b3af9c1b3c0112430c200a4749970c59f06" Size="655445038" />
+    <_IlcWasiSdkArchive Include="wasi-sdk-33.0-x86_64-linux.tar.gz" Sha256="0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce" Size="193563606" />
+    <_IlcWasiSdkArchive Include="wasi-sdk-33.0-arm64-linux.tar.gz" Sha256="4f98ee738c7abb45c81a94d1461fc53cc569d1cd01498951c8184d841a027844" Size="193332886" />
+    <_IlcWasiSdkArchive Include="wasi-sdk-33.0-arm64-macos.tar.gz" Sha256="85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78" Size="181708059" />
+    <_IlcWasiSdkArchive Include="wasi-sdk-33.0-x86_64-macos.tar.gz" Sha256="18f3f201ba9734e6a4455b0b6410690395a55e9ffa9f6f5066f66083a94b93b3" Size="183982696" />
+    <_IlcWasiSdkArchive Include="wasi-sdk-35.0-x86_64-windows.tar.gz" Sha256="1b7b1a913800d15a033e70ec0d2ea5809023e683e08d0d57fd88c752545935ab" Size="674205817" />
+    <_IlcWasiSdkArchive Include="wasi-sdk-35.0-x86_64-linux.tar.gz" Sha256="92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72" Size="195366330" />
+    <_IlcWasiSdkArchive Include="wasi-sdk-35.0-arm64-linux.tar.gz" Sha256="9f80f1cf1a9fcbcd205a9ac1f0a73b3e979b1f21a91838969429a4fd6401c76d" Size="195694314" />
+    <_IlcWasiSdkArchive Include="wasi-sdk-35.0-arm64-macos.tar.gz" Sha256="257b6c4cf1fa06006418c59e7c53a5ccf7d7020a8f18698ddef5550c17db3109" Size="178394605" />
+    <_IlcWasiSdkArchive Include="wasi-sdk-35.0-x86_64-macos.tar.gz" Sha256="6499bc021cfe4d9130505ea54e3fa2334c994db8839051fb400eefbbe55f3b52" Size="181040218" />
+  </ItemGroup>
+
+  <UsingTask TaskName="AcquireWasiSdk" AssemblyFile="$(IlcBuildTasksPath)" />
+
+  <!-- IlcWasiSdkDownload=false turns the download off, for builds without network access. The SDKs which were
+       downloaded before are still used. -->
+  <Target Name="_DownloadWasiSdk"
+          Condition="'$(_targetOS)' == 'wasi' and '$(_WasiSdkPath)' == '' and '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <IlcWasiSdkCacheDirectory Condition="'$(IlcWasiSdkCacheDirectory)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(USERPROFILE)\.dotnet\wasi-sdk</IlcWasiSdkCacheDirectory>
+      <IlcWasiSdkCacheDirectory Condition="'$(IlcWasiSdkCacheDirectory)' == ''">$(HOME)/.dotnet/wasi-sdk</IlcWasiSdkCacheDirectory>
+      <_IlcWasiSdkAllowDownload>true</_IlcWasiSdkAllowDownload>
+      <_IlcWasiSdkAllowDownload Condition="'$(IlcWasiSdkDownload)' == 'false'">false</_IlcWasiSdkAllowDownload>
+    </PropertyGroup>
+
+    <AcquireWasiSdk Version="$(_WasiSdkNeededVersion)" CacheDirectory="$(IlcWasiSdkCacheDirectory)" Archives="@(_IlcWasiSdkArchive)"
+                    AllowDownload="$(_IlcWasiSdkAllowDownload)">
+      <Output TaskParameter="SdkDirectory" PropertyName="_WasiSdkPath" />
+    </AcquireWasiSdk>
+  </Target>
+</Project>
