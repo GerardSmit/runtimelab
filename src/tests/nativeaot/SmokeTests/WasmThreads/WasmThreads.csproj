@@ -27,4 +27,16 @@
     <!-- pthread_create, to attach threads the runtime did not start. -->
     <DirectPInvoke Include="libc" Condition="'$(TargetOS)' == 'wasi'" />
   </ItemGroup>
+
+  <!-- An x64 host orders most memory accesses by itself, so the test can pass there without any fence in the module. -->
+  <Target Name="CheckMemoryFences" AfterTargets="OptimizeWasmModule" Condition="'$(TargetsBrowser)' == 'true'">
+    <PropertyGroup>
+      <_WasmThreadsModule>$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))</_WasmThreadsModule>
+      <_WasmThreadsText>$(IntermediateOutputPath)WasmThreads.wat</_WasmThreadsText>
+    </PropertyGroup>
+    <Exec Command="&quot;$(_NativeWasmSdkBinPath)wasm-dis$(_HostToolExeExt)&quot; --all-features &quot;$(_WasmThreadsModule)&quot; -o &quot;$(_WasmThreadsText)&quot;" />
+    <Error Condition="!$([System.IO.File]::ReadAllText('$(_WasmThreadsText)').Contains('(atomic.fence)'))"
+           Text="The linked module has no memory fences." />
+    <Delete Files="$(_WasmThreadsText)" />
+  </Target>
 </Project>
