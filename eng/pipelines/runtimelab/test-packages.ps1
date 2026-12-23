@@ -420,6 +420,26 @@ else
         Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" "smoke-test-wasi-p3/run-stdin.mjs" -Variant "-stdin" -PublishArgs "-p:WasmEnableExceptionHandling=false" -EhModel "emulated"
         Test-WasiAsyncExports
         Test-WasiStreams
+        # Temporary: the speed of both exception models in the wasmtime for preview 3.
+        foreach ($Bench in "tmp-exception-timing", "perf")
+        {
+            foreach ($Model in "true", "false")
+            {
+                $AppDir = Join-Path $WorkDir "$Bench-$Model"
+                New-Item -ItemType Directory -Force $AppDir | Out-Null
+                Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $Bench "*") $AppDir
+                Push-Location $AppDir
+                & $Dotnet publish Bench.csproj -r $TargetRid -c Release -o out "-p:IlcLlvmPackageVersion=$PackageVersion" -p:Codegen=llvm "-p:BenchSourceDir=$AppDir" -p:WasiVersion=p3 "-p:WasmEnableExceptionHandling=$Model" -clp:ErrorsOnly
+                Pop-Location
+            }
+            foreach ($Round in 1..3)
+            {
+                foreach ($Model in "true", "false")
+                {
+                    & $env:WASMTIME_P3 run -S http (Join-Path $WorkDir "$Bench-$Model" "out" "Bench.wasm") | ForEach-Object { Write-Host "TIMING $Bench wasm=$Model $_" }
+                }
+            }
+        }
         # HttpClient on wasi:http 0.3. The script starts the server and wasmtime.
         Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs"
     }
