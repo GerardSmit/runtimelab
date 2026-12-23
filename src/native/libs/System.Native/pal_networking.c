@@ -3604,6 +3604,22 @@ int32_t SystemNative_WasiSubscribeSocketPollable(int32_t kind, int32_t handle)
 }
 #endif  // TARGET_WASI
 
+#if !defined(TARGET_WASI)
+// NAOT-LLVM: see pal_networking_wasi_pollables.c.
+int32_t SystemNative_WasiGetSocketPollables(
+    intptr_t socket, int32_t read, int32_t write, int32_t* handles, int32_t capacity, int32_t* count, int32_t* isReady)
+{
+    (void)socket;
+    (void)read;
+    (void)write;
+    (void)handles;
+    (void)capacity;
+    (void)count;
+    (void)isReady;
+    return Error_ENOTSUP;
+}
+#endif  // !TARGET_WASI
+
 int32_t SystemNative_CreateSocketEventPort(intptr_t* port)
 {
     if (port == NULL)
