@@ -281,6 +281,9 @@ static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool impli
         if (auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(&*it);
             intrinsic && (intrinsic->getIntrinsicID() == llvm::Intrinsic::threadlocal_address))
             continue;
+        if (auto* init = llvm::dyn_cast<llvm::MemSetInst>(&*it);
+            init && !init->isVolatile() && llvm::isa<llvm::AllocaInst>(init->getDest()))
+            continue;
         auto* init = llvm::dyn_cast<llvm::StoreInst>(&*it);
         if (!init || !init->isSimple() || !llvm::isa<llvm::AllocaInst>(init->getPointerOperand()) ||
             (init->getValueOperand() == shadow))
@@ -1667,7 +1670,13 @@ void Llvm::initializeLocals()
             allocas[lclNum] = allocaInst;
             JITDUMPEXEC(displayValue(allocaInst));
 
-            if (initValue != nullptr)
+            if ((initValueKind == ValueInitKind::Zero) && varDsc->TypeIs(TYP_STRUCT))
+            {
+                // LLVM splits the store of a struct value into one store per field, which for a large buffer is slow to
+                // compile.
+                emitMemSet(allocaInst, 0, varDsc->GetLayout()->GetSize(), allocaInst->getAlign());
+            }
+            else if (initValue != nullptr)
             {
                 Instruction* storeInst = _builder.CreateStore(initValue, allocaInst);
                 JITDUMPEXEC(displayValue(storeInst));
