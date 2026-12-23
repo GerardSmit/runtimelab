@@ -115,6 +115,30 @@ namespace Internal.JitInterface
             return _this.ObjectToHandle(likelyClass);
         }
 
+        // The number of bytes that every object has to which a reference of this class can refer, or zero if it is not known.
+        [UnmanagedCallersOnly]
+        private static int getObjectSizeBound(IntPtr thisHandle, CORINFO_CLASS_STRUCT_* cls)
+        {
+            try
+            {
+                if (GetThis(thisHandle).HandleToObject(cls) is DefType { IsValueType: false, IsInterface: false, IsString: false } type &&
+                    !IsRawArrayData(type) && !type.InstanceByteCount.IsIndeterminate)
+                {
+                    return type.InstanceByteCount.AsInt;
+                }
+            }
+            catch (TypeSystemException)
+            {
+                // The method can still be fine: a reference to a class that cannot be loaded is always null.
+            }
+            return 0;
+        }
+
+        // CoreLib reinterprets references to arrays, also to those without elements, as references to this class.
+        private static bool IsRawArrayData(TypeDesc type) =>
+            type is EcmaType ecmaType && ecmaType.Name == "RawArrayData"u8 &&
+            ecmaType.Namespace == "System.Runtime.CompilerServices"u8 && ecmaType.Module == type.Context.SystemModule;
+
         [UnmanagedCallersOnly]
         public static byte* getMangledMethodName(IntPtr thisHandle, CORINFO_METHOD_STRUCT_* ftn)
         {
@@ -729,6 +753,7 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_GetArrayInitializationData] = (delegate* unmanaged<IntPtr, CORINFO_FIELD_STRUCT_*, uint, uint, void*>)&getArrayInitializationDataForElements;
             jitImports[(int)EEApiId.EEAI_GetCompactAllocationSize] = (delegate* unmanaged<IntPtr, void*, int>)&getCompactAllocationSize;
             jitImports[(int)EEApiId.EEAI_GetLikelyClass] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_METHOD_STRUCT_**, CORINFO_CLASS_STRUCT_*>)&getLikelyClass;
+            jitImports[(int)EEApiId.EEAI_GetObjectSizeBound] = (delegate* unmanaged<IntPtr, CORINFO_CLASS_STRUCT_*, int>)&getObjectSizeBound;
             jitImports[(int)EEApiId.EEAI_Count] = (void*)0x1234;
 
 #if DEBUG

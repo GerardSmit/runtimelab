@@ -32,6 +32,7 @@ internal static partial class Program
             ExplicitTailCalls();
         }
 
+        FieldAccesses();
         NullChecks();
         VectorCompares();
 

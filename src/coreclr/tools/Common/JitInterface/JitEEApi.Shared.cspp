@@ -96,6 +96,7 @@ enum EEApiId
     EEAI_GetArrayInitializationData,
     EEAI_GetCompactAllocationSize,
     EEAI_GetLikelyClass,
+    EEAI_GetObjectSizeBound,
     EEAI_Count
 };
 

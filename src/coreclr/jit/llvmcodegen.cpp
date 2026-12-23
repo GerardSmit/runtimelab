@@ -1790,8 +1790,8 @@ void Llvm::annotateFunctions()
                 }
 
                 // Objects are aligned to the pointer size, and so are structs that contain object references (see
-                // "getBlockAlignment"). The "this" object is not marked non-null: a call (not callvirt) on a null
-                // receiver, or a delegate closed over null, is valid in .NET.
+                // "getBlockAlignment"). Objects are dereferenceable too. The "this" object is not marked non-null: a
+                // call (not callvirt) on a null receiver, or a delegate closed over null, is valid in .NET.
                 if (!_compiler->opts.IsReversePInvoke())
                 {
                     for (unsigned lclNum = 0; lclNum < m_info->compArgsCount; lclNum++)
@@ -1808,6 +1808,11 @@ void Llvm::annotateFunctions()
                             llvmFunc->addParamAttr(varDsc->lvLlvmArgNum,
                                                    llvm::Attribute::getWithAlignment(m_context->Context,
                                                                                      llvm::Align(TARGET_POINTER_SIZE)));
+                            if (varDsc->TypeIs(TYP_REF))
+                            {
+                                addDerefAttr(llvmFunc, varDsc->lvLlvmArgNum, getObjectSizeBound(varDsc->lvClassHnd),
+                                             /* mayBeNull */ true);
+                            }
                         }
                     }
                 }
@@ -4640,6 +4645,19 @@ void Llvm::setIndirRegion(GenTreeIndir* indir, Instruction* access)
         return;
     }
 
+    if ((region == LlvmMemoryRegion::Heap) && _compiler->opts.OptimizationEnabled())
+    {
+        GenTree* obj = indir->Addr();
+        target_ssize_t offset;
+        _compiler->gtPeelOffsets(&obj, &offset);
+        if ((obj != nullptr) && obj->TypeIs(TYP_REF) && (offset >= 0))
+        {
+            llvm::MDNode* tag = GetObjectPartTag(m_context->Context, static_cast<unsigned>(offset), indir->Size());
+            access->setMetadata(llvm::LLVMContext::MD_tbaa, tag);
+            return;
+        }
+    }
+
     setRegion(access, region);
 }
 
@@ -4710,8 +4728,11 @@ static bool isHeapObjectAccess(Compiler* compiler, GenTreeIndir* indir)
 //    call. The annotation is therefore added by the address: the method table
 //    of an object, read-only data and lengths (see "isImmutableMemory").
 //    "GTF_IND_NONNULL" becomes "!nonnull" (only valid for a pointer-typed
-//    load). An object reference is aligned to the pointer size: "!align". Array
-//    and string lengths are never negative: "!range".
+//    load). Array and string lengths are never negative: "!range".
+//    Object references are aligned and either null or refer to at least as
+//    many bytes as their static type has. With that and a null check, LLVM
+//    can load a field ahead of the code that the load is conditional on, and
+//    hoist it out of a loop.
 //
 void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
 {
@@ -4735,9 +4756,14 @@ void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
     }
     if (isLoadInst && indir->TypeIs(TYP_REF))
     {
-        llvm::Constant* alignment = llvm::ConstantInt::get(Type::getInt64Ty(context), TARGET_POINTER_SIZE);
-        load->setMetadata(llvm::LLVMContext::MD_align,
-                          llvm::MDNode::get(context, llvm::ConstantAsMetadata::get(alignment)));
+        unsigned objSize = MIN_HEAP_OBJ_SIZE;
+        m_loadedObjectSizes.Lookup(indir, &objSize);
+        auto createNumber = [&](uint64_t number) {
+            llvm::Constant* value = llvm::ConstantInt::get(Type::getInt64Ty(context), number);
+            return llvm::MDNode::get(context, llvm::ConstantAsMetadata::get(value));
+        };
+        load->setMetadata(llvm::LLVMContext::MD_align, createNumber(TARGET_POINTER_SIZE));
+        load->setMetadata(llvm::LLVMContext::MD_dereferenceable_or_null, createNumber(objSize));
     }
     if (load->getType()->isIntegerTy(32) && isArrayLength)
     {

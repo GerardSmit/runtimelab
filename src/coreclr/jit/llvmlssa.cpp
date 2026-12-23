@@ -2625,6 +2625,10 @@ private:
             {
                 m_llvm->m_indirRegions.Set(lclNode, LlvmMemoryRegion::Shadow);
             }
+            if (lclNode->OperIs(GT_IND) && varDsc->TypeIs(TYP_REF) && m_compiler->opts.OptimizationEnabled())
+            {
+                m_llvm->recordLoadedObject(lclNode, varDsc->lvClassHnd);
+            }
             if (isUnaligned)
             {
                 lclNode->gtFlags |= GTF_IND_UNALIGNED;

@@ -116,6 +116,16 @@ void Compiler::gtTargetToHostOrder(var_types type, uint8_t* value)
     }
 }
 
+static llvm::MDNode* GetMemoryRegionType(llvm::LLVMContext& context, LlvmMemoryRegion region)
+{
+    static const char* const regionNames[] = {"naot.heap", "naot.shadow", "naot.runtime", "naot.gctable", "naot.gccard"};
+    static_assert(ArrLen(regionNames) == static_cast<size_t>(LlvmMemoryRegion::Count), "Update the region names");
+
+    llvm::MDBuilder builder(context);
+    llvm::MDNode* root = builder.createTBAARoot("NAOT-LLVM memory regions");
+    return builder.createTBAANode(regionNames[static_cast<size_t>(region)], root);
+}
+
 //------------------------------------------------------------------------
 // GetMemoryRegionTag: Get the TBAA access tag of a region of memory.
 //
@@ -125,12 +135,36 @@ void Compiler::gtTargetToHostOrder(var_types type, uint8_t* value)
 //
 llvm::MDNode* GetMemoryRegionTag(llvm::LLVMContext& context, LlvmMemoryRegion region)
 {
-    static const char* const regionNames[] = {"naot.heap", "naot.shadow", "naot.runtime", "naot.gctable", "naot.gccard"};
-    static_assert(ArrLen(regionNames) == static_cast<size_t>(LlvmMemoryRegion::Count), "Update the region names");
+    llvm::MDNode* type = GetMemoryRegionType(context, region);
+    return llvm::MDBuilder(context).createTBAAStructTagNode(type, type, 0);
+}
 
+//------------------------------------------------------------------------
+// GetObjectPartTag: Get the TBAA access tag of a part of any heap object.
+//
+// Arguments:
+//    context - The LLVM context
+//    offset  - The offset of the part from the start of the object
+//    size    - The size of the part
+//
+// Notes:
+//    Different objects share no memory, so accesses at different offsets never alias, whichever objects and classes
+//    they are to. Each eight bytes of an object are a type below the heap, and each half of these a type below that.
+//    An access that crosses the border between two types gets the type that contains both.
+//
+llvm::MDNode* GetObjectPartTag(llvm::LLVMContext& context, unsigned offset, unsigned size)
+{
     llvm::MDBuilder builder(context);
-    llvm::MDNode* root = builder.createTBAARoot("NAOT-LLVM memory regions");
-    llvm::MDNode* type = builder.createTBAANode(regionNames[static_cast<size_t>(region)], root);
+    llvm::MDNode* type = GetMemoryRegionType(context, LlvmMemoryRegion::Heap);
+    for (unsigned partSize = 8; partSize >= 4; partSize /= 2)
+    {
+        unsigned partOffset = llvm::alignDown(offset, partSize);
+        if ((offset - partOffset + size) > partSize)
+        {
+            break;
+        }
+        type = builder.createTBAANode("naot.heap." + std::to_string(partOffset) + "." + std::to_string(partSize), type);
+    }
     return builder.createTBAAStructTagNode(type, type, 0);
 }
 
@@ -158,6 +192,7 @@ Llvm::Llvm(Compiler* compiler)
     , m_hostImportCalls(compiler->getAllocator(CMK_Codegen))
     , m_arrayLengthLoads(compiler->getAllocator(CMK_Codegen))
     , m_indirRegions(compiler->getAllocator(CMK_Codegen))
+    , m_loadedObjectSizes(compiler->getAllocator(CMK_Codegen))
     , m_phiPairs(compiler->getAllocator(CMK_Codegen))
     , m_tailCalls(compiler->getAllocator(CMK_Codegen))
     , m_ehModel(GetExceptionHandlingModel())
@@ -844,6 +879,11 @@ int Llvm::GetCompactAllocationSize(void* handle)
 CORINFO_CLASS_HANDLE Llvm::GetLikelyClass(CORINFO_METHOD_HANDLE method, CORINFO_METHOD_HANDLE* pExactMethod)
 {
     return CallEEApi<EEAI_GetLikelyClass, CORINFO_CLASS_HANDLE>(m_pEECorInfo, method, pExactMethod);
+}
+
+int Llvm::GetObjectSizeBound(CORINFO_CLASS_HANDLE objClass)
+{
+    return CallEEApi<EEAI_GetObjectSizeBound, int>(m_pEECorInfo, objClass);
 }
 
 int Llvm::GetSymbolOffset(void* handle)

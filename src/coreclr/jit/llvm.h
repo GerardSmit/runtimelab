@@ -343,6 +343,7 @@ enum class LlvmMemoryRegion : uint8_t
 };
 
 llvm::MDNode* GetMemoryRegionTag(llvm::LLVMContext& context, LlvmMemoryRegion region);
+llvm::MDNode* GetObjectPartTag(llvm::LLVMContext& context, unsigned offset, unsigned size);
 
 class SingleThreadedCompilationContext
 {
@@ -455,6 +456,7 @@ private:
     JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_hostImportCalls; // Calls to imports the host may not provide.
     JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, bool> m_arrayLengthLoads; // Loads of an array or string length.
     JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, LlvmMemoryRegion> m_indirRegions; // Known regions of indirections.
+    JitHashTable<GenTree*, JitPtrKeyFuncs<GenTree>, unsigned> m_loadedObjectSizes; // Least sizes of the objects that loaded references refer to.
     jitstd::vector<PhiPair> m_phiPairs;
     jitstd::vector<std::pair<llvm::CallInst*, llvm::BasicBlock*>> m_tailCalls;
     FunctionInfo* m_functions;
@@ -514,6 +516,8 @@ public:
     CORINFO_CLASS_HANDLE GetLikelyClass(CORINFO_METHOD_HANDLE method, CORINFO_METHOD_HANDLE* pExactMethod);
 
 private:
+    int GetObjectSizeBound(CORINFO_CLASS_HANDLE objClass);
+
     LIR::Range& CurrentRange()
     {
         return *m_currentRange;
@@ -656,6 +660,8 @@ private:
     bool tryUnrollSpanHelper(GenTreeCall* callNode);
     void lowerRethrow(GenTreeCall* callNode);
     void lowerIndir(GenTreeIndir* indirNode);
+    void recordFieldObjects(GenTreeIndir* indirNode);
+    void recordLoadedObject(GenTree* loadNode, CORINFO_CLASS_HANDLE objClass);
     void lowerIndirAlignment(GenTreeIndir* indir);
     void lowerStoreBlk(GenTreeBlk* storeBlkNode);
     void lowerArrLength(GenTreeArrCommon* node);
@@ -673,6 +679,7 @@ private:
     void lowerAddressToAddressMode(GenTreeIndir* indir);
     bool isAddressInBounds(GenTree* addr, FieldSeq* fieldSeq, target_size_t offset);
     unsigned getObjectSizeBound(GenTree* obj);
+    unsigned getObjectSizeBound(CORINFO_CLASS_HANDLE objClass);
 
     GenTree* normalizeStructUse(LIR::Use& use, ClassLayout* layout);
 

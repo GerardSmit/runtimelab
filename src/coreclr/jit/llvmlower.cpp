@@ -1440,6 +1440,11 @@ void Llvm::lowerStoreLcl(GenTreeLclVarCommon* storeLclNode)
     LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
     GenTree* data = storeLclNode->gtGetOp1();
 
+    if (_compiler->opts.OptimizationEnabled() && varDsc->TypeIs(TYP_REF) && data->OperIs(GT_IND))
+    {
+        recordLoadedObject(data, varDsc->lvClassHnd);
+    }
+
     unsigned convertToStoreLclFldLclNum = BAD_VAR_NUM;
     if (varDsc->CanBeReplacedWithItsField(_compiler))
     {
@@ -1841,10 +1846,62 @@ void Llvm::lowerIndir(GenTreeIndir* indirNode)
         // Indirections that exist at this point were written in terms of pointers. Those that the shadow stack
         // allocator creates for locals do not get here.
         m_indirRegions.Set(indirNode, LlvmMemoryRegion::Heap);
+        if (_compiler->opts.OptimizationEnabled())
+        {
+            recordFieldObjects(indirNode);
+        }
     }
 
     lowerIndirAlignment(indirNode);
     lowerAddressToAddressMode(indirNode);
+}
+
+//------------------------------------------------------------------------
+// recordFieldObjects: Record what an access to a field tells about the
+// objects of loaded references.
+//
+// Arguments:
+//    indirNode - The "GT_IND" or "GT_STOREIND" node, with its address not yet lowered
+//
+void Llvm::recordFieldObjects(GenTreeIndir* indirNode)
+{
+    GenTree*  baseAddr;
+    FieldSeq* fieldSeq;
+    ssize_t   offset;
+    if (!indirNode->Addr()->IsFieldAddr(_compiler, &baseAddr, &fieldSeq, &offset))
+    {
+        return;
+    }
+
+    CORINFO_FIELD_HANDLE field = fieldSeq->GetFieldHandle();
+    CORINFO_CLASS_HANDLE fieldClass;
+    if (indirNode->OperIs(GT_IND) && indirNode->TypeIs(TYP_REF) && (offset == 0) &&
+        (m_info->compCompHnd->getFieldType(field, &fieldClass) == CORINFO_TYPE_CLASS))
+    {
+        recordLoadedObject(indirNode, fieldClass);
+    }
+    if (!fieldSeq->IsStaticField() && baseAddr->OperIs(GT_IND))
+    {
+        recordLoadedObject(baseAddr, m_info->compCompHnd->getFieldClass(field));
+    }
+}
+
+//------------------------------------------------------------------------
+// recordLoadedObject: Record the static type of a loaded object reference.
+//
+// Arguments:
+//    loadNode - The "GT_IND" node that loads the reference
+//    objClass - The class of the object if the reference is not null
+//
+void Llvm::recordLoadedObject(GenTree* loadNode, CORINFO_CLASS_HANDLE objClass)
+{
+    assert(loadNode->OperIs(GT_IND));
+    unsigned objSize   = getObjectSizeBound(objClass);
+    unsigned knownSize = 0;
+    if (!m_loadedObjectSizes.Lookup(loadNode, &knownSize) || (knownSize < objSize))
+    {
+        m_loadedObjectSizes.Set(loadNode, objSize, decltype(m_loadedObjectSizes)::Overwrite);
+    }
 }
 
 //------------------------------------------------------------------------
@@ -2549,6 +2606,22 @@ unsigned Llvm::getObjectSizeBound(GenTree* obj)
 
     // TODO-LLVM-CQ: improve this estimate using "gtGetClassHandle".
     return MIN_HEAP_OBJ_SIZE;
+}
+
+//------------------------------------------------------------------------
+// getObjectSizeBound: Get the least size of the objects of a class.
+//
+// Arguments:
+//    objClass - The class
+//
+// Return Value:
+//    The number of bytes, counted like above, that any object of this class
+//    or of a class derived from it has.
+//
+unsigned Llvm::getObjectSizeBound(CORINFO_CLASS_HANDLE objClass)
+{
+    unsigned objSize = (objClass != NO_CLASS_HANDLE) ? static_cast<unsigned>(GetObjectSizeBound(objClass)) : 0;
+    return max(MIN_HEAP_OBJ_SIZE, objSize);
 }
 
 //------------------------------------------------------------------------
