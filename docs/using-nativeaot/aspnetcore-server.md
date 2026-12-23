@@ -19,7 +19,7 @@ The package brings the reference to the ASP.NET Core shared framework, so the pr
 
 There is no runtime pack of the shared framework for WebAssembly. The compiler package takes the assemblies from the .NET SDK that builds the application, which includes the shared framework for its own platform; they are portable. So nothing is downloaded for it, and its version is the one of the SDK. This works for each project that has the framework reference, also without a server of this package.
 
-To use other assemblies, for example a fixed version, set `IlcAspNetCoreFrameworkPath` to their directory. The runtime packs of other platforms have them, such as `runtimes/linux-x64/lib/net11.0` of the package `Microsoft.AspNetCore.App.Runtime.linux-x64`.
+Some SDKs, such as those of a Linux distribution or a container image, can come without the shared framework, or with one that the compiler does not accept (for example compiled as a composite image). To use other assemblies in that case, or for a fixed version, set `IlcAspNetCoreFrameworkPath` to their directory. The runtime packs of other platforms have them, such as `runtimes/linux-x64/lib/net11.0` of the package `Microsoft.AspNetCore.App.Runtime.linux-x64`.
 
 ## JavaScript hosts
 
