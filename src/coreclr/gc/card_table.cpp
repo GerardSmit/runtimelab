@@ -631,6 +631,9 @@ int gc_heap::grow_brick_card_tables (uint8_t* start,
                                 (size_t)saved_g_highest_address));
 
         bool write_barrier_updated = false;
+#ifdef FEATURE_WASM_MANAGED_THREADS
+        bool suspended_for_resize = false; // NAOT-LLVM
+#endif
         uint32_t virtual_reserve_flags = VirtualReserveFlags::None;
         uint32_t* saved_g_card_table = g_gc_card_table;
 
@@ -810,6 +813,16 @@ int gc_heap::grow_brick_card_tables (uint8_t* start,
         else
 #endif //FEATURE_USE_SOFTWARE_WRITE_WATCH_FOR_GC_HEAP && BACKGROUND_GC
         {
+#ifdef FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: the write barriers of other threads must not see the new bounds with the old card table, which
+            // does not cover them. WebAssembly has no process-wide barrier for that, so change them while the runtime is
+            // suspended, as above.
+            suspended_for_resize = !GCToEEInterface::IsGCThread();
+            if (suspended_for_resize)
+            {
+                suspend_EE();
+            }
+#endif
             g_gc_card_table = translated_ct;
 
 #ifdef FEATURE_MANUALLY_MANAGED_CARD_BUNDLES
@@ -834,6 +847,12 @@ int gc_heap::grow_brick_card_tables (uint8_t* start,
             // info.
             stomp_write_barrier_resize(GCToEEInterface::IsGCThread(), la != saved_g_lowest_address);
         }
+#ifdef FEATURE_WASM_MANAGED_THREADS
+        if (suspended_for_resize)
+        {
+            restart_EE();
+        }
+#endif
 
         return 0;
 
