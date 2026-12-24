@@ -7896,6 +7896,10 @@ protected:
     OptInvertCountTreeInfoType optInvertCountTreeInfo(GenTree* tree);
 
     bool optTryInvertWhileLoop(FlowGraphNaturalLoop* loop);
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: chooses the loops to invert, see "targetllvm.cpp".
+    bool optIsInvertedLoopUseful(FlowGraphNaturalLoop* loop);
+#endif // TARGET_LLVM
     bool optIfConvert(BasicBlock* block);
 
 private:
