@@ -946,6 +946,10 @@ The .NET Foundation licenses this file to you under the MIT license.
 
       <!-- See https://github.com/dotnet/runtimelab/issues/2357 for why we don't run wasm-opt (it would mangle our strack trace info). -->
       <CustomLinkerArg Condition="'$(Optimize)' == 'true'" Include="-O1" />
+      <!-- TODO-LLVM: with -O2 and higher, emcc runs wasm-opt itself, whose precompute passes delete every "atomic.fence";
+           remove once the wasm-opt of the Emscripten SDK keeps the fences. See issue #413. Only for these levels, since
+           emcc also runs wasm-opt when it gets a pass. -->
+      <CustomLinkerArg Condition="'$(WasmEnableThreads)' == 'true' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(EmccFlags) $(EmccExtraArgs)', '-O([2-9sz])'))" Include="-sBINARYEN_EXTRA_PASSES=--skip-pass=precompute,--skip-pass=precompute-propagate" />
       <CustomLinkerArg Include="$(EmccFlags)" />
     </ItemGroup>
 

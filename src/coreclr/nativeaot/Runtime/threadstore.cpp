@@ -247,7 +247,13 @@ void ThreadStore::SuspendAllThreads(bool waitForGCEvent)
 
     // set the global trap for pinvoke leave and return
     GCHeapUtilities::GetGCHeap()->SetSuspensionPending(true);
+#ifdef FEATURE_WASM_MANAGED_THREADS
+    // NAOT-LLVM: ordered before the loads in "Thread::CacheTransitionFrameForSuspend", see
+    // "Thread::EnterCooperativeModeForTrapCheck".
+    __atomic_fetch_or(&RhpTrapThreads, (uint32_t)TrapThreadsFlags::TrapThreads, __ATOMIC_SEQ_CST);
+#else
     RhpTrapThreads |= (uint32_t)TrapThreadsFlags::TrapThreads;
+#endif
 
     // Our lock-free algorithm depends on flushing write buffers of all processors running RH code.  The
     // reason for this is that we essentially implement Dekker's algorithm, which requires write ordering.

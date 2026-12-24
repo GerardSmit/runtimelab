@@ -167,6 +167,78 @@ public static unsafe partial class Program
         return failures == 0 && s_nativeThreadFailures == 0;
     }
 
+    // Two threads each write their own value, execute a barrier and read the value of the other one. At least one of them
+    // must see what the other one wrote. Without the barrier, x64 can execute the load before the store as well, so
+    // unlike the other tests of ordering, this one also fails there when an optimizer removes the fences of the module.
+    private static bool MemoryBarrierOrdersStoreAndLoad()
+    {
+        const int MaxRounds = 300_000;
+        const int MaxMilliseconds = 1000; // Rounds are slow when there are more threads than processors.
+        const int Stride = 64; // Each value has a cache line of its own.
+        int[] values = new int[4 * Stride];
+        int[] seen = new int[4 * Stride];
+        int[] arrived = new int[4 * Stride];
+        int[] finished = new int[4 * Stride];
+        int failures = 0;
+        int rounds = 0;
+        bool stop = false;
+        long start = Stopwatch.GetTimestamp();
+
+        void Body(int mine, int other)
+        {
+            for (int i = 1; !Volatile.Read(ref stop); i++)
+            {
+                Volatile.Write(ref arrived[mine], i);
+                while (Volatile.Read(ref arrived[other]) < i)
+                {
+                }
+                // Vary the time between the two threads.
+                for (int delay = (mine == Stride) ? (i & 63) : 32; delay > 0; delay--)
+                {
+                    Volatile.Read(ref arrived[mine]);
+                }
+
+                values[mine] = i;
+                Interlocked.MemoryBarrier();
+                seen[mine] = values[other];
+
+                if (mine != Stride)
+                {
+                    // The other thread checks the round, and decides whether there is a next one.
+                    Volatile.Write(ref finished[mine], i);
+                    while (Volatile.Read(ref finished[other]) < i)
+                    {
+                    }
+                    continue;
+                }
+
+                while (Volatile.Read(ref finished[other]) < i)
+                {
+                }
+                if (seen[mine] < i && seen[other] < i)
+                {
+                    failures++;
+                }
+                rounds = i;
+                if (i == MaxRounds || Stopwatch.GetElapsedTime(start).TotalMilliseconds > MaxMilliseconds)
+                {
+                    Volatile.Write(ref stop, true);
+                }
+                Volatile.Write(ref finished[mine], i);
+            }
+        }
+
+        var thread = new Thread(() => Body(2 * Stride, Stride));
+        thread.Start();
+        Body(Stride, 2 * Stride);
+        thread.Join();
+        if (failures != 0)
+        {
+            Console.WriteLine($"  {failures} of {rounds} rounds: neither thread saw the store of the other one");
+        }
+        return failures == 0;
+    }
+
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     private struct PackedVolatile
     {
