@@ -18,7 +18,10 @@
       <RuntimePackagePath Condition="'%(PackageDefinitions.Name)' == '$(_targetPackageName)'">%(PackageDefinitions.ResolvedPath)</RuntimePackagePath>
     </PropertyGroup>
     <Error Condition="'$(IlcHostPackagePath)' == ''" Text="Missing LLVM compiler package '$(_hostPackageName)'." />
-    <Error Condition="'$(RuntimePackagePath)' == ''" Text="Missing LLVM runtime package '$(_targetPackageName)'." />
+    <Error Condition="'$(RuntimePackagePath)' == ''" Text="Missing LLVM runtime package '$(_targetPackageName)', which an app for '$(RuntimeIdentifier)' needs." />
+    <!-- A package that only has the compiler is enough for WebAssembly, whose runtime comes from another package. -->
+    <Error Condition="'$(_targetArchitecture)' != 'wasm' and '$(IlcSdkPath)' == '' and !Exists('$(RuntimePackagePath)/runtimes/$(RuntimeIdentifier)/native-hidden')"
+           Text="The package '$(_targetPackageName)' $(_IlcRuntimePackageVersion) has no native runtime, so it can't build an app for '$(RuntimeIdentifier)'. See docs/using-nativeaot/native-targets.md for the runtime identifiers and versions that work." />
 
   </Target>
 </Project>
