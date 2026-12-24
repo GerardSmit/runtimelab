@@ -3,7 +3,8 @@
 
 //
 // Unmanaged portion of finalization implementation for a single-threaded environment.
-// Finalizers run after a GC, at the allocation which triggered it, on an explicit wait for them,
+// Finalizers run after a GC, at the allocation which triggered it (or a later one, when the interrupted
+// code holds a lock of the runtime that finalizers can need), on an explicit wait for them,
 // or, for a host with an event loop, when that host gets to them ("RhSetFinalizationScheduler").
 //
 #include "common.h"
@@ -23,8 +24,9 @@ static bool g_FinalizationInProgress = false;
 // arbitrary managed code can break such a host, e. g. by releasing an object that is being marshalled.
 static void (*g_pScheduleFinalization)() = nullptr;
 
-// Finalizer method implemented by the managed runtime.
+// Finalizer methods implemented by the managed runtime.
 extern "C" void RhpProcessFinalizersAndReturn();
+extern "C" int32_t RhpCanInterruptWithFinalizers();
 
 static void ProcessFinalizers()
 {
@@ -68,7 +70,11 @@ void FinalizeFinalizableObjects()
             return;
         }
 
-        ProcessFinalizers();
+        // The request stays pending, so the next allocation that enters the runtime asks again.
+        if (RhpCanInterruptWithFinalizers())
+        {
+            ProcessFinalizers();
+        }
     }
 }
 

@@ -12,7 +12,7 @@ namespace System.Threading
     /// low-level-infrastructure component that was historically not susceptible to a pending interrupt, and for compatibility
     /// reasons, to ensure that it still would not be susceptible after porting that component to managed code.
     /// </summary>
-    internal sealed class LowLevelLock : IDisposable
+    internal sealed partial class LowLevelLock : IDisposable // NAOT-LLVM: partial, for LowLevelLock.SingleThreaded.cs
     {
         private const uint SpinCount = 8;
 
@@ -109,10 +109,15 @@ namespace System.Threading
             if (acquired)
             {
                 SetOwnerThreadToCurrent();
+                OnAcquired(); // NAOT-LLVM: only single-threaded WebAssembly counts the held locks.
             }
 
             return acquired;
         }
+
+        // NAOT-LLVM: without an implementation, the compiler removes the calls.
+        static partial void OnAcquired();
+        static partial void OnReleased();
 
         public void Acquire()
         {
@@ -214,6 +219,7 @@ namespace System.Threading
         {
             Debug.Assert((_state & LockedMask) != 0);
             ResetOwnerThread();
+            OnReleased(); // NAOT-LLVM: see OnAcquired.
 
             // NB: if waiter is woken the state is negative
             if ((int)Interlocked.Decrement(ref _state) > 0)
