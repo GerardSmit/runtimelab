@@ -109,7 +109,8 @@ $Jobs = 1..3 | ForEach-Object {
     Start-Job -ScriptBlock { param($Dotnet, $Arguments) & $Dotnet @Arguments 2>&1 | Out-String; "EXIT=$LastExitCode" } -ArgumentList $Dotnet, $Arguments
 }
 $Expected = "SDK=[$(Join-Path $WorkDir "parallel" $Name)]"
-foreach ($Output in $Jobs | ForEach-Object { Receive-Job $_ -Wait -AutoRemoveJob | Out-String })
+# Not with "-AutoRemoveJob": it sometimes finds the job gone already, which fails the test after the builds passed.
+foreach ($Output in $Jobs | ForEach-Object { Receive-Job $_ -Wait | Out-String })
 {
     if (!$Output.Contains("EXIT=0") -or !$Output.Contains($Expected))
     {
@@ -117,4 +118,5 @@ foreach ($Output in $Jobs | ForEach-Object { Receive-Job $_ -Wait -AutoRemoveJob
         throw "WASI SDK download, parallel builds: failed"
     }
 }
+Remove-Job $Jobs -Force
 Write-Host "WASI SDK download, parallel builds: passed"
