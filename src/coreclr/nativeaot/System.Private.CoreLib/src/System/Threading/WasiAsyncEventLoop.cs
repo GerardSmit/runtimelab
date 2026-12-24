@@ -125,13 +125,13 @@ namespace System.Threading
             return s_timer.Task;
         }
 
-        // Sockets still use the preview 2 functions of the C library, and so do bindings for preview 2 that an application
-        // brings. The host only waits for their pollables in a call that blocks everything else. The event loop makes that
-        // call when nothing else can happen but the timer, as on preview 2. Otherwise it looks at the pollables from time to
-        // time: in each turn as long as that finds work, and less often after that. A check is a step of the loop and not a
-        // work item: each one schedules the next, so the queue would never get empty, and events would wait for the time
-        // slice of the thread pool.
-        // TODO-LLVM: polls preview 2 pollables on a timer; remove once Socket uses wasi:sockets 0.3. See issue #618.
+        // UDP sockets still use the preview 2 functions of the C library, and so do bindings for preview 2 that an
+        // application brings. The host only waits for their pollables in a call that blocks everything else. The event loop
+        // makes that call when nothing else can happen but the timer, as on preview 2. Otherwise it looks at the pollables
+        // from time to time: in each turn as long as that finds work, and less often after that. A check is a step of the
+        // loop and not a work item: each one schedules the next, so the queue would never get empty, and events would wait
+        // for the time slice of the thread pool.
+        // TODO-LLVM: polls preview 2 pollables on a timer; remove once UDP sockets use wasi:sockets 0.3 too. See issue #618.
         private const int ChecksWithoutDelay = 50;
         private const int ChecksWithShortDelay = 100;
         private const int ShortCheckDelayMs = 1;

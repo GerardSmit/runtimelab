@@ -7,8 +7,39 @@ world dns {
   import wasi:sockets/ip-name-lookup@0.3.0;
 }
 
+package wasi:clocks@0.3.0 {
+  interface types {
+    type duration = u64;
+  }
+}
+
 package wasi:sockets@0.3.0 {
   interface types {
+    use wasi:clocks/types@0.3.0.{duration};
+
+    variant error-code {
+      access-denied,
+      not-supported,
+      invalid-argument,
+      out-of-memory,
+      timeout,
+      invalid-state,
+      address-not-bindable,
+      address-in-use,
+      remote-unreachable,
+      connection-refused,
+      connection-broken,
+      connection-reset,
+      connection-aborted,
+      datagram-too-large,
+      other(option<string>),
+    }
+
+    enum ip-address-family {
+      ipv4,
+      ipv6,
+    }
+
     type ipv4-address = tuple<u8, u8, u8, u8>;
     type ipv6-address = tuple<u16, u16, u16, u16, u16, u16, u16, u16>;
 
@@ -16,6 +47,26 @@ package wasi:sockets@0.3.0 {
       ipv4(ipv4-address),
       ipv6(ipv6-address),
     }
+
+    record ipv4-socket-address {
+      port: u16,
+      address: ipv4-address,
+    }
+
+    record ipv6-socket-address {
+      port: u16,
+      flow-info: u32,
+      address: ipv6-address,
+      scope-id: u32,
+    }
+
+    variant ip-socket-address {
+      ipv4(ipv4-socket-address),
+      ipv6(ipv6-socket-address),
+    }
+
+    resource tcp-socket;
+    resource udp-socket;
   }
 
   interface ip-name-lookup {

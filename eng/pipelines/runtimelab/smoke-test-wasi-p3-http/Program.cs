@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -29,6 +30,11 @@ internal static class Program
         TestSynchronous(client);
         await TestSockets();
         await TestSocketLatency(int.Parse(args[1]));
+        await TestSocketClient(int.Parse(args[1]));
+        await TestSocketIPv6();
+        await TestSocketServer();
+        // Last: run.mjs checks that all of it arrived, also after the application has ended.
+        await TestSocketSendAndExit(int.Parse(args[2]));
 
         Console.WriteLine("PASSED");
         return Pass;
@@ -229,6 +235,194 @@ internal static class Program
         await stream.WriteAsync(message);
         Check(stream.ReadAsync(message).AsTask().Result > 0, "The blocking read");
         Console.WriteLine($"Socket latency: OK ({elapsed.TotalMilliseconds / Count:F2} ms)");
+    }
+
+    // The client side of TCP is wasi:sockets 0.3. The server is the echo server of run.mjs.
+    private static async Task TestSocketClient(int port)
+    {
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            await socket.ConnectAsync(IPAddress.Loopback, 1);
+            Check(false, "A connection to a closed port");
+        }
+        catch (SocketException e)
+        {
+            Check(e.SocketErrorCode == SocketError.ConnectionRefused, $"{e.SocketErrorCode} for a closed port");
+        }
+
+        // Options set before the connection, and a second attempt with the same socket.
+        socket.NoDelay = true;
+        socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+        socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 30);
+        await socket.ConnectAsync(IPAddress.Loopback, port);
+        Check(socket.Connected, "Connected");
+        Check(socket.NoDelay, "NoDelay");
+        Check((int)socket.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive)! != 0, "KeepAlive");
+        Check((int)socket.GetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime)! == 30, "TcpKeepAliveTime");
+        Check(socket.ReceiveBufferSize > 0, "ReceiveBufferSize");
+        var local = (IPEndPoint)socket.LocalEndPoint!;
+        Check(local.Port != 0 && IPAddress.IsLoopback(local.Address), $"The local end point {local}");
+        Check(((IPEndPoint)socket.RemoteEndPoint!).Port == port, $"The remote end point {socket.RemoteEndPoint}");
+
+        // Several buffers.
+        byte[] received = new byte[10];
+        Check(!socket.Poll(0, SelectMode.SelectRead), "Readable without data");
+        Check(socket.Poll(0, SelectMode.SelectWrite), "Writable");
+        int sent = await socket.SendAsync(new ArraySegment<byte>[] { new byte[] { 1, 2, 3 }, new byte[] { 4, 5 } }, SocketFlags.None);
+        Check(sent == 5, $"Sent {sent} bytes from two buffers");
+        // Poll and Select only look: they take no timeout without threads.
+        while (!socket.Poll(0, SelectMode.SelectRead))
+        {
+            await Task.Delay(1);
+        }
+        var readable = new List<Socket> { socket };
+        Socket.Select(readable, null, null, 0);
+        Check(readable.Count == 1, "Select");
+        Check(socket.Available > 0, "Available");
+        Check(await socket.ReceiveAsync(received.AsMemory(0, 1), SocketFlags.Peek) == 1 && received[0] == 1, "Peek");
+        int count = 0;
+        while (count < 5)
+        {
+            count += await socket.ReceiveAsync(new ArraySegment<byte>[] { new(received, count, 1), new(received, count + 1, 9 - count) }, SocketFlags.None);
+        }
+        Check(received.AsSpan(0, 5).SequenceEqual(new byte[] { 1, 2, 3, 4, 5 }), "The data of several buffers");
+
+        // A cancelled receive leaves the connection usable.
+        using (var source = new CancellationTokenSource(50))
+        {
+            try
+            {
+                await socket.ReceiveAsync(received, source.Token);
+                Check(false, "A cancelled receive completed");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        // A wait for data, and a wait for the task of one on the thread.
+        ValueTask<int> waiting = socket.ReceiveAsync(Memory<byte>.Empty);
+        await socket.SendAsync(new byte[] { 6 });
+        Check(await waiting == 0, "The receive of nothing");
+        Check(socket.ReceiveAsync(received.AsMemory()).AsTask().Result == 1 && received[0] == 6, "The blocking wait");
+
+        // The end of what is sent reaches the server, which then closes its side.
+        await socket.SendAsync(new byte[] { 7 });
+        socket.Shutdown(SocketShutdown.Send);
+        Check(await socket.ReceiveAsync(received) == 1 && received[0] == 7, "The data before the end");
+        Check(await socket.ReceiveAsync(received) == 0, "The end after Shutdown");
+
+        // Closing ends a receive that waits.
+        var closed = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        await closed.ConnectAsync(IPAddress.Loopback, port);
+        Task<int> pending = closed.ReceiveAsync(received, SocketFlags.None);
+        closed.Dispose();
+        try
+        {
+            await pending;
+            Check(false, "A receive on a closed socket completed");
+        }
+        catch (SocketException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        Console.WriteLine("Socket client: OK");
+    }
+
+    private static async Task TestSocketIPv6()
+    {
+        using var listener = new TcpListener(IPAddress.IPv6Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<TcpClient> accept = listener.AcceptTcpClientAsync();
+        using var client = new TcpClient(AddressFamily.InterNetworkV6);
+        await client.ConnectAsync(IPAddress.IPv6Loopback, port);
+        using TcpClient server = await accept;
+        var remote = (IPEndPoint)client.Client.RemoteEndPoint!;
+        Check(remote.Address.Equals(IPAddress.IPv6Loopback) && remote.Port == port, $"The IPv6 end point {remote}");
+        Check(((IPEndPoint)client.Client.LocalEndPoint!).Equals(server.Client.RemoteEndPoint), "The IPv6 local end point");
+        await client.GetStream().WriteAsync(new byte[] { 1 });
+        Check(await server.GetStream().ReadAsync(new byte[1]) == 1, "The data over IPv6");
+        Console.WriteLine("Socket over IPv6: OK");
+    }
+
+    // Binding, listening and accepting are wasi:sockets 0.3 too.
+    private static async Task TestSocketServer()
+    {
+        using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        var endPoint = (IPEndPoint)listener.LocalEndPoint!;
+        Check(endPoint.Port != 0, "The port of a bound socket");
+
+        using var other = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.Listen(10);
+        try
+        {
+            other.Bind(endPoint);
+            other.Listen(1);
+            Check(false, "Two listeners on one port");
+        }
+        catch (SocketException e)
+        {
+            Check(e.SocketErrorCode == SocketError.AddressAlreadyInUse, $"{e.SocketErrorCode} for a port in use");
+        }
+
+        // A connection waits until it is accepted.
+        Check(!listener.Poll(0, SelectMode.SelectRead), "A connection without a client");
+        using var client = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        client.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        var clientEndPoint = (IPEndPoint)client.LocalEndPoint!;
+        await client.ConnectAsync(endPoint);
+        while (!listener.Poll(0, SelectMode.SelectRead))
+        {
+            await Task.Delay(1);
+        }
+        using Socket server = await listener.AcceptAsync();
+        Check(server.Connected && server.RemoteEndPoint!.Equals(clientEndPoint), $"The accepted socket of {server.RemoteEndPoint}, not {clientEndPoint}");
+        Check(server.LocalEndPoint!.Equals(endPoint), "The local end point of the accepted socket");
+        Check((int)server.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive)! != 0, "The inherited option");
+        await server.SendAsync(new byte[] { 1 });
+        Check(await client.ReceiveAsync(new byte[1].AsMemory()) == 1, "The data of the accepted socket");
+
+        // Several clients at once.
+        Task<Socket>[] accepts = [listener.AcceptAsync()];
+        using var first = new TcpClient(AddressFamily.InterNetwork);
+        using var second = new TcpClient(AddressFamily.InterNetwork);
+        await first.ConnectAsync(endPoint);
+        await second.ConnectAsync(endPoint);
+        using Socket firstServer = await accepts[0];
+        using Socket secondServer = await listener.AcceptAsync();
+
+        // Closing the listener ends an accept that waits.
+        Task<Socket> pending = listener.AcceptAsync();
+        listener.Dispose();
+        try
+        {
+            await pending;
+            Check(false, "An accept on a closed socket completed");
+        }
+        catch (SocketException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        Console.WriteLine("Socket server: OK");
+    }
+
+    private static async Task TestSocketSendAndExit(int port)
+    {
+        using var client = new TcpClient(AddressFamily.InterNetwork);
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        byte[] block = new byte[100_000];
+        for (int i = 0; i < 40; i++)
+        {
+            await client.GetStream().WriteAsync(block);
+        }
     }
 
     private sealed class StreamedContent(int parts, bool fail) : HttpContent

@@ -310,6 +310,40 @@
              Link="Common\System\Net\Sockets\SocketExceptionFactory.Unix.cs" />
   </ItemGroup>
 
+  <!-- NAOT-LLVM: TCP sockets on wasi:sockets 0.3 on WASI preview 3 (WasiVersion=p3). The first file takes the place
+       of the socket functions of "Interop.Sys" in Common, and calls the native ones elsewhere. -->
+  <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'wasi'">
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.Accept.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.Bind.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.Close.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.Connect.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.Disconnect.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.GetBytesAvailable.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.GetPeerName.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.GetSocketErrorOption.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.GetSocketType.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.GetSockName.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.GetSockOpt.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.LingerOption.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.Listen.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.MessageHeader.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.Poll.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.Receive.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.ReceiveMessage.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.Send.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.SendFile.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.SendMessage.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.SetReceiveTimeout.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.SetSendTimeout.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.SetSockOpt.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.Shutdown.cs" />
+    <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.Socket.cs" />
+    <Compile Include="System\Net\Sockets\Interop.Sys.Wasi.Llvm.cs" />
+    <Compile Include="System\Net\Sockets\WasiPreview3Socket.Llvm.cs" />
+    <Compile Include="System\Net\Sockets\WasiPreview3Socket.Imports.Llvm.cs" />
+    <Compile Include="$(CoreClrProjectRoot)nativeaot\Wasi\WasiAsync.cs" Link="System\Net\Sockets\WasiAsync.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="$(LibrariesProjectRoot)Microsoft.Win32.Primitives\src\Microsoft.Win32.Primitives.csproj" />
     <ProjectReference Include="$(LibrariesProjectRoot)System.Collections\src\System.Collections.csproj" />
