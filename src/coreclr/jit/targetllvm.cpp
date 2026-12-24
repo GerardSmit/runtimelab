@@ -261,14 +261,13 @@ bool Compiler::optIsInvertedLoopUseful(FlowGraphNaturalLoop* loop)
 {
     const bool optimizeSize = opts.compCodeOpt == SMALL_CODE; // "compCodeOpt()" is always BLENDED_CODE.
 
-#ifdef TARGET_WASM
-    if (optimizeSize)
+    // TARGET_WASM is defined for all LLVM targets.
+    if (optimizeSize && m_llvm->IsWasmTarget())
     {
         return optLoopComplexityExceeds(loop, 0, [](GenTree* tree) -> unsigned {
             return (tree->IsHelperCall() && s_helperCallProperties.IsPure(tree->AsCall()->GetHelperNum())) ? 1 : 0;
         });
     }
-#endif // TARGET_WASM
 
     if (optLoopComplexityExceeds(loop, 0, [](GenTree* tree) -> unsigned {
         return tree->OperIs(GT_BOUNDS_CHECK, GT_CALL) ? 1 : 0;
