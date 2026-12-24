@@ -976,6 +976,9 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-Wl,--append-lld-flag=--wrap=exit_exit_with_code" Condition="'$(_ActualWasiSdkMajorVersion)' == '35' and '$(LinkerFlavor)' != 'lld'" />
       <!-- NAOT-LLVM: "libWasiPreview3Command.o" initializes the thread of the C library of WASI SDK 33, which 35 does not need. -->
       <CustomLinkerArg Include="-Wl,--append-lld-flag=--undefined=__wasi_init_tp" Condition="'$(_ActualWasiSdkMajorVersion)' == '33' and '$(WasiVersion)' == 'p3' and '$(LinkerFlavor)' != 'lld'" />
+      <!-- NAOT-LLVM: "libWasiPreview3Command.o" wraps the exit of "Environment.Exit", to hand the host the exit code. -->
+      <CustomLinkerArg Include="-Wl,--wrap=SystemNative_Exit" Condition="'$(WasiVersion)' == 'p3' and '$(NativeLib)' == '' and '$(WasiAspNetCoreServer)' != 'true' and '$(LinkerFlavor)' == 'lld'" />
+      <CustomLinkerArg Include="-Wl,--append-lld-flag=--wrap=SystemNative_Exit" Condition="'$(WasiVersion)' == 'p3' and '$(NativeLib)' == '' and '$(WasiAspNetCoreServer)' != 'true' and '$(LinkerFlavor)' != 'lld'" />
       <CustomLinkerArg Include="-Wl,-z,stack-size=$(IlcWasmStackSize)" />
       <CustomLinkerArg Include="-Wl,--fatal-warnings" Condition="'$(IlcTreatWarningsAsErrors)' == 'true'" />
       <!-- NAOT-LLVM: "-fwasm-exceptions" selects the C++ libraries built for them, and "libunwind" defines the "__cpp_exception" tag. -->
