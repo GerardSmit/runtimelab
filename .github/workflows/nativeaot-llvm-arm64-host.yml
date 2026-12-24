@@ -225,6 +225,7 @@ jobs:
           install-dir: ${{ runner.temp }}/wasi-tools
           test-tools: 'true'
           wasmtime-p3: 'true'
+          wasi-sdk-p3: 'true'
 
       # workerd, for the Cloudflare Workers smoke tests of test-packages.ps1. The scripts are those of the original build,
       # which is older than this one when a release is backfilled.
