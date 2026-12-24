@@ -327,7 +327,7 @@ internal static partial class Program
 
     private static void ThrowingLeafMethods()
     {
-        for (int leaf = 0; leaf < 8; leaf++)
+        for (int leaf = 0; leaf < 10; leaf++)
         {
             CatchFromLeaf(leaf, new object(), 100 + leaf);
         }
@@ -352,6 +352,7 @@ internal static partial class Program
         Exception caught = null;
         Type expected = null;
         string name = null;
+        string message = "";
 
         try
         {
@@ -392,6 +393,18 @@ internal static partial class Program
                     name = nameof(LeafStruct);
                     LeafStruct(new long[2], 0);
                     break;
+                case 7:
+                    expected = typeof(ArgumentOutOfRangeException);
+                    name = nameof(LeafPassesNumber);
+                    message = (seed + 1).ToString();
+                    LeafPassesNumber(new Cell { Value = seed });
+                    break;
+                case 8:
+                    expected = typeof(ArgumentOutOfRangeException);
+                    name = nameof(LeafPassesNumbers);
+                    message = $"{seed},{wide - 1}";
+                    LeafPassesNumbers(new Cell { Value = seed }, 0.5, wide);
+                    break;
                 default:
                     expected = typeof(IndexOutOfRangeException);
                     name = nameof(LeafManyParameters);
@@ -412,7 +425,8 @@ internal static partial class Program
         // The frames of throw helpers come before the one of the leaf method.
         string[] trace = (caught?.StackTrace ?? "").Split('\n');
         int first = Array.FindIndex(trace, line => line.Contains("at Program."));
-        if (leaf == 4)
+        Check(caught?.Message.Contains(message) == true, $"number in the message of {name}: {caught?.Message}");
+        if (leaf is 4 or 7 or 8)
         {
             Check((first >= 0) && trace[first].Contains(nameof(ThrowOutOfRange)), $"throw helper in the trace: {caught?.StackTrace}");
             first++;
@@ -445,8 +459,34 @@ internal static partial class Program
         return value;
     }
 
+    // The numbers are not known in advance, and the jumps to the throw helpers have to pass them on.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int LeafPassesNumber(Cell cell)
+    {
+        if (cell.Value > 0)
+        {
+            ThrowOutOfRange(cell.Value + 1);
+        }
+
+        return cell.Value;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long LeafPassesNumbers(Cell cell, double real, long wide)
+    {
+        if ((cell.Value > 0) && (real > 0))
+        {
+            ThrowOutOfRange(cell.Value, wide - 1);
+        }
+
+        return wide;
+    }
+
     [DoesNotReturn]
     private static void ThrowOutOfRange(int code) => throw new ArgumentOutOfRangeException(code.ToString());
+
+    [DoesNotReturn]
+    private static void ThrowOutOfRange(int code, long wide) => throw new ArgumentOutOfRangeException($"{code},{wide}");
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int LeafSum(int[] array, int count)
