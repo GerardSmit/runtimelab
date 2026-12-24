@@ -1974,7 +1974,13 @@ bool Compiler::fgBlockEndFavorsTailDuplication(BasicBlock* block, unsigned lclNu
         if (tree->OperIsLocalStore() && !tree->OperIsBlkOp() && (tree->AsLclVarCommon()->GetLclNum() == lclNum))
         {
             GenTree* const value = tree->Data();
+#ifdef TARGET_LLVM
+            // NAOT-LLVM: LLVM duplicates blocks itself, and can only replace branches with selects that were not split up
+            // before. A test of a constant goes away, which lets loops over an enumerator count without a GC poll.
+            if (value->OperIsConst())
+#else
             if (value->OperIsArrLength() || value->OperIsConst() || value->OperIsCompare())
+#endif // TARGET_LLVM
             {
                 return true;
             }
@@ -4440,6 +4446,7 @@ bool Compiler::fgUpdateFlowGraph(bool doTailDuplication /* = false */, bool isPh
             bDest      = nullptr;
             bFalseDest = nullptr;
 
+#ifndef TARGET_LLVM // NAOT-LLVM: a comparison that is returned stays a value, which LLVM can turn into a select.
             // Expand BBJ_RETURN <relop> into BBJ_COND <relop> when doTailDuplication is enabled
             if (doTailDuplication && block->KindIs(BBJ_RETURN) && fgDedupReturnComparison(block))
             {
@@ -4448,6 +4455,7 @@ bool Compiler::fgUpdateFlowGraph(bool doTailDuplication /* = false */, bool isPh
                 modified = true;
                 bNext    = block->Next();
             }
+#endif // !TARGET_LLVM
 
             if (block->KindIs(BBJ_ALWAYS))
             {
