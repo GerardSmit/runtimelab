@@ -229,3 +229,45 @@ bool Compiler::considerGuardedDevirtualizationByMethod(GenTreeCall*           ca
 
     return true;
 }
+
+//------------------------------------------------------------------------
+// optIsInvertedLoopUseful: decide whether to invert a loop before LLVM does.
+//
+// Arguments:
+//    loop - the loop
+//
+// Return Value:
+//    Whether the JIT should invert the loop.
+//
+// Notes:
+//    LLVM inverts loops itself, and finds better addresses in a loop whose condition was not copied before. So the
+//    JIT inverts only these loops:
+//    - Loops with a bounds check or a call. Cloning a loop to remove its bounds checks and moving calls of helpers
+//      out of it need the inverted form.
+//    - In size-optimized code for native targets, also the loops without them that have more than one exit. These are
+//      mostly searches, which leave the loop at the element they look for, and they are faster in the inverted form.
+//    - In size-optimized WASM code, only loops with a call of a helper without side effects, such as the one that gets
+//      the address of a static field. The call can move out of the loop, and is many times slower inside of it. All
+//      other inverted loops make the code larger.
+//
+bool Compiler::optIsInvertedLoopUseful(FlowGraphNaturalLoop* loop)
+{
+    const bool optimizeSize = opts.compCodeOpt == SMALL_CODE; // "compCodeOpt()" is always BLENDED_CODE.
+
+    // TARGET_WASM is defined for all LLVM targets.
+    if (optimizeSize && m_llvm->IsWasmTarget())
+    {
+        return optLoopComplexityExceeds(loop, 0, [](GenTree* tree) -> unsigned {
+            return (tree->IsHelperCall() && s_helperCallProperties.IsPure(tree->AsCall()->GetHelperNum())) ? 1 : 0;
+        });
+    }
+
+    if (optLoopComplexityExceeds(loop, 0, [](GenTree* tree) -> unsigned {
+        return tree->OperIs(GT_BOUNDS_CHECK, GT_CALL) ? 1 : 0;
+    }))
+    {
+        return true;
+    }
+
+    return optimizeSize && (loop->ExitEdges().size() > 1);
+}
