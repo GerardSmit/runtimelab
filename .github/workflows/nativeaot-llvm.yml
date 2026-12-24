@@ -909,7 +909,11 @@ jobs:
 
       # On a clean system, with only the prerequisites that the docs list.
       - name: Publish and run the documented example in a container
-        run: ./eng/pipelines/runtimelab/native-hello/test-in-container.sh packages .dotnet
+        run: |
+          set -euo pipefail
+          # The directory of the SDK: the one of the repository, or that of the runner if it has the same version.
+          sdk=$(./dotnet.sh --info | sed -n 's/^ *Base Path: *//p')
+          ./eng/pipelines/runtimelab/native-hello/test-in-container.sh packages "$sdk/../.."
 
       # The package of the host job only has the compiler. This one, with the runtime, is what the publish job takes.
       - name: Upload the complete package
