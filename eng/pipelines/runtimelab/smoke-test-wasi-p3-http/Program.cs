@@ -411,6 +411,29 @@ internal static class Program
         catch (ObjectDisposedException)
         {
         }
+        // A connection which the listener has started to read, and never accepts, ends with the listener.
+        for (int turns = 0; turns < 3; turns++)
+        {
+            var closing = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            closing.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+            closing.Listen(1);
+            closing.Poll(0, SelectMode.SelectRead);
+            using var unaccepted = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            await unaccepted.ConnectAsync(closing.LocalEndPoint!);
+            for (int i = 0; i < turns; i++)
+            {
+                await Task.Delay(1);
+            }
+            closing.Dispose();
+            try
+            {
+                using var limit = new CancellationTokenSource(5000);
+                Check(await unaccepted.ReceiveAsync(new byte[1].AsMemory(), limit.Token) == 0, "Data from nobody");
+            }
+            catch (SocketException)
+            {
+            }
+        }
         Console.WriteLine("Socket server: OK");
     }
 

@@ -32,6 +32,9 @@ namespace System.Net.Sockets
         private const int MinBufferSize = 4 * 1024;
         private const int MaxBufferSize = 64 * 1024;
 
+        // How long an application that ends waits for the data of its sockets to go out.
+        private const int ExitTimeoutMilliseconds = 10_000;
+
         // result<_, error-code> and result<own<tcp-socket>, error-code>: the discriminant, and at offset 4 the value or the
         // error-code, which is its own discriminant and, for "other", an optional string at offset 4 of the error-code.
         private const int ResultSize = 20;
@@ -52,6 +55,10 @@ namespace System.Net.Sockets
         }
 
         private static Dictionary<int, WasiPreview3Socket>? s_sockets;
+        // The sockets whose transmission has not ended, closed ones too.
+        private static List<WasiPreview3Socket>? s_sending;
+        // Counts the sockets ever made: a descriptor is not used again, so a closed one can't name a later socket. An
+        // application would have to make a billion sockets to run out.
         private static int s_count;
 
         private readonly int _descriptor;
@@ -546,6 +553,55 @@ namespace System.Net.Sockets
             _output = WasiAsync.OpenWrite((int)(ends >> 32), Imports.SendWrite, Imports.SendCancelWrite, Imports.SendDropWritable);
             _outputResult = WasiAsync.ReadFuture(future, ResultSize, ReadResult,
                 Imports.SendFutureRead, Imports.SendFutureCancelRead, Imports.SendFutureDropReadable);
+
+            if (s_sending is null)
+            {
+                s_sending = new();
+                AppDomain.CurrentDomain.ProcessExit += static (_, _) => FinishSending();
+            }
+            s_sending.RemoveAll(static socket => socket._outputResult!.IsCompleted);
+            s_sending.Add(this);
+        }
+
+        // A send of Unix returns when the system has the data, which then goes out also after the application has ended. Here
+        // the data is in the memory of the application and of the host, which drops it when the application ends. So the end
+        // of the application ends the streams, and waits for the transmissions, for a limited time: a peer may never read.
+        private static void FinishSending()
+        {
+            // The component model only lets "Main" and async exports wait.
+            if (!CanWait(null))
+            {
+                return;
+            }
+
+            var transmissions = new List<Task>();
+            foreach (WasiPreview3Socket socket in s_sending!)
+            {
+                // An aborted connection has nothing left to send.
+                if (socket._state == State.Disconnected || socket._outputResult!.IsCompleted)
+                {
+                    continue;
+                }
+
+                if (!socket._shutdownSend)
+                {
+                    socket._shutdownSend = true;
+                    // A write on its way ends the stream when it is done.
+                    if (socket._write is null)
+                    {
+                        socket._output!.Dispose();
+                    }
+                }
+                transmissions.Add(socket._outputResult);
+            }
+
+            if (transmissions.Count != 0)
+            {
+                Task.WhenAll(transmissions).Wait(ExitTimeoutMilliseconds);
+            }
+
+            [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "get_CanWait")]
+            static extern bool CanWait([UnsafeAccessorType("System.Threading.WasiAsyncEventLoop, System.Private.CoreLib")] object? type);
         }
 
         private void StartReceiving()

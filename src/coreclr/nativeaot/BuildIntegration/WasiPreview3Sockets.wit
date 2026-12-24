@@ -1,9 +1,12 @@
-// The WASI preview 3 sockets of System.Net.Sockets (WasiPreview3Socket.Llvm.cs) in applications with WasiVersion=p3. The
-// linker drops them from an application without sockets. See WasiPreview3.wit.
+// The WASI preview 3 interfaces of System.Net.Sockets (WasiPreview3Socket.Llvm.cs) and of the asynchronous lookups of
+// System.Net.NameResolution (NameResolutionPal.Wasi.Preview3.cs) in applications with WasiVersion=p3. The linker drops
+// what an application does not use. One file for both, because the component linker of WASI SDK 33 only merges an
+// interface that is declared twice when the first declaration has all of the second. See WasiPreview3.wit.
 package dotnet:wasi-preview3-sockets;
 
 world sockets {
   import wasi:sockets/types@0.3.0;
+  import wasi:sockets/ip-name-lookup@0.3.0;
 }
 
 package wasi:clocks@0.3.0 {
@@ -109,5 +112,20 @@ package wasi:sockets@0.3.0 {
       get-send-buffer-size: func() -> result<u64, error-code>;
       set-send-buffer-size: func(value: u64) -> result<_, error-code>;
     }
+  }
+
+  interface ip-name-lookup {
+    use types.{ip-address};
+
+    variant error-code {
+      access-denied,
+      invalid-argument,
+      name-unresolvable,
+      temporary-resolver-failure,
+      permanent-resolver-failure,
+      other(option<string>),
+    }
+
+    resolve-addresses: async func(name: string) -> result<list<ip-address>, error-code>;
   }
 }

@@ -57,7 +57,12 @@ The .NET Foundation licenses this file to you under the MIT license.
   <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3'">
     <!-- WasiAsync, for async imports and exports of the application, is in Microsoft.DotNet.ILCompiler.LLVM.Wasi. -->
     <Compile Include="$(MSBuildThisFileDirectory)WasiAsyncMissingPackage.cs" Visible="false" Condition="'$(LlvmWasiPackageDirectory)' == ''" />
-    <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiPreview3.wit;$(MSBuildThisFileDirectory)WasiPreview3Cli.wit;$(MSBuildThisFileDirectory)WasiPreview3Http.wit;$(MSBuildThisFileDirectory)WasiPreview3Dns.wit;$(MSBuildThisFileDirectory)WasiPreview3Sockets.wit" />
+    <!-- Before the files of the application: the component linker of WASI SDK 33 only merges an interface that is declared
+         twice when the first declaration has all of the second, and these have their interfaces in full. -->
+    <_WasiAppComponentTypeWit Include="@(WasmComponentTypeWit)" />
+    <WasmComponentTypeWit Remove="@(WasmComponentTypeWit)" />
+    <WasmComponentTypeWit Include="$(MSBuildThisFileDirectory)WasiPreview3.wit;$(MSBuildThisFileDirectory)WasiPreview3Cli.wit;$(MSBuildThisFileDirectory)WasiPreview3Http.wit;$(MSBuildThisFileDirectory)WasiPreview3Sockets.wit" />
+    <WasmComponentTypeWit Include="@(_WasiAppComponentTypeWit)" />
   </ItemGroup>
   <!-- WasiAspNetCoreServer has no "main" that the host starts, see below. -->
   <ItemGroup Condition="'$(_targetOS)' == 'wasi' and '$(WasiVersion)' == 'p3' and '$(NativeLib)' == '' and '$(WasiAspNetCoreServer)' != 'true'">
