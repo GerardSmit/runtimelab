@@ -278,6 +278,7 @@ internal static unsafe partial class Program
         ValidPointers();
         PointersInSums();
         NullReferences();
+        BoundedOffsets();
     }
 
     private static void ValidPointers()
@@ -373,6 +374,50 @@ internal static unsafe partial class Program
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int ReadReference(ref int value) => value;
+
+    // Like a copy of a few bytes: the end needs no check of its own, as the start was read and the length is small.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long CopyEnds(ref byte destination, ref byte source, nuint length)
+    {
+        ref byte sourceEnd = ref Unsafe.Add(ref source, length);
+        ref byte destinationEnd = ref Unsafe.Add(ref destination, length);
+        if (length <= 16)
+        {
+            if (length >= 8)
+            {
+                Unsafe.WriteUnaligned(ref destination, Unsafe.ReadUnaligned<long>(ref source));
+                s_pointerEffects++;
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref destinationEnd, -8),
+                                      Unsafe.ReadUnaligned<long>(ref Unsafe.Add(ref sourceEnd, -8)));
+            }
+
+            return Unsafe.Add(ref destinationEnd, -1);
+        }
+
+        return -1;
+    }
+
+    private static void BoundedOffsets()
+    {
+        byte* source = stackalloc byte[16];
+        byte* destination = stackalloc byte[16];
+        for (int i = 0; i < 16; i++)
+        {
+            source[i] = (byte)(i + 1);
+        }
+
+        for (int length = 8; length <= 16; length++)
+        {
+            int size = Opaque(length);
+            new Span<byte>(destination, 16).Clear();
+            Check(CopyEnds(ref *destination, ref *source, (nuint)size) == size, $"last byte of a copy of {size} bytes");
+            Check(new ReadOnlySpan<byte>(destination, size).SequenceEqual(new ReadOnlySpan<byte>(source, size)),
+                  $"copy of {size} bytes");
+        }
+
+        CheckNullPointer(() => CopyEnds(ref *(byte*)Opaque((nint)source), ref Unsafe.NullRef<byte>(), 12), "a copy from null");
+        CheckNullPointer(() => CopyEnds(ref Unsafe.NullRef<byte>(), ref *(byte*)Opaque((nint)source), 12), "a copy to null");
+    }
 
     private static void NullReferences()
     {
