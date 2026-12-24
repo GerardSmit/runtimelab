@@ -615,6 +615,87 @@ class ProvenAddressChecks
         return false;
     }
 
+    // A check of a phi that only some of its inputs need.
+    struct PartialCheck
+    {
+        llvm::BranchInst* Branch;
+        llvm::SmallPtrSet<llvm::BasicBlock*, 4> Proved; // The incoming blocks whose inputs are above the region.
+        bool IsLoop;                                    // One of them is the source of a back edge.
+    };
+
+    // Do a check that a loop only needs on entry in a block in front of the loop, and return whether that is possible.
+    // LLVM also moves it there, but not when optimizing for the smallest size.
+    bool moveToLoopEntry(const PartialCheck& check)
+    {
+        llvm::BranchInst* branch = check.Branch;
+        llvm::BasicBlock* header = branch->getParent();
+        llvm::BasicBlock* fail = branch->getSuccessor(0);
+        llvm::BasicBlock* passed = branch->getSuccessor(1);
+        auto* test = llvm::cast<llvm::ICmpInst>(branch->getCondition());
+        auto* phi = llvm::cast<llvm::PHINode>(test->getOperand(0));
+        if (!check.IsLoop || (phi->getParent() != header) || (test->getParent() != header) || !fail->phis().empty() ||
+            (passed->getSinglePredecessor() != header))
+        {
+            return false;
+        }
+
+        // The check gets ahead of the other instructions of the header, whose values the failure path cannot use then.
+        for (Instruction& inst : *header)
+        {
+            if (inst.mayHaveSideEffects())
+                return false;
+            for (llvm::Use& use : inst.uses())
+            {
+                auto* user = llvm::cast<Instruction>(use.getUser());
+                auto* userPhi = llvm::dyn_cast<llvm::PHINode>(user);
+                llvm::BasicBlock* block = (userPhi != nullptr) ? userPhi->getIncomingBlock(use) : user->getParent();
+                if ((block != header) && !m_dominators.dominates(passed, block))
+                    return false;
+            }
+        }
+
+        llvm::SmallSetVector<llvm::BasicBlock*, 4> entries;
+        for (llvm::BasicBlock* incoming : phi->blocks())
+        {
+            if (check.Proved.contains(incoming))
+                continue;
+            if (!llvm::isa<llvm::BranchInst>(incoming->getTerminator()) || !entries.insert(incoming))
+                return false;
+        }
+
+        llvm::BasicBlock* entry =
+            llvm::BasicBlock::Create(header->getContext(), "", header->getParent(), header);
+        Value* address = nullptr;
+        for (llvm::PHINode& value : header->phis())
+        {
+            llvm::PHINode* entryValue =
+                llvm::PHINode::Create(value.getType(), static_cast<unsigned>(entries.size()), "", entry);
+            for (llvm::BasicBlock* incoming : entries)
+            {
+                entryValue->addIncoming(value.getIncomingValueForBlock(incoming), incoming);
+                value.removeIncomingValue(incoming, /* DeletePHIIfEmpty */ false);
+            }
+            value.addIncoming(entryValue, entry);
+            if (&value == phi)
+                address = entryValue;
+        }
+        for (llvm::BasicBlock* incoming : entries)
+        {
+            incoming->getTerminator()->replaceSuccessorWith(header, entry);
+        }
+
+        auto* entryTest = new llvm::ICmpInst(entry, test->getPredicate(), address, test->getOperand(1));
+        auto* entryBranch = llvm::BranchInst::Create(fail, header, entryTest, entry);
+        entryBranch->copyMetadata(*branch, {llvm::LLVMContext::MD_prof, llvm::LLVMContext::MD_dbg});
+        llvm::BranchInst::Create(passed, branch->getIterator())->setDebugLoc(branch->getDebugLoc());
+        branch->eraseFromParent();
+        if (test->use_empty())
+        {
+            test->eraseFromParent();
+        }
+        return true;
+    }
+
 public:
     ProvenAddressChecks(Function* function, Value* shadowStack)
         : m_function(function), m_shadowStack(shadowStack), m_layout(function->getDataLayout()),
@@ -691,7 +772,7 @@ public:
         }
 
         llvm::SmallVector<llvm::BranchInst*, 4> removable;
-        llvm::SmallVector<llvm::BranchInst*, 4> partial;
+        llvm::SmallVector<PartialCheck, 4> partial;
         for (llvm::BasicBlock& block : *m_function)
         {
             llvm::ICmpInst* test = getCheck(block);
@@ -705,13 +786,19 @@ public:
             }
             else if (auto* phi = llvm::dyn_cast<llvm::PHINode>(test->getOperand(0)); loopEntry && (phi != nullptr))
             {
+                PartialCheck check{branch, {}, false};
                 for (unsigned i = 0; i < phi->getNumIncomingValues(); i++)
                 {
-                    if (isAboveAt(phi->getIncomingValue(i), phi->getIncomingBlock(i)->getTerminator()))
+                    llvm::BasicBlock* incoming = phi->getIncomingBlock(i);
+                    if (isAboveAt(phi->getIncomingValue(i), incoming->getTerminator()))
                     {
-                        partial.push_back(branch);
-                        break;
+                        check.Proved.insert(incoming);
+                        check.IsLoop |= m_dominators.dominates(&block, incoming);
                     }
+                }
+                if (!check.Proved.empty())
+                {
+                    partial.push_back(check);
                 }
             }
         }
@@ -719,8 +806,12 @@ public:
         // "address < threshold" on a phi is the phi of the same test of its inputs, which is false for the inputs
         // that are above the region. Jump threading then skips the check on their edges, like the back edge of a loop
         // whose pointer only moves up from where it was checked and accessed.
-        for (llvm::BranchInst* branch : partial)
+        for (const PartialCheck& check : partial)
         {
+            if (moveToLoopEntry(check))
+                continue;
+
+            llvm::BranchInst* branch = check.Branch;
             auto* test = llvm::cast<llvm::ICmpInst>(branch->getCondition());
             auto* phi = llvm::cast<llvm::PHINode>(test->getOperand(0));
             llvm::PHINode* tests = llvm::PHINode::Create(test->getType(), phi->getNumIncomingValues(), "",
@@ -733,7 +824,7 @@ public:
                 if (edgeTest == nullptr)
                 {
                     Value* address = phi->getIncomingValue(i);
-                    if (isAboveAt(address, incoming->getTerminator()))
+                    if (check.Proved.contains(incoming))
                     {
                         edgeTest = llvm::ConstantInt::getFalse(test->getContext());
                     }
