@@ -1132,7 +1132,8 @@ void SingleThreadedCompilationContext::AlignTightLoops()
                 }
                 for (llvm::Instruction& inst : *block)
                 {
-                    hasCalls |= llvm::isa<llvm::CallBase>(inst) && !llvm::isa<llvm::IntrinsicInst>(inst);
+                    auto* call = llvm::dyn_cast<llvm::CallBase>(&inst);
+                    hasCalls |= (call != nullptr) && !llvm::isa<llvm::IntrinsicInst>(call) && !call->isInlineAsm();
                     // Addresses and casts mostly become part of the instruction that uses them.
                     instructions += !llvm::isa<llvm::PHINode, llvm::GetElementPtrInst, llvm::CastInst>(inst);
                 }
