@@ -1071,13 +1071,15 @@ void SingleThreadedCompilationContext::InlineInterfaceDispatch()
 }
 
 //------------------------------------------------------------------------
-// AlignTightLoops: Align the innermost loops that make no calls on every iteration to 32 bytes.
+// AlignTightLoops: Align the innermost loops that make no calls on every iteration to 32 bytes, and short ones to 64.
 //
 // Notes:
 //    The speed of a loop that is a few instructions long depends on where it starts: the same loop can run 50%
 //    slower when it straddles the boundary of the instruction fetch window of the CPU. LLVM aligns loops to at
 //    most 16 bytes, and not always. The JIT of the CLR aligns hot loops to 32 bytes for the same reason. Loops
 //    with a call on every iteration run for longer than the fetch of their instructions.
+//    A loop of a few instructions can also take up to 70% longer if it crosses a cache line of 64 bytes, which 32
+//    bytes leave to chance. Only loops that fit in a line are worth the padding to its start.
 //
 void SingleThreadedCompilationContext::AlignTightLoops()
 {
@@ -1087,10 +1089,14 @@ void SingleThreadedCompilationContext::AlignTightLoops()
     }
 
     llvm::LLVMContext& context = Module.getContext();
-    llvm::Metadata* align[] = {llvm::MDString::get(context, "llvm.loop.align"),
-                               llvm::ConstantAsMetadata::get(
-                                   llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 32))};
-    llvm::MDNode* alignment = llvm::MDNode::get(context, align);
+    auto createAlignment = [&](unsigned bytes) {
+        llvm::Metadata* align[] = {llvm::MDString::get(context, "llvm.loop.align"),
+                                   llvm::ConstantAsMetadata::get(
+                                       llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), bytes))};
+        return llvm::MDNode::get(context, align);
+    };
+    llvm::MDNode* alignment = createAlignment(32);
+    llvm::MDNode* shortAlignment = createAlignment(64);
 
     for (Function& function : Module)
     {
@@ -1115,6 +1121,7 @@ void SingleThreadedCompilationContext::AlignTightLoops()
             }
 
             bool hasCalls = false;
+            unsigned instructions = 0;
             for (llvm::BasicBlock* block : loop->blocks())
             {
                 // A call that the loop does not make on every iteration, such as the slow path of a GC poll or of
@@ -1126,6 +1133,8 @@ void SingleThreadedCompilationContext::AlignTightLoops()
                 for (llvm::Instruction& inst : *block)
                 {
                     hasCalls |= llvm::isa<llvm::CallBase>(inst) && !llvm::isa<llvm::IntrinsicInst>(inst);
+                    // Addresses and casts mostly become part of the instruction that uses them.
+                    instructions += !llvm::isa<llvm::PHINode, llvm::GetElementPtrInst, llvm::CastInst>(inst);
                 }
             }
             if (hasCalls)
@@ -1133,7 +1142,9 @@ void SingleThreadedCompilationContext::AlignTightLoops()
                 continue;
             }
 
-            llvm::MDNode* loopId = llvm::MDNode::getDistinct(context, {nullptr, alignment});
+            bool isShort = (instructions <= 16) && !function.hasOptSize();
+            llvm::MDNode* loopId =
+                llvm::MDNode::getDistinct(context, {nullptr, isShort ? shortAlignment : alignment});
             loopId->replaceOperandWith(0, loopId);
             llvm::Instruction* branch = latch->getTerminator();
             branch->setMetadata(llvm::LLVMContext::MD_loop, loopId);
