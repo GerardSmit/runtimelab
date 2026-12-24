@@ -92,7 +92,8 @@ bool Compiler::considerGuardedDevirtualizationByMethod(GenTreeCall*           ca
                                                        CORINFO_CLASS_HANDLE   baseClass,
                                                        CORINFO_CONTEXT_HANDLE context)
 {
-    if (compCodeOpt() == SMALL_CODE)
+    // "compCodeOpt()" is always BLENDED_CODE.
+    if (opts.compCodeOpt == SMALL_CODE)
     {
         return false;
     }
