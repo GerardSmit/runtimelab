@@ -647,7 +647,10 @@ class RuntimeHelpers
         Value* mt = fn->getArg(1);
         auto* slow = block(fn, "slow");
         auto* fast = block(fn, "fast");
-        Value* bytes = fixedSize ? llvm::ConstantInt::get(sizeType, fixedSize)
+        // The sizes of strings are constants, so allocating one needs neither the loads nor the multiplication.
+        bool isString = helper->getName() == "RhNewString";
+        unsigned knownSize = isString ? Offset_STRING_BASE_SIZE : fixedSize;
+        Value* bytes = knownSize ? llvm::ConstantInt::get(sizeType, knownSize)
                                  : ir.CreateZExtOrTrunc(ir.CreateLoad(ir.getInt32Ty(), offset(mt, MethodTable_m_uBaseSize)), sizeType);
         // Only non-finalizable objects reach these helpers. EEType sizes
         // still describe the logical layout used by GC series and frozen data.
@@ -664,8 +667,9 @@ class RuntimeHelpers
             // TODO-LLVM: reads the component size through the flags word; remove once the GC and MethodTable layout
             // support big-endian targets. See issue #396.
             // The component size is the low half of m_uFlags, which a big-endian target stores second.
-            Value* flags = ir.CreateLoad(ir.getInt32Ty(), offset(mt, MethodTable_m_uFlags));
-            Value* component = ir.CreateTrunc(flags, ir.getInt16Ty());
+            Value* component = isString ? ir.getInt16(Offset_STRING_COMPONENT_SIZE)
+                                        : ir.CreateTrunc(ir.CreateLoad(ir.getInt32Ty(), offset(mt, MethodTable_m_uFlags)),
+                                                         ir.getInt16Ty());
             bytes = ir.CreateAdd(bytes, ir.CreateMul(count, ir.CreateZExt(component, sizeType)));
             Value* rounded = ir.CreateAdd(bytes, llvm::ConstantInt::get(sizeType, TARGET_POINTER_SIZE - 1));
             bytes = ir.CreateAnd(rounded, -TARGET_POINTER_SIZE);
