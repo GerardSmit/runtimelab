@@ -93,6 +93,11 @@ jobs:
               fi
             fi
           done
+          # The jobs of an empty list are skipped, which leaves the run green without a test.
+          if [[ ${#entries[@]} -eq 0 || ${#emulators[@]} -eq 0 ]]; then
+            echo "::error::Found ${#entries[@]} embedded platforms with an EMBEDDED_CI_IMAGE, ${#emulators[@]} of them with an emulator."
+            exit 1
+          fi
           matrix="[$(IFS=,; echo "${entries[*]}")]"
           echo "$matrix"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
@@ -100,7 +105,6 @@ jobs:
 
   build:
     needs: platforms
-    if: needs.platforms.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     strategy:
@@ -132,7 +136,8 @@ jobs:
         run: LLVM_BIN="${LLVM_BIN:-/usr/lib/llvm-$LLVM_VERSION/bin}" eng/embedded/build-embedded-sdk.sh "${{ matrix.os }}" --runtime-only
       - name: Test the runtime
         run: |
-          if [ -x "eng/embedded/${{ matrix.os }}/test-runtime.sh" ]; then
+          # A script that is not executable has to fail, not to be left out.
+          if [ -e "eng/embedded/${{ matrix.os }}/test-runtime.sh" ]; then
             LLVM_BIN="${LLVM_BIN:-/usr/lib/llvm-$LLVM_VERSION/bin}" "eng/embedded/${{ matrix.os }}/test-runtime.sh"
           fi
       - name: Upload the runtime
@@ -153,7 +158,6 @@ jobs:
   # that the upstream builds use for linux-arm.
   sdk:
     needs: [platforms, build]
-    if: needs.platforms.outputs.matrix != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -222,7 +226,6 @@ jobs:
   # workflow builds no compiler, so it tests the platform's runtime and libraries, not a change of the compiler.
   emulator:
     needs: [platforms, sdk]
-    if: needs.platforms.outputs.emulators != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container: ${{ matrix.image }}
