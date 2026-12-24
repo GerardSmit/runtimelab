@@ -38,7 +38,7 @@ $HostFiles = Get-PackageFiles $HostPackage
 $NativeFiles = Get-PackageFiles $NativePackage
 
 $Library = $Rid.StartsWith("win-") ? "Runtime.Llvm.lib" : "libRuntime.Llvm.a"
-foreach ($File in $Library, "System.Private.CoreLib.dll", "llvm/System.Private.CoreLib.dll")
+foreach ($File in $Library, "llvm/System.Private.CoreLib.dll")
 {
     $Path = "runtimes/$Rid/native-hidden/$File"
     if (!$NativeFiles.ContainsKey($Path)) { throw "'$($NativePackage.Name)' has no '$Path'" }
