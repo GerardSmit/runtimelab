@@ -28,15 +28,22 @@ if [ -n "${WASM_TEST_BROWSER:-}" ] && [[ "$WASM_BINARY_TO_EXECUTE" == *.js && "$
 fi
 
 if [ -n "${WASM_HOST_EXECUTABLE}" ]; then
+  # NAOT-LLVM: a test which hangs in its host fails by itself after this long, and its log says so. The shared test
+  # watcher is not used with a custom launcher, so only the limit of the whole run would stop the test.
+  __WasmTestLimit=""
+  if command -v timeout > /dev/null; then
+    __WasmTestLimit="timeout --verbose --kill-after=10 ${WASM_TEST_TIMEOUT:-600}"
+  fi
+
   if [[ "$WASM_BINARY_TO_EXECUTE" != *.wasm ]]; then
-    $WASM_HOST_EXECUTABLE "$WASM_BINARY_TO_EXECUTE" "${@:3}"
+    $__WasmTestLimit $WASM_HOST_EXECUTABLE "$WASM_BINARY_TO_EXECUTE" "${@:3}"
     exit $?
   fi
 
   # TODO-LLVM: exits with 0 instead of the upstream 100 because WASI hosts only report success or failure; remove once the launcher maps the exit code (wasi:cli exit-with-code). See issue #40.
   # "wasi:cli/exit" only signals success or failure, so we ask the test to print its exit code instead.
   __WasiStdErrFile="$WASM_BINARY_TO_EXECUTE.stderr"
-  $WASM_HOST_EXECUTABLE --env DOTNET_WASI_PRINT_EXIT_CODE=1 "$WASM_BINARY_TO_EXECUTE" "${@:3}" 2> "$__WasiStdErrFile"
+  $__WasmTestLimit $WASM_HOST_EXECUTABLE --env DOTNET_WASI_PRINT_EXIT_CODE=1 "$WASM_BINARY_TO_EXECUTE" "${@:3}" 2> "$__WasiStdErrFile"
   __WasiExitCode=$?
   cat "$__WasiStdErrFile" 1>&2
   __WasiPrintedExitCode=$(awk '/^WASM EXIT -?[0-9]+/ { val = $3 } END { print val }' "$__WasiStdErrFile")
