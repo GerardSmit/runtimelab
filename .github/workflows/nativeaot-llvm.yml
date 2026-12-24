@@ -603,7 +603,7 @@ jobs:
           path: artifacts/log/**
           retention-days: 7
 
-  # Reuse the host compiler, but build a separate package with the native runtime and framework.
+  # Reuse the host compiler, and build the package that is published: the compiler with the native runtime and framework.
   native-windows:
     name: win-x64 native LLVM
     needs: [build-id, host-windows]
@@ -671,8 +671,30 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
-      - name: Publish and run an application from the native packages
-        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS win -Config $env:BUILD_CONFIG
+      - name: Download the host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-win-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-windows-run || github.run_id }}
+          path: ${{ runner.temp }}/host-packages
+
+      - name: Collect the packages to publish
+        run: >-
+          ./eng/pipelines/runtimelab/collect-native-package.ps1 -Rid win-x64 -HostPackages "$env:RUNNER_TEMP/host-packages"
+          -NativePackages "artifacts/packages/$env:BUILD_CONFIG/Shipping" -Output packages
+
+      - name: Publish and run an application from the packages to publish
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS win -Config $env:BUILD_CONFIG -PackagesPath packages
+
+      # The package of the host job only has the compiler. This one, with the runtime, is what the publish job takes.
+      - name: Upload the complete package
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-win-x64
+          path: packages/runtime.win-x64.*.nupkg
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Test runtime async
         run: |
@@ -825,7 +847,7 @@ jobs:
 
   # The linux-x64 equivalent of native-windows: the LLVM runtime flavor, its package and the native smoke tests,
   # with the compiler of host-linux. Built on the runner itself rather than in the cross-compilation container:
-  # the tests need a clang matching the JIT's LLVM bitcode version, and the packages are not published.
+  # the tests need a clang matching the JIT's LLVM bitcode version. The linux-arm64 package is built the same way.
   native-linux:
     name: linux-x64 native LLVM
     needs: [build-id, host-linux]
@@ -867,9 +889,36 @@ jobs:
             ./build.sh "$subset" -a x64 -c "$BUILD_CONFIG" $properties $VERSION_ARG
           done
 
-      - name: Publish and run an application from the native packages
+      - name: Download the host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
+          path: ${{ runner.temp }}/host-packages
+
+      - name: Collect the packages to publish
         shell: pwsh
-        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Config $env:BUILD_CONFIG
+        run: >-
+          ./eng/pipelines/runtimelab/collect-native-package.ps1 -Rid linux-x64 -HostPackages "$env:RUNNER_TEMP/host-packages"
+          -NativePackages "artifacts/packages/$env:BUILD_CONFIG/Shipping" -Output packages
+
+      - name: Publish and run an application from the packages to publish
+        shell: pwsh
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Config $env:BUILD_CONFIG -PackagesPath packages
+
+      # On a clean system, with only the prerequisites that the docs list.
+      - name: Publish and run the documented example in a container
+        run: ./eng/pipelines/runtimelab/native-hello/test-in-container.sh packages .dotnet
+
+      # The package of the host job only has the compiler. This one, with the runtime, is what the publish job takes.
+      - name: Upload the complete package
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-linux-x64
+          path: packages/runtime.linux-x64.*.nupkg
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Test runtime async
         shell: pwsh
@@ -2134,14 +2183,15 @@ jobs:
 
   publish:
     name: Publish to GitHub Packages
-    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, smoke-windows, smoke-linux, consoles]
+    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, native-windows, native-linux, smoke-windows, smoke-linux, consoles]
     # The Linux host package is optional for nightly builds: publish the rest even if its build or tests failed
     # or were skipped. A release has to be complete.
     if: >-
       always() &&
       needs.target-wasi-threads.result == 'success' && needs.target-browser-threads.result == 'success' &&
       needs.target.result == 'success' && needs.host-windows.result == 'success' && needs.smoke-windows.result == 'success' &&
-      (github.ref_type != 'tag' || (needs.smoke-linux.result == 'success' && needs.consoles.result == 'success')) &&
+      needs.native-windows.result == 'success' &&
+      (github.ref_type != 'tag' || (needs.smoke-linux.result == 'success' && needs.native-linux.result == 'success' && needs.consoles.result == 'success')) &&
       ((github.event_name == 'push' && (github.ref == 'refs/heads/feature/NativeAOT-LLVM' || github.ref_type == 'tag')) ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
@@ -2167,16 +2217,23 @@ jobs:
 
       # NAOT-LLVM: a nightly without the Linux host package would otherwise be indistinguishable from a complete one.
       - name: Warn that the linux-x64 host packages are skipped
-        if: needs.smoke-linux.result != 'success'
+        if: needs.smoke-linux.result != 'success' || needs.native-linux.result != 'success'
         run: |
-          echo "::warning::The linux-x64 host packages are not published: the Linux smoke test result is '${{ needs.smoke-linux.result }}'."
+          echo "::warning::The linux-x64 host package is not published: the Linux smoke test result is '${{ needs.smoke-linux.result }}', and that of the native tests '${{ needs.native-linux.result }}'."
 
-      - name: Download the linux-x64 host packages
-        if: needs.smoke-linux.result == 'success'
+      # NAOT-LLVM: the host packages with the native runtime. The runtime packages of the host jobs only have the compiler.
+      - name: Download the complete win-x64 host package
         uses: actions/download-artifact@v4
         with:
-          name: host-linux-x64
-          path: downloads/host-linux-x64
+          name: native-win-x64
+          path: downloads/native
+
+      - name: Download the complete linux-x64 host package
+        if: needs.smoke-linux.result == 'success' && needs.native-linux.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: native-linux-x64
+          path: downloads/native
 
       - name: Download the console SDKs
         if: github.ref_type == 'tag'
@@ -2202,14 +2259,21 @@ jobs:
             done
           }
           add downloads/target/runtime.*.nupkg
-          add downloads/host-win-x64/*.nupkg
-          add downloads/host-linux-x64/runtime.linux-x64.*.nupkg
+          add downloads/host-win-x64/Microsoft.*.nupkg
+          add downloads/native/runtime.*.nupkg
           for id in Microsoft.DotNet.ILCompiler.LLVM Microsoft.DotNet.ILCompiler.LLVM.AspNetCore Microsoft.DotNet.ILCompiler.LLVM.Wasi runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM \
                     runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM \
                     runtime.multithread.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.multithread.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM; do
             matches=(packages/"$id".[0-9]*.nupkg)
             if [ ${#matches[@]} -ne 1 ]; then
               echo "::error::Expected one $id package, found ${#matches[@]}"
+              exit 1
+            fi
+          done
+          for package in packages/runtime.win-*.nupkg packages/runtime.linux-*.nupkg; do
+            files=$(unzip -Z1 "$package")
+            if ! grep -qE '^runtimes/[^/]+/native-hidden/(libRuntime\.Llvm\.a|Runtime\.Llvm\.lib)$' <<< "$files"; then
+              echo "::error::$(basename "$package") has no native runtime"
               exit 1
             fi
           done

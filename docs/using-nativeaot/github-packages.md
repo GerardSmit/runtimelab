@@ -12,10 +12,10 @@ The following packages are published, all with the same version:
 | --- | --- |
 | `Microsoft.DotNet.ILCompiler.LLVM` | Build integration (MSBuild targets) |
 | `Microsoft.DotNet.ILCompiler.LLVM.AspNetCore` | Optional [ASP.NET Core servers](aspnetcore-server.md) for WebAssembly hosts |
-| `runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler (ILC and the LLVM RyuJit) for Windows x64 build machines |
-| `runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for Linux x64 build machines |
-| `runtime.linux-arm64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for Linux arm64 build machines |
-| `runtime.osx-arm64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for macOS arm64 (Apple silicon) build machines |
+| `runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler (ILC and the LLVM RyuJit) for Windows x64 build machines, and the runtime for [native apps](native-targets.md) |
+| `runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM` | The same for Linux x64 |
+| `runtime.linux-arm64.Microsoft.DotNet.ILCompiler.LLVM` | The same for Linux arm64 |
+| `runtime.osx-arm64.Microsoft.DotNet.ILCompiler.LLVM` | The same for macOS arm64 (Apple silicon) |
 | `runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `browser-wasm` |
 | `runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `wasi-wasm` |
 | `Microsoft.DotNet.ILCompiler.LLVM.Wasi` | Optional: [WASI host services](compiling.md#wasi-host-services) for applications |

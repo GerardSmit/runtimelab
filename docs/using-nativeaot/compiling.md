@@ -1,6 +1,6 @@
 # Compiling with NativeAOT-LLVM
 
-Compilation using NativeAOT-LLVM is currently only supported on Windows x64 and Linux x64. Contributions enabling the compiler on other platforms are welcome.
+The compiler runs on Windows x64, Linux x64, Linux arm64 and macOS arm64. This document is about WebAssembly; see [Compiling native apps with LLVM](native-targets.md) for Windows, Linux and macOS apps.
 
 This document explains how to compile and publish your project using NativeAOT-LLVM toolchain. First, please _ensure that [pre-requisites](prerequisites.md) are installed_. If you are starting a new project, you may find the [samples](../../samples) useful.
 
@@ -64,7 +64,7 @@ Without `PublishAot`, the packages compile the application when it is published 
 
 Only `dotnet publish` uses NativeAOT. In projects of the SDK's WebAssembly workloads (Blazor WebAssembly and others), build and run keep using the SDK's Mono runtime, and its runtime pack is still restored.
 
-For the native targets (such as `win-x64`), `PublishAot` together with `<NativeCodeGen>llvm</NativeCodeGen>` selects the LLVM compiler; see the [smoke test project](../../eng/pipelines/runtimelab/smoke-test/SmokeTest.csproj).
+For native targets such as `win-x64`, `PublishAot` together with `<NativeCodeGen>llvm</NativeCodeGen>` selects the LLVM compiler. See [Compiling native apps with LLVM](native-targets.md) for the supported runtime identifiers, what to install and an example.
 
 Note that the wasm-tools workload is identified as a dependency even though its not used, and this confuses the toolchain, hence `MSBuildEnableWorkloadResolver=false`.
 
