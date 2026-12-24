@@ -755,28 +755,22 @@ Value* Llvm::buildSimdEquals(var_types simdBaseType, Value* op1Value, Value* op2
 {
     const llvm::Triple& triple = m_context->Module.getTargetTriple();
     unsigned vectorBits = static_cast<unsigned>(op1Value->getType()->getPrimitiveSizeInBits());
-    llvm::Attribute features = _builder.GetInsertBlock()->getParent()->getFnAttribute("target-features");
-    bool hasByteMask = (vectorBits == 128) ||
-                       ((vectorBits == 256) && features.isValid() && features.getValueAsString().contains("+avx2"));
-    if (triple.isX86() && hasByteMask && !varTypeIsFloating(simdBaseType) &&
+    if (triple.isX86() && (vectorBits == 128) && !varTypeIsFloating(simdBaseType) &&
         _compiler->opts.OptimizationEnabled() && (_compiler->opts.compCodeOpt != Compiler::SMALL_CODE) &&
         !llvm::isa<llvm::Constant>(op1Value) && !llvm::isa<llvm::Constant>(op2Value))
     {
         // LLVM tests the difference with PTEST, also if the code asks for a mask. Comparing the mask of the equal bytes
         // takes one micro-operation less, but more bytes. The empty assembly hides from LLVM where the mask comes from.
-        unsigned byteCount = vectorBits / 8;
-        Type* byteVectorType = llvm::FixedVectorType::get(_builder.getInt8Ty(), byteCount);
+        Type* byteVectorType = llvm::FixedVectorType::get(_builder.getInt8Ty(), 16);
         Value* equalBytes = _builder.CreateSExt(_builder.CreateICmpEQ(_builder.CreateBitCast(op1Value, byteVectorType),
                                                                       _builder.CreateBitCast(op2Value, byteVectorType)),
                                                 byteVectorType);
-        Value* maskValue = _builder.CreateIntrinsic((vectorBits == 256) ? llvm::Intrinsic::x86_avx2_pmovmskb
-                                                                        : llvm::Intrinsic::x86_sse2_pmovmskb_128,
-                                                    {}, {equalBytes});
+        Value* maskValue = _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse2_pmovmskb_128, {}, {equalBytes});
         Type* maskType = maskValue->getType();
         llvm::InlineAsm* hide = llvm::InlineAsm::get(FunctionType::get(maskType, {maskType}, /* isVarArg */ false), "",
                                                      "=r,0", /* hasSideEffects */ false);
         maskValue = _builder.CreateCall(hide, {maskValue});
-        return _builder.CreateICmpEQ(maskValue, _builder.getInt32(UINT32_MAX >> (32 - byteCount)));
+        return _builder.CreateICmpEQ(maskValue, _builder.getInt32(0xFFFF));
     }
     if (!triple.isAArch64() || (vectorBits != 128))
     {
