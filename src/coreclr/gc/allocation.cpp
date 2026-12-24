@@ -5718,6 +5718,10 @@ retry:
                     size,
                     dist_to_next_pin));
                 clear_plug_padded (old_loc);
+                // NAOT-LLVM: the plug keeps its place, so it gets no padding for its alignment either. With the flag set,
+                // "compact_plug" puts a free object in front of it, and a brick can then point into another object.
+                // TODO-LLVM: fixes the shared GC locally; remove once upstream clears the flag here. See issue #405.
+                clear_node_realigned (old_loc);
                 pad = 0;
                 *convert_to_pinned_p = TRUE;
                 record_interesting_data_point (idp_converted_pin);
