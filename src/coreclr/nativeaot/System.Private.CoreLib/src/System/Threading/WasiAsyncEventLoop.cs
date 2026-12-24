@@ -241,6 +241,20 @@ namespace System.Threading
         internal static void OnMainStarting() => s_canWait = true;
         internal static void OnMainEnded() => s_canWait = false;
 
+        // What runs before the application exits, while it can still wait: System.Net.Sockets lets the rest of its data go
+        // out. It is one method, which needs none of the events of the application domain.
+        private static Action? s_beforeExit;
+
+        internal static void SetBeforeExit(Action action) => s_beforeExit = action;
+
+        internal static void OnExiting()
+        {
+            if (s_canWait)
+            {
+                s_beforeExit?.Invoke();
+            }
+        }
+
         internal static bool Wait(Task task, int millisecondsTimeout, CancellationToken cancellationToken)
         {
             if (WasiBlockingWait.IsSupported && WasiBlockingWait.OnWait(task, millisecondsTimeout) is Action onTurn)

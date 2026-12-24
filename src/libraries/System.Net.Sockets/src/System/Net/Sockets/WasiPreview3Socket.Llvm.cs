@@ -56,7 +56,7 @@ namespace System.Net.Sockets
 
         private static Dictionary<int, WasiPreview3Socket>? s_sockets;
         // The sockets whose transmission has not ended, closed ones too.
-        private static List<WasiPreview3Socket>? s_sending;
+        private static Dictionary<int, WasiPreview3Socket>? s_sending;
         // Counts the sockets ever made: a descriptor is not used again, so a closed one can't name a later socket. An
         // application would have to make a billion sockets to run out.
         private static int s_count;
@@ -557,10 +557,20 @@ namespace System.Net.Sockets
             if (s_sending is null)
             {
                 s_sending = new();
-                AppDomain.CurrentDomain.ProcessExit += static (_, _) => FinishSending();
+                SetBeforeExit(null, FinishSending);
             }
-            s_sending.RemoveAll(static socket => socket._outputResult!.IsCompleted);
-            s_sending.Add(this);
+            s_sending.Add(_descriptor, this);
+            _ = ForgetWhenSentAsync();
+
+            [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "SetBeforeExit")]
+            static extern void SetBeforeExit([UnsafeAccessorType("System.Threading.WasiAsyncEventLoop, System.Private.CoreLib")] object? type, Action action);
+        }
+
+        // A closed socket is kept, with its buffers, until its data has gone out.
+        private async Task ForgetWhenSentAsync()
+        {
+            await ((Task)_outputResult!).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            s_sending!.Remove(_descriptor);
         }
 
         // A send of Unix returns when the system has the data, which then goes out also after the application has ended. Here
@@ -568,22 +578,13 @@ namespace System.Net.Sockets
         // of the application ends the streams, and waits for the transmissions, for a limited time: a peer may never read.
         private static void FinishSending()
         {
-            // The component model only lets "Main" and async exports wait.
-            if (!CanWait(null))
-            {
-                return;
-            }
-
-            var transmissions = new List<Task>();
-            foreach (WasiPreview3Socket socket in s_sending!)
+            // A copy: the transmissions that end while this waits leave the dictionary.
+            var sockets = new WasiPreview3Socket[s_sending!.Count];
+            s_sending.Values.CopyTo(sockets, 0);
+            foreach (WasiPreview3Socket socket in sockets)
             {
                 // An aborted connection has nothing left to send.
-                if (socket._state == State.Disconnected || socket._outputResult!.IsCompleted)
-                {
-                    continue;
-                }
-
-                if (!socket._shutdownSend)
+                if (socket._state != State.Disconnected && !socket._shutdownSend)
                 {
                     socket._shutdownSend = true;
                     // A write on its way ends the stream when it is done.
@@ -592,16 +593,17 @@ namespace System.Net.Sockets
                         socket._output!.Dispose();
                     }
                 }
-                transmissions.Add(socket._outputResult);
             }
 
-            if (transmissions.Count != 0)
+            long deadline = Environment.TickCount64 + ExitTimeoutMilliseconds;
+            foreach (WasiPreview3Socket socket in sockets)
             {
-                Task.WhenAll(transmissions).Wait(ExitTimeoutMilliseconds);
+                long remaining = deadline - Environment.TickCount64;
+                if (socket._state != State.Disconnected && remaining > 0)
+                {
+                    socket._outputResult!.Wait((int)remaining);
+                }
             }
-
-            [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "get_CanWait")]
-            static extern bool CanWait([UnsafeAccessorType("System.Threading.WasiAsyncEventLoop, System.Private.CoreLib")] object? type);
         }
 
         private void StartReceiving()
