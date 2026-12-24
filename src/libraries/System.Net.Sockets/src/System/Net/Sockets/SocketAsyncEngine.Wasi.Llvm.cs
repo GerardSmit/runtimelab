@@ -11,6 +11,8 @@ namespace System.Net.Sockets
     // NAOT-LLVM: replaces "SocketAsyncEngine.Wasi.cs", which reads the socket structures of wasi-libc. Their layout differs
     // between the versions of the WASI SDK that an application can link with, so this one asks wasi-libc for the pollables
     // (pal_networking_wasi_pollables.c).
+    //
+    // A TCP socket of preview 3 (WasiPreview3Socket) has no pollables: it tells its context itself, through QueueEvents.
     // TODO-LLVM: replaces the upstream engine; remove once wasi-libc exposes the pollables of a socket, or upstream supports
     // a later WASI SDK. See issue #709.
     internal sealed unsafe class SocketAsyncEngine
@@ -24,14 +26,24 @@ namespace System.Net.Sockets
 
         public static bool TryRegisterSocket(IntPtr socketHandle, SocketAsyncContext context, out SocketAsyncEngine? engine, out Interop.Error error)
         {
-            _ = socketHandle; // The signature is the one of the upstream engine, which checks the handle here.
             engine = s_engine;
             error = Interop.Error.SUCCESS;
+
+            if (WasiPreview3Socket.IsSupported && WasiPreview3Socket.TryGet(socketHandle, out WasiPreview3Socket? socket))
+            {
+                socket.Register(context);
+                return true;
+            }
 
             RegisterWasiPollHook(context, BeforePollHook, HandleSocketEvent, context.unregisterPollHook.Token);
 
             return true;
         }
+
+        // The operations run in a work item: the completion that calls this is in the middle of the event loop. A closure and
+        // not a tuple as the state: the equality of a tuple would link the type loader into the application.
+        internal static void QueueEvents(SocketAsyncContext context, Interop.Sys.SocketEvents events) =>
+            ThreadPool.UnsafeQueueUserWorkItem(_ => HandleEvents(context, events), null);
 
         public static void UnregisterSocket(SocketAsyncContext context)
         {
@@ -78,14 +90,16 @@ namespace System.Net.Sockets
             return new ReadOnlySpan<int>(handles, count).ToArray();
         }
 
-        private static void HandleSocketEvent(object? state)
+        private static void HandleSocketEvent(object? state) =>
+            HandleEvents((SocketAsyncContext)state!, Interop.Sys.SocketEvents.Write | Interop.Sys.SocketEvents.Read);
+
+        private static void HandleEvents(SocketAsyncContext context, Interop.Sys.SocketEvents events)
         {
-            SocketAsyncContext context = (SocketAsyncContext)state!;
             try
             {
                 using (ExecutionContext.SuppressFlow())
                 {
-                    context.HandleEventsInline(Interop.Sys.SocketEvents.Write | Interop.Sys.SocketEvents.Read);
+                    context.HandleEventsInline(events);
                 }
             }
             catch (Exception e)

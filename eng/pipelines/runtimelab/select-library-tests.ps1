@@ -47,6 +47,8 @@ $Tests = @(
     @{ name = 'System.Threading.*Tests'; title = 'Tasks System.Threading and Dns tests'; target_os = 'wasi'; engine = 'wasmtime-p3'; project = 'System.Runtime/tests/System.Threading.Tasks.Tests/System.Threading.Tasks.Tests.csproj System.Runtime/tests/System.Threading.Timer.Tests/System.Threading.Timer.Tests.csproj System.Threading/tests/System.Threading.Tests.csproj System.Net.NameResolution/tests/FunctionalTests/System.Net.NameResolution.Functional.Tests.csproj' }
     # NAOT-LLVM: Socket on wasi:sockets (the preview 2 SocketPal.Wasi), with loopback endpoints only.
     @{ name = 'System.Net.Sockets.Tests'; target_os = 'wasi'; engine = 'wasmtime'; shared = $true; project = 'System.Net.Sockets/tests/FunctionalTests/System.Net.Sockets.Tests.csproj' }
+    # NAOT-LLVM: the same suite with WasiVersion=p3, where TCP sockets are on wasi:sockets 0.3.
+    @{ name = 'System.Net.Sockets.Tests'; target_os = 'wasi'; engine = 'wasmtime-p3'; project = 'System.Net.Sockets/tests/FunctionalTests/System.Net.Sockets.Tests.csproj' }
     # NAOT-LLVM: HttpClient on wasi:http (the preview 2 WasiHttpHandler), against the local echo server of xharness. The test project is the upstream one.
     @{ name = 'System.Net.Http.WasiHttpHandler.Functional.Tests'; target_os = 'wasi'; engine = 'wasmtime'; project = 'System.Net.Http/tests/WasiHttpHandlerTests/System.Net.Http.WasiHttpHandler.Functional.Tests.csproj' }
     # NAOT-LLVM: Dns on wasi:sockets/ip-name-lookup (forward lookups through getaddrinfo), for localhost.

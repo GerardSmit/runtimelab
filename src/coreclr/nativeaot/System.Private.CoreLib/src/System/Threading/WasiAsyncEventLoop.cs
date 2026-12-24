@@ -125,13 +125,13 @@ namespace System.Threading
             return s_timer.Task;
         }
 
-        // Sockets still use the preview 2 functions of the C library, and so do bindings for preview 2 that an application
-        // brings. The host only waits for their pollables in a call that blocks everything else. The event loop makes that
-        // call when nothing else can happen but the timer, as on preview 2. Otherwise it looks at the pollables from time to
-        // time: in each turn as long as that finds work, and less often after that. A check is a step of the loop and not a
-        // work item: each one schedules the next, so the queue would never get empty, and events would wait for the time
-        // slice of the thread pool.
-        // TODO-LLVM: polls preview 2 pollables on a timer; remove once Socket uses wasi:sockets 0.3. See issue #618.
+        // UDP sockets still use the preview 2 functions of the C library, and so do bindings for preview 2 that an
+        // application brings. The host only waits for their pollables in a call that blocks everything else. The event loop
+        // makes that call when nothing else can happen but the timer, as on preview 2. Otherwise it looks at the pollables
+        // from time to time: in each turn as long as that finds work, and less often after that. A check is a step of the
+        // loop and not a work item: each one schedules the next, so the queue would never get empty, and events would wait
+        // for the time slice of the thread pool.
+        // TODO-LLVM: polls preview 2 pollables on a timer; remove once UDP sockets use wasi:sockets 0.3 too. See issue #618.
         private const int ChecksWithoutDelay = 50;
         private const int ChecksWithShortDelay = 100;
         private const int ShortCheckDelayMs = 1;
@@ -240,6 +240,20 @@ namespace System.Threading
         // Called before managed Main starts and after it ends.
         internal static void OnMainStarting() => s_canWait = true;
         internal static void OnMainEnded() => s_canWait = false;
+
+        // What runs before the application exits, while it can still wait: System.Net.Sockets lets the rest of its data go
+        // out. It is one method, which needs none of the events of the application domain.
+        private static Action? s_beforeExit;
+
+        internal static void SetBeforeExit(Action action) => s_beforeExit = action;
+
+        internal static void OnExiting()
+        {
+            if (s_canWait)
+            {
+                s_beforeExit?.Invoke();
+            }
+        }
 
         internal static bool Wait(Task task, int millisecondsTimeout, CancellationToken cancellationToken)
         {

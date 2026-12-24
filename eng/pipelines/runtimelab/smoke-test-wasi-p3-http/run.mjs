@@ -64,8 +64,27 @@ const echo = createTcpServer(socket => {
     socket.pipe(socket);
 });
 
-server.listen(0, "127.0.0.1", () => echo.listen(0, "127.0.0.1", () => {
-    const wasmtime = spawn(env.WASMTIME_P3 || "wasmtime", ["run", "-W", "timeout=60s", "-S", "http", "-S", "inherit-network", "-S", "tcp", "-S", "udp", argv[2], `http://127.0.0.1:${server.address().port}`, `${echo.address().port}`], { stdio: "inherit" });
+// Counts what the application sends before it ends.
+let sinkLength = 0;
+let sinkEnded;
+const sinkEnd = new Promise(resolve => sinkEnded = resolve);
+const sink = createTcpServer(socket => {
+    socket.on("data", data => sinkLength += data.length);
+    socket.on("error", () => { });
+    socket.on("close", sinkEnded);
+});
+
+server.listen(0, "127.0.0.1", () => echo.listen(0, "127.0.0.1", () => sink.listen(0, "127.0.0.1", () => {
+    const wasmtime = spawn(env.WASMTIME_P3 || "wasmtime", ["run", "-W", "timeout=60s", "-S", "http", "-S", "inherit-network", "-S", "tcp", "-S", "udp", argv[2], `http://127.0.0.1:${server.address().port}`, `${echo.address().port}`, `${sink.address().port}`], { stdio: "inherit" });
     wasmtime.on("error", error => { console.error(error); exit(1); });
-    wasmtime.on("exit", code => exit(code ?? 1));
-}));
+    wasmtime.on("exit", async code => {
+        if (code === 100) {
+            await sinkEnd;
+            if (sinkLength !== 4_000_000) {
+                console.error(`The server received ${sinkLength} of 4000000 bytes.`);
+                exit(1);
+            }
+        }
+        exit(code ?? 1);
+    });
+})));

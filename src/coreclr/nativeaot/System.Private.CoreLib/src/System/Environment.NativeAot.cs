@@ -51,6 +51,14 @@ namespace System
         {
 #if !TARGET_BROWSER // WASMTODO Be careful what happens here as if the code has called emscripten_set_main_loop then the main loop method will normally be called repeatedly after this method
             AppContext.OnProcessExit();
+
+#if TARGET_WASI && !FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: after the "ProcessExit" handlers, which may send too (WasiAsyncEventLoop.cs).
+            if (System.Threading.WasiAsyncEventLoop.IsSupported)
+            {
+                System.Threading.WasiAsyncEventLoop.OnExiting();
+            }
+#endif
 #endif
         }
     }

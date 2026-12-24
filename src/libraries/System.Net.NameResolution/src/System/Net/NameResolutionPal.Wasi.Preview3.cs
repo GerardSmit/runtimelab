@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 namespace System.Net
 {
     // NAOT-LLVM: asynchronous lookups on WASI preview 3 (WasiVersion=p3) await the async "resolve-addresses" of
-    // wasi:sockets/ip-name-lookup@0.3.0. See WasiPreview3Dns.wit in the build integration.
+    // wasi:sockets/ip-name-lookup@0.3.0. See WasiPreview3Sockets.wit in the build integration.
     internal static partial class NameResolutionPal
     {
         // The switch of the event loop of preview 3 in CoreLib, which the build integration always passes.
