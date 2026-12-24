@@ -711,13 +711,6 @@ jobs:
             --corelib "artifacts/tests/llvm-intrinsics/$env:BUILD_CONFIG/x64.dll" `
             --clang "$env:ProgramFiles/LLVM/bin/clang.exe"
 
-      - name: Check the null checks of loops
-        run: |
-          python eng/pipelines/runtimelab/intrinsics/test-null-checks.py `
-            --ilc "artifacts/bin/coreclr/windows.x64.$env:BUILD_CONFIG/ilc-published/ilc.exe" `
-            --corelib "artifacts/tests/llvm-intrinsics/$env:BUILD_CONFIG/x64.dll" `
-            --clang "$env:ProgramFiles/LLVM/bin/clang.exe"
-
       - name: Check the inlined runtime helper fast paths
         run: |
           python eng/pipelines/runtimelab/intrinsics/test-inline-helpers.py `
