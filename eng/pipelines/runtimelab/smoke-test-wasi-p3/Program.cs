@@ -43,8 +43,10 @@ internal static class Program
         TestBlockingWaits();
 
         Console.WriteLine("PASSED");
-        // The host reports the exit code itself on preview 3.
-        return Pass;
+        // The host reports the exit code itself on preview 3, also the one of Environment.Exit, which this covers. The
+        // return from Main is covered by TestStdin and the other smoke tests.
+        Environment.Exit(Pass);
+        return 1;
     }
 
     // The script that runs this (run-stdin.mjs) only writes to the input after it has read "TIMER".

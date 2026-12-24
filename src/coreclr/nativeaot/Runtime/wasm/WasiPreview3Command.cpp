@@ -8,6 +8,9 @@
 // place (waitable-set.wait), so Main runs on the stack of the export like on the other targets.
 
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 // Weak: the C library of WASI SDK 33 has it, and the build links it in; the one of 35 does not.
 extern "C" void __wasi_init_tp() __attribute__((weak));
@@ -17,6 +20,35 @@ extern "C" void __wasm_call_dtors();
 
 __attribute__((import_module("wasi:cli/exit@0.3.0"), import_name("exit-with-code")))
 extern "C" void WasiExitWithCode(int32_t code);
+
+// Ends the process with a failure. The host only gets 8 bits, and a failure must not become 0.
+static void ExitWithFailure(int exitCode)
+{
+    WasiExitWithCode((exitCode & 0xFF) != 0 ? (exitCode & 0xFF) : 1);
+}
+
+// "Environment.Exit" ends with "exit" of the C library, which tells the host no more than success or failure, as
+// preview 2 does. The build wraps the function, so that a failure has the exit code that the return from Main has.
+extern "C" __attribute__((noreturn)) void __real_SystemNative_Exit(int32_t exitCode);
+
+extern "C" __attribute__((noreturn)) void __wrap_SystemNative_Exit(int32_t exitCode)
+{
+    if (exitCode != 0)
+    {
+        // As "SystemNative_Exit" and "main" do, for the test launchers.
+        const char* printExitCode = getenv("DOTNET_WASI_PRINT_EXIT_CODE");
+        if ((printExitCode != nullptr) && (strcmp(printExitCode, "1") == 0))
+        {
+            fprintf(stderr, "WASM EXIT %d\n", exitCode);
+        }
+
+        __wasm_call_dtors();
+        ExitWithFailure(exitCode);
+        __builtin_trap();
+    }
+
+    __real_SystemNative_Exit(exitCode);
+}
 
 // Returns the discriminant of a "result": 0 for ok, 1 for an error.
 __attribute__((export_name("wasi:cli/run@0.3.0#run")))
@@ -35,8 +67,7 @@ extern "C" int32_t WasiPreview3Run()
 
     if (exitCode != 0)
     {
-        // The host only gets 8 bits; a failure must not become 0.
-        WasiExitWithCode((exitCode & 0xFF) != 0 ? (exitCode & 0xFF) : 1);
+        ExitWithFailure(exitCode);
     }
 
     return exitCode != 0;
