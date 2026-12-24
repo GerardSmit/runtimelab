@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestPriority>0</CLRTestPriority>
+    <CLRTestExitCode>100</CLRTestExitCode>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Nullable>enable</Nullable>
+    <!-- Compile the async methods of this project as runtime async methods (no state machines). -->
+    <Features>$(Features);runtime-async=on</Features>
+    <!-- CS1998: some of the async methods deliberately complete synchronously. -->
+    <NoWarn>$(NoWarn);CS1998</NoWarn>
+    <!-- The runtime async test of the packages, for the native targets whose packages are not tested, such as win-x86.
+         Run by eng/pipelines/runtimelab/test-native.ps1. -->
+    <CLRTestTargetUnsupported Condition="'$(NativeCodeGen)' != 'llvm' or ('$(TargetOS)' != 'windows' and '$(TargetOS)' != 'linux' and '$(TargetOS)' != 'osx')">true</CLRTestTargetUnsupported>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)eng/pipelines/runtimelab/runtime-async-test/Program.cs" />
+  </ItemGroup>
+</Project>

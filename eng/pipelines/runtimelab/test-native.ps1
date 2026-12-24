@@ -81,7 +81,7 @@ try
              'Exceptions', 'UnitTests', 'Reflection', 'DynamicGenerics', 'FrameworkStrings/Baseline',
              'StackTraceMetadata', 'Preinitialization', 'LlvmDiagnostics', 'LlvmCodegen', 'LlvmCodegen/ShadowStackStaleRoots',
              'LlvmCodegen/SufficientExecutionStack', 'LlvmCodegen/DefaultSort', 'LlvmCodegen/NativeExceptionUnwind',
-             'LlvmCodegen/GuardedDevirtualization', 'LlvmCodegen/ThreadData')
+             'LlvmCodegen/GuardedDevirtualization', 'LlvmCodegen/ThreadData', 'LlvmCodegen/RuntimeAsync')
     {
         Test-NativeProject $Project
     }
@@ -133,6 +133,9 @@ try
             throw 'Expected ldar/stlr in the code of the ordered volatile accesses'
         }
     }
+
+    # The suspension and resumption of runtime async methods in code that is not optimized.
+    Test-NativeProject 'LlvmCodegen/RuntimeAsync' @('-p:Optimize=false')
 
     # Exercise the fallback unwinder too, including a library with suppressed stack traces.
     foreach ($Project in 'SharedLibrary', 'WasmThreads/GcPollLoops', 'Exceptions', 'LlvmDiagnostics', 'LlvmCodegen/ShadowStackStaleRoots')
