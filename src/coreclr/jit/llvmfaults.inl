@@ -24,6 +24,11 @@ static llvm::CallBrInst* createFaultingCall(llvm::IRBuilder<>& builder, Type* re
     FunctionType* type = FunctionType::get(resultType, ArrayRef<Type*>(argTypes, args.size()), false);
     llvm::InlineAsm* operation = llvm::InlineAsm::get(type, text, constraints, /* hasSideEffects */ true);
     llvm::CallBrInst* result = builder.CreateCallBr(type, operation, success, {recovery}, args);
+    if (load)
+    {
+        // The address is a memory operand, so that LLVM can make its offset part of the instruction.
+        result->addParamAttr(0, llvm::Attribute::get(source->getContext(), llvm::Attribute::ElementType, resultType));
+    }
 
     // Describe the memory the instruction reads instead of clobbering all memory, so that other loads and
     // stores can still be combined and moved across the check. A load reads only through its address
@@ -59,8 +64,8 @@ static bool foldVectorNullCheck(llvm::BasicBlock* entry, llvm::BasicBlock* succe
         return false;
 
     llvm::IRBuilder<> builder(entry);
-    Value* value = createFaultingCall(builder, vector, {address}, avx ? "0: vmovdqu ($1), $0" : "0: movdqu ($1), $0",
-                                     "=x,r,!i", success, recovery, true);
+    Value* value = createFaultingCall(builder, vector, {address}, avx ? "0: vmovdqu $1, $0" : "0: movdqu $1, $0",
+                                     "=x,*m,!i", success, recovery, true);
     builder.SetInsertPoint(load);
     if (aggregate)
         value = builder.CreateInsertValue(llvm::PoisonValue::get(aggregate), value, 0);
@@ -204,16 +209,16 @@ bool Llvm::tryEmitFaultingLoad(GenTreeIndir* indir)
     {
         // A byte load leaves EFLAGS intact when LLVM schedules this probe
         // between a comparison and a conditional move or branch.
-        emitFaultingInstruction(indir, Type::getInt8Ty(m_context->Context), {base}, "0: movb ($1), $0",
-                                "=q,r,!i", CORINFO_HELP_THROWNULLREF);
+        emitFaultingInstruction(indir, Type::getInt8Ty(m_context->Context), {base}, "0: movb $1, $0",
+                                "=q,*m,!i", CORINFO_HELP_THROWNULLREF);
     }
     else
     {
         // An inbounds GEP would produce poison before the null fault.
         Value* address = gepOrAddr(base, offset);
         Type* type = getLlvmTypeForVarType(indir->TypeGet());
-        StringRef instruction = indir->TypeIs(TYP_LONG) ? "0: movq ($1), $0" : "0: movl ($1), $0";
-        Value* value = emitFaultingInstruction(indir, type, {address}, instruction, "=r,r,!i",
+        StringRef instruction = indir->TypeIs(TYP_LONG) ? "0: movq $1, $0" : "0: movl $1, $0";
+        Value* value = emitFaultingInstruction(indir, type, {address}, instruction, "=r,*m,!i",
                                                CORINFO_HELP_THROWNULLREF);
         if (indir->OperIs(GT_IND))
         {

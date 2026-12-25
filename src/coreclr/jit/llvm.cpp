@@ -1544,10 +1544,16 @@ static void RestrictUnpolledTailCalls(SingleThreadedCompilationContext** context
 //    call - The call instruction
 //
 // Return Value:
-//    False for intrinsics that do not become calls of library functions.
+//    False for intrinsics that do not become calls of library functions, and for inline assembly, such as the null
+//    checks that rely on a fault.
 //
 static bool IsCallInMachineCode(const llvm::CallBase& call)
 {
+    if (call.isInlineAsm())
+    {
+        return false;
+    }
+
     switch (call.getIntrinsicID())
     {
         case llvm::Intrinsic::not_intrinsic:
@@ -1651,6 +1657,49 @@ static bool CanMustTailFrom(const Function& function)
 }
 
 //------------------------------------------------------------------------
+// FindIntegerParameter: Find the parameter of a function that passes an integer
+// to the stub of a call.
+//
+// Arguments:
+//    function - The function that makes the call, whose prototype the stub has
+//    call     - The call
+//    index    - The index of an integer argument of the call that is not a constant
+//
+// Return Value:
+//    The parameter, or null if the function has none left that is large enough.
+//    The first parameter is not used, as it can have the shadow stack.
+//
+static llvm::Argument* FindIntegerParameter(Function& function, const llvm::CallInst& call, unsigned index)
+{
+    const llvm::DataLayout& layout = function.getDataLayout();
+    unsigned next = 1;
+    for (unsigned i = 0; i <= index; i++)
+    {
+        Type* type = call.getArgOperand(i)->getType();
+        if (llvm::isa<llvm::Constant>(call.getArgOperand(i)) || !type->isIntegerTy())
+        {
+            continue;
+        }
+        while ((next < function.arg_size()) &&
+               (!function.getArg(next)->getType()->isIntOrPtrTy() ||
+                (layout.getTypeSizeInBits(function.getArg(next)->getType()) < layout.getTypeSizeInBits(type))))
+        {
+            next++;
+        }
+        if (next >= function.arg_size())
+        {
+            return nullptr;
+        }
+        if (i == index)
+        {
+            return function.getArg(next);
+        }
+        next++;
+    }
+    return nullptr;
+}
+
+//------------------------------------------------------------------------
 // FindNoReturnCalls: Find the calls of a function whose only calls never
 // return and can be made from a stub with the prototype of the function.
 //
@@ -1727,6 +1776,12 @@ static bool FindNoReturnCalls(Function& function, llvm::SmallVectorImpl<llvm::Ca
             {
                 llvm::Value* argument = call->getArgOperand(i);
                 if (llvm::isa<llvm::Constant>(argument))
+                {
+                    continue;
+                }
+
+                // The caller has registers for its own parameters, one of which can hold an integer.
+                if (argument->getType()->isIntegerTy() && (FindIntegerParameter(function, *call, i) != nullptr))
                 {
                     continue;
                 }
@@ -1822,7 +1877,8 @@ static void TailCallNoReturnCalls(Module& module)
         for (llvm::CallInst* call : calls)
         {
             Function* helper           = call->getCalledFunction();
-            bool      forwardsArgument = (call->arg_size() != 0) && !llvm::isa<llvm::Constant>(call->getArgOperand(0));
+            bool      forwardsArgument = (call->arg_size() != 0) && call->getArgOperand(0)->getType()->isPointerTy() &&
+                                    !llvm::isa<llvm::Constant>(call->getArgOperand(0));
 
             llvm::SmallVector<const void*, 16> key{helper, type,
                                                    reinterpret_cast<const void*>(
@@ -1836,7 +1892,10 @@ static void TailCallNoReturnCalls(Module& module)
             }
             for (unsigned i = 0; i < call->arg_size(); i++)
             {
-                key.push_back(((i == 0) && forwardsArgument) ? nullptr : call->getArgOperand(i));
+                llvm::Value* argument = call->getArgOperand(i);
+                key.push_back(((i == 0) && forwardsArgument)          ? nullptr
+                              : llvm::isa<llvm::Constant>(argument) ? static_cast<const void*>(argument)
+                                                                    : argument->getType());
             }
 
             Function*& stub = stubs[key];
@@ -1859,6 +1918,18 @@ static void TailCallNoReturnCalls(Module& module)
                 {
                     arguments[0] = stub->getArg(0);
                 }
+                for (unsigned i = forwardsArgument ? 1 : 0; i < arguments.size(); i++)
+                {
+                    if (!llvm::isa<llvm::Constant>(arguments[i]))
+                    {
+                        llvm::Value* parameter = stub->getArg(FindIntegerParameter(*function, *call, i)->getArgNo());
+                        if (parameter->getType()->isPointerTy())
+                        {
+                            parameter = builder.CreatePtrToInt(parameter, builder.getIntPtrTy(module.getDataLayout()));
+                        }
+                        arguments[i] = builder.CreateTrunc(parameter, arguments[i]->getType());
+                    }
+                }
                 llvm::CallInst* helperCall = builder.CreateCall(helper, arguments);
                 helperCall->setCallingConv(call->getCallingConv());
                 helperCall->setAttributes(call->getAttributes());
@@ -1877,6 +1948,17 @@ static void TailCallNoReturnCalls(Module& module)
 
             llvm::Instruction* unreachable = call->getParent()->getTerminator();
             llvm::IRBuilder<>  builder(unreachable);
+            for (unsigned i = forwardsArgument ? 1 : 0; i < call->arg_size(); i++)
+            {
+                if (!llvm::isa<llvm::Constant>(call->getArgOperand(i)))
+                {
+                    llvm::Argument* parameter = FindIntegerParameter(*function, *call, i);
+                    arguments[parameter->getArgNo()] =
+                        parameter->getType()->isPointerTy()
+                            ? builder.CreateIntToPtr(call->getArgOperand(i), parameter->getType())
+                            : builder.CreateZExt(call->getArgOperand(i), parameter->getType());
+                }
+            }
             builder.SetCurrentDebugLocation(call->getDebugLoc());
             llvm::CallInst* jump = builder.CreateCall(stub, arguments);
             jump->setCallingConv(function->getCallingConv());
