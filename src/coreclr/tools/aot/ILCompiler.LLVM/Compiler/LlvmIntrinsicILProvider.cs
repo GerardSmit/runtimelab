@@ -154,6 +154,11 @@ namespace ILCompiler
 
         private MethodIL TryEmitHardwareIntrinsic(MethodDesc method, MetadataType type, MetadataType family)
         {
+            // The managed body of "X86Base.CpuId" calls a private import. The public method is an intrinsic, so nothing calls
+            // the import, but an app can keep it for reflection.
+            if (method.IsPInvoke)
+                return null;
+
             string id = InstructionSetSupport.GetHardwareIntrinsicId(method.Context.Target.Architecture, type);
             if (!_instructionSetMap.TryGetValue(id, out InstructionSet isa))
                 return null;

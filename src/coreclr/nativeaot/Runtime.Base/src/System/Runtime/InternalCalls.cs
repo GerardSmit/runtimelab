@@ -69,7 +69,7 @@ namespace System.Runtime
 
         [RuntimeImport(RuntimeLibrary, "RhHandleSet")]
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern IntPtr RhHandleSet(IntPtr handle, object value);
+        internal static extern void RhHandleSet(IntPtr handle, object value); // NAOT-LLVM: void, like the function itself. A symbol has one signature on WASM.
 
         //
         // internal calls for allocation
