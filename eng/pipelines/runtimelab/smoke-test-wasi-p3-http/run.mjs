@@ -1,6 +1,7 @@
-// Runs the application in wasmtime (WASMTIME_P3, or the one on the path) against an HTTP server and a TCP server.
+// Runs the application in wasmtime (WASMTIME_P3, or the one on the path) against an HTTP server, and TCP and UDP servers.
 // Usage: node run.mjs <component.wasm>
 import { spawn } from "node:child_process";
+import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
 import { createServer as createTcpServer } from "node:net";
 import { argv, env, exit } from "node:process";
@@ -64,6 +65,9 @@ const echo = createTcpServer(socket => {
     socket.pipe(socket);
 });
 
+const udpEcho = createSocket("udp4");
+udpEcho.on("message", (message, sender) => udpEcho.send(message, sender.port, sender.address));
+
 // Counts what the application sends before it ends.
 let sinkLength = 0;
 let sinkEnded;
@@ -74,8 +78,8 @@ const sink = createTcpServer(socket => {
     socket.on("close", sinkEnded);
 });
 
-server.listen(0, "127.0.0.1", () => echo.listen(0, "127.0.0.1", () => sink.listen(0, "127.0.0.1", () => {
-    const wasmtime = spawn(env.WASMTIME_P3 || "wasmtime", ["run", "-W", "timeout=60s", "-S", "http", "-S", "inherit-network", "-S", "tcp", "-S", "udp", argv[2], `http://127.0.0.1:${server.address().port}`, `${echo.address().port}`, `${sink.address().port}`], { stdio: "inherit" });
+server.listen(0, "127.0.0.1", () => echo.listen(0, "127.0.0.1", () => sink.listen(0, "127.0.0.1", () => udpEcho.bind(0, "127.0.0.1", () => {
+    const wasmtime = spawn(env.WASMTIME_P3 || "wasmtime", ["run", "-W", "timeout=60s", "-S", "http", "-S", "inherit-network", "-S", "tcp", "-S", "udp", argv[2], `http://127.0.0.1:${server.address().port}`, `${echo.address().port}`, `${sink.address().port}`, `${udpEcho.address().port}`], { stdio: "inherit" });
     wasmtime.on("error", error => { console.error(error); exit(1); });
     wasmtime.on("exit", async code => {
         if (code === 100) {
@@ -87,4 +91,4 @@ server.listen(0, "127.0.0.1", () => echo.listen(0, "127.0.0.1", () => sink.liste
         }
         exit(code ?? 1);
     });
-})));
+}))));

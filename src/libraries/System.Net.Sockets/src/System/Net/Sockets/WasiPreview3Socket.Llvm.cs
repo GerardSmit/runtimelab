@@ -14,13 +14,14 @@ using Microsoft.Win32.SafeHandles;
 
 namespace System.Net.Sockets
 {
-    // A TCP socket of WASI preview 3 (WasiVersion=p3), on wasi:sockets@0.3.0, behind the functions that SocketPal calls (see
+    // A TCP or UDP socket of WASI preview 3 (WasiVersion=p3), on wasi:sockets@0.3.0, behind the functions that SocketPal calls (see
     // Interop.Sys.Wasi.Llvm.cs). The C library only has the sockets of preview 2, whose pollables the event loop of preview 3
     // cannot await, so it would look at them on a timer.
     //
     // The functions behave like the ones of a non-blocking socket of Unix. One that would block starts the operation and
     // returns EAGAIN (connect: EINPROGRESS), and the completion tells the SocketAsyncContext through the engine. Data is
-    // copied: a read fills a buffer of the socket, and a send takes a copy that it writes on its own.
+    // copied: a read fills a buffer of the socket, and a send takes a copy that it writes on its own. What only UDP does is in
+    // WasiPreview3Socket.Udp.Llvm.cs.
     //
     // An option that wasi:sockets does not have, such as a raw one, moves a socket that is not yet connected or listening to
     // the C library, where it is a socket of preview 2 from then on.
@@ -119,29 +120,67 @@ namespace System.Net.Sockets
 
         internal AddressFamily AddressFamily { get; }
 
-        private WasiPreview3Socket(int descriptor, int handle, AddressFamily addressFamily)
+        // Stream is a TCP socket, Dgram a UDP one.
+        internal SocketType SocketType { get; }
+
+        private WasiPreview3Socket(int descriptor, int handle, AddressFamily addressFamily, SocketType socketType)
         {
             _descriptor = descriptor;
             _handle = handle;
             AddressFamily = addressFamily;
+            SocketType = socketType;
         }
 
         internal static bool Handles(int addressFamily, int socketType, int protocolType) =>
             (AddressFamily)addressFamily is AddressFamily.InterNetwork or AddressFamily.InterNetworkV6 &&
-            (SocketType)socketType == SocketType.Stream &&
-            (ProtocolType)protocolType is ProtocolType.Tcp or ProtocolType.Unspecified;
+            (SocketType)socketType switch
+            {
+                SocketType.Stream => (ProtocolType)protocolType is ProtocolType.Tcp or ProtocolType.Unspecified,
+                SocketType.Dgram => (ProtocolType)protocolType is ProtocolType.Udp or ProtocolType.Unspecified,
+                _ => false,
+            };
 
-        internal static Interop.Error Create(AddressFamily addressFamily, IntPtr* descriptor)
+        private static void CreateHandle(AddressFamily addressFamily, SocketType socketType, byte* result)
+        {
+            int family = addressFamily == AddressFamily.InterNetwork ? 0 : 1;
+            if (socketType == SocketType.Dgram)
+            {
+                Imports.UdpCreate(family, (nint)result);
+            }
+            else
+            {
+                Imports.Create(family, (nint)result);
+            }
+        }
+
+        private void DropHandle()
+        {
+            if (_handle != 0)
+            {
+                if (IsDatagram)
+                {
+                    Imports.UdpDrop(_handle);
+                }
+                else
+                {
+                    // The streams go on to work without the socket.
+                    Imports.Drop(_handle);
+                }
+                _handle = 0;
+            }
+        }
+
+        internal static Interop.Error Create(AddressFamily addressFamily, SocketType socketType, IntPtr* descriptor)
         {
             byte* result = stackalloc byte[ResultSize];
-            Imports.Create(addressFamily == AddressFamily.InterNetwork ? 0 : 1, (nint)result);
+            CreateHandle(addressFamily, socketType, result);
             if (result[0] != 0)
             {
                 *descriptor = -1;
                 return ReadError(result + 4);
             }
 
-            var socket = new WasiPreview3Socket(FirstDescriptor + s_count++, *(int*)(result + 4), addressFamily);
+            var socket = new WasiPreview3Socket(FirstDescriptor + s_count++, *(int*)(result + 4), addressFamily, socketType);
             (s_sockets ??= new()).Add(socket._descriptor, socket);
             *descriptor = socket._descriptor;
             return Interop.Error.SUCCESS;
@@ -171,10 +210,11 @@ namespace System.Net.Sockets
             }
         }
 
-        // Whether the socket can still move to the C library.
-        internal bool CanMoveToCLibrary => _state is State.Created or State.Bound;
+        // Whether the socket can still move to the C library. A UDP socket that has sent from a port of the host cannot: the
+        // other socket would have another port.
+        internal bool CanMoveToCLibrary => _state == State.Bound || _state == State.Created && !_hasLocalAddress;
 
-        // TODO-LLVM: for the options that the preview 3 path lacks; remove once it has them. See issue #618.
+        // TODO-LLVM: for the options that the preview 3 path lacks; remove once it has them. See issue #774.
         // The socket becomes one of the C library, with the options and the address that it has. The handle of the
         // application gets the new descriptor.
         internal Interop.Error MoveToCLibrary(SafeHandle handle)
@@ -196,7 +236,8 @@ namespace System.Net.Sockets
             Close();
 
             IntPtr descriptor;
-            Interop.Error error = Interop.Sys.NativeSocket((int)AddressFamily, (int)SocketType.Stream, (int)ProtocolType.Tcp, &descriptor);
+            ProtocolType protocol = IsDatagram ? ProtocolType.Udp : ProtocolType.Tcp;
+            Interop.Error error = Interop.Sys.NativeSocket((int)AddressFamily, (int)SocketType, (int)protocol, &descriptor);
             if (error != Interop.Error.SUCCESS)
             {
                 return error;
@@ -215,7 +256,7 @@ namespace System.Net.Sockets
                 }
             }
 
-            return address is null ? Interop.Error.SUCCESS : Interop.Sys.NativeBind(handle, ProtocolType.Tcp, address, address.Length);
+            return address is null ? Interop.Error.SUCCESS : Interop.Sys.NativeBind(handle, protocol, address, address.Length);
         }
 
         // Writes an "ip-socket-address" as it is in memory: the case, at offset 4 the port, and the address.
@@ -261,8 +302,30 @@ namespace System.Net.Sockets
                 return error;
             }
 
-            // The flattened "ip-socket-address": the case, the port, and then the fields of the case.
             int* flat = stackalloc int[11];
+            FlattenAddress(variant, flat);
+            byte* result = stackalloc byte[ResultSize];
+            if (IsDatagram)
+            {
+                Imports.UdpBind(_handle, variant[0], flat[0], flat[1], flat[2], flat[3], flat[4], flat[5], flat[6], flat[7], flat[8], flat[9], flat[10], (nint)result);
+            }
+            else
+            {
+                Imports.Bind(_handle, variant[0], flat[0], flat[1], flat[2], flat[3], flat[4], flat[5], flat[6], flat[7], flat[8], flat[9], flat[10], (nint)result);
+            }
+            error = ReadResult((nint)result);
+            if (error == Interop.Error.SUCCESS)
+            {
+                _state = State.Bound;
+                _hasLocalAddress = true;
+                _boundAddress = socketAddress.ToArray();
+            }
+            return error;
+        }
+
+        // The flattened "ip-socket-address" without its case: the port, and then the fields of the case.
+        private static void FlattenAddress(byte* variant, int* flat)
+        {
             new Span<int>(flat, 11).Clear();
             flat[0] = *(ushort*)(variant + 4);
             if (variant[0] == 0)
@@ -280,20 +343,15 @@ namespace System.Net.Sockets
                 }
                 flat[10] = *(int*)(variant + 28);
             }
-
-            byte* result = stackalloc byte[ResultSize];
-            Imports.Bind(_handle, variant[0], flat[0], flat[1], flat[2], flat[3], flat[4], flat[5], flat[6], flat[7], flat[8], flat[9], flat[10], (nint)result);
-            error = ReadResult((nint)result);
-            if (error == Interop.Error.SUCCESS)
-            {
-                _state = State.Bound;
-                _boundAddress = socketAddress.ToArray();
-            }
-            return error;
         }
 
         internal Interop.Error Listen(int backlog)
         {
+            if (IsDatagram)
+            {
+                return Interop.Error.EOPNOTSUPP;
+            }
+
             switch (_state)
             {
                 case State.Created:
@@ -388,6 +446,10 @@ namespace System.Net.Sockets
         internal Interop.Error Accept(byte* socketAddress, int* socketAddressLen, IntPtr* acceptedDescriptor)
         {
             *acceptedDescriptor = -1;
+            if (IsDatagram)
+            {
+                return Interop.Error.EOPNOTSUPP;
+            }
             if (_state != State.Listening)
             {
                 return Interop.Error.EINVAL;
@@ -400,7 +462,7 @@ namespace System.Net.Sockets
             }
 
             // The options of the listening socket are inherited by the host.
-            var accepted = new WasiPreview3Socket(FirstDescriptor + s_count++, _connection, AddressFamily)
+            var accepted = new WasiPreview3Socket(FirstDescriptor + s_count++, _connection, AddressFamily, SocketType)
             {
                 _state = State.Connected,
                 _noDelay = _noDelay,
@@ -430,6 +492,11 @@ namespace System.Net.Sockets
 
         internal Interop.Error Connect(ReadOnlySpan<byte> socketAddress)
         {
+            if (IsDatagram)
+            {
+                return ConnectDatagram(socketAddress);
+            }
+
             switch (_state)
             {
                 case State.Connecting:
@@ -501,7 +568,7 @@ namespace System.Net.Sockets
         {
             byte* result = stackalloc byte[ResultSize];
             Imports.Drop(_handle);
-            Imports.Create(AddressFamily == AddressFamily.InterNetwork ? 0 : 1, (nint)result);
+            CreateHandle(AddressFamily, SocketType, result);
             if (result[0] != 0)
             {
                 ReadError(result + 4);
@@ -553,24 +620,34 @@ namespace System.Net.Sockets
             _output = WasiAsync.OpenWrite((int)(ends >> 32), Imports.SendWrite, Imports.SendCancelWrite, Imports.SendDropWritable);
             _outputResult = WasiAsync.ReadFuture(future, ResultSize, ReadResult,
                 Imports.SendFutureRead, Imports.SendFutureCancelRead, Imports.SendFutureDropReadable);
+            KeepUntilSent(_outputResult);
+        }
 
+        // A closed socket is kept, with its buffers, until its data has gone out.
+        [MemberNotNull(nameof(_outputResult))]
+        private void KeepUntilSent(Task<Interop.Error> transmission)
+        {
+            _outputResult = transmission;
             if (s_sending is null)
             {
                 s_sending = new();
                 SetBeforeExit(null, FinishSending);
             }
-            s_sending.Add(_descriptor, this);
-            _ = ForgetWhenSentAsync();
+            s_sending[_descriptor] = this;
+            _ = ForgetWhenSentAsync(transmission);
 
             [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "SetBeforeExit")]
             static extern void SetBeforeExit([UnsafeAccessorType("System.Threading.WasiAsyncEventLoop, System.Private.CoreLib")] object? type, Action action);
         }
 
-        // A closed socket is kept, with its buffers, until its data has gone out.
-        private async Task ForgetWhenSentAsync()
+        private async Task ForgetWhenSentAsync(Task<Interop.Error> transmission)
         {
-            await ((Task)_outputResult!).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            s_sending!.Remove(_descriptor);
+            await ((Task)transmission).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            // A UDP socket may have sent again since.
+            if (_outputResult == transmission)
+            {
+                s_sending!.Remove(_descriptor);
+            }
         }
 
         // A send of Unix returns when the system has the data, which then goes out also after the application has ended. Here
@@ -590,7 +667,7 @@ namespace System.Net.Sockets
                     // A write on its way ends the stream when it is done.
                     if (socket._write is null)
                     {
-                        socket._output!.Dispose();
+                        socket._output?.Dispose();
                     }
                 }
             }
@@ -722,11 +799,23 @@ namespace System.Net.Sockets
             return false;
         }
 
-        internal Interop.Error Receive(Span<byte> destination, SocketFlags flags, out int received) =>
-            TryReceive(destination, flags, out received, out Interop.Error error) ? error : Interop.Error.EAGAIN;
+        internal Interop.Error Receive(Span<byte> destination, SocketFlags flags, out int received)
+        {
+            if (IsDatagram)
+            {
+                return ReceiveOneDatagram(destination, flags, out received);
+            }
+
+            return TryReceive(destination, flags, out received, out Interop.Error error) ? error : Interop.Error.EAGAIN;
+        }
 
         internal Interop.Error ReceiveMessage(Interop.Sys.MessageHeader* messageHeader, SocketFlags flags, long* received)
         {
+            if (IsDatagram)
+            {
+                return ReceiveDatagramMessage(messageHeader, flags, received);
+            }
+
             // A TCP socket has no address or control data for a message.
             messageHeader->SocketAddressLen = 0;
             messageHeader->ControlBufferLen = 0;
@@ -850,7 +939,19 @@ namespace System.Net.Sockets
         internal Interop.Error Send(ReadOnlySpan<byte> data, SocketFlags flags, out int sent)
         {
             sent = 0;
-            Interop.Error error = CheckSend(flags);
+            Interop.Error error;
+            if (IsDatagram)
+            {
+                error = CheckSendDatagram(flags);
+                if (error == Interop.Error.SUCCESS)
+                {
+                    error = SendDatagram(data, default);
+                    sent = error == Interop.Error.SUCCESS ? data.Length : 0;
+                }
+                return error;
+            }
+
+            error = CheckSend(flags);
             if (error != Interop.Error.SUCCESS || data.IsEmpty)
             {
                 return error;
@@ -870,6 +971,11 @@ namespace System.Net.Sockets
         internal Interop.Error SendMessage(Interop.Sys.MessageHeader* messageHeader, SocketFlags flags, long* sent)
         {
             *sent = 0;
+            if (IsDatagram)
+            {
+                return SendDatagramMessage(messageHeader, flags, sent);
+            }
+
             Interop.Error error = CheckSend(flags);
             if (error != Interop.Error.SUCCESS)
             {
@@ -907,6 +1013,11 @@ namespace System.Net.Sockets
         internal Interop.Error SendFile(SafeHandle file, long offset, long count, out long sent)
         {
             sent = 0;
+            if (IsDatagram)
+            {
+                return Interop.Error.EOPNOTSUPP;
+            }
+
             Interop.Error error = CheckSend(SocketFlags.None);
             if (error != Interop.Error.SUCCESS || count == 0)
             {
@@ -930,6 +1041,17 @@ namespace System.Net.Sockets
 
         internal Interop.Error GetBytesAvailable(out int available)
         {
+            if (IsDatagram)
+            {
+                // The length of the next datagram.
+                if (_hasLocalAddress)
+                {
+                    StartReceiveDatagram();
+                }
+                available = _datagram?.Length ?? 0;
+                return Interop.Error.SUCCESS;
+            }
+
             if (_state == State.Connected)
             {
                 StartRead(MaxBufferSize);
@@ -943,6 +1065,10 @@ namespace System.Net.Sockets
             if (_state != State.Connected)
             {
                 return Interop.Error.ENOTCONN;
+            }
+            if (IsDatagram)
+            {
+                return ShutdownDatagram(how);
             }
 
             Interop.Sys.SocketEvents events = Interop.Sys.SocketEvents.None;
@@ -976,6 +1102,17 @@ namespace System.Net.Sockets
         private void Release(bool abort)
         {
             _connect?.Cancel();
+            if (IsDatagram)
+            {
+                StopReceiving();
+                _datagram = null;
+                // The host does not drop a socket that a send has on its way: AfterSendAsync does it then.
+                if (_write is null)
+                {
+                    DropHandle();
+                }
+                return;
+            }
 
             _read = null;
             _input?.Dispose();
@@ -992,12 +1129,7 @@ namespace System.Net.Sockets
                 _output?.Dispose();
             }
 
-            if (_handle != 0)
-            {
-                // The streams go on to work without the socket.
-                Imports.Drop(_handle);
-                _handle = 0;
-            }
+            DropHandle();
         }
 
         internal Interop.Error Disconnect()
@@ -1036,6 +1168,11 @@ namespace System.Net.Sockets
 
         private Interop.PollEvents GetPollEvents(Interop.PollEvents wanted)
         {
+            if (IsDatagram)
+            {
+                return GetDatagramPollEvents(wanted);
+            }
+
             Interop.PollEvents events = Interop.PollEvents.POLLNONE;
             switch (_state)
             {
@@ -1109,7 +1246,7 @@ namespace System.Net.Sockets
                 {
                     entry->TriggeredEvents = Interop.PollEvents.POLLNVAL;
                 }
-                else if (socket._state is State.Created or State.Bound && count == 1)
+                else if (!socket.IsDatagram && socket._state is State.Created or State.Bound && count == 1)
                 {
                     // As on preview 2: a TCP socket which never connected can't be polled.
                     return Interop.Error.ENOTCONN;
@@ -1142,16 +1279,23 @@ namespace System.Net.Sockets
             SocketAddressPal.SetAddressFamily(address, AddressFamily);
 
             // A socket that is not bound has the address and port zero.
-            if (peer || _state is State.Bound or State.Listening or State.Connecting or State.Connected)
+            if (peer || _hasLocalAddress || _state is State.Bound or State.Listening or State.Connecting or State.Connected)
             {
                 byte* result = stackalloc byte[AddressResultSize];
-                if (peer)
+                switch (peer, IsDatagram)
                 {
-                    Imports.GetRemoteAddress(_handle, (nint)result);
-                }
-                else
-                {
-                    Imports.GetLocalAddress(_handle, (nint)result);
+                    case (true, false):
+                        Imports.GetRemoteAddress(_handle, (nint)result);
+                        break;
+                    case (false, false):
+                        Imports.GetLocalAddress(_handle, (nint)result);
+                        break;
+                    case (true, true):
+                        Imports.UdpGetRemoteAddress(_handle, (nint)result);
+                        break;
+                    case (false, true):
+                        Imports.UdpGetLocalAddress(_handle, (nint)result);
+                        break;
                 }
                 if (result[0] != 0)
                 {
@@ -1161,20 +1305,9 @@ namespace System.Net.Sockets
                         return error;
                     }
                 }
-                else if (result[4] == 0)
-                {
-                    SocketAddressPal.SetPort(address, *(ushort*)(result + 8));
-                    SocketAddressPal.SetIPv4Address(address, BinaryPrimitives.ReadUInt32LittleEndian(new ReadOnlySpan<byte>(result + 10, 4)));
-                }
                 else
                 {
-                    SocketAddressPal.SetPort(address, *(ushort*)(result + 8));
-                    Span<byte> bytes = stackalloc byte[16];
-                    for (int group = 0; group < 8; group++)
-                    {
-                        BinaryPrimitives.WriteUInt16BigEndian(bytes.Slice(2 * group), ((ushort*)(result + 16))[group]);
-                    }
-                    SocketAddressPal.SetIPv6Address(address, bytes, *(uint*)(result + 32));
+                    LiftAddress(result + 4, address);
                 }
             }
 
@@ -1182,6 +1315,25 @@ namespace System.Net.Sockets
             address.Slice(0, length).CopyTo(new Span<byte>(socketAddress, length));
             *socketAddressLen = length;
             return Interop.Error.SUCCESS;
+        }
+
+        // Reads an "ip-socket-address" as it is in memory into an address of the same family.
+        private static void LiftAddress(byte* variant, Span<byte> address)
+        {
+            SocketAddressPal.SetPort(address, *(ushort*)(variant + 4));
+            if (variant[0] == 0)
+            {
+                SocketAddressPal.SetIPv4Address(address, BinaryPrimitives.ReadUInt32LittleEndian(new ReadOnlySpan<byte>(variant + 6, 4)));
+            }
+            else
+            {
+                Span<byte> bytes = stackalloc byte[16];
+                for (int group = 0; group < 8; group++)
+                {
+                    BinaryPrimitives.WriteUInt16BigEndian(bytes.Slice(2 * group), ((ushort*)(variant + 12))[group]);
+                }
+                SocketAddressPal.SetIPv6Address(address, bytes, *(uint*)(variant + 28));
+            }
         }
 
         internal Interop.Error GetSockOpt(SocketOptionLevel level, SocketOptionName name, byte* value, int* length)
@@ -1201,7 +1353,7 @@ namespace System.Net.Sockets
             switch (level, name)
             {
                 case (SocketOptionLevel.Socket, SocketOptionName.Type):
-                    result = (ulong)SocketType.Stream;
+                    result = (ulong)SocketType;
                     break;
                 case (SocketOptionLevel.Socket, SocketOptionName.AcceptConnection):
                     result = _state == State.Listening ? 1UL : 0;
@@ -1213,35 +1365,35 @@ namespace System.Net.Sockets
                     // The inverse of ReuseAddress, as in the native functions.
                     result = _reuseAddress ? 0UL : 1;
                     break;
-                case (SocketOptionLevel.Tcp, SocketOptionName.NoDelay):
+                case (SocketOptionLevel.Tcp, SocketOptionName.NoDelay) when !IsDatagram:
                     result = _noDelay ? 1UL : 0;
                     break;
                 case (SocketOptionLevel.IPv6, SocketOptionName.IPv6Only):
                     result = 1;
                     break;
-                case (SocketOptionLevel.Socket, SocketOptionName.KeepAlive):
+                case (SocketOptionLevel.Socket, SocketOptionName.KeepAlive) when !IsDatagram:
                     error = Get(Imports.GetKeepAliveEnabled, 4, sizeof(byte), out result);
                     break;
-                case (SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime):
+                case (SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime) when !IsDatagram:
                     error = Get(Imports.GetKeepAliveIdleTime, 8, sizeof(ulong), out result);
                     result /= TimeSpan.NanosecondsPerTick * (ulong)TimeSpan.TicksPerSecond;
                     break;
-                case (SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval):
+                case (SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval) when !IsDatagram:
                     error = Get(Imports.GetKeepAliveInterval, 8, sizeof(ulong), out result);
                     result /= TimeSpan.NanosecondsPerTick * (ulong)TimeSpan.TicksPerSecond;
                     break;
-                case (SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount):
+                case (SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount) when !IsDatagram:
                     error = Get(Imports.GetKeepAliveCount, 4, sizeof(uint), out result);
                     break;
                 case (SocketOptionLevel.IP, SocketOptionName.IpTimeToLive) when AddressFamily == AddressFamily.InterNetwork:
                 case (SocketOptionLevel.IPv6, SocketOptionName.IpTimeToLive) when AddressFamily == AddressFamily.InterNetworkV6:
-                    error = Get(Imports.GetHopLimit, 4, sizeof(byte), out result);
+                    error = Get(IsDatagram ? Imports.UdpGetHopLimit : Imports.GetHopLimit, 4, sizeof(byte), out result);
                     break;
                 case (SocketOptionLevel.Socket, SocketOptionName.ReceiveBuffer):
-                    error = Get(Imports.GetReceiveBufferSize, 8, sizeof(ulong), out result);
+                    error = Get(IsDatagram ? Imports.UdpGetReceiveBufferSize : Imports.GetReceiveBufferSize, 8, sizeof(ulong), out result);
                     break;
                 case (SocketOptionLevel.Socket, SocketOptionName.SendBuffer):
-                    error = Get(Imports.GetSendBufferSize, 8, sizeof(ulong), out result);
+                    error = Get(IsDatagram ? Imports.UdpGetSendBufferSize : Imports.GetSendBufferSize, 8, sizeof(ulong), out result);
                     break;
                 default:
                     return Interop.Error.ENOTSUP;
@@ -1292,33 +1444,33 @@ namespace System.Net.Sockets
                 case (SocketOptionLevel.Socket, SocketOptionName.ExclusiveAddressUse):
                     _reuseAddress = number == 0;
                     break;
-                case (SocketOptionLevel.Tcp, SocketOptionName.NoDelay):
+                case (SocketOptionLevel.Tcp, SocketOptionName.NoDelay) when !IsDatagram:
                     _noDelay = number != 0;
                     break;
                 case (SocketOptionLevel.IPv6, SocketOptionName.IPv6Only):
                     // Always the case on WASI.
                     break;
-                case (SocketOptionLevel.Socket, SocketOptionName.KeepAlive):
+                case (SocketOptionLevel.Socket, SocketOptionName.KeepAlive) when !IsDatagram:
                     error = Set(Imports.SetKeepAliveEnabled, number != 0 ? 1 : 0);
                     break;
-                case (SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime):
+                case (SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime) when !IsDatagram:
                     error = Set(Imports.SetKeepAliveIdleTime, number * TimeSpan.NanosecondsPerTick * TimeSpan.TicksPerSecond);
                     break;
-                case (SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval):
+                case (SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval) when !IsDatagram:
                     error = Set(Imports.SetKeepAliveInterval, number * TimeSpan.NanosecondsPerTick * TimeSpan.TicksPerSecond);
                     break;
-                case (SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount):
+                case (SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount) when !IsDatagram:
                     error = Set(Imports.SetKeepAliveCount, number);
                     break;
                 case (SocketOptionLevel.IP, SocketOptionName.IpTimeToLive) when AddressFamily == AddressFamily.InterNetwork:
                 case (SocketOptionLevel.IPv6, SocketOptionName.IpTimeToLive) when AddressFamily == AddressFamily.InterNetworkV6:
-                    error = number is < 0 or > byte.MaxValue ? Interop.Error.EINVAL : Set(Imports.SetHopLimit, number);
+                    error = number is < 0 or > byte.MaxValue ? Interop.Error.EINVAL : Set(IsDatagram ? Imports.UdpSetHopLimit : Imports.SetHopLimit, number);
                     break;
                 case (SocketOptionLevel.Socket, SocketOptionName.ReceiveBuffer):
-                    error = Set(Imports.SetReceiveBufferSize, (long)number);
+                    error = Set(IsDatagram ? Imports.UdpSetReceiveBufferSize : Imports.SetReceiveBufferSize, (long)number);
                     break;
                 case (SocketOptionLevel.Socket, SocketOptionName.SendBuffer):
-                    error = Set(Imports.SetSendBufferSize, (long)number);
+                    error = Set(IsDatagram ? Imports.UdpSetSendBufferSize : Imports.SetSendBufferSize, (long)number);
                     break;
                 default:
                     return Interop.Error.ENOTSUP;

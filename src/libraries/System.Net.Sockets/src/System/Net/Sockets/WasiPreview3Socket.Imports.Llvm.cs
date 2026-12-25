@@ -139,6 +139,51 @@ namespace System.Net.Sockets
 
             [DllImport(Types, EntryPoint = "[method]tcp-socket.set-send-buffer-size"), WasmImportLinkage]
             internal static extern void SetSendBufferSize(int socket, long value, nint result);
+
+            private const string UdpSendName = "[async-lower][method]udp-socket.send";
+
+            [DllImport(Types, EntryPoint = "[static]udp-socket.create"), WasmImportLinkage]
+            internal static extern void UdpCreate(int addressFamily, nint result);
+
+            [DllImport(Types, EntryPoint = "[resource-drop]udp-socket"), WasmImportLinkage]
+            internal static extern void UdpDrop(int socket);
+
+            [DllImport(Types, EntryPoint = "[method]udp-socket.bind"), WasmImportLinkage]
+            internal static extern void UdpBind(int socket, int addressCase, int p1, int p2, int p3, int p4, int p5, int p6, int p7, int p8, int p9, int p10, int p11, nint result);
+
+            [DllImport(Types, EntryPoint = "[method]udp-socket.connect"), WasmImportLinkage]
+            internal static extern void UdpConnect(int socket, int addressCase, int p1, int p2, int p3, int p4, int p5, int p6, int p7, int p8, int p9, int p10, int p11, nint result);
+
+            // The parameters are more than an async call takes, so they are in memory.
+            [DllImport(Types, EntryPoint = UdpSendName), WasmImportLinkage]
+            internal static extern int UdpSend(nint parameters, nint result);
+
+            [DllImport(Types, EntryPoint = "[async-lower][method]udp-socket.receive"), WasmImportLinkage]
+            internal static extern int UdpReceive(int socket, nint result);
+
+            [DllImport(Types, EntryPoint = "[method]udp-socket.get-local-address"), WasmImportLinkage]
+            internal static extern void UdpGetLocalAddress(int socket, nint result);
+
+            [DllImport(Types, EntryPoint = "[method]udp-socket.get-remote-address"), WasmImportLinkage]
+            internal static extern void UdpGetRemoteAddress(int socket, nint result);
+
+            [DllImport(Types, EntryPoint = "[method]udp-socket.get-unicast-hop-limit"), WasmImportLinkage]
+            internal static extern void UdpGetHopLimit(int socket, nint result);
+
+            [DllImport(Types, EntryPoint = "[method]udp-socket.set-unicast-hop-limit"), WasmImportLinkage]
+            internal static extern void UdpSetHopLimit(int socket, int value, nint result);
+
+            [DllImport(Types, EntryPoint = "[method]udp-socket.get-receive-buffer-size"), WasmImportLinkage]
+            internal static extern void UdpGetReceiveBufferSize(int socket, nint result);
+
+            [DllImport(Types, EntryPoint = "[method]udp-socket.set-receive-buffer-size"), WasmImportLinkage]
+            internal static extern void UdpSetReceiveBufferSize(int socket, long value, nint result);
+
+            [DllImport(Types, EntryPoint = "[method]udp-socket.get-send-buffer-size"), WasmImportLinkage]
+            internal static extern void UdpGetSendBufferSize(int socket, nint result);
+
+            [DllImport(Types, EntryPoint = "[method]udp-socket.set-send-buffer-size"), WasmImportLinkage]
+            internal static extern void UdpSetSendBufferSize(int socket, long value, nint result);
         }
 #pragma warning restore SYSLIB1054
     }
