@@ -63,6 +63,8 @@ namespace System.Net.Sockets
         }
 
         // Cancels the receive on its way, if there is one. A datagram that it had already received stays in the socket.
+        // The token cancels with the synchronous "subtask.cancel", which returns only when the call has ended and with it
+        // its borrow of the socket, so the socket can be connected or dropped right after.
         private bool StopReceiving()
         {
             if (_read is null)
@@ -253,6 +255,11 @@ namespace System.Net.Sockets
             {
                 return Interop.Error.EDESTADDRREQ;
             }
+            // The largest datagram is less than this.
+            if (data.Length > ushort.MaxValue)
+            {
+                return Interop.Error.EMSGSIZE;
+            }
 
             // The host reads the parameters and the data, and writes the result, until the call completes.
             byte* parameters = (byte*)NativeMemory.AllocZeroed((nuint)(SendParametersSize + ResultSize + data.Length));
@@ -323,7 +330,7 @@ namespace System.Net.Sockets
             {
                 total += (long)messageHeader->IOVectors[i].Count;
             }
-            // The largest datagram is less than this.
+            // Before the copy: the sum of the buffers can be large.
             if (total > ushort.MaxValue)
             {
                 return Interop.Error.EMSGSIZE;
