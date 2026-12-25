@@ -12,12 +12,14 @@ internal static unsafe partial class Program
     {
         public int[] Array;
         public object Object;
+        public int Result;
     }
 
     private static int s_taken;
 
     // The load of the length is the last use of the array, so nothing keeps the array alive during the collection.
-    // LLVM moved the load to the branch behind the call, where it read the memory of another object.
+    // LLVM moved the load to the branch behind the call, where it read the memory of another object. The branch stores a
+    // field because LLVM would make a select of it otherwise, and because a call would add a GC poll, which splits it.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int LengthBeforeCollection(ArrayHolder holder, int limit)
     {
@@ -25,7 +27,7 @@ internal static unsafe partial class Program
         int allocated = ReplaceObjects(holder);
         if (allocated >= limit)
         {
-            Take(length); // Keeps the branch.
+            holder.Result = length;
             return length;
         }
         return -1;
@@ -39,7 +41,7 @@ internal static unsafe partial class Program
         int allocated = ReplaceObjects(holder);
         if (allocated >= limit)
         {
-            Take(isVersion ? 1 : 0);
+            holder.Result = isVersion ? 1 : 0;
             return isVersion;
         }
         return false;
