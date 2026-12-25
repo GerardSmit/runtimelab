@@ -497,6 +497,22 @@ static void guardGcPolls(FunctionInfo& info)
     }
 }
 
+// A "shadow tail call" passes the shadow stack of its caller, so the frame of the callee takes the place of the
+// caller's, which nothing looks at anymore. A call can also pass the address of a local at the start of the frame, so
+// these calls are marked when they are made.
+static const char SHADOW_TAIL_CALL_METADATA[] = "naot.shadow-tail";
+
+static void markShadowTailCall(llvm::CallBase* call)
+{
+    call->setMetadata(SHADOW_TAIL_CALL_METADATA, llvm::MDNode::get(call->getContext(), {}));
+}
+
+static bool isShadowTailCall(llvm::User* user)
+{
+    auto* call = llvm::dyn_cast<llvm::CallBase>(user);
+    return (call != nullptr) && (call->getMetadata(SHADOW_TAIL_CALL_METADATA) != nullptr);
+}
+
 //------------------------------------------------------------------------
 // shrinkWrapShadowFrame: Move stores to the shadow frame from the hot
 // paths to the paths that use the frame.
@@ -554,6 +570,8 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
         *offset = value.getZExtValue();
         return true;
     };
+    // The shadow stack has the same place in the arguments of all managed functions.
+    const unsigned shadowArgNo = llvm::cast<llvm::Argument>(shadow)->getArgNo();
     llvm::SmallPtrSet<Value*, 16> addresses{shadow};
     llvm::SmallVector<Value*, 16> worklist{shadow};
     bool escaped = false;
@@ -569,6 +587,10 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
                 {
                     worklist.push_back(user);
                 }
+            }
+            else if (isShadowTailCall(user) && (use.getOperandNo() == shadowArgNo))
+            {
+                // The frame of the callee replaces this one.
             }
             else if (!llvm::isa<llvm::LoadInst>(user) && !isOnlyCompared(user) &&
                      !(llvm::isa<llvm::StoreInst>(user) && (use.getOperandNo() == 1)) &&
@@ -617,6 +639,11 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
     auto mayObserveFrame = [&](Instruction& inst) {
         if (auto* call = llvm::dyn_cast<llvm::CallBase>(&inst))
         {
+            if (isShadowTailCall(call) && !escaped)
+            {
+                return llvm::any_of(llvm::drop_begin(call->args(), shadowArgNo + 1),
+                                    [&](llvm::Use& arg) { return addresses.contains(arg.get()); });
+            }
             if (!call->isInlineAsm() && !llvm::isa<llvm::IntrinsicInst>(call))
             {
                 return true;
@@ -730,6 +757,7 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
         llvm::SmallPtrSet<llvm::BasicBlock*, 16> region;
         llvm::SmallVector<llvm::BasicBlock*, 4> targets;
         llvm::SmallVector<llvm::BasicBlock*, 16> blocks(llvm::successors(block));
+        bool isInIrreducibleCycle = false;
         while (!blocks.empty())
         {
             llvm::BasicBlock* next = blocks.pop_back_val();
@@ -741,7 +769,7 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
             // No copy or common dominator would then see the stores on every path; leave them in place.
             if (next == block)
             {
-                targets.clear();
+                isInIrreducibleCycle = true;
                 break;
             }
             if (llvm::any_of(*next, isUse))
@@ -754,8 +782,17 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
                 blocks.append(llvm::succ_begin(next), llvm::succ_end(next));
             }
         }
+        if (isInIrreducibleCycle)
+        {
+            continue;
+        }
         if (targets.empty())
         {
+            // Nothing looks at the frame anymore: the method returns, or a callee takes the place of the frame.
+            for (Instruction* store : stores)
+            {
+                store->eraseFromParent();
+            }
             continue;
         }
 
@@ -954,14 +991,19 @@ static bool sinkShadowStackOverflowCheck(
         {
             return false;
         }
-        uses.insert(inst->getParent());
+        // A shadow tail call passes on the pointer that this method got.
+        if (!isShadowTailCall(inst))
+        {
+            uses.insert(inst->getParent());
+        }
     }
     for (llvm::BasicBlock& block : *function)
     {
         for (Instruction& inst : block)
         {
             auto* call = llvm::dyn_cast<llvm::CallBase>(&inst);
-            if ((call != nullptr) && !call->isInlineAsm() && !llvm::isa<llvm::IntrinsicInst>(call))
+            if ((call != nullptr) && !call->isInlineAsm() && !llvm::isa<llvm::IntrinsicInst>(call) &&
+                !isShadowTailCall(call))
             {
                 uses.insert(&block);
                 break;
@@ -1918,6 +1960,9 @@ AllocaInst* Llvm::createLocalAlloca(LclVarDsc* varDsc, Type* llvmType)
     return allocaInst;
 }
 
+// Larger uninitialized locals get no store in the prolog, see "initializeLocals".
+static const unsigned UNINIT_STORE_MAX_SIZE = 64;
+
 void Llvm::initializeLocals()
 {
     llvm::AllocaInst** allocas = new (_compiler->getAllocator(CMK_Codegen)) llvm::AllocaInst*[_compiler->lvaCount];
@@ -1934,7 +1979,7 @@ void Llvm::initializeLocals()
         ValueInitKind initValueKind = getInitKindForLocal(lclNum);
         JITDUMPEXEC(displayInitKindForLocal(lclNum, initValueKind));
 
-        Value* initValue;
+        Value* initValue = nullptr;
         Type* lclLlvmType = getLlvmTypeForLclVar(varDsc);
         switch (initValueKind)
         {
@@ -1968,6 +2013,14 @@ void Llvm::initializeLocals()
                 initValue = llvm::Constant::getNullValue(lclLlvmType);
                 break;
             case ValueInitKind::Uninit:
+                // LLVM stores zero for the frozen value below, which for a large local is a call of "memset". If its
+                // address is exposed, LLVM cannot remove that store.
+                if (varDsc->TypeIs(TYP_STRUCT) && varDsc->IsAddressExposed() &&
+                    (varDsc->GetLayout()->GetSize() > UNINIT_STORE_MAX_SIZE))
+                {
+                    break;
+                }
+
                 // Using a frozen undef value here should ensure we don't run into UB issues
                 // with undefined values (which uninitialized allocas produce, see LangRef).
                 initValue = llvm::UndefValue::get(lclLlvmType);
@@ -2008,6 +2061,10 @@ void Llvm::initializeLocals()
             {
                 Instruction* storeInst = _builder.CreateStore(initValue, allocaInst);
                 JITDUMPEXEC(displayValue(storeInst));
+            }
+            else if (initValueKind == ValueInitKind::Uninit)
+            {
+                emitUnknownValue(allocaInst);
             }
         }
     }
@@ -4419,6 +4476,11 @@ void Llvm::buildCall(GenTreeCall* call)
     }
     if (ffr != nullptr)
         _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), sveFfrTransfer(_builder)), ffr);
+    if (callHasManagedCallingConvention(call) && (argVec.BottomRef(SHADOW_STACK_ARG_INDEX) == getShadowStack()) &&
+        (getShadowFrameSize(ROOT_FUNC_IDX) != 0))
+    {
+        markShadowTailCall(callValue);
+    }
     bool isTailCall = false;
     if (((call->gtCallMoreFlags & GTF_CALL_M_LLVM_TAILCALL) != 0) &&
         ffr == nullptr && canEmitMustTail(call, llvmFuncCallee.getFunctionType()) && llvm::isa<llvm::CallInst>(callValue))
@@ -5101,7 +5163,10 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
     }
     if (layout->HasGCPtr() && ((blockOp->gtFlags & GTF_IND_TGT_NOT_HEAP) == 0) && !addrNode->OperIs(GT_LCL_ADDR))
     {
-        storeObjAtAddress(addrValue, dataValue, layout, alignment, isVolatile);
+        bool isHeapStore = ((blockOp->gtFlags & GTF_IND_TGT_HEAP) != 0) ||
+                           (getGCInfo()->gcWriteBarrierFormFromTargetAddress(addrNode) == GCInfo::WBF_BarrierUnchecked);
+        storeObjAtAddress(addrValue, dataValue, layout, alignment, isVolatile,
+                          isHeapStore ? CORINFO_HELP_ASSIGN_REF : CORINFO_HELP_CHECKED_ASSIGN_REF);
     }
     else
     {
@@ -6232,8 +6297,20 @@ void Llvm::consumeInitValAndEmitInitBlk(
     emitMemSet(addrValue, constInitValue, layout->GetSize(), alignment, isVolatile);
 }
 
-void Llvm::storeObjAtAddress(
-    Value* baseAddress, Value* data, ClassLayout* layout, llvm::Align alignment, bool isVolatile)
+//------------------------------------------------------------------------
+// storeObjAtAddress: Store a struct with GC references field by field.
+//
+// Arguments:
+//    baseAddress  - The address to store to
+//    data         - The struct value
+//    layout       - The layout of the struct
+//    alignment    - The alignment of the address
+//    isVolatile   - Whether the stores are volatile
+//    writeBarrier - The helper that stores a reference: the checked one if
+//                   the address may be outside of the heap
+//
+void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layout, llvm::Align alignment,
+                             bool isVolatile, CorInfoHelpFunc writeBarrier)
 {
     StructDesc* structDesc = getStructDesc(layout->GetClassHandle());
     size_t fieldCount = structDesc->getFieldCount();
@@ -6316,7 +6393,7 @@ void Llvm::storeObjAtAddress(
             // recurse into struct, which stores the GC slots in it with a write barrier
             ClassLayout* fieldLayout = _compiler->typGetObjLayout(fieldDesc.getClassHandle());
             storeObjAtAddress(address, fieldData, fieldLayout, llvm::commonAlignment(alignment, fieldOffset),
-                              isVolatile);
+                              isVolatile, writeBarrier);
 
             unsigned fieldEndSlot = min(slotCount, (fieldOffset + fieldLayout->GetSize()) / TARGET_POINTER_SIZE);
             for (unsigned slot = fieldOffset / TARGET_POINTER_SIZE; slot < fieldEndSlot; slot++)
@@ -6328,8 +6405,7 @@ void Llvm::storeObjAtAddress(
         {
             if (layout->IsGCRef(fieldOffset / TARGET_POINTER_SIZE))
             {
-                // We can't be sure the address is on the heap, it could be the result of pointer arithmetic on a local var.
-                emitHelperCall(CORINFO_HELP_CHECKED_ASSIGN_REF, {address, fieldData});
+                emitHelperCall(writeBarrier, {address, fieldData});
                 slotsStored[fieldOffset / TARGET_POINTER_SIZE] = true;
             }
             else
@@ -6354,7 +6430,7 @@ void Llvm::storeObjAtAddress(
         {
             Value* address = gepOrAddrInBounds(baseAddress, slot * TARGET_POINTER_SIZE);
             Value* refValue = _builder.CreateAlignedLoad(getPtrLlvmType(), address, llvm::Align(TARGET_POINTER_SIZE), isVolatile);
-            emitHelperCall(CORINFO_HELP_CHECKED_ASSIGN_REF, {address, refValue});
+            emitHelperCall(writeBarrier, {address, refValue});
         }
     }
 }
@@ -6514,6 +6590,10 @@ llvm::CallBase* Llvm::emitHelperCall(
         }
 
         call = emitCallOrInvoke(helperLlvmFunc, AsRef(args), callSiteFacts);
+        if (isShadowTailCall && (getShadowFrameSize(ROOT_FUNC_IDX) != 0))
+        {
+            markShadowTailCall(call);
+        }
     }
     else
     {

@@ -937,7 +937,8 @@ private:
     void consumeInitValAndEmitInitBlk(
         GenTree* initVal, Value* addrValue, ClassLayout* layout, llvm::Align alignment, bool isVolatile = false);
     void storeObjAtAddress(
-        Value* baseAddress, Value* data, ClassLayout* layout, llvm::Align alignment, bool isVolatile = false);
+        Value* baseAddress, Value* data, ClassLayout* layout, llvm::Align alignment, bool isVolatile,
+        CorInfoHelpFunc writeBarrier);
     void emitMemSet(Value* addr, uint8_t value, unsigned size, llvm::Align alignment, bool isVolatile = false);
 
     void emitJumpToThrowHelper(Value* jumpCondValue, CorInfoHelpFunc helperFunc DEBUGARG(GenTree* nodeThrowing));
