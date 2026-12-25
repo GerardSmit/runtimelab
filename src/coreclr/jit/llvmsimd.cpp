@@ -159,7 +159,7 @@ static llvm::Value* convertToInt32Saturate(llvm::IRBuilder<>& builder, llvm::Val
     return builder.CreateOr(converted, mask(builder.CreateFCmpOGE(positive, ConstantFP::get(floatType, 4294967296.0))));
 }
 
-// Lower a method of Vector<T>, Vector256 or Vector512 (and a Vector64 operator on consoles) to an operation on a whole
+// Lower a method of Vector<T>, Vector256 or Vector512 (and a Vector64 operator on ARM64 and consoles) to an operation on a whole
 // vector. "name" is the method and its parameter types, such as "op_LeftShift_V256Int32_Int32". The first argument is
 // the address of the result, and the others are the addresses of the parameters. "IsVectorMethod" in ILC has to
 // accept the method, too.

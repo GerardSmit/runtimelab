@@ -93,7 +93,7 @@ namespace ILCompiler
 
                     if (method.Name == "get_IsHardwareAccelerated"u8)
                         return EmitBoolean(method, accelerated);
-                    if (accelerated && !vector.IsEmpty && IsVectorMethod(method, vector))
+                    if (accelerated && (vector.IsEmpty ? type.HasInstantiation && IsVectorOperator(method, type) : IsVectorMethod(method, vector)))
                         return EmitIntrinsic(method, null);
                 }
 
