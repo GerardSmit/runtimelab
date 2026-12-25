@@ -134,6 +134,12 @@ try
         }
     }
 
+    # With AVX2, Vector<T> has 32 bytes and the vectors of 256 bits are hardware accelerated.
+    if ($Arch -in 'x64', 'x86')
+    {
+        Test-NativeProject 'LlvmCodegen' @('-p:IlcInstructionSet=avx2')
+    }
+
     # The suspension and resumption of runtime async methods in code that is not optimized.
     Test-NativeProject 'LlvmCodegen/RuntimeAsync' @('-p:Optimize=false')
 
