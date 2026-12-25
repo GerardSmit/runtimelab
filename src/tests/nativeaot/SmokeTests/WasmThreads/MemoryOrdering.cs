@@ -118,9 +118,18 @@ public static unsafe partial class Program
                 _ = new byte[32];
             }
 
-            while (!Volatile.Read(ref stop))
+            for (int collections = 1; !Volatile.Read(ref stop); collections++)
             {
                 GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+
+                // The GC holds the lock of the thread list and its own lock for nearly all of this loop. These locks are
+                // not fair, so a thread that needs one to start, end or query the GC can miss the short gaps between the
+                // collections for seconds. The pause lets the waiting threads continue.
+                if ((collections % 100) == 0)
+                {
+                    Thread.Sleep(1);
+                }
+
                 int expected = 999;
                 for (Node node = kept; node != null; node = node.Next, expected--)
                 {
@@ -136,7 +145,7 @@ public static unsafe partial class Program
 
         // On the browser, a thread which ended only gives its worker back once the main thread returns to its
         // event loop, so it cannot start many threads.
-        int rounds = OperatingSystem.IsBrowser() ? 1 : 25;
+        int rounds = OperatingSystem.IsBrowser() ? 1 : 200;
         for (int round = 0; round < rounds; round++)
         {
             JoinAll(StartThreads(2, index =>
