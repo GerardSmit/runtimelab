@@ -7,6 +7,7 @@
     <RequiresProcessIsolation>true</RequiresProcessIsolation>
     <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Regressions of the LLVM code generator, for WASM and for the native targets, where eng/pipelines/runtimelab/test-native.ps1 runs them. -->
     <CLRTestTargetUnsupported Condition="'$(TargetsWasm)' != 'true' and '$(NativeCodeGen)' != 'llvm'">true</CLRTestTargetUnsupported>
   </PropertyGroup>
@@ -15,6 +16,7 @@
     <Compile Include="EarlyExits.cs" />
     <Compile Include="FieldAccesses.cs" />
     <Compile Include="NullChecks.cs" />
+    <Compile Include="UninitializedMemory.cs" />
     <Compile Include="VectorCompares.cs" />
     <Compile Include="VectorSizes.cs" />
   </ItemGroup>

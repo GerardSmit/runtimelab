@@ -186,7 +186,10 @@ static bool CanUseHorizonThumb(const llvm::Function& function)
             if (auto* call = llvm::dyn_cast<llvm::CallBase>(&inst))
             {
                 auto* callee = call->getCalledFunction();
-                if (call->isInlineAsm() || (callee && callee->getName().starts_with("llvm.arm.")))
+                // The empty assembly of "emitUnknownValue" has no instructions.
+                auto* assembly = llvm::dyn_cast<llvm::InlineAsm>(call->getCalledOperand());
+                if ((assembly && !assembly->getAsmString().empty()) ||
+                    (callee && callee->getName().starts_with("llvm.arm.")))
                     return false;
             }
             for (const auto& operand : inst.operands())

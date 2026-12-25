@@ -3528,6 +3528,34 @@ void Llvm::buildCast(GenTreeCast* cast)
     mapGenTreeToValue(cast, castValue);
 }
 
+//------------------------------------------------------------------------
+// emitUnknownValue: Give uninitialized stack memory an unknown value.
+//
+// Arguments:
+//    allocaInst - The stack memory
+//
+// Notes:
+//    In .NET, code that reads uninitialized memory gets some value. In LLVM,
+//    the value is undefined: a branch on it is undefined behavior, and LLVM
+//    can remove the code that leads to it. The empty inline assembly claims
+//    to write the memory. It emits no code, and LLVM still removes it if
+//    nothing reads the memory before the method itself writes it.
+//
+void Llvm::emitUnknownValue(AllocaInst* allocaInst)
+{
+    // The element type of the operand is only its size for the instruction, of which there is none. The memory
+    // effects cover the whole allocation.
+    Type* type = allocaInst->getAllocatedType();
+    FunctionType* asmType = FunctionType::get(_builder.getVoidTy(), {allocaInst->getType()}, /* isVarArg */ false);
+    llvm::InlineAsm* writeMemory = llvm::InlineAsm::get(asmType, "", "=*m", /* hasSideEffects */ false);
+    llvm::CallInst* call = _builder.CreateCall(writeMemory, {allocaInst});
+    call->addParamAttr(0, llvm::Attribute::get(m_context->Context, llvm::Attribute::ElementType, type));
+    call->addParamAttr(0, llvm::Attribute::getWithCaptureInfo(m_context->Context, llvm::CaptureInfo::none()));
+    call->setMemoryEffects(llvm::MemoryEffects::argMemOnly(llvm::ModRefInfo::Mod));
+    call->setDoesNotThrow();
+    call->addFnAttr(llvm::Attribute::WillReturn);
+}
+
 void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
 {
     GenTree* sizeNode = lclHeap->gtGetOp1();
@@ -3572,6 +3600,10 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
         if (_compiler->info.compInitMem)
         {
             _builder.CreateMemSet(lclHeapValue, _builder.getInt8(0), sizeValue, lclHeapAlignment);
+        }
+        else
+        {
+            emitUnknownValue(allocaInst);
         }
 
         if (joinLlvmBlock != nullptr)
@@ -4676,42 +4708,19 @@ void Llvm::setRegion(Instruction* access, LlvmMemoryRegion region)
 //    indir - The "GT_IND" node, marked "GTF_IND_INVARIANT"
 //
 // Return Value:
-//    Whether the address is the method table slot of an object (offset zero
-//    of a reference) or an invariant handle (read-only or frozen data). Array
-//    and string lengths are recorded by lowering instead.
+//    Whether the address is an invariant handle (read-only or frozen data).
+//
+// Notes:
+//    The method table and the length of an object never change either, but
+//    the memory of the object is only valid as long as the GC knows that the
+//    object is in use. LLVM may move an invariant load down past any call.
+//    When the load was the last use of the object, the GC can then move or
+//    free the object before it is read.
 //
 static bool isImmutableMemory(GenTreeIndir* indir)
 {
     GenTree* addr = indir->Addr();
-    if (addr->IsIconHandle())
-    {
-        return GenTree::HandleKindDataIsInvariant(addr->GetIconHandleFlag());
-    }
-
-    return addr->TypeIs(TYP_REF);
-}
-
-//------------------------------------------------------------------------
-// isHeapObjectAccess: Is the base of an indirection's address an object
-//    reference, i. e. an object on the GC heap?
-//
-// Notes:
-//    An object that the JIT allocates on the stack is a local of the
-//    method, addressed by a native int or a byref. The method itself
-//    writes its header, and in a loop it writes it again for every new
-//    object, so its length is not immutable memory for LLVM.
-//
-static bool isHeapObjectAccess(Compiler* compiler, GenTreeIndir* indir)
-{
-    GenTree* base = indir->Addr();
-    if (base->OperIs(GT_LEA))
-    {
-        base = base->AsAddrMode()->Base();
-    }
-
-    target_ssize_t offset;
-    compiler->gtPeelOffsets(&base, &offset);
-    return (base != nullptr) && base->TypeIs(TYP_REF);
+    return addr->IsIconHandle() && GenTree::HandleKindDataIsInvariant(addr->GetIconHandleFlag());
 }
 
 //------------------------------------------------------------------------
@@ -4728,8 +4737,8 @@ static bool isHeapObjectAccess(Compiler* compiler, GenTreeIndir* indir)
 //    "GTF_IND_INVARIANT" is weaker: it also marks memory that a helper fills
 //    in lazily (thread static roots, static bases, dictionary slots, dispatch
 //    cells), where reusing an earlier, still empty load repeats the helper
-//    call. The annotation is therefore added by the address: the method table
-//    of an object, read-only data and lengths (see "isImmutableMemory").
+//    call. The annotation is therefore added by the address, and never for an
+//    object, which the GC can move or free (see "isImmutableMemory").
 //    "GTF_IND_NONNULL" becomes "!nonnull" (only valid for a pointer-typed
 //    load). Array and string lengths are never negative: "!range".
 //    Object references are aligned and either null or refer to at least as
@@ -4746,10 +4755,9 @@ void Llvm::annotateIndirLoad(GenTreeIndir* indir, Instruction* load)
 
     llvm::LLVMContext& context = m_context->Context;
     bool isLoadInst = llvm::isa<llvm::LoadInst>(load);
-    bool isArrayLength   = false;
-    bool isArrayMetadata = m_arrayLengthLoads.Lookup(indir, &isArrayLength);
-    if (isLoadInst && ((indir->IsInvariantLoad() && isImmutableMemory(indir)) ||
-                       (isArrayMetadata && isHeapObjectAccess(_compiler, indir))))
+    bool isArrayLength = false;
+    m_arrayLengthLoads.Lookup(indir, &isArrayLength);
+    if (isLoadInst && indir->IsInvariantLoad() && isImmutableMemory(indir))
     {
         load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(context, {}));
     }
@@ -6892,24 +6900,9 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
         }
     }
 
-    if (properties.IsAllocator(helperFunc))
-    {
-        switch (helperFunc)
-        {
-            // TODO-LLVM-Upstream: figure out how to avoid hardcoding the knowledge of which helpers can run finalizers.
-            // E. g.: remove "has side effects" from "getNewHelper" and simply have this be part of the Jit/EE contract.
-            // Or have it be part of some new "get helper properties" API.
-            // TODO-LLVM: a JIT-EE helper properties query would replace this list. See issue #33.
-            case CORINFO_HELP_NEWFAST:
-            case CORINFO_HELP_NEWSFAST_FINALIZE:
-            case CORINFO_HELP_NEWSFAST_ALIGN8_FINALIZE:
-                break;
-
-            default:
-                llvmFunc->addRetAttr(llvm::Attribute::NoAlias);
-                break;
-        }
-    }
+    // The result of an allocator is not marked "noalias". LLVM then assumes that a call cannot change an object that
+    // the method did not pass on, and can move a copy of its fields down past the call. The GC may have moved or freed
+    // the object by then, see "isImmutableMemory".
 }
 
 //------------------------------------------------------------------------
@@ -6931,7 +6924,8 @@ void Llvm::annotateHelperCallSite(CorInfoHelpFunc helperFunc, llvm::CallBase* ca
     switch (helperFunc)
     {
         // "TypeCast.IsInstanceOfClass" (Runtime.Base\src\System\Runtime\TypeCast.cs) walks the base types of the
-        // object and the target type. It does not write, allocate, throw or take locks.
+        // object and the target type. It does not write, allocate, throw or take locks. It has no GC poll either, see
+        // "MarkLoopsForGcPolls".
         case CORINFO_HELP_ISINSTANCEOFCLASS:
             callValue->setOnlyReadsMemory();
             callValue->addFnAttr(llvm::Attribute::WillReturn);

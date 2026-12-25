@@ -841,7 +841,6 @@ public:
         // The ARM9 has no atomic instructions and runs one thread at a time: volatile loads keep the order.
         bool atomic = GetConsoleCpu(module.getTargetTriple()) != ConsoleCpu::Arm9;
         llvm::MDNode* likely = llvm::MDBuilder(module.getContext()).createLikelyBranchWeights();
-        llvm::MDNode* invariant = llvm::MDNode::get(module.getContext(), {});
         llvm::Align alignment(TARGET_POINTER_SIZE);
         for (auto* site : sites)
         {
@@ -851,7 +850,6 @@ public:
             // The managed side publishes the code before the type (see "RhpResolveInterfaceDispatch").
             auto* cachedType = ir.CreateAlignedLoad(ptr, cell, alignment);
             auto* type = ir.CreateAlignedLoad(ptr, obj, alignment);
-            type->setMetadata(llvm::LLVMContext::MD_invariant_load, invariant);
             Instruction* hitEnd;
             Instruction* missEnd;
             llvm::SplitBlockAndInsertIfThenElse(ir.CreateICmpEQ(cachedType, type), site->getIterator(), &hitEnd,
@@ -997,15 +995,14 @@ public:
         ir.CreateRetVoid();
 
         ir.SetInsertPoint(typed);
-        // The method table of an object, and what it refers to, never change.
-        auto invariant = [this](llvm::LoadInst* load) {
-            load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(module.getContext(), {}));
-            return inRegion(load, LlvmMemoryRegion::Heap);
-        };
-        Value* arrayType = invariant(ir.CreateLoad(ptr, array));
+        // A method table never changes. The loads from the objects are not marked as invariant: LLVM could move them
+        // past a collection, see "isImmutableMemory".
+        Value* arrayType = inRegion(ir.CreateLoad(ptr, array), LlvmMemoryRegion::Heap);
         // "RelatedParameterType" follows the flags and the base size of the method table.
-        Value* elementType = invariant(ir.CreateLoad(ptr, offset(arrayType, 8)));
-        Value* objType = invariant(ir.CreateLoad(ptr, obj));
+        auto* elementType = ir.CreateLoad(ptr, offset(arrayType, 8));
+        elementType->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(module.getContext(), {}));
+        inRegion(elementType, LlvmMemoryRegion::Heap);
+        Value* objType = inRegion(ir.CreateLoad(ptr, obj), LlvmMemoryRegion::Heap);
         ir.CreateCondBr(ir.CreateICmpEQ(elementType, objType), write, notExact, likely);
 
         ir.SetInsertPoint(notExact);

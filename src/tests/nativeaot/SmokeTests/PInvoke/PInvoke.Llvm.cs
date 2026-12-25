@@ -79,12 +79,49 @@ namespace PInvokeTests
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
         private static IntPair Swap(IntPair value) => new IntPair { X = value.Y, Y = value.X };
 
+        [DllImport("PInvokeNative", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int PackSmallIntegers(sbyte a, byte b, short c, ushort d);
+
+        [DllImport("PInvokeNative", CallingConvention = CallingConvention.Cdecl)]
+        private static extern unsafe int CheckSmallResults(delegate* unmanaged[Cdecl]<int, sbyte> a,
+            delegate* unmanaged[Cdecl]<int, byte> b, delegate* unmanaged[Cdecl]<int, short> c,
+            delegate* unmanaged[Cdecl]<int, ushort> d, int value);
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static sbyte ToSByte(int value) => (sbyte)value;
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static byte ToByte(int value) => (byte)value;
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static short ToInt16(int value) => (short)value;
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static ushort ToUInt16(int value) => (ushort)value;
+
+        // The upper bits of the arguments are dropped by a conversion just before the call, so the values are only
+        // right if the call extends them.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int PassSmallIntegers(int a, int b, int c, int d) =>
+            PackSmallIntegers((sbyte)a, (byte)b, (short)c, (ushort)d);
+
+        private static unsafe void TestSmallIntegers()
+        {
+            ThrowIfNotEquals(15, PassSmallIntegers(0x1FE, 0x141, 0x10002, 0x12345), "Small integer arguments failed.");
+            foreach (int value in new[] { 0x12345, 0x1FE80, -0x7F7F })
+            {
+                ThrowIfNotEquals(15, CheckSmallResults(&ToSByte, &ToByte, &ToInt16, &ToUInt16, value),
+                    "Small integer results of callbacks failed.");
+            }
+        }
+
         static partial void TestNativeCallingConventions();
         static unsafe partial void TestInt128NativeAbi();
         static unsafe partial void TestWindowsCallingConventions();
 
         private static unsafe void TestStructAbi()
         {
+            TestSmallIntegers();
             TestNativeCallingConventions();
             TestInt128NativeAbi();
             TestWindowsCallingConventions();
