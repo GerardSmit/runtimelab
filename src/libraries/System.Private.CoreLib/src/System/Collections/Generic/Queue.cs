@@ -440,6 +440,7 @@ namespace System.Collections.Generic
                 _currentElement = default;
             }
 
+            [MethodImpl(MethodImplOptions.AggressiveInlining)] // NAOT-LLVM: as in List<T>, see issue #786.
             public bool MoveNext()
             {
                 if (_version != _queue._version)
