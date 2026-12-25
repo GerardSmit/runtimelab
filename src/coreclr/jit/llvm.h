@@ -995,6 +995,7 @@ private:
     llvm::GlobalVariable* getOrCreateDataSymbol(StringRef symbolName, bool isThreadLocal = false);
     llvm::GlobalValue* getOrCreateSymbol(CORINFO_GENERIC_HANDLE symbolHandle, bool isThreadLocal = false);
 
+    Value* foldWasmAccessOffset(Value* addrValue);
     Value* gepOrAddr(Value* addr, target_size_t offset);
     Value* gepOrAddrInBounds(Value* addr, target_size_t offset);
     llvm::Constant* getIntPtrConst(target_size_t value, Type* llvmType = nullptr);

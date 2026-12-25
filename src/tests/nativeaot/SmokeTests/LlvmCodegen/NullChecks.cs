@@ -419,8 +419,44 @@ internal static unsafe partial class Program
         CheckNullPointer(() => CopyEnds(ref Unsafe.NullRef<byte>(), ref *(byte*)Opaque((nint)source), 12), "a copy to null");
     }
 
+    private sealed class FourInts
+    {
+        public int First, Second, Third, Fourth;
+    }
+
+    // The span lives into the handler, so its reference is loaded from the shadow stack again. That reference is the null
+    // object plus the offset of the field.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ReadThroughSpan(FourInts value, bool throws)
+    {
+        Span<int> span = MemoryMarshal.CreateSpan(ref value.First, 4);
+        int result = span[0];
+        try
+        {
+            ThrowIf(throws);
+        }
+        catch (InvalidOperationException)
+        {
+            result += span[1];
+        }
+
+        return result;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowIf(bool throws)
+    {
+        if (throws)
+        {
+            throw new InvalidOperationException();
+        }
+    }
+
     private static void NullReferences()
     {
+        Check(ReadThroughSpan(new FourInts { First = 3, Second = 4 }, Opaque(true)) == 7, "span over the fields of an object");
+        CheckNullPointer(() => ReadThroughSpan(null, false), "a read of a span over the fields of null");
+
         int[] array = { 5, 6 };
         Check(ReadUnlessNull(ref Unsafe.NullRef<int>()) == -1, "null reference argument");
         Check(ReadUnlessNull(ref array[Opaque(1)]) == 6, "reference argument");

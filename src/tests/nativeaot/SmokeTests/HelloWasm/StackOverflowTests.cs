@@ -136,21 +136,27 @@ internal static unsafe class Program
         private byte _element;
     }
 
-    // Has no GC references, so it has no shadow frame, but its 4 KB buffer, indexed with variables, stays on the
-    // native stack: only the native stack check stops this recursion.
+    // Has no GC references, so it has no shadow frame, but its 4 KB buffer stays on the native stack: only the native
+    // stack check stops this recursion. Without the calls that get its address, LLVM removes the buffer and makes a loop
+    // of the recursion.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int RecurseOnNativeStack(int depth, int maxDepth = int.MaxValue)
     {
         Bytes bytes = default;
         bytes[depth % 4096] = (byte)depth;
+        StoreAddress(&bytes);
         if (depth == maxDepth)
         {
             return depth;
         }
 
         int result = RecurseOnNativeStack(depth + 1, maxDepth);
+        StoreAddress(&bytes);
         return bytes[depth % 4096] == (byte)depth ? result : -1;
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void StoreAddress(void* address) => s_address = (nint)address;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int RecurseWhileSufficientStack(int depth)

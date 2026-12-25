@@ -618,7 +618,8 @@ namespace ILCompiler
                             return Status.Fail(methodIL.OwningMethod, opcode, "Needs dataflow analysis");
                         }
 
-                        if (owningType.RequiresAlign8())
+                        // NAOT-LLVM: only a reference type gets an object here, in the frozen heap without that alignment.
+                        if (!owningType.IsValueType && owningType.RequiresAlign8())
                         {
                             return Status.Fail(methodIL.OwningMethod, opcode, "Align8");
                         }

@@ -209,16 +209,6 @@ extern "C" NOINLINE void RhpCheckNativeStack()
         RhpFailFastForStackOverflow();
     }
 }
-
-// Called in the prolog of managed methods that are optimized for size, with the end of their shadow frame. See
-// "emitShadowStackOverflowCheck" in the LLVM JIT.
-extern "C" NOINLINE void RhpCheckShadowStack(void* pFrameEnd)
-{
-    if ((uint8_t*)pFrameEnd > (uint8_t*)RhpShadowStackLimit)
-    {
-        RhpFailFastForStackOverflow();
-    }
-}
 #endif // HOST_WASM
 
 // Whether both stacks have enough room left for "RuntimeHelpers.EnsureSufficientExecutionStack". The managed code

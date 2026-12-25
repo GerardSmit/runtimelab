@@ -108,6 +108,11 @@ namespace Internal.JitInterface
             }
         }
 
+        // The thread that runs a static constructor sees the static fields of the class without a check. All other code
+        // that runs at the same time waits in its own check.
+        private bool IsStaticConstructorOf(TypeDesc type) =>
+            MethodBeingCompiled.IsStaticConstructor && MethodBeingCompiled.OwningType == type;
+
         // The methods that the default comparer of string keys calls. Lookups in collections spend much of their time there.
         private static bool IsStringKeyHelper(MethodDesc method) =>
             method.OwningType.IsString &&
