@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+#include <stdlib.h>
+
 #include "CommonTypes.h"
 #include "CommonMacros.h"
 
@@ -33,5 +35,25 @@ FCIMPLEND
 FCIMPL0(void*, RhpGetLastPreciseVirtualUnwindFrame)
 {
     return static_cast<uint8_t*>(pShadowStack) - sizeof(void*);
+}
+FCIMPLEND
+
+// The managed exception handling for funclets calls these. Code compiled with LLVM has no funclets that the runtime
+// calls, so nothing uses it, but an app can keep it for reflection.
+FCIMPL4(void*, RhpCallCatchFunclet, void* pException, void* pHandlerIP, void* pRegDisplay, void* pExInfo)
+{
+    abort();
+}
+FCIMPLEND
+
+FCIMPL2(void, RhpCallFinallyFunclet, void* pHandlerIP, void* pRegDisplay)
+{
+    abort();
+}
+FCIMPLEND
+
+FCIMPL3(FC_BOOL_RET, RhpCallFilterFunclet, void* pException, void* pFilterIP, void* pRegDisplay)
+{
+    abort();
 }
 FCIMPLEND

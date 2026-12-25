@@ -92,11 +92,11 @@ namespace System.Runtime
 
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeLibrary, "RhGetGenerationSize")]
-        internal static extern int RhGetGenerationSize(int gen);
+        internal static extern long RhGetGenerationSize(int gen); // NAOT-LLVM: 64-bit, like the function itself. A call with another signature traps on WASM.
 
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeLibrary, "RhGetLastGCPercentTimeInGC")]
-        internal static extern int RhGetLastGCPercentTimeInGC();
+        internal static extern long RhGetLastGCPercentTimeInGC(); // NAOT-LLVM: 64-bit, like the function itself.
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeLibrary, "RhGetGcLatencyMode")]
@@ -571,6 +571,7 @@ namespace System.Runtime
         [RuntimeImport(RuntimeLibrary, "RhGetDefaultStackSize")]
         internal static extern unsafe IntPtr RhGetDefaultStackSize();
 
+#if TARGET_WINDOWS // NAOT-LLVM: the runtime has these on Windows only, and an app can keep all methods for reflection.
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeLibrary, "RhGetInterruptApcCallback")]
         internal static extern unsafe delegate* unmanaged<nuint, void> RhGetInterruptApcCallback();
@@ -578,6 +579,7 @@ namespace System.Runtime
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeLibrary, "RhCheckAndClearPendingInterrupt")]
         internal static extern bool RhCheckAndClearPendingInterrupt();
+#endif
 
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         [RuntimeImport("*", "RhGetCurrentThunkContext")]

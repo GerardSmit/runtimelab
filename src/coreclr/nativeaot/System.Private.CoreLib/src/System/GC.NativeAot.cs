@@ -88,12 +88,12 @@ namespace System
 
         internal static int GetGenerationSize(int gen)
         {
-            return RuntimeImports.RhGetGenerationSize(gen);
+            return (int)RuntimeImports.RhGetGenerationSize(gen); // NAOT-LLVM: the import is 64-bit
         }
 
         internal static int GetLastGCPercentTimeInGC()
         {
-            return RuntimeImports.RhGetLastGCPercentTimeInGC();
+            return (int)RuntimeImports.RhGetLastGCPercentTimeInGC(); // NAOT-LLVM: the import is 64-bit
         }
 
         /// <summary>

@@ -434,7 +434,8 @@ namespace ILCompiler.Compiler.Tests
                         Assert.Equal(ILOpcode.ret, reader.ReadILOpcode());
                         Assert.False(reader.HasNext);
                     }
-                    else if (support == Support.None)
+                    // The import that the managed body of "X86Base.CpuId" calls is not an intrinsic.
+                    else if (support == Support.None || method.IsPInvoke)
                     {
                         unsupported++;
                         Assert.Equal(ILOpcode.call, reader.ReadILOpcode());
