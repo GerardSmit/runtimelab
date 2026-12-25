@@ -47,7 +47,8 @@ def run_command(rid, exe, extra):
 
 
 def find_package_version(packages):
-    for path in glob.glob(os.path.join(packages, "Microsoft.DotNet.ILCompiler.LLVM.*.nupkg")):
+    # The digit leaves out the packages with a longer name, such as Microsoft.DotNet.ILCompiler.LLVM.Wasi.
+    for path in glob.glob(os.path.join(packages, "Microsoft.DotNet.ILCompiler.LLVM.[0-9]*.nupkg")):
         name = os.path.basename(path)
         if not name.endswith(".symbols.nupkg"):
             return name[len("Microsoft.DotNet.ILCompiler.LLVM."):-len(".nupkg")]
