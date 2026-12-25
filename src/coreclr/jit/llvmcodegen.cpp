@@ -835,6 +835,10 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
     }
 }
 
+// The size up to which a frame that starts at or below the shadow stack limit fits in the guard zone above it
+// ("SHADOW_STACK_GUARD_SIZE" in the runtime), which is 16K, or a quarter of a small stack.
+static const unsigned SHADOW_STACK_UNCHECKED_SIZE = 1024;
+
 //------------------------------------------------------------------------
 // sinkShadowStackOverflowCheck: Move the shadow stack overflow check of
 // the prolog to the paths that pass the shadow stack on.
@@ -865,11 +869,8 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
 static bool sinkShadowStackOverflowCheck(
     Function* function, Value* shadow, unsigned frameSize, llvm::BranchInst* check, bool mayCopy)
 {
-    // Well within the guard zone above the limit ("SHADOW_STACK_GUARD_SIZE" in the runtime), which is 16K, or a
-    // quarter of a small stack.
-    static const unsigned MAX_FRAME_SIZE = 1024;
     auto* condition = llvm::dyn_cast<Instruction>(check->getCondition());
-    if ((frameSize > MAX_FRAME_SIZE) || (condition == nullptr))
+    if ((frameSize > SHADOW_STACK_UNCHECKED_SIZE) || (condition == nullptr))
     {
         return false;
     }
@@ -1027,6 +1028,57 @@ static bool sinkShadowStackOverflowCheck(
         llvm::DeleteDeadBlock(overflowBlock);
     }
     return true;
+}
+
+//------------------------------------------------------------------------
+// callShadowStackCheck: Replace the comparison with the shadow stack limit
+// and the call of the failure by one call, which is less code.
+//
+// Arguments:
+//    root - The root function, with the check at its final place
+//
+static void callShadowStackCheck(FunctionInfo& root)
+{
+    Function* function = root.LlvmFunction;
+    Module* module = function->getParent();
+    llvm::LLVMContext& context = module->getContext();
+    for (llvm::BasicBlock& block : llvm::make_early_inc_range(*function))
+    {
+        // The checks of large frames look different, and stay as they are.
+        auto* branch = llvm::dyn_cast_or_null<llvm::BranchInst>(block.getTerminator());
+        auto* test = ((branch != nullptr) && branch->isConditional())
+                         ? llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition()) : nullptr;
+        auto* limit = ((test != nullptr) && (test->getPredicate() == llvm::ICmpInst::ICMP_UGT))
+                          ? llvm::dyn_cast<llvm::LoadInst>(test->getOperand(1)) : nullptr;
+        if ((limit == nullptr) || (limit->getPointerOperand()->getName() != "RhpShadowStackLimit"))
+        {
+            continue;
+        }
+
+        // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
+        llvm::FunctionCallee check = module->getOrInsertFunction(
+            "RhpCheckShadowStack", Type::getVoidTy(context), llvm::PointerType::getUnqual(context));
+        auto* checkFunc = llvm::cast<Function>(check.getCallee());
+        checkFunc->setDoesNotThrow();
+        checkFunc->setMemoryEffects(llvm::MemoryEffects::inaccessibleMemOnly());
+
+        llvm::BasicBlock* overflowBlock = branch->getSuccessor(0);
+        llvm::CallInst::Create(check, {test->getOperand(0)}, "", branch->getIterator());
+        llvm::BranchInst::Create(branch->getSuccessor(1), branch->getIterator());
+        branch->eraseFromParent();
+        llvm::RecursivelyDeleteTriviallyDeadInstructions(test);
+        if (llvm::pred_empty(overflowBlock))
+        {
+            // Its only instructions are the call of the failure and "unreachable".
+            while (!overflowBlock->empty())
+            {
+                overflowBlock->back().eraseFromParent();
+            }
+            new llvm::UnreachableInst(context, overflowBlock);
+        }
+    }
+    root.ShadowLimitCheck = nullptr;
+    root.ShadowLimitLoad = nullptr;
 }
 
 //------------------------------------------------------------------------
@@ -1509,6 +1561,10 @@ void Llvm::Compile()
             root.ShadowLimitCheck = nullptr;
             root.ShadowLimitLoad = nullptr;
         }
+    }
+    if (isWasm() && (_compiler->opts.compCodeOpt == Compiler::SMALL_CODE))
+    {
+        callShadowStackCheck(root);
     }
     emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
@@ -2163,7 +2219,7 @@ void Llvm::generateUnwindBlocks()
         //   goto EXCEPTIONAL_RETURN;
         //
         // EXCEPTIONAL_RETURN:
-        //   return 0; // Return "zero" of the appropriate type.
+        //   return undef; // The caller checks RhpExceptionThrown first. Reverse P/Invokes return zero.
         //
         // Create the C++ exception data alloca, to store the active landing pad value.
         FunctionInfo& funcInfo = getLlvmFunctionInfoForIndex(funcIdx);
@@ -3663,9 +3719,15 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, 
         return;
     }
 
+    // The frame starts at or below the limit, and its end is in the guard zone at most, so the address of the end
+    // cannot wrap. It is the shadow stack of the callees too, which LLVM then does not compute again.
+    bool canCompareEnd = !mayStartAboveLimit && !m_context->ShadowStackGuardPage &&
+                         (alignment <= TARGET_POINTER_SIZE) && (frameSize <= SHADOW_STACK_UNCHECKED_SIZE);
+
     Type* intPtrLlvmType = getIntPtrLlvmType();
     // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
-    Value* limitAddrValue = getOrCreateDataSymbol("RhpShadowStackLimit", /* isThreadLocal */ true);
+    Value* limitAddrValue = isWasm() ? getOrCreateRuntimeFlag("RhpShadowStackLimit", getPtrLlvmType())
+                                     : getOrCreateDataSymbol("RhpShadowStackLimit", /* isThreadLocal */ true);
     if (_compiler->opts.IsReversePInvoke() && m_context->Module.getTargetTriple().isOSWindows() &&
         m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86_64)
         limitAddrValue = callbackTlsAddress(_builder.GetInsertBlock()->getParent(), limitAddrValue);
@@ -3673,26 +3735,35 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, 
     setRegion(limit, LlvmMemoryRegion::RuntimeData);
     if (!mayStartAboveLimit)
         getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).ShadowLimitLoad = limit;
-    Value* limitValue = _builder.CreatePtrToInt(limit, intPtrLlvmType);
-    Value* shadowStackValue = _builder.CreatePtrToInt(shadowStack, intPtrLlvmType);
 
-    // Compare the room left with the size, as "shadowStack + size" could wrap.
-    Value* sizeValue = getIntPtrConst(frameSize);
-    if (alignment > TARGET_POINTER_SIZE)
+    Value* isOverflowValue;
+    if (canCompareEnd)
     {
-        // Add the padding before the aligned frame: "-shadowStack & (alignment - 1)".
-        Value* paddingValue =
-            _builder.CreateAnd(_builder.CreateNeg(shadowStackValue), getIntPtrConst(alignment - 1));
-        sizeValue = _builder.CreateAdd(sizeValue, paddingValue);
+        isOverflowValue = _builder.CreateICmpUGT(gepOrAddrInBounds(shadowStack, frameSize), limit);
     }
-    Value* availableValue = _builder.CreateSub(limitValue, shadowStackValue);
-    Value* isOverflowValue = _builder.CreateICmpULT(availableValue, sizeValue);
-    // Frames probed by the guard page pass on a pointer that may be above the limit, see
-    // "isShadowFrameProbedByGuardPage".
-    if (mayStartAboveLimit || m_context->ShadowStackGuardPage)
+    else
     {
-        // "limit - shadowStack" wraps in this case.
-        isOverflowValue = _builder.CreateOr(isOverflowValue, _builder.CreateICmpUGT(shadowStackValue, limitValue));
+        Value* limitValue = _builder.CreatePtrToInt(limit, intPtrLlvmType);
+        Value* shadowStackValue = _builder.CreatePtrToInt(shadowStack, intPtrLlvmType);
+
+        // Compare the room left with the size, as "shadowStack + size" could wrap.
+        Value* sizeValue = getIntPtrConst(frameSize);
+        if (alignment > TARGET_POINTER_SIZE)
+        {
+            // Add the padding before the aligned frame: "-shadowStack & (alignment - 1)".
+            Value* paddingValue =
+                _builder.CreateAnd(_builder.CreateNeg(shadowStackValue), getIntPtrConst(alignment - 1));
+            sizeValue = _builder.CreateAdd(sizeValue, paddingValue);
+        }
+        Value* availableValue = _builder.CreateSub(limitValue, shadowStackValue);
+        isOverflowValue = _builder.CreateICmpULT(availableValue, sizeValue);
+        // Frames probed by the guard page pass on a pointer that may be above the limit, see
+        // "isShadowFrameProbedByGuardPage".
+        if (mayStartAboveLimit || m_context->ShadowStackGuardPage)
+        {
+            // "limit - shadowStack" wraps in this case.
+            isOverflowValue = _builder.CreateOr(isOverflowValue, _builder.CreateICmpUGT(shadowStackValue, limitValue));
+        }
     }
     emitStackOverflowFailFast(isOverflowValue);
     if (!mayStartAboveLimit)
@@ -6869,15 +6940,16 @@ CallSiteFacts Llvm::getCallSiteFactsForHelper(CorInfoHelpFunc helperFunc)
 
 void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc)
 {
-    if (!llvmFunc->getReturnType()->isVoidTy())
-    {
-        // Assume helpers won't return uninitialized memory or the like.
-        llvmFunc->addRetAttr(llvm::Attribute::NoUndef);
-    }
-
     HelperCallProperties& properties = Compiler::s_helperCallProperties;
     const bool isEmulatedEH = m_ehModel == CORINFO_LLVM_EH_EMULATED;
     const bool mayThrow = helperCallMayPhysicallyThrow(helperFunc);
+
+    // Assume helpers won't return uninitialized memory or the like. In the emulated EH model, a managed helper that
+    // throws returns an undefined value, see "getOrCreateExceptionThrownReturnBlock".
+    if (!llvmFunc->getReturnType()->isVoidTy() && (!isEmulatedEH || !mayThrow))
+    {
+        llvmFunc->addRetAttr(llvm::Attribute::NoUndef);
+    }
 
     if (!mayThrow)
     {
@@ -6895,7 +6967,7 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
     }
     if (properties.NonNullReturn(helperFunc) && llvmFunc->getReturnType()->isPointerTy())
     {
-        // In the emulated EH model, "exceptional" returns may return zero.
+        // In the emulated EH model, "exceptional" returns return an undefined value.
         if (!isEmulatedEH || !mayThrow)
         {
             llvmFunc->addRetAttr(llvm::Attribute::NonNull);
@@ -7115,8 +7187,11 @@ llvm::BasicBlock* Llvm::getOrCreateExceptionThrownReturnBlock()
         Type* llvmRetType = funcInfo.LlvmFunction->getReturnType();
         if (!llvmRetType->isVoidTy())
         {
-            Value* zeroValue = llvm::Constant::getNullValue(llvmRetType);
-            llvm::ReturnInst::Create(m_context->Context, zeroValue, block);
+            // The caller looks at the exception flag first and ignores the value, so LLVM can return whatever is at
+            // hand. Native code doesn't know the flag: it gets zero.
+            Value* returnValue = _compiler->opts.IsReversePInvoke() ? llvm::Constant::getNullValue(llvmRetType)
+                                                                    : llvm::UndefValue::get(llvmRetType);
+            llvm::ReturnInst::Create(m_context->Context, returnValue, block);
         }
         else
         {
@@ -7133,7 +7208,16 @@ Value* Llvm::getOrCreateExceptionThrownAddressValue()
     assert(m_ehModel == CORINFO_LLVM_EH_EMULATED);
     if (m_exceptionThrownAddressValue == nullptr)
     {
-        m_exceptionThrownAddressValue = getOrCreateSymbol(GetExceptionThrownVariable(), /* isThreadLocal */ true);
+        if (isWasm())
+        {
+            CORINFO_GENERIC_HANDLE handle = GetExceptionThrownVariable();
+            m_exceptionThrownAddressValue = getOrCreateRuntimeFlag(GetMangledSymbolName(handle), _builder.getInt32Ty());
+            AddCodeReloc(handle);
+        }
+        else
+        {
+            m_exceptionThrownAddressValue = getOrCreateSymbol(GetExceptionThrownVariable(), /* isThreadLocal */ true);
+        }
     }
 
     // Compute the address once per function, as a backend otherwise computes it again for each check, which is
@@ -7142,7 +7226,11 @@ Value* Llvm::getOrCreateExceptionThrownAddressValue()
     if (_builder.GetInsertBlock()->getParent() == funcInfo.LlvmFunction)
     {
         if (!funcInfo.ExceptionFlagAddress)
-            funcInfo.ExceptionFlagAddress = callbackTlsAddress(funcInfo.LlvmFunction, m_exceptionThrownAddressValue);
+        {
+            funcInfo.ExceptionFlagAddress =
+                isWasm() ? m_exceptionThrownAddressValue
+                         : callbackTlsAddress(funcInfo.LlvmFunction, m_exceptionThrownAddressValue);
+        }
         return funcInfo.ExceptionFlagAddress;
     }
     return m_exceptionThrownAddressValue;
@@ -7157,6 +7245,38 @@ Value* Llvm::getOrCreateAsyncContinuationAddressValue()
     }
 
     return m_asyncContinuationAddressValue;
+}
+
+//------------------------------------------------------------------------
+// getOrCreateRuntimeFlag: Get a per-thread variable of the runtime that is
+//    a WebAssembly global instead of memory.
+//
+// Arguments:
+//    symbolName - The name of the variable, defined by the runtime with
+//                 "LLVM_RUNTIME_WASM_GLOBAL"
+//    type       - The type of the variable
+//
+// Notes:
+//    Each thread has its own instance of the module, and so its own globals.
+//    An access is one instruction of two bytes, "global.get" or "global.set".
+//    A global has no address: LLVM cannot compile an access to one of two
+//    globals. It would make one when it merges two loads of the same type in
+//    different blocks. So each variable needs a type of its own.
+//
+llvm::GlobalVariable* Llvm::getOrCreateRuntimeFlag(StringRef symbolName, Type* type)
+{
+    static const unsigned WASM_VAR_ADDRESS_SPACE = 1; // "WebAssembly::WASM_ADDRESS_SPACE_VAR" in LLVM.
+
+    assert(isWasm());
+    llvm::GlobalVariable* symbol = m_context->Module.getGlobalVariable(symbolName);
+    if (symbol == nullptr)
+    {
+        symbol = new llvm::GlobalVariable(m_context->Module, type, /* isConstant */ false,
+                                          llvm::GlobalValue::ExternalLinkage, nullptr, symbolName, nullptr,
+                                          llvm::GlobalValue::NotThreadLocal, WASM_VAR_ADDRESS_SPACE);
+    }
+    assert(symbol->getValueType() == type);
+    return symbol;
 }
 
 llvm::GlobalVariable* Llvm::getOrCreateDataSymbol(StringRef symbolName, bool isThreadLocal)

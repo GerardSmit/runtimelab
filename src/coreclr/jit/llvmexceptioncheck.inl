@@ -2,7 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 // With emulated exception handling, every call that may throw is followed by a load of the thread's exception flag
-// and a branch to the handler, or to a block that returns zero.
+// and a branch to the handler, or to a block that returns.
 
 // Whether an instruction can run after a call that threw, and whose return value then means nothing.
 static bool isHarmlessAfterThrow(Instruction& inst)

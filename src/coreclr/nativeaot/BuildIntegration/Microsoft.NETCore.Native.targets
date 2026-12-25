@@ -499,6 +499,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(NativeCodeGen)' == 'llvm'" Include="--codegenopt:LlvmExceptionHandlingModel=$(IlcLlvmExceptionHandlingModel)" />
       <!-- NAOT-LLVM: ILC derives the triple of WebAssembly from the target OS, the compile and link steps read it back from the target.txt it writes. -->
       <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:WasmThreads=true" />
+      <!-- TODO-LLVM: "wasm-ld" cannot link the globals of bitcode with those of an object that it read before. See issue #404. -->
+      <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(IlcLlvmLto)' != ''" Include="--codegenopt:WasmGlobalsInAssembly=true" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(TargetTriple)' != ''" Include="--codegenopt:Target=$(TargetTriple)" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_linuxLibcFlavor)' == 'musl'" Include="--codegenopt:Libc=musl" />
       <!-- NAOT-LLVM: an executable has the thread locals of its runtime at fixed offsets, see "JitLlvmExecutable". -->
