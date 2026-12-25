@@ -507,7 +507,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(TargetTriple)' != ''" Include="--codegenopt:Target=$(TargetTriple)" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_linuxLibcFlavor)' == 'musl'" Include="--codegenopt:Libc=musl" />
       <!-- NAOT-LLVM: an executable has the thread locals of its runtime at fixed offsets, see "JitLlvmExecutable". -->
-      <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(NativeLib)' == '' and '$(_targetOS)' != 'win'" Include="--codegenopt:LlvmExecutable=true" />
+      <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(NativeLib)' == '' and '$(OutputType)' != 'Library'" Include="--codegenopt:LlvmExecutable=true" />
       <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitOrderedVolatile=1" />
       <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitGcPollLoops=1" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true'" Include="--codegen:llvm" />

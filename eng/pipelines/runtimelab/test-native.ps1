@@ -159,6 +159,9 @@ try
         {
             Test-NativeProject 'WasmThreads' @('-p:IlcJitGcStress=true') -Copies 8
         }
+
+        # A method that leaves because its callee threw returns an undefined value, which must not become a root.
+        Test-NativeProject 'Exceptions' @('-p:IlcJitGcStress=true', '-p:IlcLlvmExceptionHandlingModel=emulated', '-p:NativeDebugSymbols=false')
     }
     finally
     {

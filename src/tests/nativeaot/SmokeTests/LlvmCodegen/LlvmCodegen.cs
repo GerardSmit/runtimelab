@@ -31,6 +31,7 @@ internal static partial class Program
         NullChecks();
         VectorCompares();
         VectorMethods();
+        VectorShuffles();
         VectorSizes();
         LoadsBeforeCollection();
         UninitializedMemory();

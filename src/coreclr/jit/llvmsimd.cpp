@@ -999,8 +999,8 @@ Value* Llvm::buildSimdConcatWithZero(Value* halfValue)
 //
 // Notes:
 //    Vector2 and Vector3 values ("TYP_SIMD8" and "TYP_SIMD12") are "<8 x i8>" and "<12 x i8>" LLVM values. The
-//    conversions keep the leading bytes; the upper elements of "AsVector128Unsafe" are undefined (frozen "poison"). The
-//    zeroing "AsVector128" is imported as "AsVector128Unsafe" followed by inserting the zeroes.
+//    conversions keep the leading bytes; the upper elements of "AsVector128Unsafe", which .NET leaves undefined, are
+//    zero. The zeroing "AsVector128" is imported as "AsVector128Unsafe" followed by inserting the zeroes.
 //
 void Llvm::buildSimdResize(GenTreeHWIntrinsic* node)
 {
@@ -1011,26 +1011,20 @@ void Llvm::buildSimdResize(GenTreeHWIntrinsic* node)
 }
 
 // Returns the "<resultSize x i8>" vector made of the leading bytes of "vectorValue" (an "<N x i8>" vector),
-// followed by undefined bytes if it is larger.
+// followed by zeros if it is larger.
 Value* Llvm::buildSimdResize(Value* vectorValue, unsigned resultSize)
 {
     unsigned size = llvm::cast<llvm::FixedVectorType>(vectorValue->getType())->getNumElements();
     llvm::SmallVector<int, 16> mask;
     for (unsigned i = 0; i < resultSize; i++)
     {
-        mask.push_back((i < size) ? static_cast<int>(i) : llvm::PoisonMaskElem);
+        mask.push_back(static_cast<int>(std::min(i, size)));
     }
 
-    Value* resultValue = _builder.CreateShuffleVector(vectorValue, mask);
-    if (resultSize > size)
-    {
-        // The added bytes are "poison", which LLVM folds through masks and comparisons ("and" with zero of a poison
-        // lane is still poison), so even a lane the code masks off could change the result. Freeze them into
-        // arbitrary but fixed values, which is what the upper elements of "AsVector128Unsafe" are in .NET.
-        resultValue = _builder.CreateFreeze(resultValue);
-    }
-
-    return resultValue;
+    // The added bytes can have any fixed value, which is what the upper elements of "AsVector128Unsafe" are in .NET. Use
+    // zero, the first byte of the second operand, as loads of 8 and 12 bytes give that anyway. "poison" would not do, as
+    // it can change the result even in a lane that the code masks off.
+    return _builder.CreateShuffleVector(vectorValue, llvm::Constant::getNullValue(vectorValue->getType()), mask);
 }
 
 //------------------------------------------------------------------------
@@ -1097,12 +1091,13 @@ Value* Llvm::buildSimdByteShuffle(GenTree* indicesNode, Value* lowerValue, Value
     }
     if (triple.isX86())
     {
-        // PSHUFB only checks the top bit for zeroing. Set it for every index outside
-        // this source's range, then combine the disjoint halves for a two-source shuffle.
+        // PSHUFB only checks the top bit for zeroing, and ignores bits 4 to 6. Set the top bit for every index outside
+        // this source's range, with an addition that saturates, then combine the disjoint halves for a two-source shuffle.
+        static_assert(byteCount == 16, "The addition must not change the low four bits of an index");
         Value* width = llvm::ConstantInt::get(indicesValue->getType(), byteCount);
+        Value* bias = llvm::ConstantInt::get(indicesValue->getType(), 0x80 - byteCount);
         auto shuffle = [&](Value* source, Value* indices) {
-            Value* valid = _builder.CreateICmpULT(indices, width);
-            Value* mask = _builder.CreateSelect(valid, indices, llvm::Constant::getAllOnesValue(indices->getType()));
+            Value* mask = _builder.CreateBinaryIntrinsic(llvm::Intrinsic::uadd_sat, indices, bias);
             return _builder.CreateIntrinsic(llvm::Intrinsic::x86_ssse3_pshuf_b_128, {}, {source, mask});
         };
         Value* result = shuffle(lowerValue, indicesValue);

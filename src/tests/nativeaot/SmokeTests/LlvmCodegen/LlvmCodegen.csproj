@@ -19,6 +19,7 @@
     <Compile Include="UninitializedMemory.cs" />
     <Compile Include="VectorCompares.cs" />
     <Compile Include="VectorMethods.cs" />
+    <Compile Include="VectorShuffles.cs" />
     <Compile Include="VectorSizes.cs" />
   </ItemGroup>
   <ItemGroup>
