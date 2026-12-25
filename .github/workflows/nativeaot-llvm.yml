@@ -174,7 +174,7 @@ jobs:
           full=true
           native_x86=false
           debug_tests=true
-          if [ "${{ github.event_name }}" = schedule ]; then
+          if [ "${{ github.event_name }}" = schedule ] || [ "${{ github.ref_type }}" = tag ]; then
             native_x86=true
           fi
           if [ "${{ github.event_name }}" = pull_request ]; then
@@ -196,7 +196,7 @@ jobs:
               full=true
               native=true
             fi
-            # The win-x86 native job runs nightly, and in pull requests that change what is specific to x86.
+            # The win-x86 native job runs nightly, for releases, and in pull requests that change what is specific to x86.
             x86_paths='x86|llvmabi|llvmtypes|^src/coreclr/nativeaot/Runtime/Llvm/|^src/tests/nativeaot/SmokeTests/PInvoke/|^eng/pipelines/runtimelab/test-native\.ps1$|^\.github/workflows/nativeaot-llvm\.yml$'
             if grep -qiE "$x86_paths" <<< "$native_files"; then native_x86=true; fi
           fi
@@ -825,7 +825,7 @@ jobs:
       - name: Build and pack the LLVM runtime
         run: |
           $versionArgs = @($env:VERSION_ARG | Where-Object { $_ })
-          foreach ($subset in 'libs', 'clr.nativeaotruntime+clr.nativeaotlibs+nativeaot.build') {
+          foreach ($subset in 'libs', 'clr.nativeaotruntime+clr.nativeaotlibs+nativeaot.build', 'nativeaot.packages') {
             $properties = @("/p:OfficialBuildId=$env:OFFICIAL_BUILD_ID")
             if ($subset -ne 'libs') { $properties += '/p:NativeAotLlvm=true' }
             ./build.cmd $subset -a x86 -c $env:BUILD_CONFIG @properties @versionArgs
@@ -834,6 +834,17 @@ jobs:
 
       - name: Run the native LLVM smoke tests
         run: ./eng/pipelines/runtimelab/test-native.ps1 -Config $env:BUILD_CONFIG -Arch x86
+
+      # The runtime and framework only: a win-x86 app is compiled with the compiler package of win-x64.
+      - name: Upload the runtime package
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-win-x86
+          path: |
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/runtime.win-x86.*.nupkg
+            !**/*.symbols.nupkg
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload the logs
         if: failure()
@@ -844,6 +855,64 @@ jobs:
             artifacts/log/**
             artifacts/naot-llvm-*/**/*.binlog
           retention-days: 7
+
+  # NAOT-LLVM: publishes and runs an app from the win-x86 package on a runner which has not built anything, with a
+  # released SDK and only the prerequisites of the docs.
+  native-windows-x86-packages:
+    name: win-x86 packages
+    needs: [build-id, host-windows, native-windows-x86]
+    if: ${{ !cancelled() && needs.native-windows-x86.result == 'success' }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: eng/pipelines/runtimelab
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore the LLVM installer
+        id: llvm-installer
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/llvm-installer
+          key: llvm-installer-win64-22.1.8
+
+      - name: Download the LLVM installer
+        if: steps.llvm-installer.outputs.cache-hit != 'true'
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/llvm-installer" | Out-Null
+          . ./eng/pipelines/runtimelab/ci-variables.ps1
+          Save-VerifiedDownload -Uri https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe -OutFile "$env:RUNNER_TEMP/llvm-installer/LLVM-22.1.8-win64.exe"
+
+      - name: Install clang matching the JIT's LLVM bitcode version
+        run: |
+          $installer = "$env:RUNNER_TEMP/llvm-installer/LLVM-22.1.8-win64.exe"
+          $expected = (Get-Content eng/pipelines/runtimelab/tools.json -Raw | ConvertFrom-Json).sha256.'LLVM-22.1.8-win64.exe'
+          if ((Get-FileHash $installer).Hash -ne $expected) { throw 'Unexpected LLVM installer hash' }
+          $result = Start-Process -FilePath $installer -ArgumentList /S -WindowStyle Hidden -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw 'LLVM installation failed' }
+
+      - name: Download the host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-win-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-windows-run || github.run_id }}
+          path: packages
+
+      - name: Download the win-x86 runtime package
+        uses: actions/download-artifact@v4
+        with:
+          name: native-win-x86
+          path: packages
+
+      - name: Publish and run an x86 application from the packages
+        run: ./eng/pipelines/runtimelab/native-hello/test-windows-x86.ps1 -PackagesPath packages
 
   # The linux-x64 equivalent of native-windows: the LLVM runtime flavor, its package and the native smoke tests,
   # with the compiler of host-linux. Built on the runner itself rather than in the cross-compilation container:
@@ -2187,7 +2256,7 @@ jobs:
 
   publish:
     name: Publish to GitHub Packages
-    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, native-windows, native-linux, smoke-windows, smoke-linux, consoles]
+    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, native-windows, native-windows-x86-packages, native-linux, smoke-windows, smoke-linux, consoles]
     # The Linux host package is optional for nightly builds: publish the rest even if its build or tests failed
     # or were skipped. A release has to be complete.
     if: >-
@@ -2195,7 +2264,7 @@ jobs:
       needs.target-wasi-threads.result == 'success' && needs.target-browser-threads.result == 'success' &&
       needs.target.result == 'success' && needs.host-windows.result == 'success' && needs.smoke-windows.result == 'success' &&
       needs.native-windows.result == 'success' &&
-      (github.ref_type != 'tag' || (needs.smoke-linux.result == 'success' && needs.native-linux.result == 'success' && needs.consoles.result == 'success')) &&
+      (github.ref_type != 'tag' || (needs.native-windows-x86-packages.result == 'success' && needs.smoke-linux.result == 'success' && needs.native-linux.result == 'success' && needs.consoles.result == 'success')) &&
       ((github.event_name == 'push' && (github.ref == 'refs/heads/feature/NativeAOT-LLVM' || github.ref_type == 'tag')) ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
@@ -2239,6 +2308,14 @@ jobs:
           name: native-linux-x64
           path: downloads/native
 
+      # NAOT-LLVM: only the releases build and test the win-x86 package.
+      - name: Download the win-x86 runtime package
+        if: github.ref_type == 'tag'
+        uses: actions/download-artifact@v4
+        with:
+          name: native-win-x86
+          path: downloads/native
+
       - name: Download the console SDKs
         if: github.ref_type == 'tag'
         uses: actions/download-artifact@v4
@@ -2265,9 +2342,11 @@ jobs:
           add downloads/target/runtime.*.nupkg
           add downloads/host-win-x64/Microsoft.*.nupkg
           add downloads/native/runtime.*.nupkg
-          for id in Microsoft.DotNet.ILCompiler.LLVM Microsoft.DotNet.ILCompiler.LLVM.AspNetCore Microsoft.DotNet.ILCompiler.LLVM.Wasi runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM \
-                    runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM \
-                    runtime.multithread.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.multithread.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM; do
+          ids=(Microsoft.DotNet.ILCompiler.LLVM Microsoft.DotNet.ILCompiler.LLVM.AspNetCore Microsoft.DotNet.ILCompiler.LLVM.Wasi runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM
+               runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM
+               runtime.multithread.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.multithread.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then ids+=(runtime.win-x86.Microsoft.DotNet.ILCompiler.LLVM); fi
+          for id in "${ids[@]}"; do
             matches=(packages/"$id".[0-9]*.nupkg)
             if [ ${#matches[@]} -ne 1 ]; then
               echo "::error::Expected one $id package, found ${#matches[@]}"
