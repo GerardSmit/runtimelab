@@ -178,7 +178,7 @@ bool Llvm::tryEmitFaultingLoad(GenTreeIndir* indir)
 {
     bool probe = indir->OperIs(GT_NULLCHECK);
     // NAOT-LLVM: the lengths and bounds of arrays never change, so an explicit check followed by a plain
-    // invariant load lets LLVM hoist the check and the load out of loops, which the faulting form cannot.
+    // load lets LLVM hoist the check and the load out of loops, which the faulting form cannot.
     if (!probe && m_arrayLengthLoads.Lookup(indir))
         return false;
     if ((indir->gtFlags & GTF_IND_NONFAULTING) != 0 ||
@@ -218,11 +218,6 @@ bool Llvm::tryEmitFaultingLoad(GenTreeIndir* indir)
         if (indir->OperIs(GT_IND))
         {
             annotateIndirLoad(indir, llvm::cast<Instruction>(value));
-            if (indir->IsInvariantLoad())
-            {
-                // Becomes "!invariant.load" if the access is proved not to fault, see "removeRedundantFaultingAccesses".
-                llvm::cast<Instruction>(value)->setMetadata("naot.invariant", llvm::MDNode::get(m_context->Context, {}));
-            }
         }
         mapGenTreeToValue(indir, value);
     }
@@ -317,10 +312,6 @@ static void removeRedundantFaultingAccesses(llvm::Function* function)
                 const llvm::ConstantRange& bounds = range.getRange();
                 load->setMetadata(llvm::LLVMContext::MD_range,
                                   llvm::MDBuilder(function->getContext()).createRange(bounds.getLower(), bounds.getUpper()));
-            }
-            if (call->getMetadata("naot.invariant") != nullptr)
-            {
-                load->setMetadata(llvm::LLVMContext::MD_invariant_load, llvm::MDNode::get(function->getContext(), {}));
             }
             call->replaceAllUsesWith(load);
         }

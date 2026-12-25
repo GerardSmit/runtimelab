@@ -195,6 +195,16 @@ void Llvm::MarkLoopsForGcPolls()
     };
 
     FlowGraphDfsTree*      dfsTree = _compiler->fgComputeDfs();
+    if (dfsTree->HasCycle() &&
+        (strcmp(GetMangledMethodName(m_info->compMethodHnd),
+                GetMangledSymbolName(getSymbolHandleForHelperFunc(CORINFO_HELP_ISINSTANCEOFCLASS))) == 0))
+    {
+        // "annotateHelperCallSite" tells LLVM that this helper only reads memory, so no collection may run in it. Its
+        // loop goes over the base types of a class, which are few.
+        JITDUMP("Not polling in the loops of a helper that only reads memory\n");
+        return;
+    }
+
     FlowGraphNaturalLoops* loops   = nullptr;
     ArrayStack<LoopGcPoll> loopPolls(_compiler->getAllocator(CMK_Codegen)); // By the index of the loop.
     if (_compiler->opts.OptimizationEnabled() && dfsTree->HasCycle())
@@ -2029,8 +2039,8 @@ void Llvm::lowerArrLength(GenTreeArrCommon* node)
     bool isLength = node->OperIs(GT_ARR_LENGTH, GT_MDARR_LENGTH);
     node->ChangeOper(GT_IND);
     GenTreeIndir* indirNode = node->AsIndir();
-    // The length and bounds of an array never change. Codegen marks the load as invariant, and for a length
-    // also with its range.
+    // Codegen marks the load of a length with its range. An array access also checks for null explicitly, see
+    // "tryEmitFaultingLoad".
     m_arrayLengthLoads.Set(indirNode, isLength);
     indirNode->Addr()       = addr;
     lowerIndir(indirNode);

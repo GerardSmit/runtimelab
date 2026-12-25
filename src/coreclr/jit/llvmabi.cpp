@@ -2,7 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 // ================================================================================================================
-// |                                The native (C) ABI of the non-WASM LLVM targets                               |
+// |                                      The native (C) ABI of the LLVM targets                                  |
 // ================================================================================================================
 
 #include "llvm.h"
@@ -41,6 +41,54 @@ FunctionType* vectorCallFunctionType(Type* result, ArrayRef<Type*> args, bool x8
     return FunctionType::get(result, parameters, /* isVarArg */ false);
 }
 
+// The extension that a C ABI with "extend small integers to 32 bits" asks for.
+static llvm::Attribute::AttrKind getSmallIntExtension(CorInfoType type)
+{
+    switch (type)
+    {
+        case CORINFO_TYPE_BYTE:
+        case CORINFO_TYPE_SHORT:
+            return llvm::Attribute::SExt;
+        case CORINFO_TYPE_BOOL:
+        case CORINFO_TYPE_CHAR:
+        case CORINFO_TYPE_UBYTE:
+        case CORINFO_TYPE_USHORT:
+            return llvm::Attribute::ZExt;
+        default:
+            return llvm::Attribute::None;
+    }
+}
+
+// C code on WebAssembly expects small integers extended to 32 bits. Extend the values that managed
+// code passes: the arguments of a P/Invoke and the result of an "UnmanagedCallersOnly" method. The values
+// that it receives don't get the attribute, so their upper bits are still ignored: the other side can be
+// JavaScript or another host, which doesn't have to extend them.
+template <typename T>
+static void extendWasmSmallInts(T* value, GenTreeCall* call, CORINFO_SIG_INFO* sig)
+{
+    if constexpr (std::is_base_of_v<llvm::CallBase, T>)
+    {
+        unsigned index = 0;
+        for (CallArg& arg : call->gtArgs.Args())
+        {
+            llvm::Attribute::AttrKind attr = getSmallIntExtension(arg.GetSignatureCorInfoType());
+            if ((attr != llvm::Attribute::None) && value->getArgOperand(index)->getType()->isIntegerTy())
+            {
+                value->addParamAttr(index, attr);
+            }
+            index++;
+        }
+    }
+    else if (sig != nullptr)
+    {
+        llvm::Attribute::AttrKind attr = getSmallIntExtension(sig->retType);
+        if (attr != llvm::Attribute::None)
+        {
+            value->addRetAttr(attr);
+        }
+    }
+}
+
 // ABI attributes belong on both the call (including calli) and the function. For a
 // reverse P/Invoke definition use the method's own argument descriptors.
 template <typename T>
@@ -50,6 +98,8 @@ void Llvm::annotateNativeSignature(T* value, GenTreeCall* call, CORINFO_SIG_INFO
     const llvm::Triple& triple = m_context->Module.getTargetTriple();
     if (triple.isWasm())
     {
+        bool isDefinition = (call == nullptr) && (declaration == nullptr);
+        extendWasmSmallInts(value, call, isDefinition ? &m_info->compMethodInfo->args : nullptr);
         return;
     }
 
@@ -98,23 +148,7 @@ void Llvm::annotateNativeSignature(T* value, GenTreeCall* call, CORINFO_SIG_INFO
                         isSysVAmd64(triple) ||
                         arm32 || ppc32 || o32 || (triple.isAArch64() && triple.isOSDarwin());
     auto extension = [extend](CorInfoType type) {
-        if (extend)
-        {
-            switch (type)
-            {
-                case CORINFO_TYPE_BYTE:
-                case CORINFO_TYPE_SHORT:
-                    return llvm::Attribute::SExt;
-                case CORINFO_TYPE_BOOL:
-                case CORINFO_TYPE_CHAR:
-                case CORINFO_TYPE_UBYTE:
-                case CORINFO_TYPE_USHORT:
-                    return llvm::Attribute::ZExt;
-                default:
-                    break;
-            }
-        }
-        return llvm::Attribute::None;
+        return extend ? getSmallIntExtension(type) : llvm::Attribute::None;
     };
 
     auto addParam = [&](unsigned index, CorInfoType type, CORINFO_CLASS_HANDLE retBuf, CORINFO_CLASS_HANDLE byRefStruct) {

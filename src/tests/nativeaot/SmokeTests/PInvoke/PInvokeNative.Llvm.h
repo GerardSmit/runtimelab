@@ -14,6 +14,20 @@ DLL_EXPORT double __cdecl SumArgs(int count, ...)
     return result;
 }
 
+// The C ABIs of WebAssembly, Unix and x86 let the callee expect small integers that are extended to 32 bits, and
+// the compiler uses it: none of these functions narrows its arguments or the result of the callback.
+DLL_EXPORT int __cdecl PackSmallIntegers(int8_t a, uint8_t b, int16_t c, uint16_t d)
+{
+    return (a == -2) + (b == 0x41) * 2 + (c / 2 == 1) * 4 + (d == 0x2345) * 8;
+}
+
+DLL_EXPORT int __cdecl CheckSmallResults(int8_t (__cdecl *a)(int), uint8_t (__cdecl *b)(int), int16_t (__cdecl *c)(int),
+    uint16_t (__cdecl *d)(int), int value)
+{
+    return (a(value) == (int8_t)value) + (b(value) == (uint8_t)value) * 2 + (c(value) == (int16_t)value) * 4 +
+        (d(value) == (uint16_t)value) * 8;
+}
+
 struct IntPair
 {
     int32_t x, y;

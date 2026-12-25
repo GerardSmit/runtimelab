@@ -793,6 +793,7 @@ private:
     void buildDivMod(GenTree* node);
     void buildRotate(GenTreeOp* node);
     void buildCast(GenTreeCast* cast);
+    void emitUnknownValue(AllocaInst* allocaInst);
     void buildLclHeap(GenTreeUnOp* lclHeap);
     void emitNativeStackOverflowCheck(Value* sizeValue);
     void emitNativeFrameOverflowCheck();
