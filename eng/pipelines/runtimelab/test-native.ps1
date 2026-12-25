@@ -79,7 +79,7 @@ try
 
     foreach ($Project in 'PInvoke', 'SharedLibrary', 'WasmThreads', 'WasmThreads/GcPollLoops',
              'Exceptions', 'UnitTests', 'Reflection', 'DynamicGenerics', 'FrameworkStrings/Baseline',
-             'StackTraceMetadata', 'Preinitialization', 'LlvmDiagnostics', 'LlvmCodegen', 'LlvmCodegen/ShadowStackStaleRoots',
+             'StackTraceMetadata', 'Preinitialization', 'StaticFieldValues', 'LlvmDiagnostics', 'LlvmCodegen', 'LlvmCodegen/ShadowStackStaleRoots',
              'LlvmCodegen/SufficientExecutionStack', 'LlvmCodegen/DefaultSort', 'LlvmCodegen/NativeExceptionUnwind',
              'LlvmCodegen/GuardedDevirtualization', 'LlvmCodegen/ThreadData', 'LlvmCodegen/RuntimeAsync')
     {
