@@ -30,6 +30,7 @@ internal static partial class Program
         FieldAccesses();
         NullChecks();
         VectorCompares();
+        VectorShuffles();
         VectorSizes();
         LoadsBeforeCollection();
         UninitializedMemory();

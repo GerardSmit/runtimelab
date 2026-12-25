@@ -931,6 +931,7 @@ Value* Llvm::buildSimdByteShuffle(GenTree* indicesNode, Value* lowerValue, Value
     {
         // PSHUFB only checks the top bit for zeroing, and ignores bits 4 to 6. Set the top bit for every index outside
         // this source's range, with an addition that saturates, then combine the disjoint halves for a two-source shuffle.
+        static_assert(byteCount == 16, "The addition must not change the low four bits of an index");
         Value* width = llvm::ConstantInt::get(indicesValue->getType(), byteCount);
         Value* bias = llvm::ConstantInt::get(indicesValue->getType(), 0x80 - byteCount);
         auto shuffle = [&](Value* source, Value* indices) {
