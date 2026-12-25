@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestExitCode>100</CLRTestExitCode>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- TODO-LLVM: on WASI, the module also imports the functions of the other WASI versions. See issue #784. -->
+    <CLRTestTargetUnsupported Condition="'$(TargetsBrowser)' != 'true'">true</CLRTestTargetUnsupported>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="KeepAllOfCoreLib.cs" />
+    <RdXmlFile Include="KeepAllOfCoreLib.rd.xml" />
+  </ItemGroup>
+</Project>
