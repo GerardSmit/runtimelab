@@ -920,7 +920,9 @@ The .NET Foundation licenses this file to you under the MIT license.
       <!-- NAOT-LLVM: JavaScript Promise Integration, for the blocking waits of WasmJspi.Browser.cs. The exports that can reach
            a wait ("main") return promises. With threads, the entry points of the threads are promising too, but only the main
            thread suspends. -->
-      <CustomLinkerArg Include="-sJSPI;--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotJspi.lib.js&quot;" Condition="'$(WasmEnableJspi)' == 'true'" />
+      <CustomLinkerArg Include="-sJSPI" Condition="'$(WasmEnableJspi)' == 'true'" />
+      <!-- NAOT-LLVM: also without JSPI, for an app that keeps all of CoreLib. The linker takes only the functions that are imported. -->
+      <CustomLinkerArg Include="--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotJspi.lib.js&quot;" />
       <CustomLinkerArg Include="-s GLOBAL_BASE=$(IlcWasmGlobalBase)" />
       <CustomLinkerArg Include="-s TOTAL_STACK=$(IlcWasmStackSize)" />
       <CustomLinkerArg Include="-s WASM_BIGINT=1" Condition="'$(WasmEnableJSBigIntIntegration)' == 'true'" />
@@ -1045,7 +1047,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <_LinkNativeLlvmInput Include="@(WasmComponentTypeWit)" />
       <_LinkNativeLlvmInput Include="$(IlcSdkPath)libStackTraceIpCanary.o" Condition="'$(_targetOS)' == 'browser'" />
       <_LinkNativeLlvmInput Include="$(IlcFrameworkNativePath)pal_random.lib.js" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true'" />
-      <_LinkNativeLlvmInput Include="$(MSBuildThisFileDirectory)NaotJspi.lib.js" Condition="'$(_targetOS)' == 'browser' and '$(WasmEnableJspi)' == 'true'" />
+      <_LinkNativeLlvmInput Include="$(MSBuildThisFileDirectory)NaotJspi.lib.js" Condition="'$(_targetOS)' == 'browser'" />
       <_LinkNativeLlvmInput Include="$(MSBuildThisFileDirectory)NaotThreads.lib.js" Condition="'$(_targetOS)' == 'browser' and '$(WasmEnableThreads)' == 'true'" />
       <_LinkNativeLlvmInput Include="@(_DotNetJsLibrary)" />
     </ItemGroup>

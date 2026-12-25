@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// Linked with "WasmEnableJspi": the imports that a blocking wait of the browser's main thread calls (see
+// Used with "WasmEnableJspi": the imports that a blocking wait of the browser's main thread calls (see
 // WasmJspi.Browser.cs). They are asynchronous, so with JSPI the engine suspends the WebAssembly stack until the
 // returned promise settles, and the event loop runs in the meantime.
 addToLibrary({

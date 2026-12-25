@@ -100,6 +100,24 @@ EXTERN_C void QCALLTYPE RhWaitForPendingFinalizers(UInt32_BOOL allowReentrantWai
     ProcessFinalizers();
 }
 
+FCIMPL0(FC_BOOL_RET, RhpCurrentThreadIsFinalizerThread)
+{
+    FC_RETURN_BOOL(g_FinalizationInProgress);
+}
+FCIMPLEND
+
+// The loop of the finalizer thread calls these. Nothing starts it here, but an app can keep it for reflection.
+EXTERN_C UInt32_BOOL QCALLTYPE RhpWaitForFinalizerRequest()
+{
+    RhFailFast();
+    return UInt32_FALSE;
+}
+
+EXTERN_C void QCALLTYPE RhpSignalFinalizationComplete(uint32_t fcount, int32_t observedFullGcCount)
+{
+    RhFailFast();
+}
+
 // Fetch next object which needs finalization or return null if we've reached the end of the list.
 FCIMPL0 (OBJECTREF, RhpGetNextFinalizableObject)
 {
