@@ -17,11 +17,12 @@ set(JIT_LLVM_SOURCES
   llvmabi.cpp
   llvmcodegen.cpp
   llvminline.cpp
+  llvminlinepolicy.cpp
   llvmdebuginfo.cpp
   llvmsimd.cpp
 )
 set_source_files_properties(llvmconsole.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
-set(JIT_LLVM_HEADERS llvmconsole.h llvm.h llvmabi.h llvmcodegeninterface.h llvmjitassert.h llvmtypes.h targetllvm.h)
+set(JIT_LLVM_HEADERS llvmconsole.h llvm.h llvmabi.h llvmcodegeninterface.h llvminlinepolicy.h llvmjitassert.h llvmtypes.h targetllvm.h)
 convert_to_absolute_path(JIT_LLVM_SOURCES ${JIT_LLVM_SOURCES})
 convert_to_absolute_path(JIT_LLVM_HEADERS ${JIT_LLVM_HEADERS})
 
