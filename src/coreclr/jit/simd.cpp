@@ -328,7 +328,9 @@ var_types Compiler::getBaseTypeAndSizeOfSIMDType(CORINFO_CLASS_HANDLE typeHnd, u
                         // length) our size can disagree with the VM's. Treat it as a regular struct then,
                         // keeping every size query consistent with the VM rather than emitting SIMD codegen
                         // against a mismatched size.
+#ifndef TARGET_LLVM // NAOT-LLVM: Vector<T> has 32 or 64 bytes with AVX2 or AVX-512. It is a regular struct then, too.
                         if (!info.compMatchedVM)
+#endif
                         {
                             if (size != info.compCompHnd->getClassSize(typeHnd))
                             {

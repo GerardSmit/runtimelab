@@ -16,6 +16,7 @@
     <Compile Include="FieldAccesses.cs" />
     <Compile Include="NullChecks.cs" />
     <Compile Include="VectorCompares.cs" />
+    <Compile Include="VectorSizes.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="LlvmCodegen.IL.ilproj" />
