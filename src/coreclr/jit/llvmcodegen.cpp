@@ -1219,7 +1219,6 @@ static Function* splitEarlyExits(Function* llvmFunc)
         llvm::BasicBlock* pred = exit.Branch->getParent();
         llvm::BasicBlock* copy = llvm::BasicBlock::Create(context, "exit", llvmFunc);
         llvm::ValueToValueMapTy map;
-        exit.Branch->setSuccessor(exit.SuccessorIndex, copy);
         for (llvm::BasicBlock* block : exit.Blocks)
         {
             for (Instruction& inst : *block)
@@ -1241,6 +1240,7 @@ static Function* splitEarlyExits(Function* llvmFunc)
             pred = block;
         }
         exit.Blocks.front()->removePredecessor(exit.Branch->getParent());
+        exit.Branch->setSuccessor(exit.SuccessorIndex, copy);
         testSet.insert(copy);
     }
     llvm::EliminateUnreachableBlocks(*llvmFunc);
