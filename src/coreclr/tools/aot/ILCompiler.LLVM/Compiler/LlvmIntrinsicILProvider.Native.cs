@@ -90,8 +90,9 @@ namespace ILCompiler
             protected override int CompareToImpl(MethodDesc other, TypeSystemComparer comparer) =>
                 comparer.Compare(_method, ((IntrinsicMarker)other)._method);
 
+            // TypePreinit does not know "not", so it leaves a static constructor that needs the result to the runtime.
             public override MethodIL EmitIL() =>
-                new ILStubMethodIL(this, [(byte)ILOpcode.ret], [], null);
+                new ILStubMethodIL(this, [(byte)ILOpcode.ldc_i4_0, (byte)ILOpcode.not, (byte)ILOpcode.pop, (byte)ILOpcode.ret], [], null);
         }
 
         private MethodIL EmitSveIsSupported(MethodDesc method)

@@ -133,27 +133,187 @@ static void requireVectorFeatures(llvm::Function* function, unsigned width)
     addTargetFeatures(function, features);
 }
 
-static llvm::Value* lowerVectorOperator(llvm::IRBuilder<>& builder, llvm::StringRef name, llvm::ArrayRef<llvm::Value*> args)
+// Truncate floats to integers, with NaN as zero and values out of range as the nearest integer. See
+// "buildX86ConvertToInt32Saturate", which does the same for vectors of 16 bytes.
+static llvm::Value* convertToInt32Saturate(llvm::IRBuilder<>& builder, llvm::Value* value, bool isUnsigned)
 {
     using namespace llvm;
-    auto [op, parameters] = name.split('_');
-    StringRef lane = parameters.split('_').first;
+    Type* floatType = value->getType();
+    auto* intType = VectorType::getInteger(cast<VectorType>(floatType));
+    if (floatType->getPrimitiveSizeInBits() != 256)
+        return builder.CreateIntrinsic(isUnsigned ? Intrinsic::fptoui_sat : Intrinsic::fptosi_sat, {intType, floatType}, {value});
+
+    auto convert = [&](Value* floats) { return builder.CreateIntrinsic(Intrinsic::x86_avx_cvtt_ps2dq_256, {}, {floats}); };
+    auto mask = [&](Value* condition) { return builder.CreateSExt(condition, intType); };
+    Value* twoTo31 = ConstantFP::get(floatType, 2147483648.0);
+    if (!isUnsigned)
+    {
+        Value* converted = builder.CreateXor(convert(value), mask(builder.CreateFCmpOGE(value, twoTo31)));
+        return builder.CreateAnd(converted, mask(builder.CreateFCmpORD(value, value)));
+    }
+    Value* zero = Constant::getNullValue(floatType);
+    Value* positive = builder.CreateSelect(builder.CreateFCmpOGT(value, zero), value, zero);
+    Value* low = convert(positive);
+    Value* high = convert(builder.CreateFSub(positive, twoTo31));
+    Value* converted = builder.CreateOr(low, builder.CreateAnd(high, builder.CreateAShr(low, 31)));
+    return builder.CreateOr(converted, mask(builder.CreateFCmpOGE(positive, ConstantFP::get(floatType, 4294967296.0))));
+}
+
+// Lower a method of Vector<T>, Vector256 or Vector512 (and a Vector64 operator on consoles) to an operation on a whole
+// vector. "name" is the method and its parameter types, such as "op_LeftShift_V256Int32_Int32". The first argument is
+// the address of the result, and the others are the addresses of the parameters. "IsVectorMethod" in ILC has to
+// accept the method, too.
+static llvm::Value* lowerVectorMethod(llvm::IRBuilder<>& builder, llvm::StringRef name, llvm::ArrayRef<llvm::Value*> args)
+{
+    using namespace llvm;
+    name.consume_front("op_");
+    StringRef op, parameters, lane, others;
+    std::tie(op, parameters) = name.split('_');
+    std::tie(lane, others) = parameters.split('_');
     unsigned width = lane.consume_front("V64") ? 64 : lane.consume_front("V256") ? 256 : lane.consume_front("V512") ? 512 : 0;
-    if (width == 0 || args.size() != 3)
+    if (width == 0 || args.size() < 2)
         return nullptr;
+    Function* function = builder.GetInsertBlock()->getParent();
     if (width > 64)
-        requireVectorFeatures(builder.GetInsertBlock()->getParent(), width);
+        requireVectorFeatures(function, width);
     Type* element = (lane == "IntPtr" || lane == "UIntPtr")
                         ? builder.getIntPtrTy(builder.GetInsertBlock()->getModule()->getDataLayout())
                         : llvmavx::Arguments::elementType(builder, lane);
     if (element == nullptr)
         return nullptr;
+
     bool floating = element->isFloatingPointTy();
-    if (op == "BitwiseAnd" || op == "BitwiseOr" || op == "ExclusiveOr")
-        element = builder.getIntNTy(element->getScalarSizeInBits());
-    auto* type = FixedVectorType::get(element, width / element->getScalarSizeInBits());
-    Value* left = builder.CreateAlignedLoad(type, args[1], Align(1));
-    Value* right = builder.CreateAlignedLoad(type, args[2], Align(1));
+    bool isUnsigned = lane == "Byte" || lane.starts_with("U");
+    unsigned laneBits = element->getScalarSizeInBits();
+    unsigned lanes = width / laneBits;
+    auto* type = FixedVectorType::get(element, lanes);
+    auto* bitsType = FixedVectorType::get(builder.getIntNTy(laneBits), lanes);
+
+    auto load = [&](unsigned index, Type* as) -> Value* { return builder.CreateAlignedLoad(as, args[index], Align(1)); };
+    auto store = [&](Value* value) { return builder.CreateAlignedStore(value, args[0], Align(1)); };
+    if (op == "BitwiseAnd" || op == "BitwiseOr" || op == "ExclusiveOr" || op == "OnesComplement" || op == "AndNot" ||
+        op == "ConditionalSelect" || op.ends_with("Shift"))
+    {
+        Value* left = load(1, bitsType);
+        if (op == "OnesComplement")
+            return store(builder.CreateNot(left));
+        if (op.ends_with("Shift"))
+        {
+            Value* count = builder.CreateAnd(load(2, builder.getInt32Ty()), laneBits - 1);
+            count = builder.CreateVectorSplat(lanes, builder.CreateIntCast(count, bitsType->getElementType(), false));
+            return store(op == "LeftShift" ? builder.CreateShl(left, count) :
+                         op == "RightShift" && !isUnsigned ? builder.CreateAShr(left, count) : builder.CreateLShr(left, count));
+        }
+        Value* right = load(2, bitsType);
+        if (op == "ConditionalSelect")
+            return store(builder.CreateOr(builder.CreateAnd(right, left), builder.CreateAnd(load(3, bitsType), builder.CreateNot(left))));
+        return store(op == "BitwiseAnd" ? builder.CreateAnd(left, right) :
+                     op == "BitwiseOr" ? builder.CreateOr(left, right) :
+                     op == "ExclusiveOr" ? builder.CreateXor(left, right) : builder.CreateAnd(left, builder.CreateNot(right)));
+    }
+
+    Value* left = load(1, type);
+    if (args.size() == 2)
+    {
+        if (op == "Abs")
+            return store(floating ? builder.CreateUnaryIntrinsic(Intrinsic::fabs, left) :
+                         isUnsigned ? left : builder.CreateBinaryIntrinsic(Intrinsic::abs, left, builder.getFalse()));
+        if (op == "Sum")
+        {
+            if (!floating)
+                return store(builder.CreateAddReduce(left));
+            // The order of the additions decides how the result is rounded. RyuJIT uses this one, for all vector sizes.
+            for (unsigned stride = 1; stride < lanes; stride *= 2)
+            {
+                SmallVector<int, 16> swapped;
+                for (unsigned index = 0; index < lanes; index++)
+                    swapped.push_back(index ^ stride);
+                left = builder.CreateFAdd(left, builder.CreateShuffleVector(left, swapped));
+            }
+            return store(builder.CreateExtractElement(left, uint64_t(0)));
+        }
+        if (op == "ExtractMostSignificantBits")
+        {
+            Value* bits = builder.CreateICmpSLT(builder.CreateBitCast(left, bitsType), Constant::getNullValue(bitsType));
+            return store(builder.CreateZExtOrTrunc(builder.CreateBitCast(bits, builder.getIntNTy(lanes)),
+                                                   builder.getIntNTy(width == 512 ? 64 : 32)));
+        }
+        if (op == "WidenLower" || op == "WidenUpper")
+        {
+            SmallVector<int, 32> half;
+            for (unsigned index = 0; index < lanes / 2; index++)
+                half.push_back(index + (op == "WidenUpper" ? lanes / 2 : 0));
+            left = builder.CreateShuffleVector(left, half);
+            auto* wide = FixedVectorType::get(floating ? builder.getDoubleTy() : builder.getIntNTy(laneBits * 2), lanes / 2);
+            return store(floating ? builder.CreateFPExt(left, wide) : builder.CreateIntCast(left, wide, !isUnsigned));
+        }
+        if (op == "ConvertToSingle" && laneBits == 32 && !floating)
+        {
+            auto* floats = FixedVectorType::get(builder.getFloatTy(), lanes);
+            return store(isUnsigned ? builder.CreateUIToFP(left, floats) : builder.CreateSIToFP(left, floats));
+        }
+        if ((op == "ConvertToInt32" || op == "ConvertToUInt32") && element->isFloatTy())
+            return store(convertToInt32Saturate(builder, left, op == "ConvertToUInt32"));
+        Intrinsic::ID rounding = op == "Floor" ? Intrinsic::floor : op == "Ceiling" ? Intrinsic::ceil :
+                                 op == "Truncate" ? Intrinsic::trunc : op == "Round" ? Intrinsic::roundeven :
+                                 op == "Sqrt" || op == "SquareRoot" ? Intrinsic::sqrt : Intrinsic::not_intrinsic;
+        return rounding != Intrinsic::not_intrinsic && floating ? store(builder.CreateUnaryIntrinsic(rounding, left)) : nullptr;
+    }
+
+    // The second operand of a multiplication or division can be one value for all elements.
+    Value* right = others.starts_with("V") ? load(2, type) : builder.CreateVectorSplat(lanes, load(2, element));
+    if (op == "FusedMultiplyAdd" || op == "MultiplyAddEstimate")
+    {
+        addTargetFeatures(function, "+fma");
+        return store(builder.CreateIntrinsic(Intrinsic::fma, {type}, {left, right, load(3, type)}));
+    }
+    if (op == "Narrow" || op == "NarrowWithSaturation")
+    {
+        auto narrow = [&](Value* value) -> Value* {
+            if (floating)
+                return builder.CreateFPTrunc(value, FixedVectorType::get(builder.getFloatTy(), lanes));
+            if (op == "NarrowWithSaturation")
+            {
+                APInt max = isUnsigned ? APInt::getMaxValue(laneBits / 2) : APInt::getSignedMaxValue(laneBits / 2);
+                max = max.zext(laneBits);
+                value = builder.CreateBinaryIntrinsic(isUnsigned ? Intrinsic::umin : Intrinsic::smin, value, ConstantInt::get(type, max));
+                if (!isUnsigned)
+                    value = builder.CreateBinaryIntrinsic(Intrinsic::smax, value, ConstantInt::get(type, ~max));
+            }
+            return builder.CreateTrunc(value, FixedVectorType::get(builder.getIntNTy(laneBits / 2), lanes));
+        };
+        SmallVector<int, 64> both;
+        for (unsigned index = 0; index < 2 * lanes; index++)
+            both.push_back(index);
+        return store(builder.CreateShuffleVector(narrow(left), narrow(right), both));
+    }
+
+    bool all = op.consume_back("All");
+    bool any = !all && op.consume_back("Any");
+    // The operators == and != are true for whole vectors.
+    bool negate = op == "Inequality";
+    all |= op == "Equality" || negate;
+    CmpInst::Predicate predicate = CmpInst::BAD_ICMP_PREDICATE;
+    if (op == "Equals" || op == "Equality" || op == "Inequality")
+        predicate = floating ? CmpInst::FCMP_OEQ : CmpInst::ICMP_EQ;
+    else if (op == "GreaterThan")
+        predicate = floating ? CmpInst::FCMP_OGT : isUnsigned ? CmpInst::ICMP_UGT : CmpInst::ICMP_SGT;
+    else if (op == "GreaterThanOrEqual")
+        predicate = floating ? CmpInst::FCMP_OGE : isUnsigned ? CmpInst::ICMP_UGE : CmpInst::ICMP_SGE;
+    else if (op == "LessThan")
+        predicate = floating ? CmpInst::FCMP_OLT : isUnsigned ? CmpInst::ICMP_ULT : CmpInst::ICMP_SLT;
+    else if (op == "LessThanOrEqual")
+        predicate = floating ? CmpInst::FCMP_OLE : isUnsigned ? CmpInst::ICMP_ULE : CmpInst::ICMP_SLE;
+    if (predicate != CmpInst::BAD_ICMP_PREDICATE)
+    {
+        Value* lanesMatch = builder.CreateCmp(predicate, left, right);
+        if (!all && !any)
+            return store(builder.CreateSExt(lanesMatch, bitsType));
+        Value* mask = builder.CreateBitCast(lanesMatch, builder.getIntNTy(lanes));
+        Value* matches = all ? builder.CreateICmpEQ(mask, Constant::getAllOnesValue(mask->getType())) : builder.CreateIsNotNull(mask);
+        return store(builder.CreateZExt(negate ? builder.CreateNot(matches) : matches, builder.getInt8Ty()));
+    }
+
     Value* result;
     if (op == "Addition")
         result = floating ? builder.CreateFAdd(left, right) : builder.CreateAdd(left, right);
@@ -163,12 +323,14 @@ static llvm::Value* lowerVectorOperator(llvm::IRBuilder<>& builder, llvm::String
         result = floating ? builder.CreateFMul(left, right) : builder.CreateMul(left, right);
     else if (op == "Division" && floating)
         result = builder.CreateFDiv(left, right);
-    else if (op == "BitwiseAnd")
-        result = builder.CreateAnd(left, right);
-    else if (op == "BitwiseOr")
-        result = builder.CreateOr(left, right);
-    else if (op == "ExclusiveOr")
-        result = builder.CreateXor(left, right);
+    else if ((op == "Max" || op == "MaxNative") && !floating)
+        result = builder.CreateBinaryIntrinsic(isUnsigned ? Intrinsic::umax : Intrinsic::smax, left, right);
+    else if ((op == "Min" || op == "MinNative") && !floating)
+        result = builder.CreateBinaryIntrinsic(isUnsigned ? Intrinsic::umin : Intrinsic::smin, left, right);
+    else if (op == "MaxNative")
+        result = builder.CreateSelect(builder.CreateFCmpOGT(left, right), left, right);
+    else if (op == "MinNative")
+        result = builder.CreateSelect(builder.CreateFCmpOLT(left, right), left, right);
     else
         return nullptr;
     if (width == 64 && floating && GetConsoleCpu(builder.GetInsertBlock()->getModule()->getTargetTriple()) == ConsoleCpu::PowerPC750)
@@ -176,7 +338,7 @@ static llvm::Value* lowerVectorOperator(llvm::IRBuilder<>& builder, llvm::String
         if (auto* binary = dyn_cast<BinaryOperator>(result))
             binary->setMetadata("naot.paired", MDNode::get(binary->getContext(), {}));
     }
-    return builder.CreateAlignedStore(result, args[0], Align(1));
+    return store(result);
 }
 
 // Consume ILC markers before emitting the call, including in address-taken wrappers.
@@ -220,8 +382,8 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             storage.push_back(_builder.CreateIntToPtr(arg, _builder.getPtrTy()));
 
         Value* result = nullptr;
-        if (name.consume_front("Vector_op_"))
-            result = lowerVectorOperator(_builder, name, storage);
+        if (name.consume_front("Vector_") || name.consume_front("Vector256_") || name.consume_front("Vector512_"))
+            result = lowerVectorMethod(_builder, name, storage);
         else if (triple.isAArch64() && name.consume_front("ArmBase_"))
         {
             name.consume_front("Arm64_");
