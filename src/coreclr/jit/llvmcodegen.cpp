@@ -7785,6 +7785,13 @@ void Llvm::displayValue(Value* value)
 
 void Llvm::displayValue(llvm::DbgRecord* record)
 {
+    // LLVM cannot print a record at the end of a block that has no terminator yet.
+    if (record->getInstruction() == nullptr)
+    {
+        printf("  debug record at the end of the block\n");
+        return;
+    }
+
     record->print(llvm::outs());
     printf("\n");
 }
