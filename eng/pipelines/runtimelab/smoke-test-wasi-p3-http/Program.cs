@@ -33,6 +33,7 @@ internal static class Program
         await TestSocketClient(int.Parse(args[1]));
         await TestSocketIPv6();
         await TestSocketServer();
+        await TestSocketDatagrams(int.Parse(args[3]));
         // Last: run.mjs checks that all of it arrived, also after the application has ended.
         await TestSocketSendAndExit(int.Parse(args[2]));
 
@@ -347,6 +348,90 @@ internal static class Program
         await client.GetStream().WriteAsync(new byte[] { 1 });
         Check(await server.GetStream().ReadAsync(new byte[1]) == 1, "The data over IPv6");
         Console.WriteLine("Socket over IPv6: OK");
+    }
+
+    // UDP sockets are wasi:sockets 0.3 too. The server is the echo server of run.mjs.
+    private static async Task TestSocketDatagrams(int port)
+    {
+        var echo = new IPEndPoint(IPAddress.Loopback, port);
+        // Something else of preview 3 is pending: the answers must not wait for a timer of the event loop then.
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        Task<TcpClient> accept = listener.AcceptTcpClientAsync();
+
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+        await socket.ConnectAsync(echo);
+        Check(echo.Equals(socket.RemoteEndPoint) && ((IPEndPoint)socket.LocalEndPoint!).Port != 0, "The end points of a connected UDP socket");
+        byte[] received = new byte[100];
+        const int Count = 200;
+        long start = Stopwatch.GetTimestamp();
+        for (int i = 0; i < Count; i++)
+        {
+            await socket.SendAsync(new byte[] { 1, 2, 3 });
+            Check(await socket.ReceiveAsync(received) == 3 && received[2] == 3, "The answer to a datagram");
+        }
+        TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
+        Check(elapsed < TimeSpan.FromSeconds(1.5), $"{Count} UDP round trips took {elapsed}");
+
+        // A datagram is read as a whole: what does not fit is lost. An empty one is a datagram too.
+        await socket.SendAsync(new byte[] { 4, 5, 6 });
+        await socket.SendAsync(Array.Empty<byte>());
+        await socket.SendAsync(new byte[] { 7 });
+        Check(await socket.ReceiveAsync(received.AsMemory(0, 1)) == 1 && received[0] == 4, "The truncated datagram");
+        Check(await socket.ReceiveAsync(received) == 0, "The empty datagram");
+        while (socket.Available == 0)
+        {
+            await Task.Delay(1);
+        }
+        Check(socket.Available == 1 && socket.Poll(0, SelectMode.SelectRead), "The datagram that is waiting");
+        Check(await socket.ReceiveAsync(received, SocketFlags.Peek) == 1 && await socket.ReceiveAsync(received) == 1 && received[0] == 7, "The peeked datagram");
+
+        // A datagram that arrives after its receive was cancelled goes to the next one.
+        using (var source = new CancellationTokenSource(50))
+        {
+            try
+            {
+                await socket.ReceiveAsync(received, source.Token);
+                Check(false, "A UDP receive without a datagram completed");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+        await socket.SendAsync(new byte[] { 8 });
+        Check(await socket.ReceiveAsync(received) == 1 && received[0] == 8, "The datagram after a cancelled receive");
+        socket.Ttl = 12;
+        Check(socket.Ttl == 12, "The TTL of a UDP socket");
+
+        // Not connected: each datagram has its address.
+        using var client = new UdpClient(AddressFamily.InterNetwork);
+        await client.SendAsync(new byte[] { 9, 10 }, echo);
+        UdpReceiveResult answer = await client.ReceiveAsync();
+        Check(answer.Buffer.AsSpan().SequenceEqual(new byte[] { 9, 10 }) && answer.RemoteEndPoint.Equals(echo), $"The answer from {answer.RemoteEndPoint}");
+
+        using var receiver = new UdpClient(new IPEndPoint(IPAddress.IPv6Loopback, 0));
+        using var sender = new UdpClient(new IPEndPoint(IPAddress.IPv6Loopback, 0));
+        Task<UdpReceiveResult> datagram = receiver.ReceiveAsync();
+        await sender.SendAsync(new byte[] { 11 }, (IPEndPoint)receiver.Client.LocalEndPoint!);
+        UdpReceiveResult result = await datagram;
+        Check(result.Buffer is [11] && result.RemoteEndPoint.Equals(sender.Client.LocalEndPoint), $"The datagram over IPv6 from {result.RemoteEndPoint}");
+
+        // Closing ends a receive that waits.
+        datagram = receiver.ReceiveAsync();
+        receiver.Dispose();
+        try
+        {
+            await datagram;
+            Check(false, "A receive on a closed UDP socket completed");
+        }
+        catch (SocketException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        Check(!accept.IsCompleted, "The pending accept");
+        Console.WriteLine($"UDP sockets: OK ({elapsed.TotalMilliseconds / Count:F2} ms)");
     }
 
     // Binding, listening and accepting are wasi:sockets 0.3 too.

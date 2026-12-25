@@ -6,7 +6,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 
 // The socket functions of "Interop.Sys" for WASI, in place of the files in Common, with the same names and signatures.
-// On preview 2 they call the native functions. On preview 3 (WasiVersion=p3) a TCP socket is a descriptor that
+// On preview 2 they call the native functions. On preview 3 (WasiVersion=p3) a TCP or UDP socket is a descriptor that
 // WasiPreview3Socket implements over wasi:sockets 0.3, and only the other descriptors are the ones of the C library. The
 // compiler removes the preview 3 calls elsewhere, through the feature switch of WasiPreview3Socket.IsSupported.
 internal static partial class Interop
@@ -32,7 +32,7 @@ internal static partial class Interop
 
         internal static Error Socket(int addressFamily, int socketType, int protocolType, IntPtr* socket) =>
             WasiPreview3Socket.IsSupported && WasiPreview3Socket.Handles(addressFamily, socketType, protocolType) ?
-                WasiPreview3Socket.Create((AddressFamily)addressFamily, socket) :
+                WasiPreview3Socket.Create((AddressFamily)addressFamily, (SocketType)socketType, socket) :
                 NativeSocket(addressFamily, socketType, protocolType, socket);
 
         internal static int Close(IntPtr fd) =>
@@ -132,8 +132,8 @@ internal static partial class Interop
             if (WasiPreview3Socket.IsSupported && WasiPreview3Socket.TryGet(socket, out WasiPreview3Socket? p3))
             {
                 addressFamily = p3.AddressFamily;
-                socketType = SocketType.Stream;
-                protocolType = ProtocolType.Tcp;
+                socketType = p3.SocketType;
+                protocolType = p3.IsDatagram ? ProtocolType.Udp : ProtocolType.Tcp;
                 isListening = p3.IsListening;
                 return Error.SUCCESS;
             }

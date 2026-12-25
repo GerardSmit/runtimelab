@@ -340,6 +340,7 @@
     <Compile Remove="$(CommonPath)Interop\Unix\System.Native\Interop.Socket.cs" />
     <Compile Include="System\Net\Sockets\Interop.Sys.Wasi.Llvm.cs" />
     <Compile Include="System\Net\Sockets\WasiPreview3Socket.Llvm.cs" />
+    <Compile Include="System\Net\Sockets\WasiPreview3Socket.Udp.Llvm.cs" />
     <Compile Include="System\Net\Sockets\WasiPreview3Socket.Imports.Llvm.cs" />
     <Compile Include="$(CoreClrProjectRoot)nativeaot\Wasi\WasiAsync.cs" Link="System\Net\Sockets\WasiAsync.cs" />
   </ItemGroup>
