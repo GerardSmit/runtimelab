@@ -390,7 +390,7 @@ static Value* splitAddressOffset(Value* address, int64_t* offset, const llvm::Da
 //    proves that the address is mapped, so below the reserved top of the address space, and the small step
 //    cannot wrap around;
 //  - so is an address that has been read or written plus an offset that cannot be negative and has a small upper
-//    bound, like a 16-bit count times the element size;
+//    bound, like a 16-bit count times the element size, or a length that the code has compared with a small constant;
 //  - and so is a phi of such addresses, like the pointer of a loop that starts in an object and moves up from
 //    there by small steps, reading on the way;
 //  - the value of a shadow frame slot just stored in the same block is the value stored;
@@ -417,6 +417,9 @@ class ProvenAddressChecks
     llvm::DenseMap<Value*, llvm::SmallVector<llvm::BasicBlock*, 2>> m_checked;
     // The accesses through each base address, at a small nonnegative offset.
     llvm::DenseMap<Value*, llvm::SmallVector<Instruction*, 4>> m_accesses;
+    // The ranges of integers, from the branches on the way to a point.
+    llvm::AssumptionCache m_assumptions;
+    llvm::LazyValueInfo m_ranges;
     // Whether each value was proved to be above the null region. Phis under evaluation are assumed to be.
     llvm::DenseMap<Value*, bool> m_above;
     llvm::SmallVector<Value*, 16> m_aboveOrder;
@@ -505,8 +508,9 @@ class ProvenAddressChecks
             if (base == nullptr)
                 return (total < VARIABLE_OFFSET_LIMIT) && isAccessedBefore(value, point);
 
-            llvm::KnownBits known = llvm::computeKnownBits(index, m_layout);
-            llvm::APInt largest = known.getMaxValue();
+            llvm::APInt largest = llvm::computeKnownBits(index, m_layout).getMaxValue();
+            if (largest.uge(VARIABLE_OFFSET_LIMIT / std::max<uint64_t>(scale, 1)))
+                largest = m_ranges.getConstantRange(index, point, /* UndefAllowed */ false).getUnsignedMax();
             if (largest.getActiveBits() + llvm::Log2_64_Ceil(scale) > 61)
                 return false;
             total += largest.getZExtValue() * scale;
@@ -695,7 +699,7 @@ class ProvenAddressChecks
 public:
     ProvenAddressChecks(Function* function, Value* shadowStack)
         : m_function(function), m_shadowStack(shadowStack), m_layout(function->getDataLayout()),
-          m_dominators(*function)
+          m_dominators(*function), m_assumptions(*function), m_ranges(&m_assumptions, &m_layout)
     {
         for (llvm::BasicBlock& block : *function)
         {
@@ -776,7 +780,7 @@ public:
                 continue;
 
             auto* branch = llvm::cast<llvm::BranchInst>(block.getTerminator());
-            if (isAboveAt(test->getOperand(0), branch))
+            if (isAboveAt(test->getOperand(0), branch) || isBoundedOffsetFromAccess(test->getOperand(0), branch))
             {
                 removable.push_back(branch);
             }
