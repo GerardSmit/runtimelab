@@ -5124,14 +5124,21 @@ void Llvm::buildStoreBlk(GenTreeBlk* blockOp)
     {
         memmoveMinSize = (memmoveMinSize == 0) ? 64 : memmoveMinSize;
     }
+    bool useMemmove = (memmoveMinSize != 0) && (layout->GetSize() >= memmoveMinSize);
+    if (isWasm() && (memmoveMinSize == 0) && (layout->GetSize() > 1))
+    {
+        // Otherwise a copy has a load and a store for each field. LLVM uses the widest loads and stores instead, if that
+        // takes at most this many stores ("MaxStoresPerMemmove"), and else the slower "memory.copy".
+        unsigned maxStores = (_compiler->opts.compCodeOpt == Compiler::SMALL_CODE) ? 4 : 8;
+        useMemmove = (layout->GetSize() / 8) + BitOperations::PopCount(layout->GetSize() % 8) <= maxStores;
+    }
     // The address computation may sit between the load and the store, but nothing that touches memory.
     while ((previous != nullptr) && (previous != dataValue) && !previous->mayReadOrWriteMemory() &&
            !previous->isTerminator())
     {
         previous = previous->getPrevNode();
     }
-    if (!isVolatile && (memmoveMinSize != 0) && layout->GetSize() >= memmoveMinSize && !layout->HasGCPtr() &&
-        dataValue == previous)
+    if (!isVolatile && useMemmove && !layout->HasGCPtr() && dataValue == previous)
     {
         auto* load = llvm::dyn_cast<llvm::LoadInst>(dataValue);
         if (load != nullptr && load->isSimple() && load->use_empty() &&
@@ -5872,25 +5879,89 @@ Value* Llvm::consumeAddressAndEmitNullCheck(GenTreeIndir* indir)
         }
     }
 
+    if (offset == 0)
+    {
+        return foldWasmAccessOffset(addrValue);
+    }
+
     addrValue = gepOrAddrInBounds(addrValue, offset);
     return addrValue;
 }
 
+//------------------------------------------------------------------------
+// foldWasmAccessOffset: Let a WebAssembly load or store add the offset.
+//
+// Arguments:
+//    addrValue - The address of an access, after its null check
+//
+// Return Value:
+//    The same address, for use by the access only.
+//
+// Notes:
+//    The offset of a WebAssembly instruction does not wrap, so LLVM uses it
+//    only for an addition that is known not to wrap. This one is not: if a
+//    small offset wrapped, the address would be in the null region, and the
+//    null check would have failed. LLVM can only be told that for this use
+//    of the address, as others, like the check itself, may see any value.
+//
+Value* Llvm::foldWasmAccessOffset(Value* addrValue)
+{
+    if (!isWasm() || _compiler->opts.OptimizationDisabled())
+    {
+        return addrValue;
+    }
+
+    Value* baseValue;
+    llvm::APInt offset(TARGET_POINTER_BITS, 0);
+    if (auto* gep = llvm::dyn_cast<llvm::GetElementPtrInst>(addrValue))
+    {
+        baseValue = gep->getPointerOperand();
+        if (gep->isInBounds() || !gep->accumulateConstantOffset(m_context->Module.getDataLayout(), offset))
+        {
+            return addrValue;
+        }
+    }
+    else
+    {
+        // The address of a virtual method table slot is a native integer.
+        auto* cast = llvm::dyn_cast<llvm::IntToPtrInst>(addrValue);
+        auto* add = (cast != nullptr) ? llvm::dyn_cast<llvm::BinaryOperator>(cast->getOperand(0)) : nullptr;
+        auto* addend = ((add != nullptr) && (add->getOpcode() == Instruction::Add))
+                           ? llvm::dyn_cast<llvm::ConstantInt>(add->getOperand(1)) : nullptr;
+        if (addend == nullptr)
+        {
+            return addrValue;
+        }
+        baseValue = add->getOperand(0);
+        offset = addend->getValue();
+    }
+
+    if (offset.isZero() || offset.ugt(_compiler->compMaxUncheckedOffsetForNullObject))
+    {
+        return addrValue;
+    }
+
+    if (!baseValue->getType()->isPointerTy())
+    {
+        baseValue = _builder.CreateIntToPtr(baseValue, getPtrLlvmType());
+    }
+    return _builder.CreateGEP(_builder.getInt8Ty(), baseValue, _builder.getInt(offset), "",
+                              llvm::GEPNoWrapFlags::noUnsignedWrap());
+}
+
 void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenTree* indir))
 {
-    // NAOT-LLVM: The address of a symbol, or of an offset into one, is never null, but LLVM cannot tell, as the
-    // address of a symbol is only known at link time. Each such check would stay in the code.
-    if (!isWasm())
+    // NAOT-LLVM: The address of a symbol or a local, or of an offset into one, is never null, but LLVM cannot tell. The
+    // address of a symbol is only known at link time, and the check also covers the null region. Each such check would
+    // stay in the code. On WebAssembly, the data starts at the end of the null region ("IlcWasmGlobalBase").
+    Value* base = addrValue;
+    while (auto* gep = llvm::dyn_cast<llvm::GEPOperator>(base))
     {
-        Value* base = addrValue;
-        while (auto* gep = llvm::dyn_cast<llvm::GEPOperator>(base))
-        {
-            base = gep->getPointerOperand();
-        }
-        if (llvm::isa<llvm::GlobalValue>(base))
-        {
-            return;
-        }
+        base = gep->getPointerOperand();
+    }
+    if (llvm::isa<llvm::GlobalValue, AllocaInst>(base))
+    {
+        return;
     }
 
     // The frontend's contract with the backend is that it will not insert null checks for accesses which
@@ -6090,6 +6161,14 @@ bool Llvm::isAddressNullOrValid(GenTree* addr)
         return true;
     }
 
+    // Transient byrefs aren't stored to memory either. The exception is a local that lives on the shadow stack: its
+    // reloads aren't recorded as heap accesses.
+    if (addr->OperIs(GT_IND) && addr->TypeIs(TYP_BYREF))
+    {
+        LlvmMemoryRegion region;
+        return m_indirRegions.Lookup(addr, &region) && (region == LlvmMemoryRegion::Heap);
+    }
+
     return false;
 }
 
@@ -6232,7 +6311,7 @@ void Llvm::storeObjAtAddress(
             {
                 unsigned offset = static_cast<unsigned>(dataLayout->getElementOffset(llvmFieldIndex).getFixedValue());
                 Value* fieldValue = _builder.CreateExtractValue(data, llvmFieldIndex);
-                Value* address = gepOrAddr(baseAddress, offset);
+                Value* address = gepOrAddrInBounds(baseAddress, offset);
                 _builder.CreateAlignedStore(fieldValue, address, llvm::commonAlignment(alignment, offset), isVolatile);
             }
         }
@@ -6267,7 +6346,7 @@ void Llvm::storeObjAtAddress(
             if ((llvmFieldOffset != fieldOffset) ||
                 ((i + 1 < fieldCount) && (structDesc->getFieldDesc(i + 1).getFieldOffset() < llvmFieldEnd)))
             {
-                Value* llvmFieldAddress = gepOrAddr(baseAddress, llvmFieldOffset);
+                Value* llvmFieldAddress = gepOrAddrInBounds(baseAddress, llvmFieldOffset);
                 _builder.CreateAlignedStore(fieldData, llvmFieldAddress,
                                             llvm::commonAlignment(alignment, llvmFieldOffset), isVolatile);
                 continue;
@@ -6284,7 +6363,7 @@ void Llvm::storeObjAtAddress(
             fieldData = data;
         }
 
-        Value* address = gepOrAddr(baseAddress, fieldOffset);
+        Value* address = gepOrAddrInBounds(baseAddress, fieldOffset);
         if (fieldData->getType()->isStructTy())
         {
             assert(fieldDesc.getClassHandle() != NO_CLASS_HANDLE);
@@ -6328,7 +6407,7 @@ void Llvm::storeObjAtAddress(
     {
         if (layout->IsGCRef(slot) && !slotsStored[slot])
         {
-            Value* address = gepOrAddr(baseAddress, slot * TARGET_POINTER_SIZE);
+            Value* address = gepOrAddrInBounds(baseAddress, slot * TARGET_POINTER_SIZE);
             Value* refValue = _builder.CreateAlignedLoad(getPtrLlvmType(), address, llvm::Align(TARGET_POINTER_SIZE), isVolatile);
             emitHelperCall(CORINFO_HELP_CHECKED_ASSIGN_REF, {address, refValue});
         }

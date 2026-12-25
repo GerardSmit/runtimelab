@@ -2281,7 +2281,8 @@ namespace Internal.JitInterface
                         // NAOT-LLVM: a loop needs to check only once for a constructor that may run early.
                         MergeStaticConstructorCheck(field, ref fieldAccessor, ref fieldFlags, ref pResult->helper, ref helperId);
                     }
-                    else if (!_compilation.HasLazyStaticConstructor(field.OwningType))
+                    // NAOT-LLVM: a static constructor doesn't have to check whether it has started itself.
+                    else if (!_compilation.HasLazyStaticConstructor(field.OwningType) || IsStaticConstructorOf(field.OwningType))
                     {
                         fieldAccessor = CORINFO_FIELD_ACCESSOR.CORINFO_FIELD_STATIC_RELOCATABLE;
                         ISymbolNode baseAddr;

@@ -2091,15 +2091,15 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     SetDebugFormat(module);
 
     // The data that code refers to is defined by the data modules and the runtime, which end up in the same image.
-    // LLVM otherwise expects it in any image and loads the address of each symbol from the global offset table.
-    if (!module.getTargetTriple().isWasm())
+    // LLVM otherwise expects it in any image and loads the address of each symbol from the global offset table. On
+    // WebAssembly, this allows an offset in the relocation of a load. A thread local there is left alone: its address
+    // takes more code this way.
+    for (llvm::GlobalVariable& global : module.globals())
     {
-        for (llvm::GlobalVariable& global : module.globals())
+        if (global.isDeclaration() && (!module.getTargetTriple().isWasm() ||
+                                       (!global.isThreadLocal() && (global.getAddressSpace() == 0))))
         {
-            if (global.isDeclaration())
-            {
-                global.setDSOLocal(true);
-            }
+            global.setDSOLocal(true);
         }
     }
 

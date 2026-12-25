@@ -7,6 +7,10 @@
 #pragma hdrstop
 #endif
 
+#ifdef TARGET_LLVM
+#include "llvm.h" // NAOT-LLVM
+#endif // TARGET_LLVM
+
 // Save expression to a local and append it as the last statement in exprBlock
 static GenTree* SpillExpression(Compiler* comp, GenTree* expr, BasicBlock* exprBlock, DebugInfo& debugInfo)
 {
@@ -1338,6 +1342,16 @@ PhaseStatus Compiler::fgExpandStaticInit()
         JITDUMP("Optimizations aren't allowed - bail out.\n")
         return result;
     }
+
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: the helper makes the same check, and the call alone is less code. With threads, only the expanded check
+    // orders its load of the state before the loads of the static fields.
+    if ((opts.compCodeOpt == SMALL_CODE) && m_llvm->IsWasmTarget() && (JitConfig.JitOrderedVolatile() == 0))
+    {
+        JITDUMP("Optimizing for size - bail out.\n")
+        return result;
+    }
+#endif // TARGET_LLVM
 
     return fgExpandHelper<&Compiler::fgExpandStaticInitForCall>(/*skipRarelyRunBlocks*/ !isNativeAOT);
 }
