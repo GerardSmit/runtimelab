@@ -37,4 +37,6 @@ if (gcValue !== 100) fail(4, 'CheckSimpleGCCollect', gcValue);
 const ehValue = exportsOf._CheckSimpleExceptionHandling();
 if (ehValue !== 100) fail(5, 'CheckSimpleExceptionHandling', ehValue);
 
-process.exit(100);
+// TODO-LLVM: lets Node.js end by itself, because "process.exit" can hang in the build of Node.js that comes with the
+// Emscripten packages; remove once these packages have a Node.js without that bug. See issue #772.
+process.exitCode = 100;
