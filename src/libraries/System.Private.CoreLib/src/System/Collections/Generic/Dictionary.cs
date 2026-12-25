@@ -1891,6 +1891,7 @@ namespace System.Collections.Generic
                 _current = default;
             }
 
+            [MethodImpl(MethodImplOptions.AggressiveInlining)] // NAOT-LLVM: as in List<T>, see issue #786.
             public bool MoveNext()
             {
                 if (_version != _dictionary._version)
@@ -2133,6 +2134,7 @@ namespace System.Collections.Generic
 
                 public void Dispose() { }
 
+                [MethodImpl(MethodImplOptions.AggressiveInlining)] // NAOT-LLVM: as in List<T>, see issue #786.
                 public bool MoveNext()
                 {
                     if (_version != _dictionary._version)
@@ -2327,6 +2329,7 @@ namespace System.Collections.Generic
 
                 public void Dispose() { }
 
+                [MethodImpl(MethodImplOptions.AggressiveInlining)] // NAOT-LLVM: as in List<T>, see issue #786.
                 public bool MoveNext()
                 {
                     if (_version != _dictionary._version)

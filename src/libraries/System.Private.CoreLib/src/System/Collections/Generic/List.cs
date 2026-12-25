@@ -1200,6 +1200,9 @@ namespace System.Collections.Generic
             {
             }
 
+            // NAOT-LLVM: the inline policy of the default mode refuses this method, and "foreach" is much slower with the call.
+            // TODO-LLVM: remove once that policy inlines it. See issue #786.
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public bool MoveNext()
             {
                 List<T> localList = _list;

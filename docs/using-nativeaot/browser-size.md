@@ -119,7 +119,7 @@ The compiler favors smaller code over faster code, for example by inlining less.
 <WasmClangOptimization>-O3</WasmClangOptimization>
 ```
 
-Release builds compile the methods with clang at `-O2`, like WASI. `-O3` gives a module that is 1 to 2% larger and no faster. `WasmClangOptimization` picks another level (`-O1`, `-O3`, ...); without it, `OptimizationPreference=Size` selects `-Oz`. `-Os` and `-Oz` give almost the same code as `-O2` (the compiler adds the size attributes that tell it to optimize for size only when it compiles C code, and the bitcode from ILC has none), so use `OptimizationPreference=Size` for the ILC part of the saving, which is the part that differs.
+Release builds compile the methods with clang at `-O2`, like WASI. `-O3` gives a module that is 1 to 2% larger and no faster. `WasmClangOptimization` picks another level (`-O1`, `-O3`, ...); without it, `OptimizationPreference=Size` selects `-Oz`. On its own, `-Os` or `-Oz` gives almost the same code as `-O2`, because the compiler marks the methods that LLVM should optimize for size only with `OptimizationPreference=Size`. So use that option instead of another level.
 
 A console app with n-body, source-generated JSON and a dictionary and strings loop, in Node (minimum of 5 rounds of 9 runs, ms per iteration, the machine under other load):
 
@@ -131,6 +131,25 @@ A console app with n-body, source-generated JSON and a dictionary and strings lo
 | `-Oz` | 3,748,667 | 1,433,651 | 1,124,393 | 20.1 | 29.5 | 25.3 | 113 ms |
 
 The differences between the rows of the time columns are within the noise of the machine. In headless Chrome, the first load of the same app until `Main` returned took at least 134 ms with `-O3` and 84 ms with `-O2` (18 loads each, most of them slower because of other builds). The Package smoke test of issue #343 gave 3,483,986 bytes at `-O3` and 3,426,564 at `-O2` (-1.6%), the Blazor template 12,433,197 and 12,283,629 (-1.2%).
+
+### Inlining by LLVM
+
+```xml
+<WasmInlineThreshold>225</WasmInlineThreshold>
+```
+
+The JIT has already inlined the methods it found useful when LLVM gets the code, and LLVM then inlines more. The threshold limits the cost of a method that LLVM still inlines. A release build uses 150 by default, on WASI too. With `OptimizationPreference=Size`, the threshold of `-Oz` applies (5), which the property doesn't change. With `OptimizationPreference=Speed` or `WasmClangOptimization`, LLVM's own value applies (225), unless the project sets the property.
+
+The microbenchmarks on WASI, with the average time of 53 benchmarks compared with 225 (the noise is about 1.5%):
+
+| Threshold | Raw | gzip | Time |
+| --- | --- | --- | --- |
+| 225 | 1,474,409 | 530,414 | 1 |
+| 150 | 1,439,860 (-2.3%) | 519,852 (-2.0%) | 0.97 |
+| 100 | 1,431,087 (-2.9%) | 516,774 (-2.6%) | 1.02 |
+| 75 | 1,424,386 (-3.4%) | 514,069 (-3.1%) | 0.99 |
+
+The same programs built for the browser go from 1,236,729 to 1,216,214 bytes with 150 (-1.7%, gzip -1.3%).
 
 ### WebAssembly SIMD
 
@@ -155,6 +174,8 @@ Leaves the debug information out of `dotnet.native.wasm`. The saving is small, b
 ```
 
 Runs `wasm-opt -Oz` over the linked `dotnet.native.wasm` (set `WasmOptimizeModuleFlags` for other passes). It inlines and merges small functions, so the browser compiles fewer functions at startup and the module is smaller. The native debug information no longer matches the module.
+
+No data has an address below 1024, so the build also passes `--low-memory-unused`: wasm-opt then moves small offsets into the loads and stores.
 
 The stack trace data identifies methods by their function index, which wasm-opt changes, so the build rewrites those indices after wasm-opt. To keep their frames in stack traces, methods with stack trace data are not inlined, and wasm-opt does not merge similar or identical functions. With `IlcFoldIdenticalMethodBodies=true`, it folds methods with identical code into one, like the compiler does on other targets: the frames of such a method then show the name of the method it was folded with. With `StackTraceSupport=false`, wasm-opt is free to inline and merge everything, which gives the biggest saving.
 

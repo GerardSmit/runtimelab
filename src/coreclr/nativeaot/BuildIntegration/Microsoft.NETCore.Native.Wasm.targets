@@ -259,6 +259,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <PropertyGroup>
       <_WasmModuleToOptimize>$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))</_WasmModuleToOptimize>
       <_WasmOpt>$(_NativeWasmSdkBinPath)wasm-opt$(_HostToolExeExt)</_WasmOpt>
+      <!-- Offsets below 1024 move into the loads and stores. This needs that no data has an address below 1024. -->
+      <_WasmOptLowMemory Condition="$(IlcWasmGlobalBase) &gt;= 1024">--low-memory-unused</_WasmOptLowMemory>
       <_WasmOptKeepNames Condition="'$(WasmKeepFunctionNames)' == 'true'">-g</_WasmOptKeepNames>
       <!-- TODO-LLVM: leaves out the passes that delete every "atomic.fence", which an app with threads needs to suspend
            its threads and to order its memory; remove once the wasm-opt of the Emscripten SDK keeps the fences. See
@@ -270,9 +272,9 @@ The .NET Foundation licenses this file to you under the MIT license.
              Text="WasmOptimizeModule=true: the native debug information no longer matches the optimized module. Set NativeDebugSymbols=false." />
 
     <Exec Condition="'$(_WasmOptimizeModuleWithStackTraces)' != 'true'"
-          Command="&quot;$(_WasmOpt)&quot; $(WasmOptimizeModuleFlags) $(_WasmOptKeepFences) $(_WasmOptKeepNames) &quot;$(_WasmModuleToOptimize)&quot; -o &quot;$(_WasmModuleToOptimize)&quot;" />
+          Command="&quot;$(_WasmOpt)&quot; $(WasmOptimizeModuleFlags) $(_WasmOptLowMemory) $(_WasmOptKeepFences) $(_WasmOptKeepNames) &quot;$(_WasmModuleToOptimize)&quot; -o &quot;$(_WasmModuleToOptimize)&quot;" />
     <PropertyGroup Condition="'$(_WasmOptimizeModuleWithStackTraces)' == 'true'">
-      <_WasmOptimizeModuleTaskFlags>$(WasmOptimizeModuleFlags) $(_WasmOptKeepFences) --skip-pass=merge-similar-functions</_WasmOptimizeModuleTaskFlags>
+      <_WasmOptimizeModuleTaskFlags>$(WasmOptimizeModuleFlags) $(_WasmOptLowMemory) $(_WasmOptKeepFences) --skip-pass=merge-similar-functions</_WasmOptimizeModuleTaskFlags>
       <!-- As ILC's method body folding: methods with identical code are only folded into one on request, since
            a folded method then has the name of the other one in stack traces and "DiagnosticMethodInfo". -->
       <_WasmOptimizeModuleTaskFlags Condition="'$(IlcFoldIdenticalMethodBodies)' != 'true'">$(_WasmOptimizeModuleTaskFlags) --skip-pass=duplicate-function-elimination</_WasmOptimizeModuleTaskFlags>
