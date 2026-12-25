@@ -1791,11 +1791,7 @@ jobs:
           test nativeaot/SmokeTests/HelloWasm/StackOverflowTests.csproj tree async
           /p:LibrariesConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true
 
-      # NAOT-LLVM: "WasmThreads" can take more than the default limit of 10 minutes, see issue #759. It has to stay below
-      # the 30 minutes of the whole run.
       - name: Run the threads tests
-        env:
-          WASM_TEST_TIMEOUT: 1500
         run: ./src/tests/run.sh --runnativeaottests $BUILD_CONFIG wasm wasi
 
       # The output of a test only goes to its own log, next to the test.
