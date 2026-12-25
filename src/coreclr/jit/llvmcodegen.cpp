@@ -1031,57 +1031,6 @@ static bool sinkShadowStackOverflowCheck(
 }
 
 //------------------------------------------------------------------------
-// callShadowStackCheck: Replace the comparison with the shadow stack limit
-// and the call of the failure by one call, which is less code.
-//
-// Arguments:
-//    root - The root function, with the check at its final place
-//
-static void callShadowStackCheck(FunctionInfo& root)
-{
-    Function* function = root.LlvmFunction;
-    Module* module = function->getParent();
-    llvm::LLVMContext& context = module->getContext();
-    for (llvm::BasicBlock& block : llvm::make_early_inc_range(*function))
-    {
-        // The checks of large frames look different, and stay as they are.
-        auto* branch = llvm::dyn_cast_or_null<llvm::BranchInst>(block.getTerminator());
-        auto* test = ((branch != nullptr) && branch->isConditional())
-                         ? llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition()) : nullptr;
-        auto* limit = ((test != nullptr) && (test->getPredicate() == llvm::ICmpInst::ICMP_UGT))
-                          ? llvm::dyn_cast<llvm::LoadInst>(test->getOperand(1)) : nullptr;
-        if ((limit == nullptr) || (limit->getPointerOperand()->getName() != "RhpShadowStackLimit"))
-        {
-            continue;
-        }
-
-        // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
-        llvm::FunctionCallee check = module->getOrInsertFunction(
-            "RhpCheckShadowStack", Type::getVoidTy(context), llvm::PointerType::getUnqual(context));
-        auto* checkFunc = llvm::cast<Function>(check.getCallee());
-        checkFunc->setDoesNotThrow();
-        checkFunc->setMemoryEffects(llvm::MemoryEffects::inaccessibleMemOnly());
-
-        llvm::BasicBlock* overflowBlock = branch->getSuccessor(0);
-        llvm::CallInst::Create(check, {test->getOperand(0)}, "", branch->getIterator());
-        llvm::BranchInst::Create(branch->getSuccessor(1), branch->getIterator());
-        branch->eraseFromParent();
-        llvm::RecursivelyDeleteTriviallyDeadInstructions(test);
-        if (llvm::pred_empty(overflowBlock))
-        {
-            // Its only instructions are the call of the failure and "unreachable".
-            while (!overflowBlock->empty())
-            {
-                overflowBlock->back().eraseFromParent();
-            }
-            new llvm::UnreachableInst(context, overflowBlock);
-        }
-    }
-    root.ShadowLimitCheck = nullptr;
-    root.ShadowLimitLoad = nullptr;
-}
-
-//------------------------------------------------------------------------
 // splitEarlyExits: Move the code that a recursive method runs after its
 // early exits into a function of its own.
 //
@@ -1561,10 +1510,6 @@ void Llvm::Compile()
             root.ShadowLimitCheck = nullptr;
             root.ShadowLimitLoad = nullptr;
         }
-    }
-    if (isWasm() && (_compiler->opts.compCodeOpt == Compiler::SMALL_CODE))
-    {
-        callShadowStackCheck(root);
     }
     emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
