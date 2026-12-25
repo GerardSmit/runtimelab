@@ -170,7 +170,9 @@ namespace ILCompiler
             {
                 1 => name switch
                 {
-                    "op_OnesComplement" or "Abs" or "Sum" or "ExtractMostSignificantBits" => true,
+                    "op_OnesComplement" or "Abs" or "Sum" => true,
+                    // "lowerVectorMethod" returns 32 bits for Vector256 and 64 for Vector512. Vector<T> does not have this method.
+                    "ExtractMostSignificantBits" => !System.MemoryExtensions.SequenceEqual(vector, "Vector`1"u8),
                     "WidenLower" or "WidenUpper" => element.Category is not (TypeFlags.Int64 or TypeFlags.UInt64 or TypeFlags.Double),
                     "ConvertToSingle" => element.Category is TypeFlags.Int32 or TypeFlags.UInt32,
                     "ConvertToInt32" or "ConvertToUInt32" => element.Category is TypeFlags.Single,

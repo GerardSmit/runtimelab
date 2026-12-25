@@ -9,6 +9,8 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
+using System.Runtime.Intrinsics.X86;
 
 internal static partial class Program
 {
@@ -29,17 +31,74 @@ internal static partial class Program
         VectorWidths();
         VectorRounding();
 
-        CheckElements(VectorStatics.Sum, i => 7, "static sum");
-        CheckElements(VectorStatics.Mask, i => -1, "static comparison");
-        CheckElements(VectorStatics.Wide, i => 12.0, "static Vector256");
+        CheckElements(StaticOperator256.Value, i => 11 * (i + 1), "static readonly Vector256, operator");
+        CheckElements(StaticMethod256.Value, i => i % 2 == 0 ? 3 : 2 * i, "static readonly Vector256, method");
+        CheckElements(StaticOperator.Value, i => 7, "static readonly Vector, operator");
+        CheckElements(StaticMethod.Value, i => 4, "static readonly Vector, method");
+        if (Sse2.IsSupported)
+        {
+            CheckElements(StaticSse2.Sum, i => 7, "static readonly Sse2.Add");
+            Check(StaticSse2.Mask == 0xFFFF, "static readonly Sse2.MoveMask");
+            CheckElements(StaticSse2Zero.Value, i => -1, "static readonly Sse2.CompareEqual");
+        }
+        if (AdvSimd.IsSupported)
+            CheckElements(StaticAdvSimd.Value, i => 7, "static readonly AdvSimd.Add");
+        if (Sse42.IsSupported)
+            Check(StaticSse42.Value == Crc(0, 5), "static readonly Sse42.Crc32");
+        if (ArmBase.IsSupported)
+            Check(StaticArmBase.Value == 0xA0000000, "static readonly ArmBase.ReverseElementBits");
     }
 
-    // The compiler evaluates simple static constructors itself, but not these operations.
-    private static class VectorStatics
+    // ILC evaluates simple static constructors itself. It cannot evaluate these operations, but took their results for zero.
+    // A class each, because one operation that it refuses leaves the whole constructor to the runtime.
+    private static class StaticOperator256
     {
-        public static readonly Vector<int> Sum = new Vector<int>(3) + new Vector<int>(4);
-        public static readonly Vector<int> Mask = Vector.GreaterThan(new Vector<int>(3), Vector<int>.One);
-        public static readonly Vector256<double> Wide = Vector256.Create(3.0) * 4.0;
+        public static readonly Vector256<int> Value = Vector256.Create(1, 2, 3, 4, 5, 6, 7, 8) + Vector256.Create(10, 20, 30, 40, 50, 60, 70, 80);
+    }
+
+    private static class StaticMethod256
+    {
+        public static readonly Vector256<int> Value = Vector256.Max(Vector256.Create(3, 2, 3, 6, 3, 10, 3, 14), Vector256.Create(1, 2, 1, 2, 1, 2, 1, 2));
+    }
+
+    private static class StaticOperator
+    {
+        public static readonly Vector<int> Value = Vector.Create(3) + Vector.Create(4);
+    }
+
+    private static class StaticMethod
+    {
+        public static readonly Vector<int> Value = Vector.Max(Vector.Create(3), Vector.Create(4));
+    }
+
+    private static class StaticSse2
+    {
+        public static readonly Vector128<int> Sum = Sse2.Add(Vector128.Create(3), Vector128.Create(4));
+        public static readonly int Mask = Sse2.MoveMask(Vector128<byte>.AllBitsSet);
+    }
+
+    // ILC cannot evaluate Vector128.Create for 64-bit targets, but it could evaluate the constructors of the next three classes.
+    private static class StaticSse2Zero
+    {
+        public static readonly Vector128<int> Value = Sse2.CompareEqual(default(Vector128<int>), default(Vector128<int>));
+    }
+
+    private static class StaticSse42
+    {
+        public static readonly uint Value = Sse42.Crc32(0u, 5u);
+    }
+
+    private static class StaticArmBase
+    {
+        public static readonly uint Value = ArmBase.ReverseElementBits(5u);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static uint Crc(uint crc, uint data) => BitOperations.Crc32C(crc, data);
+
+    private static class StaticAdvSimd
+    {
+        public static readonly Vector128<int> Value = AdvSimd.Add(Vector128.Create(3), Vector128.Create(4));
     }
 
     private delegate TResult Scalar2<T, TResult>(T left, T right);
@@ -95,14 +154,16 @@ internal static partial class Program
         CheckWhole(Vector<T>.Count, a, b, (l, r) => l <= r, Vector.LessThanOrEqualAll(x, y), Vector.LessThanOrEqualAny(x, y), "LessThanOrEqual");
         CheckElements(Vector.Max(x, y), i => T.Max(a[i], b[i]), "Max");
         CheckElements(Vector.Min(x, y), i => T.Min(a[i], b[i]), "Min");
-        // The processor decides what these return for NaN, and for zeros of different signs.
+        // The processor decides what these return for NaN, and for zeros of different signs. On x86 it is the second operand.
         bool ordered = true;
-        for (int i = 0; i < a.Length; i++)
+        for (int i = 0; i < a.Length && !Sse2.IsSupported; i++)
             ordered &= a[i] < b[i] || a[i] > b[i] || SameBits(a[i], b[i]);
         if (ordered)
         {
             CheckElements(Vector.MaxNative(x, y), i => a[i] > b[i] ? a[i] : b[i], "MaxNative");
             CheckElements(Vector.MinNative(x, y), i => a[i] < b[i] ? a[i] : b[i], "MinNative");
+            CheckElements(Vector128.MaxNative(Vector128.Create(a), Vector128.Create(b)), i => a[i] > b[i] ? a[i] : b[i], "Vector128.MaxNative");
+            CheckElements(Vector128.MinNative(Vector128.Create(a), Vector128.Create(b)), i => a[i] < b[i] ? a[i] : b[i], "Vector128.MinNative");
             CheckElements(Vector256.MaxNative(Vector256.Create(a), Vector256.Create(b)), i => a[i] > b[i] ? a[i] : b[i], "Vector256.MaxNative");
         }
 

@@ -1389,6 +1389,11 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
                                                         op1Value, op2Value);
                 break;
             }
+            if (m_context->Module.getTargetTriple().isX86())
+            {
+                // "minps" and "maxps" return the second operand for NaN and for zeros of different signs.
+                std::swap(op1Value, op2Value);
+            }
             Value* condValue = (id == NI_PackedSimd_PseudoMin) ? _builder.CreateFCmpOLT(op2Value, op1Value)
                                                                : _builder.CreateFCmpOLT(op1Value, op2Value);
             result = _builder.CreateSelect(condValue, op2Value, op1Value);
