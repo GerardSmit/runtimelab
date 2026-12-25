@@ -1,5 +1,7 @@
 # Reflection-free mode
 
+> The build no longer has this mode: `IlcDisableReflection` has no effect. This page describes how it worked in early versions.
+
 Reflection-free mode is a mode of the CoreRT compiler and runtime that greatly reduces the functionality of the reflection APIs and brings a couple interesting benefits as a result. The benefits of this mode are:
 
 * Greatly reduced size of self contained deployments - a fully self-contained "Hello world" style app compiles to a 1 MB file (on x64) with _no dependencies_.

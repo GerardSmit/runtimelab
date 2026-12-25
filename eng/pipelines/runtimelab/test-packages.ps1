@@ -326,6 +326,42 @@ function Test-PublishedFiles([string]$SourceName, [string]$ProjectName, [string[
     }
 }
 
+# Projects with old names of properties: checks the optimization option that ILC gets ("--Ot", "--Os" or none) and the
+# warning (a pattern, or empty for no warning). This only writes the response file, so it is quick.
+function Test-RenamedProperties([string[]]$Properties, [string]$ExpectedOption, [string]$ExpectedWarning)
+{
+    $AppDir = Join-Path $WorkDir "renamed-properties"
+    New-Item -ItemType Directory -Force $AppDir | Out-Null
+    Copy-Item -Recurse -Force (Join-Path $PSScriptRoot "smoke-test" "*") $AppDir
+
+    Push-Location $AppDir
+    try
+    {
+        $Output = & $Dotnet build "SmokeTest.csproj" -t:WriteIlcRspFileForCompilation -r $TargetRid -c Release "-p:IlcLlvmPackageVersion=$PackageVersion" @Properties
+        if ($LastExitCode -ne 0)
+        {
+            $Output | Write-Host
+            Write-Error "Writing the response file with '$Properties' failed"
+        }
+        $Options = (Get-ChildItem 'obj' -Recurse -Filter "SmokeTest.ilc.rsp" -File | Select-String '^--O[st]$').Line -join ' '
+        if ($Options -cne $ExpectedOption)
+        {
+            Write-Error "ILC got the optimization option '$Options' with '$Properties', not '$ExpectedOption'"
+        }
+        # MSBuild repeats the warnings at the end of the build.
+        $Warnings = @($Output | Select-String 'warning NAOTLLVM001: (.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique)
+        if ($ExpectedWarning ? ($Warnings.Count -ne 1 -or $Warnings[0] -notmatch $ExpectedWarning) : ($Warnings.Count -ne 0))
+        {
+            Write-Error "The warnings with '$Properties' are '$Warnings', not '$ExpectedWarning'"
+        }
+        Write-Host "The $TargetRid response file with '$Properties' is right"
+    }
+    finally
+    {
+        Pop-Location
+    }
+}
+
 # Publishes a component with async exports for WASI preview 3, and calls them.
 function Test-WasiAsyncExports
 {
@@ -476,6 +512,15 @@ else
         # On WASI preview 3, one instance handles requests at the same time.
         Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-wasmtime-p3.mjs" -Variant "-serve-p3" -PublishArgs @("-p:WasiAspNetCoreServer=true", "-p:WasiVersion=p3")
     }
+    Test-RenamedProperties @() "" ""
+    Test-RenamedProperties @("-p:IlcOptimizationPreference=Speed") "--Ot" "'Speed' is used"
+    Test-RenamedProperties @("-p:IlcOptimizationPreference=Size") "--Os" "'Size' is used"
+    Test-RenamedProperties @("-p:IlcOptimizationPreference=Speed", "-p:OptimizationPreference=Size") "--Os" "'Size' is used instead of 'Speed'"
+    Test-RenamedProperties @("-p:IlcOptimizationPreference=Speed", "-p:OptimizationPreference=Speed") "--Ot" ""
+    Test-RenamedProperties @("-p:IlcOptimizationPreference=Fast") "" "'Fast' has no effect"
+    Test-RenamedProperties @("-p:IlcOptimizationPreference=Speed", "-p:NoWarn=NAOTLLVM001") "--Ot" ""
+    Test-RenamedProperties @("-p:IlcGenerateStackTraceData=false", "-p:IlcDisableReflection=true") "" "'StackTraceSupport'.*'IlcDisableReflection' no longer exists"
+    Test-RenamedProperties @("-p:InvariantGlobalization=false", "-p:IlcInvariantGlobalization=true") "" "'InvariantGlobalization'"
     if ($IsNative)
     {
         # Optimizing for size turns on dehydration on Windows too.
