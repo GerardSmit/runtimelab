@@ -1,0 +1,30 @@
+<!--
+Licensed to the .NET Foundation under one or more agreements.
+The .NET Foundation licenses this file to you under the MIT license.
+
+The names that some properties had in early versions of NativeAOT. Without a warning, a project that still uses them
+silently gets the defaults. A project that sets both names to the same value gets no warning.
+-->
+<Project>
+
+  <!-- "IlcOptimizationPreference" still works, since it only decides how code is optimized. The new name wins. -->
+  <PropertyGroup Condition="'$(IlcOptimizationPreference)' != '' and '$(IlcOptimizationPreference)' != '$(OptimizationPreference)'">
+    <_IlcRenamedProperties>$(_IlcRenamedProperties) 'IlcOptimizationPreference' is now 'OptimizationPreference'</_IlcRenamedProperties>
+    <_IlcRenamedProperties Condition="'$(OptimizationPreference)' != ''">$(_IlcRenamedProperties), whose value '$(OptimizationPreference)' is used instead of '$(IlcOptimizationPreference)'.</_IlcRenamedProperties>
+    <_IlcRenamedProperties Condition="'$(OptimizationPreference)' == '' and '$(IlcOptimizationPreference)' != 'Speed' and '$(IlcOptimizationPreference)' != 'Size'">$(_IlcRenamedProperties), and '$(IlcOptimizationPreference)' has no effect because it is not 'Speed' or 'Size'.</_IlcRenamedProperties>
+    <_IlcRenamedProperties Condition="'$(OptimizationPreference)' == '' and ('$(IlcOptimizationPreference)' == 'Speed' or '$(IlcOptimizationPreference)' == 'Size')">$(_IlcRenamedProperties); the old name still works, and '$(IlcOptimizationPreference)' is used.</_IlcRenamedProperties>
+    <OptimizationPreference Condition="'$(OptimizationPreference)' == '' and ('$(IlcOptimizationPreference)' == 'Speed' or '$(IlcOptimizationPreference)' == 'Size')">$(IlcOptimizationPreference)</OptimizationPreference>
+  </PropertyGroup>
+
+  <!-- These change what an application does, so the old names only give a warning. -->
+  <PropertyGroup>
+    <_IlcRenamedProperties Condition="'$(IlcInvariantGlobalization)' != '' and '$(IlcInvariantGlobalization)' != '$(InvariantGlobalization)'">$(_IlcRenamedProperties) 'IlcInvariantGlobalization' is now 'InvariantGlobalization'; the old name has no effect.</_IlcRenamedProperties>
+    <_IlcRenamedProperties Condition="'$(IlcGenerateStackTraceData)' != '' and '$(IlcGenerateStackTraceData)' != '$(StackTraceSupport)'">$(_IlcRenamedProperties) 'IlcGenerateStackTraceData' is now 'StackTraceSupport'; the old name has no effect.</_IlcRenamedProperties>
+    <_IlcRenamedProperties Condition="'$(IlcDisableReflection)' == 'true'">$(_IlcRenamedProperties) 'IlcDisableReflection' no longer exists and has no effect.</_IlcRenamedProperties>
+  </PropertyGroup>
+
+  <Target Name="_WarnAboutRenamedIlcProperties" BeforeTargets="WriteIlcRspFileForCompilation" Condition="'$(_IlcRenamedProperties)' != ''">
+    <Warning Code="NAOTLLVM001" Text="The project uses old names of NativeAOT properties.$(_IlcRenamedProperties)" />
+  </Target>
+
+</Project>

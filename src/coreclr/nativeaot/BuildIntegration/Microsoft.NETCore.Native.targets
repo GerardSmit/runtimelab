@@ -25,6 +25,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     <_IlcNativeLlvm>true</_IlcNativeLlvm>
   </PropertyGroup>
 
+  <!-- NAOT-LLVM: old names of properties. Keep this before the first use of OptimizationPreference. -->
+  <Import Project="$(MSBuildThisFileDirectory)Microsoft.NETCore.Native.LLVM.RenamedProperties.targets" Condition="'$(NativeCodeGen)' == 'llvm'" />
+
   <!-- Set defaults for unspecified properties -->
   <PropertyGroup>
     <StripSymbols Condition="'$(StripSymbols)' == '' and '$(_targetOS)' != 'win'">true</StripSymbols>
