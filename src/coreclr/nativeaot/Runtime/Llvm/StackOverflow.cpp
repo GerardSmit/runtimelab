@@ -25,7 +25,11 @@
 // thread is attached does not use the shadow stack, so the limits are always set when generated code reads them.
 // On macOS, it reads the copies of the limits in the header of the shadow stack, see ShadowStackHeader.h.
 //
+#ifdef HOST_WASM
+extern "C" { void* LLVM_RUNTIME_WASM_GLOBAL RhpShadowStackLimit = nullptr; }
+#else
 extern "C" LLVM_RUNTIME_THREAD_LOCAL void* RhpShadowStackLimit = nullptr;
+#endif
 extern "C" LLVM_RUNTIME_THREAD_LOCAL void* RhpNativeStackLimit = nullptr;
 
 // Above the shadow stack limit: room for what is stored before a frame is checked, the transition frames of the
@@ -201,6 +205,16 @@ extern "C" NOINLINE void F_CALL_CONV RhpFailFastForStackOverflow()
 extern "C" NOINLINE void RhpCheckNativeStack()
 {
     if ((uint8_t*)__builtin_frame_address(0) < (uint8_t*)RhpNativeStackLimit)
+    {
+        RhpFailFastForStackOverflow();
+    }
+}
+
+// Called in the prolog of managed methods that are optimized for size, with the end of their shadow frame. See
+// "emitShadowStackOverflowCheck" in the LLVM JIT.
+extern "C" NOINLINE void RhpCheckShadowStack(void* pFrameEnd)
+{
+    if ((uint8_t*)pFrameEnd > (uint8_t*)RhpShadowStackLimit)
     {
         RhpFailFastForStackOverflow();
     }

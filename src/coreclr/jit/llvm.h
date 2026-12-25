@@ -386,6 +386,7 @@ public:
     std::string TargetFeatures;
     // The module is linked into an executable, together with the runtime that defines the thread locals it uses.
     bool Executable = false;
+    bool WasmGlobalsInAssembly = false;
 
     SingleThreadedCompilationContext(CorInfoLlvmSingleThreadedCompilationContextFlags flags, StringRef name)
         : Flags(flags)
@@ -988,6 +989,7 @@ private:
     llvm::CatchPadInst* getCatchPadForHandler(unsigned hndIndex);
     llvm::BasicBlock* getOrCreateExceptionThrownReturnBlock();
     Value* getOrCreateExceptionThrownAddressValue();
+    llvm::GlobalVariable* getOrCreateRuntimeFlag(StringRef symbolName, Type* type);
     Value* getOrCreateAsyncContinuationAddressValue();
 
     llvm::GlobalVariable* getOrCreateDataSymbol(StringRef symbolName, bool isThreadLocal = false);

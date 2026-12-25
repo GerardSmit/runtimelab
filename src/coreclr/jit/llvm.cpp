@@ -16,6 +16,7 @@
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/AsmParser/Parser.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
+#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/InstIterator.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/LLVMContext.h"
@@ -1116,6 +1117,7 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
     context->AlignLoopsWithRareCalls = g_jitHost->getIntConfigValue("JitLlvmAlignLoopsWithRareCalls", 1) != 0;
     context->InlineDispatchCheck = g_jitHost->getIntConfigValue("JitLlvmInlineDispatchCheck", 1) != 0;
     context->Executable = g_jitHost->getIntConfigValue("JitLlvmExecutable", 0) != 0;
+    context->WasmGlobalsInAssembly = g_jitHost->getIntConfigValue("JitLlvmWasmGlobalsInAssembly", 0) != 0;
 
     return context;
 }
@@ -1987,6 +1989,56 @@ static void TailCallNoReturnCalls(Module& module)
     }
 }
 
+// Access the per-thread variables of the runtime that are WebAssembly globals (see "getOrCreateRuntimeFlag") with inline
+// assembly.
+// TODO-LLVM: "wasm-ld" takes every undefined variable of a bitcode file for data and reports a mismatch with the global
+// that the runtime defines. It does not see the symbols of inline assembly. LLVM 23 only accepts the mismatch when it
+// reads the bitcode before the runtime, and the runtime comes first. Remove once it accepts both. See issue #404.
+static void AccessWasmGlobalsWithAssembly(Module& module)
+{
+    llvm::LLVMContext& context = module.getContext();
+    for (llvm::GlobalVariable& global : llvm::make_early_inc_range(module.globals()))
+    {
+        if (global.getAddressSpace() != 1)
+        {
+            continue;
+        }
+
+        std::string name = global.getName().str();
+        std::string declaration = ".globaltype " + name + ", i32\n";
+        for (llvm::User* user : llvm::make_early_inc_range(global.users()))
+        {
+            llvm::CallInst* access;
+            if (auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
+            {
+                Value* value = store->getValueOperand();
+                auto* type = FunctionType::get(Type::getVoidTy(context), {value->getType()}, false);
+                auto* assembly = llvm::InlineAsm::get(type, declaration + "local.get $0\nglobal.set " + name, "r",
+                                                      /* hasSideEffects */ true);
+                access = llvm::CallInst::Create(assembly, {value}, "", store->getIterator());
+                access->setMemoryEffects(llvm::MemoryEffects::inaccessibleMemOnly(llvm::ModRefInfo::Mod));
+            }
+            else
+            {
+                auto* load = llvm::cast<llvm::LoadInst>(user);
+                auto* type = FunctionType::get(load->getType(), false);
+                // Instruction selection only keeps the order of assembly and calls if the assembly has side effects. It
+                // would read the limit before the call that attaches the thread and sets it.
+                auto* assembly = llvm::InlineAsm::get(type, declaration + "global.get " + name + "\nlocal.set $0", "=r",
+                                                      /* hasSideEffects */ true);
+                access = llvm::CallInst::Create(assembly, {}, "", load->getIterator());
+                access->setMemoryEffects(llvm::MemoryEffects::inaccessibleMemOnly(llvm::ModRefInfo::Ref));
+                load->replaceAllUsesWith(access);
+            }
+            access->setDoesNotThrow();
+            access->addFnAttr(llvm::Attribute::WillReturn);
+            access->setDebugLoc(llvm::cast<Instruction>(user)->getDebugLoc());
+            llvm::cast<Instruction>(user)->eraseFromParent();
+        }
+        global.eraseFromParent();
+    }
+}
+
 // Returns true on success. On failure, writes a message naming the module file to "errorBuffer" (NUL-terminated).
 static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* context, const char* methodOrder,
                                             char* errorBuffer, int errorBufferSize)
@@ -2006,6 +2058,10 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
         TailCallNoReturnCalls(module);
     }
     context->AlignTightLoops();
+    if (context->WasmGlobalsInAssembly)
+    {
+        AccessWasmGlobalsWithAssembly(module);
+    }
     if (methodOrder != nullptr)
     {
         // Move definitions to the start in --order sequence. Leave unlisted methods in

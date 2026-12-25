@@ -5,7 +5,7 @@
 #include "CommonMacros.h"
 #include "../ThreadLocal.h"
 
-extern "C" LLVM_RUNTIME_THREAD_LOCAL int RhpExceptionThrown = 0;
+extern "C" { LLVM_RUNTIME_WASM_GLOBAL int RhpExceptionThrown = 0; }
 
 FCIMPL0(void, RhpThrowNativeException)
 {

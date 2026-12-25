@@ -10,3 +10,12 @@
 #else
 #define LLVM_RUNTIME_THREAD_LOCAL thread_local
 #endif
+
+// A variable that is a WebAssembly global, of which each thread has its own: address space 1 of LLVM. Accessing one
+// takes 2 bytes of code instead of 7. It has no address and must be used in the file that defines it. See
+// "getOrCreateRuntimeFlag" in the LLVM JIT. The other targets use a thread-local variable.
+#ifdef HOST_WASM
+#define LLVM_RUNTIME_WASM_GLOBAL __attribute__((address_space(1)))
+#else
+#define LLVM_RUNTIME_WASM_GLOBAL LLVM_RUNTIME_THREAD_LOCAL
+#endif
