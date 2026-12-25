@@ -67,7 +67,7 @@ namespace ILCompiler
                         int vectorSize = instructionSets.GetVectorTSimdVector() switch { SimdVectorLength.Vector512Bit => 64, SimdVectorLength.Vector256Bit => 32, _ => 16 };
                         return EmitInt32(method, vectorSize / lane.GetElementSize().AsInt);
                     }
-                    if (type.HasInstantiation && IsVectorOperator(method, type))
+                    if (IsVectorMethod(method, "Vector`1"u8))
                         return EmitIntrinsic(method, null);
                 }
 
@@ -75,18 +75,25 @@ namespace ILCompiler
                     type.Namespace == "System.Runtime.Intrinsics"u8)
                 {
                     bool accelerated;
+                    System.ReadOnlySpan<byte> vector = default;
                     if (type.Name == "Vector64"u8 || type.Name == "Vector64`1"u8)
                         accelerated = arch == TargetArchitecture.ARM64;
                     else if (type.Name == "Vector256"u8 || type.Name == "Vector256`1"u8)
+                    {
+                        vector = "Vector256`1"u8;
                         accelerated = arch != TargetArchitecture.ARM64 && instructionSets.IsInstructionSetSupported(InstructionSet.X64_AVX2);
+                    }
                     else if (type.Name == "Vector512"u8 || type.Name == "Vector512`1"u8)
+                    {
+                        vector = "Vector512`1"u8;
                         accelerated = arch != TargetArchitecture.ARM64 && instructionSets.IsInstructionSetSupported(InstructionSet.X64_AVX512);
+                    }
                     else
                         return nestedProvider.GetMethodIL(method);
 
                     if (method.Name == "get_IsHardwareAccelerated"u8)
                         return EmitBoolean(method, accelerated);
-                    if (accelerated && type.HasInstantiation && IsVectorOperator(method, type))
+                    if (accelerated && (vector.IsEmpty ? type.HasInstantiation && IsVectorOperator(method, type) : IsVectorMethod(method, vector)))
                         return EmitIntrinsic(method, null);
                 }
 
@@ -129,6 +136,78 @@ namespace ILCompiler
                 _ => false
             };
         }
+
+        // The methods that "lowerVectorMethod" in llvmsimd.cpp turns into an operation on a whole vector. The managed bodies of
+        // the others are built from these. "Create" is not one of them, because TypePreinit can then still evaluate the static
+        // constructors that use it. "vector" is the name of the type of the operands.
+        private static bool IsVectorMethod(MethodDesc method, System.ReadOnlySpan<byte> vector)
+        {
+            MethodSignature sig = method.Signature;
+            string name = method.GetName();
+            if (sig.Length == 0 || !IsVector(sig[0], vector))
+                return false;
+
+            TypeDesc operand = sig[0];
+            TypeDesc element = operand.Instantiation[0];
+            bool floating = element.Category is TypeFlags.Single or TypeFlags.Double;
+            // The two operands of most methods are vectors of the same type.
+            int same = 1;
+            while (same < sig.Length && sig[same] == operand)
+                same++;
+
+            if (same != sig.Length)
+            {
+                return sig.Length == 2 && name switch
+                {
+                    "op_LeftShift" or "op_RightShift" or "op_UnsignedRightShift" => sig[1].IsWellKnownType(WellKnownType.Int32),
+                    "op_Multiply" => sig[1] == element,
+                    "op_Division" => sig[1] == element && floating,
+                    _ => false
+                };
+            }
+
+            return sig.Length switch
+            {
+                1 => name switch
+                {
+                    "op_OnesComplement" or "Abs" or "Sum" => true,
+                    // "lowerVectorMethod" returns 32 bits for Vector256 and 64 for Vector512. Vector<T> does not have this method.
+                    "ExtractMostSignificantBits" => !System.MemoryExtensions.SequenceEqual(vector, "Vector`1"u8),
+                    "WidenLower" or "WidenUpper" => element.Category is not (TypeFlags.Int64 or TypeFlags.UInt64 or TypeFlags.Double),
+                    "ConvertToSingle" => element.Category is TypeFlags.Int32 or TypeFlags.UInt32,
+                    "ConvertToInt32" or "ConvertToUInt32" => element.Category is TypeFlags.Single,
+                    "Floor" or "Ceiling" or "Truncate" or "Round" or "Sqrt" or "SquareRoot" => floating,
+                    _ => false
+                },
+                2 => name switch
+                {
+                    "op_Addition" or "op_Subtraction" or "op_Multiply" or "op_BitwiseAnd" or "op_BitwiseOr" or "op_ExclusiveOr" or
+                    "op_Equality" or "op_Inequality" or "AndNot" or "MinNative" or "MaxNative" or
+                    "Equals" or "EqualsAll" or "EqualsAny" or
+                    "GreaterThan" or "GreaterThanAll" or "GreaterThanAny" or
+                    "GreaterThanOrEqual" or "GreaterThanOrEqualAll" or "GreaterThanOrEqualAny" or
+                    "LessThan" or "LessThanAll" or "LessThanAny" or
+                    "LessThanOrEqual" or "LessThanOrEqualAll" or "LessThanOrEqualAny" => true,
+                    // Integer division needs the managed overflow and divide-by-zero checks.
+                    "op_Division" => floating,
+                    // The managed code handles NaN and the sign of zero.
+                    "Min" or "Max" => !floating,
+                    // The generic overload names its result type only in the instantiation.
+                    "Narrow" or "NarrowWithSaturation" => !method.HasInstantiation,
+                    _ => false
+                },
+                3 => name is "ConditionalSelect" || (floating && name is ("FusedMultiplyAdd" or "MultiplyAddEstimate")),
+                _ => false
+            };
+        }
+
+        private static bool IsVector(TypeDesc type, System.ReadOnlySpan<byte> name) =>
+            type is MetadataType { HasInstantiation: true, IsIntrinsic: true } vector && vector.Name == name && IsLane(vector.Instantiation[0]);
+
+        private static bool IsLane(TypeDesc type) =>
+            type.Category is TypeFlags.Byte or TypeFlags.SByte or TypeFlags.Int16 or TypeFlags.UInt16 or TypeFlags.Int32 or
+                             TypeFlags.UInt32 or TypeFlags.Int64 or TypeFlags.UInt64 or TypeFlags.IntPtr or TypeFlags.UIntPtr or
+                             TypeFlags.Single or TypeFlags.Double;
 
         private static ILStubMethodIL EmitBoolean(MethodDesc method, bool value) =>
             new ILStubMethodIL(method, [(byte)(value ? ILOpcode.ldc_i4_1 : ILOpcode.ldc_i4_0), (byte)ILOpcode.ret], [], null);

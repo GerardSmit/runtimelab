@@ -192,6 +192,13 @@ namespace ILCompiler
 
         private Status TryScanMethod(MethodDesc method, Value[] parameters, Stack<MethodDesc> recursionProtect, ref int instructionCounter, out Value returnValue)
         {
+            // NAOT-LLVM: LLVM replaces the call of a marker, see "LlvmIntrinsicILProvider". Its empty body has no meaning.
+            if (method is Internal.IL.Stubs.ILStubMethod && method.GetName().StartsWith("__naot_llvm_", StringComparison.Ordinal))
+            {
+                returnValue = null;
+                return Status.Fail(method, "LLVM intrinsic");
+            }
+
             MethodIL methodIL = _ilProvider.GetMethodIL(method);
             if (methodIL == null)
             {

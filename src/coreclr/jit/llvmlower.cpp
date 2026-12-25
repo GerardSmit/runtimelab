@@ -487,6 +487,12 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
     BasicBlock*               callBlock      = nullptr; // The nearest common dominator of the calls.
     bool                      hasMemoryStore = false;
 
+    // Whether this is a marker of ILC for an operation on a whole vector, see "lowerVectorMethod".
+    auto isMarkerCall = [this](GenTreeCall* call) {
+        return !isWasm() && (call->gtCallType == CT_USER_FUNC) &&
+               StringRef(GetMangledMethodName(call->gtCallMethHnd)).starts_with("__naot_llvm_Vector");
+    };
+
     BasicBlockVisit scanResult = loop->VisitLoopBlocks([&](BasicBlock* block) {
         // An exception leaves a loop that has all its blocks in one EH region. The handler is in another region, and
         // it would be one of the blocks of the loop if it went on in the loop.
@@ -509,7 +515,12 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
                     return GenTree::VisitResult::Continue;
                 });
 
-                if (node->IsCall())
+                if (node->IsCall() && isMarkerCall(node->AsCall()))
+                {
+                    // LLVM code generation replaces the call by a few instructions.
+                    hasMemoryStore = true;
+                }
+                else if (node->IsCall())
                 {
                     // A callee can store to memory, and so can a static constructor. The helper that may run one
                     // returns at once after the first call for its type.
