@@ -38,6 +38,7 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/CFG.h"
+#include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/InlineCost.h"
 #include "llvm/Analysis/LazyValueInfo.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -5879,6 +5880,7 @@ Value* Llvm::consumeAddressAndEmitNullCheck(GenTreeIndir* indir)
         // Note how we emit the check **before** the inbounds GEP so as to avoid the latter producing poison.
         GenTree* checkAddr = getNullCheckBase(addr);
         Value*   checkValue = (checkAddr == addr) ? addrValue : consumeValue(checkAddr, getPtrLlvmType());
+        checkAddr = followNullCheckBase(checkAddr, &checkValue);
         if ((checkAddr != addr) && testsRawPointer(addr))
         {
             emitJumpToThrowHelper(buildPointerNearNullTest(checkValue), CORINFO_HELP_THROWNULLREF DEBUGARG(indir));
@@ -6120,6 +6122,72 @@ GenTree* Llvm::getNullCheckBase(GenTree* addr)
             break;
         }
         addr = base;
+    }
+
+    return addr;
+}
+
+//------------------------------------------------------------------------
+// followNullCheckBase: Follow the address that a null check tests through
+// the locals it was computed in.
+//
+// Arguments:
+//    addr       - What "getNullCheckBase" returned
+//    pAddrValue - [in, out] The value of the address
+//
+// Return Value:
+//    The object or byref that "getNullCheckBase" finds in the definition of
+//    the local "addr" and so on, or "addr" itself.
+//
+// Notes:
+//    The JIT computes the address of an element once if a loop accesses more
+//    than one field of it, and keeps it in a local.
+//
+//    An address that is only at a constant offset from another one is left
+//    alone. It can be the pointer of a loop, which moves up by the size of an
+//    element. See "ProvenAddressChecks" for those.
+//
+GenTree* Llvm::followNullCheckBase(GenTree* addr, Value** pAddrValue)
+{
+    GenTree* current = addr;
+    while (current->OperIs(GT_LCL_VAR) && current->TypeIs(TYP_BYREF) && current->AsLclVar()->HasSsaName() &&
+           (current->AsLclVar()->GetSsaNum() != SsaConfig::FIRST_SSA_NUM))
+    {
+        LclVarDsc*           varDsc = _compiler->lvaGetDesc(current->AsLclVar());
+        GenTreeLclVarCommon* def    = varDsc->GetPerSsaData(current->AsLclVar()->GetSsaNum())->GetDefNode();
+        if (!varDsc->TypeIs(TYP_BYREF) || (def == nullptr) || !def->OperIs(GT_STORE_LCL_VAR))
+        {
+            break;
+        }
+
+        GenTree* base     = getNullCheckBase(def->Data());
+        bool     hasIndex = false;
+        for (GenTree* node = def->Data(); node != base;)
+        {
+            GenTree* op1 = node->gtGetOp1();
+            GenTree* op2 = node->gtGetOp2();
+            if (!op1->TypeIs(TYP_REF, TYP_BYREF))
+            {
+                std::swap(op1, op2);
+            }
+            hasIndex |= !op2->IsIntegralConst();
+            node = op1;
+        }
+
+        Value* baseValue;
+        if (!base->OperIs(GT_LCL_VAR) || !base->TypeIs(TYP_REF, TYP_BYREF) || !base->AsLclVar()->HasSsaName() ||
+            !_localsMap.Lookup({base->AsLclVar()->GetLclNum(), base->AsLclVar()->GetSsaNum()}, &baseValue) ||
+            !baseValue->getType()->isPointerTy())
+        {
+            break;
+        }
+
+        current = base;
+        if (hasIndex)
+        {
+            addr        = base;
+            *pAddrValue = baseValue;
+        }
     }
 
     return addr;
