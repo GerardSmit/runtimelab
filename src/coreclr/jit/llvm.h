@@ -632,12 +632,13 @@ public:
         {
             None,
             BackEdges,
-            ZeroStep,  // On the back edges, but only if the value of the local "StepLclNum" is zero.
-            CallBlock, // In "Block", which every iteration that makes a call passes through.
+            ZeroStep,   // On the back edges, but only if the value of the local "StepLclNum" is zero.
+            SlowBlocks, // In "Blocks", which every iteration that makes a call or runs an inner loop passes through.
         };
         PollKind Kind;
         unsigned StepLclNum;
-        BasicBlock* Block;
+        unsigned BlockCount;
+        BasicBlock* Blocks[4];
     };
     void MarkLoopsForGcPolls();
     BasicBlock* addZeroStepBlock(BasicBlock* block, unsigned stepLclNum);
