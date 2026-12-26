@@ -923,6 +923,7 @@ private:
     void emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenTree* indir));
     Value* buildPointerNearNullTest(Value* pointerValue);
     GenTree* getNullCheckBase(GenTree* addr);
+    GenTree* followNullCheckBase(GenTree* addr, Value** pAddrValue);
     bool testsRawPointer(GenTree* addr);
     bool isAddressNullOrValid(GenTree* addr);
     void emitAlignmentCheckForAddress(GenTree* addr, Value* addrValue, unsigned alignment DEBUGARG(GenTree* indir));
