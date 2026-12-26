@@ -5902,6 +5902,9 @@ private:
     bool impIsAddressInLocal(const GenTree* tree, GenTree** lclVarTreeOut = nullptr);
 
     void impMakeDiscretionaryInlineObservations(InlineInfo* pInlineInfo, InlineResult* inlineResult);
+#ifdef TARGET_LLVM
+    void impNoteLocalStructInLoop(InlineInfo* pInlineInfo, InlineResult* inlineResult); // NAOT-LLVM
+#endif // TARGET_LLVM
 
     // STATIC inlining decision based on the IL code.
     void impCanInlineIL(CORINFO_METHOD_HANDLE fncHandle,

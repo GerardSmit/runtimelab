@@ -192,6 +192,7 @@ public static unsafe partial class Bench
         Add("Checked.Arithmetic", CheckedArithmetic);
         Add("Lock.Uncontended", LockLoop);
         Add("Interlocked.Increment", InterlockedLoop);
+        RegisterStructLoops();
     }
 
     // ----- Span and strings -----

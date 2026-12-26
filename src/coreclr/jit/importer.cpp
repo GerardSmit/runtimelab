@@ -13847,6 +13847,13 @@ void Compiler::impMakeDiscretionaryInlineObservations(InlineInfo* pInlineInfo, I
     }
 
     inlineResult->NoteInt(InlineObservation::CALLSITE_FREQUENCY, static_cast<int>(frequency));
+
+#ifdef TARGET_LLVM
+    if (pInlineInfo != nullptr)
+    {
+        impNoteLocalStructInLoop(pInlineInfo, inlineResult); // NAOT-LLVM
+    }
+#endif // TARGET_LLVM
     inlineResult->NoteInt(InlineObservation::CALLSITE_WEIGHT, (int)(weight));
 
     bool   hasProfile  = false;
