@@ -2,7 +2,8 @@
 # Licensed to the .NET Foundation under one or more agreements.
 # The .NET Foundation licenses this file to you under the MIT license.
 
-"""Check that a small loop bounded by a byte and a loop over an enumerator need no GC poll, and a loop bounded by an int does."""
+"""Check that a small loop bounded by a byte and a loop over an enumerator need no GC poll, a loop bounded by an int does,
+and an enumerator that goes through several arrays only polls between them."""
 
 import argparse
 from pathlib import Path
@@ -20,7 +21,7 @@ using System.Runtime.Intrinsics.X86;
 
 unsafe class PollCheck
 {
-    static int Main() { byte* p = stackalloc byte[512]; Bounded(p); Unbounded(p, Environment.TickCount); return p[320] + Foreach(new Items(new int[] { 1 })); }
+    static int Main() { byte* p = stackalloc byte[512]; Bounded(p); Unbounded(p, Environment.TickCount); return p[320] + Foreach(new Items(new int[] { 1 })) + ForeachRow(new Rows(new int[2][])); }
 
     // At most 255 iterations of a leaf body: the trap flag probe is redundant.
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -76,6 +77,50 @@ unsafe class PollCheck
             sum += value;
         return sum;
     }
+
+    // Like the rows of a query, which are in several arrays. Some of them can be empty.
+    ref struct Rows
+    {
+        readonly int[][] _chunks;
+        int _chunk, _row, _count;
+        ref int _current;
+
+        public Rows(int[][] chunks) => _chunks = chunks;
+        public readonly Rows GetEnumerator() => this;
+        public readonly int Current => _current;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool MoveNext()
+        {
+            if (++_row < _count)
+            {
+                _current = ref Unsafe.Add(ref _current, 1);
+                return true;
+            }
+            while (_chunk < _chunks.Length)
+            {
+                int[] chunk = _chunks[_chunk++];
+                if (chunk.Length != 0)
+                {
+                    _current = ref chunk[0];
+                    _row = 0;
+                    _count = chunk.Length;
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    // The rows of one array end by themselves, so only the way to the next array needs a poll.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int ForeachRow(Rows rows)
+    {
+        int product = 1;
+        foreach (int value in rows)
+            product *= value;
+        return product;
+    }
 }
 """
 
@@ -125,6 +170,13 @@ def main():
         foreach = body(ir, "Foreach")
         if "RhpGcPoll" in foreach or "RhpTrapThreads" in foreach:
             raise RuntimeError("The loop over an enumerator polls for GC suspension:\n" + foreach)
+        rows = body(ir, "ForeachRow")
+        blocks = re.split(r"\n(?=[\w.$-]+:)", rows)
+        row = next(block for block in blocks if " mul " in block)
+        header = re.search(r"br label %([\w.$-]+)", row)
+        header = next((block for block in blocks if header and block.startswith(header.group(1) + ":")), "")
+        if rows.count("load volatile i32, ptr @RhpTrapThreads") != 1 or "RhpTrapThreads" in row + header or not header:
+            raise RuntimeError("The enumerator does not only poll between two arrays:\n" + rows)
         if "RhpGcPoll" not in unbounded or "RhpTrapThreads" not in unbounded:
             raise RuntimeError("The loop bounded by an int lost its GC poll:\n" + unbounded)
     print("Verified the GC poll of bounded and unbounded loops")

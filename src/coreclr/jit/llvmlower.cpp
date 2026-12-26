@@ -214,9 +214,9 @@ void Llvm::MarkLoopsForGcPolls()
         for (unsigned i = 0; i < loops->NumLoops(); i++)
         {
             LoopGcPoll poll = getLoopGcPoll(loops->GetLoopByIndex(i), domTree);
-            if (poll.Kind == LoopGcPoll::CallBlock)
+            for (unsigned j = 0; j < poll.BlockCount; j++)
             {
-                markForPoll(poll.Block);
+                markForPoll(poll.Blocks[j]);
             }
             loopPolls.Push(poll);
         }
@@ -248,7 +248,7 @@ void Llvm::MarkLoopsForGcPolls()
             if (loop != nullptr)
             {
                 LoopGcPoll poll = loopPolls.Bottom(loop->GetIndex());
-                if ((poll.Kind == LoopGcPoll::None) || (poll.Kind == LoopGcPoll::CallBlock))
+                if ((poll.Kind == LoopGcPoll::None) || (poll.Kind == LoopGcPoll::SlowBlocks))
                 {
                     JITDUMP("Not polling on the back edge " FMT_BB " -> " FMT_BB " of a bounded loop\n", block->bbNum,
                             succ->bbNum);
@@ -401,10 +401,10 @@ static void collectLinearAddressLocals(GenTree* address, ArrayStack<unsigned>* l
 //
 // Return Value:
 //    Nowhere for a bounded loop without calls: it ends by itself, soon enough
-//    for a GC to wait for it. A bounded loop that makes calls on only some of
-//    its paths polls in the block that leads to them. Every other loop polls
-//    on its back edges. If only a step of zero keeps it from being bounded, it
-//    does so only when the local with the step is zero.
+//    for a GC to wait for it. A bounded loop that makes calls or has an inner
+//    loop on only some of its paths polls in the blocks that lead to them.
+//    Every other loop polls on its back edges. If only a step of zero keeps it
+//    from being bounded, it does so only when the local with the step is zero.
 //
 // Notes:
 //    A poll on every iteration costs a load and a branch, and it keeps LLVM
@@ -439,10 +439,18 @@ static void collectLinearAddressLocals(GenTree* address, ArrayStack<unsigned>* l
 //    polls too, and the loop ends once the GC stops it.
 //
 //    A callee can run a bounded loop of its own, so waiting for a loop with
-//    calls to end can take too long. But only the iterations that make a call
-//    have to poll. The nearest common dominator of the calls is on the path
-//    to each of them, so if some iterations avoid that block, the poll goes
-//    there instead of on the back edges.
+//    calls to end can take too long. The same goes for an inner loop. But only
+//    the iterations that get to one of these slow blocks have to poll. If some
+//    iterations avoid a slow block, a block that dominates it does not run on
+//    every iteration either, and the poll goes there instead of on the back
+//    edges.
+//
+//    The rest of the loop then only has to be bounded between two of these
+//    polls, so what the slow parts do to the counter and to the limit does not
+//    matter, and the exit test can lead to a slow part instead of out of the
+//    loop. This is the loop over the rows of a table that is stored in chunks:
+//    the enumerator counts the rows of a chunk, and goes to the next chunk in
+//    an inner loop.
 //
 //    The calls of the helpers that run static constructors do not count: such
 //    a helper runs the constructor once, and then returns at once. The access
@@ -451,13 +459,7 @@ static void collectLinearAddressLocals(GenTree* address, ArrayStack<unsigned>* l
 //
 Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree)
 {
-    const LoopGcPoll pollBackEdges{LoopGcPoll::BackEdges, BAD_VAR_NUM, nullptr};
-
-    // An inner loop can run its blocks many times in one iteration, without a poll.
-    if (loop->GetChild() != nullptr)
-    {
-        return pollBackEdges;
-    }
+    const LoopGcPoll pollBackEdges{LoopGcPoll::BackEdges, BAD_VAR_NUM, 0, {}};
 
     // A block that runs on every iteration dominates the sources of all back edges.
     auto runsOnEveryIteration = [loop, domTree](BasicBlock* block) {
@@ -484,7 +486,6 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
     // The memory accesses and the indexes of bounds checks that every iteration gets to.
     ArrayStack<GenTreeIndir*> indirs(_compiler->getAllocator(CMK_Codegen));
     ArrayStack<GenTree*>      checkedIndexes(_compiler->getAllocator(CMK_Codegen));
-    BasicBlock*               callBlock      = nullptr; // The nearest common dominator of the calls.
     bool                      hasMemoryStore = false;
 
     // Whether this is a marker of ILC for an operation on a whole vector, see "lowerVectorMethod".
@@ -493,12 +494,111 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
                StringRef(GetMangledMethodName(call->gtCallMethHnd)).starts_with("__naot_llvm_Vector");
     };
 
+    // The parts of the loop that only some iterations get to and that can take long: each is what a block that polls
+    // dominates. "poll" has these blocks.
+    LoopGcPoll poll{LoopGcPoll::SlowBlocks, BAD_VAR_NUM, 0, {}};
+
+    // Adds a block to a slow part. A part starts where the path to the block leaves the blocks that run on every
+    // iteration, and polls in the nearest common dominator of its slow blocks. Fails if that would be all iterations.
+    auto addSlowBlock = [&](BasicBlock* block) {
+        if (runsOnEveryIteration(block))
+        {
+            return false;
+        }
+        for (unsigned i = 0; i < poll.BlockCount; i++)
+        {
+            BasicBlock* common = domTree->Intersect(poll.Blocks[i], block);
+            if (!runsOnEveryIteration(common))
+            {
+                poll.Blocks[i] = common;
+                return true;
+            }
+        }
+        if (poll.BlockCount == ArrLen(poll.Blocks))
+        {
+            return false;
+        }
+        poll.Blocks[poll.BlockCount++] = block;
+        return true;
+    };
+
+    auto isInSlowPart = [&](BasicBlock* block) {
+        for (unsigned i = 0; i < poll.BlockCount; i++)
+        {
+            if (domTree->Dominates(poll.Blocks[i], block))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // The helper that may run a static constructor returns at once after the first call for its type.
+    auto isSlowCall = [&](GenTree* node) {
+        return node->IsCall() && !isMarkerCall(node->AsCall()) &&
+               (!node->AsCall()->IsHelperCall() ||
+                !Compiler::s_helperCallProperties.MayRunCctor(node->AsCall()->GetHelperNum()));
+    };
+
     BasicBlockVisit scanResult = loop->VisitLoopBlocks([&](BasicBlock* block) {
         // An exception leaves a loop that has all its blocks in one EH region. The handler is in another region, and
         // it would be one of the blocks of the loop if it went on in the loop.
         if (!BasicBlock::sameEHRegion(block, loop->GetHeader()) || !block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH))
         {
             return BasicBlockVisit::Abort;
+        }
+
+        // An inner loop can run its blocks many times in one iteration, without a poll.
+        bool isSlow = false;
+        for (FlowGraphNaturalLoop* child = loop->GetChild(); (child != nullptr) && !isSlow; child = child->GetSibling())
+        {
+            isSlow = child->ContainsBlock(block);
+        }
+        for (Statement* stmt = block->firstStmt(); (stmt != nullptr) && !isSlow; stmt = stmt->GetNextStmt())
+        {
+            for (GenTree* const node : stmt->TreeList())
+            {
+                isSlow |= isSlowCall(node);
+            }
+        }
+        return (isSlow && !addSlowBlock(block)) ? BasicBlockVisit::Abort : BasicBlockVisit::Continue;
+    });
+    if (scanResult == BasicBlockVisit::Abort)
+    {
+        return pollBackEdges;
+    }
+
+    // If every iteration gets to a slow part, one poll on the back edge is less code than one in each part.
+    if (poll.BlockCount > 1)
+    {
+        BitVecTraits            traits    = loop->GetDfsTree()->PostOrderTraits();
+        BitVec                  visited   = BitVecOps::MakeEmpty(&traits);
+        bool                    avoidsAll = false;
+        ArrayStack<BasicBlock*> worklist(_compiler->getAllocator(CMK_Codegen));
+        worklist.Push(loop->GetHeader());
+        while (!worklist.Empty() && !avoidsAll)
+        {
+            BasicBlock* block = worklist.Pop();
+            for (BasicBlock* const succ : block->Succs())
+            {
+                avoidsAll |= (succ == loop->GetHeader());
+                if (loop->ContainsBlock(succ) && !isInSlowPart(succ) &&
+                    BitVecOps::TryAddElemD(&traits, visited, succ->bbPostorderNum))
+                {
+                    worklist.Push(succ);
+                }
+            }
+        }
+        if (!avoidsAll)
+        {
+            return pollBackEdges;
+        }
+    }
+
+    loop->VisitLoopBlocks([&](BasicBlock* block) {
+        if (isInSlowPart(block))
+        {
+            return BasicBlockVisit::Continue;
         }
 
         bool isOnEveryIteration = runsOnEveryIteration(block);
@@ -515,25 +615,11 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
                     return GenTree::VisitResult::Continue;
                 });
 
-                if (node->IsCall() && isMarkerCall(node->AsCall()))
+                if (node->IsCall())
                 {
-                    // LLVM code generation replaces the call by a few instructions.
+                    // LLVM code generation replaces a marker by a few instructions, which can be a store. A static
+                    // constructor can store to memory too.
                     hasMemoryStore = true;
-                }
-                else if (node->IsCall())
-                {
-                    // A callee can store to memory, and so can a static constructor. The helper that may run one
-                    // returns at once after the first call for its type.
-                    hasMemoryStore = true;
-                    if (!node->AsCall()->IsHelperCall() ||
-                        !Compiler::s_helperCallProperties.MayRunCctor(node->AsCall()->GetHelperNum()))
-                    {
-                        callBlock = (callBlock == nullptr) ? block : domTree->Intersect(callBlock, block);
-                        if (runsOnEveryIteration(callBlock))
-                        {
-                            return BasicBlockVisit::Abort;
-                        }
-                    }
                 }
                 else if (!node->OperIsLocalStore() &&
                          (node->OperIsStore() || node->OperIsAtomicOp() || node->OperIs(GT_MEMORYBARRIER)))
@@ -565,13 +651,11 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
         }
         return BasicBlockVisit::Continue;
     });
-    if (scanResult == BasicBlockVisit::Abort)
-    {
-        return pollBackEdges;
-    }
 
-    const LoopGcPoll boundedPoll{(callBlock == nullptr) ? LoopGcPoll::None : LoopGcPoll::CallBlock, BAD_VAR_NUM,
-                                 callBlock};
+    if (poll.BlockCount == 0)
+    {
+        poll.Kind = LoopGcPoll::None;
+    }
 
     // Whether nothing in the loop changes the value of a local.
     auto isInvariantLocal = [&](unsigned lclNum) {
@@ -841,7 +925,7 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
     {
         if (isBoundedByRangeTest(checkedIndexes.Bottom(i), nullptr))
         {
-            return boundedPoll;
+            return poll;
         }
     }
 
@@ -929,14 +1013,34 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
             {
                 JITDUMP("Loop " FMT_LP " steps the address of an access through V%02u by %lld\n", loop->GetIndex(),
                         lclNum, (long long)step);
-                return boundedPoll;
+                return poll;
             }
         }
     }
 
-    for (FlowEdge* exitEdge : loop->ExitEdges())
+    // Whether every path from a test to "succ" leaves the loop, or gets to a poll. The slow part can start at "succ" as
+    // well as at its poll, if not all iterations go there. Then the poll moves to "succ".
+    auto leavesLoopOrPolls = [&](BasicBlock* succ, bool canMovePoll) {
+        if (!loop->ContainsBlock(succ) || isInSlowPart(succ))
+        {
+            return true;
+        }
+        for (unsigned i = 0; (i < poll.BlockCount) && canMovePoll; i++)
+        {
+            if (domTree->Dominates(succ, poll.Blocks[i]) && !runsOnEveryIteration(succ))
+            {
+                poll.Blocks[i] = succ;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // The blocks that run on every iteration dominate the source of each back edge.
+    BasicBlock* test = loop->BackEdges()[0]->getSourceBlock();
+    for (bool isHeader = false; !isHeader; test = test->bbIDom)
     {
-        BasicBlock* test = exitEdge->getSourceBlock();
+        isHeader = (test == loop->GetHeader());
         if (!test->KindIs(BBJ_COND) || !runsOnEveryIteration(test) || (test->lastStmt() == nullptr))
         {
             continue;
@@ -948,10 +1052,21 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
             continue;
         }
 
+        bool trueLeaves  = leavesLoopOrPolls(test->GetTrueTarget(), false);
+        bool falseLeaves = leavesLoopOrPolls(test->GetFalseTarget(), false);
+        if (!trueLeaves && !falseLeaves)
+        {
+            trueLeaves  = leavesLoopOrPolls(test->GetTrueTarget(), true);
+            falseLeaves = !trueLeaves && leavesLoopOrPolls(test->GetFalseTarget(), true);
+        }
+        if (trueLeaves == falseLeaves)
+        {
+            continue;
+        }
+
         // The relation that keeps the loop going, as "relop(op1, op2)".
         GenTree*   relop     = jtrue->gtGetOp1();
-        genTreeOps continues = loop->ContainsBlock(test->GetTrueTarget()) ? relop->OperGet()
-                                                                          : GenTree::ReverseRelop(relop->OperGet());
+        genTreeOps continues = !trueLeaves ? relop->OperGet() : GenTree::ReverseRelop(relop->OperGet());
         for (int i = 0; i < 2; i++)
         {
             GenTree* counter = (i == 0) ? relop->gtGetOp1() : relop->gtGetOp2();
@@ -989,23 +1104,23 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
                 {
                     JITDUMP("Loop " FMT_LP " steps V%02u by %lld to an invariant limit\n", loop->GetIndex(),
                             counter->AsLclVar()->GetLclNum(), (long long)step);
-                    return boundedPoll;
+                    return poll;
                 }
             }
 
             if (relop->IsUnsigned() && GenTree::StaticOperIs(oper, GT_LT, GT_LE) &&
                 isBoundedByRangeTest(counter, limit))
             {
-                return boundedPoll;
+                return poll;
             }
         }
     }
 
-    // A loop with calls would need a second poll, in the block that leads to them.
-    if ((zeroStepLclNum != BAD_VAR_NUM) && (callBlock == nullptr))
+    // A loop with slow parts would need more polls, in the blocks that lead to them.
+    if ((zeroStepLclNum != BAD_VAR_NUM) && (poll.BlockCount == 0))
     {
         JITDUMP("Loop " FMT_LP " is bounded unless the step V%02u is zero\n", loop->GetIndex(), zeroStepLclNum);
-        return {LoopGcPoll::ZeroStep, zeroStepLclNum, nullptr};
+        return {LoopGcPoll::ZeroStep, zeroStepLclNum, 0, {}};
     }
 
     return pollBackEdges;
