@@ -18,6 +18,12 @@
     <WasmWitBindings Include="world.wit" />
   </ItemGroup>
 
+  <!-- Keeps every method of CoreLib, as an application that uses a lot of reflection can ask for. CoreLib then imports the
+       functions of both its event loops, the one for preview 2 too. -->
+  <ItemGroup Condition="'$(KeepAllOfCoreLib)' == 'true'">
+    <RdXmlFile Include="KeepAllOfCoreLib.rd.xml" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
     <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
