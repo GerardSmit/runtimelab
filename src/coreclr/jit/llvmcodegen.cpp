@@ -5378,11 +5378,11 @@ void Llvm::buildShift(GenTreeOp* node)
     Value* numBitsToShift = consumeValue(node->gtOp2, getLlvmTypeForVarType(node->gtOp2->TypeGet()));
 
     // LLVM requires the operands be the same type as the shift itself.
-    // Shift counts are assumed to never be negative, so we zero extend.
-    if (numBitsToShift->getType()->getPrimitiveSizeInBits() < llvmTargetType->getPrimitiveSizeInBits())
-    {
-        numBitsToShift = _builder.CreateZExt(numBitsToShift, llvmTargetType);
-    }
+    numBitsToShift = _builder.CreateZExtOrTrunc(numBitsToShift, llvmTargetType);
+
+    // A count of the width or more is poison in LLVM, so take it modulo the width like x64 and Arm64 do. LLVM
+    // removes the mask where the target instruction does the same.
+    numBitsToShift = _builder.CreateAnd(numBitsToShift, llvmTargetType->getPrimitiveSizeInBits() - 1);
 
     Value* op1Value = consumeValue(node->gtOp1, llvmTargetType);
     Value* result;
@@ -6022,10 +6022,13 @@ Value* Llvm::consumeAddressAndEmitNullCheck(GenTreeIndir* indir)
 //
 // Notes:
 //    The offset of a WebAssembly instruction does not wrap, so LLVM uses it
-//    only for an addition that is known not to wrap. This one is not: if a
-//    small offset wrapped, the address would be in the null region, and the
-//    null check would have failed. LLVM can only be told that for this use
-//    of the address, as others, like the check itself, may see any value.
+//    only for an addition that is known not to wrap. This one is not for any
+//    access to valid memory: that is above the null region, so subtracting a
+//    small offset from its address does not wrap. LLVM can only be told that
+//    for this use of the address, as others, like the check itself, may see
+//    any value. An access whose address wraps into the null region traps,
+//    which only code that forms such a byref can see (see
+//    "getNullCheckBase"). Without the flag, it would read address zero.
 //
 Value* Llvm::foldWasmAccessOffset(Value* addrValue)
 {
@@ -6197,6 +6200,9 @@ Value* Llvm::buildPointerNearNullTest(Value* pointerValue)
 //    span, where LLVM can hoist it out, instead of testing every element's
 //    address. A constant base, as in "Unsafe.Add(ref Unsafe.NullRef<T>(), n)",
 //    is left alone: code can use it to form a byref to an absolute address.
+//    A byref that code forms just below the address zero passes the test, and
+//    an offset can then wrap into the null region. Unlike for raw pointers,
+//    this is not tested for, as it would cost every byref access.
 //
 //    In a sum of native integers either operand can be the pointer, and the
 //    other one can be zero. Only a value that is never a valid address is

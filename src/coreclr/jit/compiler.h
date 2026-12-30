@@ -5904,6 +5904,9 @@ private:
     void impMakeDiscretionaryInlineObservations(InlineInfo* pInlineInfo, InlineResult* inlineResult);
 #ifdef TARGET_LLVM
     void impNoteLocalStructInLoop(InlineInfo* pInlineInfo, InlineResult* inlineResult); // NAOT-LLVM
+    bool impIsPackedField(CORINFO_FIELD_HANDLE field, GenTree* obj, var_types type);     // NAOT-LLVM
+    void impMarkPackedFieldIndir(GenTreeIndir* indir);                                   // NAOT-LLVM
+    bool impSpillObjOfPackedField(GenTree* addr);                                        // NAOT-LLVM
 #endif // TARGET_LLVM
 
     // STATIC inlining decision based on the IL code.

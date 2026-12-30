@@ -16,6 +16,8 @@
     <Compile Include="EarlyExits.cs" />
     <Compile Include="FieldAccesses.cs" />
     <Compile Include="NullChecks.cs" />
+    <Compile Include="PackedFields.cs" />
+    <Compile Include="Shifts.cs" />
     <Compile Include="StackAllocations.cs" />
     <Compile Include="UninitializedMemory.cs" />
     <Compile Include="VectorCompares.cs" />

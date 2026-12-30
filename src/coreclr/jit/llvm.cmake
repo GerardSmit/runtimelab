@@ -16,6 +16,7 @@ set(JIT_LLVM_SOURCES
   llvmssabuilder.cpp
   llvmabi.cpp
   llvmcodegen.cpp
+  llvmimporter.cpp
   llvminline.cpp
   llvminlinepolicy.cpp
   llvmdebuginfo.cpp
