@@ -3637,6 +3637,9 @@ void Llvm::emitUnknownValue(AllocaInst* allocaInst)
     call->addFnAttr(llvm::Attribute::WillReturn);
 }
 
+// Up to this size, a "localloc" of a constant size is part of the frame of the method, like a local.
+static const unsigned MAX_FRAME_LCLHEAP_SIZE = 1024;
+
 void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
 {
     GenTree* sizeNode = lclHeap->gtGetOp1();
@@ -3649,6 +3652,29 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
     if (sizeNode->IsIntegralConst(0))
     {
         lclHeapValue = llvm::Constant::getNullValue(getPtrLlvmType());
+    }
+    else if (sizeNode->IsIntegralConst() && _compiler->opts.OptimizationEnabled() &&
+             (static_cast<size_t>(sizeNode->AsIntConCommon()->IconValue()) <= MAX_FRAME_LCLHEAP_SIZE) &&
+             (getCurrentLlvmFunctionIndex() == ROOT_FUNC_IDX) && !m_currentBlock->HasFlag(BBF_BACKWARD_JUMP))
+    {
+        // LLVM only gives an alloca in the entry block a fixed place in the frame. Any other one moves the stack pointer
+        // at run time, so that the method needs a frame pointer. That is only right in a loop, where each "localloc" is
+        // a new block of memory. The frame is small enough for the checks that all frames get.
+        unsigned size = static_cast<unsigned>(sizeNode->AsIntConCommon()->IconValue());
+        llvm::BasicBlock* entryLlvmBlock = &getRootLlvmFunction()->getEntryBlock();
+        llvm::IRBuilder<> entryBuilder(entryLlvmBlock, entryLlvmBlock->getFirstInsertionPt());
+        llvm::AllocaInst* allocaInst = entryBuilder.CreateAlloca(llvm::ArrayType::get(entryBuilder.getInt8Ty(), size));
+        llvm::Align alignment(genTypeSize(TYP_DOUBLE));
+        allocaInst->setAlignment(alignment);
+        if (_compiler->info.compInitMem)
+        {
+            _builder.CreateMemSet(allocaInst, _builder.getInt8(0), size, alignment);
+        }
+        else
+        {
+            emitUnknownValue(allocaInst);
+        }
+        lclHeapValue = allocaInst;
     }
     else
     {
