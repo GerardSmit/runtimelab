@@ -1,4 +1,10 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- NAOT-LLVM: The packages with ids of this repository (create-sdk-packages.ps1) set this prefix, in place of "runtime.<rid>.Microsoft.DotNet.ILCompiler.LLVM". -->
+  <PropertyGroup Condition="'$(IlcLlvmRuntimePackagePrefix)' != ''">
+    <_hostPackageName>$(IlcLlvmRuntimePackagePrefix)$(_hostPackageName.Replace('runtime.', '').Replace('.Microsoft.DotNet.ILCompiler.LLVM', ''))</_hostPackageName>
+    <_targetPackageName>$(IlcLlvmRuntimePackagePrefix)$(_targetPackageName.Replace('runtime.', '').Replace('.Microsoft.DotNet.ILCompiler.LLVM', ''))</_targetPackageName>
+  </PropertyGroup>
+
   <!-- TODO-LLVM: re-implements the SDK's ImportRuntimeIlcPackageTarget; remove once the SDK selects the LLVM compiler pack. See issue #409. -->
   <!-- NAOT-LLVM: Resolve the LLVM host and runtime packages because the SDK's ResolvedILCompilerPack selects the default compiler. -->
   <Target Name="ImportRuntimeIlcPackageTarget" Condition="'$(BuildingFrameworkLibrary)' != 'true' and '$(_IlcReferencedAsPackage)' != 'false' and '$(_llvmPackageLayout)' == 'true'" DependsOnTargets="$(ImportRuntimeIlcPackageTargetDependsOn)" BeforeTargets="Publish">

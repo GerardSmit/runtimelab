@@ -209,6 +209,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <LinkerArg Condition="'$(NativeLib)' == ''" Include="-mexec-model=reactor" />
     <Compile Include="$(MSBuildThisFileDirectory)EntryPointInvoker.cs" Visible="false" />
     <Compile Include="$(MSBuildThisFileDirectory)WasiEntryPoint.cs" Visible="false" />
+    <!-- Runs the initializer in "WasiEntryPoint.cs". -->
+    <AutoInitializedAssemblies Include="$(AssemblyName)" />
   </ItemGroup>
 
   <Target Name="_CheckWasiAspNetCoreServer" BeforeTargets="CoreCompile" Condition="'$(WasiAspNetCoreServer)' == 'true'">
@@ -225,6 +227,16 @@ The .NET Foundation licenses this file to you under the MIT license.
     <ItemGroup>
       <Analyzer Remove="@(Analyzer)" Condition="'%(Analyzer.AssemblyName)' == 'Microsoft.Interop.JavaScript.JSImportGenerator'" />
       <Analyzer Include="$(MSBuildThisFileDirectory)*.dll" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The runtime pack of the SDK has a "package.json" for its own JavaScript modules. In the output directory, it makes
+       Node.js load the script of the application, a CommonJS one, as a module. -->
+  <Target Name="_RemoveRuntimePackPackageJson" AfterTargets="ResolveRuntimePackAssets"
+          Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true' and '$(UsingMicrosoftNETSdkBlazorWebAssembly)' != 'true'">
+    <ItemGroup>
+      <RuntimePackAsset Remove="@(RuntimePackAsset)" Condition="'%(Filename)%(Extension)' == 'package.json'" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'package.json' and '%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'Microsoft.NETCore.App.Runtime.browser-wasm'" />
     </ItemGroup>
   </Target>
 
