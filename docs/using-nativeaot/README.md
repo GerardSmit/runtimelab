@@ -4,6 +4,7 @@
 - [Limitations](limitations.md)
 - [Compiling applications](compiling.md)
 - [Compiling native apps with LLVM](native-targets.md)
+- [Making an app for a console](consoles.md)
 - [Debugging applications](debugging.md)
 - [Optimizing applications](optimizing.md)
 - [Reducing the download size of browser apps](browser-size.md)

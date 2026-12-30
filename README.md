@@ -4,7 +4,7 @@ Compiles .NET 11 apps ahead of time with [LLVM](https://llvm.org), to WebAssembl
 
 - **WebAssembly**: browsers, Node.js, Cloudflare Workers, and WASI hosts such as Wasmtime
 - **Native**: Windows, Linux and macOS
-- **Consoles** (experimental): Nintendo DS, 3DS, Switch, GameCube, Wii and Wii U, PSP and PS Vita
+- **[Consoles](docs/using-nativeaot/consoles.md)** (experimental): Nintendo DS, 3DS, Switch, GameCube, Wii and Wii U, PSP and PS Vita
 
 The result is one module or executable without a JIT, with only the code that the app uses.
 
@@ -61,7 +61,11 @@ See the [releases](https://github.com/GerardSmit/runtimelab/releases) for the ne
 | `linux-x64`, `linux-arm64` | The same platform | [clang 22](docs/using-nativeaot/native-targets.md#prerequisites) |
 | `osx-arm64` | The same platform | [Xcode command line tools and clang 22](docs/using-nativeaot/native-targets.md#prerequisites) |
 
-The console targets have an SDK of their own, see [Embedded platforms](docs/workflow/building/coreclr/nativeaot-llvm-embedded.md).
+### Consoles
+
+These are experimental, for homebrew, and built with scripts instead of `dotnet publish`. Each link has the steps for that console, from installing the toolchain to starting the program:
+
+[Nintendo DS](docs/using-nativeaot/consoles.md#nintendo-ds) · [3DS](docs/using-nativeaot/consoles.md#nintendo-3ds) · [GameCube and Wii](docs/using-nativeaot/consoles.md#gamecube-and-wii) · [Wii U](docs/using-nativeaot/consoles.md#wii-u) · [Switch](docs/using-nativeaot/consoles.md#nintendo-switch) · [PSP](docs/using-nativeaot/consoles.md#psp) · [PS Vita](docs/using-nativeaot/consoles.md#ps-vita)
 
 ## What works
 
@@ -75,7 +79,8 @@ The console targets have an SDK of their own, see [Embedded platforms](docs/work
 | TCP and UDP sockets, DNS | No | Yes | Yes |
 | ASP.NET Core server | No | Yes | Yes, with many requests per instance |
 | Blocking waits, such as `Task.Wait` | Only with threads | No, use `await` | In `Main` and async exports |
-| Threads | [Yes, experimental](docs/using-nativeaot/wasi-threads.md) | No | No |
+| Threads (`new Thread`) | [Yes, experimental](docs/using-nativeaot/wasi-threads.md) | No, throws | No, throws |
+| `Task.Run` and the thread pool | Yes | Yes, on the one thread | Yes, on the one thread |
 
 - [C# bindings from WIT files](docs/using-nativeaot/interop.md#wit-bindings-on-wasi), by a source generator. On preview 3 also for async functions, streams and futures.
 - [Configuration and key-value storage](docs/using-nativeaot/compiling.md#wasi-host-services) of the host, as `IConfiguration` and `IDistributedCache`.
@@ -147,6 +152,7 @@ Settings are MSBuild properties, in the project file or on the command line (`-p
 - [All settings](docs/using-nativeaot/settings.md)
 - [Packages, releases and nightly builds](docs/using-nativeaot/github-packages.md)
 - [Samples](samples)
+- [Making an app for a console](docs/using-nativeaot/consoles.md)
 - [Building this repository](docs/workflow/building/coreclr/nativeaot.md), and the [native](docs/workflow/building/coreclr/nativeaot-llvm.md) and [console](docs/workflow/building/coreclr/nativeaot-llvm-embedded.md) targets
 
 ## Feedback
