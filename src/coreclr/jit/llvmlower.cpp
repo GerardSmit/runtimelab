@@ -205,20 +205,20 @@ void Llvm::MarkLoopsForGcPolls()
         return;
     }
 
-    FlowGraphNaturalLoops* loops   = nullptr;
-    ArrayStack<LoopGcPoll> loopPolls(_compiler->getAllocator(CMK_Codegen)); // By the index of the loop.
+    FlowGraphNaturalLoops* loops     = nullptr;
+    LoopGcPoll*            loopPolls = nullptr; // By the index of the loop.
     if (_compiler->opts.OptimizationEnabled() && dfsTree->HasCycle())
     {
         loops                           = FlowGraphNaturalLoops::Find(dfsTree);
         FlowGraphDominatorTree* domTree = FlowGraphDominatorTree::Build(dfsTree);
-        for (unsigned i = 0; i < loops->NumLoops(); i++)
+        loopPolls                       = new (_compiler, CMK_Codegen) LoopGcPoll[loops->NumLoops()];
+        for (unsigned i = static_cast<unsigned>(loops->NumLoops()); i-- > 0;) // The inner loops first.
         {
-            LoopGcPoll poll = getLoopGcPoll(loops->GetLoopByIndex(i), domTree);
-            for (unsigned j = 0; j < poll.BlockCount; j++)
+            loopPolls[i] = getLoopGcPoll(loops->GetLoopByIndex(i), domTree, loopPolls);
+            for (unsigned j = 0; j < loopPolls[i].BlockCount; j++)
             {
-                markForPoll(poll.Blocks[j]);
+                markForPoll(loopPolls[i].Blocks[j]);
             }
-            loopPolls.Push(poll);
         }
     }
 
@@ -247,7 +247,7 @@ void Llvm::MarkLoopsForGcPolls()
             FlowGraphNaturalLoop* loop = (loops != nullptr) ? loops->GetLoopByHeader(succ) : nullptr;
             if (loop != nullptr)
             {
-                LoopGcPoll poll = loopPolls.Bottom(loop->GetIndex());
+                LoopGcPoll poll = loopPolls[loop->GetIndex()];
                 if ((poll.Kind == LoopGcPoll::None) || (poll.Kind == LoopGcPoll::SlowBlocks))
                 {
                     JITDUMP("Not polling on the back edge " FMT_BB " -> " FMT_BB " of a bounded loop\n", block->bbNum,
@@ -396,8 +396,9 @@ static void collectLinearAddressLocals(GenTree* address, ArrayStack<unsigned>* l
 // getLoopGcPoll: Find where a loop has to poll for a GC.
 //
 // Arguments:
-//    loop    - The loop
-//    domTree - The dominator tree of the flow graph
+//    loop       - The loop
+//    domTree    - The dominator tree of the flow graph
+//    innerPolls - The results for the loops inside this one, by index
 //
 // Return Value:
 //    Nowhere for a bounded loop without calls: it ends by itself, soon enough
@@ -452,12 +453,19 @@ static void collectLinearAddressLocals(GenTree* address, ArrayStack<unsigned>* l
 //    the enumerator counts the rows of a chunk, and goes to the next chunk in
 //    an inner loop.
 //
+//    Only such a loop polls in front of its inner loop. In other loops, most
+//    iterations get to the inner loop, which is only skipped if it has nothing
+//    to do. A poll between that test and the inner loop keeps LLVM from using
+//    the test to remove bounds checks, so the poll stays on the back edges.
+//
 //    The calls of the helpers that run static constructors do not count: such
 //    a helper runs the constructor once, and then returns at once. The access
 //    to a static field of a type with a constructor checks for it on every
 //    iteration of a loop.
 //
-Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree)
+Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop*   loop,
+                                     FlowGraphDominatorTree* domTree,
+                                     const LoopGcPoll*       innerPolls)
 {
     const LoopGcPoll pollBackEdges{LoopGcPoll::BackEdges, BAD_VAR_NUM, 0, {}};
 
@@ -498,16 +506,39 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
     // dominates. "poll" has these blocks.
     LoopGcPoll poll{LoopGcPoll::SlowBlocks, BAD_VAR_NUM, 0, {}};
 
+    // Gets the block to poll in for a slow part that starts at "block". A poll in an inner loop that does not poll on
+    // its back edges would be the only one there, on all of its iterations, so the poll goes in front of that loop.
+    auto getPollBlock = [&](BasicBlock* block) {
+        for (FlowGraphNaturalLoop* child = loop->GetChild(); child != nullptr;)
+        {
+            if (!child->ContainsBlock(block))
+            {
+                child = child->GetSibling();
+            }
+            else if (innerPolls[child->GetIndex()].Kind == LoopGcPoll::BackEdges)
+            {
+                child = child->GetChild();
+            }
+            else
+            {
+                block = child->GetHeader()->bbIDom;
+                child = loop->GetChild();
+            }
+        }
+        return block;
+    };
+
     // Adds a block to a slow part. A part starts where the path to the block leaves the blocks that run on every
     // iteration, and polls in the nearest common dominator of its slow blocks. Fails if that would be all iterations.
     auto addSlowBlock = [&](BasicBlock* block) {
+        block = getPollBlock(block);
         if (runsOnEveryIteration(block))
         {
             return false;
         }
         for (unsigned i = 0; i < poll.BlockCount; i++)
         {
-            BasicBlock* common = domTree->Intersect(poll.Blocks[i], block);
+            BasicBlock* common = getPollBlock(domTree->Intersect(poll.Blocks[i], block));
             if (!runsOnEveryIteration(common))
             {
                 poll.Blocks[i] = common;
@@ -540,7 +571,8 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
                 !Compiler::s_helperCallProperties.MayRunCctor(node->AsCall()->GetHelperNum()));
     };
 
-    BasicBlockVisit scanResult = loop->VisitLoopBlocks([&](BasicBlock* block) {
+    const bool      hasInnerLoop = loop->GetChild() != nullptr;
+    BasicBlockVisit scanResult   = loop->VisitLoopBlocks([&](BasicBlock* block) {
         // An exception leaves a loop that has all its blocks in one EH region. The handler is in another region, and
         // it would be one of the blocks of the loop if it went on in the loop.
         if (!BasicBlock::sameEHRegion(block, loop->GetHeader()) || !block->KindIs(BBJ_ALWAYS, BBJ_COND, BBJ_SWITCH))
@@ -921,7 +953,7 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
         return true;
     };
 
-    for (int i = 0; i < checkedIndexes.Height(); i++)
+    for (int i = 0; (i < checkedIndexes.Height()) && !hasInnerLoop; i++)
     {
         if (isBoundedByRangeTest(checkedIndexes.Bottom(i), nullptr))
         {
@@ -989,7 +1021,7 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
     // the loop is, such as an unsigned "nuint" counter that steps by the size of a vector towards "length - size",
     // which the rules for "int" counters do not cover. "BoundedAddressLoops" is only set for systems that keep those
     // ends unmapped (not WASM).
-    for (int i = 0; i < indirs.Height(); i++)
+    for (int i = 0; (i < indirs.Height()) && !hasInnerLoop; i++)
     {
         GenTree*             address = indirs.Bottom(i)->Addr();
         ArrayStack<unsigned> locals(_compiler->getAllocator(CMK_Codegen));
@@ -1027,7 +1059,8 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
         }
         for (unsigned i = 0; (i < poll.BlockCount) && canMovePoll; i++)
         {
-            if (domTree->Dominates(succ, poll.Blocks[i]) && !runsOnEveryIteration(succ))
+            if (domTree->Dominates(succ, poll.Blocks[i]) && !runsOnEveryIteration(succ) &&
+                (getPollBlock(succ) == succ))
             {
                 poll.Blocks[i] = succ;
                 return true;
@@ -1059,7 +1092,8 @@ Llvm::LoopGcPoll Llvm::getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDomina
             trueLeaves  = leavesLoopOrPolls(test->GetTrueTarget(), true);
             falseLeaves = !trueLeaves && leavesLoopOrPolls(test->GetFalseTarget(), true);
         }
-        if (trueLeaves == falseLeaves)
+        if ((trueLeaves == falseLeaves) ||
+            (hasInnerLoop && !loop->ContainsBlock(trueLeaves ? test->GetTrueTarget() : test->GetFalseTarget())))
         {
             continue;
         }

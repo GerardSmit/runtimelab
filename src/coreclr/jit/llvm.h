@@ -644,7 +644,9 @@ public:
     };
     void MarkLoopsForGcPolls();
     BasicBlock* addZeroStepBlock(BasicBlock* block, unsigned stepLclNum);
-    LoopGcPoll getLoopGcPoll(FlowGraphNaturalLoop* loop, FlowGraphDominatorTree* domTree);
+    LoopGcPoll getLoopGcPoll(FlowGraphNaturalLoop*   loop,
+                             FlowGraphDominatorTree* domTree,
+                             const LoopGcPoll*       innerPolls);
     void InsertEntryGcPoll();
     BasicBlock* getEntryGcPollBlock(ArrayStack<BasicBlock*>& pollBlocks, FlowGraphDfsTree* dfsTree,
                                     FlowGraphDominatorTree** pDomTree);

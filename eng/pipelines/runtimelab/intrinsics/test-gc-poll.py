@@ -3,7 +3,8 @@
 # The .NET Foundation licenses this file to you under the MIT license.
 
 """Check that a small loop bounded by a byte and a loop over an enumerator need no GC poll, a loop bounded by an int does,
-and an enumerator that goes through several arrays only polls between them."""
+an enumerator that goes through several arrays only polls between them, and a loop around a bounded loop
+does not make that one poll."""
 
 import argparse
 from pathlib import Path
@@ -21,7 +22,7 @@ using System.Runtime.Intrinsics.X86;
 
 unsafe class PollCheck
 {
-    static int Main() { byte* p = stackalloc byte[512]; Bounded(p); Unbounded(p, Environment.TickCount); return p[320] + Foreach(new Items(new int[] { 1 })) + ForeachRow(new Rows(new int[2][])); }
+    static int Main() { byte* p = stackalloc byte[512]; Bounded(p); Unbounded(p, Environment.TickCount); return p[320] + Foreach(new Items(new int[] { 1 })) + ForeachRow(new Rows(new int[2][])) + Nested(new int[9], p[1]); }
 
     // At most 255 iterations of a leaf body: the trap flag probe is redundant.
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -121,6 +122,21 @@ unsafe class PollCheck
             product *= value;
         return product;
     }
+
+    // Only the outer loop may poll. The inner loop is skipped if the array is empty, so not every iteration gets to it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int Nested(int[] values, int count)
+    {
+        int result = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int sum = 0;
+            for (int j = 0; j < values.Length; j++)
+                sum += values[j];
+            result = result * 31 + sum;
+        }
+        return result;
+    }
 }
 """
 
@@ -177,6 +193,11 @@ def main():
         header = next((block for block in blocks if header and block.startswith(header.group(1) + ":")), "")
         if rows.count("load volatile i32, ptr @RhpTrapThreads") != 1 or "RhpTrapThreads" in row + header or not header:
             raise RuntimeError("The enumerator does not only poll between two arrays:\n" + rows)
+        nested = body(ir, "Nested")
+        inner = [block for block in re.split(r"\n(?=[\w.$-]+:)", nested)
+                 if re.search(rf"^  br .*label %{re.escape(block.split(':')[0])}\b", block, re.MULTILINE)]
+        if nested.count("load volatile i32, ptr @RhpTrapThreads") != 1 or len(inner) != 1 or "RhpTrapThreads" in inner[0]:
+            raise RuntimeError("Not only the outer loop polls:\n" + nested)
         if "RhpGcPoll" not in unbounded or "RhpTrapThreads" not in unbounded:
             raise RuntimeError("The loop bounded by an int lost its GC poll:\n" + unbounded)
     print("Verified the GC poll of bounded and unbounded loops")
