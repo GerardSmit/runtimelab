@@ -224,6 +224,16 @@ The .NET Foundation licenses this file to you under the MIT license.
     </ItemGroup>
   </Target>
 
+  <!-- The runtime pack of the SDK has a "package.json" for its own JavaScript modules. In the output directory, it makes
+       Node.js load the script of the application, a CommonJS one, as a module. -->
+  <Target Name="_RemoveRuntimePackPackageJson" AfterTargets="ResolveRuntimePackAssets"
+          Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true' and '$(UsingMicrosoftNETSdkBlazorWebAssembly)' != 'true'">
+    <ItemGroup>
+      <RuntimePackAsset Remove="@(RuntimePackAsset)" Condition="'%(Filename)%(Extension)' == 'package.json'" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'package.json' and '%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'Microsoft.NETCore.App.Runtime.browser-wasm'" />
+    </ItemGroup>
+  </Target>
+
   <!-- Aggregate executables ("IncludeInAggregateExecutable") are not supported for WASM. -->
   <Target Name="CreateShimExes" />
 
