@@ -10,6 +10,11 @@ The result is one module or executable without a JIT, with only the code that th
 
 This is an experimental fork of the .NET runtime, based on its NativeAOT-LLVM branch. It is not an official Microsoft product.
 
+> [!IMPORTANT]
+> **This fork is primarily maintained by AI.** Its changes don't get the careful human review that the original project gives them, and the code quality is not at the same level. For that, see the original: [NativeAOT-LLVM in dotnet/runtimelab](https://github.com/dotnet/runtimelab/tree/feature/NativeAOT-LLVM).
+>
+> Automated tests run on the changes, and the fork is used in real games, such as [Cubematica](https://cubematica.com/play/). Bugs can still slip through, so test your own app well before you rely on it.
+
 ## Getting started
 
 Install the [.NET 11 SDK](https://dotnet.microsoft.com/download). Create a folder with a `Program.cs` and this project file, `MyApp.csproj`:
@@ -147,6 +152,10 @@ Settings are MSBuild properties, in the project file or on the command line (`-p
 ## Feedback
 
 Report bugs and ideas in the [issues](https://github.com/GerardSmit/runtimelab/issues) of this repository. Please don't report them to Microsoft: this fork is not theirs.
+
+## Thanks
+
+This fork only exists because of the excellent work of [SingleAccretion](https://github.com/SingleAccretion), [yowl](https://github.com/yowl) and the other contributors to NativeAOT-LLVM. They designed and built the LLVM compiler for .NET that everything here is based on. The quality of their work is what made it possible to add so much on top of it. Thank you!
 
 ## License
 
