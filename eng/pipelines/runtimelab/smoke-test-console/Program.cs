@@ -11,7 +11,11 @@ if (args.Length != 0)
     return 1;
 }
 
+#if CONSOLE_NDS
+Console.WriteLine("Hello from C# on the DS");
+#else
 Console.WriteLine("Hello from C#");
+#endif
 #if CONSOLE
 Console.WriteLine(Marshal.PtrToStringUTF8(GetGreeting()));
 #endif

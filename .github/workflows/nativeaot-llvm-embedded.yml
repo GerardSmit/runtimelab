@@ -49,6 +49,11 @@ on:
       - 'src/native/libs/System.Native/embedded/**'
       - 'src/tests/nativeaot/Embedded/**'
   workflow_dispatch:
+    inputs:
+      sdk-run:
+        description: Only publish the apps, with the SDKs of this earlier run of the workflow
+        required: false
+        type: string
   workflow_call:
 
 permissions:
@@ -66,7 +71,7 @@ env:
 jobs:
   host-tests:
     # NAOT-LLVM: draft pull requests do not run.
-    if: github.event.pull_request.draft != true
+    if: github.event.pull_request.draft != true && !inputs.sdk-run
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -113,6 +118,7 @@ jobs:
 
   build:
     needs: platforms
+    if: ${{ !inputs.sdk-run }}
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     strategy:
@@ -232,6 +238,7 @@ jobs:
   # The compiler is the one of the newest run of nativeaot-llvm.yml on feature/NativeAOT-LLVM, as in the emulator job.
   packages:
     needs: sdk
+    if: ${{ !cancelled() && (needs.sdk.result == 'success' || inputs.sdk-run) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -245,6 +252,8 @@ jobs:
           pattern: console-sdk-*
           path: artifacts/console-sdks
           merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.sdk-run || github.run_id }}
       - name: Find the compiler packages
         id: compiler
         env:
@@ -288,6 +297,8 @@ jobs:
 
   app:
     needs: [platforms, packages]
+    # Also when the jobs before the packages were skipped.
+    if: ${{ !cancelled() && needs.packages.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # The container of the PSP is Alpine, where the compiler does not run. Its job starts the container for the tools only.

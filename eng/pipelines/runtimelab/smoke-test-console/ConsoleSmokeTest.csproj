@@ -3,7 +3,6 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
-    <DefineConstants Condition="'$(RuntimeIdentifier)' != ''">$(DefineConstants);CONSOLE</DefineConstants>
     <ConsoleTitle>Smoke test</ConsoleTitle>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>

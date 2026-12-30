@@ -5,6 +5,9 @@
     <NativeAotLlvmConsole>$(_NativeAotLlvmTarget)</NativeAotLlvmConsole>
     <NativeAotLlvmConsole Condition="'$(_NativeAotLlvmTarget)' == '3ds'">horizon</NativeAotLlvmConsole>
 
+    <!-- For code that is shared with other targets, such as "#if CONSOLE" and "#if CONSOLE_NDS". -->
+    <DefineConstants>$(DefineConstants);CONSOLE;CONSOLE_$(_NativeAotLlvmTarget.ToUpperInvariant())</DefineConstants>
+
     <!-- The .NET SDK does not know the runtime identifiers of the consoles: Console.targets makes a graph that has them. -->
     <_ConsoleSdkRuntimeGraph>$([System.IO.Path]::GetDirectoryName('$(BundledRuntimeIdentifierGraphFile)'))/PortableRuntimeIdentifierGraph.json</_ConsoleSdkRuntimeGraph>
     <RuntimeIdentifierGraphPath>$([System.IO.Path]::GetFullPath('$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)'))'))nativeaot-llvm.runtimes.json</RuntimeIdentifierGraphPath>

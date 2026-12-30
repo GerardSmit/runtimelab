@@ -23,7 +23,9 @@
     <ConsoleAuthor Condition="'$(ConsoleAuthor)' == '' and '$(Authors)' != '$(AssemblyName)'">$(Authors)</ConsoleAuthor>
     <ConsoleAuthor Condition="'$(ConsoleAuthor)' == ''">.NET</ConsoleAuthor>
     <ConsoleDescription Condition="'$(ConsoleDescription)' == ''">$(ConsoleTitle)</ConsoleDescription>
-    <ConsoleTitleId Condition="'$(ConsoleTitleId)' == ''">NAOT00001</ConsoleTitleId>
+    <!-- Two apps with the same ID can't be installed together, so it depends on the name. -->
+    <_ConsoleNameHash>$([MSBuild]::StableStringHash('$(AssemblyName)'))</_ConsoleNameHash>
+    <ConsoleTitleId Condition="'$(ConsoleTitleId)' == ''">NAOT$([System.Math]::Abs($([MSBuild]::Modulo($(_ConsoleNameHash), 100000))).ToString('00000'))</ConsoleTitleId>
     <!-- These go on a command line, where the shell gives these characters a meaning. -->
     <_ConsoleTitle>$([System.Text.RegularExpressions.Regex]::Replace('$(ConsoleTitle)', '["`$%\\]', ''))</_ConsoleTitle>
     <_ConsoleAuthor>$([System.Text.RegularExpressions.Regex]::Replace('$(ConsoleAuthor)', '["`$%\\]', ''))</_ConsoleAuthor>
@@ -34,6 +36,13 @@
     <!-- An application starts in Main, a library in a host of the project. -->
     <ConsoleDefaultHost Condition="'$(ConsoleDefaultHost)' == '' and '$(OutputType)' != 'Library'">true</ConsoleDefaultHost>
     <_ConsoleExe Condition="'$(OutputType)' != 'Library'">true</_ConsoleExe>
+
+    <!-- The sizes that the project sets and that this console does not have, for a warning. -->
+    <_ConsoleUnusedSettings Condition="'$(ConsoleMemorySize)' != '' and '$(NativeAotLlvmConsole)' == 'horizon'">$(_ConsoleUnusedSettings) ConsoleMemorySize</_ConsoleUnusedSettings>
+    <_ConsoleUnusedSettings Condition="'$(ConsoleStackSize)' != '' and ('$(NativeAotLlvmConsole)' == 'wii' or '$(NativeAotLlvmConsole)' == 'gamecube')">$(_ConsoleUnusedSettings) ConsoleStackSize</_ConsoleUnusedSettings>
+    <_ConsoleUnusedSettings Condition="'$(ConsoleNativeHeapSize)' != '' and '$(NativeAotLlvmConsole)' != 'horizon' and '$(NativeAotLlvmConsole)' != 'psp' and '$(NativeAotLlvmConsole)' != 'vita'">$(_ConsoleUnusedSettings) ConsoleNativeHeapSize</_ConsoleUnusedSettings>
+    <_ConsoleUnusedSettings Condition="'$(ConsoleLinearHeapSize)' != '' and '$(NativeAotLlvmConsole)' != 'horizon'">$(_ConsoleUnusedSettings) ConsoleLinearHeapSize</_ConsoleUnusedSettings>
+    <_ConsoleUnusedSettings Condition="'$(ConsoleIcon)' != '' and '$(NativeAotLlvmConsole)' != 'nds' and '$(NativeAotLlvmConsole)' != 'horizon' and '$(NativeAotLlvmConsole)' != 'psp' and '$(NativeAotLlvmConsole)' != 'vita'">$(_ConsoleUnusedSettings) ConsoleIcon</_ConsoleUnusedSettings>
 
     <_ConsoleObj>$([System.IO.Path]::GetFullPath('$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))').Replace('\', '/'))native/</_ConsoleObj>
     <_ConsoleElf>$(_ConsoleObj)app.elf</_ConsoleElf>
@@ -86,7 +95,7 @@
         <_ConsoleLibraries>-lctru -lm</_ConsoleLibraries>
         <_ConsoleOutputExt>.3dsx</_ConsoleOutputExt>
         <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">262144</ConsoleStackSize>
-        <ConsoleHeapSize Condition="'$(ConsoleHeapSize)' == ''">6291456</ConsoleHeapSize>
+        <ConsoleNativeHeapSize Condition="'$(ConsoleNativeHeapSize)' == ''">6291456</ConsoleNativeHeapSize>
         <ConsoleLinearHeapSize Condition="'$(ConsoleLinearHeapSize)' == ''">2097152</ConsoleLinearHeapSize>
         <ConsoleIcon Condition="'$(ConsoleIcon)' == ''">$(_ConsoleSdkRoot)/libctru/default_icon.png</ConsoleIcon>
       </PropertyGroup>
@@ -141,7 +150,7 @@
         <_ConsoleGccPrefix>$(_ConsoleSdkRoot)/bin/arm-vita-eabi-</_ConsoleGccPrefix>
         <_ConsoleFlags>-mthumb -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -pthread</_ConsoleFlags>
         <_ConsoleCompileFlags>-DSONY_VITA</_ConsoleCompileFlags>
-        <_ConsoleLinkFlags>-Wl,-q,--no-enum-size-warning</_ConsoleLinkFlags>
+        <_ConsoleLinkFlags>-Wl,-q,--no-enum-size-warning,--no-warn-execstack</_ConsoleLinkFlags>
         <_ConsoleLibraries>-lm</_ConsoleLibraries>
         <_ConsoleOutputExt>.vpk</_ConsoleOutputExt>
         <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">262144</ConsoleStackSize>
@@ -168,7 +177,7 @@
         <_ConsoleLibraries>"$(PSP_O32)/psp/sdk/lib/prxexports.o" -lm</_ConsoleLibraries>
         <_ConsoleOutputExt>.PBP</_ConsoleOutputExt>
         <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">262144</ConsoleStackSize>
-        <ConsoleHeapSize Condition="'$(ConsoleHeapSize)' == ''">4194304</ConsoleHeapSize>
+        <ConsoleNativeHeapSize Condition="'$(ConsoleNativeHeapSize)' == ''">4194304</ConsoleNativeHeapSize>
       </PropertyGroup>
     </When>
   </Choose>
@@ -199,6 +208,8 @@
            Text="ConsoleTitleId has to be four capital letters and five digits, not '$(ConsoleTitleId)'." />
     <Error Code="NAOTLLVM024" Condition="'$(ConsoleDefaultHost)' != 'true' and '@(NativeSource)' == '' and '@(NativeLibrary)' == ''"
            Text="The app has no host: add a C file with 'main' as a NativeSource item. See docs/using-nativeaot/consoles.md." />
+
+    <Warning Code="NAOTLLVM028" Condition="'$(_ConsoleUnusedSettings)' != ''" Text="These settings have no effect on the $(_ConsoleName): $(_ConsoleUnusedSettings.Trim().Replace(' ', ', '))." />
 
     <!-- VitaSDK also has a build whose libraries pass floating-point numbers in other registers. -->
     <Exec Command="&quot;$(_ConsoleCompiler)&quot; -Q --help=target" ConsoleToMSBuild="true" StandardOutputImportance="low"
@@ -297,7 +308,7 @@
       <_ConsoleDefine Include="NATIVEAOT_CONSOLE=1" />
       <_ConsoleDefine Include="NATIVEAOT_MEMORY_SIZE=$(ConsoleMemorySize)" Condition="'$(ConsoleMemorySize)' != ''" />
       <_ConsoleDefine Include="NATIVEAOT_STACK_SIZE=$(ConsoleStackSize)" Condition="'$(ConsoleStackSize)' != ''" />
-      <_ConsoleDefine Include="NATIVEAOT_HEAP_SIZE=$(ConsoleHeapSize)" Condition="'$(ConsoleHeapSize)' != ''" />
+      <_ConsoleDefine Include="NATIVEAOT_HEAP_SIZE=$(ConsoleNativeHeapSize)" Condition="'$(ConsoleNativeHeapSize)' != ''" />
       <_ConsoleDefine Include="NATIVEAOT_LINEAR_HEAP_SIZE=$(ConsoleLinearHeapSize)" Condition="'$(ConsoleLinearHeapSize)' != ''" />
       <_ConsoleSource Include="@(NativeSource)" />
       <_ConsoleSource Include="$(_ConsolePackage)/host/host.c" Condition="'$(ConsoleDefaultHost)' == 'true'" />
@@ -368,10 +379,10 @@
   <Target Name="_PackConsoleApp" DependsOnTargets="_LinkConsoleApp;_CheckConsoleProgram">
     <PropertyGroup>
       <_ConsoleIcon Condition="'$(ConsoleIcon)' != ''">$([System.IO.Path]::GetFullPath('$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(ConsoleIcon)'))'))</_ConsoleIcon>
+      <_ConsoleVpkIcon Condition="'$(_ConsoleIcon)' != ''">--add &quot;$(_ConsoleIcon)=sce_sys/icon0.png&quot;</_ConsoleVpkIcon>
       <_ConsoleSfo>$(_ConsoleObj)PARAM.SFO</_ConsoleSfo>
     </PropertyGroup>
     <Error Code="NAOTLLVM027" Condition="'$(_ConsoleIcon)' != '' and !Exists('$(_ConsoleIcon)')" Text="The icon '$(_ConsoleIcon)' does not exist." />
-    <Warning Code="NAOTLLVM028" Condition="'$(_ConsoleIcon)' != '' and '$(_ConsoleOutputExt)' == '.dol'" Text="ConsoleIcon has no effect: a .dol file has no icon." />
 
     <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'nds'">
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)ndstool&quot; -c &quot;$(_ConsoleOutput)&quot; -9 &quot;$(_ConsoleElf)&quot; -7 &quot;$(_ConsoleSdkRoot)/calico/bin/ds7_maine.elf&quot; -b &quot;$(_ConsoleIcon)&quot; &quot;$([MSBuild]::Escape($(_ConsoleBanner)))&quot;" />
@@ -396,11 +407,10 @@
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)pack-pbp&quot; &quot;$(_ConsoleOutput)&quot; &quot;$(_ConsoleSfo)&quot; &quot;$([MSBuild]::ValueOrDefault('$(_ConsoleIcon)', 'NULL'))&quot; NULL NULL NULL NULL &quot;$(_ConsoleObj)app.prx&quot; NULL" />
     </ItemGroup>
     <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'vita'">
-      <_ConsoleVpkIcon Condition="'$(_ConsoleIcon)' != ''" Include="--add &quot;$(_ConsoleIcon)=sce_sys/icon0.png&quot;" />
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)vita-elf-create&quot; &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleObj)app.velf&quot;" />
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)vita-make-fself&quot; -c &quot;$(_ConsoleObj)app.velf&quot; &quot;$(_ConsoleObj)eboot.bin&quot;" />
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)vita-mksfoex&quot; -s TITLE_ID=$(ConsoleTitleId) &quot;$(_ConsoleTitle)&quot; &quot;$(_ConsoleSfo)&quot;" />
-      <_ConsoleCommand Include="&quot;$(_ConsoleTools)vita-pack-vpk&quot; -s &quot;$(_ConsoleSfo)&quot; -b &quot;$(_ConsoleObj)eboot.bin&quot; @(_ConsoleVpkIcon) &quot;$(_ConsoleOutput)&quot;" />
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)vita-pack-vpk&quot; -s &quot;$(_ConsoleSfo)&quot; -b &quot;$(_ConsoleObj)eboot.bin&quot; $(_ConsoleVpkIcon) &quot;$(_ConsoleOutput)&quot;" />
     </ItemGroup>
     <Delete Files="$(_ConsoleOutput)" />
     <Exec Command="%(_ConsoleCommand.Identity)" EnvironmentVariables="$(_ConsoleEnvironment)" WorkingDirectory="$(_ConsoleObj)" />

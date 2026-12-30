@@ -87,9 +87,9 @@ static const devoptab_t log_output = { .name = "log", .write_r = write_log };
 
 static OSThread app_thread;
 static unsigned char app_stack[NATIVEAOT_STACK_SIZE] __attribute__((aligned(32)));
-static int run_app(int argc, const char **argv)
+static int run_app(int argc, void *argv)
 {
-    return nativeaot_main(argc, (char **)argv);
+    return nativeaot_main(argc, argv);
 }
 #endif
 
@@ -126,7 +126,7 @@ static void open_console(void)
 #endif
 }
 
-// Keeps the output on the screen until the user presses Start (HOME on the Wii U). The PSP and the PS Vita show no text,
+// Keeps the output on the screen until the user presses Start (or Reset on the GameCube and Wii, and HOME on the Wii U). The PSP and the PS Vita show no text,
 // so there the app ends at once.
 static void wait_for_user(void)
 {
@@ -152,7 +152,8 @@ static void wait_for_user(void)
     {
         VIDEO_WaitVSync();
         PAD_ScanPads();
-        if (PAD_ButtonsDown(0) & PAD_BUTTON_START)
+        // A Wii often has no GameCube controller, and its remote needs large libraries.
+        if ((PAD_ButtonsDown(0) & PAD_BUTTON_START) || SYS_ResetButtonDown())
             break;
     }
 #elif defined(WUT)
@@ -197,7 +198,7 @@ int main(int argc, char **argv)
 #if defined(WUT)
     // The runtime needs managed code to run on CPU 1.
     int code = -1;
-    if (OSCreateThread(&app_thread, run_app, 1, (char *)no_arguments, app_stack + sizeof(app_stack), sizeof(app_stack), 16, OS_THREAD_ATTRIB_AFFINITY_CPU1))
+    if (OSCreateThread(&app_thread, run_app, 1, (void *)no_arguments, app_stack + sizeof(app_stack), sizeof(app_stack), 16, OS_THREAD_ATTRIB_AFFINITY_CPU1))
     {
         OSResumeThread(&app_thread);
         OSJoinThread(&app_thread, &code);
