@@ -21,6 +21,10 @@
   <ItemGroup Condition="'$(TargetsWasm)'=='true'">
     <ILLinkSubstitutionsXmls Include="ILLink\ILLink.Substitutions.Wasm.xml" />
   </ItemGroup>
+  <!-- NAOT-LLVM: with the files of the preview 3 event loop, see below. -->
+  <ItemGroup Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' != 'true'">
+    <ILLinkSubstitutionsXmls Include="ILLink\ILLink.Substitutions.Wasi.xml" />
+  </ItemGroup>
 
   <!-- Note that various places in SPCL depend on this resource name i.e. TplEventSource -->
   <ItemGroup Label="Embedded Resources">

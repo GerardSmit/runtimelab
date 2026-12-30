@@ -452,6 +452,8 @@ else
         # or later (install-wasmtime.ps1 -Preview3), which runs them without a flag.
         Test-Application "smoke-test" "SmokeTest" -Variant "-p3" -PublishArgs "-p:WasiVersion=p3" -EhModel "wasm" -WasiPreview3
         Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" -EhModel "wasm" -WasiPreview3
+        # The same application keeping all of CoreLib. The runtime tests do this for preview 2 (HelloWasm/KeepAllOfCoreLib).
+        Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" -Variant "-keep-all" -PublishArgs "-p:KeepAllOfCoreLib=true" -EhModel "wasm" -WasiPreview3
         # The same application with emulated exceptions, reading its standard input while a timer fires.
         Test-Application "smoke-test-wasi-p3" "WasiPreview3SmokeTest" "smoke-test-wasi-p3/run-stdin.mjs" -Variant "-stdin" -PublishArgs "-p:WasmEnableExceptionHandling=false" -EhModel "emulated"
         Test-WasiAsyncExports
