@@ -833,9 +833,8 @@ private:
                     return false;
                 }
             }
-            // Local address nodes always point to the stack (native or shadow). Constant handles will
-            // only point to immortal and immovable (frozen) objects. TODO-LLVM-LSSA-CQ: add LCLHEAP here.
-            else if (node->OperIs(GT_LCL_ADDR) || node->IsIconHandle() || node->IsIntegralConst(0))
+            // TODO-LLVM-LSSA-CQ: add LCLHEAP here.
+            else if (IsNeverGcExposed(node))
             {
                 INDEBUG(pReason->AddOp(node));
                 return false;
@@ -889,17 +888,21 @@ private:
             //   SAFE_POINT(...) ; V00/1 is spilled
             //   V01/1 = V00/1
             //
-            //   V00/2 = Y
-            //   SAFE_POINT(...) ; V00/2 is also spilled, to the same stack slot.
+            //   if (...)
+            //       V00/2 = Y
+            //       SAFE_POINT(...) ; V00/2 is also spilled, to the same stack slot.
             //
             //   USE(V01/1) ; We have to spill V01/1, since its equal to 'X', not 'Y'
-            //                that is the active value of the spilled V00.
+            //                that may be the active value of the spilled V00.
+            //
+            // The definition of V00 that is active here says nothing about its slot: SSA has no PHI for V00 after the
+            // branch if it is dead there. So only depend on the slots which no other definition can be stored to.
             //
             // TODO-LLVM-LSSA-CQ: we can be more intelligent here be allocating separate
             // shadow stack slots to distinct SSA definitions of the same local.
             //
             else if ((status == GC_EXPOSED_SPILL) && (defStatus == DefStatus::Unknown) &&
-                (m_activeDefs.Top(varDsc->lvVarIndex) != ssaNum))
+                MayBeOverwritten(varDsc, ssaNum))
             {
                 status = GC_EXPOSED_YES;
             }
@@ -907,6 +910,47 @@ private:
             assert(status != GC_EXPOSED_UNKNOWN);
             DBEXEC(status != GC_EXPOSED_YES, pReason->AddDef(varDsc, ssaNum));
             return status == GC_EXPOSED_YES;
+        }
+
+        // Can the slot of the local, once it holds the given def, get another value? Only spills store to it, apart
+        // from zeroing in the prolog and of dead slots, which those that are relied on are excluded from. A spill
+        // stores one def right after it, and the defs rejected here are never spilled: "IsGcExposedLocalValue" is
+        // false for them in every context. So if only the given def can be spilled, the slot keeps its value from
+        // there to every use of anything derived from it, which it dominates.
+        bool MayBeOverwritten(LclVarDsc* varDsc, unsigned ssaNum)
+        {
+            for (unsigned i = 0; i < varDsc->lvPerSsaData.GetCount(); i++)
+            {
+                unsigned otherSsaNum = SsaConfig::FIRST_SSA_NUM + i;
+                if (otherSsaNum == ssaNum)
+                {
+                    continue;
+                }
+
+                GenTreeLclVarCommon* defNode = varDsc->GetPerSsaData(otherSsaNum)->GetDefNode();
+                if (defNode == nullptr)
+                {
+                    // The implicit def on entry, or one made by a call.
+                    if ((otherSsaNum != SsaConfig::FIRST_SSA_NUM) ||
+                        (m_llvm->getInitKindForLocal(m_compiler->lvaGetLclNum(varDsc)) == ValueInitKind::Param))
+                    {
+                        return true;
+                    }
+                }
+                else if (!defNode->OperIs(GT_STORE_LCL_VAR) || !IsNeverGcExposed(defNode->Data()))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        static bool IsNeverGcExposed(GenTree* node)
+        {
+            // Local address nodes always point to the stack (native or shadow). Constant handles will
+            // only point to immortal and immovable (frozen) objects.
+            return node->OperIs(GT_LCL_ADDR) || node->IsIconHandle() || node->IsIntegralConst(0);
         }
 
         void ProcessDef(BasicBlock* block, GenTree* node)

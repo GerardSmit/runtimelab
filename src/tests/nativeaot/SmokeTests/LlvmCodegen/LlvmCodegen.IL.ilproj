@@ -6,5 +6,6 @@
 
   <ItemGroup>
     <Compile Include="EarlyExits.IL.il" />
+    <Compile Include="Shifts.IL.il" />
   </ItemGroup>
 </Project>

@@ -184,9 +184,14 @@ namespace System.Threading
         // because we may need the id very early in the process lifetime (e.g., in ClassConstructorRunner),
         // when a Thread object cannot be created yet. We also store it in the Thread.CurrentThread object,
         // because that object may have longer lifetime than the OS thread.
+        // NAOT-LLVM: every lock reads the id. With a single thread, a plain static saves the lookup of the thread statics.
+#if !FEATURE_SINGLE_THREADED
         [ThreadStatic]
+#endif
         private static ManagedThreadId t_currentThreadId;
+#if !FEATURE_SINGLE_THREADED
         [ThreadStatic]
+#endif
         private static int t_currentManagedThreadId;
 
         // We have to avoid the static constructors on the ManagedThreadId class, otherwise we can run into stack overflow as first time Current property get called,

@@ -8,6 +8,9 @@
 
 #include "inlinepolicy.h"
 #include "sm.h"
+#ifdef TARGET_LLVM
+#include "llvminlinepolicy.h" // NAOT-LLVM
+#endif // TARGET_LLVM
 
 //------------------------------------------------------------------------
 // getPolicy: Factory method for getting an InlinePolicy
@@ -93,6 +96,13 @@ InlinePolicy* InlinePolicy::GetPolicy(Compiler* compiler, bool isPrejitRoot)
     {
         return new (compiler, CMK_Inlining) ProfilePolicy(compiler, isPrejitRoot);
     }
+
+#ifdef TARGET_LLVM
+    if (InlinePolicy* const llvmPolicy = GetLlvmInlinePolicy(compiler, isPrejitRoot)) // NAOT-LLVM
+    {
+        return llvmPolicy;
+    }
+#endif // TARGET_LLVM
 
     const bool isPrejit   = compiler->IsAot();
     const bool isSpeedOpt = compiler->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_SPEED_OPT);

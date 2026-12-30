@@ -35,6 +35,9 @@ internal static partial class Program
         VectorSizes();
         LoadsBeforeCollection();
         UninitializedMemory();
+        StackAllocations();
+        Shifts();
+        PackedFields();
 
         Console.WriteLine(s_failures == 0 ? "PASSED" : $"{s_failures} checks FAILED");
         return s_failures == 0 ? 100 : 1;
