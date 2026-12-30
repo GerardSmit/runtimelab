@@ -1,5 +1,6 @@
 # Using Native AOT
 
+- [All settings](settings.md)
 - [Limitations](limitations.md)
 - [Compiling applications](compiling.md)
 - [Compiling native apps with LLVM](native-targets.md)
