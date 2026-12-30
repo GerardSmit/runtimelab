@@ -3640,6 +3640,9 @@ void Llvm::emitUnknownValue(AllocaInst* allocaInst)
 // Up to this size, a "localloc" of a constant size is part of the frame of the method, like a local.
 static const unsigned MAX_FRAME_LCLHEAP_SIZE = 1024;
 
+// x86 and x64 clear a "localloc" with a loop of stores of this size.
+static const unsigned LCLHEAP_ZEROING_STORE_SIZE = 16;
+
 void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
 {
     GenTree* sizeNode = lclHeap->gtGetOp1();
@@ -3683,28 +3686,43 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
         emitNativeStackOverflowCheck(sizeValue);
 
         llvm::BasicBlock* beforeAllocLlvmBlock = nullptr;
-        llvm::BasicBlock* joinLlvmBlock = nullptr;
+        llvm::BasicBlock* allocStartLlvmBlock = nullptr;
         if (!sizeNode->IsIntegralConst())
         {
             beforeAllocLlvmBlock = _builder.GetInsertBlock();
-            llvm::BasicBlock* allocLlvmBlock = createInlineLlvmBlock();
-            joinLlvmBlock = createInlineLlvmBlock();
+            allocStartLlvmBlock = createInlineLlvmBlock();
+            _builder.SetInsertPoint(allocStartLlvmBlock);
+        }
 
-            Value* zeroSizeValue = llvm::Constant::getNullValue(sizeValue->getType());
-            Value* isSizeZeroValue = _builder.CreateICmpEQ(sizeValue, zeroSizeValue);
-            _builder.CreateCondBr(isSizeZeroValue, joinLlvmBlock, allocLlvmBlock);
-            _builder.SetInsertPoint(allocLlvmBlock);
+        // The stores of the inline loop may write up to the next multiple of their size. The addition cannot wrap: a
+        // size that passed the stack check is far from the end of the address space.
+        bool isLarge = sizeNode->IsIntegralConst() &&
+                       (static_cast<size_t>(sizeNode->AsIntConCommon()->IconValue()) > MAX_FRAME_LCLHEAP_SIZE);
+        bool zeroInline = _compiler->info.compInitMem && !isLarge &&
+                          (_compiler->opts.compCodeOpt != Compiler::SMALL_CODE) &&
+                          m_context->Module.getTargetTriple().isX86();
+        Value* allocSizeValue = sizeValue;
+        if (zeroInline)
+        {
+            allocSizeValue = _builder.CreateZExtOrTrunc(sizeValue, getIntPtrLlvmType());
+            allocSizeValue = _builder.CreateAdd(allocSizeValue, getIntPtrConst(LCLHEAP_ZEROING_STORE_SIZE - 1));
+            target_size_t mask = ~static_cast<target_size_t>(LCLHEAP_ZEROING_STORE_SIZE - 1);
+            allocSizeValue     = _builder.CreateAnd(allocSizeValue, getIntPtrConst(mask));
         }
 
         // LCLHEAP (aka IL's "localloc") is specified to return a pointer "...aligned so that any built-in
         // data type can be stored there using the stind instructions"; that means 8 bytes for a double.
         llvm::Align lclHeapAlignment(genTypeSize(TYP_DOUBLE));
-        llvm::AllocaInst* allocaInst = _builder.CreateAlloca(Type::getInt8Ty(m_context->Context), sizeValue);
+        llvm::AllocaInst* allocaInst = _builder.CreateAlloca(Type::getInt8Ty(m_context->Context), allocSizeValue);
         allocaInst->setAlignment(lclHeapAlignment);
         lclHeapValue = allocaInst;
 
         // "If the localsinit flag on the method is true, the block of memory returned is initialized to 0".
-        if (_compiler->info.compInitMem)
+        if (zeroInline)
+        {
+            emitZeroLclHeap(allocaInst, allocSizeValue);
+        }
+        else if (_compiler->info.compInitMem)
         {
             _builder.CreateMemSet(lclHeapValue, _builder.getInt8(0), sizeValue, lclHeapAlignment);
         }
@@ -3713,10 +3731,17 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
             emitUnknownValue(allocaInst);
         }
 
-        if (joinLlvmBlock != nullptr)
+        if (beforeAllocLlvmBlock != nullptr)
         {
+            // Created last: the join block has to stay the last one.
             llvm::BasicBlock* allocLlvmBlock = _builder.GetInsertBlock();
+            llvm::BasicBlock* joinLlvmBlock = createInlineLlvmBlock();
             _builder.CreateBr(joinLlvmBlock);
+
+            _builder.SetInsertPoint(beforeAllocLlvmBlock);
+            Value* zeroSizeValue = llvm::Constant::getNullValue(sizeValue->getType());
+            Value* isSizeZeroValue = _builder.CreateICmpEQ(sizeValue, zeroSizeValue);
+            _builder.CreateCondBr(isSizeZeroValue, joinLlvmBlock, allocStartLlvmBlock);
 
             _builder.SetInsertPoint(joinLlvmBlock);
             llvm::PHINode* lclHeapPhi = _builder.CreatePHI(lclHeapValue->getType(), 2);
@@ -3728,6 +3753,47 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
     }
 
     mapGenTreeToValue(lclHeap, lclHeapValue);
+}
+
+//------------------------------------------------------------------------
+// emitZeroLclHeap: Clear the memory of a "localloc" with a loop.
+//
+// Arguments:
+//    address - The memory
+//    size    - Its size, a multiple of the size of the stores and not zero
+//
+// Notes:
+//    The sizes are small most of the time, and a call of "memset" costs more
+//    than clearing them. The stores are volatile so that LLVM does not turn
+//    the loop back into that call.
+//
+void Llvm::emitZeroLclHeap(Value* address, Value* size)
+{
+    llvm::BasicBlock* preheaderLlvmBlock = _builder.GetInsertBlock();
+    llvm::BasicBlock* loopLlvmBlock = createInlineLlvmBlock();
+    llvm::BasicBlock* doneLlvmBlock = createInlineLlvmBlock();
+    _builder.CreateBr(loopLlvmBlock);
+
+    _builder.SetInsertPoint(loopLlvmBlock);
+    llvm::PHINode* offset = _builder.CreatePHI(size->getType(), 2);
+    offset->addIncoming(llvm::Constant::getNullValue(size->getType()), preheaderLlvmBlock);
+    Type* storeType = llvm::FixedVectorType::get(_builder.getInt32Ty(), LCLHEAP_ZEROING_STORE_SIZE / 4);
+    Value* storeAddress = _builder.CreateInBoundsGEP(_builder.getInt8Ty(), address, offset);
+    _builder.CreateAlignedStore(llvm::Constant::getNullValue(storeType), storeAddress,
+                                llvm::Align(genTypeSize(TYP_DOUBLE)), /* isVolatile */ true);
+    Value* nextOffset = _builder.CreateAdd(offset, getIntPtrConst(LCLHEAP_ZEROING_STORE_SIZE));
+    offset->addIncoming(nextOffset, loopLlvmBlock);
+    llvm::BranchInst* latch =
+        _builder.CreateCondBr(_builder.CreateICmpULT(nextOffset, size), loopLlvmBlock, doneLlvmBlock);
+
+    // Unrolling would only add code.
+    llvm::LLVMContext& context = m_context->Context;
+    llvm::MDNode* noUnroll = llvm::MDNode::get(context, llvm::MDString::get(context, "llvm.loop.unroll.disable"));
+    llvm::MDNode* loopId = llvm::MDNode::getDistinct(context, {nullptr, noUnroll});
+    loopId->replaceOperandWith(0, loopId);
+    latch->setMetadata(llvm::LLVMContext::MD_loop, loopId);
+
+    _builder.SetInsertPoint(doneLlvmBlock);
 }
 
 // Materialize TLS addresses together with the reverse transition so

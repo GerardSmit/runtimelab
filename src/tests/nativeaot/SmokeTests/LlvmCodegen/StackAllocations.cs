@@ -91,8 +91,65 @@ internal static unsafe partial class Program
         return sum;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int DirtyStack()
+    {
+        byte* memory = stackalloc byte[8192];
+        new Span<byte>(memory, 8192).Fill(0xCD);
+        return memory[Environment.TickCount & 8191];
+    }
+
+    // Two blocks of a size only known at run time: zero, aligned, and separate.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool AreNewVariableBlocks(int size)
+    {
+        byte* first = stackalloc byte[size];
+        byte* second = stackalloc byte[size];
+        if (size == 0)
+        {
+            return (first == null) && (second == null);
+        }
+        if (((nuint)first % 8 != 0) || ((nuint)second % 8 != 0) || !IsFilledWith(first, size, 0) || !IsFilledWith(second, size, 0))
+        {
+            return false;
+        }
+        new Span<byte>(first, size).Fill(1);
+        new Span<byte>(second, size).Fill(2);
+        return IsFilledWith(first, size, 1) && IsFilledWith(second, size, 2);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool IsFilledWith(byte* memory, int size, byte value) => new ReadOnlySpan<byte>(memory, size).IndexOfAnyExcept(value) < 0;
+
+    // Each iteration of a loop gets new zeroed memory of a variable size.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool AreNewBlocksInLoop(int size, int count)
+    {
+        byte* previous = null;
+        for (int i = 1; i <= count; i++)
+        {
+#pragma warning disable CA2014 // Each iteration needs its own memory
+            byte* memory = stackalloc byte[size];
+#pragma warning restore CA2014
+            if (!IsFilledWith(memory, size, 0) || ((previous != null) && !IsFilledWith(previous, size, (byte)(i - 1))))
+            {
+                return false;
+            }
+            new Span<byte>(memory, size).Fill((byte)i);
+            previous = memory;
+        }
+        return true;
+    }
+
     private static void StackAllocations()
     {
+        foreach (int size in new[] { 0, 1, 15, 16, 17, 255, 256, 257, 5000 })
+        {
+            DirtyStack();
+            Check(AreNewVariableBlocks(size), $"stackalloc of a variable size of {size}");
+            DirtyStack();
+            Check(AreNewBlocksInLoop(size, 3), $"stackalloc of a variable size of {size} in a loop");
+        }
         Check(SumOfStackList(5) == 43210, "stackalloc in a loop");
         Check(SumOfStackListWithGoto(5) == 43210, "stackalloc in a loop with goto");
         Check((SumOfNewMemory(7, true) == 0) && (SumOfNewMemory(8, false) == -1) && (SumOfNewMemory(9, true) == 0), "zeroed stackalloc");

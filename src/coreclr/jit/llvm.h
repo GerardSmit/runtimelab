@@ -798,6 +798,7 @@ private:
     void buildCast(GenTreeCast* cast);
     void emitUnknownValue(AllocaInst* allocaInst);
     void buildLclHeap(GenTreeUnOp* lclHeap);
+    void emitZeroLclHeap(Value* address, Value* size);
     void emitNativeStackOverflowCheck(Value* sizeValue);
     void emitNativeFrameOverflowCheck();
     bool isShadowFrameProbedByGuardPage();
