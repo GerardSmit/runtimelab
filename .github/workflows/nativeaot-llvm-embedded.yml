@@ -54,6 +54,10 @@ on:
         description: Only publish the apps, with the SDKs of this earlier run of the workflow
         required: false
         type: string
+      compiler-run:
+        description: The run of nativeaot-llvm.yml whose compiler publishes the apps (default the newest of the feature branch)
+        required: false
+        type: string
   workflow_call:
 
 permissions:
@@ -258,8 +262,13 @@ jobs:
         id: compiler
         env:
           GH_TOKEN: ${{ github.token }}
+          COMPILER_RUN: ${{ inputs.compiler-run }}
         run: |
           set -euo pipefail
+          if [[ -n "$COMPILER_RUN" ]]; then
+            echo "run=$COMPILER_RUN" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o artifacts.json \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts?name=host-linux-x64&per_page=100"
           run="$(python3 -I -c '
