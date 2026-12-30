@@ -8,15 +8,15 @@ The app is compiled on a machine with the same operating system and architecture
 
 | Runtime identifier | Package | Native apps work from |
 | --- | --- | --- |
-| `win-x64` | `runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM` | the first release after 11.0.1-llvm.3 |
-| `win-x86` | `runtime.win-x86.Microsoft.DotNet.ILCompiler.LLVM`, with the compiler of `win-x64` | the first release after 11.0.1-llvm.4; releases only |
-| `linux-x64` | `runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM` | the first release after 11.0.1-llvm.3 |
-| `linux-arm64` | `runtime.linux-arm64.Microsoft.DotNet.ILCompiler.LLVM` | 11.0.1-llvm.3 |
-| `osx-arm64` | `runtime.osx-arm64.Microsoft.DotNet.ILCompiler.LLVM` | the first release after 11.0.1-llvm.2 that has this package |
+| `win-x64` | `GerardSmit.NativeAOT.LLVM.Runtime.win-x64` | the first release after 11.0.1-llvm.3 |
+| `win-x86` | `GerardSmit.NativeAOT.LLVM.Runtime.win-x86`, with the compiler of `win-x64` | the first release after 11.0.1-llvm.4; releases only |
+| `linux-x64` | `GerardSmit.NativeAOT.LLVM.Runtime.linux-x64` | the first release after 11.0.1-llvm.3 |
+| `linux-arm64` | `GerardSmit.NativeAOT.LLVM.Runtime.linux-arm64` | 11.0.1-llvm.3 |
+| `osx-arm64` | `GerardSmit.NativeAOT.LLVM.Runtime.osx-arm64` | the first release after 11.0.1-llvm.2 that has this package |
 
-These packages contain the compiler, the native runtime and the framework. Older versions only have the compiler, which is enough for WebAssembly but not for native apps. The build then stops with an error that names the package.
+The [MSBuild SDK](compiling.md#create-the-project) references them. These packages contain the compiler, the native runtime and the framework. Older versions only have the compiler, which is enough for WebAssembly but not for native apps. The build then stops with an error that names the package.
 
-The `win-x86` package has the native runtime and the framework, without a compiler. A project does not name it: `dotnet publish -r win-x86` restores it, next to the two packages of the [example](#example). Other builds than releases don't publish it, and restore then reports that it can't find the package. There are no packages for other runtime identifiers, such as `win-arm64`, `osx-x64` and `linux-musl-x64`.
+The `win-x86` package has the native runtime and the framework, without a compiler. A project does not name it: `dotnet publish -r win-x86` restores it, next to the compiler for Windows x64. Other builds than releases don't publish it, and restore then reports that it can't find the package. There are no packages for other runtime identifiers, such as `win-arm64`, `osx-x64` and `linux-musl-x64`.
 
 ## Prerequisites
 
@@ -39,22 +39,15 @@ To use another clang, set the MSBuild property `IlcLlvmClang` to its path.
 
 ## Example
 
-A complete project file. Set `IlcLlvmPackageVersion` to the version of the packages, and see [Using the packages from GitHub Packages](github-packages.md) for the package source.
+A complete project file:
 
 ```xml
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="GerardSmit.NativeAOT.LLVM/11.0.1-llvm.6">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
-    <PublishAot>true</PublishAot>
-    <NativeCodeGen>llvm</NativeCodeGen>
   </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
-    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
-  </ItemGroup>
 
 </Project>
 ```
@@ -67,6 +60,6 @@ dotnet publish -r linux-x64 -c Release
 
 On Windows x64, `-r win-x86` builds a 32-bit app from the same project. It needs the x86 build tools of Visual Studio, which the workload *Desktop development with C++* installs.
 
-The executable is in `bin/Release/net11.0/<RID>/publish/`. Without `NativeCodeGen`, the SDK compiles the app with its own compiler, which uses RyuJIT.
+The executable is in `bin/Release/net11.0/<RID>/publish/`. With `<NativeCodeGen>ryujit</NativeCodeGen>`, the app is compiled with the NativeAOT compiler of .NET instead, which uses RyuJIT. A project that uses `Microsoft.NET.Sdk` can [reference the packages itself](manual-setup.md).
 
-CI publishes and runs [this project](../../eng/pipelines/runtimelab/native-hello/NativeHello.csproj) in a clean Ubuntu container with only the prerequisites above.
+CI publishes and runs [a project](../../eng/pipelines/runtimelab/native-hello/NativeHello.csproj) that references the packages itself in a clean Ubuntu container with only the prerequisites above.

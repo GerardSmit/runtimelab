@@ -1,26 +1,25 @@
 # Using the NativeAOT-LLVM packages from GitHub Packages
 
-The [NativeAOT-LLVM workflow](../../.github/workflows/nativeaot-llvm.yml) of this repository builds the compiler and runtime packages on every push to `feature/NativeAOT-LLVM` and publishes them to the GitHub Packages NuGet feed of the repository owner:
+Releases are on [nuget.org](https://www.nuget.org/packages/GerardSmit.NativeAOT.LLVM), which needs no setup: see [Compiling with NativeAOT-LLVM](compiling.md). This page is about nightly builds. The [NativeAOT-LLVM workflow](../../.github/workflows/nativeaot-llvm.yml) of this repository builds the packages on every push to `feature/NativeAOT-LLVM` and publishes them to the GitHub Packages NuGet feed of the repository owner:
 
 ```
-https://nuget.pkg.github.com/<owner>/index.json
+https://nuget.pkg.github.com/GerardSmit/index.json
 ```
 
-The following packages are published, all with the same version:
+The following packages are published, all with the same version. Each one except the SDKs is there a second time, under [the name it had first](manual-setup.md).
 
 | Package | Contents |
 | --- | --- |
-| `Microsoft.DotNet.ILCompiler.LLVM` | Build integration (MSBuild targets) |
-| `Microsoft.DotNet.ILCompiler.LLVM.AspNetCore` | Optional [ASP.NET Core servers](aspnetcore-server.md) for WebAssembly hosts |
-| `runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler (ILC and the LLVM RyuJit) for Windows x64 build machines, and the runtime for [native apps](native-targets.md) |
-| `runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM` | The same for Linux x64 |
-| `runtime.linux-arm64.Microsoft.DotNet.ILCompiler.LLVM` | The same for Linux arm64 |
-| `runtime.osx-arm64.Microsoft.DotNet.ILCompiler.LLVM` | The same for macOS arm64 (Apple silicon) |
-| `runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `browser-wasm` |
-| `runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `wasi-wasm` |
-| `Microsoft.DotNet.ILCompiler.LLVM.Wasi` | Optional: [WASI host services](compiling.md#wasi-host-services) for applications |
+| `GerardSmit.NativeAOT.LLVM`, `.Web`, `.BlazorWebAssembly` | The [MSBuild SDKs](compiling.md#create-the-project), which reference the others |
+| `GerardSmit.NativeAOT.LLVM.Build` | Build integration (MSBuild targets) |
+| `GerardSmit.NativeAOT.LLVM.Runtime.win-x64`, `.linux-x64`, `.linux-arm64`, `.osx-arm64` | The compiler (ILC and the LLVM RyuJit) for the machine that compiles, and the runtime for [native apps](native-targets.md) |
+| `GerardSmit.NativeAOT.LLVM.Runtime.browser-wasm`, `.wasi-wasm` | The runtime and framework libraries for WebAssembly |
+| `GerardSmit.NativeAOT.LLVM.Runtime.multithread.browser-wasm`, `.multithread.wasi-wasm` | The same for [threaded apps](#managed-threads-on-webassembly) |
+| `GerardSmit.NativeAOT.LLVM.Runtime.win-x86` | The runtime for `win-x86`, only in releases |
+| `GerardSmit.NativeAOT.LLVM.AspNetCore` | Optional [ASP.NET Core servers](aspnetcore-server.md) for WebAssembly hosts |
+| `GerardSmit.NativeAOT.LLVM.Wasi` | Optional [WASI host services](compiling.md#wasi-host-services) |
 
-The [ARM64 workflow](../../.github/workflows/nativeaot-llvm-arm64.yml) builds Linux ARM64 and Apple silicon compilers on hosted runners using the same commit, version and build ID. Each platform runs browser and WASI tests on the same runner that built its compiler. Each passing host publishes independently to GitHub Packages and the corresponding tagged release. They can appear after the x64 packages. To backfill a release, run the ARM64 workflow with the original push run ID and enable publication. To retest previously built binaries, also set `host-run-id` to an ARM64 workflow run with both host artifacts for that version and commit.
+The [ARM64 workflow](../../.github/workflows/nativeaot-llvm-arm64.yml) builds Linux ARM64 and Apple silicon compilers on hosted runners using the same commit, version and build ID. Each platform runs browser and WASI tests on the same runner that built its compiler. Each passing host publishes independently to GitHub Packages and, for a tag, to nuget.org and the release. They can appear a few hours after the x64 packages; until then, a restore on an ARM64 machine fails. To backfill a release, run the ARM64 workflow with the original push run ID and enable publication. To retest previously built binaries, also set `host-run-id` to an ARM64 workflow run with both host artifacts for that version and commit.
 
 ## Releases and nightly builds
 
@@ -28,15 +27,15 @@ The [ARM64 workflow](../../.github/workflows/nativeaot-llvm-arm64.yml) builds Li
 | --- | --- | --- |
 | Built from | every push to `feature/NativeAOT-LLVM` | a tag `v11.0.<patch>-llvm.<number>` |
 | Version | `11.0.<patch>-servicing.<date>.<run>` | `11.0.<patch>-llvm.<number>` |
-| Published to | GitHub Packages | GitHub Packages and the GitHub release of the tag |
+| Published to | GitHub Packages | nuget.org, GitHub Packages and the GitHub release of the tag |
 
-A release lists the pull requests and issues since the previous one, and has the packages attached, so they can be downloaded without a token. To use downloaded packages, put them in a directory and add it as a NuGet source:
+The GitHub release lists the pull requests and issues since the previous one, and has the packages attached, so they can be downloaded without a token. To use downloaded packages, put them in a directory and add it as a NuGet source:
 
 ```bash
 dotnet nuget add source /path/to/packages --name nativeaot-llvm
 ```
 
-A floating version such as `11.0.*-*` picks a nightly build over a release, because `servicing` sorts after `llvm`. To stay on a release, reference its exact version.
+In a project that [references the packages itself](manual-setup.md), a floating version such as `11.0.*-*` picks a nightly build over a release, because `servicing` sorts after `llvm`. To stay on a release, reference its exact version.
 
 To make a release, push a tag to the commit to release. Its version has to match the one in `eng/Versions.props`:
 
@@ -44,6 +43,8 @@ To make a release, push a tag to the commit to release. Its version has to match
 git tag v11.0.1-llvm.1 <commit>
 git push origin v11.0.1-llvm.1
 ```
+
+The workflow publishes to nuget.org with [trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing): nuget.org gives it a key for one hour, so the repository has no secret. The owner of the packages has a policy for each workflow file that publishes, `nativeaot-llvm.yml` and `nativeaot-llvm-arm64.yml`. The repository variable `NUGET_ORG_PUBLISH` turns this step on (`true`). When it fails, run the failed job again: packages that nuget.org already has are skipped.
 
 ## Tool versions
 
@@ -68,7 +69,7 @@ GitHub Packages requires authentication even for packages of public repositories
 <configuration>
   <packageSources>
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-    <add key="nativeaot-llvm" value="https://nuget.pkg.github.com/OWNER/index.json" />
+    <add key="nativeaot-llvm" value="https://nuget.pkg.github.com/GerardSmit/index.json" />
   </packageSources>
   <packageSourceCredentials>
     <nativeaot-llvm>
@@ -78,9 +79,7 @@ GitHub Packages requires authentication even for packages of public repositories
   </packageSourceCredentials>
   <packageSourceMapping>
     <packageSource key="nativeaot-llvm">
-      <package pattern="Microsoft.DotNet.ILCompiler.LLVM" />
-      <package pattern="Microsoft.DotNet.ILCompiler.LLVM.Wasi" />
-      <package pattern="runtime.*.Microsoft.DotNet.ILCompiler.LLVM" />
+      <package pattern="GerardSmit.NativeAOT.LLVM*" />
     </packageSource>
     <packageSource key="nuget.org">
       <package pattern="*" />
@@ -92,48 +91,38 @@ GitHub Packages requires authentication even for packages of public repositories
 Alternatively, register the source once per machine (the token ends up in the user-level NuGet configuration):
 
 ```bash
-dotnet nuget add source "https://nuget.pkg.github.com/OWNER/index.json" --name nativeaot-llvm --username GITHUB_USERNAME --password <token> --store-password-in-clear-text
+dotnet nuget add source "https://nuget.pkg.github.com/GerardSmit/index.json" --name nativeaot-llvm --username GITHUB_USERNAME --password <token> --store-password-in-clear-text
 ```
 
 In a GitHub Actions workflow of another repository, the workflow's own `GITHUB_TOKEN` can be used instead of a personal token once that repository has been granted read access to the packages (package settings, "Manage Actions access"); the job needs `permissions: packages: read`.
 
-The feed can also be passed to a build without a `nuget.config`, e.g. `dotnet publish -p:RestoreAdditionalProjectSources=https://nuget.pkg.github.com/OWNER/index.json`; the credentials still have to be configured for that source.
+The MSBuild SDK comes from the feed too, so the source has to be in a `nuget.config` or in the configuration of the user: a property of the project is too late for it.
 
-## Referencing the packages
+## Using a nightly build
+
+Name the exact version of the build in the project. An SDK can't have a floating version:
 
 ```xml
-<PropertyGroup>
-  <TargetFramework>net11.0</TargetFramework>
-  <PublishTrimmed>true</PublishTrimmed>
-  <SelfContained>true</SelfContained>
-  <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
-</PropertyGroup>
-
-<ItemGroup>
-  <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="11.0.*-*" />
-  <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="11.0.*-*" />
-</ItemGroup>
-```
-
-Both references must resolve to _the same version_; pin an exact version (for example in `Directory.Packages.props`) for reproducible builds. Then publish as described in [Compiling with NativeAOT-LLVM](compiling.md):
-
-```bash
-dotnet publish -r browser-wasm -c Release
-dotnet publish -r wasi-wasm -c Release
+<Project Sdk="GerardSmit.NativeAOT.LLVM/11.0.1-servicing.26630.5">
 ```
 
 ## Managed threads on WebAssembly
 
-For a threaded build, add this property and target reference to the application, keeping
-the normal compiler and host references. Set `IlcLlvmPackageVersion` to the same published
-version for all three references. Publish with `-r browser-wasm` or `-r wasi-wasm`.
+For a threaded build, set this property and publish with `-r browser-wasm` or `-r wasi-wasm`:
 
 ```xml
 <PropertyGroup>
   <WasmEnableThreads>true</WasmEnableThreads>
 </PropertyGroup>
+```
+
+The MSBuild SDK then brings the threaded runtime. A project that
+[references the packages itself](manual-setup.md) also needs this one, in the version of the
+others:
+
+```xml
 <ItemGroup>
-  <PackageReference Include="runtime.multithread.$(RuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM"
+  <PackageReference Include="GerardSmit.NativeAOT.LLVM.Runtime.multithread.$(RuntimeIdentifier)"
                     Version="$(IlcLlvmPackageVersion)" />
 </ItemGroup>
 ```

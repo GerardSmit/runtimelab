@@ -2,6 +2,8 @@
 
 - [Limitations](limitations.md)
 - [Compiling applications](compiling.md)
+- [Setting up a project by hand](manual-setup.md)
+- [Nightly builds and releases](github-packages.md)
 - [Compiling native apps with LLVM](native-targets.md)
 - [Debugging applications](debugging.md)
 - [Optimizing applications](optimizing.md)
