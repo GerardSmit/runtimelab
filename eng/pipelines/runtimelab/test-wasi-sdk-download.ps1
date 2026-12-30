@@ -1,5 +1,6 @@
-# Tests the download of the WASI SDK (Microsoft.NETCore.Native.WasiSdk.targets of the package) without downloading a
-# real one: the archive is a small local one, with its own hash.
+# Tests which WASI SDK a build uses (Microsoft.NETCore.Native.Wasm.targets of the package), and the download of the SDK
+# (Microsoft.NETCore.Native.WasiSdk.targets) without downloading a real one: the SDKs are empty directories with a
+# version, and the archive is a small local one, with its own hash.
 param(
     # The directory of the package Microsoft.DotNet.ILCompiler.LLVM, with "build" and "tools".
     [Parameter(Mandatory)][string]$PackagePath,
@@ -20,6 +21,72 @@ $System = $IsWindows ? "windows" : ($IsMacOS ? "macos" : "linux")
 $Name = "wasi-sdk-33.0-$Architecture-$System"
 $Tar = $IsWindows ? (Join-Path $env:SystemRoot "System32" "tar.exe") : "tar"
 
+$BuildTasks = Join-Path $PackagePath "tools" "netstandard" "ILCompiler.Build.Tasks.dll"
+
+$LookupProject = Join-Path $WorkDir "lookup.proj"
+@"
+<Project>
+  <PropertyGroup>
+    <_targetOS>wasi</_targetOS>
+    <IlcBuildTasksPath>$BuildTasks</IlcBuildTasksPath>
+    <IlcWasiSdkCacheDirectory>$(Join-Path $WorkDir "empty")</IlcWasiSdkCacheDirectory>
+    <IlcWasiSdkDownload>false</IlcWasiSdkDownload>
+  </PropertyGroup>
+  <Import Project="$(Join-Path $PackagePath "build" "Microsoft.NETCore.Native.Wasm.targets")" />
+  <Target Name="Test" DependsOnTargets="_InitializeWasiSdk">
+    <Message Importance="high" Text="SDK=[`$(_WasiSdkPath)]" />
+  </Target>
+</Project>
+"@ > $LookupProject
+
+$Sdks = @{}
+foreach ($Version in 29, 33, 35)
+{
+    $Sdks[$Version] = Join-Path $WorkDir "sdk-$Version"
+    New-Item -ItemType Directory -Force (Join-Path $Sdks[$Version] "share" "wasi-sysroot") | Out-Null
+    "$Version.0+test" > (Join-Path $Sdks[$Version] "VERSION")
+}
+
+# "$Variables" has the values of WASI_SDK_PATH, WASI_SDK_PATH_33 and WASI_SDK_PATH_35. The ones it leaves out are not set.
+function Test-Lookup([string]$Case, [hashtable]$Variables, [string[]]$Properties, [string]$Expected, [bool]$Succeeds = $true)
+{
+    $Names = "WASI_SDK_PATH", "WASI_SDK_PATH_33", "WASI_SDK_PATH_35"
+    $Saved = @{}
+    foreach ($Variable in $Names)
+    {
+        $Saved[$Variable] = [Environment]::GetEnvironmentVariable($Variable)
+        [Environment]::SetEnvironmentVariable($Variable, $Variables[$Variable])
+    }
+    try
+    {
+        $Output = & $Dotnet msbuild $LookupProject -nologo -t:Test @Properties 2>&1 | Out-String
+        $Succeeded = $LastExitCode -eq 0
+    }
+    finally
+    {
+        foreach ($Variable in $Names) { [Environment]::SetEnvironmentVariable($Variable, $Saved[$Variable]) }
+    }
+    if ($Succeeded -ne $Succeeds -or !$Output.Contains($Expected))
+    {
+        Write-Host $Output
+        throw "WASI SDK lookup, ${Case}: expected the build to $($Succeeds ? 'succeed' : 'fail') with '$Expected'"
+    }
+    Write-Host "WASI SDK lookup, ${Case}: passed"
+}
+
+$Both = @{ WASI_SDK_PATH = $Sdks[33]; WASI_SDK_PATH_35 = $Sdks[35] }
+Test-Lookup "preview 2" $Both "-p:WasiVersion=p2" "SDK=[$($Sdks[33])]"
+Test-Lookup "preview 3" $Both "-p:WasiVersion=p3" "SDK=[$($Sdks[35])]"
+Test-Lookup "preview 2 with 35" $Both "-p:WasiVersion=p2", "-p:IlcWasiSdkVersion=35" "SDK=[$($Sdks[35])]"
+Test-Lookup "preview 3 with 33" $Both "-p:WasiVersion=p3", "-p:IlcWasiSdkVersion=33" "SDK=[$($Sdks[33])]"
+Test-Lookup "path property" $Both "-p:WasiVersion=p2", "-p:IlcWasiSdkPath=$($Sdks[35])" "SDK=[$($Sdks[35])]"
+Test-Lookup "untested version" @{ WASI_SDK_PATH = $Sdks[29] } "-p:WasiVersion=p2" "Wasi SDK version 29.0 is being used"
+Test-Lookup "preview 3 without 35" @{ WASI_SDK_PATH = $Sdks[33] } "-p:WasiVersion=p3" "WASI SDK 35 not found" $false
+Test-Lookup "no SDK" @{} "-p:WasiVersion=p2" "WASI SDK 33 not found" $false
+Test-Lookup "path property with another version" @{} "-p:WasiVersion=p2", "-p:IlcWasiSdkVersion=35", "-p:IlcWasiSdkPath=$($Sdks[33])" "IlcWasiSdkVersion is 35, but" $false
+Test-Lookup "variable with another version" @{ WASI_SDK_PATH_35 = $Sdks[33] } "-p:WasiVersion=p3" "but the SDK there is version 33.0" $false
+Test-Lookup "directory without an SDK" @{ WASI_SDK_PATH = $WorkDir } "-p:WasiVersion=p2" "is not a WASI SDK" $false
+
 New-Item -ItemType Directory -Force (Join-Path $WorkDir "source" $Name) | Out-Null
 "33.0+test" > (Join-Path $WorkDir "source" $Name "VERSION")
 $Archive = Join-Path $WorkDir "$Name.tar.gz"
@@ -33,7 +100,7 @@ $Project = Join-Path $WorkDir "download.proj"
   <PropertyGroup>
     <_targetOS>wasi</_targetOS>
     <_WasiSdkNeededVersion>33</_WasiSdkNeededVersion>
-    <IlcBuildTasksPath>$(Join-Path $PackagePath "tools" "netstandard" "ILCompiler.Build.Tasks.dll")</IlcBuildTasksPath>
+    <IlcBuildTasksPath>$BuildTasks</IlcBuildTasksPath>
   </PropertyGroup>
   <Import Project="$(Join-Path $PackagePath "build" "Microsoft.NETCore.Native.WasiSdk.targets")" />
   <ItemGroup>
