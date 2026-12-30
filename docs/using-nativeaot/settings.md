@@ -19,6 +19,7 @@ This page has the settings of the LLVM compiler and the ones of .NET that matter
 - [Browser and Node.js](#browser-and-nodejs)
 - [Cloudflare Workers](#cloudflare-workers)
 - [Native apps](#native-apps)
+- [Consoles](#consoles)
 - [Garbage collector and threads](#garbage-collector-and-threads)
 - [Interop and linking](#interop-and-linking)
 - [Diagnostics of the compiler](#diagnostics-of-the-compiler)
@@ -167,6 +168,10 @@ For `win-*`, `linux-*` and `osx-*` with `NativeCodeGen=llvm`. See [Compiling nat
 | `LinkerFlavor` | `bfd` on Linux, `lld` with link-time optimization | Linux: the linker. |
 | `IlcDehydrate` | `true`; on Windows only with `OptimizationPreference=Size` | Stores the data of the runtime compressed. |
 | `ControlFlowGuard` | none | Windows: `Guard` turns on Control Flow Guard. |
+
+## Consoles
+
+The title, the icon, the sizes of the memory and the C files of an app for a console: see [the settings for consoles](consoles.md#settings) and [making a game](consoles.md#making-a-game).
 
 ## Garbage collector and threads
 

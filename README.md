@@ -38,6 +38,8 @@ dotnet publish -r browser-wasm
 node bin/Release/net11.0/browser-wasm/publish/MyApp.js
 
 dotnet publish -r win-x64
+
+dotnet publish -r nds
 ```
 
 `dotnet build` and `dotnet run` work as with the normal .NET SDK. Only `dotnet publish` uses LLVM.
@@ -48,7 +50,7 @@ dotnet publish -r win-x64
 | `GerardSmit.NativeAOT.LLVM.Web` | ASP.NET Core apps |
 | `GerardSmit.NativeAOT.LLVM.BlazorWebAssembly` | Blazor WebAssembly apps |
 
-See the [releases](https://github.com/GerardSmit/runtimelab/releases) for the newest version, and [Compiling applications](docs/using-nativeaot/compiling.md) for a setup without these SDKs.
+See the [releases](https://github.com/GerardSmit/runtimelab/releases) for the newest version, and [Setup without the SDKs](docs/using-nativeaot/manual-setup.md) for projects that can't use them.
 
 ## Targets
 
@@ -63,9 +65,18 @@ See the [releases](https://github.com/GerardSmit/runtimelab/releases) for the ne
 
 ### Consoles
 
-These are experimental, for homebrew, and built with scripts instead of `dotnet publish`. Each link has the steps for that console, from installing the toolchain to starting the program:
+These are experimental, and for homebrew. The project file is the same, and each link says what to install for that console:
 
-[Nintendo DS](docs/using-nativeaot/consoles.md#nintendo-ds) · [3DS](docs/using-nativeaot/consoles.md#nintendo-3ds) · [GameCube and Wii](docs/using-nativeaot/consoles.md#gamecube-and-wii) · [Wii U](docs/using-nativeaot/consoles.md#wii-u) · [Switch](docs/using-nativeaot/consoles.md#nintendo-switch) · [PSP](docs/using-nativeaot/consoles.md#psp) · [PS Vita](docs/using-nativeaot/consoles.md#ps-vita)
+| Runtime identifier | Console | Result |
+| --- | --- | --- |
+| `nds` | [Nintendo DS](docs/using-nativeaot/consoles.md#nintendo-ds) | `.nds` |
+| `3ds` | [Nintendo 3DS](docs/using-nativeaot/consoles.md#nintendo-3ds) | `.3dsx` |
+| `gamecube`, `wii` | [GameCube and Wii](docs/using-nativeaot/consoles.md#gamecube-and-wii) | `.dol` |
+| `wiiu` | [Wii U](docs/using-nativeaot/consoles.md#wii-u) | `.rpx` |
+| `psp` | [PSP](docs/using-nativeaot/consoles.md#psp) | `EBOOT.PBP` |
+| `vita` | [PS Vita](docs/using-nativeaot/consoles.md#ps-vita) | `.vpk` |
+
+A program with `Main` and `Console.WriteLine` needs no C code. [Making a game](docs/using-nativeaot/consoles.md#making-a-game) shows how to use the graphics, sound and input of a console. The [Switch](docs/using-nativeaot/consoles.md#nintendo-switch) works too, but has no package yet.
 
 ## What works
 
