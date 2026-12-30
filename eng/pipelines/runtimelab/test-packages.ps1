@@ -45,6 +45,10 @@ if (Test-Path $WorkDir)
 }
 New-Item -ItemType Directory -Force $WorkDir | Out-Null
 
+# The packages with the ids for nuget.org, and the MSBuild SDKs.
+$SdkPackagesPath = Join-Path $WorkDir "sdk-packages"
+& (Join-Path $PSScriptRoot "create-sdk-packages.ps1") -PackagesPath $PackagesPath -OutputPath $SdkPackagesPath
+
 "<Project />" > (Join-Path $WorkDir "Directory.Build.props")
 "<Project />" > (Join-Path $WorkDir "Directory.Build.targets")
 "<Project />" > (Join-Path $WorkDir "Directory.Packages.props")
@@ -57,6 +61,7 @@ New-Item -ItemType Directory -Force $WorkDir | Out-Null
   <packageSources>
     <clear />
     <add key="local-nativeaot-llvm" value="$PackagesPath" />
+    <add key="local-nativeaot-llvm-sdk" value="$SdkPackagesPath" />
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
   </packageSources>
   <disabledPackageSources>
@@ -93,13 +98,15 @@ function Get-NodeExecutable
 # "$EntryFile" is the JS file to run for an application which is started from JS.
 # "$Dehydrated" tells whether the compiler should dehydrate the data of the application (IlcDehydrate).
 # "$EhModel" is the exception handling model that the compiler must have been asked for, when it is not the default.
-function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @(), [string]$Variant = "", [string]$EhModel = "", [string[]]$WasiArgs = @(), [switch]$WasiPreview3)
+# "$MSBuildSdk" builds the application with the MSBuild SDK of the packages instead of references to them.
+function Test-Application([string]$SourceName, [string]$ProjectName, [string]$EntryFile = $null, [bool]$Dehydrated = $false, [string[]]$PublishArgs = @(), [string]$Variant = "", [string]$EhModel = "", [string[]]$WasiArgs = @(), [switch]$WasiPreview3, [switch]$MSBuildSdk)
 {
     # The project lives in a subdirectory so that the package cache (see NuGet.config above) is not
     # picked up by the default item globs of the project.
     $AppDir = Join-Path $WorkDir "$SourceName$Variant"
     New-Item -ItemType Directory -Force $AppDir | Out-Null
     Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $SourceName "*") $AppDir
+    if ($MSBuildSdk) { ConvertTo-SdkProject (Join-Path $AppDir "$ProjectName.csproj") }
 
     $PublishDir = Join-Path $WorkDir "publish" "$SourceName$Variant"
 
@@ -194,6 +201,91 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
             Write-Error "'$ProjectName' failed (expected the output to contain 'PASSED' and the exit code to be 100)"
         }
         Write-Host "The $TargetRid test '$ProjectName' ($AppConfig) passed"
+    }
+    finally
+    {
+        Pop-Location
+    }
+}
+
+# Changes a project that references the packages into one that uses the MSBuild SDK, which selects the compiler and brings
+# the packages. The library for ASP.NET Core stays without a version, and the one for WASI comes with the WIT files.
+function ConvertTo-SdkProject([string]$Project)
+{
+    $Text = Get-Content -Raw $Project
+    $Text = $Text -replace 'Sdk="Microsoft\.NET\.Sdk(\.BlazorWebAssembly)?"', "Sdk=`"GerardSmit.NativeAOT.LLVM`$1/$PackageVersion`""
+    $Text = $Text -replace 'Sdk="Microsoft\.NET\.Sdk\.Razor"', "Sdk=`"GerardSmit.NativeAOT.LLVM.Web/$PackageVersion`""
+    $Text = $Text -replace '(?m)^.*(<PackageReference Include="(runtime\..*)?Microsoft\.DotNet\.ILCompiler\.LLVM(\.Wasi)?"|<PublishTrimmed>|<SelfContained>|<MSBuildEnableWorkloadResolver>|<UseAppHost>|<PublishAot>|<NativeCodeGen>).*\r?\n', ''
+    $Text = $Text -replace 'Include="Microsoft\.DotNet\.ILCompiler\.LLVM\.AspNetCore" Version="[^"]*"', 'Include="GerardSmit.NativeAOT.LLVM.AspNetCore"'
+    if ($Text -match 'Microsoft\.DotNet\.ILCompiler' -or $Text -notmatch 'GerardSmit') { Write-Error "Cannot convert '$Project'" }
+    Set-Content -NoNewline -Path $Project -Value $Text
+}
+
+# The project file of the docs, in a new folder: published to the default directory and run there, without any setting.
+function Test-Sdk([string]$SourceName, [string]$ProjectName, [string[]]$PublishArgs = @(), [string]$ExpectedError = "")
+{
+    $script:SdkCase++
+    $AppDir = Join-Path $WorkDir "$SourceName-$($script:SdkCase)"
+    New-Item -ItemType Directory -Force $AppDir | Out-Null
+    Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $SourceName "*") $AppDir
+    $Project = Join-Path $AppDir "$ProjectName.csproj"
+    (Get-Content -Raw $Project).Replace("{VERSION}", $PackageVersion) | Set-Content -NoNewline -Path $Project
+
+    Push-Location $AppDir
+    try
+    {
+        # A native application is for this machine without "-r".
+        $RidArgs = $IsNative ? @() : @("-r", $TargetRid)
+        $Output = & $Dotnet publish @RidArgs -bl:publish.binlog @PublishArgs | ForEach-Object { "$_" }
+        $ExitCode = $LastExitCode
+        $Output | Write-Host
+        if ($ExpectedError)
+        {
+            if ($ExitCode -eq 0 -or !($Output | Select-String "error ${ExpectedError}:" -Quiet))
+            {
+                Write-Error "Publishing '$ProjectName' with '$PublishArgs' did not fail with $ExpectedError"
+            }
+            Write-Host "Publishing '$ProjectName' with '$PublishArgs' failed with $ExpectedError, as it should"
+            return
+        }
+        if ($ExitCode -ne 0)
+        {
+            Write-Error "Publishing '$ProjectName' with the MSBuild SDK failed"
+        }
+        # Another compiler makes a working application too.
+        if ($IsNative -and !(Get-ChildItem 'obj' -Recurse -Filter "$ProjectName.data.bc" -File))
+        {
+            Write-Error "Publishing '$ProjectName' with the MSBuild SDK did not use LLVM"
+        }
+
+        $PublishDir = Join-Path $AppDir "bin" "Release" "net11.0" $TargetRid "publish"
+        if ($SourceName -eq "smoke-test-sdk-web")
+        {
+            $Output = & (Get-NodeExecutable) (Join-Path $PSScriptRoot $SourceName "run.mjs") $PublishDir $TargetRid 2>&1
+        }
+        elseif ($IsNative)
+        {
+            $Output = & (Join-Path $PublishDir "$ProjectName$($IsWindows ? '.exe' : '')") 2>&1
+        }
+        elseif ($TargetOS -eq "browser")
+        {
+            $Output = & (Get-NodeExecutable) (Join-Path $PublishDir "$ProjectName.js") 2>&1
+        }
+        else
+        {
+            $Output = & wasmtime run (Join-Path $PublishDir "$ProjectName.wasm") 2>&1
+        }
+        $ExitCode = $LastExitCode
+        $Output = @($Output | ForEach-Object { "$_" })
+        $Output | Write-Host
+
+        # WASI only tells the host whether the application succeeded, so it is not 100 there.
+        $CheckExitCode = $TargetOS -ne "wasi" -or $SourceName -eq "smoke-test-sdk-web"
+        if (($Output -notcontains "PASSED") -or ($CheckExitCode -and $ExitCode -ne 100))
+        {
+            Write-Error "'$ProjectName' failed with exit code $ExitCode"
+        }
+        Write-Host "The $TargetRid test '$ProjectName' passed"
     }
     finally
     {
@@ -426,6 +518,14 @@ if ($Test -eq "runtime-async-test")
 }
 else
 {
+    # The MSBuild SDKs, with the projects of the docs, which have no settings.
+    Test-Sdk "smoke-test-sdk" "SdkSmokeTest"
+    Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest"
+    if (!$IsNative)
+    {
+        Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -PublishArgs "-p:TargetFramework=net10.0" -ExpectedError "NAOTLLVM012"
+    }
+
     if (!$IsNative)
     {
         # PublishAot on WebAssembly, set up as docs/using-nativeaot/compiling.md describes.
@@ -610,6 +710,19 @@ else
         Test-Application "smoke-test-blazor" "BlazorSmokeTest" "run-in-browser.mjs"
         # The client project of a Blazor Web App, with the server prerendering it.
         Test-BlazorWebApp
+    }
+    # Some of the applications above with the MSBuild SDKs. Last, because they use files of the others.
+    if ($TargetOS -eq "wasi")
+    {
+        Test-Application "smoke-test" "SmokeTest" -Variant "-msbuild-sdk" -MSBuildSdk
+        Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs" -Variant "-msbuild-sdk" -MSBuildSdk
+        Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-wit-msbuild-sdk" -PublishArgs "-p:Part=Wit" -WasiArgs @("--env", "KEY=a value") -MSBuildSdk
+        Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-wasmtime.mjs" -Variant "-serve-msbuild-sdk" -PublishArgs "-p:WasiAspNetCoreServer=true" -MSBuildSdk
+    }
+    elseif ($TargetOS -eq "browser")
+    {
+        Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs" -Variant "-msbuild-sdk" -MSBuildSdk
+        Test-Application "smoke-test-blazor" "BlazorSmokeTest" "run-in-browser.mjs" -Variant "-msbuild-sdk" -MSBuildSdk
     }
 }
 
