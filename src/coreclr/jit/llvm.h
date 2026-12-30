@@ -377,6 +377,8 @@ public:
     // On 32-bit targets, also treat loops that step the address of an access by small steps as bounded, see
     // "getLoopGcPoll".
     bool BoundedAddressLoops = false;
+    // Whether the methods of the module are compiled with OptimizationPreference=Speed.
+    bool OptimizeForSpeed = false;
     // Also align the loops whose calls are on conditional paths, see "AlignTightLoops".
     bool AlignLoopsWithRareCalls = true;
     // Test the cache of a dispatch cell inline and call the resolver only on a miss, see "inlineDispatch".

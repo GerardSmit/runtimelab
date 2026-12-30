@@ -943,11 +943,20 @@ static bool sinkShadowStackOverflowCheck(
         }
     }
 
+    // The helpers that throw check their own frames, and this frame leaves enough of the guard zone to get there. So a
+    // method that calls nothing else needs no check.
+    auto isThrow = [](llvm::User* user) {
+        auto* call = llvm::dyn_cast<llvm::CallBase>(user);
+        Function* callee = (call != nullptr) ? call->getCalledFunction() : nullptr;
+        return (callee != nullptr) && callee->hasFnAttribute(llvm::Attribute::Cold);
+    };
+
     // Find the blocks that pass the shadow stack on, or access it past the end of the frame.
     const llvm::DataLayout& dataLayout = function->getParent()->getDataLayout();
     // Ordered by insertion, so that the copies of the check, and with them the code, do not depend on where
     // the blocks were allocated.
     llvm::SmallSetVector<llvm::BasicBlock*, 8> uses;
+    llvm::SmallSetVector<llvm::BasicBlock*, 8> throwUses;
     for (llvm::User* user : shadow->users())
     {
         auto* inst = llvm::dyn_cast<Instruction>(user);
@@ -973,10 +982,11 @@ static bool sinkShadowStackOverflowCheck(
                 }
                 continue;
             }
-            uses.insert(address->getParent());
+            auto& addressUses = llvm::all_of(address->users(), isThrow) ? throwUses : uses;
+            addressUses.insert(address->getParent());
             for (llvm::User* addressUser : address->users())
             {
-                uses.insert(llvm::cast<Instruction>(addressUser)->getParent());
+                addressUses.insert(llvm::cast<Instruction>(addressUser)->getParent());
             }
             continue;
         }
@@ -994,7 +1004,7 @@ static bool sinkShadowStackOverflowCheck(
         // A shadow tail call passes on the pointer that this method got.
         if (!isShadowTailCall(inst))
         {
-            uses.insert(inst->getParent());
+            (isThrow(inst) ? throwUses : uses).insert(inst->getParent());
         }
     }
     for (llvm::BasicBlock& block : *function)
@@ -1005,12 +1015,19 @@ static bool sinkShadowStackOverflowCheck(
             if ((call != nullptr) && !call->isInlineAsm() && !llvm::isa<llvm::IntrinsicInst>(call) &&
                 !isShadowTailCall(call))
             {
-                uses.insert(&block);
-                break;
+                (isThrow(call) ? throwUses : uses).insert(&block);
             }
         }
     }
     uses.remove(overflowBlock);
+    throwUses.remove(overflowBlock);
+    // In other methods, the check moves closer to the calls without the blocks that throw: with emulated exception
+    // handling, they return. That makes browser modules smaller after wasm-opt. WASI modules, which wasm-opt doesn't
+    // optimize, get smaller too, but the checks compress better if they are all in the prologs.
+    if (!uses.empty() && !function->getParent()->getTargetTriple().isOSEmscripten())
+    {
+        uses.insert(throwUses.begin(), throwUses.end());
+    }
 
     // The cold blocks that throw get their own check. The others share one.
     llvm::DominatorTree dominators(*function);
@@ -1661,6 +1678,8 @@ void Llvm::initializeFunctions()
 
 void Llvm::annotateFunctions()
 {
+    m_context->OptimizeForSpeed |= _compiler->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_SPEED_OPT);
+
     auto addDerefAttr = [this](Function* llvmFunc, unsigned argNum, unsigned derefSize, bool mayBeNull = false) {
         llvm::Attribute derefAttr = mayBeNull
             ? llvm::Attribute::getWithDereferenceableOrNullBytes(m_context->Context, derefSize)
@@ -1826,12 +1845,14 @@ void Llvm::annotateFunctions()
 
             if (funcIdx == ROOT_FUNC_IDX)
             {
-                // Mark the return buffer dereferenceable.
+                // Mark the return buffer dereferenceable. It is always on the stack of the caller, so stores to it need
+                // no null check.
                 if (m_info->compRetBuffArg != BAD_VAR_NUM)
                 {
                     unsigned argNum = _compiler->lvaGetDesc(m_info->compRetBuffArg)->lvLlvmArgNum;
                     unsigned derefSize = m_info->compCompHnd->getClassSize(m_info->compMethodInfo->args.retTypeClass);
-                    addDerefAttr(llvmFunc, argNum, derefSize, /* mayBeNull */ true);
+                    addDerefAttr(llvmFunc, argNum, derefSize);
+                    llvmFunc->addParamAttr(argNum, llvm::Attribute::NonNull);
                 }
 
                 // Objects are aligned to the pointer size, and so are structs that contain object references (see
@@ -5925,10 +5946,32 @@ Value* Llvm::foldWasmAccessOffset(Value* addrValue)
     llvm::APInt offset(TARGET_POINTER_BITS, 0);
     if (auto* gep = llvm::dyn_cast<llvm::GetElementPtrInst>(addrValue))
     {
-        baseValue = gep->getPointerOperand();
-        if (gep->isInBounds() || !gep->accumulateConstantOffset(m_context->Module.getDataLayout(), offset))
+        if (gep->isInBounds())
         {
             return addrValue;
+        }
+
+        // The offset may be the sum of several steps, such as those of a field in a struct field. The last one can also
+        // be the index of an array element plus the offset of the first element.
+        baseValue = addrValue;
+        while ((gep != nullptr) && gep->accumulateConstantOffset(m_context->Module.getDataLayout(), offset))
+        {
+            baseValue = gep->getPointerOperand();
+            gep = llvm::dyn_cast<llvm::GetElementPtrInst>(baseValue);
+        }
+        Value* index = nullptr;
+        llvm::ConstantInt* step = nullptr;
+        if ((gep != nullptr) && gep->getSourceElementType()->isIntegerTy(8) && (gep->getNumIndices() == 1) &&
+            llvm::PatternMatch::match(gep->getOperand(1),
+                                      llvm::PatternMatch::m_Add(llvm::PatternMatch::m_Value(index),
+                                                                llvm::PatternMatch::m_ConstantInt(step))))
+        {
+            llvm::APInt elementOffset = offset + step->getValue();
+            if (!elementOffset.isZero() && elementOffset.ule(_compiler->compMaxUncheckedOffsetForNullObject))
+            {
+                offset = elementOffset;
+                baseValue = _builder.CreateGEP(_builder.getInt8Ty(), gep->getPointerOperand(), index);
+            }
         }
     }
     else

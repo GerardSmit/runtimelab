@@ -1084,7 +1084,10 @@ void SingleThreadedCompilationContext::InlineInterfaceDispatch()
 //
 void SingleThreadedCompilationContext::AlignTightLoops()
 {
-    if (!Module.getTargetTriple().isX86())
+    // The engine places the code of a WebAssembly module, but its loops need the weights below too. They make a module up
+    // to 0.8% larger, and only the profile that comes with OptimizationPreference=Speed keeps loops from being vectorized.
+    bool isX86 = Module.getTargetTriple().isX86();
+    if (!isX86 && (!Module.getTargetTriple().isWasm() || !OptimizeForSpeed))
     {
         return;
     }
@@ -1144,19 +1147,23 @@ void SingleThreadedCompilationContext::AlignTightLoops()
                 continue;
             }
 
-            bool isShort = (instructions <= 16) && !function.hasOptSize();
-            llvm::MDNode* loopId =
-                llvm::MDNode::getDistinct(context, {nullptr, isShort ? shortAlignment : alignment});
-            loopId->replaceOperandWith(0, loopId);
-            llvm::Instruction* branch = latch->getTerminator();
-            branch->setMetadata(llvm::LLVMContext::MD_loop, loopId);
+            if (isX86)
+            {
+                bool isShort = (instructions <= 16) && !function.hasOptSize();
+                llvm::MDNode* loopId =
+                    llvm::MDNode::getDistinct(context, {nullptr, isShort ? shortAlignment : alignment});
+                loopId->replaceOperandWith(0, loopId);
+                llvm::Instruction* branch = latch->getTerminator();
+                branch->setMetadata(llvm::LLVMContext::MD_loop, loopId);
+            }
 
             // LLVM only pads the entry of a loop that it expects to run for some time, unlike the loop "align"
             // metadata suggests. The static estimate of the JIT for a loop that tests for a value in memory is a
             // few iterations, and it can even take the body for a block that never runs. Say that the branches
             // of the loop go on with it, unless the JIT is certain that they do. The vectorized loop gets the
             // estimate divided by the number of elements it handles at once, up to 32 on these targets, and it
-            // has to stay hot as well.
+            // has to stay hot as well. LLVM also doesn't vectorize a loop at all if the estimate, or the profile of
+            // the library methods, says that it runs a few times.
             for (llvm::BasicBlock* block : loop->blocks())
             {
                 auto* condBranch = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
