@@ -706,6 +706,14 @@ public unsafe class FunctionalLSSATests
         if (!FunctionalTestSucceeded(nameof(SpilledCandidateSlotInvalidated)))
             return;
 
+        SpilledCandidateSlotOverwrittenInBranch(true, false);
+        if (!FunctionalTestSucceeded(nameof(SpilledCandidateSlotOverwrittenInBranch)))
+            return;
+
+        SpilledCandidateSlotOverwrittenInLoop(3);
+        if (!FunctionalTestSucceeded(nameof(SpilledCandidateSlotOverwrittenInLoop)))
+            return;
+
 #if !DEBUG
         DeadSpilledCandidateCollected();
         if (!FunctionalTestSucceeded(nameof(DeadSpilledCandidateCollected)))
@@ -738,6 +746,50 @@ public unsafe class FunctionalLSSATests
         chkObj = GetNullOpaquely(); // Invalidate the pin.
         LogicalSafePoint(chkObj, chkObj);
         LogicalSafePoint(chkObj, chkObj);
+        ValidateCheckedObjectIsAlive();
+
+        return ref derivedRef;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ref int SpilledCandidateSlotOverwrittenInBranch(bool overwrite, bool exit)
+    {
+        // Like above, but only one path to the collection overwrites the slot of 'chkObj'. The new value is spilled
+        // because of the safe point on the path that returns, where 'derivedRef' is dead.
+        ClassWithField chkObj = NewCheckedObject();
+        LogicalSafePoint(chkObj, chkObj);
+
+        ref int derivedRef = ref chkObj.Field;
+        if (overwrite)
+        {
+            chkObj = GetNullOpaquely();
+            if (exit)
+            {
+                LogicalSafePoint(chkObj, chkObj);
+                return ref chkObj.Field;
+            }
+        }
+        ValidateCheckedObjectIsAlive();
+
+        return ref derivedRef;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ref int SpilledCandidateSlotOverwrittenInLoop(int count)
+    {
+        ClassWithField chkObj = NewCheckedObject();
+        LogicalSafePoint(chkObj, chkObj);
+
+        ref int derivedRef = ref chkObj.Field;
+        for (int i = 0; i < count; i++)
+        {
+            chkObj = GetNullOpaquely();
+            if (i == 100)
+            {
+                LogicalSafePoint(chkObj, chkObj);
+                return ref chkObj.Field;
+            }
+        }
         ValidateCheckedObjectIsAlive();
 
         return ref derivedRef;

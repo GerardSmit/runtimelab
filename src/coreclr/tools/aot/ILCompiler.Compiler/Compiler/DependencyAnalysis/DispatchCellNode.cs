@@ -18,6 +18,7 @@ namespace ILCompiler.DependencyAnalysis
 
         private readonly MethodDesc _targetMethod;
         private readonly ISortableSymbolNode _callSiteIdentifier;
+        private readonly int _callSiteIndex; // NAOT-LLVM: see "CorInfoImpl.GetDispatchCallSiteIndex"
 
         private int _offset;
 
@@ -25,12 +26,15 @@ namespace ILCompiler.DependencyAnalysis
 
         internal ISortableSymbolNode CallSiteIdentifier => _callSiteIdentifier;
 
-        public DispatchCellNode(MethodDesc targetMethod, ISortableSymbolNode callSiteIdentifier)
+        internal int CallSiteIndex => _callSiteIndex;
+
+        public DispatchCellNode(MethodDesc targetMethod, ISortableSymbolNode callSiteIdentifier, int callSiteIndex = 0)
         {
             Debug.Assert(targetMethod.HasInstantiation || targetMethod.OwningType.IsInterface);
             Debug.Assert(!targetMethod.IsSharedByGenericInstantiations);
             _targetMethod = targetMethod;
             _callSiteIdentifier = callSiteIdentifier;
+            _callSiteIndex = callSiteIndex;
             _offset = InvalidOffset;
         }
 
@@ -44,6 +48,11 @@ namespace ILCompiler.DependencyAnalysis
             {
                 sb.Append('_');
                 _callSiteIdentifier.AppendMangledName(nameMangler, sb);
+            }
+
+            if (_callSiteIndex != 0)
+            {
+                sb.Append("__site"u8).Append(_callSiteIndex);
             }
         }
 
@@ -96,7 +105,9 @@ namespace ILCompiler.DependencyAnalysis
         {
             var otherCell = (DispatchCellNode)other;
             var compare = comparer.Compare(_targetMethod, otherCell._targetMethod);
-            return compare != 0 ? compare : comparer.Compare(_callSiteIdentifier, otherCell._callSiteIdentifier);
+            if (compare == 0)
+                compare = comparer.Compare(_callSiteIdentifier, otherCell._callSiteIdentifier);
+            return compare != 0 ? compare : _callSiteIndex.CompareTo(otherCell._callSiteIndex);
         }
 
         public bool RepresentsIndirectionCell => false;
@@ -116,7 +127,9 @@ namespace ILCompiler.DependencyAnalysis
         public int Compare(DispatchCellNode x, DispatchCellNode y)
         {
             int result = _comparer.Compare(x.TargetMethod, y.TargetMethod);
-            return result != 0 ? result : _comparer.Compare(x.CallSiteIdentifier, y.CallSiteIdentifier);
+            if (result == 0)
+                result = _comparer.Compare(x.CallSiteIdentifier, y.CallSiteIdentifier);
+            return result != 0 ? result : x.CallSiteIndex.CompareTo(y.CallSiteIndex);
         }
     }
 }

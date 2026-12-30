@@ -14,12 +14,14 @@ public static unsafe partial class Bench
     private static HashSet<int> s_intSet;
     private static Queue<int> s_queue;
     private static ListNode s_listNodes;
+    private static ChunkTable s_chunks;
 
     private static void RegisterStructLoops()
     {
         s_intSet = new HashSet<int>(s_intDict.Keys);
         s_queue = new Queue<int>(s_ints);
         for (int i = s_ints.Length - 1; i >= 0; i--) s_listNodes = new ListNode { Value = s_ints[i], Next = s_listNodes };
+        s_chunks = new ChunkTable(chunkCount: 16, rowCount: 64);
 
         Add("Struct.ArrayEnumerator", StructArrayEnumerator);
         Add("Struct.SpanEnumerator", StructSpanEnumerator);
@@ -31,6 +33,8 @@ public static unsafe partial class Bench
         Add("Struct.WrappedEnumerator", StructWrappedEnumerator);
         Add("Struct.VectorMath", StructVectorMath);
         Add("Struct.Builder", StructBuilder);
+        Add("Struct.ChunkEnumerator", StructChunkEnumerator);
+        Add("Struct.ReturnedRow", StructReturnedRow);
         Add("Class.Enumerator", ClassEnumerator);
         Add("Dictionary.Foreach", DictionaryForeach);
         Add("HashSet.Foreach", HashSetForeach);
@@ -218,6 +222,118 @@ public static unsafe partial class Bench
         }
     }
 
+    // Rows that are stored in chunks, as in the queries of an entity component system. The enumerator contains another
+    // one, and only needs most of its fields to get to the next chunk.
+    private sealed class Chunk
+    {
+        public int[] Values;
+        public int[] Weights;
+        public int[] Versions;
+        public int Count;
+    }
+
+    private readonly ref struct Row
+    {
+        public readonly ref int Value;
+        public readonly ref int Weight;
+
+        public Row(ref int value, ref int weight) { Value = ref value; Weight = ref weight; }
+    }
+
+    private struct ChunkEnumerator
+    {
+        private readonly Chunk[] _chunks;
+        private readonly int _minCount;
+        private int _index;
+        private Chunk _current;
+
+        public ChunkEnumerator(Chunk[] chunks, int start, int minCount) { _chunks = chunks; _minCount = minCount; _index = start - 1; _current = null; }
+        public readonly Chunk Current => _current;
+
+        public bool MoveNext()
+        {
+            while (++_index < _chunks.Length)
+            {
+                Chunk chunk = _chunks[_index];
+                if (chunk.Count > _minCount)
+                {
+                    _current = chunk;
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private ref struct RowEnumerator
+    {
+        private ChunkEnumerator _chunks;
+        private readonly int _start;
+        private readonly int _version;
+        private Span<int> _values;
+        private Span<int> _weights;
+        private Span<int> _versions;
+        private int _row;
+        private int _count;
+
+        public RowEnumerator(ChunkTable table, int chunk, int row, int version)
+        {
+            _chunks = new ChunkEnumerator(table.Chunks, chunk, minCount: 0);
+            _start = row;
+            _version = version;
+            _values = default;
+            _weights = default;
+            _versions = default;
+            _row = -1;
+            _count = 0;
+        }
+
+        public RowEnumerator GetEnumerator() => this;
+        public Row Current => new Row(ref _values[_row], ref _weights[_row]);
+
+        public bool MoveNext()
+        {
+            if (++_row >= _count)
+            {
+                if (!_chunks.MoveNext()) return false;
+                Chunk chunk = _chunks.Current;
+                _values = chunk.Values;
+                _weights = chunk.Weights;
+                _versions = chunk.Versions;
+                _count = chunk.Count;
+                _row = _start;
+            }
+            _versions[_row] = _version;
+            return true;
+        }
+    }
+
+    private sealed class ChunkTable
+    {
+        public readonly Chunk[] Chunks;
+        private readonly int _rowCount;
+
+        public ChunkTable(int chunkCount, int rowCount)
+        {
+            _rowCount = rowCount;
+            Chunks = new Chunk[chunkCount];
+            for (int i = 0; i < chunkCount; i++)
+            {
+                Chunks[i] = new Chunk { Values = new int[rowCount], Weights = new int[rowCount], Versions = new int[rowCount], Count = rowCount };
+                Array.Fill(Chunks[i].Weights, i + 1);
+            }
+        }
+
+        public RowEnumerator GetRows(int version) => new RowEnumerator(this, 0, 0, version);
+        private RowEnumerator GetRowsFrom(int id) => new RowEnumerator(this, id / _rowCount, id % _rowCount, id);
+
+        public Row Get(int id)
+        {
+            RowEnumerator rows = GetRowsFrom(id);
+            return rows.MoveNext() ? rows.Current : default;
+        }
+    }
+
     private sealed class ObjectEnumerator
     {
         private readonly int[] _array;
@@ -401,6 +517,29 @@ public static unsafe partial class Bench
             total += builder.Value;
         }
         return total;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long StructChunkEnumerator(int n)
+    {
+        ChunkTable table = s_chunks;
+        for (int k = 0; k < n; k++)
+        {
+            foreach (Row row in table.GetRows(k)) row.Value += row.Weight;
+        }
+        return table.Chunks[1].Values[1];
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long StructReturnedRow(int n)
+    {
+        ChunkTable table = s_chunks;
+        for (int k = 0; k < n; k++)
+        {
+            Row row = table.Get(k & 1023);
+            row.Value += row.Weight;
+        }
+        return table.Chunks[1].Values[1];
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
