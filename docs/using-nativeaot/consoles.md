@@ -15,7 +15,7 @@ This page takes you from nothing to a C# program that runs on a console. It is f
 
 All of them are experimental. None has a test on real hardware in this repository.
 
-`dotnet publish` doesn't support consoles yet, which is planned in [#819](https://github.com/GerardSmit/runtimelab/issues/819). You compile with two scripts, which are the same for each console except for its name:
+You compile with two scripts, which are the same for each console except for its name:
 
 1. `dotnet build` makes a normal .NET library from your code.
 2. `compile.sh` turns the library into object files for the console, with the compiler of this project (ILC).
