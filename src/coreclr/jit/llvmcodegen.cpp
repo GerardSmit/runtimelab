@@ -944,11 +944,20 @@ static bool sinkShadowStackOverflowCheck(
         }
     }
 
+    // The helpers that throw check their own frames, and this frame leaves enough of the guard zone to get there. So a
+    // method that calls nothing else needs no check.
+    auto isThrow = [](llvm::User* user) {
+        auto* call = llvm::dyn_cast<llvm::CallBase>(user);
+        Function* callee = (call != nullptr) ? call->getCalledFunction() : nullptr;
+        return (callee != nullptr) && callee->hasFnAttribute(llvm::Attribute::Cold);
+    };
+
     // Find the blocks that pass the shadow stack on, or access it past the end of the frame.
     const llvm::DataLayout& dataLayout = function->getParent()->getDataLayout();
     // Ordered by insertion, so that the copies of the check, and with them the code, do not depend on where
     // the blocks were allocated.
     llvm::SmallSetVector<llvm::BasicBlock*, 8> uses;
+    llvm::SmallSetVector<llvm::BasicBlock*, 8> throwUses;
     for (llvm::User* user : shadow->users())
     {
         auto* inst = llvm::dyn_cast<Instruction>(user);
@@ -974,10 +983,11 @@ static bool sinkShadowStackOverflowCheck(
                 }
                 continue;
             }
-            uses.insert(address->getParent());
+            auto& addressUses = llvm::all_of(address->users(), isThrow) ? throwUses : uses;
+            addressUses.insert(address->getParent());
             for (llvm::User* addressUser : address->users())
             {
-                uses.insert(llvm::cast<Instruction>(addressUser)->getParent());
+                addressUses.insert(llvm::cast<Instruction>(addressUser)->getParent());
             }
             continue;
         }
@@ -995,7 +1005,7 @@ static bool sinkShadowStackOverflowCheck(
         // A shadow tail call passes on the pointer that this method got.
         if (!isShadowTailCall(inst))
         {
-            uses.insert(inst->getParent());
+            (isThrow(inst) ? throwUses : uses).insert(inst->getParent());
         }
     }
     for (llvm::BasicBlock& block : *function)
@@ -1006,12 +1016,19 @@ static bool sinkShadowStackOverflowCheck(
             if ((call != nullptr) && !call->isInlineAsm() && !llvm::isa<llvm::IntrinsicInst>(call) &&
                 !isShadowTailCall(call))
             {
-                uses.insert(&block);
-                break;
+                (isThrow(call) ? throwUses : uses).insert(&block);
             }
         }
     }
     uses.remove(overflowBlock);
+    throwUses.remove(overflowBlock);
+    // In other methods, the check moves closer to the calls without the blocks that throw: with emulated exception
+    // handling, they return. That makes browser modules smaller after wasm-opt. WASI modules, which wasm-opt doesn't
+    // optimize, get smaller too, but the checks compress better if they are all in the prologs.
+    if (!uses.empty() && !function->getParent()->getTargetTriple().isOSEmscripten())
+    {
+        uses.insert(throwUses.begin(), throwUses.end());
+    }
 
     // The cold blocks that throw get their own check. The others share one.
     llvm::DominatorTree dominators(*function);
@@ -1662,6 +1679,8 @@ void Llvm::initializeFunctions()
 
 void Llvm::annotateFunctions()
 {
+    m_context->OptimizeForSpeed |= _compiler->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_SPEED_OPT);
+
     auto addDerefAttr = [this](Function* llvmFunc, unsigned argNum, unsigned derefSize, bool mayBeNull = false) {
         llvm::Attribute derefAttr = mayBeNull
             ? llvm::Attribute::getWithDereferenceableOrNullBytes(m_context->Context, derefSize)
@@ -1827,12 +1846,14 @@ void Llvm::annotateFunctions()
 
             if (funcIdx == ROOT_FUNC_IDX)
             {
-                // Mark the return buffer dereferenceable.
+                // Mark the return buffer dereferenceable. It is always on the stack of the caller, so stores to it need
+                // no null check.
                 if (m_info->compRetBuffArg != BAD_VAR_NUM)
                 {
                     unsigned argNum = _compiler->lvaGetDesc(m_info->compRetBuffArg)->lvLlvmArgNum;
                     unsigned derefSize = m_info->compCompHnd->getClassSize(m_info->compMethodInfo->args.retTypeClass);
-                    addDerefAttr(llvmFunc, argNum, derefSize, /* mayBeNull */ true);
+                    addDerefAttr(llvmFunc, argNum, derefSize);
+                    llvmFunc->addParamAttr(argNum, llvm::Attribute::NonNull);
                 }
 
                 // Objects are aligned to the pointer size, and so are structs that contain object references (see
@@ -3617,6 +3638,12 @@ void Llvm::emitUnknownValue(AllocaInst* allocaInst)
     call->addFnAttr(llvm::Attribute::WillReturn);
 }
 
+// Up to this size, a "localloc" of a constant size is part of the frame of the method, like a local.
+static const unsigned MAX_FRAME_LCLHEAP_SIZE = 1024;
+
+// x86 and x64 clear a "localloc" with a loop of stores of this size.
+static const unsigned LCLHEAP_ZEROING_STORE_SIZE = 16;
+
 void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
 {
     GenTree* sizeNode = lclHeap->gtGetOp1();
@@ -3630,6 +3657,29 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
     {
         lclHeapValue = llvm::Constant::getNullValue(getPtrLlvmType());
     }
+    else if (sizeNode->IsIntegralConst() && _compiler->opts.OptimizationEnabled() &&
+             (static_cast<size_t>(sizeNode->AsIntConCommon()->IconValue()) <= MAX_FRAME_LCLHEAP_SIZE) &&
+             (getCurrentLlvmFunctionIndex() == ROOT_FUNC_IDX) && !m_currentBlock->HasFlag(BBF_BACKWARD_JUMP))
+    {
+        // LLVM only gives an alloca in the entry block a fixed place in the frame. Any other one moves the stack pointer
+        // at run time, so that the method needs a frame pointer. That is only right in a loop, where each "localloc" is
+        // a new block of memory. The frame is small enough for the checks that all frames get.
+        unsigned size = static_cast<unsigned>(sizeNode->AsIntConCommon()->IconValue());
+        llvm::BasicBlock* entryLlvmBlock = &getRootLlvmFunction()->getEntryBlock();
+        llvm::IRBuilder<> entryBuilder(entryLlvmBlock, entryLlvmBlock->getFirstInsertionPt());
+        llvm::AllocaInst* allocaInst = entryBuilder.CreateAlloca(llvm::ArrayType::get(entryBuilder.getInt8Ty(), size));
+        llvm::Align alignment(genTypeSize(TYP_DOUBLE));
+        allocaInst->setAlignment(alignment);
+        if (_compiler->info.compInitMem)
+        {
+            _builder.CreateMemSet(allocaInst, _builder.getInt8(0), size, alignment);
+        }
+        else
+        {
+            emitUnknownValue(allocaInst);
+        }
+        lclHeapValue = allocaInst;
+    }
     else
     {
         // Check before the branches below are created: the check adds blocks of its own, and the join block
@@ -3637,28 +3687,43 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
         emitNativeStackOverflowCheck(sizeValue);
 
         llvm::BasicBlock* beforeAllocLlvmBlock = nullptr;
-        llvm::BasicBlock* joinLlvmBlock = nullptr;
+        llvm::BasicBlock* allocStartLlvmBlock = nullptr;
         if (!sizeNode->IsIntegralConst())
         {
             beforeAllocLlvmBlock = _builder.GetInsertBlock();
-            llvm::BasicBlock* allocLlvmBlock = createInlineLlvmBlock();
-            joinLlvmBlock = createInlineLlvmBlock();
+            allocStartLlvmBlock = createInlineLlvmBlock();
+            _builder.SetInsertPoint(allocStartLlvmBlock);
+        }
 
-            Value* zeroSizeValue = llvm::Constant::getNullValue(sizeValue->getType());
-            Value* isSizeZeroValue = _builder.CreateICmpEQ(sizeValue, zeroSizeValue);
-            _builder.CreateCondBr(isSizeZeroValue, joinLlvmBlock, allocLlvmBlock);
-            _builder.SetInsertPoint(allocLlvmBlock);
+        // The stores of the inline loop may write up to the next multiple of their size. The addition cannot wrap: a
+        // size that passed the stack check is far from the end of the address space.
+        bool isLarge = sizeNode->IsIntegralConst() &&
+                       (static_cast<size_t>(sizeNode->AsIntConCommon()->IconValue()) > MAX_FRAME_LCLHEAP_SIZE);
+        bool zeroInline = _compiler->info.compInitMem && !isLarge &&
+                          (_compiler->opts.compCodeOpt != Compiler::SMALL_CODE) &&
+                          m_context->Module.getTargetTriple().isX86();
+        Value* allocSizeValue = sizeValue;
+        if (zeroInline)
+        {
+            allocSizeValue = _builder.CreateZExtOrTrunc(sizeValue, getIntPtrLlvmType());
+            allocSizeValue = _builder.CreateAdd(allocSizeValue, getIntPtrConst(LCLHEAP_ZEROING_STORE_SIZE - 1));
+            target_size_t mask = ~static_cast<target_size_t>(LCLHEAP_ZEROING_STORE_SIZE - 1);
+            allocSizeValue     = _builder.CreateAnd(allocSizeValue, getIntPtrConst(mask));
         }
 
         // LCLHEAP (aka IL's "localloc") is specified to return a pointer "...aligned so that any built-in
         // data type can be stored there using the stind instructions"; that means 8 bytes for a double.
         llvm::Align lclHeapAlignment(genTypeSize(TYP_DOUBLE));
-        llvm::AllocaInst* allocaInst = _builder.CreateAlloca(Type::getInt8Ty(m_context->Context), sizeValue);
+        llvm::AllocaInst* allocaInst = _builder.CreateAlloca(Type::getInt8Ty(m_context->Context), allocSizeValue);
         allocaInst->setAlignment(lclHeapAlignment);
         lclHeapValue = allocaInst;
 
         // "If the localsinit flag on the method is true, the block of memory returned is initialized to 0".
-        if (_compiler->info.compInitMem)
+        if (zeroInline)
+        {
+            emitZeroLclHeap(allocaInst, allocSizeValue);
+        }
+        else if (_compiler->info.compInitMem)
         {
             _builder.CreateMemSet(lclHeapValue, _builder.getInt8(0), sizeValue, lclHeapAlignment);
         }
@@ -3667,10 +3732,17 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
             emitUnknownValue(allocaInst);
         }
 
-        if (joinLlvmBlock != nullptr)
+        if (beforeAllocLlvmBlock != nullptr)
         {
+            // Created last: the join block has to stay the last one.
             llvm::BasicBlock* allocLlvmBlock = _builder.GetInsertBlock();
+            llvm::BasicBlock* joinLlvmBlock = createInlineLlvmBlock();
             _builder.CreateBr(joinLlvmBlock);
+
+            _builder.SetInsertPoint(beforeAllocLlvmBlock);
+            Value* zeroSizeValue = llvm::Constant::getNullValue(sizeValue->getType());
+            Value* isSizeZeroValue = _builder.CreateICmpEQ(sizeValue, zeroSizeValue);
+            _builder.CreateCondBr(isSizeZeroValue, joinLlvmBlock, allocStartLlvmBlock);
 
             _builder.SetInsertPoint(joinLlvmBlock);
             llvm::PHINode* lclHeapPhi = _builder.CreatePHI(lclHeapValue->getType(), 2);
@@ -3682,6 +3754,47 @@ void Llvm::buildLclHeap(GenTreeUnOp* lclHeap)
     }
 
     mapGenTreeToValue(lclHeap, lclHeapValue);
+}
+
+//------------------------------------------------------------------------
+// emitZeroLclHeap: Clear the memory of a "localloc" with a loop.
+//
+// Arguments:
+//    address - The memory
+//    size    - Its size, a multiple of the size of the stores and not zero
+//
+// Notes:
+//    The sizes are small most of the time, and a call of "memset" costs more
+//    than clearing them. The stores are volatile so that LLVM does not turn
+//    the loop back into that call.
+//
+void Llvm::emitZeroLclHeap(Value* address, Value* size)
+{
+    llvm::BasicBlock* preheaderLlvmBlock = _builder.GetInsertBlock();
+    llvm::BasicBlock* loopLlvmBlock = createInlineLlvmBlock();
+    llvm::BasicBlock* doneLlvmBlock = createInlineLlvmBlock();
+    _builder.CreateBr(loopLlvmBlock);
+
+    _builder.SetInsertPoint(loopLlvmBlock);
+    llvm::PHINode* offset = _builder.CreatePHI(size->getType(), 2);
+    offset->addIncoming(llvm::Constant::getNullValue(size->getType()), preheaderLlvmBlock);
+    Type* storeType = llvm::FixedVectorType::get(_builder.getInt32Ty(), LCLHEAP_ZEROING_STORE_SIZE / 4);
+    Value* storeAddress = _builder.CreateInBoundsGEP(_builder.getInt8Ty(), address, offset);
+    _builder.CreateAlignedStore(llvm::Constant::getNullValue(storeType), storeAddress,
+                                llvm::Align(genTypeSize(TYP_DOUBLE)), /* isVolatile */ true);
+    Value* nextOffset = _builder.CreateAdd(offset, getIntPtrConst(LCLHEAP_ZEROING_STORE_SIZE));
+    offset->addIncoming(nextOffset, loopLlvmBlock);
+    llvm::BranchInst* latch =
+        _builder.CreateCondBr(_builder.CreateICmpULT(nextOffset, size), loopLlvmBlock, doneLlvmBlock);
+
+    // Unrolling would only add code.
+    llvm::LLVMContext& context = m_context->Context;
+    llvm::MDNode* noUnroll = llvm::MDNode::get(context, llvm::MDString::get(context, "llvm.loop.unroll.disable"));
+    llvm::MDNode* loopId = llvm::MDNode::getDistinct(context, {nullptr, noUnroll});
+    loopId->replaceOperandWith(0, loopId);
+    latch->setMetadata(llvm::LLVMContext::MD_loop, loopId);
+
+    _builder.SetInsertPoint(doneLlvmBlock);
 }
 
 // Materialize TLS addresses together with the reverse transition so
@@ -5266,11 +5379,11 @@ void Llvm::buildShift(GenTreeOp* node)
     Value* numBitsToShift = consumeValue(node->gtOp2, getLlvmTypeForVarType(node->gtOp2->TypeGet()));
 
     // LLVM requires the operands be the same type as the shift itself.
-    // Shift counts are assumed to never be negative, so we zero extend.
-    if (numBitsToShift->getType()->getPrimitiveSizeInBits() < llvmTargetType->getPrimitiveSizeInBits())
-    {
-        numBitsToShift = _builder.CreateZExt(numBitsToShift, llvmTargetType);
-    }
+    numBitsToShift = _builder.CreateZExtOrTrunc(numBitsToShift, llvmTargetType);
+
+    // A count of the width or more is poison in LLVM, so take it modulo the width like x64 and Arm64 do. LLVM
+    // removes the mask where the target instruction does the same.
+    numBitsToShift = _builder.CreateAnd(numBitsToShift, llvmTargetType->getPrimitiveSizeInBits() - 1);
 
     Value* op1Value = consumeValue(node->gtOp1, llvmTargetType);
     Value* result;
@@ -5911,10 +6024,13 @@ Value* Llvm::consumeAddressAndEmitNullCheck(GenTreeIndir* indir)
 //
 // Notes:
 //    The offset of a WebAssembly instruction does not wrap, so LLVM uses it
-//    only for an addition that is known not to wrap. This one is not: if a
-//    small offset wrapped, the address would be in the null region, and the
-//    null check would have failed. LLVM can only be told that for this use
-//    of the address, as others, like the check itself, may see any value.
+//    only for an addition that is known not to wrap. This one is not for any
+//    access to valid memory: that is above the null region, so subtracting a
+//    small offset from its address does not wrap. LLVM can only be told that
+//    for this use of the address, as others, like the check itself, may see
+//    any value. An access whose address wraps into the null region traps,
+//    which only code that forms such a byref can see (see
+//    "getNullCheckBase"). Without the flag, it would read address zero.
 //
 Value* Llvm::foldWasmAccessOffset(Value* addrValue)
 {
@@ -5927,10 +6043,32 @@ Value* Llvm::foldWasmAccessOffset(Value* addrValue)
     llvm::APInt offset(TARGET_POINTER_BITS, 0);
     if (auto* gep = llvm::dyn_cast<llvm::GetElementPtrInst>(addrValue))
     {
-        baseValue = gep->getPointerOperand();
-        if (gep->isInBounds() || !gep->accumulateConstantOffset(m_context->Module.getDataLayout(), offset))
+        if (gep->isInBounds())
         {
             return addrValue;
+        }
+
+        // The offset may be the sum of several steps, such as those of a field in a struct field. The last one can also
+        // be the index of an array element plus the offset of the first element.
+        baseValue = addrValue;
+        while ((gep != nullptr) && gep->accumulateConstantOffset(m_context->Module.getDataLayout(), offset))
+        {
+            baseValue = gep->getPointerOperand();
+            gep = llvm::dyn_cast<llvm::GetElementPtrInst>(baseValue);
+        }
+        Value* index = nullptr;
+        llvm::ConstantInt* step = nullptr;
+        if ((gep != nullptr) && gep->getSourceElementType()->isIntegerTy(8) && (gep->getNumIndices() == 1) &&
+            llvm::PatternMatch::match(gep->getOperand(1),
+                                      llvm::PatternMatch::m_Add(llvm::PatternMatch::m_Value(index),
+                                                                llvm::PatternMatch::m_ConstantInt(step))))
+        {
+            llvm::APInt elementOffset = offset + step->getValue();
+            if (!elementOffset.isZero() && elementOffset.ule(_compiler->compMaxUncheckedOffsetForNullObject))
+            {
+                offset = elementOffset;
+                baseValue = _builder.CreateGEP(_builder.getInt8Ty(), gep->getPointerOperand(), index);
+            }
         }
     }
     else
@@ -6064,6 +6202,9 @@ Value* Llvm::buildPointerNearNullTest(Value* pointerValue)
 //    span, where LLVM can hoist it out, instead of testing every element's
 //    address. A constant base, as in "Unsafe.Add(ref Unsafe.NullRef<T>(), n)",
 //    is left alone: code can use it to form a byref to an absolute address.
+//    A byref that code forms just below the address zero passes the test, and
+//    an offset can then wrap into the null region. Unlike for raw pointers,
+//    this is not tested for, as it would cost every byref access.
 //
 //    In a sum of native integers either operand can be the pointer, and the
 //    other one can be zero. Only a value that is never a valid address is

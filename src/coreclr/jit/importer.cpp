@@ -4464,6 +4464,10 @@ void Compiler::impAnnotateFieldIndir(GenTreeIndir* indir)
 
         addr->gtFlags |= GTF_FLD_DEREFERENCED;
     }
+
+#ifdef TARGET_LLVM
+    impMarkPackedFieldIndir(indir); // NAOT-LLVM
+#endif // TARGET_LLVM
 }
 
 // In general try to call this before most of the verification work.  Most people expect the access
@@ -8664,6 +8668,12 @@ void Compiler::impImportBlockCode(BasicBlock* block)
                     {
                         clone = true;
                     }
+#ifdef TARGET_LLVM
+                    else if (impSpillObjOfPackedField(op1)) // NAOT-LLVM
+                    {
+                        clone = true;
+                    }
+#endif // TARGET_LLVM
 
                     if (clone)
                     {
@@ -8769,6 +8779,9 @@ void Compiler::impImportBlockCode(BasicBlock* block)
 #endif
 
                 op1 = gtNewStoreIndNode(lclTyp, op1, op2, impPrefixFlagsToIndirFlags(prefixFlags));
+#ifdef TARGET_LLVM
+                impMarkPackedFieldIndir(op1->AsIndir()); // NAOT-LLVM
+#endif // TARGET_LLVM
                 goto SPILL_APPEND;
 
             case CEE_LDIND_I1:
@@ -8819,6 +8832,9 @@ void Compiler::impImportBlockCode(BasicBlock* block)
                 assertImp(genActualType(op1->gtType) == TYP_I_IMPL || op1->TypeIs(TYP_BYREF));
 
                 op1 = gtNewIndir(lclTyp, op1, impPrefixFlagsToIndirFlags(prefixFlags));
+#ifdef TARGET_LLVM
+                impMarkPackedFieldIndir(op1->AsIndir()); // NAOT-LLVM
+#endif // TARGET_LLVM
                 impPushOnStack(op1, tiRetVal);
                 break;
 
@@ -10160,6 +10176,13 @@ void Compiler::impImportBlockCode(BasicBlock* block)
                 op1 = (lclTyp == TYP_STRUCT) ? gtNewStoreBlkNode(layout, op1, op2, indirFlags)->AsIndir()
                                              : gtNewStoreIndNode(lclTyp, op1, op2, indirFlags);
                 impAnnotateFieldIndir(op1->AsIndir());
+#ifdef TARGET_LLVM
+                // NAOT-LLVM: the address of the store can be a plain addition, see "expandAddrInline".
+                if ((obj != nullptr) && impIsPackedField(resolvedToken.hField, obj, lclTyp))
+                {
+                    op1->gtFlags |= GTF_IND_UNALIGNED;
+                }
+#endif // TARGET_LLVM
 
                 if (varTypeIsStruct(op1))
                 {
@@ -13847,6 +13870,13 @@ void Compiler::impMakeDiscretionaryInlineObservations(InlineInfo* pInlineInfo, I
     }
 
     inlineResult->NoteInt(InlineObservation::CALLSITE_FREQUENCY, static_cast<int>(frequency));
+
+#ifdef TARGET_LLVM
+    if (pInlineInfo != nullptr)
+    {
+        impNoteLocalStructInLoop(pInlineInfo, inlineResult); // NAOT-LLVM
+    }
+#endif // TARGET_LLVM
     inlineResult->NoteInt(InlineObservation::CALLSITE_WEIGHT, (int)(weight));
 
     bool   hasProfile  = false;

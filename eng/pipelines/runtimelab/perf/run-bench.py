@@ -12,6 +12,8 @@ Examples:
   python run-bench.py --runs 5 --filter Dictionary --no-build
   python run-bench.py --rid win-x86 --runs 5   # 32-bit native, with the x86 packages
   python run-bench.py --rid wasi-wasm          # runs wasmtime
+  # The default mode instead of OptimizationPreference=Speed:
+  python run-bench.py --llvm-variant "default=-p:OptimizationPreference="
   # Also compare a build with the compiler of this checkout instead of the package's:
   python run-bench.py --llvm-variant "tree=-p:IlcToolsPath=<repo>/artifacts/bin/coreclr/windows.x64.Release/ilc-published/"
 """

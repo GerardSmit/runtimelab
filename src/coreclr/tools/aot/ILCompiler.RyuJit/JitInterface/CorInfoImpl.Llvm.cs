@@ -31,6 +31,32 @@ namespace Internal.JitInterface
         private void* _pNativeContext; // Per-thread context pointer. Used by the Jit; opaque to the EE.
         private LlvmStackTraceCallSites _stackTraceCallSites;
 
+        private IMethodCodeNode _dispatchCallSitesMethod;
+        private Dictionary<MethodDesc, int> _dispatchCallSites;
+
+        // A dispatch cell caches the last type of the object, and is shared by the calls of an interface method in the same
+        // method. If these get objects of different types, such as the enumerators of two loops, they replace each other's
+        // type on every call. Native code gets a cell for each call, as a miss takes several times as long as a hit. On
+        // WebAssembly, the difference is smaller and the size counts more.
+        private int GetDispatchCallSiteIndex(MethodDesc targetMethod)
+        {
+            TargetDetails target = _compilation.NodeFactory.Target;
+            if (!target.IsLlvmCodegen || target.IsWasm)
+            {
+                return 0;
+            }
+
+            if (_dispatchCallSitesMethod != _methodCodeNode)
+            {
+                _dispatchCallSitesMethod = _methodCodeNode;
+                _dispatchCallSites = null;
+            }
+            _dispatchCallSites ??= new Dictionary<MethodDesc, int>();
+            _dispatchCallSites.TryGetValue(targetMethod, out int index);
+            _dispatchCallSites[targetMethod] = index + 1;
+            return index;
+        }
+
         [UnmanagedCallersOnly]
         public static void addCodeReloc(IntPtr thisHandle, void* handle)
         {

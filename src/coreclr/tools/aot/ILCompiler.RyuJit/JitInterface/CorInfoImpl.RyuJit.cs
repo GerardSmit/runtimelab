@@ -1667,7 +1667,7 @@ namespace Internal.JitInterface
                     pResult->codePointerOrStubLookup.constLookup.addr = (void*)ObjectToHandle(
                         _compilation.NodeFactory.DispatchCell(targetOfLookup
 #if !SUPPORT_JIT
-                        , _methodCodeNode
+                        , _methodCodeNode, GetDispatchCallSiteIndex(targetOfLookup) // NAOT-LLVM
 #endif
                         ));
 #pragma warning restore SA1001, SA1113, SA1115 // Commas should be spaced correctly
@@ -1700,7 +1700,7 @@ namespace Internal.JitInterface
                     pResult->codePointerOrStubLookup.constLookup.addr = (void*)ObjectToHandle(
                         _compilation.NodeFactory.DispatchCell(targetMethod
 #if !SUPPORT_JIT
-                        , _methodCodeNode
+                        , _methodCodeNode, GetDispatchCallSiteIndex(targetMethod) // NAOT-LLVM
 #endif
                         ));
 #pragma warning restore SA1001, SA1113, SA1115 // Commas should be spaced correctly

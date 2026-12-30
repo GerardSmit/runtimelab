@@ -457,7 +457,7 @@ namespace ILCompiler.DependencyAnalysis
 
             _dispatchCells = new NodeCache<DispatchCellKey, DispatchCellNode>(callSiteCell =>
             {
-                return new DispatchCellNode(callSiteCell.Target, callSiteCell.CallsiteId);
+                return new DispatchCellNode(callSiteCell.Target, callSiteCell.CallsiteId, callSiteCell.CallsiteIndex);
             });
 
             _interfaceDispatchMaps = new NodeCache<TypeDesc, InterfaceDispatchMapNode>((TypeDesc type) =>
@@ -881,9 +881,9 @@ namespace ILCompiler.DependencyAnalysis
 
         private NodeCache<DispatchCellKey, DispatchCellNode> _dispatchCells;
 
-        public DispatchCellNode DispatchCell(MethodDesc method, ISortableSymbolNode callSite = null)
+        public DispatchCellNode DispatchCell(MethodDesc method, ISortableSymbolNode callSite = null, int callSiteIndex = 0)
         {
-            return _dispatchCells.GetOrAdd(new DispatchCellKey(method, callSite));
+            return _dispatchCells.GetOrAdd(new DispatchCellKey(method, callSite, callSiteIndex));
         }
 
         private NodeCache<MethodDesc, RuntimeMethodHandleNode> _runtimeMethodHandles;
@@ -1775,21 +1775,23 @@ namespace ILCompiler.DependencyAnalysis
         {
             public readonly MethodDesc Target;
             public readonly ISortableSymbolNode CallsiteId;
+            public readonly int CallsiteIndex; // NAOT-LLVM
 
-            public DispatchCellKey(MethodDesc target, ISortableSymbolNode callsiteId)
+            public DispatchCellKey(MethodDesc target, ISortableSymbolNode callsiteId, int callsiteIndex)
             {
                 Target = target;
                 CallsiteId = callsiteId;
+                CallsiteIndex = callsiteIndex;
             }
 
-            public bool Equals(DispatchCellKey other) => Target == other.Target && CallsiteId == other.CallsiteId;
+            public bool Equals(DispatchCellKey other) => Target == other.Target && CallsiteId == other.CallsiteId && CallsiteIndex == other.CallsiteIndex;
             public override bool Equals(object obj) => obj is DispatchCellKey && Equals((DispatchCellKey)obj);
             public override int GetHashCode()
             {
                 int hashCode = Target.GetHashCode();
                 if (CallsiteId != null)
                     hashCode = hashCode * 23 + CallsiteId.GetHashCode();
-                return hashCode;
+                return hashCode + CallsiteIndex;
             }
         }
 

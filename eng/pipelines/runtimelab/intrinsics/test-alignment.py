@@ -46,6 +46,26 @@ ref struct PackedByref
     public ref long Second;
 }
 
+[StructLayout(LayoutKind.Sequential, Pack = 1)]
+struct PackedNumber
+{
+    public long Number;
+    public byte Tag;
+}
+
+struct Pair
+{
+    public long First;
+    public long Second;
+}
+
+[StructLayout(LayoutKind.Sequential, Pack = 1)]
+struct PackedPair
+{
+    public Pair Pair;
+    public byte Tag;
+}
+
 unsafe class AlignmentCheck
 {
     static int Main()
@@ -58,8 +78,47 @@ unsafe class AlignmentCheck
         CopyPacked(ref packed, ref packed);
         CopyPackedByref((PackedByref*)bytes, (PackedByref*)bytes);
         return (int)(managed.InstanceMethod() + packed.InstanceMethod() + ReadUnaligned(ref bytes[1])) +
-               (CompareString(Environment.NewLine) ? 1 : 0) + (LoadReference(&managed) == null ? 1 : 0);
+               (CompareString(Environment.NewLine) ? 1 : 0) + (LoadReference(&managed) == null ? 1 : 0) +
+               (int)Fields((PackedNumber*)bytes, new PackedNumber[2], (PackedPair*)bytes, (Pair*)bytes);
     }
+
+    static long Fields(PackedNumber* numbers, PackedNumber[] array, PackedPair* pairs, Pair* pair)
+    {
+        WritePacked(ref *numbers, 1);
+        AddPacked(ref *numbers);
+        AddElement(array, 1);
+        AddIndexed(numbers, 1);
+        return ReadPacked(ref *numbers) + ReadElement(array, 1) + ReadNested(ref *pairs) + ReadPair(ref *pair) +
+               ReadByref(ref pair->First);
+    }
+
+    // A field of a "Pack=1" struct reached through a byref or a variable index can be at any address.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static long ReadPacked(ref PackedNumber s) => s.Number;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void WritePacked(ref PackedNumber s, long value) => s.Number = value;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void AddPacked(ref PackedNumber s) => s.Number += 1;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static long ReadElement(PackedNumber[] array, int i) => array[i].Number;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void AddElement(PackedNumber[] array, int i) => array[i].Number += 1;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void AddIndexed(PackedNumber* numbers, int i) => numbers[i].Number += 1;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static long ReadNested(ref PackedPair s) => s.Pair.First;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static long ReadPair(ref Pair s) => s.First;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static long ReadByref(ref long value) => value;
 
     // The characters start at a multiple of four bytes from the object, which is aligned.
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -136,6 +195,11 @@ def main():
         check(ir, "CopyManagedUnaligned", r"= load <\{.*, align (\d+)", "1")
         check(ir, "CopyPacked", r"(?:load|store) <\{.*, align (\d+)", "1")
         check(ir, "CopyPackedByref", r"(?:load|store) <\{.*, align (\d+)", "1")
+        access = r"(?:= load i64, ptr [^,]+|store i64 %[^,]+, ptr [^,]+), align (\d+)"
+        for name in ["ReadPacked", "WritePacked", "AddPacked", "ReadElement", "AddElement", "AddIndexed", "ReadNested"]:
+            check(ir, name, access, "1")
+        check(ir, "ReadPair", access, "8")
+        check(ir, "ReadByref", access, "8")
         check(ir, "ReadUnaligned", r"= load i64, ptr %1, align (\d+)", "1")
         check(ir, "Managed__InstanceMethod", r"^define .*, ptr(?: align (\d+))? %1\)", "8")
         check(ir, "Packed__InstanceMethod", r"^define .*, ptr(?: align (\d+))? %1\)", "")
