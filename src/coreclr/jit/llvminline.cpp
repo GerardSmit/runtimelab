@@ -1072,6 +1072,106 @@ void SingleThreadedCompilationContext::InlineInterfaceDispatch()
 }
 
 //------------------------------------------------------------------------
+// weightRowCounters: Find the tests of a loop that end a run of its iterations, and say that they rarely do.
+//
+// Arguments:
+//    loop    - A loop with an inner loop
+//    domTree - The dominator tree of its function
+//
+// Notes:
+//    A loop over rows that are stored in chunks is one loop: "if (++row < count) { ... } else { find the next chunk;
+//    row = 0; count = ...; }". LLVM takes both paths for equally likely, and the weights of "AlignTightLoops" make the
+//    loop that finds the next chunk much hotter than the path from row to row. Its values then get the registers, and
+//    those of the rows go to the stack and back on every iteration.
+//    The test is the end of a loop over the rows of one chunk: one path steps the counter, and the other one resets it.
+//
+static void weightRowCounters(llvm::Loop* loop, const llvm::DominatorTree& domTree)
+{
+    // More than the number of iterations that the weights of "AlignTightLoops" give a loop on the other path.
+    const uint32_t ROW_WEIGHT = 4096;
+
+    llvm::BasicBlock* header = loop->getHeader();
+    for (llvm::BasicBlock* block : loop->blocks())
+    {
+        auto* branch = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
+        if ((branch == nullptr) || !branch->isConditional() ||
+            (branch->getSuccessor(0) == branch->getSuccessor(1)) ||
+            (branch->getMetadata(llvm::LLVMContext::MD_prof) != nullptr))
+        {
+            continue;
+        }
+
+        // A run up to a constant can be short, and so can one up to a certain value, such as a group of digits.
+        auto* test = llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
+        if ((test == nullptr) || test->isEquality() || llvm::isa<llvm::Constant>(test->getOperand(1)))
+        {
+            continue;
+        }
+
+        for (Value* counter : test->operands())
+        {
+            auto* step = llvm::dyn_cast<llvm::BinaryOperator>(counter);
+            if ((step == nullptr) || (step->getOpcode() != Instruction::Add) ||
+                !llvm::isa<llvm::ConstantInt>(step->getOperand(1)))
+            {
+                continue;
+            }
+            auto* start = llvm::dyn_cast<llvm::PHINode>(step->getOperand(0));
+            if ((start == nullptr) || (start->getParent() != header))
+            {
+                continue;
+            }
+
+            // Look at each value that the next iteration can start with, and at the path that it comes from.
+            llvm::BasicBlockEdge edges[] = {{block, branch->getSuccessor(0)}, {block, branch->getSuccessor(1)}};
+            bool resets[2] = {};
+            bool steps[2] = {};
+            bool isRun = true;
+            llvm::SmallPtrSet<llvm::PHINode*, 8> visited{start};
+            llvm::SmallVector<llvm::PHINode*, 8> worklist{start};
+            while (!worklist.empty() && isRun)
+            {
+                llvm::PHINode* phi = worklist.pop_back_val();
+                for (unsigned i = 0; i < phi->getNumIncomingValues(); i++)
+                {
+                    Value* value = phi->getIncomingValue(i);
+                    if (!loop->contains(phi->getIncomingBlock(i)))
+                    {
+                        continue;
+                    }
+                    auto* merge = llvm::dyn_cast<llvm::PHINode>(value);
+                    if ((merge != nullptr) && loop->contains(merge))
+                    {
+                        if (visited.insert(merge).second)
+                        {
+                            worklist.push_back(merge);
+                        }
+                        continue;
+                    }
+
+                    llvm::Use& use = phi->getOperandUse(i);
+                    bool isAfter[] = {domTree.dominates(edges[0], use), domTree.dominates(edges[1], use)};
+                    for (int j = 0; j < 2; j++)
+                    {
+                        resets[j] |= isAfter[j] && (value != counter);
+                        steps[j] |= isAfter[j] && (value == counter);
+                    }
+                    isRun &= isAfter[0] || isAfter[1] || (value == counter);
+                }
+            }
+
+            if (isRun && (resets[0] != resets[1]) && steps[resets[0] ? 1 : 0])
+            {
+                uint32_t weights[] = {resets[0] ? 1u : ROW_WEIGHT, resets[0] ? ROW_WEIGHT : 1u};
+                branch->setMetadata(llvm::LLVMContext::MD_prof,
+                                    llvm::MDBuilder(branch->getContext()).createBranchWeights(weights));
+                break;
+            }
+        }
+    }
+}
+
+//------------------------------------------------------------------------
 // AlignTightLoops: Align the innermost loops that make no calls on every iteration to 32 bytes, and short ones to 64.
 //
 // Notes:
@@ -1113,7 +1213,12 @@ void SingleThreadedCompilationContext::AlignTightLoops()
         llvm::LoopInfo loops(domTree);
         for (llvm::Loop* loop : loops.getLoopsInPreorder())
         {
-            if (!loop->isInnermost() || (loop->getLoopID() != nullptr))
+            if (!loop->isInnermost())
+            {
+                weightRowCounters(loop, domTree);
+                continue;
+            }
+            if (loop->getLoopID() != nullptr)
             {
                 continue;
             }
