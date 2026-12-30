@@ -12,13 +12,14 @@
     <_NativeAotLlvmTarget Condition="'$(_NativeAotLlvmTarget)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_NativeAotLlvmTarget>
     <_NativeAotLlvmTargetIsWasm Condition="$(_NativeAotLlvmTarget.EndsWith('-wasm'))">true</_NativeAotLlvmTargetIsWasm>
     <_NativeAotLlvmTargetSupported Condition="$(NativeAotLlvmRuntimeIdentifiers.Contains(';$(_NativeAotLlvmTarget);'))">true</_NativeAotLlvmTargetSupported>
+    <_NativeAotLlvmTargetIsConsole Condition="$(NativeAotLlvmConsoleRuntimeIdentifiers.Contains(';$(_NativeAotLlvmTarget);'))">true</_NativeAotLlvmTargetIsConsole>
 
     <_NativeAotLlvmFrameworkSupported Condition="'$(TargetFramework)' == '$(NativeAotLlvmTargetFramework)' or $(TargetFramework.StartsWith('$(NativeAotLlvmTargetFramework)-'))">true</_NativeAotLlvmFrameworkSupported>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(_NativeAotLlvmFrameworkSupported)' == 'true'">
     <PublishAot Condition="'$(PublishAot)' == ''">true</PublishAot>
-    <NativeCodeGen Condition="'$(NativeCodeGen)' == '' and '$(PublishAot)' == 'true' and '$(_NativeAotLlvmHostSupported)' == 'true' and '$(_NativeAotLlvmTargetSupported)' == 'true'">llvm</NativeCodeGen>
+    <NativeCodeGen Condition="'$(NativeCodeGen)' == '' and '$(PublishAot)' == 'true' and '$(_NativeAotLlvmHostSupported)' == 'true' and ('$(_NativeAotLlvmTargetSupported)' == 'true' or '$(_NativeAotLlvmTargetIsConsole)' == 'true')">llvm</NativeCodeGen>
     <UseNativeAotLlvm Condition="'$(PublishAot)' == 'true' and '$(NativeCodeGen)' == 'llvm'">true</UseNativeAotLlvm>
   </PropertyGroup>
 
@@ -26,19 +27,24 @@
     <IlcLlvmPackageVersion>$(NativeAotLlvmVersion)</IlcLlvmPackageVersion>
   </PropertyGroup>
 
+  <Import Project="NativeAotLlvm.Console.props" Condition="'$(_NativeAotLlvmTargetIsConsole)' == 'true'" />
+
   <!-- A web app on WebAssembly gets its requests from its host. -->
   <PropertyGroup Condition="'$(UseNativeAotLlvm)' == 'true' and '$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk.Web' and '$(OutputType)' == 'Exe'">
     <WasiAspNetCoreServer Condition="'$(WasiAspNetCoreServer)' == '' and '$(RuntimeIdentifier)' == 'wasi-wasm' and '$(WasiVersion)' != 'p1' and '$(WasmEnableThreads)' != 'true'">true</WasiAspNetCoreServer>
     <DotNetJsApi Condition="'$(DotNetJsApi)' == '' and '$(RuntimeIdentifier)' == 'browser-wasm'">true</DotNetJsApi>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(UseNativeAotLlvm)' == 'true'">
+  <!-- A console has targets of its own, which take the packages from KnownILCompilerPack. -->
+  <ItemGroup Condition="'$(UseNativeAotLlvm)' == 'true' and '$(_NativeAotLlvmTargetIsConsole)' != 'true'">
     <!-- The runtime of the target comes with the first package, from its runtime.json. -->
     <PackageReference Include="GerardSmit.NativeAOT.LLVM.Build" Version="$(NativeAotLlvmVersion)" IsImplicitlyDefined="true" PrivateAssets="all" />
     <PackageReference Include="GerardSmit.NativeAOT.LLVM.Runtime.$(_NativeAotLlvmHost)" Version="$(NativeAotLlvmVersion)" IsImplicitlyDefined="true" PrivateAssets="all" />
     <PackageReference Include="GerardSmit.NativeAOT.LLVM.Runtime.multithread.$(RuntimeIdentifier)" Version="$(NativeAotLlvmVersion)" IsImplicitlyDefined="true" PrivateAssets="all"
                       Condition="'$(_NativeAotLlvmTargetIsWasm)' == 'true' and '$(RuntimeIdentifier)' != '' and '$(WasmEnableThreads)' == 'true'" />
+  </ItemGroup>
 
+  <ItemGroup Condition="'$(UseNativeAotLlvm)' == 'true'">
     <!-- The .NET SDK has no compiler for WebAssembly, and stops before it restores packages without this one. -->
     <KnownILCompilerPack Remove="@(KnownILCompilerPack->WithMetadataValue('TargetFramework', '$(NativeAotLlvmTargetFramework)'))" />
     <KnownILCompilerPack Include="GerardSmit.NativeAOT.LLVM.Build"
@@ -46,8 +52,8 @@
                          ILCompilerPackNamePattern="GerardSmit.NativeAOT.LLVM.Runtime.**RID**"
                          ILCompilerRuntimePackNamePattern="GerardSmit.NativeAOT.LLVM.Runtime.**RID**"
                          ILCompilerPackVersion="$(NativeAotLlvmVersion)"
-                         ILCompilerPortableRuntimeIdentifiers="$(NativeAotLlvmRuntimeIdentifiers.Trim(';'))"
-                         ILCompilerRuntimeIdentifiers="$(NativeAotLlvmRuntimeIdentifiers.Trim(';'))" />
+                         ILCompilerPortableRuntimeIdentifiers="$(NativeAotLlvmRuntimeIdentifiers.Trim(';'))$(NativeAotLlvmConsoleRuntimeIdentifiers.TrimEnd(';'))"
+                         ILCompilerRuntimeIdentifiers="$(NativeAotLlvmRuntimeIdentifiers.Trim(';'))$(NativeAotLlvmConsoleRuntimeIdentifiers.TrimEnd(';'))" />
   </ItemGroup>
 
   <!-- The libraries, which also have builds for the platforms that throw PlatformNotSupportedException. A project refers to them
@@ -75,9 +81,9 @@
     </ItemGroup>
     <Error Code="NAOTLLVM010" Condition="'@(_NativeAotLlvmOldPackage)' != ''"
            Text="Remove the PackageReference to @(_NativeAotLlvmOldPackage, ', '): the SDK $(NativeAotLlvmSdkName) brings the compiler, and its libraries are GerardSmit.NativeAOT.LLVM.AspNetCore and GerardSmit.NativeAOT.LLVM.Wasi, without a version." />
-    <Error Code="NAOTLLVM011" Condition="'$(_NativeAotLlvmTargetIsWasm)' == 'true' and '$(PublishAot)' == 'true' and '$(_NativeAotLlvmHostSupported)' != 'true'"
+    <Error Code="NAOTLLVM011" Condition="('$(_NativeAotLlvmTargetIsWasm)' == 'true' or '$(_NativeAotLlvmTargetIsConsole)' == 'true') and '$(PublishAot)' == 'true' and '$(_NativeAotLlvmHostSupported)' != 'true'"
            Text="There is no NativeAOT-LLVM compiler for this machine ($(_NativeAotLlvmHost)). It runs on $(NativeAotLlvmHostRuntimeIdentifiers.Trim(';').Replace(';', ', '))." />
-    <Error Code="NAOTLLVM012" Condition="'$(_NativeAotLlvmTargetIsWasm)' == 'true' and '$(TargetFramework)' != '' and '$(_NativeAotLlvmFrameworkSupported)' != 'true' and '$(NativeAotLlvmBaseSdk)' != 'Microsoft.NET.Sdk.BlazorWebAssembly'"
+    <Error Code="NAOTLLVM012" Condition="('$(_NativeAotLlvmTargetIsWasm)' == 'true' or '$(_NativeAotLlvmTargetIsConsole)' == 'true') and '$(TargetFramework)' != '' and '$(_NativeAotLlvmFrameworkSupported)' != 'true' and '$(NativeAotLlvmBaseSdk)' != 'Microsoft.NET.Sdk.BlazorWebAssembly'"
            Text="$(NativeAotLlvmSdkName) $(NativeAotLlvmVersion) compiles apps for $(NativeAotLlvmTargetFramework), not for $(TargetFramework)." />
   </Target>
 

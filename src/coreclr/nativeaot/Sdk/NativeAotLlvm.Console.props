@@ -1,0 +1,32 @@
+<!-- The defaults of an app for a console, after the project and before the .NET SDK. See docs/using-nativeaot/consoles.md. -->
+<Project>
+  <PropertyGroup>
+    <!-- The name of the console in the compiler and in the scripts of eng/embedded. -->
+    <NativeAotLlvmConsole>$(_NativeAotLlvmTarget)</NativeAotLlvmConsole>
+    <NativeAotLlvmConsole Condition="'$(_NativeAotLlvmTarget)' == '3ds'">horizon</NativeAotLlvmConsole>
+
+    <!-- The .NET SDK does not know the runtime identifiers of the consoles: Console.targets makes a graph that has them. -->
+    <_ConsoleSdkRuntimeGraph>$([System.IO.Path]::GetDirectoryName('$(BundledRuntimeIdentifierGraphFile)'))/PortableRuntimeIdentifierGraph.json</_ConsoleSdkRuntimeGraph>
+    <RuntimeIdentifierGraphPath>$([System.IO.Path]::GetFullPath('$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)'))'))nativeaot-llvm.runtimes.json</RuntimeIdentifierGraphPath>
+    <!-- The .NET SDK imports this file with PublishAot, after its own targets. -->
+    <ILCompilerTargetsPath>$(MSBuildThisFileDirectory)NativeAotLlvm.Console.targets</ILCompilerTargetsPath>
+    <UseAppHost>false</UseAppHost>
+    <!-- The linker leaves out what the compiler did not use. -->
+    <RunILLink Condition="'$(RunILLink)' == ''">false</RunILLink>
+  </PropertyGroup>
+
+  <!-- The consoles have little memory, and no culture data, debugger or dynamic code. -->
+  <PropertyGroup>
+    <InvariantGlobalization Condition="'$(InvariantGlobalization)' == ''">true</InvariantGlobalization>
+    <UseSystemResourceKeys Condition="'$(UseSystemResourceKeys)' == ''">true</UseSystemResourceKeys>
+    <EventSourceSupport Condition="'$(EventSourceSupport)' == ''">false</EventSourceSupport>
+    <DebuggerSupport Condition="'$(DebuggerSupport)' == ''">false</DebuggerSupport>
+    <DynamicCodeSupport>false</DynamicCodeSupport>
+    <StackTraceSupport Condition="'$(StackTraceSupport)' == ''">false</StackTraceSupport>
+    <JsonSerializerIsReflectionEnabledByDefault Condition="'$(JsonSerializerIsReflectionEnabledByDefault)' == ''">false</JsonSerializerIsReflectionEnabledByDefault>
+    <UseSizeOptimizedLinq Condition="'$(UseSizeOptimizedLinq)' == ''">true</UseSizeOptimizedLinq>
+  </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Linq.Expressions.CanEmitObjectArrayDelegate" Value="false" Trim="true" />
+  </ItemGroup>
+</Project>
