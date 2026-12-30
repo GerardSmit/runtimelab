@@ -889,17 +889,21 @@ private:
             //   SAFE_POINT(...) ; V00/1 is spilled
             //   V01/1 = V00/1
             //
-            //   V00/2 = Y
-            //   SAFE_POINT(...) ; V00/2 is also spilled, to the same stack slot.
+            //   if (...)
+            //       V00/2 = Y
+            //       SAFE_POINT(...) ; V00/2 is also spilled, to the same stack slot.
             //
             //   USE(V01/1) ; We have to spill V01/1, since its equal to 'X', not 'Y'
-            //                that is the active value of the spilled V00.
+            //                that may be the active value of the spilled V00.
+            //
+            // The definition of V00 that is active here says nothing about its slot: SSA has no PHI for V00 after the
+            // branch if it is dead there. So only depend on the slots of locals which are never redefined.
             //
             // TODO-LLVM-LSSA-CQ: we can be more intelligent here be allocating separate
             // shadow stack slots to distinct SSA definitions of the same local.
             //
             else if ((status == GC_EXPOSED_SPILL) && (defStatus == DefStatus::Unknown) &&
-                (m_activeDefs.Top(varDsc->lvVarIndex) != ssaNum))
+                (varDsc->lvPerSsaData.GetCount() > 1))
             {
                 status = GC_EXPOSED_YES;
             }
