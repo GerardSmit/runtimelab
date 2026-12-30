@@ -1,6 +1,6 @@
 # Compiling with NativeAOT-LLVM
 
-The compiler runs on Windows x64, Linux x64, Linux arm64 and macOS arm64. This document is about WebAssembly; see [Compiling native apps with LLVM](native-targets.md) for Windows, Linux and macOS apps.
+The compiler runs on Windows x64, Linux x64, Linux arm64 and macOS arm64. This document is about WebAssembly; see [Compiling native apps with LLVM](native-targets.md) for Windows, Linux and macOS apps, and [Making an app for a console](consoles.md) for the Nintendo DS, PSP and others.
 
 This document explains how to compile and publish your project using NativeAOT-LLVM toolchain. First, please _ensure that [pre-requisites](prerequisites.md) are installed_. If you are starting a new project, you may find the [samples](../../samples) useful.
 
