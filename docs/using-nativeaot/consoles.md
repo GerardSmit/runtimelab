@@ -15,7 +15,7 @@ This page takes you from nothing to a C# program that runs on a console. It is f
 
 All of them are experimental. None has a test on real hardware in this repository.
 
-`dotnet publish` doesn't support consoles. You compile with two scripts, which are the same for each console except for its name:
+`dotnet publish` doesn't support consoles yet, which is planned in [#819](https://github.com/GerardSmit/runtimelab/issues/819). You compile with two scripts, which are the same for each console except for its name:
 
 1. `dotnet build` makes a normal .NET library from your code.
 2. `compile.sh` turns the library into object files for the console, with the compiler of this project (ILC).
@@ -35,10 +35,10 @@ git clone --depth 1 --branch v11.0.1-llvm.6 https://github.com/GerardSmit/runtim
 cd runtimelab
 ```
 
-**2. Get the compiler.** Download the runtime package of the machine that you compile on from the same [release](https://github.com/GerardSmit/runtimelab/releases): the `.nupkg` file whose name has `linux-x64`, `linux-arm64` or `osx-arm64`. It is a zip file:
+**2. Get the compiler.** Download `GerardSmit.NativeAOT.LLVM.Runtime.<machine>.<version>.nupkg` from the same [release](https://github.com/GerardSmit/runtimelab/releases). `<machine>` is the one that you compile on: `linux-x64`, `linux-arm64` or `osx-arm64`. It is a zip file:
 
 ```bash
-unzip -q ~/Downloads/*linux-x64*.nupkg -d ~/naot/compiler
+unzip -q ~/Downloads/GerardSmit.NativeAOT.LLVM.Runtime.linux-x64.*.nupkg -d ~/naot/compiler
 chmod +x ~/naot/compiler/tools/ilc
 export ILC=~/naot/compiler/tools/ilc
 ```
