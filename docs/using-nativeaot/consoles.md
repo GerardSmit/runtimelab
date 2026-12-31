@@ -533,7 +533,7 @@ The whole file: [psp.c](../../samples/ConsoleGame/native/psp.c)
 The screen has 960x544 pixels. vita2d has the shaders that SceGxm needs.
 
 ```xml
-<LinkerArg Include="-lvita2d -lSceGxm_stub -lSceDisplay_stub -lSceCtrl_stub -lSceSysmodule_stub -lSceCommonDialog_stub -lSceAppMgr_stub -lSceSharedFb_stub" />
+<LinkerArg Include="-lvita2d -lSceGxm_stub -lSceDisplay_stub -lSceCtrl_stub -lSceSysmodule_stub -lSceCommonDialog_stub -lSceAppMgr_stub" />
 ```
 
 ```c

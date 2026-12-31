@@ -43,7 +43,7 @@
 
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'vita'">
     <NativeSource Include="native/main.c;native/vita.c" />
-    <LinkerArg Include="-lvita2d -lSceGxm_stub -lSceDisplay_stub -lSceCtrl_stub -lSceSysmodule_stub -lSceCommonDialog_stub -lSceAppMgr_stub -lSceSharedFb_stub" />
+    <LinkerArg Include="-lvita2d -lSceGxm_stub -lSceDisplay_stub -lSceCtrl_stub -lSceSysmodule_stub -lSceCommonDialog_stub -lSceAppMgr_stub" />
   </ItemGroup>
 
 </Project>
