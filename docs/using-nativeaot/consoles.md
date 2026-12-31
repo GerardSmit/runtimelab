@@ -146,7 +146,8 @@ There is no package for the Switch. You build the SDK from this repository and l
 
 The default host opens a text console, runs `Main`, and waits until you press Start (or Reset on the GameCube and Wii, and HOME on the Wii U). A game brings its own host in C, which uses the libraries of the console for graphics, sound and input and calls C# for each frame. This one is for the DS:
 
-`Game.csproj`:
+<details>
+<summary><code>Game.csproj</code>: the project</summary>
 
 ```xml
 <Project Sdk="GerardSmit.NativeAOT.LLVM/11.0.1-llvm.6">
@@ -163,7 +164,10 @@ The default host opens a text console, runs `Main`, and waits until you press St
 </Project>
 ```
 
-`Game.cs`:
+</details>
+
+<details>
+<summary><code>Game.cs</code>: the C# side</summary>
 
 ```csharp
 using System.Runtime.InteropServices;
@@ -185,7 +189,10 @@ internal static class Game
 }
 ```
 
-`native/main.c`:
+</details>
+
+<details>
+<summary><code>native/main.c</code>: the host</summary>
 
 ```c
 #include <nds.h>
@@ -217,9 +224,11 @@ int main(void)
 }
 ```
 
+</details>
+
 `dotnet publish -r nds` makes the `.nds` file. Things to know:
 
-- A host of your own sets the sizes itself, so `ConsoleMemorySize` and the others don't change them. The [default host](../../src/coreclr/nativeaot/Sdk/Console/host.c) shows how for each console. The Wii U also needs the calls to C# on CPU 1.
+- A host of your own sets the sizes itself, so `ConsoleMemorySize` and the others only change the macros that it can use, such as `NATIVEAOT_MEMORY_SIZE`. The [default host](../../src/coreclr/nativeaot/Sdk/Console/host.c) shows how for each console. The Wii U also needs the calls to C# on CPU 1.
 - An exception that leaves a function with `[UnmanagedCallersOnly]` ends the program, so catch what you expect.
 - To keep `Main` in C#, leave `OutputType` at `Exe` and set `ConsoleDefaultHost` to `false`. Your `main` in C then calls `int nativeaot_main(int argc, char **argv)`, which runs the C# one. The host also has to define `void SystemNative_Exit(int32_t code)`, which `Environment.Exit` calls.
 
@@ -235,6 +244,331 @@ More files, libraries and options:
 ```
 
 `NativeCompileArgs` has options for the C and C++ compiler, and the `CompileArgs` metadata of a `NativeSource` item those for one file. For the PSP, clang compiles these files, for the other consoles GCC.
+
+With devkitPro, the build also finds what its package manager installs in `portlibs`, so `-lpng -lz` is enough for a library there.
+
+## Drawing
+
+.NET has no graphics for the consoles. You draw with the C library that people use on that console, and C# calls it. [samples/ConsoleGame](../../samples/ConsoleGame/README.md) is a small game that does this on all of them: one C# file has the game, and one C file for each console has the drawing.
+
+| Console | Library | `LinkerArg` | In the package group |
+| --- | --- | --- | --- |
+| Nintendo DS | gl2d, a part of libnds that draws in 2D with the 3D chip | | yes |
+| Nintendo 3DS | citro2d | `-lcitro2d -lcitro3d` | yes |
+| GameCube, Wii | GX, a part of libogc | | yes |
+| Wii U | SDL2, which draws with GX2 | `-lSDL2` | no, install `wiiu-sdl2` |
+| PSP | sceGu, a part of pspsdk | `-lpspgu -lpspge -lpspdisplay` | built with `PSP_O32` |
+| PS Vita | vita2d, which draws with SceGxm | `-lvita2d` and the stubs of the system | see [VitaSDK](https://vitasdk.org) |
+
+CI publishes the sample for every console, runs the one for the DS in melonDS and checks the picture. On the other consoles, the sample has only been built. It has not run in an emulator or on a console.
+
+How it works:
+
+- Write a few C functions that do what your game needs, such as "fill a rectangle", and call those from C#. Many functions in the headers of these libraries are `static inline` or macros. They don't exist in the library, so `[DllImport]` can't find them, and a C function of your own has to call them.
+- Call C as little as possible in a frame. A call is cheap, but one that draws 100 rectangles is faster than 100 calls.
+- Give C memory that stays in its place: use `fixed` for an array, and copy it in C if the graphics chip reads it after the call.
+- Colors, textures and the order of their pixels differ between the consoles. The sample uses one format in C# and converts it in C.
+
+The C# side is the same on every console:
+
+```csharp
+internal static class Screen
+{
+    [DllImport("__Internal", EntryPoint = "screen_clear")]
+    public static extern void Clear(uint color);
+
+    [DllImport("__Internal", EntryPoint = "screen_fill")]
+    public static extern void Fill(int x, int y, int width, int height, uint color);
+
+    [DllImport("__Internal", EntryPoint = "screen_show")]
+    public static extern int Show();
+}
+```
+
+A frame is then `Screen.Clear(...)`, some calls to `Screen.Fill(...)` and `Screen.Show()`, which waits for the display.
+
+The parts below are the C side of these three functions, without the start of the program and the buttons. The sample has the whole files.
+
+<details>
+<summary>Nintendo DS: gl2d</summary>
+
+gl2d is in libnds, which is always linked. Colors have 5 bits for each part, and the screen has 256x192 pixels.
+
+```c
+#include <nds.h>
+#include <gl2d.h>
+
+#define COLOR(c) RGB15((c) >> 19 & 31, (c) >> 11 & 31, (c) >> 3 & 31)
+
+void screen_open(void)
+{
+    videoSetMode(MODE_0_3D);
+    vramSetBankA(VRAM_A_TEXTURE);
+    glScreen2D();
+}
+
+void screen_clear(uint32_t c)
+{
+    glClearColor(c >> 19 & 31, c >> 11 & 31, c >> 3 & 31, 31);
+    glBegin2D();
+}
+
+void screen_fill(int x, int y, int width, int height, uint32_t c)
+{
+    glBoxFilled(x, y, x + width - 1, y + height - 1, COLOR(c));
+}
+
+int screen_show(void)
+{
+    glEnd2D();
+    glFlush(0);
+    swiWaitForVBlank();
+    return 1;
+}
+```
+
+The whole file: [nds.c](../../samples/ConsoleGame/native/nds.c)
+
+</details>
+
+<details>
+<summary>Nintendo 3DS: citro2d</summary>
+
+The upper screen has 400x240 pixels. The memory of the graphics chip comes from `ConsoleLinearHeapSize`: the sample sets it to 4 MB.
+
+```xml
+<LinkerArg Include="-lcitro2d -lcitro3d" />
+```
+
+```c
+#include <citro2d.h>
+
+#define COLOR(c) C2D_Color32((c) >> 16 & 255, (c) >> 8 & 255, (c) & 255, 255)
+
+static C3D_RenderTarget *target;
+
+void screen_open(void)
+{
+    gfxInitDefault();
+    C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
+    C2D_Init(256);
+    C2D_Prepare();
+    target = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
+}
+
+void screen_clear(uint32_t c)
+{
+    C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+    C2D_TargetClear(target, COLOR(c));
+    C2D_SceneBegin(target);
+}
+
+void screen_fill(int x, int y, int width, int height, uint32_t c)
+{
+    C2D_DrawRectSolid(x, y, 0, width, height, COLOR(c));
+}
+
+int screen_show(void)
+{
+    C3D_FrameEnd(0);
+    return aptMainLoop();
+}
+```
+
+The whole file: [3ds.c](../../samples/ConsoleGame/native/3ds.c)
+
+</details>
+
+<details>
+<summary>GameCube and Wii: GX</summary>
+
+GX is in libogc, which is always linked. It needs about 40 lines to set up the display and the format of the corners, which are in the sample. The Wii Remote needs `-lwiiuse -lbte`.
+
+```c
+#include <gccore.h>
+
+static void corner(int x, int y, uint32_t c)
+{
+    GX_Position2s16(x, y);
+    GX_Color4u8(c >> 16, c >> 8, c, 255);
+    GX_TexCoord2u8(0, 0);
+}
+
+void screen_fill(int x, int y, int width, int height, uint32_t c)
+{
+    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+    corner(x, y, c);
+    corner(x + width, y, c);
+    corner(x + width, y + height, c);
+    corner(x, y + height, c);
+    GX_End();
+}
+
+void screen_clear(uint32_t c)
+{
+    screen_fill(0, 0, mode->fbWidth, mode->efbHeight, c);
+}
+
+int screen_show(void)
+{
+    GX_DrawDone();
+    GX_CopyDisp(framebuffers[next], GX_TRUE);
+    GX_DrawDone();
+    VIDEO_SetNextFramebuffer(framebuffers[next]);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    next ^= 1;
+    return 1;
+}
+```
+
+The whole file: [gamecube-wii.c](../../samples/ConsoleGame/native/gamecube-wii.c)
+
+</details>
+
+<details>
+<summary>Wii U: SDL2</summary>
+
+GX2 itself needs compiled shaders, even for a rectangle. SDL2 has them. All calls have to come from the thread that runs C#, on CPU 1.
+
+```xml
+<LinkerArg Include="-lSDL2" />
+```
+
+```c
+#define SDL_MAIN_HANDLED
+#include <SDL2/SDL.h>
+
+static SDL_Renderer *renderer;
+
+void screen_open(void)
+{
+    SDL_SetMainReady();
+    SDL_Init(SDL_INIT_VIDEO);
+    SDL_Window *window = SDL_CreateWindow("Game", 0, 0, 1280, 720, 0);
+    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+}
+
+void screen_clear(uint32_t c)
+{
+    SDL_SetRenderDrawColor(renderer, c >> 16, c >> 8, c, 255);
+    SDL_RenderClear(renderer);
+}
+
+void screen_fill(int x, int y, int width, int height, uint32_t c)
+{
+    SDL_Rect area = { x, y, width, height };
+    SDL_SetRenderDrawColor(renderer, c >> 16, c >> 8, c, 255);
+    SDL_RenderFillRect(renderer, &area);
+}
+
+int screen_show(void)
+{
+    SDL_RenderPresent(renderer);
+    SDL_Event event;
+    while (SDL_PollEvent(&event))
+    {
+        if (event.type == SDL_QUIT)
+            return 0;
+    }
+    return 1;
+}
+```
+
+The whole file: [wiiu.c](../../samples/ConsoleGame/native/wiiu.c)
+
+</details>
+
+<details>
+<summary>PSP: sceGu</summary>
+
+The screen has 480x272 pixels. **Use only libraries from `PSP_O32`**, where the build script puts those of pspsdk. The ones that pspdev installs, such as its SDL2, have another calling convention than the code of the compiler: they may link, but numbers arrive in the wrong registers. Build other libraries from their source with `psp-o32-clang`.
+
+```xml
+<LinkerArg Include="-lpspgu -lpspge -lpspdisplay" />
+```
+
+```c
+#include <pspdisplay.h>
+#include <pspgu.h>
+
+#define COLOR(c) (0xff000000 | ((c) & 255) << 16 | ((c) & 0xff00) | ((c) >> 16 & 255))
+
+static unsigned int commands[16 * 1024] __attribute__((aligned(64)));
+struct corner { unsigned int color; short x, y, z; };
+
+void screen_clear(uint32_t c)
+{
+    sceGuStart(GU_DIRECT, commands);
+    sceGuClearColor(COLOR(c));
+    sceGuClear(GU_COLOR_BUFFER_BIT);
+}
+
+void screen_fill(int x, int y, int width, int height, uint32_t c)
+{
+    struct corner *corners = sceGuGetMemory(2 * sizeof(struct corner));
+    corners[0] = (struct corner){ COLOR(c), x, y, 0 };
+    corners[1] = (struct corner){ COLOR(c), x + width, y + height, 0 };
+    sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, NULL, corners);
+}
+
+int screen_show(void)
+{
+    sceGuFinish();
+    sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+    sceDisplayWaitVblankStart();
+    sceGuSwapBuffers();
+    return 1;
+}
+```
+
+The whole file: [psp.c](../../samples/ConsoleGame/native/psp.c)
+
+</details>
+
+<details>
+<summary>PS Vita: vita2d</summary>
+
+The screen has 960x544 pixels. vita2d has the shaders that SceGxm needs.
+
+```xml
+<LinkerArg Include="-lvita2d -lSceGxm_stub -lSceDisplay_stub -lSceCtrl_stub -lSceSysmodule_stub -lSceCommonDialog_stub -lSceAppMgr_stub -lSceSharedFb_stub" />
+```
+
+```c
+#include <vita2d.h>
+
+#define COLOR(c) RGBA8((c) >> 16, (c) >> 8, (c), 255)
+
+void screen_open(void)
+{
+    vita2d_init();
+}
+
+void screen_clear(uint32_t c)
+{
+    vita2d_start_drawing();
+    vita2d_set_clear_color(COLOR(c));
+    vita2d_clear_screen();
+}
+
+void screen_fill(int x, int y, int width, int height, uint32_t c)
+{
+    vita2d_draw_rectangle(x, y, width, height, COLOR(c));
+}
+
+int screen_show(void)
+{
+    vita2d_end_drawing();
+    vita2d_swap_buffers();
+    return 1;
+}
+```
+
+The whole file: [vita.c](../../samples/ConsoleGame/native/vita.c)
+
+</details>
 
 ## What doesn't work
 
