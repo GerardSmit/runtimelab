@@ -1,7 +1,7 @@
 # Builds the NativeAOT-LLVM compiler and runtime packages, tests them, and publishes them to
 # this repository owner's GitHub Packages NuGet feed (https://nuget.pkg.github.com/<owner>/index.json).
 # Pushes to feature/NativeAOT-LLVM publish nightly builds. A tag such as v11.0.1-llvm.1 publishes the
-# release 11.0.1-llvm.1 and creates a GitHub release with the packages.
+# release 11.0.1-llvm.1, on nuget.org too, and creates a GitHub release with the packages.
 #
 # Package set (all with the same version):
 #   Microsoft.DotNet.ILCompiler.LLVM                        build integration (targets)
@@ -12,6 +12,9 @@
 #   runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM      runtime and framework for wasi-wasm
 #
 #   runtime.multithread.<rid>.Microsoft.DotNet.ILCompiler.LLVM  optional browser-wasm and wasi-wasm threads
+#
+# create-sdk-packages.ps1 makes the packages for nuget.org from these: the same files with ids that start with
+# GerardSmit.NativeAOT.LLVM, and the MSBuild SDKs. GitHub Packages and the GitHub release have both sets.
 #
 # Jobs:
 #   target                  per target, on Linux: the runtime and framework, the target package
@@ -28,6 +31,7 @@
 #   native-linux            after host-linux: the same for linux-x64
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests);
 #                           for a tag also the GitHub release
+#   publish-nuget-org       after publish, for a tag, when the repository variable NUGET_ORG_PUBLISH is "true"
 #
 # The ARM64 workflow builds, tests and publishes the Linux and macOS host packages
 # (nativeaot-llvm-arm64.yml) after a successful push run of this workflow.
@@ -2275,6 +2279,14 @@ jobs:
       issues: read
       pull-requests: read
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            eng/embedded
+            eng/pipelines/runtimelab
+            src/coreclr/nativeaot/Sdk
+
       - name: Download the target packages
         uses: actions/download-artifact@v4
         with:
@@ -2362,16 +2374,34 @@ jobs:
           done
           ls -l packages
 
+      # The same packages with the ids for nuget.org, and the MSBuild SDKs that reference them.
+      - name: Create the SDK packages
+        shell: pwsh
+        run: |
+          # Only the releases have the consoles.
+          New-Item -ItemType Directory -Force downloads/consoles | Out-Null
+          ./eng/pipelines/runtimelab/create-sdk-packages.ps1 -PackagesPath packages -ConsoleSdksPath downloads/consoles -OutputPath sdk-packages
+
       - name: Push to GitHub Packages
         env:
           NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for package in packages/*.nupkg; do
+          for package in packages/*.nupkg sdk-packages/*.nupkg; do
             dotnet nuget push "$package" \
               --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
               --api-key "$NUGET_AUTH_TOKEN" \
               --skip-duplicate
           done
+
+      - name: Upload the packages for nuget.org
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-org
+          path: sdk-packages/*.nupkg
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
 
       # The packages as downloads which need no token, with the pull requests and issues since the last release.
       - name: Create the GitHub release
@@ -2402,5 +2432,41 @@ jobs:
             sdks+=("$renamed")
           done
           printf '## Console SDKs\n\nThe `nativeaot-llvm-sdk-*` downloads are used with the compiler of these packages, see docs/workflow/building/coreclr/nativeaot-llvm-embedded.md.\n\n' >> notes.md
-          gh release create "$GITHUB_REF_NAME" packages/*.nupkg "${sdks[@]}" --verify-tag --title "$GITHUB_REF_NAME" \
+          gh release create "$GITHUB_REF_NAME" packages/*.nupkg sdk-packages/*.nupkg "${sdks[@]}" --verify-tag --title "$GITHUB_REF_NAME" \
             --notes-file notes.md --generate-notes "${notes_args[@]}"
+
+  # nuget.org gives a key for one hour to the workflow files that its owner has a trusted publishing policy for, so there
+  # is no secret. It looks at the name of this file. The repository variable turns the job on.
+  publish-nuget-org:
+    name: Publish to nuget.org
+    needs: publish
+    # always(): a job that publish does not need to succeed would otherwise skip this one.
+    if: >-
+      always() && needs.publish.result == 'success' &&
+      github.ref_type == 'tag' && github.event_name == 'push' && vars.NUGET_ORG_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            eng/pipelines/runtimelab
+            src/coreclr/nativeaot/Sdk
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-org
+          path: packages
+
+      - id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: GerardSmit
+
+      - name: Push to nuget.org
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: ./eng/pipelines/runtimelab/push-nuget-org.sh packages

@@ -8,6 +8,15 @@ Because wasi-threads is a preview 1 feature, a threaded app can't use the previe
 - An async `Main` blocks the main thread until its task completes, like on other platforms with threads, instead of running the preview 2 event loop (`wasi:io/poll`). Timers and the thread pool run on their own threads.
 - Awaiting a preview 2 pollable from generated WASI bindings (through `Thread.RegisterWasiPollableHandle`) throws `PlatformNotSupportedException`.
 
+## Why not on preview 2 and 3
+
+Preview 2 and 3 apps are components, and wasi-threads was never defined for components. Their own threads are not ready:
+
+- Threads that run in parallel need the shared-everything-threads proposal, which no host has yet (see [below](#the-road-to-component-model-threads)).
+- Preview 3 gets cooperative threads, of which only one runs at a time. They are experimental in wasmtime and in the WASI SDK.
+
+So `Thread.Start` throws `PlatformNotSupportedException` there. `async` methods, timers, `Task.Run` and the thread pool work: the event loop runs them in turns on the one thread. To use more processors, let the host run more instances of the component, as `wasmtime serve` does for requests.
+
 ## Running a threaded app
 
 A threaded app needs a runtime with wasi-threads and shared memory. With wasmtime:

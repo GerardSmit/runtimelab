@@ -16,7 +16,7 @@ on:
         required: false
         type: string
       publish:
-        description: Publish the package to GitHub Packages
+        description: Publish the package to GitHub Packages, and for a tag to the release and nuget.org
         type: boolean
         default: false
 
@@ -106,3 +106,40 @@ jobs:
       version-arg: ${{ needs.plan.outputs.version-arg }}
       tag: ${{ needs.plan.outputs.tag }}
       publish: ${{ github.event_name == 'workflow_run' || inputs.publish }}
+
+  # In this file and not in the reusable workflow: nuget.org trusts the workflow by its file name. A host that passed is
+  # published without waiting for a new run of the other one, as on GitHub Packages.
+  publish-nuget-org:
+    name: Publish to nuget.org
+    needs: [plan, host]
+    if: >-
+      !cancelled() && needs.plan.outputs.tag != '' && vars.NUGET_ORG_PUBLISH == 'true' &&
+      (github.event_name == 'workflow_run' || inputs.publish)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            eng/pipelines/runtimelab
+            src/coreclr/nativeaot/Sdk
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nuget-org-*
+          path: packages
+          merge-multiple: true
+
+      - id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: GerardSmit
+
+      - name: Push to nuget.org
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: ./eng/pipelines/runtimelab/push-nuget-org.sh packages

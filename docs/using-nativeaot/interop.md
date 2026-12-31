@@ -59,7 +59,7 @@ programs. More details are in [NativeLibrary Sample](../../samples/NativeLibrary
 ## WIT bindings on WASI
 
 A `wasi-wasm` application is a WebAssembly component, whose imports and exports are described by a WIT world. A source generator
-writes the C# side of a world. It is in the package [`Microsoft.DotNet.ILCompiler.LLVM.Wasi`](compiling.md#wasi-host-services),
+writes the C# side of a world. It is in the package [`GerardSmit.NativeAOT.LLVM.Wasi`](compiling.md#wasi-host-services),
 so there is nothing else to install, and an IDE sees the types without a build. Name the WIT files:
 
 ```xml
@@ -203,7 +203,7 @@ The [generated bindings](#wit-bindings-on-wasi) do all of this. It is only neede
 
 An app with `WasiVersion=p3` can await the async functions (`async func` in WIT) that it imports. Declare the import with its
 async ABI, whose name has the prefix `[async-lower]`, and turn what it returns into a task with `WasiAsync.FromSubtask`. The
-class is in the package [`Microsoft.DotNet.ILCompiler.LLVM.Wasi`](compiling.md#wasi-host-services); an app that uses it without
+class is in the package [`GerardSmit.NativeAOT.LLVM.Wasi`](compiling.md#wasi-host-services); an app that uses it without
 the reference does not build. Timers, `HttpClient` and the rest of .NET don't need the package.
 
 ```csharp

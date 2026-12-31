@@ -1,0 +1,441 @@
+<!--
+  Publishes an app for a console: ILC compiles it with the runtime package of the console, and the toolchain of the console
+  (devkitPro, VitaSDK, pspdev) compiles the host, links the app and makes the file that the console runs. The .NET SDK
+  imports this file in place of the targets of the compiler package. See docs/using-nativeaot/consoles.md.
+-->
+<Project>
+  <Target Name="_WriteConsoleRuntimeGraph" BeforeTargets="ProcessFrameworkReferences;_GetRestoreSettings;GenerateRestoreGraphFile;_GenerateRestoreGraphProjectEntry">
+    <ItemGroup>
+      <_ConsoleRid Include="$(NativeAotLlvmConsoleRuntimeIdentifiers)" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_ConsoleGraphEntries>@(_ConsoleRid->'"%(Identity)": { "#import": [ "any" ] }', ', ')</_ConsoleGraphEntries>
+      <_ConsoleGraph>$([System.IO.File]::ReadAllText('$(_ConsoleSdkRuntimeGraph)'))</_ConsoleGraph>
+      <_ConsoleGraph>$([System.Text.RegularExpressions.Regex]::Replace($(_ConsoleGraph), '^(\s*{\s*"runtimes"\s*:\s*{)', '$1 $(_ConsoleGraphEntries),'))</_ConsoleGraph>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(RuntimeIdentifierGraphPath)" Lines="$(_ConsoleGraph)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+  <!-- The settings and tools of each console. The paths have forward slashes: GCC reads a backslash in a response file as an
+       escape character. -->
+  <PropertyGroup>
+    <ConsoleTitle Condition="'$(ConsoleTitle)' == ''">$(AssemblyName)</ConsoleTitle>
+    <ConsoleAuthor Condition="'$(ConsoleAuthor)' == '' and '$(Authors)' != '$(AssemblyName)'">$(Authors)</ConsoleAuthor>
+    <ConsoleAuthor Condition="'$(ConsoleAuthor)' == ''">.NET</ConsoleAuthor>
+    <ConsoleDescription Condition="'$(ConsoleDescription)' == ''">$(ConsoleTitle)</ConsoleDescription>
+    <!-- Two apps with the same ID can't be installed together, so it depends on the name. -->
+    <_ConsoleNameHash>$([MSBuild]::StableStringHash('$(AssemblyName)'))</_ConsoleNameHash>
+    <ConsoleTitleId Condition="'$(ConsoleTitleId)' == ''">NAOT$([System.Math]::Abs($([MSBuild]::Modulo($(_ConsoleNameHash), 100000))).ToString('00000'))</ConsoleTitleId>
+    <!-- These go on a command line, where the shell gives these characters a meaning. -->
+    <_ConsoleTitle>$([System.Text.RegularExpressions.Regex]::Replace('$(ConsoleTitle)', '["`$%\\]', ''))</_ConsoleTitle>
+    <_ConsoleAuthor>$([System.Text.RegularExpressions.Regex]::Replace('$(ConsoleAuthor)', '["`$%\\]', ''))</_ConsoleAuthor>
+    <!-- The DS shows the lines below each other. -->
+    <_ConsoleBanner Condition="'$(ConsoleDescription)' != '$(ConsoleTitle)'">%3B$(ConsoleDescription)</_ConsoleBanner>
+    <_ConsoleBanner>$([System.Text.RegularExpressions.Regex]::Replace('$(ConsoleTitle)$(_ConsoleBanner);$(ConsoleAuthor)', '["`$%\\]', ''))</_ConsoleBanner>
+    <_ConsoleDescription>$([System.Text.RegularExpressions.Regex]::Replace('$(ConsoleDescription)', '["`$%\\]', ''))</_ConsoleDescription>
+    <!-- An application starts in Main, a library in a host of the project. -->
+    <ConsoleDefaultHost Condition="'$(ConsoleDefaultHost)' == '' and '$(OutputType)' != 'Library'">true</ConsoleDefaultHost>
+    <_ConsoleExe Condition="'$(OutputType)' != 'Library'">true</_ConsoleExe>
+
+    <!-- The sizes that the project sets and that this console does not have, for a warning. -->
+    <_ConsoleUnusedSettings Condition="'$(ConsoleMemorySize)' != '' and '$(NativeAotLlvmConsole)' == 'horizon'">$(_ConsoleUnusedSettings) ConsoleMemorySize</_ConsoleUnusedSettings>
+    <_ConsoleUnusedSettings Condition="'$(ConsoleStackSize)' != '' and ('$(NativeAotLlvmConsole)' == 'wii' or '$(NativeAotLlvmConsole)' == 'gamecube')">$(_ConsoleUnusedSettings) ConsoleStackSize</_ConsoleUnusedSettings>
+    <_ConsoleUnusedSettings Condition="'$(ConsoleNativeHeapSize)' != '' and '$(NativeAotLlvmConsole)' != 'horizon' and '$(NativeAotLlvmConsole)' != 'psp' and '$(NativeAotLlvmConsole)' != 'vita'">$(_ConsoleUnusedSettings) ConsoleNativeHeapSize</_ConsoleUnusedSettings>
+    <_ConsoleUnusedSettings Condition="'$(ConsoleLinearHeapSize)' != '' and '$(NativeAotLlvmConsole)' != 'horizon'">$(_ConsoleUnusedSettings) ConsoleLinearHeapSize</_ConsoleUnusedSettings>
+    <_ConsoleUnusedSettings Condition="'$(ConsoleIcon)' != '' and '$(NativeAotLlvmConsole)' != 'nds' and '$(NativeAotLlvmConsole)' != 'horizon' and '$(NativeAotLlvmConsole)' != 'psp' and '$(NativeAotLlvmConsole)' != 'vita'">$(_ConsoleUnusedSettings) ConsoleIcon</_ConsoleUnusedSettings>
+
+    <_ConsoleObj>$([System.IO.Path]::GetFullPath('$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))').Replace('\', '/'))native/</_ConsoleObj>
+    <_ConsoleElf>$(_ConsoleObj)app.elf</_ConsoleElf>
+    <_ConsoleExeExt Condition="'$(OS)' == 'Windows_NT'">.exe</_ConsoleExeExt>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(NativeAotLlvmConsole)' != 'vita' and '$(NativeAotLlvmConsole)' != 'psp'">
+    <_ConsoleToolchain>devkitPro</_ConsoleToolchain>
+    <_ConsoleSdkRoot>$(DEVKITPRO)</_ConsoleSdkRoot>
+    <!-- The installer for Windows sets a path that only its own shell has. -->
+    <_ConsoleSdkRoot Condition="'$(OS)' == 'Windows_NT' and $(_ConsoleSdkRoot.StartsWith('/opt/'))"></_ConsoleSdkRoot>
+    <_ConsoleSdkRoot Condition="'$(_ConsoleSdkRoot)' == '' and '$(OS)' == 'Windows_NT'">$(SystemDrive)/devkitPro</_ConsoleSdkRoot>
+    <_ConsoleSdkRoot Condition="'$(_ConsoleSdkRoot)' == ''">/opt/devkitpro</_ConsoleSdkRoot>
+    <_ConsoleSdkRoot>$(_ConsoleSdkRoot.Replace('\', '/').TrimEnd('/'))</_ConsoleSdkRoot>
+    <_ConsoleSdkVariable>DEVKITPRO</_ConsoleSdkVariable>
+    <_ConsoleSdkUrl>https://devkitpro.org/wiki/Getting_Started</_ConsoleSdkUrl>
+    <_ConsoleTools>$(_ConsoleSdkRoot)/tools/bin/</_ConsoleTools>
+    <!-- The specs of GCC read these. -->
+    <_ConsoleEnvironment>DEVKITPRO=$(_ConsoleSdkRoot);DEVKITARM=$(_ConsoleSdkRoot)/devkitARM;DEVKITPPC=$(_ConsoleSdkRoot)/devkitPPC</_ConsoleEnvironment>
+  </PropertyGroup>
+
+  <Choose>
+    <When Condition="'$(NativeAotLlvmConsole)' == 'nds'">
+      <PropertyGroup>
+        <_ConsoleName>Nintendo DS</_ConsoleName>
+        <_ConsoleSdkPackage>nds-dev</_ConsoleSdkPackage>
+        <_ConsoleArch>arm</_ConsoleArch>
+        <_ConsoleGccPrefix>$(_ConsoleSdkRoot)/devkitARM/bin/arm-none-eabi-</_ConsoleGccPrefix>
+        <_ConsoleSdkFile>$(_ConsoleSdkRoot)/calico/lib/ds9.ld</_ConsoleSdkFile>
+        <_ConsoleFlags>-mcpu=arm946e-s -mfloat-abi=soft -marm "-specs=$(_ConsoleSdkRoot)/calico/share/ds9.specs"</_ConsoleFlags>
+        <_ConsoleCompileFlags>-DDS -D__NDS__ -DARM9 "-I$(_ConsoleSdkRoot)/libnds/include" "-I$(_ConsoleSdkRoot)/calico/include"</_ConsoleCompileFlags>
+        <_ConsoleLinkFlags>-T "$(_ConsoleObj)ds9.ld" -Wl,--no-enum-size-warning,--no-warn-execstack "-L$(_ConsoleSdkRoot)/libnds/lib" "-L$(_ConsoleSdkRoot)/calico/lib"</_ConsoleLinkFlags>
+        <_ConsoleLibraries>-lnds9 -lcalico_ds9 -lm</_ConsoleLibraries>
+        <_ConsoleOutputExt>.nds</_ConsoleOutputExt>
+        <ConsoleMemorySize Condition="'$(ConsoleMemorySize)' == ''">983040</ConsoleMemorySize>
+        <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">16384</ConsoleStackSize>
+        <ConsoleIcon Condition="'$(ConsoleIcon)' == ''">$(_ConsoleSdkRoot)/calico/share/nds-icon.bmp</ConsoleIcon>
+      </PropertyGroup>
+    </When>
+    <When Condition="'$(NativeAotLlvmConsole)' == 'horizon'">
+      <PropertyGroup>
+        <_ConsoleName>Nintendo 3DS</_ConsoleName>
+        <_ConsoleSdkPackage>3ds-dev</_ConsoleSdkPackage>
+        <_ConsoleArch>arm</_ConsoleArch>
+        <_ConsoleGccPrefix>$(_ConsoleSdkRoot)/devkitARM/bin/arm-none-eabi-</_ConsoleGccPrefix>
+        <_ConsoleSdkFile>$(_ConsoleSdkRoot)/libctru/include/3ds.h</_ConsoleSdkFile>
+        <_ConsoleFlags>-specs=3dsx.specs -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft</_ConsoleFlags>
+        <_ConsoleCompileFlags>-DCTR -D__3DS__ "-I$(_ConsoleSdkRoot)/libctru/include"</_ConsoleCompileFlags>
+        <_ConsoleLinkFlags>-Wl,--no-enum-size-warning,--no-warn-execstack "-L$(_ConsoleSdkRoot)/libctru/lib"</_ConsoleLinkFlags>
+        <_ConsoleLibraries>-lctru -lm</_ConsoleLibraries>
+        <_ConsoleOutputExt>.3dsx</_ConsoleOutputExt>
+        <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">262144</ConsoleStackSize>
+        <ConsoleNativeHeapSize Condition="'$(ConsoleNativeHeapSize)' == ''">6291456</ConsoleNativeHeapSize>
+        <ConsoleLinearHeapSize Condition="'$(ConsoleLinearHeapSize)' == ''">2097152</ConsoleLinearHeapSize>
+        <ConsoleIcon Condition="'$(ConsoleIcon)' == ''">$(_ConsoleSdkRoot)/libctru/default_icon.png</ConsoleIcon>
+      </PropertyGroup>
+    </When>
+    <When Condition="'$(NativeAotLlvmConsole)' == 'wii' or '$(NativeAotLlvmConsole)' == 'gamecube'">
+      <PropertyGroup>
+        <_ConsoleName>Nintendo Wii</_ConsoleName>
+        <_ConsoleName Condition="'$(NativeAotLlvmConsole)' == 'gamecube'">Nintendo GameCube</_ConsoleName>
+        <_ConsoleSdkPackage>$(NativeAotLlvmConsole)-dev</_ConsoleSdkPackage>
+        <_ConsoleArch>powerpc</_ConsoleArch>
+        <_ConsoleGccPrefix>$(_ConsoleSdkRoot)/devkitPPC/bin/powerpc-eabi-</_ConsoleGccPrefix>
+        <_ConsoleSdkFile>$(_ConsoleSdkRoot)/libogc/include/gccore.h</_ConsoleSdkFile>
+        <_ConsoleFlags>-mcpu=750 -meabi -mhard-float</_ConsoleFlags>
+        <_ConsoleFlags Condition="'$(NativeAotLlvmConsole)' == 'wii'">$(_ConsoleFlags) -mrvl</_ConsoleFlags>
+        <_ConsoleFlags Condition="'$(NativeAotLlvmConsole)' == 'gamecube'">$(_ConsoleFlags) -mogc</_ConsoleFlags>
+        <_ConsoleCompileFlags>-DOGC -DGEKKO "-I$(_ConsoleSdkRoot)/libogc/include"</_ConsoleCompileFlags>
+        <_ConsoleCompileFlags Condition="'$(NativeAotLlvmConsole)' == 'wii'">$(_ConsoleCompileFlags) -DHW_RVL</_ConsoleCompileFlags>
+        <_ConsoleCompileFlags Condition="'$(NativeAotLlvmConsole)' == 'gamecube'">$(_ConsoleCompileFlags) -DHW_DOL</_ConsoleCompileFlags>
+        <_ConsoleLinkFlags Condition="'$(NativeAotLlvmConsole)' == 'wii'">"-L$(_ConsoleSdkRoot)/libogc/lib/wii"</_ConsoleLinkFlags>
+        <_ConsoleLinkFlags Condition="'$(NativeAotLlvmConsole)' == 'gamecube'">"-L$(_ConsoleSdkRoot)/libogc/lib/cube"</_ConsoleLinkFlags>
+        <_ConsoleLibraries>-lstdc++compat -logc -lm</_ConsoleLibraries>
+        <_ConsoleOutputExt>.dol</_ConsoleOutputExt>
+      </PropertyGroup>
+    </When>
+    <When Condition="'$(NativeAotLlvmConsole)' == 'wiiu'">
+      <PropertyGroup>
+        <_ConsoleName>Nintendo Wii U</_ConsoleName>
+        <_ConsoleSdkPackage>wiiu-dev</_ConsoleSdkPackage>
+        <_ConsoleArch>powerpc</_ConsoleArch>
+        <_ConsoleGccPrefix>$(_ConsoleSdkRoot)/devkitPPC/bin/powerpc-eabi-</_ConsoleGccPrefix>
+        <_ConsoleSdkFile>$(_ConsoleSdkRoot)/wut/share/wut.specs</_ConsoleSdkFile>
+        <_ConsoleFlags>-mcpu=750 -meabi -mhard-float "-specs=$(_ConsoleSdkRoot)/wut/share/wut.specs"</_ConsoleFlags>
+        <_ConsoleCompileFlags>-DWUT -D__WIIU__ -D__WUT__ "-I$(_ConsoleSdkRoot)/wut/include"</_ConsoleCompileFlags>
+        <_ConsoleLinkFlags>"-L$(_ConsoleSdkRoot)/wut/lib"</_ConsoleLinkFlags>
+        <_ConsoleLibraries>-lstdc++compat -lwut -lm</_ConsoleLibraries>
+        <_ConsoleOutputExt>.rpx</_ConsoleOutputExt>
+        <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">524288</ConsoleStackSize>
+      </PropertyGroup>
+    </When>
+    <When Condition="'$(NativeAotLlvmConsole)' == 'vita'">
+      <PropertyGroup>
+        <_ConsoleName>PlayStation Vita</_ConsoleName>
+        <_ConsoleToolchain>VitaSDK</_ConsoleToolchain>
+        <_ConsoleSdkRoot>$(VITASDK)</_ConsoleSdkRoot>
+        <_ConsoleSdkRoot Condition="'$(_ConsoleSdkRoot)' == ''">/usr/local/vitasdk</_ConsoleSdkRoot>
+        <_ConsoleSdkRoot>$(_ConsoleSdkRoot.Replace('\', '/').TrimEnd('/'))</_ConsoleSdkRoot>
+        <_ConsoleSdkVariable>VITASDK</_ConsoleSdkVariable>
+        <_ConsoleSdkUrl>https://vitasdk.org</_ConsoleSdkUrl>
+        <_ConsoleTools>$(_ConsoleSdkRoot)/bin/</_ConsoleTools>
+        <_ConsoleEnvironment>VITASDK=$(_ConsoleSdkRoot)</_ConsoleEnvironment>
+        <_ConsoleArch>arm</_ConsoleArch>
+        <_ConsoleGccPrefix>$(_ConsoleSdkRoot)/bin/arm-vita-eabi-</_ConsoleGccPrefix>
+        <_ConsoleFlags>-mthumb -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -pthread</_ConsoleFlags>
+        <_ConsoleCompileFlags>-DSONY_VITA</_ConsoleCompileFlags>
+        <_ConsoleLinkFlags>-Wl,-q,--no-enum-size-warning,--no-warn-execstack</_ConsoleLinkFlags>
+        <_ConsoleLibraries>-lm</_ConsoleLibraries>
+        <_ConsoleOutputExt>.vpk</_ConsoleOutputExt>
+        <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">262144</ConsoleStackSize>
+      </PropertyGroup>
+    </When>
+    <When Condition="'$(NativeAotLlvmConsole)' == 'psp'">
+      <PropertyGroup>
+        <_ConsoleName>PlayStation Portable</_ConsoleName>
+        <_ConsoleToolchain>pspdev</_ConsoleToolchain>
+        <_ConsoleSdkRoot>$(PSPDEV)</_ConsoleSdkRoot>
+        <_ConsoleSdkRoot Condition="'$(_ConsoleSdkRoot)' == ''">/usr/local/pspdev</_ConsoleSdkRoot>
+        <_ConsoleSdkVariable>PSPDEV</_ConsoleSdkVariable>
+        <_ConsoleSdkUrl>https://pspdev.github.io</_ConsoleSdkUrl>
+        <_ConsoleTools>$(_ConsoleSdkRoot)/bin/</_ConsoleTools>
+        <_ConsoleEnvironment>PSPDEV=$(_ConsoleSdkRoot);PSP_O32=$(PSP_O32)</_ConsoleEnvironment>
+        <_ConsoleArch>mipsel</_ConsoleArch>
+        <_ConsoleGccPrefix>$(_ConsoleSdkRoot)/bin/psp-</_ConsoleGccPrefix>
+        <!-- The libraries of pspdev have another calling convention than LLVM, so all code comes from the o32 sysroot. -->
+        <_ConsoleCompiler>$(PSP_O32)/bin/psp-o32-clang</_ConsoleCompiler>
+        <_ConsoleCxxCompiler>$(PSP_O32)/bin/psp-o32-clang++</_ConsoleCxxCompiler>
+        <_ConsoleLinker>$(PSP_O32)/bin/psp-o32-link</_ConsoleLinker>
+        <_ConsoleCompileFlags>-DSONY_PSP "-I$(PSP_O32)/psp/sdk/include"</_ConsoleCompileFlags>
+        <_ConsoleLinkFlags>"-specs=$(PSP_O32)/psp/lib/o32-prx.specs" "-Wl,-q,-T$(PSP_O32)/psp/sdk/lib/linkfile.prx" -Wl,-zmax-page-size=128</_ConsoleLinkFlags>
+        <_ConsoleLibraries>"$(PSP_O32)/psp/sdk/lib/prxexports.o" -lm</_ConsoleLibraries>
+        <_ConsoleOutputExt>.PBP</_ConsoleOutputExt>
+        <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">262144</ConsoleStackSize>
+        <ConsoleNativeHeapSize Condition="'$(ConsoleNativeHeapSize)' == ''">4194304</ConsoleNativeHeapSize>
+      </PropertyGroup>
+    </When>
+  </Choose>
+
+  <!-- The libraries that the package manager of devkitPro installs, such as SDL2 and zlib. -->
+  <PropertyGroup Condition="'$(_ConsoleToolchain)' == 'devkitPro'">
+    <_ConsoleSharedPortlibs Condition="'$(_ConsoleArch)' == 'powerpc'">ppc</_ConsoleSharedPortlibs>
+    <_ConsoleSharedPortlibs Condition="'$(NativeAotLlvmConsole)' == 'nds'">armv4t</_ConsoleSharedPortlibs>
+    <_ConsoleCompileFlags>$(_ConsoleCompileFlags) "-I$(_ConsoleSdkRoot)/portlibs/$(RuntimeIdentifier)/include"</_ConsoleCompileFlags>
+    <_ConsoleLinkFlags>$(_ConsoleLinkFlags) "-L$(_ConsoleSdkRoot)/portlibs/$(RuntimeIdentifier)/lib"</_ConsoleLinkFlags>
+    <_ConsoleCompileFlags Condition="'$(_ConsoleSharedPortlibs)' != ''">$(_ConsoleCompileFlags) "-I$(_ConsoleSdkRoot)/portlibs/$(_ConsoleSharedPortlibs)/include"</_ConsoleCompileFlags>
+    <_ConsoleLinkFlags Condition="'$(_ConsoleSharedPortlibs)' != ''">$(_ConsoleLinkFlags) "-L$(_ConsoleSdkRoot)/portlibs/$(_ConsoleSharedPortlibs)/lib"</_ConsoleLinkFlags>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <_ConsoleCompiler Condition="'$(_ConsoleCompiler)' == ''">$(_ConsoleGccPrefix)gcc</_ConsoleCompiler>
+    <_ConsoleCxxCompiler Condition="'$(_ConsoleCxxCompiler)' == ''">$(_ConsoleGccPrefix)g++</_ConsoleCxxCompiler>
+    <!-- g++ would add the C++ library, which conflicts with the small one of the runtime for the PowerPC consoles. -->
+    <_ConsoleLinker Condition="'$(_ConsoleLinker)' == '' and '$(_ConsoleArch)' == 'powerpc'">$(_ConsoleCompiler)</_ConsoleLinker>
+    <_ConsoleLinker Condition="'$(_ConsoleLinker)' == ''">$(_ConsoleCxxCompiler)</_ConsoleLinker>
+    <_ConsoleSdkHint Condition="'$(_ConsoleSdkPackage)' != ''">, package group $(_ConsoleSdkPackage)</_ConsoleSdkHint>
+    <_ConsoleSdkFile Condition="'$(_ConsoleSdkFile)' == ''">$(_ConsoleSdkRoot)</_ConsoleSdkFile>
+    <!-- The PSP starts a file with this name from a folder of its own. -->
+    <_ConsoleOutputName>$(TargetName)$(_ConsoleOutputExt)</_ConsoleOutputName>
+    <_ConsoleOutputName Condition="'$(NativeAotLlvmConsole)' == 'psp'">EBOOT.PBP</_ConsoleOutputName>
+    <_ConsoleOutput>$(_ConsoleObj)$(_ConsoleOutputName)</_ConsoleOutput>
+  </PropertyGroup>
+
+  <!-- Before the compiler runs, which takes the longest. -->
+  <Target Name="_CheckConsoleToolchain">
+    <Error Code="NAOTLLVM020" Condition="'$(NativeAotLlvmConsole)' == 'psp' and '$(OS)' == 'Windows_NT'"
+           Text="The toolchain of the PSP does not run on Windows. Publish the app in WSL." />
+    <Error Code="NAOTLLVM021" Condition="!Exists('$(_ConsoleSdkFile)') or !Exists('$(_ConsoleGccPrefix)gcc$(_ConsoleExeExt)')"
+           Text="An app for the $(_ConsoleName) needs $(_ConsoleToolchain), which was not found in '$(_ConsoleSdkRoot)'. Install it ($(_ConsoleSdkUrl)$(_ConsoleSdkHint)) and set the environment variable $(_ConsoleSdkVariable) to its directory." />
+    <Error Code="NAOTLLVM022" Condition="'$(NativeAotLlvmConsole)' == 'psp' and !Exists('$(PSP_O32)/bin/psp-o32-clang')"
+           Text="An app for the PSP needs libraries that are built once with eng/embedded/psp/build-o32-sysroot.sh. Set the environment variable PSP_O32 to their directory. See docs/using-nativeaot/consoles.md." />
+    <Error Code="NAOTLLVM023" Condition="'$(NativeAotLlvmConsole)' == 'vita' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(ConsoleTitleId)', '^[A-Z]{4}[0-9]{5}$'))"
+           Text="ConsoleTitleId has to be four capital letters and five digits, not '$(ConsoleTitleId)'." />
+    <Error Code="NAOTLLVM024" Condition="'$(ConsoleDefaultHost)' != 'true' and '@(NativeSource)' == '' and '@(NativeLibrary)' == ''"
+           Text="The app has no host: add a C file with 'main' as a NativeSource item. See docs/using-nativeaot/consoles.md." />
+
+    <Warning Code="NAOTLLVM028" Condition="'$(_ConsoleUnusedSettings)' != ''" Text="These settings have no effect on the $(_ConsoleName): $(_ConsoleUnusedSettings.Trim().Replace(' ', ', '))." />
+
+    <!-- VitaSDK also has a build whose libraries pass floating-point numbers in other registers. -->
+    <Exec Command="&quot;$(_ConsoleCompiler)&quot; -Q --help=target" ConsoleToMSBuild="true" StandardOutputImportance="low"
+          EnvironmentVariables="$(_ConsoleEnvironment)" Condition="'$(NativeAotLlvmConsole)' == 'vita'">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_ConsoleTargetHelp" />
+    </Exec>
+    <Error Code="NAOTLLVM025" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_ConsoleTargetHelp)', '-mfloat-abi=\s+soft'))"
+           Text="This VitaSDK ($(_ConsoleSdkRoot)) is the softfp build. Install the regular one, for hard-float." />
+
+    <!-- Python only checks and corrects the linked program, so it is optional. -->
+    <Exec Command="python3 -c &quot;import sys; sys.exit(sys.version_info[0] - 3)&quot;" Condition="'$(ConsolePython)' == ''"
+          StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ExitCode" PropertyName="_ConsolePython3Result" />
+    </Exec>
+    <Exec Command="python -c &quot;import sys; sys.exit(sys.version_info[0] - 3)&quot;" Condition="'$(ConsolePython)' == '' and '$(_ConsolePython3Result)' != '0'"
+          StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ExitCode" PropertyName="_ConsolePythonResult" />
+    </Exec>
+    <PropertyGroup>
+      <ConsolePython Condition="'$(_ConsolePython3Result)' == '0'">python3</ConsolePython>
+      <ConsolePython Condition="'$(_ConsolePythonResult)' == '0'">python</ConsolePython>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_ResolveConsolePackages" DependsOnTargets="ResolveFrameworkReferences;_CheckConsoleToolchain">
+    <PropertyGroup>
+      <_ConsoleHostPackage>@(ResolvedILCompilerPack->'%(PackageDirectory)')</_ConsoleHostPackage>
+      <_ConsolePackage>@(ResolvedTargetILCompilerPack->'%(PackageDirectory)')</_ConsolePackage>
+      <_ConsolePackage>$(_ConsolePackage.Replace('\', '/'))</_ConsolePackage>
+      <_ConsoleRuntime>$(_ConsolePackage)/sdk/</_ConsoleRuntime>
+    </PropertyGroup>
+    <Error Code="NAOTLLVM026" Condition="'$(_ConsoleHostPackage)' == '' or !Exists('$(_ConsoleRuntime)libRuntime.Llvm.a')"
+           Text="The packages with the compiler and the runtime for '$(RuntimeIdentifier)' were not restored." />
+
+    <!-- The thread pool limits that the runtime of the DS is built for. -->
+    <PropertyGroup Condition="Exists('$(_ConsoleRuntime)embedded-threads.txt')">
+      <_ConsoleThreads>$([System.IO.File]::ReadAllText('$(_ConsoleRuntime)embedded-threads.txt').Trim())</_ConsoleThreads>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_WriteConsoleIlcResponseFile" DependsOnTargets="_ResolveConsolePackages;_ComputeAssembliesToPostprocessOnPublish">
+    <ItemGroup>
+      <_ConsoleAppAssembly Include="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.PostprocessAssembly)' == 'true'" />
+      <_ConsoleReference Include="@(_ConsoleAppAssembly)" Exclude="@(IntermediateAssembly->'%(FullPath)')" />
+      <_ConsoleFramework Include="$(_ConsoleRuntime)llvm/*.dll;$(_ConsoleRuntime)framework/*.dll" />
+
+      <_ConsoleRuntimeKnob Include="@(RuntimeHostConfigurationOption->'%(Identity)=%(Value)')" />
+      <_ConsoleFeature Include="@(RuntimeHostConfigurationOption->'%(Identity)=%(Value)')" Condition="'%(RuntimeHostConfigurationOption.Trim)' == 'true'" />
+      <_ConsoleFeature Include="System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeCompiled=false" />
+      <_ConsoleFeature Include="System.Diagnostics.Tracing.EventSource.EnableActivityTracking=false" Condition="'$(EventSourceSupport)' != 'true'" />
+      <_ConsoleFeature Include="Internal.Runtime.MinimalFailFast=true;Internal.Runtime.SmallThreadPoolStacks=true" Condition="'$(NativeAotLlvmConsole)' == 'nds'" />
+
+      <_ConsoleIlcArg Include="@(IntermediateAssembly->'%(FullPath)')" />
+      <_ConsoleIlcArg Include="-o:$(_ConsoleObj)app.o" />
+      <_ConsoleIlcArg Include="@(_ConsoleFramework->'-r:%(FullPath)');@(_ConsoleReference->'-r:%(FullPath)')" />
+      <_ConsoleIlcArg Include="--targetos:linux;--targetarch:$(_ConsoleArch);--codegen:llvm" />
+      <_ConsoleIlcArg Include="--codegenopt:LlvmConsole=$(NativeAotLlvmConsole);--codegenopt:ObjectWriter=native;--codegenopt:LlvmExceptionHandlingModel=emulated" />
+      <_ConsoleIlcArg Include="--codegenopt:LlvmNdsThumb=1" Condition="'$(NativeAotLlvmConsole)' == 'nds'" />
+      <_ConsoleIlcArg Include="--codegenopt:LlvmConsoleOz=1" Condition="'$(NativeAotLlvmConsole)' == 'nds' or ('$(NativeAotLlvmConsole)' == 'horizon' and '$(OptimizationPreference)' == 'Size')" />
+      <_ConsoleIlcArg Include="--codegenopt:LlvmPpcDisableCrBits=1" Condition="'$(NativeAotLlvmConsole)' == 'wiiu'" />
+      <!-- Less memory for the DS app when one module has all of its code. -->
+      <_ConsoleIlcArg Include="--codegenopt:MaxLlvmModuleCount=1" Condition="'$(NativeAotLlvmConsole)' == 'nds'" />
+      <_ConsoleIlcArg Include="--nativelib" Condition="'$(_ConsoleExe)' != 'true'" />
+      <_ConsoleIlcArg Include="--export-unmanaged-entrypoints;--generateunmanagedentrypoints:System.Private.CoreLib,HIDDEN" />
+      <_ConsoleIlcArg Include="@(UnmanagedEntryPointsAssembly->'--generateunmanagedentrypoints:%(Identity)')" />
+      <_ConsoleIlcArg Include="--directpinvoke:__Internal;--directpinvoke:libSystem.Native;@(DirectPInvoke->'--directpinvoke:%(Identity)')" />
+      <_ConsoleIlcArg Include="--initassembly:System.Private.CoreLib;--initassembly:System.Private.TypeLoader;--initassembly:System.Private.Reflection.Execution" />
+      <_ConsoleIlcArg Include="--initassembly:System.Private.StackTraceMetadata" Condition="'$(NativeAotLlvmConsole)' != 'nds'" />
+      <_ConsoleIlcArg Include="--stacktracedata:none;--resourcekeys:System.Private.CoreLib" Condition="'$(StackTraceSupport)' == 'false'" />
+      <_ConsoleIlcArg Include="--stacktracedata:frames" Condition="'$(StackTraceSupport)' != 'false'" />
+      <_ConsoleIlcArg Include="--Os" Condition="'$(OptimizationPreference)' != 'Speed'" />
+      <_ConsoleIlcArg Include="--Ot" Condition="'$(OptimizationPreference)' == 'Speed'" />
+      <_ConsoleIlcArg Include="--scanreflection;--resilient" />
+      <_ConsoleIlcArg Include="--substitution:$(_ConsoleRuntime)stream-buffers.xml" Condition="Exists('$(_ConsoleRuntime)stream-buffers.xml')" />
+      <_ConsoleIlcArg Include="@(_ConsoleFeature->'--feature:%(Identity)');@(_ConsoleRuntimeKnob->'--runtimeknob:%(Identity)')" />
+      <_ConsoleIlcArg Include="--runtimeknob:System.Threading.ThreadPool.MinThreads=$(_ConsoleThreads.Split(' ')[0]);--runtimeknob:System.Threading.ThreadPool.MaxThreads=$(_ConsoleThreads.Split(' ')[1])" Condition="'$(_ConsoleThreads)' != ''" />
+      <_ConsoleIlcArg Include="@(TrimmerRootAssembly->'--root:%(Identity)');@(TrimmerRootDescriptor->'--descriptor:%(FullPath)');@(RdXmlFile->'--rdxml:%(FullPath)')" />
+      <_ConsoleIlcArg Include='--nowarn:"$([MSBuild]::Escape($(NoWarn)).Replace(`%0A`, ``).Replace(`%0D`, ``))"' Condition="'$(NoWarn)' != ''" />
+      <_ConsoleIlcArg Include="--singlewarn;--nosinglewarnassembly:$(AssemblyName)" Condition="'$(TrimmerSingleWarn)' != 'false'" />
+      <!-- The project's own come last: the compiler uses the last value of an option. -->
+      <_ConsoleIlcArg Include="@(IlcArg)" />
+    </ItemGroup>
+
+    <MakeDir Directories="$(_ConsoleObj)" />
+    <WriteLinesToFile File="$(_ConsoleObj)app.ilc.rsp" Lines="@(_ConsoleIlcArg)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+  <Target Name="_CompileConsoleApp" DependsOnTargets="_WriteConsoleIlcResponseFile"
+          Inputs="@(IntermediateAssembly);@(_ConsoleReference);$(_ConsoleObj)app.ilc.rsp;$(_ConsoleHostPackage)/tools/ilc$(_ConsoleExeExt)" Outputs="$(_ConsoleObj)app.results.txt">
+    <Message Text="Generating native code for the $(_ConsoleName)" Importance="high" />
+    <Exec Command="&quot;$(_ConsoleHostPackage)/tools/ilc&quot; @&quot;$(_ConsoleObj)app.ilc.rsp&quot;" />
+  </Target>
+
+  <Target Name="_CompileConsoleNativeSources" DependsOnTargets="_ResolveConsolePackages">
+    <ItemGroup>
+      <_ConsoleDefine Include="NATIVEAOT_CONSOLE=1" />
+      <_ConsoleDefine Include="NATIVEAOT_MEMORY_SIZE=$(ConsoleMemorySize)" Condition="'$(ConsoleMemorySize)' != ''" />
+      <_ConsoleDefine Include="NATIVEAOT_STACK_SIZE=$(ConsoleStackSize)" Condition="'$(ConsoleStackSize)' != ''" />
+      <_ConsoleDefine Include="NATIVEAOT_HEAP_SIZE=$(ConsoleNativeHeapSize)" Condition="'$(ConsoleNativeHeapSize)' != ''" />
+      <_ConsoleDefine Include="NATIVEAOT_LINEAR_HEAP_SIZE=$(ConsoleLinearHeapSize)" Condition="'$(ConsoleLinearHeapSize)' != ''" />
+      <_ConsoleSource Include="@(NativeSource)" />
+      <_ConsoleSource Include="$(_ConsolePackage)/host/host.c" Condition="'$(ConsoleDefaultHost)' == 'true'" />
+      <_ConsoleSource Update="@(_ConsoleSource)">
+        <!-- Two files in different directories can have the same name. -->
+        <Object>$(_ConsoleObj)%(Filename)-$([MSBuild]::StableStringHash('%(FullPath)').ToString('x')).o</Object>
+        <Compiler>$(_ConsoleCompiler)</Compiler>
+        <Compiler Condition="'%(Extension)' == '.cpp' or '%(Extension)' == '.cc' or '%(Extension)' == '.cxx'">$(_ConsoleCxxCompiler)</Compiler>
+      </_ConsoleSource>
+      <_ConsoleCompileArg Include="$(_ConsoleFlags) $(_ConsoleCompileFlags) -O2 -ffunction-sections -fdata-sections" />
+      <_ConsoleCompileArg Include="@(_ConsoleDefine->'-D%(Identity)')" />
+      <_ConsoleCompileArg Include="@(NativeIncludePath->'&quot;-I%(FullPath)&quot;')" />
+      <_ConsoleCompileArg Include="$(NativeCompileArgs)" Condition="'$(NativeCompileArgs)' != ''" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_ConsoleCompileText>@(_ConsoleCompileArg, '%0A')</_ConsoleCompileText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_ConsoleObj)compile.rsp" Lines="$(_ConsoleCompileText.Replace('\', '/').Replace(';', '%3B'))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <Exec Command="&quot;%(_ConsoleSource.Compiler)&quot; @&quot;$(_ConsoleObj)compile.rsp&quot; %(_ConsoleSource.CompileArgs) -c &quot;%(_ConsoleSource.FullPath)&quot; -o &quot;%(_ConsoleSource.Object)&quot;"
+          EnvironmentVariables="$(_ConsoleEnvironment)" Condition="'@(_ConsoleSource)' != ''" />
+  </Target>
+
+  <Target Name="_LinkConsoleApp" DependsOnTargets="_CompileConsoleApp;_CompileConsoleNativeSources">
+    <ReadLinesFromFile File="$(_ConsoleObj)app.results.txt">
+      <Output TaskParameter="Lines" ItemName="_ConsoleObject" />
+    </ReadLinesFromFile>
+
+    <!-- The start of the runtime. The host has the "main" of the console, so the one of an application gets another name. -->
+    <PropertyGroup>
+      <_ConsoleStartup>$(_ConsoleRuntime)libbootstrapperdll.Llvm.o</_ConsoleStartup>
+      <_ConsoleStartup Condition="'$(_ConsoleExe)' == 'true'">$(_ConsoleObj)startup.o</_ConsoleStartup>
+    </PropertyGroup>
+    <Exec Command="&quot;$(_ConsoleGccPrefix)objcopy&quot; --redefine-sym main=nativeaot_main &quot;$(_ConsoleRuntime)libbootstrapper.Llvm.o&quot; &quot;$(_ConsoleStartup)&quot;" Condition="'$(_ConsoleExe)' == 'true'" />
+
+    <!-- Room for a larger program: the script of the SDK leaves memory below the area of the ARM7 unused. -->
+    <WriteLinesToFile File="$(_ConsoleObj)ds9.ld" Lines="$([System.IO.File]::ReadAllText('$(_ConsoleSdkFile)').Replace('LENGTH = 0x27c000', 'LENGTH = 0x2bc000').Replace(';', '%3B'))"
+                      Overwrite="true" Condition="'$(NativeAotLlvmConsole)' == 'nds'" />
+
+    <ItemGroup>
+      <_ConsoleLinkArg Include="$(_ConsoleFlags) -o &quot;$(_ConsoleElf)&quot;" />
+      <_ConsoleLinkArg Include="@(_ConsoleSource->'&quot;%(Object)&quot;')" />
+      <_ConsoleLinkArg Include="@(_ConsoleObject->'&quot;%(FullPath)&quot;')" />
+      <_ConsoleLinkArg Include="&quot;$(_ConsoleStartup)&quot;" />
+      <_ConsoleLinkArg Include="&quot;-L$(_ConsoleRuntime.TrimEnd('/'))&quot; $(_ConsoleLinkFlags)" />
+      <_ConsoleLinkArg Include="-Wl,--gc-sections &quot;-Wl,-Map,$(_ConsoleObj)app.map&quot; -Wl,--start-group" />
+      <_ConsoleLinkArg Include="@(NativeLibrary->'&quot;%(FullPath)&quot;')" />
+      <_ConsoleLinkArg Include="@(LinkerArg)" />
+      <_ConsoleLinkArg Include="-lRuntime.Llvm -lEmulatedExceptionHandling -lstandalonegc-disabled.Llvm -lSystem.Native -laotminipal" />
+      <_ConsoleLinkArg Include="$(_ConsoleLibraries) -Wl,--end-group" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_ConsoleLinkText>@(_ConsoleLinkArg, '%0A')</_ConsoleLinkText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_ConsoleObj)link.rsp" Lines="$(_ConsoleLinkText.Replace('\', '/').Replace(';', '%3B'))" Overwrite="true" />
+    <Exec Command="&quot;$(_ConsoleLinker)&quot; @&quot;$(_ConsoleObj)link.rsp&quot;" EnvironmentVariables="$(_ConsoleEnvironment)" />
+  </Target>
+
+  <Target Name="_CheckConsoleProgram" DependsOnTargets="_LinkConsoleApp">
+    <Message Importance="high" Condition="'$(ConsolePython)' == ''" Text="The instructions of the program are not checked, because Python 3 was not found." />
+    <!-- The unwinder of the toolchain has instructions that these processors don't have. -->
+    <Exec Command="&quot;$(ConsolePython)&quot; &quot;$(_ConsolePackage)/tools/specialize-arm-unwind.py&quot; --readelf &quot;$(_ConsoleGccPrefix)readelf$(_ConsoleExeExt)&quot; $(NativeAotLlvmConsole) &quot;$(_ConsoleElf)&quot;"
+          Condition="'$(ConsolePython)' != '' and ('$(NativeAotLlvmConsole)' == 'nds' or '$(NativeAotLlvmConsole)' == 'horizon')" />
+    <Exec Command="&quot;$(ConsolePython)&quot; &quot;$(_ConsolePackage)/tools/validate-instructions.py&quot; --objdump &quot;$(_ConsoleGccPrefix)objdump$(_ConsoleExeExt)&quot; --json &quot;$(_ConsoleObj)app.isa.json&quot; $(NativeAotLlvmConsole) &quot;$(_ConsoleElf)&quot;"
+          StandardOutputImportance="low" Condition="'$(ConsolePython)' != '' and '$(ConsoleCheckInstructions)' != 'false'" />
+  </Target>
+
+  <!-- The file that the console runs. -->
+  <Target Name="_PackConsoleApp" DependsOnTargets="_LinkConsoleApp;_CheckConsoleProgram">
+    <PropertyGroup>
+      <_ConsoleIcon Condition="'$(ConsoleIcon)' != ''">$([System.IO.Path]::GetFullPath('$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(ConsoleIcon)'))'))</_ConsoleIcon>
+      <_ConsoleVpkIcon Condition="'$(_ConsoleIcon)' != ''">--add &quot;$(_ConsoleIcon)=sce_sys/icon0.png&quot;</_ConsoleVpkIcon>
+      <_ConsoleSfo>$(_ConsoleObj)PARAM.SFO</_ConsoleSfo>
+    </PropertyGroup>
+    <Error Code="NAOTLLVM027" Condition="'$(_ConsoleIcon)' != '' and !Exists('$(_ConsoleIcon)')" Text="The icon '$(_ConsoleIcon)' does not exist." />
+
+    <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'nds'">
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)ndstool&quot; -c &quot;$(_ConsoleOutput)&quot; -9 &quot;$(_ConsoleElf)&quot; -7 &quot;$(_ConsoleSdkRoot)/calico/bin/ds7_maine.elf&quot; -b &quot;$(_ConsoleIcon)&quot; &quot;$([MSBuild]::Escape($(_ConsoleBanner)))&quot;" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'horizon'">
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)smdhtool&quot; --create &quot;$(_ConsoleTitle)&quot; &quot;$(_ConsoleDescription)&quot; &quot;$(_ConsoleAuthor)&quot; &quot;$(_ConsoleIcon)&quot; &quot;$(_ConsoleObj)app.smdh&quot;" />
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)3dsxtool&quot; &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleOutput)&quot; &quot;--smdh=$(_ConsoleObj)app.smdh&quot;" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(_ConsoleOutputExt)' == '.dol'">
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)elf2dol&quot; &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleOutput)&quot;" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'wiiu'">
+      <!-- An empty section that keeps elf2rpl from calculating the offsets of the others. -->
+      <_ConsoleCommand Include="&quot;$(_ConsoleGccPrefix)objcopy&quot; -R .note.GNU-stack &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleObj)clean.elf&quot;" />
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)elf2rpl&quot; &quot;$(_ConsoleObj)clean.elf&quot; &quot;$(_ConsoleOutput)&quot;" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'psp'">
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)psp-fixup-imports&quot; &quot;$(_ConsoleElf)&quot;" />
+      <_ConsoleCommand Include="&quot;$(PSP_O32)/bin/psp-prxgen&quot; &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleObj)app.prx&quot;" />
+      <!-- MEMSIZE: the memory of the later models. -->
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)mksfoex&quot; -d MEMSIZE=1 &quot;$(_ConsoleTitle)&quot; &quot;$(_ConsoleSfo)&quot;" />
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)pack-pbp&quot; &quot;$(_ConsoleOutput)&quot; &quot;$(_ConsoleSfo)&quot; &quot;$([MSBuild]::ValueOrDefault('$(_ConsoleIcon)', 'NULL'))&quot; NULL NULL NULL NULL &quot;$(_ConsoleObj)app.prx&quot; NULL" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'vita'">
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)vita-elf-create&quot; &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleObj)app.velf&quot;" />
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)vita-make-fself&quot; -c &quot;$(_ConsoleObj)app.velf&quot; &quot;$(_ConsoleObj)eboot.bin&quot;" />
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)vita-mksfoex&quot; -s TITLE_ID=$(ConsoleTitleId) &quot;$(_ConsoleTitle)&quot; &quot;$(_ConsoleSfo)&quot;" />
+      <_ConsoleCommand Include="&quot;$(_ConsoleTools)vita-pack-vpk&quot; -s &quot;$(_ConsoleSfo)&quot; -b &quot;$(_ConsoleObj)eboot.bin&quot; $(_ConsoleVpkIcon) &quot;$(_ConsoleOutput)&quot;" />
+    </ItemGroup>
+    <Delete Files="$(_ConsoleOutput)" />
+    <Exec Command="%(_ConsoleCommand.Identity)" EnvironmentVariables="$(_ConsoleEnvironment)" WorkingDirectory="$(_ConsoleObj)" />
+  </Target>
+
+  <!-- The .NET SDK runs its empty target of this name when it publishes. The program replaces the assemblies. -->
+  <Target Name="NativeCompile" DependsOnTargets="_PackConsoleApp">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(_ConsoleAppAssembly)" />
+      <ResolvedFileToPublish Remove="@(_DebugSymbolsIntermediatePath)" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.AssetType)' == 'resources' or '%(ResolvedFileToPublish.AssetType)' == 'native'" />
+      <ResolvedFileToPublish Include="$(_ConsoleOutput)">
+        <RelativePath>$(_ConsoleOutputName)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+</Project>

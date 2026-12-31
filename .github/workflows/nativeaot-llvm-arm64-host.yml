@@ -269,10 +269,21 @@ jobs:
       contents: write
       packages: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            eng/pipelines/runtimelab
+            src/coreclr/nativeaot/Sdk
+
       - uses: actions/download-artifact@v4
         with:
           name: host-${{ inputs.rid }}
           path: downloads
+      # The same package with the id for nuget.org. The MSBuild SDKs are published with the x64 packages.
+      - name: Create the package for nuget.org
+        shell: pwsh
+        run: ./eng/pipelines/runtimelab/create-sdk-packages.ps1 -PackagesPath downloads -OutputPath sdk-packages -RuntimeOnly
       - name: Publish the tested compiler package
         env:
           GH_TOKEN: ${{ github.token }}
@@ -287,13 +298,27 @@ jobs:
             echo "::error::Expected one $RID host package, found ${#packages[@]}"
             exit 1
           fi
-          dotnet nuget push "${packages[0]}" \
-            --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
-            --api-key "$GH_TOKEN" --skip-duplicate
+          packages+=(sdk-packages/*.nupkg)
+          for package in "${packages[@]}"; do
+            dotnet nuget push "$package" \
+              --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+              --api-key "$GH_TOKEN" --skip-duplicate
+          done
           if [[ -n "$TAG" ]]; then
             # Keep the original bytes of an already published package on a partial rerun.
             gh release view "$TAG" --json assets --jq '.assets[].name' > assets
-            if ! grep -Fxq "$(basename "${packages[0]}")" assets; then
-              gh release upload "$TAG" "${packages[0]}"
-            fi
+            for package in "${packages[@]}"; do
+              if ! grep -Fxq "$(basename "$package")" assets; then
+                gh release upload "$TAG" "$package"
+              fi
+            done
           fi
+      - name: Upload the package for nuget.org
+        if: inputs.tag != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-org-${{ inputs.rid }}
+          path: sdk-packages/*.nupkg
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true

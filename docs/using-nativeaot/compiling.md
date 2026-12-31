@@ -1,72 +1,60 @@
 # Compiling with NativeAOT-LLVM
 
-The compiler runs on Windows x64, Linux x64, Linux arm64 and macOS arm64. This document is about WebAssembly; see [Compiling native apps with LLVM](native-targets.md) for Windows, Linux and macOS apps.
+The compiler runs on Windows x64, Linux x64, Linux arm64 and macOS arm64. This document is about WebAssembly; see [Compiling native apps with LLVM](native-targets.md) for Windows, Linux and macOS apps, and [Making an app for a console](consoles.md) for the Nintendo DS, PSP and others.
 
 This document explains how to compile and publish your project using NativeAOT-LLVM toolchain. First, please _ensure that [pre-requisites](prerequisites.md) are installed_. If you are starting a new project, you may find the [samples](../../samples) useful.
 
-## Add ILCompiler package reference
+## Create the project
 
-To use NativeAOT-LLVM with your project, you need to add a reference to the ILCompiler NuGet packages containing the Native AOT compiler and runtime. The .NET 11 based packages of this fork are published to GitHub Packages; see [Using the NativeAOT-LLVM packages from GitHub Packages](github-packages.md) for the feed URL and how to authenticate. Make sure the `nuget.config` file for your project contains the following package sources under the `<packageSources>` element:
+The MSBuild SDK `GerardSmit.NativeAOT.LLVM` builds on the one of .NET, selects the LLVM compiler for `dotnet publish`, and brings the packages that the target needs, from [nuget.org](https://www.nuget.org/packages/GerardSmit.NativeAOT.LLVM). A project file needs nothing else:
+
 ```xml
-<add key="nativeaot-llvm" value="https://nuget.pkg.github.com/OWNER/index.json" />
-<add key="nuget" value="https://api.nuget.org/v3/index.json" />
+<Project Sdk="GerardSmit.NativeAOT.LLVM/11.0.1-llvm.6">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+</Project>
 ```
 
-If your project has no `nuget.config` file, it may be created by running
-```bash
-> dotnet new nugetconfig
+There is one for each kind of project:
+
+| SDK | In place of |
+| --- | --- |
+| `GerardSmit.NativeAOT.LLVM` | `Microsoft.NET.Sdk` |
+| `GerardSmit.NativeAOT.LLVM.Web` | `Microsoft.NET.Sdk.Web`, for [ASP.NET Core apps](aspnetcore-server.md) |
+| `GerardSmit.NativeAOT.LLVM.BlazorWebAssembly` | `Microsoft.NET.Sdk.BlazorWebAssembly`, for [Blazor apps](blazor.md) |
+
+For several projects, the version can be in one place, the `global.json` of the repository. The projects then name the SDK without a version:
+
+```json
+{
+  "msbuild-sdks": {
+    "GerardSmit.NativeAOT.LLVM": "11.0.1-llvm.6",
+    "GerardSmit.NativeAOT.LLVM.Web": "11.0.1-llvm.6"
+  }
+}
 ```
 
-from the project's root directory. New package sources must be added after the `<clear />` element if you decide to keep it.
+### What the SDK sets
 
-Once you have added the package sources, add references to the ILCompiler packages by adding the following elements to the project file:
+The project can set each of these itself:
+
+- `PublishAot` is `true` for `net11.0`, so `dotnet publish` compiles the app ahead of time, also without `-r`.
+- `NativeCodeGen` is `llvm` for `browser-wasm`, `wasi-wasm` and the [native targets](native-targets.md) of the packages. For other targets, the app gets the NativeAOT compiler of .NET, with the warning `NAOTLLVM013`. To use that one for a native target of the packages too, set `NativeCodeGen` to `ryujit`.
+- `MSBuildEnableWorkloadResolver` is `false`: the compiler does not come from the `wasm-tools` workload, which .NET asks for otherwise.
+- `WasiAspNetCoreServer` (`wasi-wasm`) and `DotNetJsApi` (`browser-wasm`) are `true` in web projects, whose requests come from [the host](aspnetcore-server.md).
+
+The threaded runtime comes with `WasmEnableThreads`, and the source generator for WIT files with `WasmWitBindings` items. The libraries have no version in the project, because they get the one of the SDK:
+
 ```xml
-<ItemGroup>
-  <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="11.0.*-*" />
-  <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="11.0.*-*" />
-</ItemGroup>
+<PackageReference Include="GerardSmit.NativeAOT.LLVM.Wasi" />
+<PackageReference Include="GerardSmit.NativeAOT.LLVM.AspNetCore" /> <!-- Only outside of web projects, which have it. -->
 ```
 
-Note that it is important to use _the same version_ for both packages to avoid potential hard-to-debug issues.
+To use the packages without the SDK, see [Setting up a project by hand](manual-setup.md). When a project moves from there to the SDK, remove its references to the compiler packages (error `NAOTLLVM010`), the `KnownILCompilerPack` item and the properties of the list above.
 
-## Adjust the project configuration
-
-Set up the project as follows for WebAssembly. `PublishAot` needs the extra `KnownILCompilerPack` item: the SDK has no compiler for the WebAssembly runtime identifiers and otherwise stops with `NETSDK1203: Ahead-of-time compilation is not supported for the target runtime identifier 'browser-wasm'`, before it restores any package. The item tells it to use the packages from the previous step instead (set `IlcLlvmPackageVersion` to the exact version of those packages):
-```xml
-<PropertyGroup>
-  <IlcLlvmPackageVersion>11.0.1-dev</IlcLlvmPackageVersion>
-  <PublishAot>true</PublishAot>
-  <NativeCodeGen>llvm</NativeCodeGen>
-  <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
-</PropertyGroup>
-
-<ItemGroup>
-  <KnownILCompilerPack Remove="Microsoft.DotNet.ILCompiler" />
-  <KnownILCompilerPack Include="Microsoft.DotNet.ILCompiler.LLVM"
-                       TargetFramework="net11.0"
-                       ILCompilerPackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler.LLVM"
-                       ILCompilerRuntimePackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler.LLVM"
-                       ILCompilerPackVersion="$(IlcLlvmPackageVersion)"
-                       ILCompilerPortableRuntimeIdentifiers="win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64;browser-wasm;wasi-wasm"
-                       ILCompilerRuntimeIdentifiers="win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64;browser-wasm;wasi-wasm" />
-</ItemGroup>
-```
-The runtime identifiers of the machine that compiles (`win-x64`, `linux-arm64`, and so on) must be in both lists. See the [smoke test project](../../eng/pipelines/runtimelab/smoke-test-publishaot/PublishAotSmokeTest.csproj).
-
-Without `PublishAot`, the packages compile the application when it is published for a WebAssembly runtime identifier. In that case leave the item out and add
-```xml
-<PropertyGroup>
-  <PublishTrimmed>true</PublishTrimmed>
-  <SelfContained>true</SelfContained>
-  <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
-</PropertyGroup>
-```
-
-Only `dotnet publish` uses NativeAOT. In projects of the SDK's WebAssembly workloads (Blazor WebAssembly and others), build and run keep using the SDK's Mono runtime, and its runtime pack is still restored.
-
-For native targets such as `win-x64`, `PublishAot` together with `<NativeCodeGen>llvm</NativeCodeGen>` selects the LLVM compiler. See [Compiling native apps with LLVM](native-targets.md) for the supported runtime identifiers, what to install and an example.
-
-Note that the wasm-tools workload is identified as a dependency even though its not used, and this confuses the toolchain, hence `MSBuildEnableWorkloadResolver=false`.
+Only `dotnet publish` uses NativeAOT; `dotnet build` and `dotnet run` work as usual. In projects of the SDK's WebAssembly workloads (Blazor WebAssembly and others), build and run keep using the SDK's Mono runtime, and its runtime pack is still restored.
 
 ## Compile and publish your app
 
@@ -128,7 +116,7 @@ A `wasi-wasm` app links with the C library and the linker of a [WASI SDK](prereq
 </PropertyGroup>
 ```
 
-The SDK is the one in `IlcWasiSdkPath`, or else in the `WASI_SDK_PATH` environment variable if it has the chosen version, or else in `WASI_SDK_PATH_<version>`, such as `WASI_SDK_PATH_35`. So two SDKs can be installed side by side, and the same settings work in a container and in CI. Without `IlcWasiSdkVersion`, the SDK in `WASI_SDK_PATH` is used whatever its version is, with a warning for a version that is not supported.
+The SDK is the one in `IlcWasiSdkPath`, or else in the `WASI_SDK_PATH` environment variable if it has the chosen version, or else in `WASI_SDK_PATH_<version>`, such as `WASI_SDK_PATH_35`. So two SDKs can be installed side by side, and the same settings work in a container and in CI. Without `IlcWasiSdkVersion`, a preview 1 or 2 app uses the SDK in `WASI_SDK_PATH` whatever its version is, with a warning for a version that is not supported. A preview 3 app uses it only if it is version 35.
 
 When none of these has the SDK, the publish downloads it from the [releases of the WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases), checks its SHA-256 against the one in the package, and keeps it in `.dotnet/wasi-sdk` of the user profile, for all projects. This happens on Windows (x64), Linux (x64 and arm64) and macOS, and only for versions 33 and 35. The archive has 650 MB on Windows and 190 MB on Linux and macOS, and the extracted SDK needs about 1.6 GB of disk space. The cache folder can be deleted at any time: the next publish downloads again. Restore and design-time builds download nothing.
 
@@ -137,10 +125,10 @@ When none of these has the SDK, the publish downloads it from the [releases of t
 
 ## WASI host services
 
-The package `Microsoft.DotNet.ILCompiler.LLVM.Wasi`, in the version of the compiler package, gives an application access to services of its WASI host:
+The package `GerardSmit.NativeAOT.LLVM.Wasi` gives an application access to services of its WASI host. With the MSBuild SDK, it needs no version:
 
 ```xml
-<PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM.Wasi" Version="..." />
+<PackageReference Include="GerardSmit.NativeAOT.LLVM.Wasi" />
 ```
 
 A component imports only the interfaces that the application calls. On other platforms the calls throw `PlatformNotSupportedException`. The interfaces are experimental and need preview 2.

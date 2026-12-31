@@ -377,6 +377,11 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
     if (!machine || machine->createDataLayout() != module.getDataLayout())
         return "Incompatible console data layout for " + triple.str();
 
+    // NAOT-LLVM: a console program is one static executable, so the stack protector guard is addressed directly. The
+    // module has the flag of position-independent code (see llvm.cpp), for which LLVM reads it through the GOT, and
+    // the tool that converts a PS Vita program rejects that relocation (R_ARM_GOT_PREL).
+    module.setDirectAccessExternalData(true);
+
     // NAOT-LLVM: DS and 3DS link the runtime and managed objects into a
     // single static executable. Use a link-time TLS offset instead of a GOT
     // lookup. The other console targets use emulated TLS.

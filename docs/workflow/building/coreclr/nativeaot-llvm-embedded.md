@@ -1,5 +1,7 @@
 # The NativeAOT-LLVM embedded platforms
 
+To make an app for one of these consoles, follow [Making an app for a console](../../../using-nativeaot/consoles.md). This document is for people who work on the runtime of the consoles.
+
 The embedded platform family is the systems that the NativeAOT-LLVM runtime supports without an operating system that the Unix code of the runtime can run on: no virtual memory, no signals, no dynamic linker and no procfs, on newlib or a similar C library. A single static image runs on one to a few cores. Today the family is the Nintendo DS and DS Lite, the Nintendo 3DS, the Nintendo Switch, the PS Vita, the PSP, the GameCube, the Wii and the Wii U. A bare-metal or RTOS board has the same profile and would join it.
 
 Each platform has a document that says how to build its SDK:

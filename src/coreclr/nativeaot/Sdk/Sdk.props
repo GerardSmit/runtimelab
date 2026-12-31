@@ -1,0 +1,14 @@
+<!-- The start of the MSBuild SDKs GerardSmit.NativeAOT.LLVM, .Web and .BlazorWebAssembly. create-sdk-packages.ps1 makes the
+     packages from these files and writes NativeAotLlvm.Version.props for each. See docs/using-nativeaot/compiling.md. -->
+<Project>
+  <Import Project="NativeAotLlvm.Version.props" />
+
+  <!-- The compiler comes from packages, not from the wasm-tools workload, which the SDK asks for otherwise. -->
+  <PropertyGroup>
+    <MSBuildEnableWorkloadResolver Condition="'$(MSBuildEnableWorkloadResolver)' == ''">false</MSBuildEnableWorkloadResolver>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" Condition="'$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk'" />
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk.Web" Condition="'$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk.Web'" />
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk.BlazorWebAssembly" Condition="'$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk.BlazorWebAssembly'" />
+</Project>

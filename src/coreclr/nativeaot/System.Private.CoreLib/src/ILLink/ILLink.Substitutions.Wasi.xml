@@ -1,0 +1,27 @@
+<linker>
+  <assembly fullname="System.Private.CoreLib">
+    <!-- NAOT-LLVM: the imports of the event loop of WASI preview 3. The compiler removes their callers for the other WASI
+         versions, but an application can keep them, for example for reflection, and then the imports would stay in the module.
+         A P/Invoke with a removed body is not imported. Every import in "WasiAsyncEventLoop.cs" has to be listed here. -->
+    <type fullname="System.Threading.WasiAsyncEventLoop/Interop" feature="System.Threading.WasiAsyncEventLoop.IsSupported" featurevalue="false">
+      <method signature="System.Int32 WaitableSetNew()" body="remove" />
+      <method signature="System.Void WaitableSetDrop(System.Int32)" body="remove" />
+      <method signature="System.Int32 WaitableSetWait(System.Int32,System.Int32*)" body="remove" />
+      <method signature="System.Int32 WaitableSetPoll(System.Int32,System.Int32*)" body="remove" />
+      <method signature="System.Int32 ThreadYield()" body="remove" />
+      <method signature="System.Void WaitableJoin(System.Int32,System.Int32)" body="remove" />
+      <method signature="System.Int32 SubtaskCancel(System.Int32)" body="remove" />
+      <method signature="System.Void SubtaskDrop(System.Int32)" body="remove" />
+      <method signature="System.Int32 ContextGet()" body="remove" />
+      <method signature="System.Void ContextSet(System.Int32)" body="remove" />
+      <method signature="System.Void TaskCancel()" body="remove" />
+      <method signature="System.Int64 StreamNew()" body="remove" />
+      <method signature="System.Int32 StreamRead(System.Int32,System.Void*,System.Int32)" body="remove" />
+      <method signature="System.Int32 StreamWrite(System.Int32,System.Void*,System.Int32)" body="remove" />
+      <method signature="System.Int32 StreamCancelRead(System.Int32)" body="remove" />
+      <method signature="System.Void StreamDropReadable(System.Int32)" body="remove" />
+      <method signature="System.Void StreamDropWritable(System.Int32)" body="remove" />
+      <method signature="System.Int32 WaitFor(System.Int64)" body="remove" />
+    </type>
+  </assembly>
+</linker>

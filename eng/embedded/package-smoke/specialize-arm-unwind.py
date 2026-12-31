@@ -49,7 +49,7 @@ def specialize(image, target, symbols, start, size, file_offset):
         struct.pack_into(f"<{len(replacement)}I", image, offset, *replacement)
 
 
-def prepare(path, target):
+def prepare(path, target, readelf):
     image = bytearray(path.read_bytes())
     if image[:6] != b"\x7fELF\x01\x01" or image[16:20] != b"\x02\x00\x28\x00":
         raise ValueError("expected little-endian ARM ELF32 executable")
@@ -59,7 +59,7 @@ def prepare(path, target):
     if not member:
         return  # No libgcc unwind object. Validation still checks the image.
     start, size = (int(value, 16) for value in member.groups())
-    listing = subprocess.check_output(["arm-none-eabi-readelf", "-Ws", str(path)], text=True)
+    listing = subprocess.check_output([readelf, "-Ws", str(path)], text=True)
     symbols = {}
     for line in listing.splitlines():
         fields = line.split()
@@ -81,5 +81,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=("nds", "horizon"))
     parser.add_argument("elf", type=Path)
+    parser.add_argument("--readelf", default="arm-none-eabi-readelf")
     args = parser.parse_args()
-    prepare(args.elf, args.target)
+    prepare(args.elf, args.target, args.readelf)

@@ -9,6 +9,8 @@
 #   build        per platform, in its SDK container: eng/embedded/build-embedded-sdk.sh <os> --runtime-only, then
 #                eng/embedded/<os>/test-runtime.sh if the platform has one
 #   sdk          per platform: the managed libraries for that runtime, and the archive of the SDK
+#   packages     the packages of the MSBuild SDK, with the runtime packages of the consoles from the sdk job
+#   app          per platform: eng/embedded/test-console-app.sh publishes an app with these packages
 #   emulator     per platform with an eng/embedded/emulator/<os>.sh: eng/embedded/emulator/test-smoke.sh with that SDK
 name: NativeAOT-LLVM embedded
 
@@ -22,6 +24,10 @@ on:
     paths:
       - '.github/workflows/nativeaot-llvm-embedded.yml'
       - 'eng/embedded/**'
+      - 'eng/pipelines/runtimelab/create-sdk-packages.ps1'
+      - 'eng/pipelines/runtimelab/smoke-test-console/**'
+      - 'samples/ConsoleGame/**'
+      - 'src/coreclr/nativeaot/Sdk/**'
       - 'src/coreclr/nativeaot/Test.CoreLib/**'
       - 'src/native/libs/System.Native/embedded/**'
       - 'src/tests/nativeaot/Embedded/**'
@@ -31,16 +37,29 @@ on:
     paths:
       - '.github/workflows/nativeaot-llvm-embedded.yml'
       - 'eng/embedded/**'
+      - 'eng/pipelines/runtimelab/create-sdk-packages.ps1'
+      - 'eng/pipelines/runtimelab/smoke-test-console/**'
+      - 'samples/ConsoleGame/**'
       - 'eng/native/**'
       - 'src/coreclr/CMakeLists.txt'
       - 'src/coreclr/gc/**'
       - 'src/coreclr/nativeaot/Runtime/**'
       - 'src/coreclr/nativeaot/System.Private.CoreLib/**'
+      - 'src/coreclr/nativeaot/Sdk/**'
       - 'src/coreclr/nativeaot/Test.CoreLib/**'
       - 'src/native/minipal/**'
       - 'src/native/libs/System.Native/embedded/**'
       - 'src/tests/nativeaot/Embedded/**'
   workflow_dispatch:
+    inputs:
+      sdk-run:
+        description: Only publish the apps, with the SDKs of this earlier run of the workflow
+        required: false
+        type: string
+      compiler-run:
+        description: The run of nativeaot-llvm.yml whose compiler publishes the apps (default the newest of the feature branch)
+        required: false
+        type: string
   workflow_call:
 
 permissions:
@@ -58,7 +77,7 @@ env:
 jobs:
   host-tests:
     # NAOT-LLVM: draft pull requests do not run.
-    if: github.event.pull_request.draft != true
+    if: github.event.pull_request.draft != true && !inputs.sdk-run
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -105,6 +124,7 @@ jobs:
 
   build:
     needs: platforms
+    if: ${{ !inputs.sdk-run }}
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     strategy:
@@ -220,6 +240,138 @@ jobs:
           path: nativeaot-llvm-sdk-${{ matrix.os }}.tar.gz
           if-no-files-found: error
           retention-days: 7
+
+  # The compiler is the one of the newest run of nativeaot-llvm.yml on feature/NativeAOT-LLVM, as in the emulator job.
+  packages:
+    needs: sdk
+    if: ${{ !cancelled() && (needs.sdk.result == 'success' || inputs.sdk-run) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # For downloading the compiler from a run of nativeaot-llvm.yml.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the SDKs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: console-sdk-*
+          path: artifacts/console-sdks
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.sdk-run || github.run_id }}
+      - name: Find the compiler packages
+        id: compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPILER_RUN: ${{ inputs.compiler-run }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$COMPILER_RUN" ]]; then
+            echo "run=$COMPILER_RUN" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o artifacts.json \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts?name=host-linux-x64&per_page=100"
+          run="$(python3 -I -c '
+          import json, sys
+          runs = [a for a in json.load(open(sys.argv[1]))["artifacts"]
+                  if not a["expired"] and a["workflow_run"]["head_branch"] == "feature/NativeAOT-LLVM"
+                  and a["workflow_run"]["head_repository_id"] == a["workflow_run"]["repository_id"]]
+          runs.sort(key=lambda a: a["created_at"], reverse=True)
+          print(runs[0]["workflow_run"]["id"] if runs else "")
+          ' artifacts.json)"
+          if [[ -z "$run" ]]; then
+            echo "::error::No run of nativeaot-llvm.yml on feature/NativeAOT-LLVM has a host-linux-x64 artifact."
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Download the compiler packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-linux-x64
+          path: artifacts/host-packages
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.compiler.outputs.run }}
+      - name: Create the packages
+        shell: pwsh
+        run: >-
+          ./eng/pipelines/runtimelab/create-sdk-packages.ps1 -PackagesPath artifacts/host-packages
+          -ConsoleSdksPath artifacts/console-sdks -OutputPath artifacts/console-packages
+      - name: Upload the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-app-packages
+          path: artifacts/console-packages
+          if-no-files-found: error
+          retention-days: 3
+
+  app:
+    needs: [platforms, packages]
+    # Also when the jobs before the packages were skipped.
+    if: ${{ !cancelled() && needs.packages.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # The container of the PSP is Alpine, where the compiler does not run. Its job starts the container for the tools only.
+    container:
+      image: ${{ matrix.os != 'psp' && matrix.image || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.platforms.outputs.matrix) }}
+    name: app (${{ matrix.os }})
+    env:
+      OS_NAME: ${{ matrix.os }}
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the system packages
+        if: matrix.os != 'psp'
+        run: |
+          emulator_packages=()
+          if [ -f "eng/embedded/emulator/$OS_NAME.sh" ]; then source "eng/embedded/emulator/$OS_NAME.sh"; fi
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git python3 unzip "${emulator_packages[@]}"
+      - name: Restore the emulator
+        if: hashFiles(format('eng/embedded/emulator/{0}.sh', matrix.os)) != ''
+        uses: actions/cache@v4
+        with:
+          path: artifacts/emulator
+          key: emulator-${{ matrix.os }}-${{ hashFiles(format('eng/embedded/emulator/{0}.sh', matrix.os)) }}
+      # Not the cache of the build job: the sysroot has absolute paths, which are others in a container.
+      - name: Restore the libraries of the PSP
+        if: matrix.os == 'psp'
+        uses: actions/cache@v4
+        with:
+          path: artifacts/psp-tools/sysroot
+          key: console-app-psp-${{ matrix.image }}-${{ hashFiles('eng/embedded/psp/**', 'src/native/minipal/embedded/irqatomic.h') }}
+      - name: Set up the tools of the PSP
+        if: matrix.os == 'psp'
+        run: eng/embedded/psp/container-tools.sh artifacts/psp-tools >> "$GITHUB_ENV"
+      - name: Download the packages
+        uses: actions/download-artifact@v4
+        with:
+          name: console-app-packages
+          path: artifacts/console-packages
+      - name: Publish the app
+        run: |
+          rid="$OS_NAME"
+          if [ "$rid" = horizon ]; then rid=3ds; fi
+          eng/embedded/test-console-app.sh "$rid" artifacts/console-packages
+      - name: Upload the app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-app-${{ matrix.os }}
+          path: |
+            artifacts/console-app/*/*/bin/Release/net11.0/*/publish/**
+            artifacts/console-app/*/*/obj/Release/net11.0/*/native/*.rsp
+            artifacts/console-app/*/*/obj/Release/net11.0/*/native/*.json
+            artifacts/console-app/*/pictures/*.png
+          retention-days: 3
 
   # Builds the package smoke tests with the SDK of the sdk job and runs them in the platform's emulator. ILC is the
   # host compiler of the newest run of nativeaot-llvm.yml on feature/NativeAOT-LLVM (it keeps it for 3 days): this
