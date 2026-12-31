@@ -182,6 +182,16 @@
     </When>
   </Choose>
 
+  <!-- The libraries that the package manager of devkitPro installs, such as SDL2 and zlib. -->
+  <PropertyGroup Condition="'$(_ConsoleToolchain)' == 'devkitPro'">
+    <_ConsoleSharedPortlibs Condition="'$(_ConsoleArch)' == 'powerpc'">ppc</_ConsoleSharedPortlibs>
+    <_ConsoleSharedPortlibs Condition="'$(NativeAotLlvmConsole)' == 'nds'">armv4t</_ConsoleSharedPortlibs>
+    <_ConsoleCompileFlags>$(_ConsoleCompileFlags) "-I$(_ConsoleSdkRoot)/portlibs/$(RuntimeIdentifier)/include"</_ConsoleCompileFlags>
+    <_ConsoleLinkFlags>$(_ConsoleLinkFlags) "-L$(_ConsoleSdkRoot)/portlibs/$(RuntimeIdentifier)/lib"</_ConsoleLinkFlags>
+    <_ConsoleCompileFlags Condition="'$(_ConsoleSharedPortlibs)' != ''">$(_ConsoleCompileFlags) "-I$(_ConsoleSdkRoot)/portlibs/$(_ConsoleSharedPortlibs)/include"</_ConsoleCompileFlags>
+    <_ConsoleLinkFlags Condition="'$(_ConsoleSharedPortlibs)' != ''">$(_ConsoleLinkFlags) "-L$(_ConsoleSdkRoot)/portlibs/$(_ConsoleSharedPortlibs)/lib"</_ConsoleLinkFlags>
+  </PropertyGroup>
+
   <PropertyGroup>
     <_ConsoleCompiler Condition="'$(_ConsoleCompiler)' == ''">$(_ConsoleGccPrefix)gcc</_ConsoleCompiler>
     <_ConsoleCxxCompiler Condition="'$(_ConsoleCxxCompiler)' == ''">$(_ConsoleGccPrefix)g++</_ConsoleCxxCompiler>
