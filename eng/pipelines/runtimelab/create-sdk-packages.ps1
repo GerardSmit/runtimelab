@@ -32,9 +32,14 @@ $Notice = "This is not an official Microsoft package."
 $HostRids = "win-x64", "linux-x64", "linux-arm64", "osx-arm64"
 $Rids = $HostRids + "win-x86", "browser-wasm", "wasi-wasm"
 # The Emscripten packages of .NET for the target browser-wasm, with the versions that build the runtime (eng/AcquireEmscriptenSdk.targets).
-$RepoRoot = [IO.Path]::GetFullPath("../../..", $PSScriptRoot)
-$EmscriptenVersion = (Get-Content -Raw (Join-Path $RepoRoot "src/mono/browser/emscripten-version.txt")).Trim()
-$EmscriptenPackageVersion = "$(([xml](Get-Content -Raw (Join-Path $RepoRoot "eng/Version.Details.props"))).SelectSingleNode("//*[local-name()='MicrosoftNETRuntimeEmscriptenInternalPackageVersion']").InnerText)".Trim()
+# The jobs that publish only check out some directories, and the files directly in eng are always there.
+function Get-PinnedVersion([string]$File, [string]$Property)
+{
+    $Path = [IO.Path]::GetFullPath("../../../eng/$File", $PSScriptRoot)
+    return "$(([xml](Get-Content -Raw $Path)).SelectSingleNode("//*[local-name()='$Property']").InnerText)".Trim()
+}
+$EmscriptenVersion = Get-PinnedVersion "Versions.props" "EmsdkVersion"
+$EmscriptenPackageVersion = Get-PinnedVersion "Version.Details.props" "MicrosoftNETRuntimeEmscriptenInternalPackageVersion"
 if (!$EmscriptenVersion -or !$EmscriptenPackageVersion) { Write-Error "Cannot find the version of the Emscripten packages" }
 # The runtime identifier of each console, and its name in eng/embedded.
 $Consoles = [ordered]@{ "nds" = "nds"; "3ds" = "horizon"; "gamecube" = "gamecube"; "wii" = "wii"; "wiiu" = "wiiu"; "psp" = "psp"; "vita" = "vita" }
