@@ -21,6 +21,9 @@ void screen_open(void)
     videoSetMode(MODE_0_3D);
     vramSetBankA(VRAM_A_TEXTURE);
     glScreen2D();
+    // The lower screen is not used. Without a mode, it is white.
+    videoSetModeSub(MODE_0_2D);
+    setBackdropColorSub(RGB15(0, 0, 0));
 }
 
 int screen_width(void)
