@@ -46,7 +46,7 @@
 # tests per target on the Linux host, the native LLVM legs when the native code changed, and the library tests of the
 # libraries that it changes (eng/pipelines/runtimelab/select-library-tests.ps1). The full set (GC stress and heap
 # verification, threads, the Windows host smoke and runtime tests, all library tests, the extra smoke variants)
-# runs on pushes and the nightly schedule, and on a pull request which has the label full-ci or changes the workflows or
+# runs on pushes and the nightly schedule, and on a pull request which has the label full-ci or changes the GC, the workflows or
 # eng/pipelines/runtimelab (see the "full" output of build-id). Draft pull requests do not run.
 #
 # Pull request runs skip a build job when an earlier run already built the same sources, and take its
@@ -190,13 +190,13 @@ jobs:
               native=false
             fi
             # NAOT-LLVM: a pull request runs the fast tier. The full set is for pushes, the nightly run, the label full-ci
-            # and changes of the workflows or the pipeline scripts.
+            # and changes of the workflows, the pipeline scripts or the GC, whose tests are only in the full set.
             full=false
             debug_tests=false
             if grep -qiE 'llvmdebuginfo|llvmcodegen|DebugInfo|WasmDebugging|install-lldb|^\.github/workflows/nativeaot-llvm\.yml' <<< "$files"; then
               debug_tests=true
             fi
-            if grep -qF '"full-ci"' <<< "$LABELS" || grep -qE '^(\.github/workflows/|eng/pipelines/runtimelab/)' <<< "$files"; then
+            if grep -qF '"full-ci"' <<< "$LABELS" || grep -qE '^(\.github/workflows/|eng/pipelines/runtimelab/|src/coreclr/gc/([^/]+$|(env|unix|vxsort|wasm|windows)/))' <<< "$files"; then
               full=true
               native=true
             fi
