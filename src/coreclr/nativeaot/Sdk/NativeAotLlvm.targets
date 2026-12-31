@@ -1,6 +1,8 @@
 <!-- Selects the LLVM compiler for "dotnet publish" and references the packages that it needs, in the version of the SDK. -->
 <Project>
   <PropertyGroup>
+    <_NativeAotLlvmIsImported>true</_NativeAotLlvmIsImported>
+
     <!-- The machine that compiles, as the targets of the compiler package see it. -->
     <_NativeAotLlvmHost>$(NETCoreSdkPortableRuntimeIdentifier)</_NativeAotLlvmHost>
     <_NativeAotLlvmHost Condition="'$(OS)' == 'Windows_NT'">win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</_NativeAotLlvmHost>
@@ -21,6 +23,12 @@
     <PublishAot Condition="'$(PublishAot)' == ''">true</PublishAot>
     <NativeCodeGen Condition="'$(NativeCodeGen)' == '' and '$(PublishAot)' == 'true' and '$(_NativeAotLlvmHostSupported)' == 'true' and ('$(_NativeAotLlvmTargetSupported)' == 'true' or '$(_NativeAotLlvmTargetIsConsole)' == 'true')">llvm</NativeCodeGen>
     <UseNativeAotLlvm Condition="'$(PublishAot)' == 'true' and '$(NativeCodeGen)' == 'llvm'">true</UseNativeAotLlvm>
+  </PropertyGroup>
+
+  <!-- Next to another SDK, workloads keep working for the targets that don't use this compiler. -->
+  <PropertyGroup Condition="'$(MSBuildEnableWorkloadResolver)' == ''">
+    <MSBuildEnableWorkloadResolver>$(_NativeAotLlvmWorkloadResolver)</MSBuildEnableWorkloadResolver>
+    <MSBuildEnableWorkloadResolver Condition="'$(UseNativeAotLlvm)' == 'true'">false</MSBuildEnableWorkloadResolver>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(UseNativeAotLlvm)' == 'true'">
@@ -83,12 +91,16 @@
            Text="Remove the PackageReference to @(_NativeAotLlvmOldPackage, ', '): the SDK $(NativeAotLlvmSdkName) brings the compiler, and its libraries are GerardSmit.NativeAOT.LLVM.AspNetCore and GerardSmit.NativeAOT.LLVM.Wasi, without a version." />
     <Error Code="NAOTLLVM011" Condition="('$(_NativeAotLlvmTargetIsWasm)' == 'true' or '$(_NativeAotLlvmTargetIsConsole)' == 'true') and '$(PublishAot)' == 'true' and '$(_NativeAotLlvmHostSupported)' != 'true'"
            Text="There is no NativeAOT-LLVM compiler for this machine ($(_NativeAotLlvmHost)). It runs on $(NativeAotLlvmHostRuntimeIdentifiers.Trim(';').Replace(';', ', '))." />
-    <Error Code="NAOTLLVM012" Condition="('$(_NativeAotLlvmTargetIsWasm)' == 'true' or '$(_NativeAotLlvmTargetIsConsole)' == 'true') and '$(TargetFramework)' != '' and '$(_NativeAotLlvmFrameworkSupported)' != 'true' and '$(NativeAotLlvmBaseSdk)' != 'Microsoft.NET.Sdk.BlazorWebAssembly'"
+    <!-- "dotnet publish -f net11.0 -r wasi-wasm" restores the other target frameworks of the project for this target too. -->
+    <PropertyGroup>
+      <_NativeAotLlvmIsOtherFramework Condition="'$(MSBuildIsRestoring)' == 'true' and '$(TargetFrameworks)' != '' and $(TargetFrameworks.Contains('$(NativeAotLlvmTargetFramework)'))">true</_NativeAotLlvmIsOtherFramework>
+    </PropertyGroup>
+    <Error Code="NAOTLLVM012" Condition="'$(_NativeAotLlvmIsOtherFramework)' != 'true' and ('$(_NativeAotLlvmTargetIsWasm)' == 'true' or '$(_NativeAotLlvmTargetIsConsole)' == 'true') and '$(TargetFramework)' != '' and '$(_NativeAotLlvmFrameworkSupported)' != 'true' and '$(NativeAotLlvmBaseSdk)' != 'Microsoft.NET.Sdk.BlazorWebAssembly'"
            Text="$(NativeAotLlvmSdkName) $(NativeAotLlvmVersion) compiles apps for $(NativeAotLlvmTargetFramework), not for $(TargetFramework)." />
   </Target>
 
   <!-- Another compiler makes a working app, so this is not an error. -->
-  <Target Name="_WarnWithoutNativeAotLlvm" BeforeTargets="PrepareForPublish" Condition="'$(UseNativeAotLlvm)' != 'true' and '$(NativeCodeGen)' == '' and '$(OutputType)' != 'Library'">
+  <Target Name="_WarnWithoutNativeAotLlvm" BeforeTargets="PrepareForPublish" Condition="'$(UseNativeAotLlvm)' != 'true' and '$(NativeCodeGen)' == '' and '$(PublishAot)' != 'false' and '$(OutputType)' != 'Library'">
     <Warning Code="NAOTLLVM013" Condition="'$(_NativeAotLlvmFrameworkSupported)' != 'true'"
              Text="The app is published without the LLVM compiler: $(NativeAotLlvmSdkName) $(NativeAotLlvmVersion) needs the target framework $(NativeAotLlvmTargetFramework), not $(TargetFramework)." />
     <Warning Code="NAOTLLVM013" Condition="'$(_NativeAotLlvmFrameworkSupported)' == 'true' and '$(PublishAot)' == 'true'"

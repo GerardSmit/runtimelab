@@ -3,12 +3,26 @@
 <Project>
   <Import Project="NativeAotLlvm.Version.props" />
 
-  <!-- The compiler comes from packages, not from the wasm-tools workload, which the SDK asks for otherwise. -->
-  <PropertyGroup>
-    <MSBuildEnableWorkloadResolver Condition="'$(MSBuildEnableWorkloadResolver)' == ''">false</MSBuildEnableWorkloadResolver>
+  <!-- Next to another SDK, which is there already: <Sdk Name="GerardSmit.NativeAOT.LLVM" />. That one can be any of these. -->
+  <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true'">
+    <_NativeAotLlvmIsAdded>true</_NativeAotLlvmIsAdded>
+    <NativeAotLlvmBaseSdk>Microsoft.NET.Sdk</NativeAotLlvmBaseSdk>
+    <NativeAotLlvmBaseSdk Condition="'$(UsingMicrosoftNETSdkWeb)' == 'true'">Microsoft.NET.Sdk.Web</NativeAotLlvmBaseSdk>
+    <NativeAotLlvmBaseSdk Condition="'$(UsingMicrosoftNETSdkBlazorWebAssembly)' == 'true'">Microsoft.NET.Sdk.BlazorWebAssembly</NativeAotLlvmBaseSdk>
+    <!-- The .NET SDK imports these before its own targets. Those of Sdk.targets would come after them. -->
+    <BeforeMicrosoftNETSdkTargets Condition="'$(BeforeMicrosoftNETSdkTargets)' != ''">$(BeforeMicrosoftNETSdkTargets);</BeforeMicrosoftNETSdkTargets>
+    <BeforeMicrosoftNETSdkTargets>$(BeforeMicrosoftNETSdkTargets)$(MSBuildThisFileDirectory)NativeAotLlvm.targets</BeforeMicrosoftNETSdkTargets>
+    <!-- The .NET SDK has set its default already. NativeAotLlvm.targets decides, unless the project sets a value. -->
+    <_NativeAotLlvmWorkloadResolver>$(MSBuildEnableWorkloadResolver)</_NativeAotLlvmWorkloadResolver>
+    <MSBuildEnableWorkloadResolver></MSBuildEnableWorkloadResolver>
   </PropertyGroup>
 
-  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" Condition="'$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk'" />
-  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk.Web" Condition="'$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk.Web'" />
-  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk.BlazorWebAssembly" Condition="'$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk.BlazorWebAssembly'" />
+  <!-- The compiler comes from packages, not from the wasm-tools workload, which the SDK asks for otherwise. -->
+  <PropertyGroup>
+    <MSBuildEnableWorkloadResolver Condition="'$(MSBuildEnableWorkloadResolver)' == '' and '$(_NativeAotLlvmWorkloadResolver)' == ''">false</MSBuildEnableWorkloadResolver>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" Condition="'$(_NativeAotLlvmIsAdded)' != 'true' and '$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk'" />
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk.Web" Condition="'$(_NativeAotLlvmIsAdded)' != 'true' and '$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk.Web'" />
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk.BlazorWebAssembly" Condition="'$(_NativeAotLlvmIsAdded)' != 'true' and '$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk.BlazorWebAssembly'" />
 </Project>

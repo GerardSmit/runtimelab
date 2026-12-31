@@ -30,7 +30,7 @@ This page has the settings of the LLVM compiler and the ones of .NET that matter
 | Property | Default | Meaning |
 | --- | --- | --- |
 | `PublishAot` | `false`; `true` with the `GerardSmit.NativeAOT.LLVM` SDKs | Compiles the app ahead of time when it is published. |
-| `NativeCodeGen` | `llvm` for WebAssembly, and with the `GerardSmit.NativeAOT.LLVM` SDKs | `llvm` selects this compiler for native targets. Without it, they use the compiler of the .NET SDK. |
+| `NativeCodeGen` | `llvm` for WebAssembly; with the `GerardSmit.NativeAOT.LLVM` SDKs, for all targets of the packages | `llvm` selects this compiler. `ryujit` selects the NativeAOT compiler of .NET, which has no WebAssembly or consoles. See [Choosing the compiler](compiling.md#choosing-the-compiler). |
 | `NativeLib` | `Shared` with `OutputType=Library` | `Shared` for a shared library, `Static` for a static one. |
 
 ## Speed and size

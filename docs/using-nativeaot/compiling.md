@@ -36,13 +36,57 @@ For several projects, the version can be in one place, the `global.json` of the 
 }
 ```
 
+### Adding it to another SDK
+
+A project can also keep its SDK and add this one after it. There is one package for all kinds of projects then: it sees that the project uses `Microsoft.NET.Sdk.Web` or `Microsoft.NET.Sdk.BlazorWebAssembly`, and does what its own SDK for them does.
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <Sdk Name="GerardSmit.NativeAOT.LLVM" Version="11.0.1-llvm.6" />
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+</Project>
+```
+
+- Without `Version`, it comes from `global.json`, as above.
+- `<Import Project="Sdk.props" Sdk="GerardSmit.NativeAOT.LLVM" Version="11.0.1-llvm.6" />` at the top of the project does the same, and can have a `Condition`. In a `Directory.Build.props`, it adds the SDK to all projects of the folder.
+- With several target frameworks, such as `net10.0;net11.0`, only `net11.0` uses LLVM.
+- The SDK of .NET has to come first. In the other order, MSBuild warns that it imports the same file twice (`MSB4011`).
+- A project that sets `BeforeMicrosoftNETSdkTargets` itself has to keep what is in it, `$(BeforeMicrosoftNETSdkTargets);My.targets`, or else it gets the error `NAOTLLVM014`. In a `Directory.Build.props`, any value works.
+
+### Choosing the compiler
+
+By default, `dotnet publish` uses LLVM for every target that the packages have, also for native Windows, Linux and macOS apps. A project can use less of it:
+
+- **LLVM only for WASI and the browser.** The other targets get the NativeAOT compiler of .NET, which uses RyuJIT:
+
+  ```xml
+  <NativeCodeGen Condition="!$(RuntimeIdentifier.EndsWith('-wasm'))">ryujit</NativeCodeGen>
+  ```
+
+- **No LLVM.** .NET has no NativeAOT compiler for WebAssembly and the consoles, so this is only for the other targets:
+
+  ```xml
+  <NativeCodeGen>ryujit</NativeCodeGen>
+  ```
+
+- **NativeAOT only for WASI and the browser.** For the other targets, `dotnet publish` makes a normal .NET app, with or without `-r`:
+
+  ```xml
+  <PublishAot Condition="!$(RuntimeIdentifier.EndsWith('-wasm'))">false</PublishAot>
+  ```
+
+For a native app, LLVM is mostly about speed. In [our benchmarks](https://github.com/GerardSmit/runtimelab/issues/498) on Windows x64, with `OptimizationPreference=Speed`, its code takes 0.75 times as long as that of RyuJIT on average (geometric mean): loops over arrays and sorting gain the most, and LINQ is about 15% slower. RyuJIT makes a smaller file, 1.1 MB instead of 1.6 MB for a "Hello World" on Windows x64, and does not need [clang](native-targets.md#prerequisites).
+
 ### What the SDK sets
 
 The project can set each of these itself:
 
 - `PublishAot` is `true` for `net11.0`, so `dotnet publish` compiles the app ahead of time, also without `-r`.
-- `NativeCodeGen` is `llvm` for `browser-wasm`, `wasi-wasm` and the [native targets](native-targets.md) of the packages. For other targets, the app gets the NativeAOT compiler of .NET, with the warning `NAOTLLVM013`. To use that one for a native target of the packages too, set `NativeCodeGen` to `ryujit`.
-- `MSBuildEnableWorkloadResolver` is `false`: the compiler does not come from the `wasm-tools` workload, which .NET asks for otherwise.
+- `NativeCodeGen` is `llvm` for `browser-wasm`, `wasi-wasm` and the [native targets](native-targets.md) of the packages. For other targets, the app gets the NativeAOT compiler of .NET, with the warning `NAOTLLVM013`.
+- `MSBuildEnableWorkloadResolver` is `false`: the compiler does not come from the `wasm-tools` workload, which .NET asks for otherwise. Next to another SDK, this is only for the targets that use LLVM, so that workloads work for the others.
 - `WasiAspNetCoreServer` (`wasi-wasm`) and `DotNetJsApi` (`browser-wasm`) are `true` in web projects, whose requests come from [the host](aspnetcore-server.md).
 
 The threaded runtime comes with `WasmEnableThreads`, and the source generator for WIT files with `WasmWitBindings` items. The libraries have no version in the project, because they get the one of the SDK:
