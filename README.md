@@ -76,7 +76,7 @@ These are experimental, and for homebrew. The project file is the same, and each
 | `psp` | [PSP](docs/using-nativeaot/consoles.md#psp) | `EBOOT.PBP` |
 | `vita` | [PS Vita](docs/using-nativeaot/consoles.md#ps-vita) | `.vpk` |
 
-A program with `Main` and `Console.WriteLine` needs no C code. [Making a game](docs/using-nativeaot/consoles.md#making-a-game) shows how to use the graphics, sound and input of a console. The [Switch](docs/using-nativeaot/consoles.md#nintendo-switch) works too, but has no package yet.
+A program with `Main` and `Console.WriteLine` needs no C code. [Making a game](docs/using-nativeaot/consoles.md#making-a-game) shows how to use C code and libraries, and [Drawing](docs/using-nativeaot/consoles.md#drawing) how to put something on the screen. [samples/ConsoleGame](samples/ConsoleGame/README.md) is a small game that publishes for all of them. The [Switch](docs/using-nativeaot/consoles.md#nintendo-switch) works too, but has no package yet.
 
 ## What works
 
