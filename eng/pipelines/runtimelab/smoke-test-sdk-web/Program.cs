@@ -5,7 +5,12 @@
 using DotNetJs.AspNetCore;
 using Wasi.AspNetCore;
 
+#if TEMPLATE_BUILDER
+// As in the template of "dotnet new web". It brings all of Kestrel, also to the targets that don't use it.
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+#else
 WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = args });
+#endif
 if (OperatingSystem.IsWasi())
 {
     builder.WebHost.UseWasiHttpServer();
