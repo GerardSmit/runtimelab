@@ -278,6 +278,7 @@ internal static unsafe partial class Program
         ValidPointers();
         PointersInSums();
         NullReferences();
+        ElementsInLocals();
         BoundedOffsets();
     }
 
@@ -370,6 +371,184 @@ internal static unsafe partial class Program
         }
 
         return Unsafe.IsNullRef(ref selected) ? -1 : selected;
+    }
+
+    private struct FieldPair
+    {
+        public int First;
+        public int Second;
+    }
+
+    // The JIT keeps the address of the element in a local, as both fields need it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AddToElements(ref FieldPair pairs, int first, int count)
+    {
+        for (int i = first; i < first + count; i++)
+        {
+            ref FieldPair pair = ref Unsafe.Add(ref pairs, i);
+            pair.First += 1;
+            pair.Second += 2;
+            s_pointerEffects++;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AddSpans(Span<FieldPair> left, Span<FieldPair> right)
+    {
+        for (int i = 0; i < left.Length; i++)
+        {
+            left[i].First += right[i].First;
+            left[i].Second += right[i].Second;
+        }
+    }
+
+    // Goes through the elements of several spans, which can start at a null reference. A new enumerator has a null
+    // reference too, but no elements left.
+    private ref struct PairRows
+    {
+        private readonly FieldPair[][] _chunks;
+        private int _chunk;
+        private int _row;
+        private int _count;
+        private ref FieldPair _current;
+
+        public PairRows(FieldPair[][] chunks, int count)
+        {
+            _chunks = chunks;
+            _count = count;
+        }
+
+        public readonly PairRows GetEnumerator() => this;
+
+        public readonly ref FieldPair Current => ref _current;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool MoveNext()
+        {
+            if (++_row < _count)
+            {
+                _current = ref Unsafe.Add(ref _current, 1);
+                return true;
+            }
+
+            while (_chunk < _chunks.Length)
+            {
+                FieldPair[] chunk = _chunks[_chunk++];
+                if ((chunk == null) || (chunk.Length != 0))
+                {
+                    _current = ref (chunk == null) ? ref Unsafe.NullRef<FieldPair>() : ref chunk[0];
+                    _row = 0;
+                    _count = (chunk == null) ? 2 : chunk.Length;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SumRows(FieldPair[][] chunks)
+    {
+        int sum = 0;
+        foreach (ref FieldPair pair in new PairRows(chunks, 0))
+        {
+            sum += pair.First + pair.Second;
+            pair.First = 0;
+            s_pointerEffects++;
+        }
+
+        return sum;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SumStartedRows(FieldPair[][] chunks)
+    {
+        int sum = 0;
+        foreach (ref FieldPair pair in new PairRows(chunks, 5))
+        {
+            sum += pair.First + pair.Second;
+            s_pointerEffects++;
+        }
+
+        return sum;
+    }
+
+    // The second pointer moves with the rows or stays at one shared element.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SumShared(int[] counts, FieldPair[] shared, bool moves)
+    {
+        ref FieldPair current = ref Unsafe.NullRef<FieldPair>();
+        int sum = 0;
+        int chunk = 0;
+        int row = 0;
+        int count = 0;
+        while (true)
+        {
+            if (++row < count)
+            {
+                if (moves)
+                {
+                    current = ref Unsafe.Add(ref current, 1);
+                }
+            }
+            else
+            {
+                if (chunk == counts.Length)
+                {
+                    return sum;
+                }
+
+                count = counts[chunk++];
+                row = 0;
+                current = ref (chunk == 3) ? ref Unsafe.NullRef<FieldPair>() : ref shared[0];
+            }
+
+            sum += current.First + current.Second;
+            s_pointerEffects++;
+        }
+    }
+
+    private static FieldPair[] CreatePairs(int count)
+    {
+        var pairs = new FieldPair[count];
+        for (int i = 0; i < count; i++)
+        {
+            pairs[i] = new FieldPair { First = i, Second = 1 };
+        }
+
+        return pairs;
+    }
+
+    private static void ElementsInLocals()
+    {
+        foreach (int index in new[] { 0, 3, 1 << 20 })
+        {
+            CheckNullPointer(() => AddToElements(ref Unsafe.NullRef<FieldPair>(), Opaque(index), 3),
+                             $"an element at {index} in a local");
+        }
+
+        FieldPair[] left = CreatePairs(9);
+        FieldPair[] right = CreatePairs(9);
+        AddToElements(ref left[4], Opaque(-4), 9);
+        AddSpans(left, right);
+        AddSpans(default, right);
+        AddSpans(default, default);
+        for (int i = 0; i < left.Length; i++)
+        {
+            Check((left[i].First == 2 * i + 1) && (left[i].Second == 4), $"sums of element {i}");
+        }
+
+        Check(SumRows([CreatePairs(0), CreatePairs(3), CreatePairs(0), CreatePairs(1), CreatePairs(5)]) == 6 + 1 + 15,
+              "sum of the rows of several chunks");
+        Check(SumRows([]) == 0, "sum of the rows of no chunks");
+        Check(SumShared([4, 2], CreatePairs(4), true) == 10 + 3, "sum of elements next to the rows");
+        Check(SumShared([4, 2], CreatePairs(1), false) == 6, "sum of a shared element");
+        CheckNullPointer(() => SumShared([4, 2, 3], CreatePairs(4), true), "a null element next to the rows", 6);
+        CheckNullPointer(() => SumShared([4, 2, 3], CreatePairs(4), false), "a null shared element", 6);
+        CheckNullPointer(() => SumRows([CreatePairs(3), null]), "a null chunk after another one", 3);
+        CheckNullPointer(() => SumRows([null, CreatePairs(3)]), "a null chunk");
+        CheckNullPointer(() => SumStartedRows([CreatePairs(3)]), "a new enumerator that has elements left");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

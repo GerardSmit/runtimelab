@@ -524,7 +524,8 @@ class ProvenAddressChecks
     // Whether "value" is above the null region at "point", where it is used.
     bool isAboveAt(Value* value, Instruction* point)
     {
-        return isValidAt(value, point) || isCheckedAt(value, point) || isAbove(value);
+        return isValidAt(value, point) || isCheckedAt(value, point) || isAbove(value) ||
+               canStepFrom(value, point, 0);
     }
 
     bool isAbove(Value* value)
@@ -548,6 +549,72 @@ class ProvenAddressChecks
         return above;
     }
 
+    // The value of "value" when control enters "block" from "pred", or null if it is not a constant.
+    llvm::Constant* evaluateOnEntry(Value* value, llvm::BasicBlock* block, llvm::BasicBlock* pred, unsigned depth)
+    {
+        if (auto* constant = llvm::dyn_cast<llvm::Constant>(value))
+            return constant;
+        auto* inst = llvm::dyn_cast<Instruction>(value);
+        if ((inst == nullptr) || (inst->getParent() != block) || (depth == 4))
+            return nullptr;
+        if (auto* phi = llvm::dyn_cast<llvm::PHINode>(inst))
+            return llvm::dyn_cast<llvm::Constant>(phi->getIncomingValueForBlock(pred));
+        if (!llvm::isa<llvm::BinaryOperator, llvm::ICmpInst, llvm::CastInst>(inst))
+            return nullptr;
+
+        llvm::SmallVector<llvm::Constant*, 2> operands;
+        for (Value* operand : inst->operands())
+        {
+            llvm::Constant* constant = evaluateOnEntry(operand, block, pred, depth + 1);
+            if (constant == nullptr)
+                return nullptr;
+            operands.push_back(constant);
+        }
+        return llvm::ConstantFoldInstOperands(inst, operands, m_layout);
+    }
+
+    // Whether "point" can only be reached with the values that "block" gets from other blocks than "pred". That is so
+    // if a branch at the end of "block" leads to "point", but goes the other way when control comes from "pred". An
+    // enumerator that has not started yet has no elements left, so its first step gets the first element.
+    bool isOnlyReachedFromOthers(llvm::BasicBlock* block, llvm::BasicBlock* pred, Instruction* point)
+    {
+        auto* branch = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
+        if ((branch == nullptr) || !branch->isConditional() || (branch->getSuccessor(0) == branch->getSuccessor(1)))
+            return false;
+        auto* condition = llvm::dyn_cast_or_null<llvm::ConstantInt>(
+            evaluateOnEntry(branch->getCondition(), block, pred, 0));
+        if (condition == nullptr)
+            return false;
+        llvm::BasicBlock* other = branch->getSuccessor(condition->isOne() ? 1 : 0);
+        return (other->getSinglePredecessor() == block) && m_dominators.dominates(other, point->getParent());
+    }
+
+    // Whether "base" at "point" is a valid address, or one above the null region that has been accessed. A small step
+    // up from it stays above the region.
+    bool canStepFrom(Value* base, Instruction* point, unsigned depth)
+    {
+        if (isValidAt(base, point))
+            return true;
+        if (isAccessedBefore(base, point) && (isCheckedAt(base, point) || isAbove(base)))
+            return true;
+
+        // The pointer of a loop has been accessed in the previous iteration.
+        auto* phi = llvm::dyn_cast<llvm::PHINode>(base);
+        if ((phi == nullptr) || (depth == 4))
+            return false;
+        bool isReached = false;
+        for (unsigned i = 0; i < phi->getNumIncomingValues(); i++)
+        {
+            llvm::BasicBlock* pred = phi->getIncomingBlock(i);
+            if (isOnlyReachedFromOthers(phi->getParent(), pred, point))
+                continue;
+            if (!canStepFrom(phi->getIncomingValue(i), pred->getTerminator(), depth + 1))
+                return false;
+            isReached = true;
+        }
+        return isReached;
+    }
+
     bool computeAbove(Value* value)
     {
         auto* inst = llvm::dyn_cast<Instruction>(value);
@@ -563,9 +630,7 @@ class ProvenAddressChecks
         {
             if ((offset < 0) || (offset > STEP_LIMIT))
                 return false;
-            if (isValidAt(base, inst))
-                return true;
-            return (isCheckedAt(base, inst) || isAbove(base)) && ((offset == 0) || isAccessedBefore(base, inst));
+            return ((offset == 0) && (isCheckedAt(base, inst) || isAbove(base))) || canStepFrom(base, inst, 0);
         }
 
         if (auto* phi = llvm::dyn_cast<llvm::PHINode>(inst))
