@@ -162,7 +162,7 @@ A `wasi-wasm` app links with the C library and the linker of a [WASI SDK](prereq
 
 The SDK is the one in `IlcWasiSdkPath`, or else in the `WASI_SDK_PATH` environment variable if it has the chosen version, or else in `WASI_SDK_PATH_<version>`, such as `WASI_SDK_PATH_35`. So two SDKs can be installed side by side, and the same settings work in a container and in CI. Without `IlcWasiSdkVersion`, a preview 1 or 2 app uses the SDK in `WASI_SDK_PATH` whatever its version is, with a warning for a version that is not supported. A preview 3 app uses it only if it is version 35.
 
-When none of these has the SDK, the [MSBuild SDK](#create-the-project) restores it from nuget.org, as the package `GerardSmit.NativeAOT.LLVM.WasiSdk.33.<host>` or `.35.<host>`. The download has about 70 MB: the package only has the part that a publish uses. Then all tools are in the NuGet cache, and `dotnet nuget locals global-packages --clear` removes them. The package has no headers for C++. To compile C++ code for the app, install the WASI SDK.
+When none of these has the SDK, the [MSBuild SDK](#create-the-project) restores it from nuget.org, as the package `GerardSmit.NativeAOT.LLVM.WasiSdk.33.<host>` or `.35.<host>`. The download has 61 to 73 MB: the package only has the part that a publish uses. Then all tools are in the NuGet cache, and `dotnet nuget locals global-packages --clear` removes them. The package has no headers for C++. To compile C++ code for the app, install the WASI SDK.
 
 Earlier versions of the MSBuild SDK downloaded the complete WASI SDK to `.dotnet/wasi-sdk` in the user profile. That folder can be deleted when no project uses an older version or references the packages itself.
 
