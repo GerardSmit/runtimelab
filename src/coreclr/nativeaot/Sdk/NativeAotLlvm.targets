@@ -1,0 +1,91 @@
+<!-- Selects the LLVM compiler for "dotnet publish" and references the packages that it needs, in the version of the SDK. -->
+<Project>
+  <PropertyGroup>
+    <!-- The machine that compiles, as the targets of the compiler package see it. -->
+    <_NativeAotLlvmHost>$(NETCoreSdkPortableRuntimeIdentifier)</_NativeAotLlvmHost>
+    <_NativeAotLlvmHost Condition="'$(OS)' == 'Windows_NT'">win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</_NativeAotLlvmHost>
+    <_NativeAotLlvmHostSupported Condition="$(NativeAotLlvmHostRuntimeIdentifiers.Contains(';$(_NativeAotLlvmHost);'))">true</_NativeAotLlvmHostSupported>
+
+    <!-- Without a runtime identifier, the .NET SDK publishes a NativeAOT app for the machine that compiles. -->
+    <_NativeAotLlvmTarget>$(RuntimeIdentifier)</_NativeAotLlvmTarget>
+    <_NativeAotLlvmTarget Condition="'$(_NativeAotLlvmTarget)' == ''">$(PublishRuntimeIdentifier)</_NativeAotLlvmTarget>
+    <_NativeAotLlvmTarget Condition="'$(_NativeAotLlvmTarget)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_NativeAotLlvmTarget>
+    <_NativeAotLlvmTargetIsWasm Condition="$(_NativeAotLlvmTarget.EndsWith('-wasm'))">true</_NativeAotLlvmTargetIsWasm>
+    <_NativeAotLlvmTargetSupported Condition="$(NativeAotLlvmRuntimeIdentifiers.Contains(';$(_NativeAotLlvmTarget);'))">true</_NativeAotLlvmTargetSupported>
+
+    <_NativeAotLlvmFrameworkSupported Condition="'$(TargetFramework)' == '$(NativeAotLlvmTargetFramework)' or $(TargetFramework.StartsWith('$(NativeAotLlvmTargetFramework)-'))">true</_NativeAotLlvmFrameworkSupported>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(_NativeAotLlvmFrameworkSupported)' == 'true'">
+    <PublishAot Condition="'$(PublishAot)' == ''">true</PublishAot>
+    <NativeCodeGen Condition="'$(NativeCodeGen)' == '' and '$(PublishAot)' == 'true' and '$(_NativeAotLlvmHostSupported)' == 'true' and '$(_NativeAotLlvmTargetSupported)' == 'true'">llvm</NativeCodeGen>
+    <UseNativeAotLlvm Condition="'$(PublishAot)' == 'true' and '$(NativeCodeGen)' == 'llvm'">true</UseNativeAotLlvm>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(UseNativeAotLlvm)' == 'true'">
+    <IlcLlvmPackageVersion>$(NativeAotLlvmVersion)</IlcLlvmPackageVersion>
+  </PropertyGroup>
+
+  <!-- A web app on WebAssembly gets its requests from its host. -->
+  <PropertyGroup Condition="'$(UseNativeAotLlvm)' == 'true' and '$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk.Web' and '$(OutputType)' == 'Exe'">
+    <WasiAspNetCoreServer Condition="'$(WasiAspNetCoreServer)' == '' and '$(RuntimeIdentifier)' == 'wasi-wasm' and '$(WasiVersion)' != 'p1' and '$(WasmEnableThreads)' != 'true'">true</WasiAspNetCoreServer>
+    <DotNetJsApi Condition="'$(DotNetJsApi)' == '' and '$(RuntimeIdentifier)' == 'browser-wasm'">true</DotNetJsApi>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(UseNativeAotLlvm)' == 'true'">
+    <!-- The runtime of the target comes with the first package, from its runtime.json. -->
+    <PackageReference Include="GerardSmit.NativeAOT.LLVM.Build" Version="$(NativeAotLlvmVersion)" IsImplicitlyDefined="true" PrivateAssets="all" />
+    <PackageReference Include="GerardSmit.NativeAOT.LLVM.Runtime.$(_NativeAotLlvmHost)" Version="$(NativeAotLlvmVersion)" IsImplicitlyDefined="true" PrivateAssets="all" />
+    <PackageReference Include="GerardSmit.NativeAOT.LLVM.Runtime.multithread.$(RuntimeIdentifier)" Version="$(NativeAotLlvmVersion)" IsImplicitlyDefined="true" PrivateAssets="all"
+                      Condition="'$(_NativeAotLlvmTargetIsWasm)' == 'true' and '$(RuntimeIdentifier)' != '' and '$(WasmEnableThreads)' == 'true'" />
+
+    <!-- The .NET SDK has no compiler for WebAssembly, and stops before it restores packages without this one. -->
+    <KnownILCompilerPack Remove="@(KnownILCompilerPack->WithMetadataValue('TargetFramework', '$(NativeAotLlvmTargetFramework)'))" />
+    <KnownILCompilerPack Include="GerardSmit.NativeAOT.LLVM.Build"
+                         TargetFramework="$(NativeAotLlvmTargetFramework)"
+                         ILCompilerPackNamePattern="GerardSmit.NativeAOT.LLVM.Runtime.**RID**"
+                         ILCompilerRuntimePackNamePattern="GerardSmit.NativeAOT.LLVM.Runtime.**RID**"
+                         ILCompilerPackVersion="$(NativeAotLlvmVersion)"
+                         ILCompilerPortableRuntimeIdentifiers="$(NativeAotLlvmRuntimeIdentifiers.Trim(';'))"
+                         ILCompilerRuntimeIdentifiers="$(NativeAotLlvmRuntimeIdentifiers.Trim(';'))" />
+  </ItemGroup>
+
+  <!-- The libraries, which also have builds for the platforms that throw PlatformNotSupportedException. A project refers to them
+       without a version; projects of the Web SDK and those with WIT files get theirs without asking. -->
+  <ItemGroup Condition="'$(_NativeAotLlvmFrameworkSupported)' == 'true'">
+    <_NativeAotLlvmLibrary Include="GerardSmit.NativeAOT.LLVM.AspNetCore;GerardSmit.NativeAOT.LLVM.Wasi" />
+
+    <_NativeAotLlvmImplicitReference Include="GerardSmit.NativeAOT.LLVM.AspNetCore" Condition="'$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk.Web'" />
+    <_NativeAotLlvmImplicitReference Include="@(WasmWitBindings->'GerardSmit.NativeAOT.LLVM.Wasi'->Distinct())" />
+    <PackageReference Include="@(_NativeAotLlvmImplicitReference)" Exclude="@(PackageReference)" Version="$(NativeAotLlvmVersion)" IsImplicitlyDefined="true" />
+
+    <!-- With central package management, the version is a PackageVersion item. -->
+    <_NativeAotLlvmReferenceWithoutVersion Include="@(PackageReference->WithMetadataValue('Identity', 'GerardSmit.NativeAOT.LLVM.AspNetCore')->WithMetadataValue('Version', ''))" />
+    <_NativeAotLlvmReferenceWithoutVersion Include="@(PackageReference->WithMetadataValue('Identity', 'GerardSmit.NativeAOT.LLVM.Wasi')->WithMetadataValue('Version', ''))" />
+    <PackageReference Update="@(_NativeAotLlvmReferenceWithoutVersion)" Condition="'$(ManagePackageVersionsCentrally)' != 'true'" Version="$(NativeAotLlvmVersion)" />
+    <PackageVersion Include="@(_NativeAotLlvmLibrary)" Exclude="@(PackageVersion)" Condition="'$(ManagePackageVersionsCentrally)' == 'true'" Version="$(NativeAotLlvmVersion)" />
+  </ItemGroup>
+
+  <!-- Runs in the restore, before the .NET SDK reports that it does not know the target. -->
+  <Target Name="_CheckNativeAotLlvmProject" BeforeTargets="ProcessFrameworkReferences">
+    <ItemGroup>
+      <_NativeAotLlvmOldPackage Include="@(PackageReference)" Condition="$([System.String]::Copy('%(Identity)').EndsWith('Microsoft.DotNet.ILCompiler.LLVM', StringComparison.OrdinalIgnoreCase))" />
+      <_NativeAotLlvmOldPackage Include="@(PackageReference->WithMetadataValue('Identity', 'Microsoft.DotNet.ILCompiler.LLVM.Wasi'))" />
+      <_NativeAotLlvmOldPackage Include="@(PackageReference->WithMetadataValue('Identity', 'Microsoft.DotNet.ILCompiler.LLVM.AspNetCore'))" />
+    </ItemGroup>
+    <Error Code="NAOTLLVM010" Condition="'@(_NativeAotLlvmOldPackage)' != ''"
+           Text="Remove the PackageReference to @(_NativeAotLlvmOldPackage, ', '): the SDK $(NativeAotLlvmSdkName) brings the compiler, and its libraries are GerardSmit.NativeAOT.LLVM.AspNetCore and GerardSmit.NativeAOT.LLVM.Wasi, without a version." />
+    <Error Code="NAOTLLVM011" Condition="'$(_NativeAotLlvmTargetIsWasm)' == 'true' and '$(PublishAot)' == 'true' and '$(_NativeAotLlvmHostSupported)' != 'true'"
+           Text="There is no NativeAOT-LLVM compiler for this machine ($(_NativeAotLlvmHost)). It runs on $(NativeAotLlvmHostRuntimeIdentifiers.Trim(';').Replace(';', ', '))." />
+    <Error Code="NAOTLLVM012" Condition="'$(_NativeAotLlvmTargetIsWasm)' == 'true' and '$(TargetFramework)' != '' and '$(_NativeAotLlvmFrameworkSupported)' != 'true' and '$(NativeAotLlvmBaseSdk)' != 'Microsoft.NET.Sdk.BlazorWebAssembly'"
+           Text="$(NativeAotLlvmSdkName) $(NativeAotLlvmVersion) compiles apps for $(NativeAotLlvmTargetFramework), not for $(TargetFramework)." />
+  </Target>
+
+  <!-- Another compiler makes a working app, so this is not an error. -->
+  <Target Name="_WarnWithoutNativeAotLlvm" BeforeTargets="PrepareForPublish" Condition="'$(UseNativeAotLlvm)' != 'true' and '$(NativeCodeGen)' == '' and '$(OutputType)' != 'Library'">
+    <Warning Code="NAOTLLVM013" Condition="'$(_NativeAotLlvmFrameworkSupported)' != 'true'"
+             Text="The app is published without the LLVM compiler: $(NativeAotLlvmSdkName) $(NativeAotLlvmVersion) needs the target framework $(NativeAotLlvmTargetFramework), not $(TargetFramework)." />
+    <Warning Code="NAOTLLVM013" Condition="'$(_NativeAotLlvmFrameworkSupported)' == 'true' and '$(PublishAot)' == 'true'"
+             Text="The app is published with the NativeAOT compiler of the .NET SDK: $(NativeAotLlvmSdkName) has no LLVM compiler for $(_NativeAotLlvmTarget) on $(_NativeAotLlvmHost)." />
+  </Target>
+</Project>

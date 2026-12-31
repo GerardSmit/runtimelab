@@ -1,10 +1,16 @@
 # Blazor WebAssembly with NativeAOT-LLVM
 
+In a project of the Blazor WebAssembly template, replace the SDK. The rest of the project stays as it is, and `dotnet publish` compiles it. [Emscripten](prerequisites.md#emscripten-sdk) has to be installed.
+
+```xml
+<Project Sdk="GerardSmit.NativeAOT.LLVM.BlazorWebAssembly/11.0.1-llvm.6">
+```
+
 The Blazor smoke test (`eng/pipelines/runtimelab/smoke-test-blazor`) publishes the project template with the packages and drives it in a headless Chrome. It covers rendering, routing, events, an HTTP fetch, `IJSRuntime` calls in both directions (static and instance `[JSInvokable]` methods, `DotNetObjectReference`), forms with validation, route and query string parameters, cascading values, generic components, JavaScript initializers (`lib.module.js`), localization with satellite assemblies, and the service worker assets manifest (`ServiceWorkerAssetsManifest`) of the PWA template. Server-side rendering is covered by `smoke-test-ssr`.
 
 ## Blazor Web App
 
-The client project of a Blazor Web App (`InteractiveWebAssembly` render mode) is compiled with NativeAOT-LLVM like any other Blazor WebAssembly project: reference the `Microsoft.DotNet.ILCompiler.LLVM` packages from the client project. The server project is a regular ASP.NET Core project that runs on the .NET of the host. It references the client project, so the files of the compiled client (the loader, the WebAssembly module) are published as static web assets of the server, and nothing else is needed on the server.
+The client project of a Blazor Web App (`InteractiveWebAssembly` render mode) is compiled with NativeAOT-LLVM like any other Blazor WebAssembly project: use the SDK in the client project. The server project is a regular ASP.NET Core project (`Microsoft.NET.Sdk.Web`) that runs on the .NET of the host. It references the client project, so the files of the compiled client (the loader, the WebAssembly module) are published as static web assets of the server, and nothing else is needed on the server.
 
 `smoke-test-blazor-webapp` is such an application: the server prerenders a page, and a headless Chrome checks that the HTML which arrives has the rendered component, that the component then renders again in WebAssembly, and that a click handler updates it. The server and the client are tested together; the client alone is covered by `smoke-test-blazor`.
 

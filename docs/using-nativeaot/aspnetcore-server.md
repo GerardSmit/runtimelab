@@ -1,19 +1,52 @@
 # ASP.NET Core on a WebAssembly host
 
-Kestrel does not run on the WebAssembly targets: the runtime has one thread, and the host owns the connections. The package `Microsoft.DotNet.ILCompiler.LLVM.AspNetCore` has servers that get their requests from the host instead:
+Kestrel does not run on the WebAssembly targets: the runtime has one thread, and the host owns the connections. The package `GerardSmit.NativeAOT.LLVM.AspNetCore` has servers that get their requests from the host instead:
 
 - `browser-wasm`, in [a JavaScript host](#javascript-hosts) (Node.js, Cloudflare Workers): `UseJSHostServer`
 - `wasi-wasm`, in [a WASI host](#wasi-hosts) (`wasmtime serve`): `UseWasiHttpServer`
 
-Reference it with the version of the compiler packages:
+The MSBuild SDK for web projects references it, and sets the property that selects the host for each target:
+
+```xml
+<Project Sdk="GerardSmit.NativeAOT.LLVM.Web/11.0.1-llvm.6">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>
+```
+
+The same application can run on all targets, with Kestrel on the native ones:
+
+```csharp
+using DotNetJs.AspNetCore;
+using Wasi.AspNetCore;
+
+WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions { Args = args });
+if (OperatingSystem.IsWasi())
+    builder.WebHost.UseWasiHttpServer();
+else if (OperatingSystem.IsBrowser())
+    builder.WebHost.UseJSHostServer();
+else
+    builder.WebHost.UseKestrelCore();
+builder.Services.AddRoutingCore();
+
+WebApplication app = builder.Build();
+app.MapGet("/", () => "Hello");
+
+// A JavaScript host hands in requests when Main has returned.
+await app.StartAsync();
+if (!OperatingSystem.IsBrowser())
+    await app.WaitForShutdownAsync();
+```
+
+In a project of another SDK, add the package, which brings the reference to the ASP.NET Core shared framework, and set `DotNetJsApi` or `WasiAspNetCoreServer` as shown below. With the SDK `GerardSmit.NativeAOT.LLVM`, it needs no version; [without one of these SDKs](manual-setup.md), use the version of the compiler packages.
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM.AspNetCore" Version="11.0.*-*" />
+  <PackageReference Include="GerardSmit.NativeAOT.LLVM.AspNetCore" />
 </ItemGroup>
 ```
-
-The package brings the reference to the ASP.NET Core shared framework, so the project needs no other package or `FrameworkReference`. A project of the Web SDK (`Microsoft.NET.Sdk.Web`) works too.
 
 ### The ASP.NET Core shared framework
 
@@ -23,7 +56,7 @@ Some SDKs, such as those of a Linux distribution or a container image, can come 
 
 ## JavaScript hosts
 
-A Cloudflare Worker gets its requests from its `fetch` handler, and a Node.js program from its `http` module. An application that is started through the JS runtime (`DotNetJsApi`) uses `UseJSHostServer`:
+A Cloudflare Worker gets its requests from its `fetch` handler, and a Node.js program from its `http` module. An application that is started through the JS runtime (`DotNetJsApi`) uses `UseJSHostServer`. The SDK for web projects sets it for `browser-wasm`; in others:
 
 ```xml
 <PropertyGroup>
@@ -111,7 +144,7 @@ Blazor Server runs on this server in Node.js: `AddInteractiveServerComponents`, 
 
 ## WASI hosts
 
-A WASI host such as `wasmtime serve` runs a component that exports the handler of `wasi:http`, and calls it with each request. Set `WasiAspNetCoreServer` to `true` to get such a component:
+A WASI host such as `wasmtime serve` runs a component that exports the handler of `wasi:http`, and calls it with each request. `WasiAspNetCoreServer` makes such a component. The SDK for web projects sets it for `wasi-wasm`; in others:
 
 ```xml
 <PropertyGroup>
