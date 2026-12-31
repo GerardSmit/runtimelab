@@ -3,7 +3,8 @@
 # The .NET Foundation licenses this file to you under the MIT license.
 
 """Check that loops test their addresses for null in front of the loop: a search when optimizing for size, a loop over the
-elements of two spans, which LLVM then vectorizes, and an enumerator that goes through several arrays."""
+elements of two spans, which LLVM then vectorizes, and an enumerator that goes through several arrays. Also compiles a loop
+over a pointer for x86 and Arm64, whose null checks take the offset off a native integer address too."""
 
 import argparse
 from pathlib import Path
@@ -18,11 +19,13 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
-class NullCheck
+unsafe class NullCheck
 {
     static int Main()
     {
         Scale(new Point[4], new Point[4]);
+        Point* points = stackalloc Point[4];
+        ScaleNext(points, 3);
         return Search(ref (new byte[64])[0], 64, 1) + (int)Sum(new Point[2][]) + Last(ref (new int[4])[0], 4, true);
     }
 
@@ -36,6 +39,18 @@ class NullCheck
         {
             points[i].X *= factors[i].X;
             points[i].Y *= factors[i].Y;
+        }
+    }
+
+    // The address of the element is a pointer plus a constant offset.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void ScaleNext(Point* points, int count)
+    {
+        for (int i = 0; i < count; i++, points++)
+        {
+            ref Point next = ref points[1];
+            next.X *= 2;
+            next.Y *= 3;
         }
     }
 
@@ -165,6 +180,13 @@ def main():
         last = body(compile("last", "-O"), "Last")
         if re.search(r"icmp [^\n]*ptr %1\b", last):
             raise RuntimeError("The method checks the start of its array instead of the end that it uses:\n" + last)
+
+        # The core library of each target is next to the one of x64.
+        for architecture in "x86", "arm64":
+            shutil.copyfile(args.corelib.with_name(f"{architecture}.dll"), corelib)
+            subprocess.run([*ilc, "NullCheck.exe", "-r", str(corelib), "--targetos:windows", f"--targetarch:{architecture}",
+                            "--codegen:llvm", "--codegenopt:MaxLlvmModuleCount=1", "-O", "--reflectiondata:none",
+                            "-o", f"{architecture}.o"], cwd=temp, check=True)
     print("Verified that the null checks of the loops are in front of them")
 
 

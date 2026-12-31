@@ -392,6 +392,19 @@ internal static unsafe partial class Program
         }
     }
 
+    // The same for an address that comes from a pointer.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AddToNextElements(FieldPair* pairs, int count)
+    {
+        for (int i = 0; i < count; i++, pairs++)
+        {
+            ref FieldPair pair = ref pairs[1];
+            pair.First += 1;
+            pair.Second += 2;
+            s_pointerEffects++;
+        }
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void AddSpans(Span<FieldPair> left, Span<FieldPair> right)
     {
@@ -527,6 +540,13 @@ internal static unsafe partial class Program
             CheckNullPointer(() => AddToElements(ref Unsafe.NullRef<FieldPair>(), Opaque(index), 3),
                              $"an element at {index} in a local");
         }
+
+        CheckNullPointer(() => AddToNextElements(null, Opaque(3)), "an element after a null pointer in a local");
+        FieldPair* pairs = stackalloc FieldPair[4];
+        new Span<FieldPair>(pairs, 4).Clear();
+        AddToNextElements(pairs, Opaque(3));
+        Check((pairs[0].First == 0) && (pairs[1].First == 1) && (pairs[3].First == 1) && (pairs[3].Second == 2),
+              "sums of elements after a pointer");
 
         FieldPair[] left = CreatePairs(9);
         FieldPair[] right = CreatePairs(9);

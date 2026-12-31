@@ -6299,8 +6299,9 @@ GenTree* Llvm::followNullCheckBase(GenTree* addr, Value** pAddrValue)
         LclVarDsc*           varDsc = _compiler->lvaGetDesc(current->AsLclVar());
         LclSsaVarDsc*        ssaDsc = varDsc->GetPerSsaData(current->AsLclVar()->GetSsaNum());
         GenTreeLclVarCommon* def    = ssaDsc->GetDefNode();
+        // A byref to unmanaged memory can come from a native integer, whose offset "getNullCheckBase" can remove too.
         if (!varDsc->TypeIs(TYP_BYREF) || (def == nullptr) || !def->OperIs(GT_STORE_LCL_VAR) ||
-            !ssaDsc->GetBlock()->HasFlag(BBF_BACKWARD_JUMP))
+            !def->Data()->TypeIs(TYP_REF, TYP_BYREF) || !ssaDsc->GetBlock()->HasFlag(BBF_BACKWARD_JUMP))
         {
             break;
         }
