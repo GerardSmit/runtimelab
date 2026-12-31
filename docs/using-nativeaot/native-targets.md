@@ -60,6 +60,6 @@ dotnet publish -r linux-x64 -c Release
 
 On Windows x64, `-r win-x86` builds a 32-bit app from the same project. It needs the x86 build tools of Visual Studio, which the workload *Desktop development with C++* installs.
 
-The executable is in `bin/Release/net11.0/<RID>/publish/`. With `<NativeCodeGen>ryujit</NativeCodeGen>`, the app is compiled with the NativeAOT compiler of .NET instead, which uses RyuJIT. A project that uses `Microsoft.NET.Sdk` can [reference the packages itself](manual-setup.md).
+The executable is in `bin/Release/net11.0/<RID>/publish/`. With `<NativeCodeGen>ryujit</NativeCodeGen>`, the app is compiled with the NativeAOT compiler of .NET instead, which uses RyuJIT: see [Choosing the compiler](compiling.md#choosing-the-compiler). A project can also [reference the packages itself](manual-setup.md).
 
 CI publishes and runs [a project](../../eng/pipelines/runtimelab/native-hello/NativeHello.csproj) that references the packages itself in a clean Ubuntu container with only the prerequisites above.

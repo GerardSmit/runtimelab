@@ -17,7 +17,7 @@ This is an experimental fork of the .NET runtime, based on its NativeAOT-LLVM br
 
 ## Getting started
 
-Install the [.NET 11 SDK](https://dotnet.microsoft.com/download). Create a folder with a `Program.cs` and this project file, `MyApp.csproj`:
+Install the [.NET 11 SDK](https://dotnet.microsoft.com/download). Create a folder with a `Program.cs` and the project file below, `MyApp.csproj`. `dotnet publish` then uses LLVM for every target, also for native Windows, Linux and macOS apps.
 
 ```xml
 <Project Sdk="GerardSmit.NativeAOT.LLVM/11.0.1-llvm.6">
@@ -27,6 +27,25 @@ Install the [.NET 11 SDK](https://dotnet.microsoft.com/download). Create a folde
   </PropertyGroup>
 </Project>
 ```
+
+To keep the SDK that a project has, such as `Microsoft.NET.Sdk.Web`, add this one to it:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <Sdk Name="GerardSmit.NativeAOT.LLVM" Version="11.0.1-llvm.6" />
+```
+
+To use LLVM for less, add one of these lines to the `PropertyGroup`. The other targets then get the NativeAOT compiler of .NET, which uses RyuJIT:
+
+```xml
+<!-- LLVM only for WASI and the browser. -->
+<NativeCodeGen Condition="!$(RuntimeIdentifier.EndsWith('-wasm'))">ryujit</NativeCodeGen>
+
+<!-- RyuJIT everywhere, so no WebAssembly and no consoles. -->
+<NativeCodeGen>ryujit</NativeCodeGen>
+```
+
+[Choosing the compiler](docs/using-nativeaot/compiling.md#choosing-the-compiler) has the details, also for publishing a normal .NET app for the other targets.
 
 Publish it for a target:
 

@@ -1,6 +1,6 @@
 Compiles .NET apps with NativeAOT and LLVM to WebAssembly (`browser-wasm`, `wasi-wasm`) and to native Windows, Linux and macOS apps, and to homebrew for game consoles. This is not an official Microsoft package.
 
-You need the .NET 11 SDK. `MyApp.csproj`:
+You need the .NET 11 SDK. With this `MyApp.csproj`, `dotnet publish` uses LLVM for every target, also for native Windows, Linux and macOS apps:
 
 ```xml
 <Project Sdk="GerardSmit.NativeAOT.LLVM/{VERSION}">
@@ -10,6 +10,27 @@ You need the .NET 11 SDK. `MyApp.csproj`:
   </PropertyGroup>
 </Project>
 ```
+
+To keep the SDK that a project has, such as `Microsoft.NET.Sdk.Web`, add this one to it:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <Sdk Name="GerardSmit.NativeAOT.LLVM" Version="{VERSION}" />
+```
+
+To use LLVM for less, add one of these lines to the `PropertyGroup`. The other targets then get the NativeAOT compiler of .NET, which uses RyuJIT:
+
+```xml
+<!-- LLVM only for WASI and the browser. -->
+<NativeCodeGen Condition="!$(RuntimeIdentifier.EndsWith('-wasm'))">ryujit</NativeCodeGen>
+
+<!-- RyuJIT everywhere, so no WebAssembly and no consoles. -->
+<NativeCodeGen>ryujit</NativeCodeGen>
+```
+
+[Choosing the compiler](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/compiling.md#choosing-the-compiler) has the details, also for publishing a normal .NET app for the other targets.
+
+Publish it:
 
 ```
 dotnet publish -r wasi-wasm
