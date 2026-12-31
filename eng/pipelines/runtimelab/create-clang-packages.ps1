@@ -47,8 +47,9 @@ foreach ($Rid in $Rids)
 
     # Only these files: an archive has all of LLVM, which is many times larger. "bin/clang" is a link to the first of them. On Linux and macOS, the C compiler
     # of the system links the app. Only Windows needs the linker, because that of Visual Studio can't read the bitcode of
-    # link-time optimization.
-    $Files = $Rid -like "win-*" ? @("bin/clang.exe", "bin/lld-link.exe") : @("bin/clang-$Major")
+    # link-time optimization. Windows and macOS also strip the symbols of Linux apps that they publish with llvm-objcopy.
+    $Files = $Rid -like "win-*" ? @("bin/clang.exe", "bin/lld-link.exe", "bin/llvm-objcopy.exe") : @("bin/clang-$Major")
+    if ($Rid -like "osx-*") { $Files += "bin/llvm-objcopy" }
     # The tar of Git takes a drive letter in the name of the archive for a host.
     Push-Location $ArchivesPath
     try

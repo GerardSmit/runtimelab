@@ -51,6 +51,7 @@ The SDK references the compiler and the runtime for the target. `dotnet build` a
 | `browser-wasm` | the same | nothing: the restore gets [Emscripten](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/prerequisites.md#emscripten-sdk). On Linux, Python 3 |
 | `win-x64`, `linux-x64`, `linux-arm64`, `osx-arm64` | the target itself | nothing for LLVM: the restore gets clang. To link, [the C++ tools of the platform](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/native-targets.md#prerequisites) |
 | `win-x86` | `win-x64` | the same |
+| `linux-x64`, `linux-arm64` | `win-x64` | nothing: the restore gets clang and [Zig](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/native-targets.md#publishing-for-linux-from-windows) |
 | `nds`, `3ds`, `gamecube`, `wii`, `wiiu`, `psp`, `vita` | the first four | [the open toolchain of the console](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/consoles.md) |
 
 [Documentation](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/README.md) and [issues](https://github.com/GerardSmit/runtimelab/issues)

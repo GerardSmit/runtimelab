@@ -29,6 +29,8 @@
 #   native-windows          after host-windows: the win-x64 native LLVM runtime packages and smoke tests;
 #                           on pull requests only when the native LLVM code changed (see build-id)
 #   native-linux            after host-linux: the same for linux-x64
+#   cross-linux             after host-windows and native-linux: linux-x64 apps published on Windows, which
+#                           cross-linux-run runs on Linux
 #   wasi-sdk-packages       the packages with the WASI SDKs, those that are not published yet
 #   clang-packages          the packages with the clang for native apps: the published ones, or new ones from the archives of LLVM
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests);
@@ -1020,6 +1022,94 @@ jobs:
             artifacts/log/**
             artifacts/naot-llvm-*/**/*.binlog
           retention-days: 7
+
+  # Publishes applications for linux-x64 on Windows, which Zig links, with the compiler of host-windows and the runtime of
+  # native-linux. cross-linux-run runs them.
+  cross-linux:
+    name: linux-x64 publish on Windows
+    needs: [build-id, host-windows, native-linux, clang-packages]
+    if: >-
+      !cancelled() && needs.native-linux.result == 'success' && needs.clang-packages.result == 'success' &&
+      (needs.host-windows.result == 'success' || needs.build-id.outputs.host-windows-run != '')
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      # NAOT-LLVM: Defender scanning slows down the checkout and the builds on the Windows runners.
+      - name: Exclude the workspace from Defender scanning
+        run: |
+          try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP -ErrorAction Stop } catch { Write-Warning $_ }
+
+      - name: Enable long paths
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            eng
+            src/coreclr/nativeaot/Sdk
+
+      - name: Download the host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-win-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-windows-run || github.run_id }}
+          path: packages
+
+      - name: Download the linux-x64 package
+        uses: actions/download-artifact@v4
+        with:
+          name: native-linux-x64
+          path: packages
+
+      - name: Download the clang packages
+        uses: actions/download-artifact@v4
+        with:
+          name: clang-packages
+          path: packages
+
+      - name: Publish the applications for linux-x64
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Config $env:BUILD_CONFIG -PackagesPath packages
+
+      - name: Upload the applications
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-linux-apps
+          path: |
+            artifacts/naot-llvm-smoke-test/linux/apps
+            !artifacts/naot-llvm-smoke-test/linux/apps/**/*.dbg
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-cross-linux
+          path: artifacts/naot-llvm-*/**/*.binlog
+          retention-days: 7
+
+  cross-linux-run:
+    name: run the linux-x64 apps published on Windows
+    needs: cross-linux
+    if: "!cancelled() && needs.cross-linux.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: eng/pipelines/runtimelab
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-linux-apps
+          path: apps
+
+      - name: Run the applications
+        shell: pwsh
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -RunPublished apps
 
   # Publishes a small application against the packages, the way a user's project consumes them, and runs it.
   smoke-windows:
@@ -2335,7 +2425,7 @@ jobs:
 
   publish:
     name: Publish to GitHub Packages
-    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, native-windows, native-windows-x86-packages, native-linux, smoke-windows, smoke-linux, consoles, wasi-sdk-packages, clang-packages]
+    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, native-windows, native-windows-x86-packages, native-linux, cross-linux-run, smoke-windows, smoke-linux, consoles, wasi-sdk-packages, clang-packages]
     # The Linux host package is optional for nightly builds: publish the rest even if its build or tests failed
     # or were skipped. A release has to be complete.
     if: >-
@@ -2343,7 +2433,7 @@ jobs:
       needs.target-wasi-threads.result == 'success' && needs.target-browser-threads.result == 'success' &&
       needs.target.result == 'success' && needs.host-windows.result == 'success' && needs.smoke-windows.result == 'success' &&
       needs.native-windows.result == 'success' && needs.wasi-sdk-packages.result == 'success' && needs.clang-packages.result == 'success' &&
-      (github.ref_type != 'tag' || (needs.native-windows-x86-packages.result == 'success' && needs.smoke-linux.result == 'success' && needs.native-linux.result == 'success' && needs.consoles.result == 'success')) &&
+      (github.ref_type != 'tag' || (needs.native-windows-x86-packages.result == 'success' && needs.smoke-linux.result == 'success' && needs.native-linux.result == 'success' && needs.cross-linux-run.result == 'success' && needs.consoles.result == 'success')) &&
       ((github.event_name == 'push' && (github.ref == 'refs/heads/feature/NativeAOT-LLVM' || github.ref_type == 'tag')) ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
