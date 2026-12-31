@@ -3,7 +3,8 @@
 # The .NET Foundation licenses this file to you under the MIT license.
 
 # Publishes the app of eng/pipelines/runtimelab/smoke-test-console for a console with the MSBuild SDK, as a user does, and
-# runs it if the console has an emulator (eng/embedded/emulator). It publishes a second time with a host of its own.
+# runs it if the console has an emulator (eng/embedded/emulator). It publishes a second time with a host of its own, and with
+# the SDK next to the one of .NET.
 # Then it publishes samples/ConsoleGame, which draws with the graphics library of the console, and checks its picture.
 #
 # <packages> is a directory that eng/pipelines/runtimelab/create-sdk-packages.ps1 filled, with the package of the console.
@@ -50,7 +51,11 @@ publish()
     local app="$work/$1" name="$3" file
     cp -R "$repo/$2" "$app"
     shift 3
-    sed -i "s|Sdk=\"GerardSmit.NativeAOT.LLVM/[^\"]*\"|Sdk=\"GerardSmit.NativeAOT.LLVM/$version\"|" "$app/$name.csproj"
+    if [[ "$app" == */own-host ]]; then
+        sed -i "s|^<Project Sdk=.*|<Project Sdk=\"Microsoft.NET.Sdk\"><Sdk Name=\"GerardSmit.NativeAOT.LLVM\" Version=\"$version\" />|" "$app/$name.csproj"
+    else
+        sed -i "s|Sdk=\"GerardSmit.NativeAOT.LLVM/[^\"]*\"|Sdk=\"GerardSmit.NativeAOT.LLVM/$version\"|" "$app/$name.csproj"
+    fi
     (cd "$app" && "${dotnet[@]}" publish -r "$rid" "$@")
     case "$rid" in
         gamecube|wii) file="$name.dol" ;;

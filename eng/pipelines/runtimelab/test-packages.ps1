@@ -222,14 +222,26 @@ function ConvertTo-SdkProject([string]$Project)
 }
 
 # The project file of the docs, in a new folder: published to the default directory and run there, without any setting.
-function Test-Sdk([string]$SourceName, [string]$ProjectName, [string[]]$PublishArgs = @(), [string]$ExpectedError = "")
+# "$Added" keeps the SDK of .NET and adds the one of the packages to it. "$Properties" goes into the project file.
+# "$Compiler" is the one that the application must have been compiled with: "llvm", "ryujit" or "none", a normal .NET application.
+function Test-Sdk([string]$SourceName, [string]$ProjectName, [string[]]$PublishArgs = @(), [string]$ExpectedError = "", [switch]$Added, [string]$Properties = "", [string]$Compiler = "llvm")
 {
     $script:SdkCase++
     $AppDir = Join-Path $WorkDir "$SourceName-$($script:SdkCase)"
     New-Item -ItemType Directory -Force $AppDir | Out-Null
     Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $SourceName "*") $AppDir
     $Project = Join-Path $AppDir "$ProjectName.csproj"
-    (Get-Content -Raw $Project).Replace("{VERSION}", $PackageVersion) | Set-Content -NoNewline -Path $Project
+    $Text = (Get-Content -Raw $Project).Replace("{VERSION}", $PackageVersion)
+    if ($Added)
+    {
+        $Text = $Text -replace '<Project Sdk="GerardSmit\.NativeAOT\.LLVM(.*)/.*">', "<Project Sdk=`"Microsoft.NET.Sdk`$1`">`n  <Sdk Name=`"GerardSmit.NativeAOT.LLVM`" Version=`"$PackageVersion`" />"
+    }
+    if ($Properties)
+    {
+        $Text = $Text.Replace("  </PropertyGroup>", "    $Properties`n  </PropertyGroup>")
+    }
+    Set-Content -NoNewline -Path $Project -Value $Text
+    $Description = "'$ProjectName'$($Added ? ' next to the SDK of .NET' : '')$($Properties ? " with $Properties" : '')"
 
     Push-Location $AppDir
     try
@@ -250,18 +262,31 @@ function Test-Sdk([string]$SourceName, [string]$ProjectName, [string[]]$PublishA
         }
         if ($ExitCode -ne 0)
         {
-            Write-Error "Publishing '$ProjectName' with the MSBuild SDK failed"
+            Write-Error "Publishing $Description with the MSBuild SDK failed"
+        }
+        if ($Output | Select-String "warning (MSB4011|NAOTLLVM\d+|NETSDK\d+):" -Quiet)
+        {
+            Write-Error "Publishing $Description with the MSBuild SDK has warnings"
         }
         # Another compiler makes a working application too.
-        if ($IsNative -and !(Get-ChildItem 'obj' -Recurse -Filter "$ProjectName.data.bc" -File))
+        if ($IsNative)
         {
-            Write-Error "Publishing '$ProjectName' with the MSBuild SDK did not use LLVM"
+            $Used = (Get-ChildItem 'obj' -Recurse -Filter "$ProjectName.data.bc" -File) ? "llvm" : (Get-ChildItem 'obj' -Recurse -Filter "$ProjectName.ilc.rsp" -File) ? "ryujit" : "none"
+            if ($Used -ne $Compiler)
+            {
+                Write-Error "Publishing $Description with the MSBuild SDK used the compiler '$Used' instead of '$Compiler'"
+            }
         }
 
-        $PublishDir = Join-Path $AppDir "bin" "Release" "net11.0" $TargetRid "publish"
+        # A normal application has no runtime identifier.
+        $PublishDir = $Compiler -eq "none" ? (Join-Path $AppDir "bin" "Release" "net11.0" "publish") : (Join-Path $AppDir "bin" "Release" "net11.0" $TargetRid "publish")
         if ($SourceName -eq "smoke-test-sdk-web")
         {
             $Output = & (Get-NodeExecutable) (Join-Path $PSScriptRoot $SourceName "run.mjs") $PublishDir $TargetRid 2>&1
+        }
+        elseif ($Compiler -eq "none")
+        {
+            $Output = & $Dotnet (Join-Path $PublishDir "$ProjectName.dll") 2>&1
         }
         elseif ($IsNative)
         {
@@ -283,9 +308,9 @@ function Test-Sdk([string]$SourceName, [string]$ProjectName, [string[]]$PublishA
         $CheckExitCode = $TargetOS -ne "wasi" -or $SourceName -eq "smoke-test-sdk-web"
         if (($Output -notcontains "PASSED") -or ($CheckExitCode -and $ExitCode -ne 100))
         {
-            Write-Error "'$ProjectName' failed with exit code $ExitCode"
+            Write-Error "$Description failed with exit code $ExitCode"
         }
-        Write-Host "The $TargetRid test '$ProjectName' passed"
+        Write-Host "The $TargetRid test $Description passed"
     }
     finally
     {
@@ -521,6 +546,15 @@ else
     # The MSBuild SDKs, with the projects of the docs, which have no settings.
     Test-Sdk "smoke-test-sdk" "SdkSmokeTest"
     Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest"
+    Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest" -Added
+    # LLVM only for WebAssembly, and the compiler or the runtime of .NET for the other targets.
+    $NotWasm = "Condition=`"!`$(RuntimeIdentifier.EndsWith('-wasm'))`""
+    Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -Added -Properties "<NativeCodeGen $NotWasm>ryujit</NativeCodeGen>" -Compiler ($IsNative ? "ryujit" : "llvm")
+    if ($IsNative)
+    {
+        Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -Added
+        Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -Added -Properties "<PublishAot $NotWasm>false</PublishAot>" -Compiler "none"
+    }
     if (!$IsNative)
     {
         Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -PublishArgs "-p:TargetFramework=net10.0" -ExpectedError "NAOTLLVM012"
