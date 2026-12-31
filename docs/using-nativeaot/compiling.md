@@ -162,10 +162,14 @@ A `wasi-wasm` app links with the C library and the linker of a [WASI SDK](prereq
 
 The SDK is the one in `IlcWasiSdkPath`, or else in the `WASI_SDK_PATH` environment variable if it has the chosen version, or else in `WASI_SDK_PATH_<version>`, such as `WASI_SDK_PATH_35`. So two SDKs can be installed side by side, and the same settings work in a container and in CI. Without `IlcWasiSdkVersion`, a preview 1 or 2 app uses the SDK in `WASI_SDK_PATH` whatever its version is, with a warning for a version that is not supported. A preview 3 app uses it only if it is version 35.
 
-When none of these has the SDK, the publish downloads it from the [releases of the WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases), checks its SHA-256 against the one in the package, and keeps it in `.dotnet/wasi-sdk` of the user profile, for all projects. This happens on Windows (x64), Linux (x64 and arm64) and macOS, and only for versions 33 and 35. The archive has 650 MB on Windows and 190 MB on Linux and macOS, and the extracted SDK needs about 1.6 GB of disk space. The cache folder can be deleted at any time: the next publish downloads again. Restore and design-time builds download nothing.
+When none of these has the SDK, the [MSBuild SDK](#create-the-project) restores it from nuget.org, as the package `GerardSmit.NativeAOT.LLVM.WasiSdk.33.<host>` or `.35.<host>`. The download has about 70 MB: the package only has the part that a publish uses. Then all tools are in the NuGet cache, and `dotnet nuget locals global-packages --clear` removes them. The package has no headers for C++. To compile C++ code for the app, install the WASI SDK.
 
-- `IlcWasiSdkDownload=false` turns the download off, for builds without network access. Install the SDK then as above; one that was downloaded before is still used.
-- `IlcWasiSdkCacheDirectory` puts the cache somewhere else.
+Earlier versions of the MSBuild SDK downloaded the complete WASI SDK to `.dotnet/wasi-sdk` in the user profile. That folder can be deleted when no project uses an older version or references the packages itself.
+
+For a project that [references the packages itself](manual-setup.md), the publish downloads the complete SDK from the [releases of the WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases), checks its SHA-256 against the one in the package, and keeps it in `.dotnet/wasi-sdk` of the user profile, for all projects. This happens on Windows (x64), Linux (x64 and arm64) and macOS, and only for versions 33 and 35. The archive has 650 MB on Windows and 190 MB on Linux and macOS, and the extracted SDK needs about 1.6 GB of disk space. The cache folder can be deleted at any time: the next publish downloads again. Restore and design-time builds download nothing.
+
+- `IlcWasiSdkDownload=false` turns both downloads off, for builds without network access. Install the SDK then as above; one that was downloaded before is still used.
+- `IlcWasiSdkCacheDirectory` puts the cache of the second one somewhere else.
 
 ## WASI host services
 

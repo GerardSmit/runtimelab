@@ -109,8 +109,8 @@ For `wasi-wasm`.
 | `WasiAspNetCoreServer` | `false`; `true` with the `GerardSmit.NativeAOT.LLVM.Web` SDK | Makes a component for `wasmtime serve`, see [ASP.NET Core on WASI](aspnetcore-server.md#wasi-hosts). |
 | `IlcWasiSdkVersion` | 33 for `p1` and `p2`, 35 for `p3` | The [WASI SDK](compiling.md#choosing-the-wasi-sdk) to link with: `33` or `35`. |
 | `IlcWasiSdkPath` | the one in `WASI_SDK_PATH` or `WASI_SDK_PATH_<version>` | The folder of an installed WASI SDK. |
-| `IlcWasiSdkDownload` | `true` | `false` never downloads a WASI SDK. |
-| `IlcWasiSdkCacheDirectory` | `.dotnet/wasi-sdk` in the user profile | Where downloaded WASI SDKs are kept. |
+| `IlcWasiSdkDownload` | `true` | `false` never downloads a WASI SDK, or restores its package. |
+| `IlcWasiSdkCacheDirectory` | `.dotnet/wasi-sdk` in the user profile | Where downloaded WASI SDKs are kept, for projects that reference the packages themselves. With the MSBuild SDK, they are in the NuGet cache. |
 
 Items:
 

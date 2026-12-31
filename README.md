@@ -75,7 +75,7 @@ See the [releases](https://github.com/GerardSmit/runtimelab/releases) for the ne
 
 | Runtime identifier | Compile on | Install |
 | --- | --- | --- |
-| `wasi-wasm` | Windows x64, Linux x64 or ARM64, macOS ARM64 | Nothing: the first publish downloads the WASI SDK |
+| `wasi-wasm` | Windows x64, Linux x64 or ARM64, macOS ARM64 | Nothing: the restore gets the WASI SDK |
 | `browser-wasm` | The same | Nothing: the restore gets [Emscripten](docs/using-nativeaot/prerequisites.md#emscripten-sdk). On Linux, Python 3 |
 | `win-x64` | Windows x64 | [Visual Studio C++ tools and clang 22](docs/using-nativeaot/native-targets.md#prerequisites) |
 | `win-x86` | Windows x64 | The same |
