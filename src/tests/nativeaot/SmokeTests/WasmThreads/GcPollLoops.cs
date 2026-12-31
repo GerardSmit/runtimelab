@@ -43,6 +43,8 @@ public static class Program
         Run(nameof(AccessOnSomeIterations), AccessOnSomeIterations, Progress, SetStop);
         Run(nameof(CallOnSomeIterations), CallOnSomeIterations, Progress, SetStop);
         Run(nameof(CallOnSomeIterationsInTry), CallOnSomeIterationsInTry, Progress, SetStop);
+        Run(nameof(ChunksWithoutEnd), ChunksWithoutEnd, Progress, SetStop);
+        Run(nameof(ResetWithoutPoll), ResetWithoutPoll, Progress, SetStop);
 
         // Recursion has no back edges. Each of these calls itself twice, so it
         // runs until stopped without its depth growing, and polls only if the
@@ -61,6 +63,7 @@ public static class Program
         Report(nameof(FindValue), FindsValue(values));
         Report(nameof(VisitWithStep), VisitsWithStep(values));
         Report(nameof(VisitEveryThird), VisitsEveryThird(values));
+        Report(nameof(SumChunks), SumsChunks());
 
         Console.WriteLine(s_failed == 0 ? "All passed" : $"{s_failed} failed");
         return s_failed == 0 ? 100 : 1;
@@ -283,6 +286,178 @@ public static class Program
             {
                 break;
             }
+        }
+        return sum;
+    }
+
+    private static int ChunksWithoutEnd(int[] arr)
+    {
+        s_count = arr.Length;
+        return SumChunksWithoutEnd(arr);
+    }
+
+    // The rows of a chunk count up to a limit, but there is always another chunk after an empty one.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SumChunksWithoutEnd(int[] arr)
+    {
+        int sum = 0;
+        int count = 0;
+        int row = 0;
+        int chunk = 0;
+        int rowsInChunk = s_count;
+        while (true)
+        {
+            if (++row >= count)
+            {
+                do
+                {
+                    count = (++chunk & 1) != 0 ? 0 : rowsInChunk;
+                }
+                while (count == 0);
+                row = 0;
+            }
+            sum += arr[row];
+            s_counter++;
+            if (Volatile.Read(ref s_stop) != 0)
+            {
+                break;
+            }
+        }
+        return sum;
+    }
+
+    private static int ResetWithoutPoll(int[] arr)
+    {
+        s_count = arr.Length;
+        return SumWithReset(arr);
+    }
+
+    // The counter never gets past its limit, and the call is on another path than the one that resets the counter.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SumWithReset(int[] arr)
+    {
+        int sum = 0;
+        int count = s_count;
+        int row = 0;
+        while (true)
+        {
+            if (++row >= count)
+            {
+                row = 0;
+            }
+            else if (s_stop == 2)
+            {
+                sum += SumManyTimes(arr);
+            }
+            sum += row;
+            s_counter++;
+            if (Volatile.Read(ref s_stop) != 0)
+            {
+                break;
+            }
+        }
+        return sum;
+    }
+
+    // Like the query of an entity component system: a ref struct that goes through the rows of several chunks.
+    private ref struct Rows
+    {
+        private readonly ReadOnlySpan<int[]> _chunks;
+        private int _chunk;
+        private int _row;
+        private int _count;
+        private ref int _current;
+
+        public Rows(ReadOnlySpan<int[]> chunks) => _chunks = chunks;
+
+        public readonly Rows GetEnumerator() => this;
+
+        public readonly ref int Current => ref _current;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool MoveNext()
+        {
+            if (++_row < _count)
+            {
+                _current = ref Unsafe.Add(ref _current, 1);
+                return true;
+            }
+            while (_chunk < _chunks.Length)
+            {
+                int[] chunk = _chunks[_chunk++];
+                if (chunk.Length != 0)
+                {
+                    _current = ref chunk[0];
+                    _row = 0;
+                    _count = chunk.Length;
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    // The loop has the only reference to the chunks, while another thread moves objects and reuses the memory of freed ones.
+    private static bool SumsChunks()
+    {
+        bool passed = true;
+        s_stop = 0;
+        s_counter = 0;
+        var collector = new Thread(() =>
+        {
+            // Collect once for each call of SumChunks, at a different moment each time. A thread that collects without
+            // waiting for the others starves them: they can find the next collection each time they wake up.
+            int calls = 0;
+            while (Volatile.Read(ref s_stop) == 0)
+            {
+                if (Progress() == calls)
+                {
+                    Thread.Yield();
+                    continue;
+                }
+                calls = Progress();
+                Thread.SpinWait(calls * 37 % 400);
+                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                for (int i = 0; i < 16; i++)
+                {
+                    int[] other = new int[(i % 2 + 1) * 5000];
+                    other.AsSpan().Fill(1000);
+                    GC.KeepAlive(other);
+                }
+            }
+        });
+        collector.Start();
+        for (int i = 0; (i < 2000) && passed; i++)
+        {
+            passed = SumChunks(MakeChunks()) == 5000L * (1 + 4 + 7 + 2 * (2 + 5 + 8));
+        }
+        s_stop = 1;
+        collector.Join();
+        return passed;
+    }
+
+    // Not a part of the caller, which would keep the chunks alive.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int[][] MakeChunks()
+    {
+        int[][] chunks = new int[10][];
+        for (int i = 0; i < chunks.Length; i++)
+        {
+            chunks[i] = new int[i % 3 * 5000];
+            chunks[i].AsSpan().Fill(i);
+        }
+        Volatile.Write(ref s_counter, s_counter + 1);
+        return chunks;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long SumChunks(int[][] chunks)
+    {
+        long sum = 0;
+        foreach (ref int value in new Rows(chunks))
+        {
+            sum += value;
+            value = -1;
         }
         return sum;
     }

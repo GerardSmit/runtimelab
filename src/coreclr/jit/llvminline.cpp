@@ -1076,7 +1076,11 @@ void SingleThreadedCompilationContext::InlineInterfaceDispatch()
 //
 // Arguments:
 //    loop    - A loop with an inner loop
+//    loops   - The loops of its function
 //    domTree - The dominator tree of its function
+//
+// Return Value:
+//    The block that the first such test goes to for the next row of the run, or null if the loop has no such test.
 //
 // Notes:
 //    A loop over rows that are stored in chunks is one loop: "if (++row < count) { ... } else { find the next chunk;
@@ -1084,13 +1088,18 @@ void SingleThreadedCompilationContext::InlineInterfaceDispatch()
 //    loop that finds the next chunk much hotter than the path from row to row. Its values then get the registers, and
 //    those of the rows go to the stack and back on every iteration.
 //    The test is the end of a loop over the rows of one chunk: one path steps the counter, and the other one resets it.
+//    A filter on the rows can have a counter of its own, which it steps after the test for the next chunk. A new chunk
+//    resets that one as well.
 //
-static void weightRowCounters(llvm::Loop* loop, const llvm::DominatorTree& domTree)
+static llvm::BasicBlock* weightRowCounters(llvm::Loop*                loop,
+                                           const llvm::LoopInfo&      loops,
+                                           const llvm::DominatorTree& domTree)
 {
     // More than the number of iterations that the weights of "AlignTightLoops" give a loop on the other path.
     const uint32_t ROW_WEIGHT = 4096;
 
-    llvm::BasicBlock* header = loop->getHeader();
+    llvm::BasicBlock* nextRow = nullptr;
+    llvm::SmallVector<llvm::BasicBlockEdge, 2> runEnds;
     for (llvm::BasicBlock* block : loop->blocks())
     {
         auto* branch = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
@@ -1117,7 +1126,7 @@ static void weightRowCounters(llvm::Loop* loop, const llvm::DominatorTree& domTr
                 continue;
             }
             auto* start = llvm::dyn_cast<llvm::PHINode>(step->getOperand(0));
-            if ((start == nullptr) || (start->getParent() != header))
+            if ((start == nullptr) || (loops.getLoopFor(start->getParent()) != loop))
             {
                 continue;
             }
@@ -1156,7 +1165,10 @@ static void weightRowCounters(llvm::Loop* loop, const llvm::DominatorTree& domTr
                         resets[j] |= isAfter[j] && (value != counter);
                         steps[j] |= isAfter[j] && (value == counter);
                     }
-                    isRun &= isAfter[0] || isAfter[1] || (value == counter);
+                    isRun &= isAfter[0] || isAfter[1] || (value == counter) ||
+                             llvm::any_of(runEnds, [&](const llvm::BasicBlockEdge& runEnd) {
+                                 return domTree.dominates(runEnd, use);
+                             });
                 }
             }
 
@@ -1165,10 +1177,86 @@ static void weightRowCounters(llvm::Loop* loop, const llvm::DominatorTree& domTr
                 uint32_t weights[] = {resets[0] ? 1u : ROW_WEIGHT, resets[0] ? ROW_WEIGHT : 1u};
                 branch->setMetadata(llvm::LLVMContext::MD_prof,
                                     llvm::MDBuilder(branch->getContext()).createBranchWeights(weights));
+                nextRow = (nextRow == nullptr) ? branch->getSuccessor(resets[0] ? 1 : 0) : nextRow;
+                runEnds.push_back(edges[resets[0] ? 0 : 1]);
                 break;
             }
         }
     }
+    return nextRow;
+}
+
+//------------------------------------------------------------------------
+// hasShortRowPaths: Does a loop over rows do most of its work for a row on paths that only some rows take?
+//
+// Arguments:
+//    loop    - The loop over rows
+//    nextRow - The block that "weightRowCounters" returned for it
+//    loops   - The loops of its function
+//    domTree - The dominator tree of its function
+//
+static bool hasShortRowPaths(llvm::Loop*                loop,
+                             llvm::BasicBlock*          nextRow,
+                             const llvm::LoopInfo&      loops,
+                             const llvm::DominatorTree& domTree)
+{
+    // Find the blocks from the test of the counter to the next iteration, and the last one that every row gets to.
+    llvm::BasicBlock* header = loop->getHeader();
+    llvm::BasicBlock* last   = nullptr;
+    llvm::SmallPtrSet<llvm::BasicBlock*, 16> visited{nextRow};
+    llvm::SmallVector<llvm::BasicBlock*, 16> worklist{nextRow};
+    while (!worklist.empty())
+    {
+        llvm::BasicBlock* block = worklist.pop_back_val();
+        if (loops.getLoopFor(block) != loop)
+        {
+            return false;
+        }
+        for (llvm::BasicBlock* successor : llvm::successors(block))
+        {
+            if (successor == header)
+            {
+                last = (last == nullptr) ? block : domTree.findNearestCommonDominator(last, block);
+            }
+            else if (loop->contains(successor) && visited.insert(successor).second)
+            {
+                worklist.push_back(successor);
+            }
+        }
+    }
+    if (last == nullptr)
+    {
+        return false;
+    }
+
+    unsigned everyRow = 0;
+    unsigned someRows = 0;
+    for (llvm::BasicBlock* block : loop->blocks())
+    {
+        bool isEveryRow = domTree.dominates(block, last);
+        if (!isEveryRow && !visited.contains(block))
+        {
+            continue;
+        }
+
+        bool     hasCall      = false;
+        unsigned instructions = 0;
+        for (llvm::Instruction& inst : *block)
+        {
+            auto* call = llvm::dyn_cast<llvm::CallBase>(&inst);
+            hasCall |= (call != nullptr) && !llvm::isa<llvm::IntrinsicInst>(call) && !call->isInlineAsm();
+            instructions += !llvm::isa<llvm::PHINode, llvm::GetElementPtrInst, llvm::CastInst>(inst);
+        }
+        if (isEveryRow)
+        {
+            everyRow += instructions;
+        }
+        else if (!hasCall)
+        {
+            someRows += instructions;
+        }
+    }
+    return someRows >= everyRow;
 }
 
 //------------------------------------------------------------------------
@@ -1180,7 +1268,8 @@ static void weightRowCounters(llvm::Loop* loop, const llvm::DominatorTree& domTr
 //    most 16 bytes, and not always. The JIT of the CLR aligns hot loops to 32 bytes for the same reason. Loops
 //    with a call on every iteration run for longer than the fetch of their instructions.
 //    A loop of a few instructions can also take up to 70% longer if it crosses a cache line of 64 bytes, which 32
-//    bytes leave to chance. Only loops that fit in a line are worth the padding to its start.
+//    bytes leave to chance. Only loops that fit in a line are worth the padding to its start, and loops over rows
+//    whose work is on several short paths: a row takes up to 50% longer if its path crosses into another line.
 //
 void SingleThreadedCompilationContext::AlignTightLoops()
 {
@@ -1201,6 +1290,11 @@ void SingleThreadedCompilationContext::AlignTightLoops()
     };
     llvm::MDNode* alignment = createAlignment(32);
     llvm::MDNode* shortAlignment = createAlignment(64);
+    auto setAlignment = [&context](llvm::Loop* loop, llvm::MDNode* bytes) {
+        llvm::MDNode* loopId = llvm::MDNode::getDistinct(context, {nullptr, bytes});
+        loopId->replaceOperandWith(0, loopId);
+        loop->setLoopID(loopId);
+    };
 
     for (Function& function : Module)
     {
@@ -1215,7 +1309,12 @@ void SingleThreadedCompilationContext::AlignTightLoops()
         {
             if (!loop->isInnermost())
             {
-                weightRowCounters(loop, domTree);
+                llvm::BasicBlock* nextRow = weightRowCounters(loop, loops, domTree);
+                if ((nextRow != nullptr) && isX86 && !function.hasOptSize() && (loop->getLoopID() == nullptr) &&
+                    hasShortRowPaths(loop, nextRow, loops, domTree))
+                {
+                    setAlignment(loop, shortAlignment);
+                }
                 continue;
             }
             if (loop->getLoopID() != nullptr)
@@ -1255,11 +1354,7 @@ void SingleThreadedCompilationContext::AlignTightLoops()
             if (isX86)
             {
                 bool isShort = (instructions <= 16) && !function.hasOptSize();
-                llvm::MDNode* loopId =
-                    llvm::MDNode::getDistinct(context, {nullptr, isShort ? shortAlignment : alignment});
-                loopId->replaceOperandWith(0, loopId);
-                llvm::Instruction* branch = latch->getTerminator();
-                branch->setMetadata(llvm::LLVMContext::MD_loop, loopId);
+                setAlignment(loop, isShort ? shortAlignment : alignment);
             }
 
             // LLVM only pads the entry of a loop that it expects to run for some time, unlike the loop "align"

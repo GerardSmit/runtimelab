@@ -2,7 +2,9 @@
 # Licensed to the .NET Foundation under one or more agreements.
 # The .NET Foundation licenses this file to you under the MIT license.
 
-"""Check that a small loop bounded by a byte and a loop over an enumerator need no GC poll, and a loop bounded by an int does."""
+"""Check that a small loop bounded by a byte and a loop over an enumerator need no GC poll, a loop bounded by an int does,
+an enumerator that goes through several arrays only polls between them, and a loop around a bounded loop
+does not make that one poll. Also check the weights and the alignment of the loops over such an enumerator."""
 
 import argparse
 from pathlib import Path
@@ -20,7 +22,7 @@ using System.Runtime.Intrinsics.X86;
 
 unsafe class PollCheck
 {
-    static int Main() { byte* p = stackalloc byte[512]; Bounded(p); Unbounded(p, Environment.TickCount); return p[320] + Foreach(new Items(new int[] { 1 })); }
+    static int Main() { byte* p = stackalloc byte[512]; Bounded(p); Unbounded(p, Environment.TickCount); return p[320] + Foreach(new Items(new int[] { 1 })) + ForeachRow(new Rows(new int[2][])) + Nested(new int[9], p[1]) + ForeachFiltered(new Filtered(new int[2][], new int[2][])) + ForeachPaths(new Rows(new int[2][]), new int[2]); }
 
     // At most 255 iterations of a leaf body: the trap flag probe is redundant.
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -76,6 +78,149 @@ unsafe class PollCheck
             sum += value;
         return sum;
     }
+
+    // Like the rows of a query, which are in several arrays. Some of them can be empty.
+    ref struct Rows
+    {
+        readonly int[][] _chunks;
+        int _chunk, _row, _count;
+        ref int _current;
+
+        public Rows(int[][] chunks) => _chunks = chunks;
+        public readonly Rows GetEnumerator() => this;
+        public readonly int Current => _current;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool MoveNext()
+        {
+            if (++_row < _count)
+            {
+                _current = ref Unsafe.Add(ref _current, 1);
+                return true;
+            }
+            while (_chunk < _chunks.Length)
+            {
+                int[] chunk = _chunks[_chunk++];
+                if (chunk.Length != 0)
+                {
+                    _current = ref chunk[0];
+                    _row = 0;
+                    _count = chunk.Length;
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    // The rows of one array end by themselves, so only the way to the next array needs a poll.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int ForeachRow(Rows rows)
+    {
+        int product = 1;
+        foreach (int value in rows)
+            product *= value;
+        return product;
+    }
+
+    // The filter has a counter of its own, for the rows of its own arrays. It starts again with every array of rows.
+    ref struct Filtered
+    {
+        readonly int[][] _chunks, _marks;
+        int _chunk, _row, _count, _array, _index, _length;
+        ref int _current, _mark;
+
+        public Filtered(int[][] chunks, int[][] marks) { _chunks = chunks; _marks = marks; }
+        public readonly Filtered GetEnumerator() => this;
+        public readonly int Current => _current;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool MoveNext()
+        {
+            while (true)
+            {
+                if (++_row < _count)
+                {
+                    _current = ref Unsafe.Add(ref _current, 1);
+                }
+                else
+                {
+                    int[] chunk;
+                    do
+                    {
+                        if (_chunk >= _chunks.Length)
+                            return false;
+                        chunk = _chunks[_chunk++];
+                    }
+                    while (chunk.Length == 0);
+                    _current = ref chunk[0];
+                    _row = 0;
+                    _count = chunk.Length;
+                    _index = -1;
+                    _length = -1;
+                }
+                if (++_index < _length)
+                {
+                    _mark = ref Unsafe.Add(ref _mark, 1);
+                }
+                else
+                {
+                    int[] marks = _marks[_array++];
+                    _mark = ref marks[0];
+                    _index = 0;
+                    _length = marks.Length;
+                }
+                if (_mark != 0)
+                    return true;
+            }
+        }
+    }
+
+    // Both counters nearly always go on with the next row.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int ForeachFiltered(Filtered rows)
+    {
+        int product = 1;
+        foreach (int value in rows)
+            product *= value;
+        return product;
+    }
+
+    // Most of the work for a row is on one of two paths.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int ForeachPaths(Rows rows, int[] totals)
+    {
+        ref int total = ref totals[0];
+        foreach (int value in rows)
+        {
+            if ((value & 1) != 0)
+            {
+                total = (total ^ value) * 31 + (total >> 3);
+                Unsafe.Add(ref total, 1) += value * 7 ^ total;
+            }
+            else
+            {
+                Unsafe.Add(ref total, 2) = (Unsafe.Add(ref total, 2) - value) * 13 ^ (total << 2);
+                Unsafe.Add(ref total, 3) ^= value + total * 5;
+            }
+        }
+        return total;
+    }
+
+    // Only the outer loop may poll. The inner loop is skipped if the array is empty, so not every iteration gets to it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int Nested(int[] values, int count)
+    {
+        int result = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int sum = 0;
+            for (int j = 0; j < values.Length; j++)
+                sum += values[j];
+            result = result * 31 + sum;
+        }
+        return result;
+    }
 }
 """
 
@@ -85,6 +230,12 @@ def body(ir, name):
     if not match:
         raise RuntimeError(f"{name} is missing from the LLVM output")
     return match.group(1)
+
+
+def metadata(ir, text, kind):
+    """The definitions of the metadata of a kind that is attached to the instructions in the text."""
+    return [re.search(rf"^!{number} = (.*)$", ir, re.MULTILINE).group(1)
+            for number in re.findall(rf"{kind} !(\d+)", text)]
 
 
 def main():
@@ -125,6 +276,28 @@ def main():
         foreach = body(ir, "Foreach")
         if "RhpGcPoll" in foreach or "RhpTrapThreads" in foreach:
             raise RuntimeError("The loop over an enumerator polls for GC suspension:\n" + foreach)
+        rows = body(ir, "ForeachRow")
+        blocks = re.split(r"\n(?=[\w.$-]+:)", rows)
+        row = next(block for block in blocks if " mul " in block)
+        header = re.search(r"br label %([\w.$-]+)", row)
+        header = next((block for block in blocks if header and block.startswith(header.group(1) + ":")), "")
+        if rows.count("load volatile i32, ptr @RhpTrapThreads") != 1 or "RhpTrapThreads" in row + header or not header:
+            raise RuntimeError("The enumerator does not only poll between two arrays:\n" + rows)
+        nested = body(ir, "Nested")
+        inner = [block for block in re.split(r"\n(?=[\w.$-]+:)", nested)
+                 if re.search(rf"^  br .*label %{re.escape(block.split(':')[0])}\b", block, re.MULTILINE)]
+        if nested.count("load volatile i32, ptr @RhpTrapThreads") != 1 or len(inner) != 1 or "RhpTrapThreads" in inner[0]:
+            raise RuntimeError("Not only the outer loop polls:\n" + nested)
+        for name, count in ("ForeachRow", 1), ("ForeachFiltered", 2):
+            weights = [weight for weight in metadata(ir, body(ir, name), "!prof") if "i32 1, i32 4096" in weight]
+            if len(weights) != count:
+                raise RuntimeError(f"{len(weights)} instead of {count} tests go on with the next row:\n" + body(ir, name))
+        # The short loop that looks for the next array starts at a line as well.
+        for name, count in ("ForeachRow", 1), ("ForeachPaths", 2):
+            loops = {loop for loop in metadata(ir, body(ir, name), "!llvm.loop")
+                     if any('"llvm.loop.align", i32 64' in size for size in metadata(ir, loop, ","))}
+            if len(loops) != count:
+                raise RuntimeError(f"{len(loops)} instead of {count} loops start at a line:\n" + body(ir, name))
         if "RhpGcPoll" not in unbounded or "RhpTrapThreads" not in unbounded:
             raise RuntimeError("The loop bounded by an int lost its GC poll:\n" + unbounded)
     print("Verified the GC poll of bounded and unbounded loops")
