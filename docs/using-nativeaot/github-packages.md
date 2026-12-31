@@ -16,6 +16,7 @@ The following packages are published, all with the same version. Each one except
 | `GerardSmit.NativeAOT.LLVM.Runtime.browser-wasm`, `.wasi-wasm` | The runtime and framework libraries for WebAssembly |
 | `GerardSmit.NativeAOT.LLVM.Runtime.multithread.browser-wasm`, `.multithread.wasi-wasm` | The same for [threaded apps](#managed-threads-on-webassembly) |
 | `GerardSmit.NativeAOT.LLVM.Runtime.win-x86` | The runtime for `win-x86`, only in releases |
+| `GerardSmit.NativeAOT.LLVM.Runtime.nds`, `.3ds`, `.gamecube`, `.wii`, `.wiiu`, `.psp`, `.vita` | The runtime for [consoles](consoles.md), only in releases |
 | `GerardSmit.NativeAOT.LLVM.AspNetCore` | Optional [ASP.NET Core servers](aspnetcore-server.md) for WebAssembly hosts |
 | `GerardSmit.NativeAOT.LLVM.Wasi` | Optional [WASI host services](compiling.md#wasi-host-services) |
 

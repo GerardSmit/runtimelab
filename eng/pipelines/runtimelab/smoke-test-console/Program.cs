@@ -1,0 +1,46 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+
+if (args.Length != 0)
+{
+    return 1;
+}
+
+#if CONSOLE_NDS
+Console.WriteLine("Hello from C# on the DS");
+#else
+Console.WriteLine("Hello from C#");
+#endif
+#if CONSOLE
+Console.WriteLine(Marshal.PtrToStringUTF8(GetGreeting()));
+#endif
+
+int caught = 0;
+try
+{
+    throw new InvalidOperationException();
+}
+catch (InvalidOperationException)
+{
+    caught++;
+}
+
+List<string> words = ["one", "two", "three"];
+long product = words.Select(word => (long)word.Length * 1_000_000_007L).Aggregate(1L, (a, b) => unchecked(a * b));
+GC.Collect();
+
+bool passed = caught == 1 && product == unchecked(45L * 1_000_000_007L * 1_000_000_007L * 1_000_000_007L);
+Console.WriteLine(passed ? "PASSED" : "FAILED");
+// The line that eng/embedded/emulator/run.sh waits for.
+Console.WriteLine($"PackageSmoke exit {(passed ? 100 : 1)}");
+return passed ? 100 : 1;
+
+#if CONSOLE
+[DllImport("__Internal", EntryPoint = "get_greeting")]
+static extern nint GetGreeting();
+#endif

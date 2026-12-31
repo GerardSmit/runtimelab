@@ -2283,6 +2283,7 @@ jobs:
         with:
           fetch-depth: 1
           sparse-checkout: |
+            eng/embedded
             eng/pipelines/runtimelab
             src/coreclr/nativeaot/Sdk
 
@@ -2376,7 +2377,10 @@ jobs:
       # The same packages with the ids for nuget.org, and the MSBuild SDKs that reference them.
       - name: Create the SDK packages
         shell: pwsh
-        run: ./eng/pipelines/runtimelab/create-sdk-packages.ps1 -PackagesPath packages -OutputPath sdk-packages
+        run: |
+          # Only the releases have the consoles.
+          New-Item -ItemType Directory -Force downloads/consoles | Out-Null
+          ./eng/pipelines/runtimelab/create-sdk-packages.ps1 -PackagesPath packages -ConsoleSdksPath downloads/consoles -OutputPath sdk-packages
 
       - name: Push to GitHub Packages
         env:

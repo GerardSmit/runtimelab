@@ -1,0 +1,26 @@
+<!-- An app for a console, for eng/embedded/test-console-app.sh, which fills in the version. -->
+<Project Sdk="GerardSmit.NativeAOT.LLVM/{VERSION}">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ConsoleTitle>Smoke test</ConsoleTitle>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <NativeSource Include="native/greeting.c" />
+    <NativeIncludePath Include="native/include dir" />
+  </ItemGroup>
+
+  <!-- A library whose functions the C code of the project calls, as a game does. -->
+  <PropertyGroup Condition="'$(OwnHost)' == 'true'">
+    <OutputType>Library</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(OwnHost)' == 'true'">
+    <Compile Remove="Program.cs" />
+    <Compile Include="Game.cs" />
+    <NativeSource Include="native/main.c" CompileArgs="-DEXPECTED=42" />
+  </ItemGroup>
+</Project>
