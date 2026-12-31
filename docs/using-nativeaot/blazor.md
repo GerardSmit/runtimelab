@@ -8,6 +8,29 @@ In a project of the Blazor WebAssembly template, replace the SDK. The rest of th
 
 The Blazor smoke test (`eng/pipelines/runtimelab/smoke-test-blazor`) publishes the project template with the packages and drives it in a headless Chrome. It covers rendering, routing, events, an HTTP fetch, `IJSRuntime` calls in both directions (static and instance `[JSInvokable]` methods, `DotNetObjectReference`), forms with validation, route and query string parameters, cascading values, generic components, JavaScript initializers (`lib.module.js`), localization with satellite assemblies, and the service worker assets manifest (`ServiceWorkerAssetsManifest`) of the PWA template. Server-side rendering is covered by `smoke-test-ssr`.
 
+## JSON
+
+All pages of the template work as they are, also the weather page, which reads JSON with `GetFromJsonAsync<WeatherForecast[]>`. The publish warns about that call (`IL3050`), and the warning is worth a look: this kind of JSON uses reflection, and it only works for types whose code the compiler has seen. The normal Blazor publish has no such warning, because its runtime can interpret the code that is missing.
+
+A class with a parameterless constructor and properties that can be set works, as in the template. A `record` with parameters, or another type that gets its values through its constructor, can fail: the page shows its error bar, and the console says "is missing native code or metadata". A source generated `JsonSerializerContext` works for these types too, and removes the warning. Put the type and the context in a `.cs` file, because the source generator does not see types in `.razor` files:
+
+```csharp
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+public record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary);
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(WeatherForecast[]))]
+internal partial class AppJsonContext : JsonSerializerContext;
+```
+
+```csharp
+forecasts = await Http.GetFromJsonAsync("sample-data/weather.json", AppJsonContext.Default.WeatherForecastArray);
+```
+
+The publish also has a warning `IL3053` for each of the four Blazor libraries. The app can't change those. They are about the same kind of JSON: in calls to and from JavaScript (see [limitations](#limitations)), in persisted state and in the parameters of components that a server prerenders.
+
 ## Blazor Web App
 
 The client project of a Blazor Web App (`InteractiveWebAssembly` render mode) is compiled with NativeAOT-LLVM like any other Blazor WebAssembly project: use the SDK in the client project. The server project is a regular ASP.NET Core project (`Microsoft.NET.Sdk.Web`) that runs on the .NET of the host. It references the client project, so the files of the compiled client (the loader, the WebAssembly module) are published as static web assets of the server, and nothing else is needed on the server.
