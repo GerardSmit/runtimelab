@@ -2291,6 +2291,8 @@ jobs:
           name: wasi-sdk-packages
           path: toolchain-packages/*.nupkg
           if-no-files-found: ignore
+          # For a run of all jobs again.
+          overwrite: true
           compression-level: 0
           retention-days: 7
 

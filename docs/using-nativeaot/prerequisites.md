@@ -6,7 +6,7 @@ The following pre-requisites need to be installed for building .NET projects wit
 
 Only needed when targeting `browser-wasm`. With the [MSBuild SDK](compiling.md#create-the-project), there is nothing to install: the restore gets Emscripten from nuget.org when the environment variable `EMSDK` is not set.
 
-* These are the packages `Microsoft.NET.Runtime.Emscripten.*` that the `wasm-tools` workload of .NET uses too, in the version that we test against. The download has about 390 MB on Windows, 285 MB on Linux and 350 MB on macOS. NuGet keeps them in its package folder for all projects.
+* These are the packages `Microsoft.NET.Runtime.Emscripten.*` that the `wasm-tools` workload of .NET uses too, in the version that we test against. The download has about 390 MB on Windows, 285 MB on Linux and 350 MB on macOS. They take 1.5 GB on disk on Windows, and NuGet keeps them in its package folder for all projects.
 * On Linux, Emscripten needs `python3`, for example from `sudo apt-get install python3`. The packages for Windows and macOS bring Python.
 * Only a restore for `browser-wasm` gets them. In a Blazor project, which is always for the browser, only `dotnet publish` does, so that `dotnet build` and `dotnet run` stay quick. To publish there with `--no-restore`, restore with `-p:IlcEmscriptenDownload=true` first, or else the publish stops with the error `NAOTLLVM015`.
 * Blazor, `DotNetJsApi` and `WasmEnableThreads` need nothing else.

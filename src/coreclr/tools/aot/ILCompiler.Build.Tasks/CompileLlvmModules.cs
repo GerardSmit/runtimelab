@@ -33,6 +33,9 @@ namespace Build.Tasks
         /// <summary>Environment variables for the compiler, as "name=value".</summary>
         public string[] EnvironmentVariables { get; set; }
 
+        // The start of what clang prints on each system when it crashes. The exit codes differ.
+        private const string CrashMessage = "PLEASE submit a bug report";
+
         public void Cancel() => _cancellation.Cancel();
 
         public override bool Execute()
@@ -68,34 +71,20 @@ namespace Build.Tasks
                     // no partial object behind that a later build takes for an up-to-date one.
                     string objectPath = module.GetMetadata("NativeObject");
                     string temporaryPath = objectPath + ".tmp";
-                    var startInfo = new ProcessStartInfo(compiler)
-                    {
-                        Arguments = $"\"{module.ItemSpec}\" -o \"{temporaryPath}\" {Arguments}",
-                        UseShellExecute = false,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        CreateNoWindow = true,
-                    };
-                    foreach (KeyValuePair<string, string> variable in environment)
-                    {
-                        startInfo.Environment[variable.Key] = variable.Value;
-                    }
-
-                    var output = new StringBuilder();
+                    string arguments = $"\"{module.ItemSpec}\" -o \"{temporaryPath}\" {Arguments}";
                     try
                     {
-                        using Process process = Process.Start(startInfo);
-                        using CancellationTokenRegistration registration = _cancellation.Token.Register(() =>
+                        exitCodes[index] = RunCompiler(compiler, arguments, environment, out outputs[index]);
+
+                        // TODO-LLVM: compiles a module again with "-O1" when clang crashed; remove once the clang of Emscripten and
+                        // of the WASI SDK compiles all modules with the standard exception instructions. See issue #840.
+                        if (exitCodes[index] != 0 && !_cancellation.IsCancellationRequested && outputs[index].Contains(CrashMessage) &&
+                            RunCompiler(compiler, $"{arguments} -O1", environment, out string retryOutput) == 0)
                         {
-                            try { process.Kill(); } catch (Exception) { }
-                        });
-                        process.OutputDataReceived += (_, e) => { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
-                        process.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
-                        process.BeginOutputReadLine();
-                        process.BeginErrorReadLine();
-                        process.WaitForExit();
-                        exitCodes[index] = process.ExitCode;
-                        outputs[index] = output.ToString();
+                            exitCodes[index] = 0;
+                            outputs[index] = $"clang crashed on this module, so it is compiled with -O1.{Environment.NewLine}{retryOutput}";
+                        }
+
                         if (exitCodes[index] == 0 && !_cancellation.IsCancellationRequested)
                         {
                             File.Delete(objectPath);
@@ -136,6 +125,36 @@ namespace Build.Tasks
             }
 
             return success;
+        }
+
+        private int RunCompiler(string compiler, string arguments, List<KeyValuePair<string, string>> environment, out string output)
+        {
+            var startInfo = new ProcessStartInfo(compiler)
+            {
+                Arguments = arguments,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            foreach (KeyValuePair<string, string> variable in environment)
+            {
+                startInfo.Environment[variable.Key] = variable.Value;
+            }
+
+            var lines = new StringBuilder();
+            using Process process = Process.Start(startInfo);
+            using CancellationTokenRegistration registration = _cancellation.Token.Register(() =>
+            {
+                try { process.Kill(); } catch (Exception) { }
+            });
+            process.OutputDataReceived += (_, e) => { if (e.Data != null) lock (lines) lines.AppendLine(e.Data); };
+            process.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (lines) lines.AppendLine(e.Data); };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            process.WaitForExit();
+            output = lines.ToString();
+            return process.ExitCode;
         }
     }
 }
