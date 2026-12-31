@@ -29,6 +29,7 @@
 #   native-windows          after host-windows: the win-x64 native LLVM runtime packages and smoke tests;
 #                           on pull requests only when the native LLVM code changed (see build-id)
 #   native-linux            after host-linux: the same for linux-x64
+#   wasi-sdk-packages       the packages with the WASI SDKs, those that are not published yet
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests);
 #                           for a tag also the GitHub release
 #   publish-nuget-org       after publish, for a tag, when the repository variable NUGET_ORG_PUBLISH is "true"
@@ -2258,16 +2259,51 @@ jobs:
     if: github.ref_type == 'tag'
     uses: ./.github/workflows/nativeaot-llvm-embedded.yml
 
+  # NAOT-LLVM: the packages with the WASI SDKs, which the MSBuild SDKs restore. Their versions are not those of a release, so this
+  # only makes the ones that are not published yet.
+  wasi-sdk-packages:
+    name: Packages of the WASI SDKs
+    needs: build-id
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            eng/pipelines/runtimelab
+            eng/wasm
+
+      - name: Create the missing packages
+        shell: pwsh
+        env:
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          ./eng/pipelines/runtimelab/create-wasi-sdk-packages.ps1 -OutputPath toolchain-packages -ArchivesPath "$env:RUNNER_TEMP/toolchains"
+          -DeleteArchives -MissingIn ($env:GITHUB_REF_TYPE -eq 'tag' ? 'nuget.org' : 'github')
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasi-sdk-packages
+          path: toolchain-packages/*.nupkg
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 7
+
   publish:
     name: Publish to GitHub Packages
-    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, native-windows, native-windows-x86-packages, native-linux, smoke-windows, smoke-linux, consoles]
+    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, native-windows, native-windows-x86-packages, native-linux, smoke-windows, smoke-linux, consoles, wasi-sdk-packages]
     # The Linux host package is optional for nightly builds: publish the rest even if its build or tests failed
     # or were skipped. A release has to be complete.
     if: >-
       always() &&
       needs.target-wasi-threads.result == 'success' && needs.target-browser-threads.result == 'success' &&
       needs.target.result == 'success' && needs.host-windows.result == 'success' && needs.smoke-windows.result == 'success' &&
-      needs.native-windows.result == 'success' &&
+      needs.native-windows.result == 'success' && needs.wasi-sdk-packages.result == 'success' &&
       (github.ref_type != 'tag' || (needs.native-windows-x86-packages.result == 'success' && needs.smoke-linux.result == 'success' && needs.native-linux.result == 'success' && needs.consoles.result == 'success')) &&
       ((github.event_name == 'push' && (github.ref == 'refs/heads/feature/NativeAOT-LLVM' || github.ref_type == 'tag')) ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
@@ -2285,6 +2321,7 @@ jobs:
           sparse-checkout: |
             eng/embedded
             eng/pipelines/runtimelab
+            eng/wasm
             src/coreclr/nativeaot/Sdk
 
       - name: Download the target packages
@@ -2334,6 +2371,14 @@ jobs:
         with:
           pattern: console-sdk-*
           path: downloads/consoles
+          merge-multiple: true
+
+      # NAOT-LLVM: nothing when they are all published.
+      - name: Download the missing packages of the WASI SDKs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wasi-sdk-packages
+          path: toolchain-packages
           merge-multiple: true
 
       # Exactly one copy of every package: the build integration package comes from the Windows host job.
@@ -2386,19 +2431,27 @@ jobs:
         env:
           NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for package in packages/*.nupkg sdk-packages/*.nupkg; do
+          shopt -s nullglob
+          for package in packages/*.nupkg toolchain-packages/*.nupkg sdk-packages/*.nupkg; do
             dotnet nuget push "$package" \
               --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
               --api-key "$NUGET_AUTH_TOKEN" \
               --skip-duplicate
           done
 
+      - name: Collect the packages for nuget.org
+        if: github.ref_type == 'tag'
+        run: |
+          shopt -s nullglob
+          mkdir nuget-org
+          cp sdk-packages/*.nupkg toolchain-packages/*.nupkg nuget-org/
+
       - name: Upload the packages for nuget.org
         if: github.ref_type == 'tag'
         uses: actions/upload-artifact@v4
         with:
           name: nuget-org
-          path: sdk-packages/*.nupkg
+          path: nuget-org/*.nupkg
           if-no-files-found: error
           retention-days: 14
           overwrite: true

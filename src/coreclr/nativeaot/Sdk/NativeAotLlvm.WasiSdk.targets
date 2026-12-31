@@ -1,0 +1,32 @@
+<!-- Gets the WASI SDK for wasi-wasm from the packages GerardSmit.NativeAOT.LLVM.WasiSdk.*, unless one is installed. The compiler
+     package chooses the version and looks for an installed one when it links (_FindWasiSdk). The restore comes before that, so
+     the same rules are here. See docs/using-nativeaot/compiling.md. -->
+<Project>
+  <PropertyGroup>
+    <_WasiSdkPackageMajor Condition="'$(IlcWasiSdkVersion)' != ''">$(IlcWasiSdkVersion.Split('.')[0])</_WasiSdkPackageMajor>
+    <_WasiSdkPackageMajor Condition="'$(_WasiSdkPackageMajor)' == '' and '$(WasiVersion)' == 'p3'">35</_WasiSdkPackageMajor>
+    <_WasiSdkPackageMajor Condition="'$(_WasiSdkPackageMajor)' == ''">33</_WasiSdkPackageMajor>
+    <_WasiSdkPackageVersion Condition="'$(_WasiSdkPackageMajor)' == '33'">$(NativeAotLlvmWasiSdk33PackageVersion)</_WasiSdkPackageVersion>
+    <_WasiSdkPackageVersion Condition="'$(_WasiSdkPackageMajor)' == '35'">$(NativeAotLlvmWasiSdk35PackageVersion)</_WasiSdkPackageVersion>
+    <_WasiSdkPackageId>GerardSmit.NativeAOT.LLVM.WasiSdk.$(_WasiSdkPackageMajor).$(_NativeAotLlvmHost)</_WasiSdkPackageId>
+
+    <_WasiSdkInstalledMajor Condition="'$(WASI_SDK_PATH)' != '' and Exists('$(WASI_SDK_PATH)/VERSION')">$([System.IO.File]::ReadAllText('$(WASI_SDK_PATH)/VERSION').Split()[0].Split('.')[0])</_WasiSdkInstalledMajor>
+    <_WasiSdkVersionedVariable>$([System.Environment]::GetEnvironmentVariable('WASI_SDK_PATH_$(_WasiSdkPackageMajor)'))</_WasiSdkVersionedVariable>
+    <_WasiSdkIsInstalled Condition="'$(IlcWasiSdkPath)' != '' or '$(_WasiSdkInstalledMajor)' == '$(_WasiSdkPackageMajor)' or '$(_WasiSdkVersionedVariable)' != ''">true</_WasiSdkIsInstalled>
+    <_WasiSdkIsInstalled Condition="'$(WASI_SDK_PATH)' != '' and '$(IlcWasiSdkVersion)' == '' and '$(_WasiSdkPackageMajor)' == '33'">true</_WasiSdkIsInstalled>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_WasiSdkIsInstalled)' != 'true' and '$(_WasiSdkPackageVersion)' != '' and '$(IlcWasiSdkDownload)' != 'false'">
+    <PackageDownload Include="$(_WasiSdkPackageId)" Version="[$(_WasiSdkPackageVersion)]" />
+  </ItemGroup>
+
+  <!-- Before the download of the compiler package, which has a folder of its own. -->
+  <Target Name="_FindWasiSdkPackage" AfterTargets="_FindWasiSdk" Condition="'$(_WasiSdkPath)' == '' and '$(_WasiSdkPackageVersion)' != ''">
+    <PropertyGroup>
+      <_WasiSdkPackagePath>$([MSBuild]::NormalizePath('$(NuGetPackageRoot)', '$(_WasiSdkPackageId.ToLowerInvariant())', '$(_WasiSdkPackageVersion)', 'tools'))</_WasiSdkPackagePath>
+      <_WasiSdkPath Condition="Exists('$(_WasiSdkPackagePath)')">$(_WasiSdkPackagePath)</_WasiSdkPath>
+    </PropertyGroup>
+    <Error Code="NAOTLLVM017" Condition="'$(_WasiSdkPath)' == '' and '$(IlcWasiSdkDownload)' != 'false'"
+           Text="The restore did not get the package $(_WasiSdkPackageId) $(_WasiSdkPackageVersion), which wasi-wasm needs. Restore with the same settings as the publish, or install the WASI SDK and set the environment variable WASI_SDK_PATH_$(_WasiSdkPackageMajor) to its directory." />
+  </Target>
+</Project>

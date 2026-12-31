@@ -6,6 +6,7 @@
     "tag": "llvmorg-22.1.8",
     "commit": "ca7933e47d3a3451d81e72ac174dcb5aa28b59d1"
   },
+  "wasiSdkPackageRevision": 0,
   "sha256": {
     "wasi-sdk-33.0-arm64-linux.tar.gz": "4f98ee738c7abb45c81a94d1461fc53cc569d1cd01498951c8184d841a027844",
     "wasi-sdk-35.0-arm64-linux.tar.gz": "9f80f1cf1a9fcbcd205a9ac1f0a73b3e979b1f21a91838969429a4fd6401c76d",

@@ -6,7 +6,8 @@ shopt -s nullglob
 
 directory="$1"
 # The packages of the MSBuild SDKs come last: a project can use them once the packages they reference are there.
-packages=("$directory"/GerardSmit.NativeAOT.LLVM.{Runtime,Build,AspNetCore,Wasi}.*.nupkg
+packages=("$directory"/GerardSmit.NativeAOT.LLVM.WasiSdk.[0-9]*.nupkg
+          "$directory"/GerardSmit.NativeAOT.LLVM.{Runtime,Build,AspNetCore,Wasi}.*.nupkg
           "$directory"/GerardSmit.NativeAOT.LLVM.{Web,BlazorWebAssembly}.*.nupkg
           "$directory"/GerardSmit.NativeAOT.LLVM.[0-9]*.nupkg)
 all=("$directory"/*.nupkg)
