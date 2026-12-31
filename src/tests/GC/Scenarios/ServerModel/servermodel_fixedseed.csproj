@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- "servermodel" takes a random seed from the clock. This runs a seed that failed heap verification while the static
+       data was allocated, with few requests and a small cache, as these are not needed for it. -->
+  <PropertyGroup>
+    <!-- Needed for CLRTestEnvironmentVariable and GCStressIncompatible -->
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+
+    <!-- Test needs explicit Main as it uses command-line parameters -->
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <CLRTestExecutionArguments>/numrequests:2 /cachesize:1000000 /cachereplacementrate:0.1 /steadystatefactor:2 /randomseed:1217959666</CLRTestExecutionArguments>
+
+    <GCStressIncompatible>true</GCStressIncompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="cache.cs" />
+    <Compile Include="parameters.cs" />
+    <Compile Include="request.cs" />
+    <Compile Include="server.cs" />
+    <Compile Include="servermodel.cs" />
+    <Compile Include="settings.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <CLRTestEnvironmentVariable Include="DOTNET_HeapVerify" Value="1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(TestLibraryProjectPath)" />
+  </ItemGroup>
+</Project>

@@ -5341,6 +5341,11 @@ void gc_heap::fix_generation_bounds (int condemned_gen_number,
 
             make_unused_array (saved_ephemeral_plan_start[gen_number],
                                saved_eph_start_size);
+            // NAOT-LLVM: this free object is now a part of gen2, whose bricks have to be valid. It can be the first object of
+            // its brick, which compaction did not set then: an entry of 0 is not valid, and heap verification fails on it.
+            // TODO-LLVM: fixes the shared GC locally; remove once upstream sets this brick. See issue #405.
+            size_t start_brick = brick_of (saved_ephemeral_plan_start[gen_number]);
+            set_brick (start_brick, saved_ephemeral_plan_start[gen_number] - brick_address (start_brick));
             generation_free_obj_space (generation_of (max_generation)) += saved_eph_start_size;
             dprintf (2, ("[h%d] EP %p(%zd)", heap_number, saved_ephemeral_plan_start[gen_number],
                 saved_ephemeral_plan_start_size[gen_number]));
