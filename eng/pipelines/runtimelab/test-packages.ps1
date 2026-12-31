@@ -208,6 +208,46 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     }
 }
 
+# Runs the tests of the MSBuild SDKs. In CI without the installed Emscripten, so that the SDKs have to get it from its packages.
+# The applications that reference the packages themselves use the installed one.
+function Test-WithoutEmscripten([scriptblock]$Tests)
+{
+    if (!$env:CI)
+    {
+        # The packages are several hundred MB.
+        & $Tests
+        return
+    }
+
+    $Saved = @{}
+    # The Node.js that runs the applications can come from the installed Emscripten.
+    $Node = Get-NodeExecutable
+    foreach ($Name in "EMSDK", "EMSDK_PYTHON", "NODEJS_EXECUTABLE")
+    {
+        $Saved[$Name] = [Environment]::GetEnvironmentVariable($Name)
+        [Environment]::SetEnvironmentVariable($Name, ($Name -eq "NODEJS_EXECUTABLE") ? $Node : $null)
+    }
+    try
+    {
+        & $Tests
+    }
+    finally
+    {
+        foreach ($Name in $Saved.Keys) { [Environment]::SetEnvironmentVariable($Name, $Saved[$Name]) }
+    }
+
+    $EmscriptenPackages = @(Get-ChildItem $env:NUGET_PACKAGES -Directory -Filter "microsoft.net.runtime.emscripten.*")
+    if ([bool]$EmscriptenPackages -ne ($TargetOS -eq "browser"))
+    {
+        Write-Error "The restore for $TargetRid got these packages of Emscripten: '$($EmscriptenPackages.Name)'"
+    }
+    foreach ($Package in $EmscriptenPackages)
+    {
+        $Size = (Get-ChildItem $Package.FullName -Recurse -File | Where-Object { $_.Extension -ne ".nupkg" } | Measure-Object Length -Sum).Sum
+        Write-Host "$($Package.Name): $([Math]::Round($Size / 1MB)) MB"
+    }
+}
+
 # Changes a project that references the packages into one that uses the MSBuild SDK, which selects the compiler and brings
 # the packages. The library for ASP.NET Core stays without a version, and the one for WASI comes with the WIT files.
 function ConvertTo-SdkProject([string]$Project)
@@ -543,13 +583,15 @@ if ($Test -eq "runtime-async-test")
 }
 else
 {
-    # The MSBuild SDKs, with the projects of the docs, which have no settings.
-    Test-Sdk "smoke-test-sdk" "SdkSmokeTest"
-    Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest"
-    Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest" -Added
     # LLVM only for WebAssembly, and the compiler or the runtime of .NET for the other targets.
     $NotWasm = "Condition=`"!`$(RuntimeIdentifier.EndsWith('-wasm'))`""
-    Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -Added -Properties "<NativeCodeGen $NotWasm>ryujit</NativeCodeGen>" -Compiler ($IsNative ? "ryujit" : "llvm")
+    Test-WithoutEmscripten {
+        # The MSBuild SDKs, with the projects of the docs, which have no settings.
+        Test-Sdk "smoke-test-sdk" "SdkSmokeTest"
+        Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest"
+        Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest" -Added
+        Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -Added -Properties "<NativeCodeGen $NotWasm>ryujit</NativeCodeGen>" -Compiler ($IsNative ? "ryujit" : "llvm")
+    }
     if ($IsNative)
     {
         Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -Added
@@ -757,8 +799,10 @@ else
     }
     elseif ($TargetOS -eq "browser")
     {
-        Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs" -Variant "-msbuild-sdk" -MSBuildSdk
-        Test-Application "smoke-test-blazor" "BlazorSmokeTest" "run-in-browser.mjs" -Variant "-msbuild-sdk" -MSBuildSdk
+        Test-WithoutEmscripten {
+            Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs" -Variant "-msbuild-sdk" -MSBuildSdk
+            Test-Application "smoke-test-blazor" "BlazorSmokeTest" "run-in-browser.mjs" -Variant "-msbuild-sdk" -MSBuildSdk
+        }
     }
 }
 
