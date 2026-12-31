@@ -1,5 +1,6 @@
 # Using Native AOT
 
+- [All settings](settings.md)
 - [Limitations](limitations.md)
 - [Compiling applications](compiling.md)
 - [Setting up a project by hand](manual-setup.md)

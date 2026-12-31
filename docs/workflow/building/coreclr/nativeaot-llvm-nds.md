@@ -37,7 +37,7 @@ CI runs the package smoke tests in melonDS instead (see [Emulator tests](../../.
 
 The [DS GC defaults](../../../../eng/native/embedded/nds-gc.cmake) reserve 512 KiB for small objects and 128 KiB each for large and pinned objects. The collector can use a 256 KiB growth segment when the survivors and allocation budget fit. The initial 768 KiB is **inside** the 1,536 KiB window shared with the PAL and System.Native. The platform allocates the entire window at startup.
 
-For low-allocation games, set `NAOT_EMBEDDED_GC_SOH_SIZE_KB=256` or `128` when building the native SDK. Shrink the host’s `_nativeaot_memory_size` separately to reclaim RAM. It rounds up to 4 KiB pages. Leave room for GC bookkeeping, native allocations and any required growth. See the [GameLoop measurements](../../../../eng/embedded/package-smoke/tests/GameLoop/README.md) before choosing a budget.
+For low-allocation games, set `NAOT_EMBEDDED_GC_SOH_SIZE_KB=256` or `128` when building the native SDK. Shrink the host's `_nativeaot_memory_size` separately to reclaim RAM. It rounds up to 4 KiB pages. Leave room for GC bookkeeping, native allocations and any required growth. See the [GameLoop measurements](../../../../eng/embedded/package-smoke/tests/GameLoop/README.md) before choosing a budget.
 
 Use `probe.map` and `probe.elf` to inspect the ARM9 image and zero-initialized data. The ROM also contains the ARM7 image, headers and padding. Allow separately for stacks, native allocations and the window when budgeting RAM.
 

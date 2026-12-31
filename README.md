@@ -1,98 +1,179 @@
-# .NET Runtime - NativeAOT-LLVM
+# NativeAOT-LLVM
 
-This branch contains an experimental fork of the [Native AOT](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/) toolchain that uses LLVM.
+Compiles .NET 11 apps ahead of time with [LLVM](https://llvm.org), to WebAssembly and to native executables.
 
-The primary target is [WebAssembly](https://webassembly.org/). The [experimental native LLVM build](docs/workflow/building/coreclr/nativeaot-llvm.md) also supports local development and testing on Windows x64.
+- **WebAssembly**: browsers, Node.js, Cloudflare Workers, and WASI hosts such as Wasmtime
+- **Native**: Windows, Linux and macOS
+- **[Consoles](docs/using-nativeaot/consoles.md)** (experimental): Nintendo DS, 3DS, Switch, GameCube, Wii and Wii U, PSP and PS Vita
+
+The result is one module or executable without a JIT, with only the code that the app uses.
+
+This is an experimental fork of the .NET runtime, based on its NativeAOT-LLVM branch. It is not an official Microsoft product.
+
+> [!IMPORTANT]
+> **This fork is primarily maintained by AI.** Its changes don't get the careful human review that the original project gives them, and the code quality is not at the same level. For that, see the original: [NativeAOT-LLVM in dotnet/runtimelab](https://github.com/dotnet/runtimelab/tree/feature/NativeAOT-LLVM).
+>
+> Automated tests run on the changes, and the fork is used in real games, such as [Cubematica](https://cubematica.com/play/). Bugs can still slip through, so test your own app well before you rely on it.
+
+## Getting started
+
+Install the [.NET 11 SDK](https://dotnet.microsoft.com/download). Create a folder with a `Program.cs` and this project file, `MyApp.csproj`:
+
+```xml
+<Project Sdk="GerardSmit.NativeAOT.LLVM/11.0.1-llvm.6">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+</Project>
+```
+
+Publish it for a target:
+
+```bash
+dotnet publish -r wasi-wasm
+wasmtime run bin/Release/net11.0/wasi-wasm/publish/MyApp.wasm
+
+dotnet publish -r browser-wasm
+node bin/Release/net11.0/browser-wasm/publish/MyApp.js
+
+dotnet publish -r win-x64
+
+dotnet publish -r nds
+```
+
+`dotnet build` and `dotnet run` work as with the normal .NET SDK. Only `dotnet publish` uses LLVM.
+
+| SDK | For |
+| --- | --- |
+| `GerardSmit.NativeAOT.LLVM` | Console apps and libraries |
+| `GerardSmit.NativeAOT.LLVM.Web` | ASP.NET Core apps |
+| `GerardSmit.NativeAOT.LLVM.BlazorWebAssembly` | Blazor WebAssembly apps |
+
+See the [releases](https://github.com/GerardSmit/runtimelab/releases) for the newest version, and [Setup without the SDKs](docs/using-nativeaot/manual-setup.md) for projects that can't use them.
+
+## Targets
+
+| Runtime identifier | Compile on | Install |
+| --- | --- | --- |
+| `wasi-wasm` | Windows x64, Linux x64 or ARM64, macOS ARM64 | Nothing: the first publish downloads the WASI SDK |
+| `browser-wasm` | The same | [Emscripten](docs/using-nativeaot/prerequisites.md#emscripten-sdk) |
+| `win-x64` | Windows x64 | [Visual Studio C++ tools and clang 22](docs/using-nativeaot/native-targets.md#prerequisites) |
+| `win-x86` | Windows x64 | The same |
+| `linux-x64`, `linux-arm64` | The same platform | [clang 22](docs/using-nativeaot/native-targets.md#prerequisites) |
+| `osx-arm64` | The same platform | [Xcode command line tools and clang 22](docs/using-nativeaot/native-targets.md#prerequisites) |
+
+### Consoles
+
+These are experimental, and for homebrew. The project file is the same, and each link says what to install for that console:
+
+| Runtime identifier | Console | Result |
+| --- | --- | --- |
+| `nds` | [Nintendo DS](docs/using-nativeaot/consoles.md#nintendo-ds) | `.nds` |
+| `3ds` | [Nintendo 3DS](docs/using-nativeaot/consoles.md#nintendo-3ds) | `.3dsx` |
+| `gamecube`, `wii` | [GameCube and Wii](docs/using-nativeaot/consoles.md#gamecube-and-wii) | `.dol` |
+| `wiiu` | [Wii U](docs/using-nativeaot/consoles.md#wii-u) | `.rpx` |
+| `psp` | [PSP](docs/using-nativeaot/consoles.md#psp) | `EBOOT.PBP` |
+| `vita` | [PS Vita](docs/using-nativeaot/consoles.md#ps-vita) | `.vpk` |
+
+A program with `Main` and `Console.WriteLine` needs no C code. [Making a game](docs/using-nativeaot/consoles.md#making-a-game) shows how to use C code and libraries, and [Drawing](docs/using-nativeaot/consoles.md#drawing) how to put something on the screen. [samples/ConsoleGame](samples/ConsoleGame/README.md) is a small game that publishes for all of them. The [Switch](docs/using-nativeaot/consoles.md#nintendo-switch) works too, but has no package yet.
+
+## What works
+
+### WASI
+
+| | Preview 1 | Preview 2 (default) | Preview 3 (experimental) |
+| --- | --- | --- | --- |
+| `WasiVersion` | `p1` | `p2` | `p3` |
+| Async `Main`, timers | Yes | Yes | Yes |
+| `HttpClient` | No | Yes | Yes |
+| TCP and UDP sockets, DNS | No | Yes | Yes |
+| ASP.NET Core server | No | Yes | Yes, with many requests per instance |
+| Blocking waits, such as `Task.Wait` | Only with threads | No, use `await` | In `Main` and async exports |
+| Threads (`new Thread`) | [Yes, experimental](docs/using-nativeaot/wasi-threads.md) | No, throws | No, throws |
+| `Task.Run` and the thread pool | Yes | Yes, on the one thread | Yes, on the one thread |
+
+- [C# bindings from WIT files](docs/using-nativeaot/interop.md#wit-bindings-on-wasi), by a source generator. On preview 3 also for async functions, streams and futures.
+- [Configuration and key-value storage](docs/using-nativeaot/compiling.md#wasi-host-services) of the host, as `IConfiguration` and `IDistributedCache`.
+
+### Browser, Node.js and Cloudflare Workers
+
+- [Blazor WebAssembly](docs/using-nativeaot/blazor.md), also as the client of a Blazor Web App.
+- `[JSImport]` and `[JSExport]`, with the `dotnet.js` API.
+- [Threads](docs/using-nativeaot/github-packages.md#managed-threads-on-webassembly) on web workers.
+- Blocking waits in `Main`, with JavaScript Promise Integration (`WasmEnableJspi`).
+- [Cloudflare Workers](docs/using-nativeaot/workers.md), with the configuration for Wrangler.
+
+### ASP.NET Core
+
+- [Minimal APIs, routing and Razor components](docs/using-nativeaot/aspnetcore-server.md) in Node.js, Cloudflare Workers and WASI hosts (`wasmtime serve`). The host owns the connections, so there is no Kestrel.
+- [Server-side rendering of Blazor components](docs/using-nativeaot/blazor-ssr.md). Blazor Server also runs in Node.js.
+
+### Native apps
+
+- Executables, shared libraries and static libraries for [Windows, Linux and macOS](docs/using-nativeaot/native-targets.md).
+- Link-time optimization, on by default on Windows x64.
+- Hardware intrinsics for x86, x64 and ARM64.
+
+### Everywhere
+
+- WebAssembly SIMD, and SSE, AVX or NEON on native targets, for `Span<T>`, `Vector<T>` and the string methods.
+- Exceptions with stack traces, also with line numbers.
+- [P/Invoke, static linking of native libraries, and exports](docs/using-nativeaot/interop.md) for other languages.
+- Debug information for LLDB, Visual Studio and the browser.
+
+## Size
+
+The download of two browser apps in KiB, compressed with brotli:
+
+| | Request handler with `HttpClient` and JSON | Blazor template |
+| --- | ---: | ---: |
+| WebAssembly runtime of the .NET SDK | 2,013 | 2,652 |
+| NativeAOT-LLVM | 1,793 | 3,004 |
+| NativeAOT-LLVM, all size options | 672 | 1,591 |
+
+These are older measurements, and newer versions are smaller. [Reducing the download size](docs/using-nativeaot/browser-size.md) has the options and what each one costs.
+
+## Common settings
+
+Settings are MSBuild properties, in the project file or on the command line (`-p:Name=value`).
+
+| Property | What it does |
+| --- | --- |
+| `OptimizationPreference` | `Speed` or `Size`. Without it, a balance of the two |
+| `InvariantGlobalization` | `true` leaves out the culture data: the largest saving on WebAssembly |
+| `StackTraceSupport` | `false` leaves the method names out of stack traces |
+| `WasiVersion` | `p1`, `p2` (default) or `p3` |
+| `WasmEnableThreads` | `true` for managed threads on WebAssembly |
+| `WasmCloudflareWorkers` | `true` for a Cloudflare Worker, with small defaults |
+| `NativeDebugSymbols` | `true` for debug information in a release build |
+
+[All settings](docs/using-nativeaot/settings.md) has the complete list, with the defaults.
+
+## Limitations
+
+- As with [Native AOT in general](docs/using-nativeaot/limitations.md), an app can't load assemblies or generate code at run time, and only has reflection for what the compiler kept.
+- Without threads, blocking waits throw on WebAssembly, except as described above. Use `await`.
+- WebAssembly has hashes, HMAC, random numbers and AES. RSA, elliptic curves, certificates, `SslStream` and AES-GCM are missing. HTTPS works through `HttpClient`.
+- There are no packages for Windows ARM64, macOS x64 and musl (Alpine).
 
 ## Documentation
 
-- [Using Native AOT](docs/using-nativeaot/README.md) explains how to debug, optimize and troubleshoot applications published using the native AOT toolchain. This documentation is for people who are interested in using the toolchain.
-- [Developer workflow](docs/workflow/building/coreclr/nativeaot.md) explains how to build the repo, run tests and work on the Native AOT toolchain. This documentation is for people who are interested in making changes in the toolchain.
+- [Using NativeAOT-LLVM](docs/using-nativeaot/README.md): all guides
+- [All settings](docs/using-nativeaot/settings.md)
+- [Packages, releases and nightly builds](docs/using-nativeaot/github-packages.md)
+- [Samples](samples)
+- [Making an app for a console](docs/using-nativeaot/consoles.md)
+- [Building this repository](docs/workflow/building/coreclr/nativeaot.md), and the [native](docs/workflow/building/coreclr/nativeaot-llvm.md) and [console](docs/workflow/building/coreclr/nativeaot-llvm-embedded.md) targets
 
-## Samples
+## Feedback
 
-The packages are published to GitHub Packages after each push to the `feature/NativeAOT-LLVM` branch and for each release tag, see [github-packages.md](docs/using-nativeaot/github-packages.md). Using this AOT compiler and runtime is as simple as adding a new package reference to your .NET project and publishing it. Check out one of our samples: a "[Hello World](samples/HelloWorld)" console app or a [native library](samples/NativeLibrary). The `README.md` file in each sample's directory will guide you through the process step by step.
+Report bugs and ideas in the [issues](https://github.com/GerardSmit/runtimelab/issues) of this repository. Please don't report them to Microsoft: this fork is not theirs.
 
-## How to Engage, Contribute and Provide Feedback
+## Thanks
 
-Some of the best ways to contribute are to try things out, file bugs, and join in design conversations.
-
-Looking for something to work on? The [_help wanted_](https://github.com/dotnet/runtimelab/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22++label%3Aarea-NativeAOT-LLVM+) issues are a great place to start.
-
-Join the chat at the [CSharp discord](https://aka.ms/csharp-discord): `#allow-unsafe-blocks` channel, `NativeAOT-LLVM` thread.
-
----
-
-# .NET Runtime
-
-[![Build Status](https://dev.azure.com/dnceng-public/public/_apis/build/status/dotnet/runtime/runtime?branchName=main)](https://dev.azure.com/dnceng-public/public/_build/latest?definitionId=129&branchName=main)
-[![Help Wanted](https://img.shields.io/github/issues/dotnet/runtime/help%20wanted?style=flat-square&color=%232EA043&label=help%20wanted)](https://github.com/dotnet/runtime/labels/help%20wanted)
-[![Good First Issue](https://img.shields.io/github/issues/dotnet/runtime/good%20first%20issue?style=flat-square&color=%232EA043&label=good%20first%20issue)](https://github.com/dotnet/runtime/labels/good%20first%20issue)
-[![Discord](https://img.shields.io/discord/732297728826277939?style=flat-square&label=Discord&logo=discord&logoColor=white&color=7289DA)](https://aka.ms/dotnet-discord)
-
-* [What is .NET?](#what-is-net)
-* [How can I contribute?](#how-can-i-contribute)
-* [Reporting security issues and security bugs](#reporting-security-issues-and-security-bugs)
-* [Filing issues](#filing-issues)
-* [Useful Links](#useful-links)
-* [.NET Foundation](#net-foundation)
-* [License](#license)
-
-This repo contains the code to build the .NET runtime, libraries and shared host (`dotnet`) installers for
-all supported platforms, as well as the sources to .NET runtime and libraries.
-
-## What is .NET?
-
-Official Starting Page: <https://dotnet.microsoft.com>
-
-* [How to use .NET](https://learn.microsoft.com/dotnet/core/get-started) (with VS, VS Code, command-line CLI)
-  * [Install official releases](https://dotnet.microsoft.com/download)
-  * [Documentation](https://learn.microsoft.com/dotnet/core) (Get Started, Tutorials, Porting from .NET Framework, API reference, ...)
-    * [Deploying apps](https://learn.microsoft.com/dotnet/core/deploying)
-* [Support](https://github.com/dotnet/core/blob/main/support.md) (Releases, OS Versions, ...)
-* [Roadmap](https://github.com/dotnet/core/blob/main/roadmap.md)
-
-## How can I contribute?
-
-We welcome contributions! Many people all over the world have helped make this project better.
-
-* [Contributing](CONTRIBUTING.md) explains what kinds of contributions we welcome
-* [Workflow Instructions](docs/workflow/README.md) explains how to build and test
-* [Dogfooding .NET](docs/project/dogfooding.md) explains how to get nightly builds of the runtime and its libraries to test them in your own projects.
-
-## Reporting security issues and security bugs
-
-Security issues and bugs should be reported privately to the Microsoft Security Response Center (MSRC) via the [MSRC Researcher Portal](https://msrc.microsoft.com/report/vulnerability/new). You should receive a response within 24 hours. Further information can be found in the [Security TechCenter](https://www.microsoft.com/msrc/faqs-report-an-issue). You can also find these instructions in this repo's [Security doc](SECURITY.md).
-
-Also see info about related [Microsoft .NET Bounty Program](https://www.microsoft.com/msrc/bounty-dot-net-core).
-
-## Filing issues
-
-This repo should contain issues that are tied to the runtime, the class libraries and frameworks, the installation of the `dotnet` binary (sometimes known as the `muxer`) and the installation of the .NET runtime and libraries.
-
-For other issues, please file them to their appropriate sibling repos. We have links to many of them on [our new issue page](https://github.com/dotnet/runtime/issues/new/choose).
-
-## Useful Links
-
-* [.NET source index](https://source.dot.net) / [.NET Framework source index](https://referencesource.microsoft.com)
-* [API Reference docs](https://learn.microsoft.com/dotnet/api)
-* [.NET API Catalog](https://apisof.net) (incl. APIs from daily builds and API usage info)
-* [API docs writing guidelines](https://github.com/dotnet/dotnet-api-docs/wiki) - useful when writing /// comments
-* [.NET Discord Server](https://aka.ms/dotnet-discord) - a place to discuss the development of .NET and its ecosystem
-
-## .NET Foundation
-
-.NET Runtime is a [.NET Foundation](https://www.dotnetfoundation.org/projects) project.
-
-There are many .NET related projects on GitHub.
-
-* [.NET home repo](https://github.com/Microsoft/dotnet) - links to 100s of .NET projects, from Microsoft and the community.
-* [ASP.NET Core home](https://learn.microsoft.com/aspnet/core) - the best place to start learning about ASP.NET Core.
-
-This project has adopted the code of conduct defined by the [Contributor Covenant](https://contributor-covenant.org) to clarify expected behavior in our community. For more information, see the [.NET Foundation Code of Conduct](https://www.dotnetfoundation.org/code-of-conduct).
-
-General .NET OSS discussions: [.NET Foundation Discussions](https://github.com/dotnet-foundation/Home/discussions)
+This fork only exists because of the excellent work of [SingleAccretion](https://github.com/SingleAccretion), [yowl](https://github.com/yowl) and the other contributors to NativeAOT-LLVM. They designed and built the LLVM compiler for .NET that everything here is based on. The quality of their work is what made it possible to add so much on top of it. Thank you!
 
 ## License
 
-.NET (including the runtime repo) is licensed under the [MIT](LICENSE.TXT) license.
+[MIT](LICENSE.TXT), like the .NET runtime. See also the [third-party notices](THIRD-PARTY-NOTICES.TXT).
