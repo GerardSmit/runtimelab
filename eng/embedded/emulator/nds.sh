@@ -50,7 +50,8 @@ emulator_run()
     # No display and no sound device: Qt draws to a virtual X server (the AppImage has only the xcb platform plugin) and
     # SDL plays to nothing. stdbuf makes melonDS write each line as it comes, so that run.sh sees the exit code while
     # the emulator runs.
+    # EMULATOR_SCREEN_DIR is a directory for the file with the screen, for test-picture.sh.
     HOME="$2" XDG_CONFIG_HOME="$2" XDG_RUNTIME_DIR="$2" SDL_AUDIODRIVER=dummy \
-        xvfb-run -a -s "-screen 0 1024x768x24" \
+        xvfb-run -a -s "-screen 0 1024x768x24${EMULATOR_SCREEN_DIR:+ -fbdir $EMULATOR_SCREEN_DIR}" \
         stdbuf -oL -eL "$emulator_dir/melonds-$MELONDS_VERSION/squashfs-root/AppRun" "$1"
 }

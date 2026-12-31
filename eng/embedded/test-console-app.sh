@@ -4,6 +4,7 @@
 
 # Publishes the app of eng/pipelines/runtimelab/smoke-test-console for a console with the MSBuild SDK, as a user does, and
 # runs it if the console has an emulator (eng/embedded/emulator). It publishes a second time with a host of its own.
+# Then it publishes samples/ConsoleGame, which draws with the graphics library of the console, and checks its picture.
 #
 # <packages> is a directory that eng/pipelines/runtimelab/create-sdk-packages.ps1 filled, with the package of the console.
 # The toolchain of the console has to be installed. DOTNET is the .NET 11 SDK, the repository's dotnet.sh by default.
@@ -42,38 +43,42 @@ XML
 export NUGET_PACKAGES="$work/packages"
 export MSBUILDDISABLENODEREUSE=1
 
-case "$rid" in
-    gamecube|wii) program=ConsoleSmokeTest.dol ;;
-    wiiu) program=ConsoleSmokeTest.rpx ;;
-    psp) program=EBOOT.PBP ;;
-    vita) program=ConsoleSmokeTest.vpk ;;
-    *) program="ConsoleSmokeTest.$rid" ;;
-esac
-if [[ "$rid" == 3ds ]]; then
-    program=ConsoleSmokeTest.3dsx
-fi
-
-# publish <directory> [arguments]: publishes a copy of the app and checks that the program is the only file.
+# publish <directory> <source> <name> [arguments]: publishes a copy of the project <name> in the directory <source> of the
+# repository, and checks that the program is the only file. Sets program to its path.
 publish()
 {
-    local app="$work/$1"
-    shift
-    cp -R "$repo/eng/pipelines/runtimelab/smoke-test-console" "$app"
-    sed -i "s/{VERSION}/$version/" "$app/ConsoleSmokeTest.csproj"
+    local app="$work/$1" name="$3" file
+    cp -R "$repo/$2" "$app"
+    shift 3
+    sed -i "s|Sdk=\"GerardSmit.NativeAOT.LLVM/[^\"]*\"|Sdk=\"GerardSmit.NativeAOT.LLVM/$version\"|" "$app/$name.csproj"
     (cd "$app" && "${dotnet[@]}" publish -r "$rid" "$@")
+    case "$rid" in
+        gamecube|wii) file="$name.dol" ;;
+        wiiu) file="$name.rpx" ;;
+        psp) file=EBOOT.PBP ;;
+        vita) file="$name.vpk" ;;
+        3ds) file="$name.3dsx" ;;
+        *) file="$name.$rid" ;;
+    esac
     local published="$app/bin/Release/net11.0/$rid/publish"
-    if [[ "$(ls "$published")" != "$program" ]]; then
-        echo "error: expected only $program in $published:" >&2
+    if [[ "$(ls "$published")" != "$file" ]]; then
+        echo "error: expected only $file in $published:" >&2
         ls -l "$published" >&2
         exit 1
     fi
     ls -l "$published"
+    program="$published/$file"
 }
 
-publish app
-publish own-host -p:OwnHost=true
-
+test_app=eng/pipelines/runtimelab/smoke-test-console
+publish own-host "$test_app" ConsoleSmokeTest -p:OwnHost=true
+publish app "$test_app" ConsoleSmokeTest
 if [[ -f "$repo/eng/embedded/emulator/$rid.sh" ]]; then
-    bash "$repo/eng/embedded/emulator/run.sh" "$rid" "$work/app/bin/Release/net11.0/$rid/publish/$program"
+    bash "$repo/eng/embedded/emulator/run.sh" "$rid" "$program"
 fi
-echo "PASS the console app for $rid"
+
+publish game samples/ConsoleGame ConsoleGame
+if [[ -f "$repo/eng/embedded/emulator/$rid.sh" ]]; then
+    bash "$repo/eng/embedded/emulator/test-picture.sh" "$rid" "$program" "$work/pictures"
+fi
+echo "PASS the console apps for $rid"

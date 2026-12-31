@@ -26,6 +26,7 @@ on:
       - 'eng/embedded/**'
       - 'eng/pipelines/runtimelab/create-sdk-packages.ps1'
       - 'eng/pipelines/runtimelab/smoke-test-console/**'
+      - 'samples/ConsoleGame/**'
       - 'src/coreclr/nativeaot/Sdk/**'
       - 'src/coreclr/nativeaot/Test.CoreLib/**'
       - 'src/native/libs/System.Native/embedded/**'
@@ -38,6 +39,7 @@ on:
       - 'eng/embedded/**'
       - 'eng/pipelines/runtimelab/create-sdk-packages.ps1'
       - 'eng/pipelines/runtimelab/smoke-test-console/**'
+      - 'samples/ConsoleGame/**'
       - 'eng/native/**'
       - 'src/coreclr/CMakeLists.txt'
       - 'src/coreclr/gc/**'
@@ -368,6 +370,7 @@ jobs:
             artifacts/console-app/*/*/bin/Release/net11.0/*/publish/**
             artifacts/console-app/*/*/obj/Release/net11.0/*/native/*.rsp
             artifacts/console-app/*/*/obj/Release/net11.0/*/native/*.json
+            artifacts/console-app/*/pictures/*.png
           retention-days: 3
 
   # Builds the package smoke tests with the SDK of the sdk job and runs them in the platform's emulator. ILC is the

@@ -1,0 +1,49 @@
+<Project Sdk="GerardSmit.NativeAOT.LLVM/11.0.1-llvm.6">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ConsoleTitle>Console game</ConsoleTitle>
+    <ConsoleDescription>A paddle and a ball</ConsoleDescription>
+    <!-- native/main.c starts the game instead of the default host. -->
+    <ConsoleDefaultHost>false</ConsoleDefaultHost>
+  </PropertyGroup>
+
+  <!-- The C file and the graphics library of each console. On the PC, the game draws with text. -->
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'nds'">
+    <NativeSource Include="native/main.c;native/nds.c" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == '3ds'">
+    <!-- The memory of the graphics chip: the screens take 1 MB, and citro3d needs some for its commands. -->
+    <ConsoleLinearHeapSize>4194304</ConsoleLinearHeapSize>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == '3ds'">
+    <NativeSource Include="native/main.c;native/3ds.c" />
+    <LinkerArg Include="-lcitro2d -lcitro3d" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'gamecube' or '$(RuntimeIdentifier)' == 'wii'">
+    <NativeSource Include="native/main.c;native/gamecube-wii.c" />
+    <!-- The Wii Remote. GX itself is in libogc, which is always linked. -->
+    <LinkerArg Include="-lwiiuse -lbte" Condition="'$(RuntimeIdentifier)' == 'wii'" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'wiiu'">
+    <NativeSource Include="native/main.c;native/wiiu.c" />
+    <LinkerArg Include="-lSDL2" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'psp'">
+    <NativeSource Include="native/main.c;native/psp.c" />
+    <LinkerArg Include="-lpspgu -lpspge -lpspdisplay -lpspctrl" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'vita'">
+    <NativeSource Include="native/main.c;native/vita.c" />
+    <LinkerArg Include="-lvita2d -lSceGxm_stub -lSceDisplay_stub -lSceCtrl_stub -lSceSysmodule_stub -lSceCommonDialog_stub" />
+  </ItemGroup>
+
+</Project>
