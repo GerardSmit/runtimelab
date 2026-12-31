@@ -27,6 +27,9 @@ $Major = $LlvmVersion.Split('.')[0]
 $PackageVersion = Get-ClangPackageVersion
 
 New-Item -ItemType Directory -Force $OutputPath, $ArchivesPath | Out-Null
+# The packages are made from another directory below.
+$OutputPath = (Resolve-Path $OutputPath).Path
+$ArchivesPath = (Resolve-Path $ArchivesPath).Path
 foreach ($Rid in $Rids)
 {
     $Id = "GerardSmit.NativeAOT.LLVM.Clang.$Major.$Rid"
