@@ -200,8 +200,8 @@ jobs:
               full=true
               native=true
             fi
-            # The win-x86 native job runs nightly, for releases, and in pull requests that change what is specific to x86.
-            x86_paths='x86|llvmabi|llvmtypes|^src/coreclr/nativeaot/Runtime/Llvm/|^src/tests/nativeaot/SmokeTests/PInvoke/|^eng/pipelines/runtimelab/test-native\.ps1$|^\.github/workflows/nativeaot-llvm\.yml$'
+            # The win-x86 native job runs nightly, for releases, and in pull requests that change the LLVM JIT or what is specific to x86.
+            x86_paths='x86|llvmabi|^src/coreclr/jit/llvm|^src/coreclr/nativeaot/Runtime/Llvm/|^src/tests/nativeaot/SmokeTests/PInvoke/|^eng/pipelines/runtimelab/test-native\.ps1$|^\.github/workflows/nativeaot-llvm\.yml$'
             if grep -qiE "$x86_paths" <<< "$native_files"; then native_x86=true; fi
           fi
           # The fast tier runs the library tests of the libraries that the pull request changes.
