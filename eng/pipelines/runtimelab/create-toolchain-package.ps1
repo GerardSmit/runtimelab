@@ -23,6 +23,28 @@ Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 # The limit of nuget.org.
 $MaximumSize = 250MB
 
+# Adds the shared libraries in the directory "lib" that the programs load, such as libLLVM. The names of these differ for each
+# system and version, and most have links with other names, so this looks for the name that is in the program.
+function Add-SharedLibraries([string]$Root, [Collections.Generic.SortedDictionary[string, IO.FileInfo]]$Items)
+{
+    $Libraries = @(Get-ChildItem (Join-Path $Root "lib") -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '\.so(\.|$)|\.dylib$' })
+    $Programs = [Collections.Generic.Queue[IO.FileInfo]]::new()
+    foreach ($Path in $Items.Keys) { if ($Path -like "bin/*") { $Programs.Enqueue($Items[$Path]) } }
+    while ($Libraries -and $Programs.Count)
+    {
+        $Program = $Programs.Dequeue()
+        $Text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($Program.FullName))
+        foreach ($Library in $Libraries)
+        {
+            $Path = "lib/$($Library.Name)"
+            if ($Items.ContainsKey($Path) -or !$Text.Contains("$($Library.Name)`0", [StringComparison]::Ordinal)) { continue }
+            Write-Host "$($Program.Name) loads $Path"
+            $Items[$Path] = $Library
+            $Programs.Enqueue($Library)
+        }
+    }
+}
+
 New-Item -ItemType Directory -Force $OutputPath | Out-Null
 $File = Join-Path (Resolve-Path $OutputPath).Path "$Id.$Version.nupkg"
 if (Test-Path $File) { Remove-Item $File }
@@ -56,10 +78,17 @@ try
     $Archive = [IO.Compression.ZipFile]::Open($File, "Create")
     try
     {
-        foreach ($Item in Get-ChildItem $Root -Recurse -File -Force -FollowSymlink | Sort-Object FullName)
+        $Items = [Collections.Generic.SortedDictionary[string, IO.FileInfo]]::new([StringComparer]::Ordinal)
+        foreach ($Item in Get-ChildItem $Root -Recurse -File -Force -FollowSymlink)
         {
             $Path = [IO.Path]::GetRelativePath($Root, $Item.FullName).Replace("\", "/")
-            if (!($Include | Where-Object { $Path -match $_ }) -or ($Exclude | Where-Object { $Path -match $_ })) { continue }
+            if (($Include | Where-Object { $Path -match $_ }) -and !($Exclude | Where-Object { $Path -match $_ })) { $Items[$Path] = $Item }
+        }
+        Add-SharedLibraries $Root $Items
+
+        foreach ($Path in $Items.Keys)
+        {
+            $Item = $Items[$Path]
             $Target = $Item.ResolveLinkTarget($true) ?? $Item
             if ($Target.Length -gt 1MB)
             {
