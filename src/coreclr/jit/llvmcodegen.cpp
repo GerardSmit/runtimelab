@@ -6282,7 +6282,9 @@ GenTree* Llvm::getNullCheckBase(GenTree* addr)
 //
 // Notes:
 //    The JIT computes the address of an element once if a loop accesses more
-//    than one field of it, and keeps it in a local.
+//    than one field of it, and keeps it in a local. The check of what that
+//    address was computed from can move out of the loop. Outside of loops,
+//    it would only keep another value alive, so nothing is followed there.
 //
 //    An address that is only at a constant offset from another one is left
 //    alone. It can be the pointer of a loop, which moves up by the size of an
@@ -6295,8 +6297,10 @@ GenTree* Llvm::followNullCheckBase(GenTree* addr, Value** pAddrValue)
            (current->AsLclVar()->GetSsaNum() != SsaConfig::FIRST_SSA_NUM))
     {
         LclVarDsc*           varDsc = _compiler->lvaGetDesc(current->AsLclVar());
-        GenTreeLclVarCommon* def    = varDsc->GetPerSsaData(current->AsLclVar()->GetSsaNum())->GetDefNode();
-        if (!varDsc->TypeIs(TYP_BYREF) || (def == nullptr) || !def->OperIs(GT_STORE_LCL_VAR))
+        LclSsaVarDsc*        ssaDsc = varDsc->GetPerSsaData(current->AsLclVar()->GetSsaNum());
+        GenTreeLclVarCommon* def    = ssaDsc->GetDefNode();
+        if (!varDsc->TypeIs(TYP_BYREF) || (def == nullptr) || !def->OperIs(GT_STORE_LCL_VAR) ||
+            !ssaDsc->GetBlock()->HasFlag(BBF_BACKWARD_JUMP))
         {
             break;
         }

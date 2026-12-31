@@ -23,7 +23,7 @@ class NullCheck
     static int Main()
     {
         Scale(new Point[4], new Point[4]);
-        return Search(ref (new byte[64])[0], 64, 1) + (int)Sum(new Point[2][]);
+        return Search(ref (new byte[64])[0], 64, 1) + (int)Sum(new Point[2][]) + Last(ref (new int[4])[0], 4, true);
     }
 
     struct Point { public float X, Y; }
@@ -37,6 +37,17 @@ class NullCheck
             points[i].X *= factors[i].X;
             points[i].Y *= factors[i].Y;
         }
+    }
+
+    // Without a loop, a check of "start" would only keep it alive next to "end".
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int Last(ref int start, nint length, bool more)
+    {
+        ref int end = ref Unsafe.Add(ref start, length);
+        int sum = Unsafe.Add(ref end, -1);
+        if (more)
+            sum += Unsafe.Add(ref end, -2);
+        return sum;
     }
 
     ref struct Rows
@@ -151,6 +162,9 @@ def main():
         rows = body(compile("rows", "-O"), "Sum")
         if not re.search(r"= phi i1 .*\bfalse, ", rows):
             raise RuntimeError("The enumerator tests the address of every element:\n" + rows)
+        last = body(compile("last", "-O"), "Last")
+        if re.search(r"icmp [^\n]*ptr %1\b", last):
+            raise RuntimeError("The method checks the start of its array instead of the end that it uses:\n" + last)
     print("Verified that the null checks of the loops are in front of them")
 
 
