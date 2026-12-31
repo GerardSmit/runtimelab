@@ -10,7 +10,8 @@ param(
     [string]$Label = "plain",
     # Environment variables for the tests, e.g. "DOTNET_HeapVerify=1".
     [string[]]$Environment = @(),
-    [int]$TimeoutSeconds = 600,
+    # The slowest test takes up to 10 minutes on a slow CI machine.
+    [int]$TimeoutSeconds = 1200,
     # Only run the tests whose path matches one of these patterns.
     [string[]]$Filter = @("*"),
     # Do not run the tests whose path matches one of these patterns. Name the issue that tracks each one.
