@@ -1902,6 +1902,11 @@ size_t gc_heap::desired_new_allocation (dynamic_data* dd,
                                  new_allocation, new_allocation1));
                     new_allocation = new_allocation1;
                 }
+
+#ifdef WASM_GEN2_MAX_BUDGET
+                // NAOT-LLVM: see WASM_GEN2_MAX_BUDGET.
+                new_allocation = min (new_allocation, max (WASM_GEN2_MAX_BUDGET, max (current_size / 4, min_gc_size)));
+#endif // WASM_GEN2_MAX_BUDGET
             }
             else // not a SOH generation
             {

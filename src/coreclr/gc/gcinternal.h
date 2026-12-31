@@ -4631,6 +4631,10 @@ inline size_t embedded_soh_size()
 // "GCWasmSegmentLayout=1" the SOH rarely forces one, so an app that allocates mid-sized arrays that live a while
 // would otherwise grow the LOH far beyond its live size.
 #define WASM_UOH_MAX_BUDGET ((size_t)(32*1024*1024))
+
+// NAOT-LLVM: the most that gen1 GCs may promote into gen2 between two gen2 GCs, unless a quarter of its size is
+// more. As for the LOH, garbage that waits for a gen2 GC is memory that linear memory never gives back.
+#define WASM_GEN2_MAX_BUDGET ((size_t)(8*1024*1024))
 #endif // defined(HOST_WASM) || defined(__wasm__)
 
 // TODO-LLVM: tunes the collector for a small, fixed embedded segment; remove once
