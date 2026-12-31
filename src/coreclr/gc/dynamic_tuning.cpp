@@ -67,6 +67,11 @@ gc_heap::dt_high_frag_p (gc_tuning_point tp,
             if (elevate_p)
             {
                 ret = (dd_fragmentation (dynamic_data_of (max_generation)) >= dd_max_size(dd));
+#ifndef USE_REGIONS
+                // NAOT-LLVM: with small segments, the ephemeral space is low at every GC. The small gaps that a compacting
+                // GC leaves in a large gen2 add up to the size of gen1, and then each GC would be a gen2 GC that closes none.
+                ret = ret && (dd_fragmentation (dynamic_data_of (max_generation)) >= (generation_size (max_generation) / 8));
+#endif //!USE_REGIONS
                 if (ret)
                 {
                     dprintf (6666, ("h%d: frag is %zd, max size is %zd",
@@ -1902,6 +1907,11 @@ size_t gc_heap::desired_new_allocation (dynamic_data* dd,
                                  new_allocation, new_allocation1));
                     new_allocation = new_allocation1;
                 }
+
+#ifdef WASM_GEN2_MAX_BUDGET
+                // NAOT-LLVM: see WASM_GEN2_MAX_BUDGET.
+                new_allocation = min (new_allocation, max (WASM_GEN2_MAX_BUDGET, max (current_size / 4, min_gc_size)));
+#endif // WASM_GEN2_MAX_BUDGET
             }
             else // not a SOH generation
             {

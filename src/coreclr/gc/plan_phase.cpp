@@ -7697,7 +7697,10 @@ size_t  gc_heap::compute_in (int gen_number)
         for (int i = 0; i <= max_generation; i++)
         {
             dynamic_data* dd = dynamic_data_of (i);
-            in += dd_survived_size (dd);
+            // NAOT-LLVM: a gen1 GC leaves gen2's survived size from the last gen2 GC. Counting it here
+            // uses up the gen2 budget, so with small segments every other GC would be a gen2 GC.
+            if ((i != max_generation) || (settings.condemned_generation == max_generation))
+                in += dd_survived_size (dd);
             if (i != max_generation)
             {
                 generation_condemned_allocated (generation_of (gen_number)) += dd_survived_size (dd);
