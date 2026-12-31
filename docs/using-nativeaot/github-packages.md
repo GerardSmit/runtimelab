@@ -6,7 +6,7 @@ Releases are on [nuget.org](https://www.nuget.org/packages/GerardSmit.NativeAOT.
 https://nuget.pkg.github.com/GerardSmit/index.json
 ```
 
-The following packages are published, all with the same version, except those of the WASI SDK. Each one except these and the SDKs is there a second time, under [the name it had first](manual-setup.md).
+The following packages are published, all with the same version, except those of the WASI SDK and clang. Each one except these and the SDKs is there a second time, under [the name it had first](manual-setup.md).
 
 | Package | Contents |
 | --- | --- |
@@ -18,6 +18,7 @@ The following packages are published, all with the same version, except those of
 | `GerardSmit.NativeAOT.LLVM.Runtime.win-x86` | The runtime for `win-x86`, only in releases |
 | `GerardSmit.NativeAOT.LLVM.Runtime.nds`, `.3ds`, `.gamecube`, `.wii`, `.wiiu`, `.psp`, `.vita` | The runtime for [consoles](consoles.md), only in releases |
 | `GerardSmit.NativeAOT.LLVM.WasiSdk.33.<host>`, `.WasiSdk.35.<host>` | The part of the [WASI SDK](compiling.md#choosing-the-wasi-sdk) that a publish for `wasi-wasm` uses. They have the version of the WASI SDK |
+| `GerardSmit.NativeAOT.LLVM.Clang.22.<host>` | The [clang](native-targets.md#clang) that compiles native apps. They have the version of LLVM |
 | `GerardSmit.NativeAOT.LLVM.AspNetCore` | Optional [ASP.NET Core servers](aspnetcore-server.md) for WebAssembly hosts |
 | `GerardSmit.NativeAOT.LLVM.Wasi` | Optional [WASI host services](compiling.md#wasi-host-services) |
 

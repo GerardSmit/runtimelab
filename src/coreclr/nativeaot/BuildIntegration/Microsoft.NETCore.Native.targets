@@ -221,7 +221,10 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <!-- The native LLVM toolchain (clang) used to compile the bitcode/IR produced by ILC. -->
     <IlcLlvmClang Condition="'$(IlcLlvmClang)' == '' and '$(_targetOS)' == 'win' and Exists('$(ProgramFiles)\LLVM\bin\clang.exe')">$(ProgramFiles)\LLVM\bin\clang.exe</IlcLlvmClang>
+    <_IlcLlvmClangIsDefault Condition="'$(IlcLlvmClang)' == ''">true</_IlcLlvmClangIsDefault>
     <IlcLlvmClang Condition="'$(IlcLlvmClang)' == ''">clang</IlcLlvmClang>
+    <!-- NAOT-LLVM: the version of LLVM that writes the bitcode (eng/pipelines/runtimelab/tools.json). -->
+    <_IlcLlvmClangMinimumVersion>22</_IlcLlvmClangMinimumVersion>
     <!-- NAOT-LLVM: the linker for link-time optimization on Windows. The MSVC linker cannot read bitcode. -->
     <IlcLlvmLldLink Condition="'$(IlcLlvmLldLink)' == '' and '$([System.IO.Path]::GetDirectoryName(`$(IlcLlvmClang)`))' != ''">$([System.IO.Path]::GetDirectoryName(`$(IlcLlvmClang)`))\lld-link.exe</IlcLlvmLldLink>
     <IlcLlvmLldLink Condition="'$(IlcLlvmLldLink)' == ''">lld-link</IlcLlvmLldLink>
@@ -667,6 +670,36 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <!-- Invoke the compiler on all of the modules in parallel. -->
     <CompileLlvmModules Modules="@(LlvmObjects)" Compiler="$(CppCompiler)" Arguments="$(CompileWasmArgs)" EnvironmentVariables="@(EmscriptenEnvVars)" />
+  </Target>
+
+  <!-- NAOT-LLVM: an installed clang can be too old to read the bitcode, and then only reports an unknown attribute or record.
+       The one on the PATH is often that of the system, which macOS always has, so this also looks where the packages of
+       Debian, Ubuntu and Homebrew put the right version. The clang of the MSBuild SDK needs no check. -->
+  <Target Name="_CheckLlvmClang" BeforeTargets="IlcCompile" Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_IlcLlvmClangIsFromPackage)' != 'true'">
+    <ItemGroup Condition="'$(_IlcLlvmClangIsDefault)' == 'true' and !$([MSBuild]::IsOSPlatform('Windows'))">
+      <_IlcLlvmClangPath Include="/usr/lib/llvm-$(_IlcLlvmClangMinimumVersion)/bin/clang" Condition="Exists('/usr/lib/llvm-$(_IlcLlvmClangMinimumVersion)/bin/clang')" />
+      <_IlcLlvmClangPath Include="/opt/homebrew/opt/llvm@$(_IlcLlvmClangMinimumVersion)/bin/clang" Condition="Exists('/opt/homebrew/opt/llvm@$(_IlcLlvmClangMinimumVersion)/bin/clang')" />
+    </ItemGroup>
+
+    <Exec Command="&quot;$(IlcLlvmClang)&quot; --version" ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_IlcLlvmClangOutput" />
+    </Exec>
+    <PropertyGroup>
+      <!-- Apple has version numbers of its own. -->
+      <_IlcLlvmClangVersion>$([System.Text.RegularExpressions.Regex]::Match($(_IlcLlvmClangOutput), '(Apple )?clang version [0-9.]+'))</_IlcLlvmClangVersion>
+      <_IlcLlvmClangMajor>$([System.Text.RegularExpressions.Regex]::Match($(_IlcLlvmClangVersion), '(?&lt;=^clang version )[0-9]+'))</_IlcLlvmClangMajor>
+      <_IlcLlvmClangMajor Condition="'$(_IlcLlvmClangMajor)' == ''">0</_IlcLlvmClangMajor>
+      <_IlcLlvmClangDirectory>$([System.Text.RegularExpressions.Regex]::Match($(_IlcLlvmClangOutput), '(?&lt;=InstalledDir: )[^;]+'))</_IlcLlvmClangDirectory>
+    </PropertyGroup>
+    <PropertyGroup Condition="$(_IlcLlvmClangMajor) &lt; $(_IlcLlvmClangMinimumVersion) and '@(_IlcLlvmClangPath)' != ''">
+      <IlcLlvmClang>@(_IlcLlvmClangPath)</IlcLlvmClang>
+      <_IlcLlvmClangMajor>$(_IlcLlvmClangMinimumVersion)</_IlcLlvmClangMajor>
+    </PropertyGroup>
+
+    <Error Code="NAOTLLVM019" Condition="$(_IlcLlvmClangMajor) &lt; $(_IlcLlvmClangMinimumVersion) and '$(_IlcLlvmClangVersion)' != ''"
+           Text="The build found $(_IlcLlvmClangVersion) in '$(_IlcLlvmClangDirectory)', and needs clang $(_IlcLlvmClangMinimumVersion) or later of the LLVM project. Install it and set the property IlcLlvmClang to its path, or use the MSBuild SDK GerardSmit.NativeAOT.LLVM, which gets it by itself." />
+    <Error Code="NAOTLLVM019" Condition="'$(_IlcLlvmClangMajor)' == '0' and '$(_IlcLlvmClangVersion)' == ''"
+           Text="The build can't run '$(IlcLlvmClang)', and needs clang $(_IlcLlvmClangMinimumVersion) or later of the LLVM project. Install it and set the property IlcLlvmClang to its path, or use the MSBuild SDK GerardSmit.NativeAOT.LLVM, which gets it by itself." />
   </Target>
 
   <!-- NAOT-LLVM: compile the LLVM bitcode/IR produced by ILC with the native clang and feed the objects to the platform linker. -->

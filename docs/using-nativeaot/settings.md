@@ -162,7 +162,8 @@ For `win-*`, `linux-*` and `osx-*` with `NativeCodeGen=llvm`. See [Compiling nat
 
 | Property | Default | Meaning |
 | --- | --- | --- |
-| `IlcLlvmClang` | LLVM in Program Files on Windows, else `clang` on the `PATH` | The clang that compiles the code. |
+| `IlcLlvmClang` | the one that the MSBuild SDK gets; without it, [an installed one](native-targets.md#clang) | The path of the clang that compiles the code. |
+| `IlcLlvmClangDownload` | `true` | MSBuild SDK: `false` gets no clang, and uses an installed one. |
 | `IlcLlvmLldLink` | the one next to `IlcLlvmClang` | Windows: the linker for link-time optimization. |
 | `IlcLlvmClangOptimization` | `-O2`; `-Oz` with `OptimizationPreference=Size`; `-O0` in debug builds | The optimization level of clang. |
 | `IlcLlvmExceptionHandlingModel` | `native` for `win-x64`, `linux-x64` and `osx-arm64`, else `emulated` | `native` uses the exceptions of the system. `emulated` works everywhere. |

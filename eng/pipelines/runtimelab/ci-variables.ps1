@@ -65,6 +65,15 @@ function Get-WasiSdkPackageVersion([string]$Major)
     return "$(Get-WasiSdkVersion $Major).$((Get-ToolsConfig).wasiSdkPackageRevision)"
 }
 
+# The version of the packages with clang (create-clang-packages.ps1): the one of LLVM, and a revision for a change of the package.
+function Get-ClangPackageVersion
+{
+    $Config = Get-ToolsConfig
+    $Version = $Config.llvm.tag -replace '^llvmorg-', ''
+    # NuGet leaves out a revision that is zero.
+    return $Config.clangPackageRevision ? "$Version.$($Config.clangPackageRevision)" : $Version
+}
+
 # The pinned versions, commits and archive hashes of the downloaded tools (tools.json).
 function Get-ToolsConfig
 {
