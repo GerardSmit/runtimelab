@@ -37,6 +37,8 @@
 
   <Import Project="NativeAotLlvm.Console.props" Condition="'$(_NativeAotLlvmTargetIsConsole)' == 'true'" />
 
+  <Import Project="NativeAotLlvm.Emscripten.targets" Condition="'$(UseNativeAotLlvm)' == 'true' and '$(_NativeAotLlvmTarget)' == 'browser-wasm' and '$(EMSDK)' == '' and '$(EmscriptenSdkToolsPath)' == ''" />
+
   <!-- A web app on WebAssembly gets its requests from its host. -->
   <PropertyGroup Condition="'$(UseNativeAotLlvm)' == 'true' and '$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk.Web' and '$(OutputType)' == 'Exe'">
     <WasiAspNetCoreServer Condition="'$(WasiAspNetCoreServer)' == '' and '$(RuntimeIdentifier)' == 'wasi-wasm' and '$(WasiVersion)' != 'p1' and '$(WasmEnableThreads)' != 'true'">true</WasiAspNetCoreServer>

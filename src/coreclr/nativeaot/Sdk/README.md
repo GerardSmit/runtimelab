@@ -48,7 +48,7 @@ The SDK references the compiler and the runtime for the target. `dotnet build` a
 | Target | Compiled on | What else to install |
 | --- | --- | --- |
 | `wasi-wasm` | `win-x64`, `linux-x64`, `linux-arm64`, `osx-arm64` | nothing: the first publish downloads the WASI SDK |
-| `browser-wasm` | the same | [Emscripten](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/prerequisites.md) |
+| `browser-wasm` | the same | nothing: the restore gets [Emscripten](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/prerequisites.md#emscripten-sdk). On Linux, Python 3 |
 | `win-x64`, `linux-x64`, `linux-arm64`, `osx-arm64` | the target itself | [the C++ tools of the platform](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/native-targets.md#prerequisites) |
 | `win-x86` | `win-x64` | the same |
 | `nds`, `3ds`, `gamecube`, `wii`, `wiiu`, `psp`, `vita` | the first four | [the open toolchain of the console](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/consoles.md) |

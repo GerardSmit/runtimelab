@@ -1,0 +1,60 @@
+<!-- Gets the Emscripten SDK for browser-wasm from the packages that the wasm-tools workload of .NET also consists of, unless
+     EMSDK or EmscriptenSdkToolsPath names an installed one. See docs/using-nativeaot/prerequisites.md. -->
+<Project>
+  <PropertyGroup>
+    <!-- A Blazor project is always for browser-wasm. "dotnet build" and "dotnet run" don't need Emscripten, and its packages
+         are large, so only "dotnet publish" gets them there. -->
+    <_RestoreEmscripten Condition="'$(NativeAotLlvmBaseSdk)' != 'Microsoft.NET.Sdk.BlazorWebAssembly' or '$(_IsPublishing)' == 'true'">true</_RestoreEmscripten>
+    <_RestoreEmscripten Condition="'$(IlcEmscriptenDownload)' != ''">$(IlcEmscriptenDownload)</_RestoreEmscripten>
+    <_EmscriptenPackagePrefix>Microsoft.NET.Runtime.Emscripten.$(NativeAotLlvmEmscriptenVersion)</_EmscriptenPackagePrefix>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <_EmscriptenPackage Include="Sdk;Cache;Node" />
+    <!-- Linux uses the Python of the system. -->
+    <_EmscriptenPackage Include="Python" Condition="!$(_NativeAotLlvmHost.StartsWith('linux-'))" />
+    <PackageDownload Include="@(_EmscriptenPackage->'$(_EmscriptenPackagePrefix).%(Identity).$(_NativeAotLlvmHost)')" Version="[$(NativeAotLlvmEmscriptenPackageVersion)]" Condition="'$(_RestoreEmscripten)' == 'true'" />
+  </ItemGroup>
+
+  <Target Name="_FindEmscriptenPackages" BeforeTargets="_InitializeEmsdk">
+    <PropertyGroup>
+      <_EmscriptenPackageRoot>$([MSBuild]::NormalizePath('$(NuGetPackageRoot)', '$(_EmscriptenPackagePrefix.ToLowerInvariant())'))</_EmscriptenPackageRoot>
+      <_EmscriptenPackageTools>.$(_NativeAotLlvmHost)/$(NativeAotLlvmEmscriptenPackageVersion)/tools</_EmscriptenPackageTools>
+      <EmscriptenSdkToolsPath>$([MSBuild]::NormalizeDirectory('$(_EmscriptenPackageRoot).sdk$(_EmscriptenPackageTools)'))</EmscriptenSdkToolsPath>
+      <_EmscriptenCachePath>$([MSBuild]::NormalizeDirectory('$(_EmscriptenPackageRoot).cache$(_EmscriptenPackageTools)'))</_EmscriptenCachePath>
+      <_EmscriptenNodePath>$([MSBuild]::NormalizeDirectory('$(_EmscriptenPackageRoot).node$(_EmscriptenPackageTools)'))</_EmscriptenNodePath>
+      <_EmscriptenPythonPath Condition="!$(_NativeAotLlvmHost.StartsWith('linux-'))">$([MSBuild]::NormalizeDirectory('$(_EmscriptenPackageRoot).python$(_EmscriptenPackageTools)'))</_EmscriptenPythonPath>
+      <_EmscriptenPython Condition="'$(_EmscriptenPythonPath)' != '' and $([MSBuild]::IsOSPlatform('Windows'))">$(_EmscriptenPythonPath)python.exe</_EmscriptenPython>
+      <_EmscriptenPython Condition="'$(_EmscriptenPythonPath)' != '' and '$(_EmscriptenPython)' == ''">$(_EmscriptenPythonPath)bin/python3</_EmscriptenPython>
+      <_EmscriptenExeExt Condition="$([MSBuild]::IsOSPlatform('Windows'))">.exe</_EmscriptenExeExt>
+    </PropertyGroup>
+
+    <Error Code="NAOTLLVM015" Condition="!Exists('$(EmscriptenSdkToolsPath)') or !Exists('$(_EmscriptenCachePath)') or !Exists('$(_EmscriptenNodePath)') or ('$(_EmscriptenPythonPath)' != '' and !Exists('$(_EmscriptenPythonPath)'))"
+           Text="The restore did not get Emscripten $(NativeAotLlvmEmscriptenVersion), which browser-wasm needs. Restore with -p:IlcEmscriptenDownload=true, or install Emscripten and set the environment variable EMSDK to its directory." />
+
+    <!-- Emscripten only reads the variables below when it has a configuration file, and they win over what is in it. -->
+    <PropertyGroup>
+      <_EmscriptenConfig>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(NativeIntermediateOutputPath)', 'emscripten.config'))</_EmscriptenConfig>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_EmscriptenConfig)" Lines="# The settings are in environment variables, see NativeAotLlvm.Emscripten.targets." Overwrite="true" WriteOnlyWhenDifferent="true" />
+
+    <!-- The cache has all the system libraries. It is frozen, so nothing writes to the packages and builds can run at the
+         same time. -->
+    <ItemGroup>
+      <EmscriptenEnvVars Include="EM_CONFIG=$(_EmscriptenConfig)" />
+      <EmscriptenEnvVars Include="EM_LLVM_ROOT=$(EmscriptenSdkToolsPath)bin" />
+      <EmscriptenEnvVars Include="EM_BINARYEN_ROOT=$([System.IO.Path]::GetDirectoryName('$(EmscriptenSdkToolsPath)'))" />
+      <EmscriptenEnvVars Include="EM_NODE_JS=$(_EmscriptenNodePath)bin/node$(_EmscriptenExeExt)" />
+      <EmscriptenEnvVars Include="EM_CACHE=$([MSBuild]::NormalizePath('$(_EmscriptenCachePath)', 'emscripten', 'cache'))" />
+      <EmscriptenEnvVars Include="EM_FROZEN_CACHE=1" />
+      <EmscriptenEnvVars Include="EMSDK_PYTHON=$(_EmscriptenPython)" Condition="'$(_EmscriptenPython)' != ''" />
+      <EmscriptenEnvVars Include="PYTHONUTF8=1" />
+    </ItemGroup>
+
+    <Exec Command="command -v python3" Condition="'$(_EmscriptenPython)' == '' and '$(EMSDK_PYTHON)' == ''" StandardOutputImportance="low" IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_EmscriptenPythonExitCode" />
+    </Exec>
+    <Error Code="NAOTLLVM016" Condition="'$(_EmscriptenPythonExitCode)' != '' and '$(_EmscriptenPythonExitCode)' != '0'"
+           Text="Emscripten needs Python 3, and there is no python3 on the PATH. Install it with the package manager of the system, such as: sudo apt-get install python3" />
+  </Target>
+</Project>

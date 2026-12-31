@@ -76,7 +76,7 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- $(EMSDK) is typically set by the user and points to a standard emscripten layout. -->
     <!-- $(EmscriptenSdkToolsPath) comes from upstream mono workload and points to the dotnet/emsdk-style SDK layout. -->
     <!-- See https://github.com/dotnet/runtime/blob/main/src/mono/browser/build/EmSdkRepo.Defaults.props. -->
-    <Error Text="Emscripten not found, not compiling to WebAssembly. To enable WebAssembly compilation, install Emscripten and ensure the EMSDK environment variable points to the directory containing emsdk.bat (or to an SDK in the dotnet/emsdk layout)"
+    <Error Text="Emscripten not found, not compiling to WebAssembly. To enable WebAssembly compilation, install Emscripten and ensure the EMSDK environment variable points to the directory containing emsdk.bat (or to an SDK in the dotnet/emsdk layout). A project that uses the MSBuild SDK GerardSmit.NativeAOT.LLVM instead of package references gets Emscripten by itself."
            Condition="'$(EMSDK)' == '' and '$(EmscriptenSdkToolsPath)' == ''" />
 
     <!-- $(EMSDK) may also point to an SDK in the dotnet/emsdk-style layout, like the one "provision.emsdk" composes. -->

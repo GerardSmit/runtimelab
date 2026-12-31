@@ -31,6 +31,16 @@ $Notice = "This is not an official Microsoft package."
 # The machines that the compiler runs on, and the targets that have a runtime package.
 $HostRids = "win-x64", "linux-x64", "linux-arm64", "osx-arm64"
 $Rids = $HostRids + "win-x86", "browser-wasm", "wasi-wasm"
+# The Emscripten packages of .NET for the target browser-wasm, with the versions that build the runtime (eng/AcquireEmscriptenSdk.targets).
+# The jobs that publish only check out some directories, and the files directly in eng are always there.
+function Get-PinnedVersion([string]$File, [string]$Property)
+{
+    $Path = [IO.Path]::GetFullPath("../../../eng/$File", $PSScriptRoot)
+    return "$(([xml](Get-Content -Raw $Path)).SelectSingleNode("//*[local-name()='$Property']").InnerText)".Trim()
+}
+$EmscriptenVersion = Get-PinnedVersion "Versions.props" "EmsdkVersion"
+$EmscriptenPackageVersion = Get-PinnedVersion "Version.Details.props" "MicrosoftNETRuntimeEmscriptenInternalPackageVersion"
+if (!$EmscriptenVersion -or !$EmscriptenPackageVersion) { Write-Error "Cannot find the version of the Emscripten packages" }
 # The runtime identifier of each console, and its name in eng/embedded.
 $Consoles = [ordered]@{ "nds" = "nds"; "3ds" = "horizon"; "gamecube" = "gamecube"; "wii" = "wii"; "wiiu" = "wiiu"; "psp" = "psp"; "vita" = "vita" }
 
@@ -226,7 +236,7 @@ function New-SdkPackage([string]$Id, [string]$BaseSdk, [string]$Description, [st
     </packageTypes>
 "@
         Add-Entry $Archive "README.md" (Get-Content -Raw (Join-Path $SdkSource "README.md")).Replace("{VERSION}", $Version)
-        foreach ($Name in "Sdk.props", "Sdk.targets", "NativeAotLlvm.targets", "NativeAotLlvm.Console.props", "NativeAotLlvm.Console.targets")
+        foreach ($Name in "Sdk.props", "Sdk.targets", "NativeAotLlvm.targets", "NativeAotLlvm.Emscripten.targets", "NativeAotLlvm.Console.props", "NativeAotLlvm.Console.targets")
         {
             Add-Entry $Archive "Sdk/$Name" (Get-Content -Raw (Join-Path $SdkSource $Name))
         }
@@ -238,6 +248,8 @@ function New-SdkPackage([string]$Id, [string]$BaseSdk, [string]$Description, [st
     <NativeAotLlvmBaseSdk>$BaseSdk</NativeAotLlvmBaseSdk>
     <NativeAotLlvmVersion>$Version</NativeAotLlvmVersion>
     <NativeAotLlvmTargetFramework>net$($Version -replace '^(\d+\.\d+)\..*$', '$1')</NativeAotLlvmTargetFramework>
+    <NativeAotLlvmEmscriptenVersion>$EmscriptenVersion</NativeAotLlvmEmscriptenVersion>
+    <NativeAotLlvmEmscriptenPackageVersion>$EmscriptenPackageVersion</NativeAotLlvmEmscriptenPackageVersion>
     <NativeAotLlvmHostRuntimeIdentifiers>;$($HostRids -join ';');</NativeAotLlvmHostRuntimeIdentifiers>
     <NativeAotLlvmRuntimeIdentifiers>;$($Rids -join ';');</NativeAotLlvmRuntimeIdentifiers>
     <NativeAotLlvmConsoleRuntimeIdentifiers>;$($Consoles.Keys -join ';');</NativeAotLlvmConsoleRuntimeIdentifiers>
