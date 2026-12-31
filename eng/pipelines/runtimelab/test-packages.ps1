@@ -208,9 +208,9 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     }
 }
 
-# Runs the tests of the MSBuild SDKs. In CI without the installed Emscripten, so that the SDKs have to get it from its packages.
-# The applications that reference the packages themselves use the installed one.
-function Test-WithoutEmscripten([scriptblock]$Tests)
+# Runs the tests of the MSBuild SDKs. In CI without the installed Emscripten and WASI SDKs, so that the restore has to get their
+# packages. The applications that reference the packages of the compiler themselves use the installed ones.
+function Test-WithoutTools([scriptblock]$Tests)
 {
     if (!$env:CI)
     {
@@ -219,10 +219,16 @@ function Test-WithoutEmscripten([scriptblock]$Tests)
         return
     }
 
+    # Those of the WASI SDK may not be published yet. The archives are next to the installed SDKs.
+    if ($TargetOS -eq "wasi" -and !(Test-Path (Join-Path $SdkPackagesPath "*.WasiSdk.*")))
+    {
+        & (Join-Path $PSScriptRoot "create-wasi-sdk-packages.ps1") -Rids "$($IsWindows ? 'win' : $IsMacOS ? 'osx' : 'linux')-$HostArch" -ArchivesPath (Split-Path $env:WASI_SDK_PATH) -OutputPath $SdkPackagesPath
+    }
+
     $Saved = @{}
     # The Node.js that runs the applications can come from the installed Emscripten.
     $Node = Get-NodeExecutable
-    foreach ($Name in "EMSDK", "EMSDK_PYTHON", "NODEJS_EXECUTABLE")
+    foreach ($Name in "EMSDK", "EMSDK_PYTHON", "WASI_SDK_PATH", "WASI_SDK_PATH_35", "IlcWasiSdkDownload", "NODEJS_EXECUTABLE")
     {
         $Saved[$Name] = [Environment]::GetEnvironmentVariable($Name)
         [Environment]::SetEnvironmentVariable($Name, ($Name -eq "NODEJS_EXECUTABLE") ? $Node : $null)
@@ -236,12 +242,19 @@ function Test-WithoutEmscripten([scriptblock]$Tests)
         foreach ($Name in $Saved.Keys) { [Environment]::SetEnvironmentVariable($Name, $Saved[$Name]) }
     }
 
+    # Each target only gets its own tools, and all of them are in the NuGet cache.
     $EmscriptenPackages = @(Get-ChildItem $env:NUGET_PACKAGES -Directory -Filter "microsoft.net.runtime.emscripten.*")
-    if ([bool]$EmscriptenPackages -ne ($TargetOS -eq "browser"))
+    $WasiSdkPackages = @(Get-ChildItem $env:NUGET_PACKAGES -Directory -Filter "gerardsmit.nativeaot.llvm.wasisdk.*")
+    if ([bool]$EmscriptenPackages -ne ($TargetOS -eq "browser") -or [bool]$WasiSdkPackages -ne ($TargetOS -eq "wasi"))
     {
-        Write-Error "The restore for $TargetRid got these packages of Emscripten: '$($EmscriptenPackages.Name)'"
+        Write-Error "The restore for $TargetRid got these packages of tools: '$($EmscriptenPackages.Name)' '$($WasiSdkPackages.Name)'"
     }
-    foreach ($Package in $EmscriptenPackages)
+    $DownloadedSdks = Join-Path $HOME ".dotnet" "wasi-sdk"
+    if (Test-Path $DownloadedSdks)
+    {
+        Write-Error "The MSBuild SDK downloaded a WASI SDK to '$DownloadedSdks'"
+    }
+    foreach ($Package in $EmscriptenPackages + $WasiSdkPackages)
     {
         $Size = (Get-ChildItem $Package.FullName -Recurse -File | Where-Object { $_.Extension -ne ".nupkg" } | Measure-Object Length -Sum).Sum
         Write-Host "$($Package.Name): $([Math]::Round($Size / 1MB)) MB"
@@ -585,9 +598,13 @@ else
 {
     # LLVM only for WebAssembly, and the compiler or the runtime of .NET for the other targets.
     $NotWasm = "Condition=`"!`$(RuntimeIdentifier.EndsWith('-wasm'))`""
-    Test-WithoutEmscripten {
+    Test-WithoutTools {
         # The MSBuild SDKs, with the projects of the docs, which have no settings.
         Test-Sdk "smoke-test-sdk" "SdkSmokeTest"
+        if ($TargetOS -eq "wasi")
+        {
+            Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -PublishArgs "-p:WasiVersion=p1"
+        }
         Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest"
         Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest" -Added
         Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -Added -Properties "<NativeCodeGen $NotWasm>ryujit</NativeCodeGen>" -Compiler ($IsNative ? "ryujit" : "llvm")
@@ -792,14 +809,16 @@ else
     # Some of the applications above with the MSBuild SDKs. Last, because they use files of the others.
     if ($TargetOS -eq "wasi")
     {
-        Test-Application "smoke-test" "SmokeTest" -Variant "-msbuild-sdk" -MSBuildSdk
-        Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs" -Variant "-msbuild-sdk" -MSBuildSdk
-        Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-wit-msbuild-sdk" -PublishArgs "-p:Part=Wit" -WasiArgs @("--env", "KEY=a value") -MSBuildSdk
-        Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-wasmtime.mjs" -Variant "-serve-msbuild-sdk" -PublishArgs "-p:WasiAspNetCoreServer=true" -MSBuildSdk
+        Test-WithoutTools {
+            Test-Application "smoke-test" "SmokeTest" -Variant "-msbuild-sdk" -MSBuildSdk
+            Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs" -Variant "-msbuild-sdk" -MSBuildSdk
+            Test-Application "smoke-test-wasi-extensions" "SmokeTestWasiExtensions" -Variant "-wit-msbuild-sdk" -PublishArgs "-p:Part=Wit" -WasiArgs @("--env", "KEY=a value") -MSBuildSdk
+            Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-wasmtime.mjs" -Variant "-serve-msbuild-sdk" -PublishArgs "-p:WasiAspNetCoreServer=true" -MSBuildSdk
+        }
     }
     elseif ($TargetOS -eq "browser")
     {
-        Test-WithoutEmscripten {
+        Test-WithoutTools {
             Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs" -Variant "-msbuild-sdk" -MSBuildSdk
             Test-Application "smoke-test-blazor" "BlazorSmokeTest" "run-in-browser.mjs" -Variant "-msbuild-sdk" -MSBuildSdk
         }

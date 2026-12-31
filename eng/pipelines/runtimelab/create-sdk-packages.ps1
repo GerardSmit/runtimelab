@@ -26,8 +26,8 @@ Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 
 $Prefix = "GerardSmit.NativeAOT.LLVM"
 $OldId = "Microsoft.DotNet.ILCompiler.LLVM"
-$RepositoryUrl = "https://github.com/GerardSmit/runtimelab"
-$Notice = "This is not an official Microsoft package."
+. (Join-Path $PSScriptRoot "package-files.ps1")
+. (Join-Path $PSScriptRoot "ci-variables.ps1")
 # The machines that the compiler runs on, and the targets that have a runtime package.
 $HostRids = "win-x64", "linux-x64", "linux-arm64", "osx-arm64"
 $Rids = $HostRids + "win-x86", "browser-wasm", "wasi-wasm"
@@ -61,12 +61,6 @@ function Read-Entry([IO.Compression.ZipArchiveEntry]$Entry)
 {
     $Reader = [IO.StreamReader]::new($Entry.Open())
     try { return $Reader.ReadToEnd() } finally { $Reader.Dispose() }
-}
-
-function Add-Entry([IO.Compression.ZipArchive]$Archive, [string]$Name, [string]$Text)
-{
-    $Writer = [IO.StreamWriter]::new($Archive.CreateEntry($Name).Open(), [Text.UTF8Encoding]::new($false))
-    try { $Writer.Write($Text) } finally { $Writer.Dispose() }
 }
 
 # Replaces an entry, under a new name when there is one.
@@ -186,41 +180,6 @@ function Convert-Package([IO.FileInfo]$Package)
     return $Nuspec.package.metadata
 }
 
-# Adds the two files that NuGet writes for each package, and the nuspec with the metadata "$Extra".
-function Add-PackageMetadata([IO.Compression.ZipArchive]$Archive, [string]$Id, [string]$Version, [string]$Commit, [string]$Description, [string]$Extra, [string[]]$Extensions)
-{
-    $Types = ($Extensions | Where-Object { $_ } | ForEach-Object { "  <Default Extension=`"$_`" ContentType=`"application/octet`" />" }) -join "`n"
-    Add-Entry $Archive "[Content_Types].xml" @"
-<?xml version="1.0" encoding="utf-8"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml" />
-  <Default Extension="nuspec" ContentType="application/octet" />
-$Types
-</Types>
-"@
-    Add-Entry $Archive "_rels/.rels" @"
-<?xml version="1.0" encoding="utf-8"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Type="http://schemas.microsoft.com/packaging/2010/07/manifest" Target="/$Id.nuspec" Id="R1" />
-</Relationships>
-"@
-    Add-Entry $Archive "$Id.nuspec" @"
-<?xml version="1.0" encoding="utf-8"?>
-<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
-  <metadata>
-    <id>$Id</id>
-    <version>$Version</version>
-    <authors>Gerard Smit</authors>
-    <license type="expression">MIT</license>
-    <projectUrl>$RepositoryUrl</projectUrl>
-    <description>$Description $Notice</description>
-    $Extra
-    <repository type="git" url="$RepositoryUrl" commit="$Commit" />
-  </metadata>
-</package>
-"@
-}
-
 function New-SdkPackage([string]$Id, [string]$BaseSdk, [string]$Description, [string]$Version, [string]$Commit)
 {
     $File = Join-Path $OutputPath "$Id.$Version.nupkg"
@@ -236,7 +195,7 @@ function New-SdkPackage([string]$Id, [string]$BaseSdk, [string]$Description, [st
     </packageTypes>
 "@
         Add-Entry $Archive "README.md" (Get-Content -Raw (Join-Path $SdkSource "README.md")).Replace("{VERSION}", $Version)
-        foreach ($Name in "Sdk.props", "Sdk.targets", "NativeAotLlvm.targets", "NativeAotLlvm.Emscripten.targets", "NativeAotLlvm.Console.props", "NativeAotLlvm.Console.targets")
+        foreach ($Name in "Sdk.props", "Sdk.targets", "NativeAotLlvm.targets", "NativeAotLlvm.Emscripten.targets", "NativeAotLlvm.WasiSdk.targets", "NativeAotLlvm.Console.props", "NativeAotLlvm.Console.targets")
         {
             Add-Entry $Archive "Sdk/$Name" (Get-Content -Raw (Join-Path $SdkSource $Name))
         }
@@ -250,6 +209,8 @@ function New-SdkPackage([string]$Id, [string]$BaseSdk, [string]$Description, [st
     <NativeAotLlvmTargetFramework>net$($Version -replace '^(\d+\.\d+)\..*$', '$1')</NativeAotLlvmTargetFramework>
     <NativeAotLlvmEmscriptenVersion>$EmscriptenVersion</NativeAotLlvmEmscriptenVersion>
     <NativeAotLlvmEmscriptenPackageVersion>$EmscriptenPackageVersion</NativeAotLlvmEmscriptenPackageVersion>
+    <NativeAotLlvmWasiSdk33PackageVersion>$(Get-WasiSdkPackageVersion 33)</NativeAotLlvmWasiSdk33PackageVersion>
+    <NativeAotLlvmWasiSdk35PackageVersion>$(Get-WasiSdkPackageVersion 35)</NativeAotLlvmWasiSdk35PackageVersion>
     <NativeAotLlvmHostRuntimeIdentifiers>;$($HostRids -join ';');</NativeAotLlvmHostRuntimeIdentifiers>
     <NativeAotLlvmRuntimeIdentifiers>;$($Rids -join ';');</NativeAotLlvmRuntimeIdentifiers>
     <NativeAotLlvmConsoleRuntimeIdentifiers>;$($Consoles.Keys -join ';');</NativeAotLlvmConsoleRuntimeIdentifiers>

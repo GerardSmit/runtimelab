@@ -51,6 +51,20 @@ function Get-RepoToolVersion([string]$RelativePath)
     (Get-Content (Join-Path $RepoRoot $RelativePath) -TotalCount 1).Trim()
 }
 
+# The version of the WASI SDK with this major version ("33.0"), one of the two that the repository uses.
+function Get-WasiSdkVersion([string]$Major)
+{
+    $Version = @("eng/wasm/wasi-sdk-version.txt", "eng/pipelines/runtimelab/wasi-sdk-p3-version.txt" | ForEach-Object { Get-RepoToolVersion $_ } | Where-Object { $_.StartsWith("$Major.") })
+    if ($Version.Count -ne 1) { throw "The repository does not use WASI SDK $Major" }
+    return $Version[0]
+}
+
+# The version of its packages (create-wasi-sdk-packages.ps1): the one of the WASI SDK, and a revision for a change of the package.
+function Get-WasiSdkPackageVersion([string]$Major)
+{
+    return "$(Get-WasiSdkVersion $Major).$((Get-ToolsConfig).wasiSdkPackageRevision)"
+}
+
 # The pinned versions, commits and archive hashes of the downloaded tools (tools.json).
 function Get-ToolsConfig
 {
