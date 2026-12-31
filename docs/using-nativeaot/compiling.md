@@ -89,7 +89,7 @@ The project can set each of these itself:
 - `MSBuildEnableWorkloadResolver` is `false`: the compiler does not come from the `wasm-tools` workload, which .NET asks for otherwise. Next to another SDK, this is only for the targets that use LLVM, so that workloads work for the others.
 - `WasiAspNetCoreServer` (`wasi-wasm`) and `DotNetJsApi` (`browser-wasm`) are `true` in web projects, whose requests come from [the host](aspnetcore-server.md).
 
-The threaded runtime comes with `WasmEnableThreads`, and the source generator for WIT files with `WasmWitBindings` items. The libraries have no version in the project, because they get the one of the SDK:
+For `browser-wasm`, the SDK also gets [Emscripten](prerequisites.md#emscripten-sdk), unless the environment variable `EMSDK` names an installed one. The threaded runtime comes with `WasmEnableThreads`, and the source generator for WIT files with `WasmWitBindings` items. The libraries have no version in the project, because they get the one of the SDK:
 
 ```xml
 <PackageReference Include="GerardSmit.NativeAOT.LLVM.Wasi" />

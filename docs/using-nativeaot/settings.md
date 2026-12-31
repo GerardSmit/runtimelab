@@ -133,6 +133,7 @@ For `browser-wasm`.
 | `WasmIcuDataFileName` | none | The culture data file to use, such as `icudt_EFIGS.dat`. |
 | `DotNetJsIcuWrapInWasm` | `true`, except in Blazor and on Cloudflare Workers | Serves the culture data as `.wasm` files, which more servers compress. |
 | `WasmRuntimeAssetsLocation` | `_framework` in web projects, else next to the app | The folder of the runtime files. |
+| `IlcEmscriptenDownload` | `true` | With the `GerardSmit.NativeAOT.LLVM` SDKs: `false` never restores the packages of [Emscripten](prerequisites.md#emscripten-sdk). For Blazor, `true` restores them outside of `dotnet publish` too. |
 | `WasmHtmlTemplate` | the page of Emscripten | The HTML page for an app without `DotNetJsApi`. |
 | `EmccInitialHeapSize`, `EmccMaximumHeapSize` | chosen by Emscripten | The memory at the start and at most, in bytes. |
 | `EmccEnvironment` | all | With `DotNetJsApi`: where the JavaScript runs, such as `web,worker` or `node`. |

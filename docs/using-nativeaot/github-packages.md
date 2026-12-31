@@ -59,7 +59,7 @@ The packages are built and tested with the same WebAssembly tool versions as .NE
 | wasmtime (for running/testing) | 45.0.0 | `src/mono/wasi/wasmtime-version.txt` |
 | wasmtime (for running/testing threaded WASI) | see [threads on WASI](wasi-threads.md) | `eng/pipelines/runtimelab/wasmtime-threads-version.txt` |
 
-For `browser-wasm`, point the `EMSDK` environment variable at an [emsdk](https://github.com/emscripten-core/emsdk) checkout with that version installed and activated (`./emsdk install 6.0.2 && ./emsdk activate 6.0.2`). For `wasi-wasm`, set `WASI_SDK_PATH` to an extracted [WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases). See [prerequisites](prerequisites.md).
+With the MSBuild SDK, both come by themselves. To install them, for `browser-wasm`, point the `EMSDK` environment variable at an [emsdk](https://github.com/emscripten-core/emsdk) checkout with that version installed and activated (`./emsdk install 6.0.2 && ./emsdk activate 6.0.2`). For `wasi-wasm`, set `WASI_SDK_PATH` to an extracted [WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases). See [prerequisites](prerequisites.md).
 
 ## Authenticating
 

@@ -4,12 +4,23 @@ The following pre-requisites need to be installed for building .NET projects wit
 
 ## Emscripten SDK
 
+Only needed when targeting `browser-wasm`. With the [MSBuild SDK](compiling.md#create-the-project), there is nothing to install: the restore gets Emscripten from nuget.org when the environment variable `EMSDK` is not set.
+
+* These are the packages `Microsoft.NET.Runtime.Emscripten.*` that the `wasm-tools` workload of .NET uses too, in the version that we test against. The download has about 390 MB on Windows, 285 MB on Linux and 350 MB on macOS. NuGet keeps them in its package folder for all projects.
+* On Linux, Emscripten needs `python3`, for example from `sudo apt-get install python3`. The packages for Windows and macOS bring Python.
+* Only a restore for `browser-wasm` gets them. In a Blazor project, which is always for the browser, only `dotnet publish` does, so that `dotnet build` and `dotnet run` stay quick. To publish there with `--no-restore`, restore with `-p:IlcEmscriptenDownload=true` first, or else the publish stops with the error `NAOTLLVM015`.
+* Blazor, `DotNetJsApi` and `WasmEnableThreads` need nothing else.
+* `IlcEmscriptenDownload=false` turns the download off, for builds without network access.
+
+A project that [references the packages itself](manual-setup.md) needs an installed Emscripten. An installed one also works with the MSBuild SDK:
+
 * Install and activate Emscripten. See [Install Emscripten](https://emscripten.org/docs/getting_started/downloads.html#installation-instructions-using-the-emsdk-recommended).
 * We strongly recommend using the same version that we test against, which is the version .NET 11 itself uses: see [emscripten-version.txt](../../src/mono/browser/emscripten-version.txt).
 ```
 ./emsdk install <version>
 ./emsdk activate <version>
 ```
+* Set the environment variable `EMSDK` to its directory, which the script `emsdk_env` in it does.
 
 ## WASI SDK
 

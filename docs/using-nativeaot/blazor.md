@@ -1,6 +1,6 @@
 # Blazor WebAssembly with NativeAOT-LLVM
 
-In a project of the Blazor WebAssembly template, replace the SDK. The rest of the project stays as it is, and `dotnet publish` compiles it. [Emscripten](prerequisites.md#emscripten-sdk) has to be installed.
+In a project of the Blazor WebAssembly template, replace the SDK. The rest of the project stays as it is, and `dotnet publish` compiles it, and gets [Emscripten](prerequisites.md#emscripten-sdk) if none is installed. `dotnet build` and `dotnet run` don't need it.
 
 ```xml
 <Project Sdk="GerardSmit.NativeAOT.LLVM.BlazorWebAssembly/11.0.1-llvm.6">
