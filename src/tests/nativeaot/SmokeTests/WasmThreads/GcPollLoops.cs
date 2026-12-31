@@ -397,32 +397,57 @@ public static class Program
         }
     }
 
-    // Each chunk is only alive through the reference to its rows, while another thread moves and frees objects.
+    // The loop has the only reference to the chunks, while another thread moves objects and reuses the memory of freed ones.
     private static bool SumsChunks()
     {
         bool passed = true;
         s_stop = 0;
+        s_counter = 0;
         var collector = new Thread(() =>
         {
+            // Collect once for each call of SumChunks, at a different moment each time. A thread that collects without
+            // waiting for the others starves them: they can find the next collection each time they wake up.
+            int calls = 0;
             while (Volatile.Read(ref s_stop) == 0)
             {
-                GC.Collect();
+                if (Progress() == calls)
+                {
+                    Thread.Yield();
+                    continue;
+                }
+                calls = Progress();
+                Thread.SpinWait(calls * 37 % 400);
+                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                for (int i = 0; i < 16; i++)
+                {
+                    int[] other = new int[(i % 2 + 1) * 5000];
+                    other.AsSpan().Fill(1000);
+                    GC.KeepAlive(other);
+                }
             }
         });
         collector.Start();
-        for (int i = 0; (i < 200) && passed; i++)
+        for (int i = 0; (i < 2000) && passed; i++)
         {
-            int[][] chunks = new int[10][];
-            for (int j = 0; j < chunks.Length; j++)
-            {
-                chunks[j] = new int[j % 3 * 5000];
-                chunks[j].AsSpan().Fill(j);
-            }
-            passed = SumChunks(chunks) == 5000L * (1 + 4 + 7 + 2 * (2 + 5 + 8));
+            passed = SumChunks(MakeChunks()) == 5000L * (1 + 4 + 7 + 2 * (2 + 5 + 8));
         }
         s_stop = 1;
         collector.Join();
         return passed;
+    }
+
+    // Not a part of the caller, which would keep the chunks alive.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int[][] MakeChunks()
+    {
+        int[][] chunks = new int[10][];
+        for (int i = 0; i < chunks.Length; i++)
+        {
+            chunks[i] = new int[i % 3 * 5000];
+            chunks[i].AsSpan().Fill(i);
+        }
+        Volatile.Write(ref s_counter, s_counter + 1);
+        return chunks;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
