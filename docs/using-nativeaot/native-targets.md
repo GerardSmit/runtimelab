@@ -4,7 +4,7 @@ Besides WebAssembly, the packages can compile an app to a native executable for 
 
 ## Supported runtime identifiers
 
-The app is compiled on a machine with the same operating system and architecture as the target. The exception is `win-x86`, which is compiled on Windows x64.
+The app is compiled on a machine with the same operating system and architecture as the target. The exceptions are `win-x86`, which is compiled on Windows x64, and [Linux, which can be published from Windows](#publishing-for-linux-from-windows).
 
 | Runtime identifier | Package | Native apps work from |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ You need the .NET 11 SDK, and what the NativeAOT compiler of .NET needs to link 
 
 ### Clang
 
-ILC writes LLVM bitcode, and clang compiles it. The MSBuild SDK gets clang 22 from nuget.org, as the package `GerardSmit.NativeAOT.LLVM.Clang.22.<host>`. It has the unchanged clang of the [LLVM releases](https://github.com/llvm/llvm-project/releases/tag/llvmorg-22.1.8), and on Windows also the linker for link-time optimization. The download has 69 MB on Windows, 90 MB on Linux x64, 117 MB on Linux ARM64 and 60 MB on macOS. NuGet keeps it in its package folder for all projects, and only a restore for a native target gets it.
+ILC writes LLVM bitcode, and clang compiles it. The MSBuild SDK gets clang 22 from nuget.org, as the package `GerardSmit.NativeAOT.LLVM.Clang.22.<host>`. It has the unchanged clang of the [LLVM releases](https://github.com/llvm/llvm-project/releases/tag/llvmorg-22.1.8), and on Windows also the linker for link-time optimization and `llvm-objcopy`. The download has 69 MB on Windows, 90 MB on Linux x64, 117 MB on Linux ARM64 and 60 MB on macOS. NuGet keeps it in its package folder for all projects, and only a restore for a native target gets it.
 
 To use another clang, set the MSBuild property `IlcLlvmClang` to its path. An installed clang is not used otherwise, so that the result is the same on every machine.
 
@@ -50,6 +50,27 @@ A project that [references the packages itself](manual-setup.md), or sets `IlcLl
 - **macOS:** `brew install llvm@22`. Apple's own clang can't read the bitcode, so the build looks for the one of Homebrew.
 
 Link-time optimization (`IlcLlvmLto`) is on by default for `win-x64`. On Linux and macOS it is off, and it also needs a clang 22 on the `PATH` with `lld`, which then links the app.
+
+## Publishing for Linux from Windows
+
+With the MSBuild SDK, `dotnet publish -r linux-x64` and `-r linux-arm64` work on Windows x64 with nothing to install:
+
+```powershell
+dotnet publish -r linux-x64
+```
+
+clang compiles the app, and [Zig](https://ziglang.org) links it. Zig brings the linker and the libraries of glibc, so no Linux toolchain or sysroot is needed. It comes from the package [`Vezel.Zig.Toolsets.win-x64`](https://www.nuget.org/packages/Vezel.Zig.Toolsets.win-x64), which is not made by the Zig project; the SDK asks for one exact version of it. The download has 98 MB, and unpacked it has 400 MB. Only a restore for Linux on another operating system gets it.
+
+The app is different from one that is published on Linux:
+
+- It runs on glibc 2.38 or later, such as Ubuntu 24.04, as the runtime libraries of the packages need that. `IlcLlvmZigGlibcVersion` sets the version that Zig links for, which can only be newer.
+- Zig links the C++ library of LLVM into the app, so the app does not need `libstdc++`. It is a few percent larger.
+- ICU and OpenSSL are loaded at run time, as usual, so the target system needs them.
+- Windows has no file permission for programs: run `chmod +x` on the app after copying it to Linux.
+
+`IlcLlvmLto` works, `full` or `thin`. `StripSymbols` works too. `StaticExecutable`, `StaticOpenSslLinking` and `StaticICULinking` are not supported, and stop the build with the error `NAOTLLVM030`. There are no packages for `linux-musl-x64` and `linux-musl-arm64`, on any host: from Windows the publish stops with `NAOTLLVM031`.
+
+To use an installed Zig, set the property `IlcLlvmZig` to its path; it needs the LLVM version of the clang, 22, for link-time optimization. Set `IlcLlvmZigDownload` to `false` to not use Zig. The SDK also leaves Zig out if the project sets `CppCompilerAndLinker` or `SysRoot`, to link with a toolchain of its own.
 
 ## Example
 

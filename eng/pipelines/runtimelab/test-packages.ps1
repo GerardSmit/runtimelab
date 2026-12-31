@@ -11,9 +11,42 @@ param(
     [ValidateSet("smoke-test","runtime-async-test")][string]$Test = "smoke-test",
     # Compile the application with GC stress: a GC at each safe point, the first time it is reached.
     # Only the runtime-async-test supports this.
-    [switch]$GcStress
+    [switch]$GcStress,
+    # Runs the Linux applications that "-TargetOS linux" published on Windows into this directory.
+    [string]$RunPublished = ""
 )
 $ErrorActionPreference = "Stop"
+
+# "-TargetOS linux" on Windows publishes the applications, which Zig links, and a Linux machine then runs them.
+if ($RunPublished)
+{
+    $Apps = @(Get-ChildItem $RunPublished -Directory)
+    if (!$Apps) { Write-Error "No applications in '$RunPublished'" }
+    foreach ($Directory in $Apps)
+    {
+        # The one file without an extension is the application.
+        $App = @(Get-ChildItem $Directory.FullName -File | Where-Object { !$_.Extension })
+        if ($App.Count -ne 1) { Write-Error "Expected one application in '$($Directory.FullName)', found $($App.Count)" }
+        # A file that was published on Windows is not executable.
+        chmod +x $App[0].FullName
+        if ($App[0].Name -eq "SdkWebSmokeTest")
+        {
+            $Output = & timeout 600 node (Join-Path $PSScriptRoot "smoke-test-sdk-web" "run.mjs") $Directory.FullName linux-x64 2>&1 | ForEach-Object { "$_" }
+        }
+        else
+        {
+            $Output = & timeout 600 $App[0].FullName 2>&1 | ForEach-Object { "$_" }
+        }
+        $ExitCode = $LastExitCode
+        $Output | Write-Host
+        if (($Output -notcontains "PASSED") -or ($ExitCode -ne 100))
+        {
+            Write-Error "'$($Directory.Name)' failed with exit code $ExitCode"
+        }
+        Write-Host "The test '$($Directory.Name)' published on Windows passed"
+    }
+    exit 0
+}
 
 $RepoRoot = [IO.Path]::GetFullPath("../../..", $PSScriptRoot)
 if (!$PackagesPath)
@@ -33,6 +66,8 @@ $PackageVersion = $IlcPackage.BaseName.Substring("Microsoft.DotNet.ILCompiler.LL
 # Native targets are tested on the host's own architecture.
 $HostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
 $IsNative = $TargetOS -in "win", "linux", "osx"
+$HostRid = "$($IsWindows ? 'win' : $IsMacOS ? 'osx' : 'linux')-$HostArch"
+$IsCross = $IsWindows -and $TargetOS -eq "linux"
 $TargetRid = $IsNative ? "$TargetOS-$HostArch" : "$TargetOS-wasm"
 Write-Host "Testing the $TargetRid packages of version $PackageVersion from '$PackagesPath'"
 
@@ -52,7 +87,7 @@ $SdkPackagesPath = Join-Path $WorkDir "sdk-packages"
 # The clang for native apps. Its package may not be published yet: the workflow then puts it next to the others.
 if ($IsNative -and $env:CI -and $Test -eq "smoke-test" -and !(Test-Path (Join-Path $PackagesPath "GerardSmit.NativeAOT.LLVM.Clang.*")))
 {
-    & (Join-Path $PSScriptRoot "create-clang-packages.ps1") -Rids $TargetRid -OutputPath $SdkPackagesPath -DeleteArchives -PublishedOn nuget.org `
+    & (Join-Path $PSScriptRoot "create-clang-packages.ps1") -Rids $HostRid -OutputPath $SdkPackagesPath -DeleteArchives -PublishedOn nuget.org `
         -ArchivesPath (Join-Path ([IO.Path]::GetTempPath()) "llvm-archives")
 }
 
@@ -603,7 +638,63 @@ function Test-WasiStreams
 # WASM has no relative pointers, so only the native targets can dehydrate data. Outside of Windows they do by default.
 $DehydratesByDefault = $IsNative -and $TargetOS -ne "win"
 
-if ($Test -eq "runtime-async-test")
+# Publishes the application in the directory "$SourceName" for Linux with the MSBuild SDK, into a directory for "-RunPublished".
+function Publish-ForLinux([string]$SourceName, [string]$ProjectName, [string]$Variant = "", [string[]]$PublishArgs = @(), [string]$ExpectedError = "", [string]$Rid = $TargetRid)
+{
+    $AppDir = Join-Path $WorkDir "$SourceName$Variant"
+    New-Item -ItemType Directory -Force $AppDir | Out-Null
+    Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $SourceName "*") $AppDir
+    $Project = Join-Path $AppDir "$ProjectName.csproj"
+    if ((Get-Content -Raw $Project).Contains("{VERSION}"))
+    {
+        Set-Content -NoNewline -Path $Project -Value (Get-Content -Raw $Project).Replace("{VERSION}", $PackageVersion)
+    }
+    else
+    {
+        ConvertTo-SdkProject $Project
+    }
+    $PublishDir = Join-Path $WorkDir "apps" "$SourceName$Variant"
+
+    Push-Location $AppDir
+    try
+    {
+        $Output = & $Dotnet publish "$ProjectName.csproj" -r $Rid -c $AppConfig -o $PublishDir -bl:publish.binlog @PublishArgs | ForEach-Object { "$_" }
+        $ExitCode = $LastExitCode
+        $Output | Write-Host
+        if ($ExpectedError)
+        {
+            if ($ExitCode -eq 0 -or !($Output | Select-String "error ${ExpectedError}:" -Quiet))
+            {
+                Write-Error "Publishing '$ProjectName' with '$PublishArgs' did not fail with $ExpectedError"
+            }
+            Write-Host "Publishing '$ProjectName' with '$PublishArgs' failed with $ExpectedError, as it should"
+            return
+        }
+        if ($ExitCode -ne 0 -or ($Output | Select-String "warning (MSB4011|NAOTLLVM\d+|NETSDK\d+):" -Quiet))
+        {
+            Write-Error "Publishing '$ProjectName' for $TargetRid failed or has warnings"
+        }
+        # LLVM compiled the application and Zig linked it, each from its package.
+        if (!(Get-ChildItem 'obj' -Recurse -Filter "$ProjectName.clang.txt" -File | Select-String 'gerardsmit\.nativeaot\.llvm\.clang\.' -Quiet) -or
+            !(Get-ChildItem 'obj' -Recurse -Filter "zig.rsp" -File))
+        {
+            Write-Error "Publishing '$ProjectName' for $TargetRid did not use clang and Zig of the packages"
+        }
+    }
+    finally
+    {
+        Pop-Location
+    }
+}
+
+if ($IsCross)
+{
+    Publish-ForLinux "smoke-test" "SmokeTest"
+    Publish-ForLinux "smoke-test" "SmokeTest" -Variant "-lto" -PublishArgs "-p:IlcLlvmLto=thin"
+    Publish-ForLinux "smoke-test-sdk-web" "SdkWebSmokeTest"
+    Publish-ForLinux "smoke-test-sdk" "SdkSmokeTest" -Variant "-musl" -Rid "linux-musl-x64" -ExpectedError "NAOTLLVM031"
+}
+elseif ($Test -eq "runtime-async-test")
 {
     Test-Application "runtime-async-test" "RuntimeAsyncTest" -Dehydrated $IsNative
 }

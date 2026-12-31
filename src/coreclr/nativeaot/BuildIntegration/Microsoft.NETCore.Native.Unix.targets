@@ -357,7 +357,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <_CommandProbe Condition="$([MSBuild]::IsOSPlatform('Windows'))">where /Q</_CommandProbe>
     </PropertyGroup>
 
-    <Exec Command="$(_CommandProbe) &quot;$(CppLinker)&quot;" IgnoreExitCode="true" StandardOutputImportance="Low" Condition="'$(NativeLib)' != 'Static'">
+    <Exec Command="$(_CommandProbe) &quot;$(CppLinker)&quot;" IgnoreExitCode="true" StandardOutputImportance="Low" Condition="'$(NativeLib)' != 'Static' and '$(_IlcUseZig)' != 'true'"> <!-- NAOT-LLVM: see NativeAotLlvm.Zig.targets. -->
       <Output TaskParameter="ExitCode" PropertyName="_WhereLinker" />
     </Exec>
 
@@ -392,7 +392,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <_LinkerVersion>$([System.Text.RegularExpressions.Regex]::Match($(_LinkerVersionString), '[1-9]\d*'))</_LinkerVersion>
     </PropertyGroup>
 
-    <Exec Command="$(_CommandProbe) &quot;$(ObjCopyName)&quot;" IgnoreExitCode="true" StandardOutputImportance="Low" Condition="'$(_IsApplePlatform)' != 'true' and '$(StripSymbols)' == 'true'">
+    <Exec Command="$(_CommandProbe) &quot;$(ObjCopyName)&quot;" IgnoreExitCode="true" StandardOutputImportance="Low" Condition="'$(_IsApplePlatform)' != 'true' and '$(StripSymbols)' == 'true' and '$(_IlcUseZig)' != 'true'"> <!-- NAOT-LLVM -->
       <Output TaskParameter="ExitCode" PropertyName="_WhereSymbolStripper" />
     </Exec>
 

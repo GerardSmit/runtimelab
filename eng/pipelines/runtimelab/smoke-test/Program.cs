@@ -6,9 +6,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -281,11 +286,51 @@ internal static class Program
         Report(9, 0);
         GC.WaitForPendingFinalizers();
 
+#if NATIVE_LLVM
+        // OpenSSL, which the app loads at run time.
+        if (OperatingSystem.IsLinux())
+        {
+            Check(await TlsRoundTrip(), "TLS over loopback");
+        }
+#endif
+
 #if !EMBEDDED_LLVM
         Console.WriteLine("PASSED");
 #endif
         return Pass;
     }
+
+#if NATIVE_LLVM
+    private static async Task<bool> TlsRoundTrip()
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest("CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using X509Certificate2 certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            using var client = new TcpClient();
+            Task connect = client.ConnectAsync((IPEndPoint)listener.LocalEndpoint);
+            using TcpClient server = await listener.AcceptTcpClientAsync();
+            await connect;
+
+            using var serverStream = new SslStream(server.GetStream());
+            using var clientStream = new SslStream(client.GetStream(), false, (_, remote, _, _) => remote?.GetCertHashString() == certificate.GetCertHashString());
+            await Task.WhenAll(serverStream.AuthenticateAsServerAsync(certificate), clientStream.AuthenticateAsClientAsync("localhost"));
+
+            await clientStream.WriteAsync(new byte[] { 42 });
+            var received = new byte[1];
+            await serverStream.ReadExactlyAsync(received);
+            return received[0] == 42;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+#endif
 
     private static bool RoundTrip(byte[] original, Func<Stream, Stream> compress, Func<Stream, Stream> decompress)
     {
