@@ -1,0 +1,239 @@
+# Checks a release from nuget.org as a new user: makes projects with "dotnet new", adds the MSBuild SDK, and publishes and runs
+# each one. The NuGet cache is empty, nuget.org is the only source, and the installed Emscripten, WASI SDK and clang are hidden.
+# It downloads more than 1 GB.
+#
+#   ./test-release.ps1 -Version 11.0.1-llvm.6
+#
+# It needs the .NET 11 SDK, Node.js, wasmtime (a second one for WASI preview 3) and Chrome, and what a native app needs on this
+# machine (docs/using-nativeaot/native-targets.md). Another machine without these tools is a better check of the prerequisites.
+[CmdletBinding(PositionalBinding=$false)]
+param(
+    [Parameter(Mandatory)][string]$Version,
+    # Directories with packages, to try the script before a release. The packages that they don't have come from nuget.org.
+    [string[]]$PackagesPath = @(),
+    # Only the cases whose name matches this regular expression.
+    [string]$Case = "",
+    [string]$Dotnet = "dotnet",
+    [string]$Node = ($env:NODEJS_EXECUTABLE ? $env:NODEJS_EXECUTABLE : "node"),
+    # wasmtime 47 or later runs preview 3 without a flag.
+    [string]$Wasmtime = "wasmtime",
+    [string]$WasmtimeP3 = ($env:WASMTIME_P3 ? $env:WASMTIME_P3 : "wasmtime"),
+    [string]$Chrome = $env:CHROME_PATH,
+    # A new directory, outside of the repository, so that its build files are not used.
+    [string]$WorkPath = (Join-Path ([IO.Path]::GetTempPath()) "naot-release-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"),
+    # Keeps the projects and the packages when all cases pass.
+    [switch]$Keep
+)
+$ErrorActionPreference = "Stop"
+
+$Architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+$NativeRid = "$($IsWindows ? 'win' : $IsMacOS ? 'osx' : 'linux')-$Architecture"
+
+if (Test-Path $WorkPath) { throw "'$WorkPath' exists: the check needs a new directory" }
+New-Item -ItemType Directory $WorkPath | Out-Null
+$WorkPath = (Resolve-Path $WorkPath).Path
+
+# The tools that run the applications, found before the others are hidden.
+foreach ($Tool in "Dotnet", "Node", "Wasmtime", "WasmtimeP3")
+{
+    Set-Variable $Tool (Get-Command (Get-Variable $Tool -ValueOnly) -CommandType Application | Select-Object -First 1 -ExpandProperty Source)
+}
+if (!$Chrome)
+{
+    $Candidates = $IsWindows ? @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA | Where-Object { $_ } | ForEach-Object { Join-Path $_ "Google/Chrome/Application/chrome.exe" }) :
+        @("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") + @(Get-Command "google-chrome", "chromium", "chromium-browser" -ErrorAction SilentlyContinue | ForEach-Object Source)
+    $Chrome = $Candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (!$Chrome) { throw "Chrome not found, set -Chrome" }
+}
+
+$SavedVariables = @{}
+function Set-CheckVariable([string]$Name, [string]$Value)
+{
+    if (!$SavedVariables.ContainsKey($Name)) { $SavedVariables[$Name] = [Environment]::GetEnvironmentVariable($Name) }
+    [Environment]::SetEnvironmentVariable($Name, $Value ? $Value : $null)
+}
+
+function Hide-InstalledTools
+{
+    foreach ($Name in "EMSDK", "EMSDK_NODE", "EMSDK_PYTHON", "EM_CONFIG", "EmscriptenSdkToolsPath", "WASI_SDK_PATH", "WASI_SDK_PATH_33", "WASI_SDK_PATH_35", "IlcWasiSdkDownload", "IlcEmscriptenDownload")
+    {
+        Set-CheckVariable $Name $null
+    }
+    $Extension = $IsWindows ? ".exe" : ""
+    $Hidden = "clang", "lld-link", "wasm-ld", "emcc"
+    $Path = $env:PATH.Split([IO.Path]::PathSeparator) | Where-Object {
+        $Directory = $_
+        # On other systems, clang can be in the directory of all programs. The packages have to win there.
+        $_ -and (!$IsWindows -or !($Hidden | Where-Object { Test-Path (Join-Path $Directory "$_$Extension") }))
+    }
+    # run.mjs of the web app starts "wasmtime".
+    Set-CheckVariable "PATH" ((@(Split-Path $Wasmtime) + $Path) -join [IO.Path]::PathSeparator)
+    if ($IsWindows)
+    {
+        # The build looks for clang in "LLVM" there. Windows gives a new process the value of the second one. Visual Studio is
+        # found through "ProgramFiles(x86)".
+        Set-CheckVariable "ProgramFiles" (Join-Path $WorkPath "no-program-files")
+        Set-CheckVariable "ProgramW6432" (Join-Path $WorkPath "no-program-files")
+    }
+
+    Set-CheckVariable "NUGET_PACKAGES" (Join-Path $WorkPath "packages")
+    Set-CheckVariable "NUGET_HTTP_CACHE_PATH" (Join-Path $WorkPath "http-cache")
+    Set-CheckVariable "DOTNET_NOLOGO" "1"
+    # Build processes that stay keep the packages open.
+    Set-CheckVariable "MSBUILDDISABLENODEREUSE" "1"
+    Set-CheckVariable "DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER" "1"
+    if ([IO.Path]::GetFileNameWithoutExtension($Dotnet) -eq "dotnet") { Set-CheckVariable "DOTNET_ROOT" (Split-Path $Dotnet) }
+}
+
+$Sources = @($PackagesPath | ForEach-Object { "    <add key=`"local$($PackagesPath.IndexOf($_))`" value=`"$((Resolve-Path $_).Path)`" />" }) -join "`n"
+@"
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+$Sources
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+  <fallbackPackageFolders>
+    <clear />
+  </fallbackPackageFolders>
+  <disabledPackageSources>
+    <clear />
+  </disabledPackageSources>
+</configuration>
+"@ | Set-Content (Join-Path $WorkPath "NuGet.config")
+
+function Invoke-Tool([string]$Program, [string[]]$Arguments)
+{
+    $Output = @(& $Program @Arguments 2>&1 | ForEach-Object { "$_" })
+    $Output | Write-Host
+    if ($LastExitCode -ne 0) { throw "'$(Split-Path $Program -Leaf) $Arguments' failed with exit code $LastExitCode" }
+    return $Output
+}
+
+# Makes a project from a template, with the MSBuild SDK in place of the one of .NET or added to it.
+function New-Project([string]$Template, [string]$Name, [string]$Directory, [switch]$Added)
+{
+    Invoke-Tool $Dotnet @("new", $Template, "-n", $Name, "-o", $Directory) | Out-Null
+    $Project = Join-Path $Directory "$Name.csproj"
+    $Text = Get-Content -Raw $Project
+    $New = $Added ? ($Text -replace '(<Project Sdk="[^"]*">)', "`$1`n  <Sdk Name=`"GerardSmit.NativeAOT.LLVM`" Version=`"$Version`" />") :
+        ($Text -replace '<Project Sdk="Microsoft\.NET\.Sdk">', "<Project Sdk=`"GerardSmit.NativeAOT.LLVM/$Version`">")
+    if ($New -ceq $Text) { throw "Cannot add the MSBuild SDK to the template '$Template'" }
+    Set-Content -NoNewline -LiteralPath $Project -Value $New
+}
+
+# Returns the publish directory.
+function Publish-Project([string]$Directory, [string]$Rid, [string[]]$Arguments)
+{
+    Push-Location $Directory
+    try
+    {
+        $RidArguments = $Rid ? @("-r", $Rid) : @()
+        Invoke-Tool $Dotnet (@("publish") + $RidArguments + $Arguments) | Out-Null
+    }
+    finally { Pop-Location }
+    $Path = Join-Path $Directory "bin" "Release" "net11.0"
+    return $Rid ? (Join-Path $Path $Rid "publish") : (Join-Path $Path "publish")
+}
+
+function Assert-Output([string[]]$Output, [string]$Expected)
+{
+    if (!($Output -match [regex]::Escape($Expected))) { throw "The output does not have '$Expected'" }
+}
+
+$Executable = $IsWindows ? ".exe" : ""
+$Cases = [ordered]@{
+    "console $NativeRid" = {
+        param($Directory)
+        New-Project "console" "App" $Directory
+        $Publish = Publish-Project $Directory $NativeRid
+        # The compiler of the .NET SDK makes a working application too.
+        if (!(Get-ChildItem (Join-Path $Directory "obj") -Recurse -Filter "App.data.bc")) { throw "The application is not compiled with LLVM" }
+        Assert-Output (Invoke-Tool (Join-Path $Publish "App$Executable")) "Hello, World!"
+    }
+    "console browser-wasm" = {
+        param($Directory)
+        New-Project "console" "App" $Directory
+        Assert-Output (Invoke-Tool $Node (Join-Path (Publish-Project $Directory "browser-wasm") "App.js")) "Hello, World!"
+    }
+}
+foreach ($Preview in "p1", "p2", "p3")
+{
+    $Cases["console wasi-wasm $Preview"] = {
+        param($Directory, $Name)
+        $Preview = $Name.Split(" ")[-1]
+        New-Project "console" "App" $Directory
+        # Preview 2 is the default.
+        $Publish = Publish-Project $Directory "wasi-wasm" ($Preview -eq "p2" ? @() : @("-p:WasiVersion=$Preview"))
+        Assert-Output (Invoke-Tool ($Preview -eq "p3" ? $WasmtimeP3 : $Wasmtime) @("run", (Join-Path $Publish "App.wasm"))) "Hello, World!"
+    }
+}
+foreach ($Rid in $NativeRid, "wasi-wasm", "browser-wasm")
+{
+    $Cases["web $Rid"] = {
+        param($Directory, $Name)
+        $Rid = $Name.Split(" ")[-1]
+        New-Project "web" "SdkWebSmokeTest" $Directory -Added
+        # The template as it is.
+        Publish-Project $Directory $Rid | Out-Null
+        # The application of the docs, which has a server for each host, with the builder of the template.
+        Copy-Item (Join-Path $PSScriptRoot "smoke-test-sdk-web" "Program.cs") $Directory
+        $Project = Join-Path $Directory "SdkWebSmokeTest.csproj"
+        (Get-Content -Raw $Project).Replace("  </PropertyGroup>", "    <DefineConstants>`$(DefineConstants);TEMPLATE_BUILDER</DefineConstants>`n  </PropertyGroup>") | Set-Content -NoNewline -LiteralPath $Project
+        $Publish = Publish-Project $Directory $Rid
+        $Output = & $Node (Join-Path $PSScriptRoot "smoke-test-sdk-web" "run.mjs") $Publish $Rid 2>&1 | ForEach-Object { "$_" }
+        $Output | Write-Host
+        Assert-Output $Output "PASSED"
+    }
+}
+$Cases["blazorwasm"] = {
+    param($Directory)
+    # The namespace of a project with the name "App" would hide its component of that name.
+    New-Project "blazorwasm" "BlazorApp" $Directory -Added
+    $Publish = Publish-Project $Directory
+    # The browser of the .NET SDK runs the template too.
+    if (!(Get-ChildItem (Join-Path $Directory "obj") -Recurse -Filter "BlazorApp.ilc.rsp")) { throw "The application is not compiled with NativeAOT-LLVM" }
+    Invoke-Tool $Node @((Join-Path $PSScriptRoot "test-release-blazor.mjs"), (Join-Path $Publish "wwwroot"), $Chrome) | Out-Null
+}
+
+$OldWasiSdk = Test-Path (Join-Path $HOME ".dotnet" "wasi-sdk")
+$Results = [Collections.Generic.List[object]]::new()
+Hide-InstalledTools
+Push-Location $WorkPath
+try
+{
+    foreach ($Name in $Cases.Keys)
+    {
+        if ($Name -notmatch $Case) { continue }
+        Write-Host "`n==== $Name"
+        $Watch = [Diagnostics.Stopwatch]::StartNew()
+        $Problem = ""
+        try { & $Cases[$Name] (Join-Path $WorkPath $Name.Replace(" ", "-")) $Name | Out-Null } catch { $Problem = "$_"; Write-Host "FAILED: $Problem" }
+        $Results.Add([PSCustomObject]@{ Case = $Name; Result = $Problem ? "FAILED" : "passed"; Seconds = [int]$Watch.Elapsed.TotalSeconds; Problem = $Problem })
+    }
+
+    # All tools have to be in the NuGet cache.
+    if (!$OldWasiSdk -and (Test-Path (Join-Path $HOME ".dotnet" "wasi-sdk")))
+    {
+        $Results.Add([PSCustomObject]@{ Case = "NuGet cache"; Result = "FAILED"; Seconds = 0; Problem = "A WASI SDK was downloaded to .dotnet/wasi-sdk" })
+    }
+    $Packages = @(Get-ChildItem (Join-Path $WorkPath "packages") -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "nativeaot\.llvm|emscripten" } |
+        ForEach-Object { "$($_.Name) $((Get-ChildItem $_.FullName -Directory).Name -join ', ')" })
+}
+finally
+{
+    Pop-Location
+    foreach ($Name in $SavedVariables.Keys) { [Environment]::SetEnvironmentVariable($Name, $SavedVariables[$Name]) }
+}
+
+Write-Host "`nPackages:`n  $($Packages -join "`n  ")"
+$Results | Format-Table -AutoSize -Wrap | Out-String | Write-Host
+if (!$Results) { throw "No case matches '$Case'" }
+if ($Results | Where-Object Result -eq "FAILED")
+{
+    Write-Host "The projects are in '$WorkPath'"
+    exit 1
+}
+if (!$Keep) { Remove-Item -Recurse -Force $WorkPath }
+exit 0
