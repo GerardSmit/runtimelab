@@ -49,6 +49,13 @@ New-Item -ItemType Directory -Force $WorkDir | Out-Null
 $SdkPackagesPath = Join-Path $WorkDir "sdk-packages"
 & (Join-Path $PSScriptRoot "create-sdk-packages.ps1") -PackagesPath $PackagesPath -OutputPath $SdkPackagesPath
 
+# The clang for native apps. Its package may not be published yet: the workflow then puts it next to the others.
+if ($IsNative -and $env:CI -and $Test -eq "smoke-test" -and !(Test-Path (Join-Path $PackagesPath "GerardSmit.NativeAOT.LLVM.Clang.*")))
+{
+    & (Join-Path $PSScriptRoot "create-clang-packages.ps1") -Rids $TargetRid -OutputPath $SdkPackagesPath -DeleteArchives -PublishedOn nuget.org `
+        -ArchivesPath (Join-Path ([IO.Path]::GetTempPath()) "llvm-archives")
+}
+
 "<Project />" > (Join-Path $WorkDir "Directory.Build.props")
 "<Project />" > (Join-Path $WorkDir "Directory.Build.targets")
 "<Project />" > (Join-Path $WorkDir "Directory.Packages.props")
@@ -245,16 +252,17 @@ function Test-WithoutTools([scriptblock]$Tests)
     # Each target only gets its own tools, and all of them are in the NuGet cache.
     $EmscriptenPackages = @(Get-ChildItem $env:NUGET_PACKAGES -Directory -Filter "microsoft.net.runtime.emscripten.*")
     $WasiSdkPackages = @(Get-ChildItem $env:NUGET_PACKAGES -Directory -Filter "gerardsmit.nativeaot.llvm.wasisdk.*")
-    if ([bool]$EmscriptenPackages -ne ($TargetOS -eq "browser") -or [bool]$WasiSdkPackages -ne ($TargetOS -eq "wasi"))
+    $ClangPackages = @(Get-ChildItem $env:NUGET_PACKAGES -Directory -Filter "gerardsmit.nativeaot.llvm.clang.*")
+    if ([bool]$EmscriptenPackages -ne ($TargetOS -eq "browser") -or [bool]$WasiSdkPackages -ne ($TargetOS -eq "wasi") -or [bool]$ClangPackages -ne $IsNative)
     {
-        Write-Error "The restore for $TargetRid got these packages of tools: '$($EmscriptenPackages.Name)' '$($WasiSdkPackages.Name)'"
+        Write-Error "The restore for $TargetRid got these packages of tools: '$($EmscriptenPackages.Name)' '$($WasiSdkPackages.Name)' '$($ClangPackages.Name)'"
     }
     $DownloadedSdks = Join-Path $HOME ".dotnet" "wasi-sdk"
     if (Test-Path $DownloadedSdks)
     {
         Write-Error "The MSBuild SDK downloaded a WASI SDK to '$DownloadedSdks'"
     }
-    foreach ($Package in $EmscriptenPackages + $WasiSdkPackages)
+    foreach ($Package in $EmscriptenPackages + $WasiSdkPackages + $ClangPackages)
     {
         $Size = (Get-ChildItem $Package.FullName -Recurse -File | Where-Object { $_.Extension -ne ".nupkg" } | Measure-Object Length -Sum).Sum
         Write-Host "$($Package.Name): $([Math]::Round($Size / 1MB)) MB"
@@ -328,6 +336,11 @@ function Test-Sdk([string]$SourceName, [string]$ProjectName, [string[]]$PublishA
             if ($Used -ne $Compiler)
             {
                 Write-Error "Publishing $Description with the MSBuild SDK used the compiler '$Used' instead of '$Compiler'"
+            }
+            # The machine can have a clang too. The first line of this file starts with the path of the one that was used.
+            if ($Compiler -eq "llvm" -and !(Get-ChildItem 'obj' -Recurse -Filter "$ProjectName.clang.txt" -File | Select-String 'gerardsmit\.nativeaot\.llvm\.clang\.' -Quiet))
+            {
+                Write-Error "Publishing $Description with the MSBuild SDK did not use the clang of the package"
             }
         }
 
@@ -611,6 +624,7 @@ else
     }
     if ($IsNative)
     {
+        Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -PublishArgs "-p:IlcLlvmClang=no-such-clang" -ExpectedError "NAOTLLVM019"
         Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -Added
         Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -Added -Properties "<PublishAot $NotWasm>false</PublishAot>" -Compiler "none"
     }

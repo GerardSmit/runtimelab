@@ -77,10 +77,10 @@ See the [releases](https://github.com/GerardSmit/runtimelab/releases) for the ne
 | --- | --- | --- |
 | `wasi-wasm` | Windows x64, Linux x64 or ARM64, macOS ARM64 | Nothing: the restore gets the WASI SDK |
 | `browser-wasm` | The same | Nothing: the restore gets [Emscripten](docs/using-nativeaot/prerequisites.md#emscripten-sdk). On Linux, Python 3 |
-| `win-x64` | Windows x64 | [Visual Studio C++ tools and clang 22](docs/using-nativeaot/native-targets.md#prerequisites) |
+| `win-x64` | Windows x64 | [Visual Studio C++ tools](docs/using-nativeaot/native-targets.md#prerequisites) |
 | `win-x86` | Windows x64 | The same |
-| `linux-x64`, `linux-arm64` | The same platform | [clang 22](docs/using-nativeaot/native-targets.md#prerequisites) |
-| `osx-arm64` | The same platform | [Xcode command line tools and clang 22](docs/using-nativeaot/native-targets.md#prerequisites) |
+| `linux-x64`, `linux-arm64` | The same platform | [A C++ compiler](docs/using-nativeaot/native-targets.md#prerequisites), such as `g++` |
+| `osx-arm64` | The same platform | [Xcode command line tools](docs/using-nativeaot/native-targets.md#prerequisites) |
 
 ### Consoles
 

@@ -30,6 +30,7 @@
 #                           on pull requests only when the native LLVM code changed (see build-id)
 #   native-linux            after host-linux: the same for linux-x64
 #   wasi-sdk-packages       the packages with the WASI SDKs, those that are not published yet
+#   clang-packages          the packages with the clang for native apps: the published ones, or new ones from the archives of LLVM
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests);
 #                           for a tag also the GitHub release
 #   publish-nuget-org       after publish, for a tag, when the repository variable NUGET_ORG_PUBLISH is "true"
@@ -611,9 +612,9 @@ jobs:
   # Reuse the host compiler, and build the package that is published: the compiler with the native runtime and framework.
   native-windows:
     name: win-x64 native LLVM
-    needs: [build-id, host-windows]
+    needs: [build-id, host-windows, clang-packages]
     if: >-
-      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.native == 'true' &&
+      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.native == 'true' && needs.clang-packages.result == 'success' &&
       (needs.host-windows.result == 'success' || needs.build-id.outputs.host-windows-run != '')
     runs-on: windows-2025
     timeout-minutes: 150
@@ -688,6 +689,13 @@ jobs:
         run: >-
           ./eng/pipelines/runtimelab/collect-native-package.ps1 -Rid win-x64 -HostPackages "$env:RUNNER_TEMP/host-packages"
           -NativePackages "artifacts/packages/$env:BUILD_CONFIG/Shipping" -Output packages
+
+      # The package with the clang that compiles native apps, for the tests of the MSBuild SDK.
+      - name: Download the clang packages
+        uses: actions/download-artifact@v4
+        with:
+          name: clang-packages
+          path: packages
 
       - name: Publish and run an application from the packages to publish
         run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS win -Config $env:BUILD_CONFIG -PackagesPath packages
@@ -865,8 +873,8 @@ jobs:
   # released SDK and only the prerequisites of the docs.
   native-windows-x86-packages:
     name: win-x86 packages
-    needs: [build-id, host-windows, native-windows-x86]
-    if: ${{ !cancelled() && needs.native-windows-x86.result == 'success' }}
+    needs: [build-id, host-windows, native-windows-x86, clang-packages]
+    if: ${{ !cancelled() && needs.native-windows-x86.result == 'success' && needs.clang-packages.result == 'success' }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -874,33 +882,14 @@ jobs:
         with:
           fetch-depth: 1
           filter: blob:none
-          sparse-checkout: eng/pipelines/runtimelab
+          sparse-checkout: |
+            eng/pipelines/runtimelab
+            eng/wasm
+            src/coreclr/nativeaot/Sdk
 
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
-
-      - name: Restore the LLVM installer
-        id: llvm-installer
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/llvm-installer
-          key: llvm-installer-win64-22.1.8
-
-      - name: Download the LLVM installer
-        if: steps.llvm-installer.outputs.cache-hit != 'true'
-        run: |
-          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/llvm-installer" | Out-Null
-          . ./eng/pipelines/runtimelab/ci-variables.ps1
-          Save-VerifiedDownload -Uri https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe -OutFile "$env:RUNNER_TEMP/llvm-installer/LLVM-22.1.8-win64.exe"
-
-      - name: Install clang matching the JIT's LLVM bitcode version
-        run: |
-          $installer = "$env:RUNNER_TEMP/llvm-installer/LLVM-22.1.8-win64.exe"
-          $expected = (Get-Content eng/pipelines/runtimelab/tools.json -Raw | ConvertFrom-Json).sha256.'LLVM-22.1.8-win64.exe'
-          if ((Get-FileHash $installer).Hash -ne $expected) { throw 'Unexpected LLVM installer hash' }
-          $result = Start-Process -FilePath $installer -ArgumentList /S -WindowStyle Hidden -Wait -PassThru
-          if ($result.ExitCode -ne 0) { throw 'LLVM installation failed' }
 
       - name: Download the host packages
         uses: actions/download-artifact@v4
@@ -916,6 +905,13 @@ jobs:
           name: native-win-x86
           path: packages
 
+      # The package with the clang that compiles native apps, for the tests of the MSBuild SDK.
+      - name: Download the clang packages
+        uses: actions/download-artifact@v4
+        with:
+          name: clang-packages
+          path: packages
+
       - name: Publish and run an x86 application from the packages
         run: ./eng/pipelines/runtimelab/native-hello/test-windows-x86.ps1 -PackagesPath packages
 
@@ -924,9 +920,9 @@ jobs:
   # the tests need a clang matching the JIT's LLVM bitcode version. The linux-arm64 package is built the same way.
   native-linux:
     name: linux-x64 native LLVM
-    needs: [build-id, host-linux]
+    needs: [build-id, host-linux, clang-packages]
     if: >-
-      !cancelled() && needs.build-id.outputs.native == 'true' &&
+      !cancelled() && needs.build-id.outputs.native == 'true' && needs.clang-packages.result == 'success' &&
       (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -976,6 +972,13 @@ jobs:
         run: >-
           ./eng/pipelines/runtimelab/collect-native-package.ps1 -Rid linux-x64 -HostPackages "$env:RUNNER_TEMP/host-packages"
           -NativePackages "artifacts/packages/$env:BUILD_CONFIG/Shipping" -Output packages
+
+      # The package with the clang that compiles native apps, for the tests of the MSBuild SDK.
+      - name: Download the clang packages
+        uses: actions/download-artifact@v4
+        with:
+          name: clang-packages
+          path: packages
 
       - name: Publish and run an application from the packages to publish
         shell: pwsh
@@ -2296,16 +2299,50 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  # The packages with the clang that compiles native apps, for all hosts. LLVM has them in archives of 0.8 to 1.9 GB, so this
+  # takes those of GitHub Packages once they are published there.
+  clang-packages:
+    name: Packages of clang
+    needs: build-id
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: eng/pipelines/runtimelab
+
+      - name: Get or create the packages
+        shell: pwsh
+        env:
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          ./eng/pipelines/runtimelab/create-clang-packages.ps1 -OutputPath clang-packages -ArchivesPath "$env:RUNNER_TEMP/llvm"
+          -DeleteArchives -PublishedOn github
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clang-packages
+          path: clang-packages/*.nupkg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
   publish:
     name: Publish to GitHub Packages
-    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, native-windows, native-windows-x86-packages, native-linux, smoke-windows, smoke-linux, consoles, wasi-sdk-packages]
+    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, native-windows, native-windows-x86-packages, native-linux, smoke-windows, smoke-linux, consoles, wasi-sdk-packages, clang-packages]
     # The Linux host package is optional for nightly builds: publish the rest even if its build or tests failed
     # or were skipped. A release has to be complete.
     if: >-
       always() &&
       needs.target-wasi-threads.result == 'success' && needs.target-browser-threads.result == 'success' &&
       needs.target.result == 'success' && needs.host-windows.result == 'success' && needs.smoke-windows.result == 'success' &&
-      needs.native-windows.result == 'success' && needs.wasi-sdk-packages.result == 'success' &&
+      needs.native-windows.result == 'success' && needs.wasi-sdk-packages.result == 'success' && needs.clang-packages.result == 'success' &&
       (github.ref_type != 'tag' || (needs.native-windows-x86-packages.result == 'success' && needs.smoke-linux.result == 'success' && needs.native-linux.result == 'success' && needs.consoles.result == 'success')) &&
       ((github.event_name == 'push' && (github.ref == 'refs/heads/feature/NativeAOT-LLVM' || github.ref_type == 'tag')) ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
@@ -2382,6 +2419,12 @@ jobs:
           pattern: wasi-sdk-packages
           path: toolchain-packages
           merge-multiple: true
+
+      - name: Download the clang packages
+        uses: actions/download-artifact@v4
+        with:
+          name: clang-packages
+          path: toolchain-packages
 
       # Exactly one copy of every package: the build integration package comes from the Windows host job.
       - name: Collect the packages

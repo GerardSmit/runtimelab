@@ -195,7 +195,7 @@ function New-SdkPackage([string]$Id, [string]$BaseSdk, [string]$Description, [st
     </packageTypes>
 "@
         Add-Entry $Archive "README.md" (Get-Content -Raw (Join-Path $SdkSource "README.md")).Replace("{VERSION}", $Version)
-        foreach ($Name in "Sdk.props", "Sdk.targets", "NativeAotLlvm.targets", "NativeAotLlvm.Emscripten.targets", "NativeAotLlvm.WasiSdk.targets", "NativeAotLlvm.Console.props", "NativeAotLlvm.Console.targets")
+        foreach ($Name in "Sdk.props", "Sdk.targets", "NativeAotLlvm.targets", "NativeAotLlvm.Emscripten.targets", "NativeAotLlvm.WasiSdk.targets", "NativeAotLlvm.Clang.targets", "NativeAotLlvm.Console.props", "NativeAotLlvm.Console.targets")
         {
             Add-Entry $Archive "Sdk/$Name" (Get-Content -Raw (Join-Path $SdkSource $Name))
         }
@@ -211,6 +211,7 @@ function New-SdkPackage([string]$Id, [string]$BaseSdk, [string]$Description, [st
     <NativeAotLlvmEmscriptenPackageVersion>$EmscriptenPackageVersion</NativeAotLlvmEmscriptenPackageVersion>
     <NativeAotLlvmWasiSdk33PackageVersion>$(Get-WasiSdkPackageVersion 33)</NativeAotLlvmWasiSdk33PackageVersion>
     <NativeAotLlvmWasiSdk35PackageVersion>$(Get-WasiSdkPackageVersion 35)</NativeAotLlvmWasiSdk35PackageVersion>
+    <NativeAotLlvmClangPackageVersion>$(Get-ClangPackageVersion)</NativeAotLlvmClangPackageVersion>
     <NativeAotLlvmHostRuntimeIdentifiers>;$($HostRids -join ';');</NativeAotLlvmHostRuntimeIdentifiers>
     <NativeAotLlvmRuntimeIdentifiers>;$($Rids -join ';');</NativeAotLlvmRuntimeIdentifiers>
     <NativeAotLlvmConsoleRuntimeIdentifiers>;$($Consoles.Keys -join ';');</NativeAotLlvmConsoleRuntimeIdentifiers>

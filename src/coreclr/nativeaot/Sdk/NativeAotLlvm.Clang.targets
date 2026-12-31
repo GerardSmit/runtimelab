@@ -1,0 +1,20 @@
+<!-- Gets the clang that compiles native apps from the packages GerardSmit.NativeAOT.LLVM.Clang.*, unless IlcLlvmClang names an
+     installed one or IlcLlvmClangDownload is false. See docs/using-nativeaot/native-targets.md. -->
+<Project>
+  <PropertyGroup>
+    <_ClangPackageId>GerardSmit.NativeAOT.LLVM.Clang.$(NativeAotLlvmClangPackageVersion.Split('.')[0]).$(_NativeAotLlvmHost)</_ClangPackageId>
+    <!-- Set here and not in a target: the compiler package looks at the files next to it for its defaults. -->
+    <IlcLlvmClang>$([MSBuild]::NormalizePath('$(NuGetPackageRoot)', '$(_ClangPackageId.ToLowerInvariant())', '$(NativeAotLlvmClangPackageVersion)', 'tools', 'bin', 'clang'))</IlcLlvmClang>
+    <IlcLlvmClang Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(IlcLlvmClang).exe</IlcLlvmClang>
+    <_IlcLlvmClangIsFromPackage>true</_IlcLlvmClangIsFromPackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageDownload Include="$(_ClangPackageId)" Version="[$(NativeAotLlvmClangPackageVersion)]" />
+  </ItemGroup>
+
+  <Target Name="_CheckClangPackage" BeforeTargets="IlcCompile">
+    <Error Code="NAOTLLVM018" Condition="!Exists('$(IlcLlvmClang)')"
+           Text="The restore did not get the package $(_ClangPackageId) $(NativeAotLlvmClangPackageVersion), which native apps need. Restore with the same settings as the publish, or install LLVM and set the property IlcLlvmClang to the path of its clang." />
+  </Target>
+</Project>

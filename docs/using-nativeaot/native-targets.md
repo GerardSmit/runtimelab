@@ -20,22 +20,36 @@ The `win-x86` package has the native runtime and the framework, without a compil
 
 ## Prerequisites
 
-You need the .NET 11 SDK and clang 22 or later. ILC writes LLVM 22 bitcode, which an older clang may not read. The packages are tested with clang 22 (on Windows 22.1.8), not with later versions.
+You need the .NET 11 SDK, and what the NativeAOT compiler of .NET needs to link an app:
 
-- **Windows:** install Visual Studio, or its Build Tools, with the workload *Desktop development with C++* (tested with 2022 and 2026), and LLVM for Windows x64 from the [LLVM releases](https://github.com/llvm/llvm-project/releases/tag/llvmorg-22.1.8) (`LLVM-22.1.8-win64.exe`, which CI uses too). The build uses `%ProgramFiles%\LLVM\bin\clang.exe` if it exists, and else the `clang` on the `PATH`. It does not look for the clang that Visual Studio can install.
-- **Linux:** install clang and the LLVM tools from [apt.llvm.org](https://apt.llvm.org), for example on Ubuntu 24.04:
+- **Windows:** Visual Studio, or its Build Tools, with the workload *Desktop development with C++* (tested with 2022 and 2026).
+- **Linux:** a C++ compiler with its library, `gcc` or `clang` of any version, for example on Ubuntu 24.04:
+
+  ```bash
+  sudo apt-get install g++
+  ```
+
+  The runtime in the packages is built on Ubuntu 24.04, so apps may not start on distributions with an older glibc.
+- **macOS:** the Xcode command line tools.
+
+### Clang
+
+ILC writes LLVM bitcode, and clang compiles it. The MSBuild SDK gets clang 22 from nuget.org, as the package `GerardSmit.NativeAOT.LLVM.Clang.22.<host>`. It has the unchanged clang of the [LLVM releases](https://github.com/llvm/llvm-project/releases/tag/llvmorg-22.1.8), and on Windows also the linker for link-time optimization. The download has 69 MB on Windows, 90 MB on Linux x64, 117 MB on Linux ARM64 and 60 MB on macOS. NuGet keeps it in its package folder for all projects, and only a restore for a native target gets it.
+
+To use another clang, set the MSBuild property `IlcLlvmClang` to its path. An installed clang is not used otherwise, so that the result is the same on every machine.
+
+A project that [references the packages itself](manual-setup.md), or sets `IlcLlvmClangDownload` to `false`, needs an installed clang of version 22 or later. The build stops with the error `NAOTLLVM019` when it finds an older one. It is tested with clang 22, not with later versions.
+
+- **Windows:** install LLVM for Windows x64 (`LLVM-22.1.8-win64.exe`) from the [LLVM releases](https://github.com/llvm/llvm-project/releases/tag/llvmorg-22.1.8). The build uses `%ProgramFiles%\LLVM\bin\clang.exe` if it exists, and else the `clang` on the `PATH`. It does not look for the clang that Visual Studio can install.
+- **Linux:** the build uses the `clang` on the `PATH`, or else `/usr/lib/llvm-22/bin/clang`, where the packages of [apt.llvm.org](https://apt.llvm.org) for Debian and Ubuntu put it:
 
   ```bash
   wget https://apt.llvm.org/llvm.sh
   sudo bash llvm.sh 22
-  sudo apt-get install -y llvm-22
-  export PATH=/usr/lib/llvm-22/bin:$PATH
   ```
+- **macOS:** `brew install llvm@22`. Apple's own clang can't read the bitcode, so the build looks for the one of Homebrew.
 
-  The build uses the `clang` on the `PATH`, both to compile and to link. The runtime in the packages is built on Ubuntu 24.04, so apps may not start on distributions with an older glibc.
-- **macOS:** install the Xcode command line tools, and clang with `brew install llvm@22`. Apple's own clang can't read the bitcode, so put the one of Homebrew first: `export PATH="$(brew --prefix llvm@22)/bin:$PATH"`.
-
-To use another clang, set the MSBuild property `IlcLlvmClang` to its path.
+Link-time optimization (`IlcLlvmLto`) is on by default for `win-x64`. On Linux and macOS it is off, and it also needs a clang 22 on the `PATH` with `lld`, which then links the app.
 
 ## Example
 
@@ -62,4 +76,4 @@ On Windows x64, `-r win-x86` builds a 32-bit app from the same project. It needs
 
 The executable is in `bin/Release/net11.0/<RID>/publish/`. With `<NativeCodeGen>ryujit</NativeCodeGen>`, the app is compiled with the NativeAOT compiler of .NET instead, which uses RyuJIT: see [Choosing the compiler](compiling.md#choosing-the-compiler). A project can also [reference the packages itself](manual-setup.md).
 
-CI publishes and runs [a project](../../eng/pipelines/runtimelab/native-hello/NativeHello.csproj) that references the packages itself in a clean Ubuntu container with only the prerequisites above.
+CI publishes and runs [this project](../../eng/pipelines/runtimelab/native-hello/NativeHello.csproj) in a clean Ubuntu container with only the prerequisites above.

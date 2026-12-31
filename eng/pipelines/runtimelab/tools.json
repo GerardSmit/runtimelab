@@ -7,6 +7,7 @@
     "commit": "ca7933e47d3a3451d81e72ac174dcb5aa28b59d1"
   },
   "wasiSdkPackageRevision": 0,
+  "clangPackageRevision": 0,
   "sha256": {
     "wasi-sdk-33.0-arm64-linux.tar.gz": "4f98ee738c7abb45c81a94d1461fc53cc569d1cd01498951c8184d841a027844",
     "wasi-sdk-35.0-arm64-linux.tar.gz": "9f80f1cf1a9fcbcd205a9ac1f0a73b3e979b1f21a91838969429a4fd6401c76d",
@@ -44,6 +45,10 @@
     "node-v20.2.0-linux-x64.tar.xz": "9257b5d5cc807d372da0d3574ce0e2d9b14c9510d7099081d30a464e5d4c0b2b",
     "node-v20.2.0-win-arm64.zip": "3307f2824581f5e6b8566c601ed6935b2d0fd8355bcc31c92f6236f4cb139938",
     "node-v20.2.0-win-x64.zip": "eda20d37da0c6629414121dc70c639944e0cfce37f0c5351a9c3141bdb80a4ff",
-    "LLVM-22.1.8-win64.exe": "16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c"
+    "LLVM-22.1.8-win64.exe": "16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c",
+    "clang+llvm-22.1.8-x86_64-pc-windows-msvc.tar.xz": "d96c2cc1736f4eb7fa43cb9bbdf56d93551a9ae0a9aadb9c99c3c3b2b712a234",
+    "LLVM-22.1.8-Linux-ARM64.tar.xz": "805efad2bb91cb4967fa569e0881d10c0f69c04461cf671cccbae19f547acc34",
+    "LLVM-22.1.8-Linux-X64.tar.xz": "df0e1ecf16caf3489a272a5eea4eec9b0d82878f6477fa309504f918a0006384",
+    "LLVM-22.1.8-macOS-ARM64.tar.xz": "f260f4f7c0d430828a81ae8a3826a1d63fc0963ec2459489308cc23b1f7eab4f"
   }
 }
