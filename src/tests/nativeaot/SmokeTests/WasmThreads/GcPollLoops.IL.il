@@ -123,3 +123,35 @@
     ret
   }
 }
+
+// A loop with two entries is irreducible: it is not a natural loop, and this
+// method has no other. The body neither allocates nor calls anything that polls.
+.class public abstract sealed GcPollLoops.IrreducibleLoops
+{
+  .field public static int32 Stop
+  .field public static int32 Counter
+
+  .method public hidebysig static void Spin(bool enterInMiddle) cil managed noinlining
+  {
+    .maxstack 2
+
+    ldarg.0
+    brtrue.s middle
+
+  header:
+    volatile.
+    ldsfld int32 GcPollLoops.IrreducibleLoops::Stop
+    brtrue.s done
+
+  middle:
+    ldsfld int32 GcPollLoops.IrreducibleLoops::Counter
+    ldc.i4.1
+    add
+    volatile.
+    stsfld int32 GcPollLoops.IrreducibleLoops::Counter
+    br.s header
+
+  done:
+    ret
+  }
+}
