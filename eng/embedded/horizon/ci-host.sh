@@ -9,9 +9,8 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd -P)"
 source <(grep '^EMBEDDED_CI_IMAGE=' "$here/env.sh")
-container="$(docker create "$EMBEDDED_CI_IMAGE")"
-sudo docker cp "$container:/opt/devkitpro" /opt/
-docker rm "$container" > /dev/null
+# Not "docker cp": it refuses a link of pacman that points out of the directory.
+docker run --rm "$EMBEDDED_CI_IMAGE" tar -C /opt -c devkitpro | sudo tar -C /opt -x
 
 source "$here/../emulator/horizon.sh"
 sudo apt-get update
