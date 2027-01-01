@@ -198,6 +198,13 @@ namespace ILCompiler
                 returnValue = null;
                 return Status.Fail(method, "LLVM intrinsic");
             }
+            // NAOT-LLVM: the code generator adds the elements of a vector (Sum and Dot) in another order than the managed
+            // body, which can change the sign of a zero and the rounding.
+            if (method.IsIntrinsic && method.Name == "Sum"u8 && method.HasInstantiation && method.Instantiation[0].Category is TypeFlags.Single or TypeFlags.Double)
+            {
+                returnValue = null;
+                return Status.Fail(method, "Order of additions");
+            }
 
             MethodIL methodIL = _ilProvider.GetMethodIL(method);
             if (methodIL == null)
