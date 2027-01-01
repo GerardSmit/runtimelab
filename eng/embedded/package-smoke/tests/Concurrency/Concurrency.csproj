@@ -10,5 +10,5 @@
     <Error Condition="'$(RuntimeAsync)' != 'on' and '$(RuntimeAsync)' != 'off'" Text="RuntimeAsync must be on or off" />
     <Error Condition="'$(Stress)' == 'true' and '$(Scenes)' == 'true'" Text="Choose either Stress or Scenes" />
   </Target>
-  <Import Project="../../EmbeddedProfile.targets" />
+  <Import Project="$(RepositoryRoot)eng/embedded/package-smoke/Smoke.targets" />
 </Project>

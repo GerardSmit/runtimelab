@@ -1,0 +1,86 @@
+<!--
+  The code overlay cache for an app of the MSBuild SDK, with the backend of the console in
+  eng/embedded/<console>/overlays. OVERLAY_MODE=Overlay plans the banks between the compiler and the linker, links with
+  the script of the plan and packs the banks into the program. The target PlanOverlays only writes the plan. The tests of
+  eng/embedded/package-smoke import this; see README.md.
+-->
+<Project>
+  <PropertyGroup>
+    <_OverlayDirectory>$(MSBuildThisFileDirectory)</_OverlayDirectory>
+  </PropertyGroup>
+
+  <Target Name="_CheckOverlays" DependsOnTargets="_ReadConsoleObjects">
+    <Error Code="OVL100" Condition="!Exists('$(_OverlayDirectory)../$(NativeAotLlvmConsole)/overlays/backend.py')" Text="$(NativeAotLlvmConsole) has no code overlay backend" />
+    <Error Code="OVL150" Condition="'$(CONCURRENCY)' == 'ON' or '$(SMOKE_THREAD_STRESS)' == 'ON'" Text="Overlays require a single execution context" />
+    <Error Condition="'$(OVERLAY_RULES)' == ''" Text="Set OVERLAY_RULES to the rules of the banks" />
+    <PropertyGroup>
+      <_OverlayPlanner>&quot;$(ConsolePython)&quot; &quot;$(_OverlayDirectory)planner.py&quot; --target $(NativeAotLlvmConsole)</_OverlayPlanner>
+      <_OverlayObjects>@(_ConsoleObject->'&quot;%(FullPath)&quot;', ' ')</_OverlayObjects>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="PlanOverlays" DependsOnTargets="_CheckOverlays">
+    <Exec Command="$(_OverlayPlanner) plan --rules &quot;$(OVERLAY_RULES)&quot; --out &quot;$(_ConsoleObj)overlay-plan&quot; $(_OverlayObjects)" />
+  </Target>
+
+  <!-- The banks, the linker script and the sources of the cache, in place of the objects of the compiler. -->
+  <Target Name="_UseOverlays" AfterTargets="_ReadConsoleObjects" DependsOnTargets="_CheckOverlays" Condition="'$(OVERLAY_MODE)' == 'Overlay'">
+    <Error Condition="'$(OVERLAY_TRACE_ENTRIES)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(OVERLAY_TRACE_ENTRIES)', '^(0|[1-9][0-9]{0,4})$'))" Text="Invalid OVERLAY_TRACE_ENTRIES" />
+    <Error Condition="'$(OVERLAY_PREFETCH_BUDGET)$(OVERLAY_LITERAL_PAGES)$(OVERLAY_LITERAL_SLAB)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('0$(OVERLAY_PREFETCH_BUDGET)$(OVERLAY_LITERAL_PAGES)$(OVERLAY_LITERAL_SLAB)', '^[0-9]+$'))"
+           Text="OVERLAY_PREFETCH_BUDGET, OVERLAY_LITERAL_PAGES and OVERLAY_LITERAL_SLAB are numbers" />
+    <PropertyGroup>
+      <_OverlayBanks>$(_ConsoleObj)banks/</_OverlayBanks>
+      <_OverlayBackend>$([System.IO.Path]::GetFullPath('$(_OverlayDirectory)../$(NativeAotLlvmConsole)/overlays'))/</_OverlayBackend>
+      <_OverlayRomName>$([MSBuild]::ValueOrDefault('$(NDS_ROM_FILENAME)', 'app.nds'))</_OverlayRomName>
+    </PropertyGroup>
+    <Error Code="OVL190" Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(_OverlayRomName)', '^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,122}\.[nN][dD][sS]$'))"
+           Text="Expected a root .nds filename in NDS_ROM_FILENAME" />
+
+    <RemoveDir Directories="$(_OverlayBanks)" />
+    <Exec Command="$(_OverlayPlanner) plan --rules &quot;$(OVERLAY_RULES)&quot; --out &quot;$(_OverlayBanks.TrimEnd('/'))&quot; --emit --script &quot;$(_ConsoleSdkFile)&quot; $(_OverlayObjects)" />
+    <Copy SourceFiles="$(_OverlayBanks)bank.ld" DestinationFiles="$(_ConsoleObj)ds9.ld" />
+    <!-- A header, because the quotes of a string on the command line depend on the shell. -->
+    <WriteLinesToFile File="$(_OverlayBanks)rom-path.h" Lines="#define NDS_ROM_PATH &quot;fat:/$(_OverlayRomName)&quot;" Overwrite="true" />
+
+    <PropertyGroup>
+      <_ConsoleLinkerScriptWritten>true</_ConsoleLinkerScriptWritten>
+      <_OverlayCompileArgs>-Os -DOVERLAY_TRACE_ENTRIES=$([MSBuild]::ValueOrDefault('$(OVERLAY_TRACE_ENTRIES)', '0')) &quot;-I$(_OverlayBanks.TrimEnd('/'))&quot; &quot;-I$(_OverlayBackend.TrimEnd('/'))&quot; &quot;-I$(_OverlayDirectory.TrimEnd('/'))&quot;</_OverlayCompileArgs>
+      <_OverlayCompileArgs Condition="'$(OVERLAY_PREFETCH_BUDGET)' != ''">$(_OverlayCompileArgs) -DOVERLAY_PREFETCH_BUDGET=$(OVERLAY_PREFETCH_BUDGET)</_OverlayCompileArgs>
+      <_OverlayCompileArgs Condition="'$(OVERLAY_LITERAL_PAGES)' != ''">$(_OverlayCompileArgs) -DOVERLAY_LITERAL_PAGES=$(OVERLAY_LITERAL_PAGES)</_OverlayCompileArgs>
+      <_OverlayCompileArgs Condition="'$(OVERLAY_LITERAL_SLAB)' != ''">$(_OverlayCompileArgs) -DOVERLAY_LITERAL_SLAB=$(OVERLAY_LITERAL_SLAB)</_OverlayCompileArgs>
+      <!-- The host opens the program before any bank is loaded. -->
+      <NativeCompileArgs>$(NativeCompileArgs) -DOVERLAYS</NativeCompileArgs>
+    </PropertyGroup>
+    <ItemGroup>
+      <_OverlayObject Include="@(_ConsoleObject->'$(_OverlayBanks)%(Filename)%(Extension)')" />
+      <_ConsoleObject Remove="@(_ConsoleObject)" />
+      <_ConsoleObject Include="@(_OverlayObject)" />
+      <NativeSource Condition="'%(Filename)%(Extension)' == 'host.c'">
+        <CompileArgs>%(NativeSource.CompileArgs) -include "$(_OverlayBanks)rom-path.h"</CompileArgs>
+      </NativeSource>
+      <NativeSource Include="$(_OverlayBanks)entries.S;$(_OverlayBackend)gate.S" />
+      <NativeSource Include="$(_OverlayDirectory)overlays.c;$(_OverlayBackend)storage.c" CompileArgs="$(_OverlayCompileArgs)" />
+      <LinkerArg Include="-lfat" Condition="'$(NDS_DRIVER)' == ''" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Before the checks of the program, because it writes the banks' places into it. -->
+  <Target Name="_PackOverlays" AfterTargets="_LinkConsoleApp" Condition="'$(OVERLAY_MODE)' == 'Overlay'">
+    <Exec Command="$(_OverlayPlanner) pack --out &quot;$(_OverlayBanks.TrimEnd('/'))&quot; &quot;$(_ConsoleElf)&quot;" />
+  </Target>
+
+  <Target Name="_AddOverlayFiles" BeforeTargets="_PackConsoleApp" DependsOnTargets="_LinkConsoleApp" Condition="'$(OVERLAY_MODE)' == 'Overlay'">
+    <PropertyGroup>
+      <_OverlayRom>$(_OverlayBanks)rom</_OverlayRom>
+    </PropertyGroup>
+    <!-- The banks join the assets of the project in NitroFS. -->
+    <ItemGroup Condition="'$(NDS_NITROFS)' != ''">
+      <_OverlayAsset Include="$(NDS_NITROFS)/**/*" />
+    </ItemGroup>
+    <Error Code="OVL140" Condition="'$(NDS_NITROFS)' != '' and (!Exists('$(NDS_NITROFS)') or Exists('$(NDS_NITROFS)/banks.bin'))" Text="Invalid asset directory or reserved banks.bin" />
+    <Copy SourceFiles="@(_OverlayAsset)" DestinationFiles="@(_OverlayAsset->'$(_OverlayRom)/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <PropertyGroup>
+      <_ConsoleRomArguments>-d &quot;$(_OverlayRom)&quot;</_ConsoleRomArguments>
+    </PropertyGroup>
+  </Target>
+</Project>

@@ -9,5 +9,5 @@
   <ItemGroup>
     <Compile Include="../Console.cs" />
   </ItemGroup>
-  <Import Project="../../EmbeddedProfile.targets" />
+  <Import Project="$(RepositoryRoot)eng/embedded/package-smoke/Smoke.targets" />
 </Project>

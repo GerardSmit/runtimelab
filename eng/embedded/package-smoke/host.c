@@ -109,12 +109,13 @@ void smoke_write(const unsigned short *text, int length)
 #endif
 
 #if defined(SMOKE_EXE)
-extern int smoke_main(int argc, char **argv);
+// The "main" of the test, which the build renames. It starts the runtime and runs Main.
+extern int nativeaot_main(int argc, char **argv);
 static int package_smoke_run(void)
 {
     char name[] = "SmokeTest";
     char *args[] = {name, NULL};
-    return smoke_main(1, args);
+    return nativeaot_main(1, args);
 }
 #else
 extern int package_smoke_run(void);

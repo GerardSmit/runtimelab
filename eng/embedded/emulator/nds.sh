@@ -11,10 +11,10 @@ MELONDS_ARCHIVE=melonDS-$MELONDS_VERSION-appimage-x86_64.zip
 MELONDS_SHA256=bf377420a2e95f2cd2cdda17d5372b51c2534f858b038db9ec6d129554875124
 # melonDS keeps running when the DS powers off, which the C library does when the program exits or aborts.
 emulator_stopped='Stopping emulated console'
-# The file of the program that eng/embedded/package-smoke/link.sh makes, and the tests that test-smoke.sh runs.
+# The file of the program that eng/embedded/package-smoke/publish.sh makes, and the tests that test-smoke.sh runs.
 emulator_program=app.nds
 emulator_tests=(Hello PackageSmoke)
-# The link.sh settings of each test. PackageSmoke needs 960 KiB for its threads and heap; 1024 KiB leaves some room and
+# The settings of each test. PackageSmoke needs 960 KiB for its threads and heap; 1024 KiB leaves some room and
 # stays below the 1060 KiB that its 2.5 MiB image leaves under the ARM7 area.
 declare -A emulator_link=([PackageSmoke]="NDS_WINDOW_KB=1024")
 # The Debian packages that the AppImage needs from the system, and the virtual X server.

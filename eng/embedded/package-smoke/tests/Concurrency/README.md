@@ -6,16 +6,14 @@ framework assemblies identical across builds. The switch changes application asy
 ~~~bash
 sm=eng/embedded/package-smoke
 test=$sm/tests/Concurrency
-target=horizon
+rid=3ds
 mode=off
-export OUT="$PWD/artifacts/concurrency/$target/$mode"
-dotnet build "$test/Concurrency.csproj" -c Release --artifacts-path "$OUT/managed" -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false -p:RuntimeAsync=$mode
-bash "$sm/compile.sh" "$target" "$OUT/managed/bin/Concurrency/release/Concurrency.dll"
-CONCURRENCY=ON bash "$sm/link.sh" "$target"
+export OUT="$PWD/artifacts/concurrency/$rid/$mode"
+CONCURRENCY=ON bash "$sm/publish.sh" $rid <packages> Concurrency -p:RuntimeAsync=$mode
 ~~~
 
 Repeat with mode=on for .NET 11 runtime async. For separate workloads change OUT and
-add either -p:Stress=true or -p:Scenes=true to dotnet build. The DS benchmark host requests a
+add either -p:Stress=true or -p:Scenes=true to the publish. The DS benchmark host requests a
 1536 KiB window. Rebuild the SDK when changing native options.
 
 Require final PackageSmoke 100 or smoke_result == 100. Intermediate stages mark progress.
@@ -26,7 +24,7 @@ integers. Export populated rows with a bench, prefix. For DS dump main RAM from
 ~~~bash
 python3 "$test/report.py" async console.log
 python3 "$test/report.py" scenes concurrency.csv
-python3 "$test/report.py" stress main.ram --elf "$OUT/app.elf"
+python3 "$test/report.py" stress main.ram --elf "$OUT/native/app.elf"
 python3 "$test/report.py" stress console.log --cores 2
 ~~~
 
@@ -55,7 +53,7 @@ Explicit native sizes take precedence. NAOT_EMBEDDED_SHADOW_STACK_SIZE_KB
 caps the shadow allocation independently, including the main thread. By default
 it follows the native allocation. DS workers default to 16 KiB. On DS
 NAOT_EMBEDDED_THREADPOOL_MIN and NAOT_EMBEDDED_THREADPOOL_MAX both default to 1.
-The SDK records these in embedded-threads.txt for compile.sh. Avoid blocking
+The SDK records these in embedded-threads.txt for the build. Avoid blocking
 a sole worker on queued work.
 
 NAOT_EMBEDDED_MULTICORE=ON is experimental for Wii U and 3DS. Keep it disabled
@@ -73,13 +71,13 @@ and the expected benchmark rows. With --cores 3 it also requires the multicore
 recompiler and samples from all three CPUs. Omit xvfb-run on a graphical desktop.
 
 ~~~bash
-# After compiling a Stress build for wiiu with a multicore SDK
-WIIU_HEADLESS=ON CONCURRENCY=ON bash "$sm/link.sh" wiiu
+# A Stress build for wiiu with a multicore SDK
+SDK=/path/to/multicore/aotsdk WIIU_HEADLESS=ON CONCURRENCY=ON bash "$sm/publish.sh" wiiu <packages> Concurrency -p:Stress=true
 xvfb-run -a python3 "$test/run-cemu.py" stress "$OUT/app.rpx" --cemu /path/to/Cemu --cores 3
 ~~~
 
 For a single-core SDK omit --cores 3. Use async for both async builds and
-scenes for the game workload. For the shared package smoke test, link with
+scenes for the game workload. For the shared package smoke test, publish with
 WIIU_HEADLESS=ON alone and use package. The headless host skips WHB graphics
 initialization and leaves results available through OSReport.
 
@@ -88,10 +86,10 @@ that passed under its interpreter and the newer recompiler. The runner
 defaults to the interpreter on 2.6. Use --recompiler to reproduce failures.
 Interpreter runs do not establish parallelism.
 
-Rebuild from C# with compile.sh when changing target flags. A stale Wii U
+Publish again from C# when changing target flags. A stale Wii U
 object used crnand in LowLevelLifoSemaphore.HasWaitersToWake while queuing
 the first Task.Yield continuation. Cemu 2.6 did not implement that instruction.
-Set CEMU_26=ON when linking to check all ILC objects and the linked image
+Set CEMU_26=ON when publishing to check all ILC objects and the linked image
 for crnand. The package run checks
 stages 5 through 9 and the final status to verify that async work resumed.
 
