@@ -7,7 +7,7 @@ This page takes you from nothing to a C# program that runs on a console. It is f
 | [Nintendo DS](#nintendo-ds) | `nds` | `.nds` | CI publishes an app and runs it in melonDS |
 | [Nintendo 3DS](#nintendo-3ds) | `3ds` | `.3dsx` | CI publishes an app and the sample and runs them in Azahar |
 | [GameCube](#gamecube-and-wii) | `gamecube` | `.dol` | CI publishes an app and the sample and runs them in Dolphin |
-| [Wii](#gamecube-and-wii) | `wii` | `.dol` | CI publishes an app. The runtime has run in Dolphin |
+| [Wii](#gamecube-and-wii) | `wii` | `.dol` | CI publishes an app and the sample and runs them in Dolphin |
 | [Wii U](#wii-u) | `wiiu` | `.rpx` | CI publishes an app. The runtime has run in Cemu |
 | [PSP](#psp) | `psp` | `EBOOT.PBP` | CI publishes an app and the sample and runs them in PPSSPP |
 | [PS Vita](#ps-vita) | `vita` | `.vpk` | CI publishes an app. The runtime has run in Vita3K |
@@ -255,7 +255,7 @@ With devkitPro, the build also finds what its package manager installs in `portl
 | PSP | sceGu, a part of pspsdk | `-lpspgu -lpspge -lpspdisplay` | in the runtime package |
 | PS Vita | vita2d, which draws with SceGxm | `-lvita2d` and the stubs of the system | see [VitaSDK](https://vitasdk.org) |
 
-CI publishes the sample for every console, runs the ones for the DS, 3DS, PSP and GameCube in melonDS, Azahar, PPSSPP and Dolphin and checks the picture. On the other consoles, the sample has only been built. It has not run in an emulator or on a console.
+CI publishes the sample for every console, runs the ones for the DS, 3DS, PSP, GameCube and Wii in melonDS, Azahar, PPSSPP and Dolphin and checks the picture. On the other consoles, the sample has only been built. It has not run in an emulator or on a console.
 
 How it works:
 
