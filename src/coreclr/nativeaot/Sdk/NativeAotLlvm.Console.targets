@@ -241,7 +241,7 @@
           StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
       <Output TaskParameter="ExitCode" PropertyName="_ConsoleLlvmResult" />
     </Exec>
-    <Error Code="NAOTLLVM029" Condition="'$(NativeAotLlvmConsole)' == 'wince' and '$(_ConsoleLlvmResult)' != '0'"
+    <Error Code="NAOTLLVM033" Condition="'$(NativeAotLlvmConsole)' == 'wince' and '$(_ConsoleLlvmResult)' != '0'"
            Text="An app for Windows CE needs clang, lld and llvm-objcopy. Install LLVM (https://releases.llvm.org) and set the environment variable LLVM_BIN to the directory of its programs." />
     <Error Code="NAOTLLVM022" Condition="'$(NativeAotLlvmConsole)' == 'psp' and '$(PSP_O32)' != '' and !Exists('$(PSP_O32)/bin/psp-o32-clang')"
            Text="PSP_O32 is set to '$(PSP_O32)', which has no sysroot. Unset it to use the libraries of the runtime package." />

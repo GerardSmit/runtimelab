@@ -592,6 +592,7 @@ The whole file: [vita.c](../../samples/ConsoleGame/native/vita.c)
 | What you see | What to do |
 | --- | --- |
 | `NAOTLLVM021` | The toolchain is not where the environment variable in the message says. |
+| `NAOTLLVM033` | An app for Windows CE needs clang, lld and llvm-objcopy. Install LLVM, and set `LLVM_BIN` to the directory of its programs if they are somewhere else. |
 | `NU1101` for `GerardSmit.NativeAOT.LLVM.Runtime.<console>` | Nightly builds have no packages for the consoles. Use a release. |
 | `undefined reference to SystemNative_...` | Your code, or a library, uses a part of .NET that the consoles don't have. |
 | `undefined reference to` a function of yours | The `EntryPoint` of the C# function has another name, or the C file is not a `NativeSource` item. |
