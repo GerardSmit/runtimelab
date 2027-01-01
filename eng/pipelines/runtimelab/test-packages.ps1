@@ -21,6 +21,17 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
+# Runs a published application for linux-armv6 in QEMU, after checking that it has no instructions that an ARM1176 lacks.
+function Invoke-ArmV6Application([string]$App)
+{
+    & python3 (Join-Path $PSScriptRoot ".." ".." "embedded" "validate-instructions.py") linux-armv6 $App --strict | Write-Host
+    if ($LastExitCode -ne 0)
+    {
+        Write-Error "'$App' has instructions that ARMv6 lacks"
+    }
+    & timeout 600 qemu-arm-static -cpu arm1176 -L $Sysroot $App 2>&1
+}
+
 # "-TargetOS linux" on Windows publishes the applications, which Zig links, and a Linux machine then runs them.
 if ($RunPublished)
 {
@@ -36,6 +47,10 @@ if ($RunPublished)
         if ($App[0].Name -eq "SdkWebSmokeTest")
         {
             $Output = & timeout 600 node (Join-Path $PSScriptRoot "smoke-test-sdk-web" "run.mjs") $Directory.FullName linux-x64 2>&1 | ForEach-Object { "$_" }
+        }
+        elseif ($Arch -eq "armv6")
+        {
+            $Output = Invoke-ArmV6Application $App[0].FullName | ForEach-Object { "$_" }
         }
         else
         {
@@ -72,7 +87,7 @@ $HostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.
 $IsNative = $TargetOS -in "win", "linux", "osx"
 $HostRid = "$($IsWindows ? 'win' : $IsMacOS ? 'osx' : 'linux')-$HostArch"
 $IsArmV6 = $Arch -eq "armv6"
-$IsCross = $IsWindows -and $TargetOS -eq "linux" -and !$IsArmV6
+$IsCross = $IsWindows -and $TargetOS -eq "linux"
 $TargetRid = $IsArmV6 ? "linux-armv6" : $IsNative ? "$TargetOS-$HostArch" : "$TargetOS-wasm"
 # On Windows, the applications for linux-armv6 are published here and run by "-RunPublished" on Linux.
 $RunInQemu = $IsArmV6 -and $IsLinux
@@ -129,17 +144,6 @@ $env:NUGET_PACKAGES = Join-Path $WorkDir "packages"
 # the next run of this script could not remove its working directory.
 $env:MSBUILDDISABLENODEREUSE = "1"
 $env:DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER = "1"
-
-# Runs a published application for linux-armv6 in QEMU, after checking that it has no instructions that an ARM1176 lacks.
-function Invoke-ArmV6Application([string]$App)
-{
-    & python3 (Join-Path $RepoRoot "eng" "embedded" "validate-instructions.py") linux-armv6 $App --strict | Write-Host
-    if ($LastExitCode -ne 0)
-    {
-        Write-Error "'$App' has instructions that ARMv6 lacks"
-    }
-    & timeout 600 qemu-arm-static -cpu arm1176 -L $Sysroot $App 2>&1
-}
 
 function Get-NodeExecutable
 {
@@ -721,7 +725,13 @@ function Publish-ForLinux([string]$SourceName, [string]$ProjectName, [string]$Va
     }
 }
 
-if ($IsCross)
+if ($IsCross -and $IsArmV6)
+{
+    # The instruction check of "-RunPublished" needs the symbols.
+    Publish-ForLinux "smoke-test" "SmokeTest" -PublishArgs "-p:StripSymbols=false"
+    Publish-ForLinux "smoke-test-json" "SmokeTestJson" -PublishArgs "-p:StripSymbols=false"
+}
+elseif ($IsCross)
 {
     Publish-ForLinux "smoke-test" "SmokeTest"
     Publish-ForLinux "smoke-test" "SmokeTest" -Variant "-lto" -PublishArgs "-p:IlcLlvmLto=thin"
