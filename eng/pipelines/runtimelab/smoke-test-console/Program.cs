@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 
@@ -34,7 +35,11 @@ List<string> words = ["one", "two", "three"];
 long product = words.Select(word => (long)word.Length * 1_000_000_007L).Aggregate(1L, (a, b) => unchecked(a * b));
 GC.Collect();
 
-bool passed = caught == 1 && product == unchecked(45L * 1_000_000_007L * 1_000_000_007L * 1_000_000_007L);
+// Reading any stream links the input of System.Console too.
+using StreamReader reader = new(new MemoryStream("one\ntwo"u8.ToArray()));
+bool read = reader.ReadLine() == "one" && reader.ReadToEnd() == "two";
+
+bool passed = caught == 1 && read && product == unchecked(45L * 1_000_000_007L * 1_000_000_007L * 1_000_000_007L);
 Console.WriteLine(passed ? "PASSED" : "FAILED");
 // The line that eng/embedded/emulator/run.sh waits for.
 Console.WriteLine($"PackageSmoke exit {(passed ? 100 : 1)}");
