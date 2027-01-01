@@ -11,7 +11,7 @@ This page takes you from nothing to a C# program that runs on a console. It is f
 | [Wii U](#wii-u) | `wiiu` | `.rpx` | CI publishes an app. The runtime has run in Cemu |
 | [PSP](#psp) | `psp` | `EBOOT.PBP` | CI publishes an app and the sample and runs them in PPSSPP |
 | [PS Vita](#ps-vita) | `vita` | `.vpk` | CI publishes an app. The runtime has run in Vita3K |
-| [Windows CE](#windows-ce) (Pocket PC and Windows Mobile) | `wince` | `.exe` | CI publishes an app and runs it in a patched PocketHLE |
+| [Windows CE](#windows-ce) (Pocket PC and Windows Mobile) | `wince` | `.exe` | CI publishes an app and the sample and runs them in a patched PocketHLE |
 | [Nintendo Switch](#nintendo-switch) | | `.nro` | The runtime has run in Eden. There is no package, you build the SDK yourself |
 
 All of them are experimental. None has a test on real hardware in this repository.

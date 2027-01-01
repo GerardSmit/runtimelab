@@ -4,9 +4,9 @@
 
 """Checks a picture of samples/ConsoleGame.
 
-The input is the screen file of Xvfb (-fbdir), an XWD image, or a PPM image. The script writes it as a PNG file, finds the background, the
-paddle and the ball by their colors in Program.cs, and prints the place of the ball as its last line. With the place of an
-earlier picture, the ball has to be somewhere else.
+The input is the screen file of Xvfb (-fbdir), an XWD image, or a PPM image. The script writes it as a PNG file, finds the
+background, the paddle and the ball by their colors in Program.cs, and prints the place of the ball as its last line. With
+the place of an earlier picture, the ball has to be somewhere else.
 
 Usage: check-picture.py <screen file> <png file> [<place of the ball>]
 
