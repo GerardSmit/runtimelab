@@ -30,6 +30,7 @@ internal static partial class Program
         VectorFloats<double>();
         VectorWidths();
         VectorRounding();
+        MultiplyAddEstimates();
 
         CheckElements(StaticOperator256.Value, i => 11 * (i + 1), "static readonly Vector256, operator");
         CheckElements(StaticMethod256.Value, i => i % 2 == 0 ? 3 : 2 * i, "static readonly Vector256, method");
@@ -372,5 +373,38 @@ internal static partial class Program
             var b = new Vector<double>(1.0000000000000002);
             CheckElements(Vector.FusedMultiplyAdd(b, b, new Vector<double>(-1)), i => Math.FusedMultiplyAdd(1.0000000000000002, 1.0000000000000002, -1), "FusedMultiplyAdd");
         }
+    }
+
+    // With AVX2 it rounds once, and without it twice. Both are allowed, but all sizes have to do the same.
+    private static void MultiplyAddEstimates()
+    {
+        // The product is 1 when it is rounded, so that the sum is zero.
+        float f = Opaque(1f / (1 << 20)), fx = 1 + f, fy = 1 - f;
+        double d = Opaque(1.0 / (1L << 40)), dx = 1 + d, dy = 1 - d;
+        float single = float.MultiplyAddEstimate(fx, fy, -1);
+        double real = double.MultiplyAddEstimate(dx, dy, -1);
+        bool fused = Vector256.IsHardwareAccelerated;
+        Check(single == (fused ? -(f * f) : 0), "float.MultiplyAddEstimate");
+        Check(real == (fused ? -(d * d) : 0), "double.MultiplyAddEstimate");
+        Check(float.MultiplyAddEstimate(1 + 1f / (1 << 20), 1 - 1f / (1 << 20), -1) == single, "float.MultiplyAddEstimate of constants");
+        Check(double.MultiplyAddEstimate(1 + 1.0 / (1L << 40), 1 - 1.0 / (1L << 40), -1) == real, "double.MultiplyAddEstimate of constants");
+
+        CheckElements(Vector2.MultiplyAddEstimate(new Vector2(fx), new Vector2(fy), new Vector2(-1)), i => single, "Vector2.MultiplyAddEstimate");
+        CheckElements(Vector3.MultiplyAddEstimate(new Vector3(fx), new Vector3(fy), new Vector3(-1)), i => single, "Vector3.MultiplyAddEstimate");
+        CheckElements(Vector4.MultiplyAddEstimate(new Vector4(fx), new Vector4(fy), new Vector4(-1)), i => single, "Vector4.MultiplyAddEstimate");
+        CheckElements(Vector64.MultiplyAddEstimate(Vector64.Create(fx), Vector64.Create(fy), Vector64.Create(-1f)), i => single, "Vector64.MultiplyAddEstimate");
+        CheckElements(Vector64.MultiplyAddEstimate(Vector64.Create(dx), Vector64.Create(dy), Vector64.Create(-1.0)), i => real, "Vector64.MultiplyAddEstimate");
+        CheckElements(Vector128.MultiplyAddEstimate(Vector128.Create(fx), Vector128.Create(fy), Vector128.Create(-1f)), i => single, "Vector128.MultiplyAddEstimate");
+        CheckElements(Vector128.MultiplyAddEstimate(Vector128.Create(dx), Vector128.Create(dy), Vector128.Create(-1.0)), i => real, "Vector128.MultiplyAddEstimate");
+        CheckElements(Vector256.MultiplyAddEstimate(Vector256.Create(fx), Vector256.Create(fy), Vector256.Create(-1f)), i => single, "Vector256.MultiplyAddEstimate");
+        CheckElements(Vector256.MultiplyAddEstimate(Vector256.Create(dx), Vector256.Create(dy), Vector256.Create(-1.0)), i => real, "Vector256.MultiplyAddEstimate");
+        CheckElements(Vector512.MultiplyAddEstimate(Vector512.Create(fx), Vector512.Create(fy), Vector512.Create(-1f)), i => single, "Vector512.MultiplyAddEstimate");
+        CheckElements(Vector512.MultiplyAddEstimate(Vector512.Create(dx), Vector512.Create(dy), Vector512.Create(-1.0)), i => real, "Vector512.MultiplyAddEstimate");
+        CheckElements(Vector.MultiplyAddEstimate(new Vector<float>(fx), new Vector<float>(fy), new Vector<float>(-1)), i => single, "Vector.MultiplyAddEstimate");
+        CheckElements(Vector.MultiplyAddEstimate(new Vector<double>(dx), new Vector<double>(dy), new Vector<double>(-1)), i => real, "Vector.MultiplyAddEstimate");
+
+        // The order of the operands.
+        Check(float.MultiplyAddEstimate(Opaque(2f), Opaque(3f), Opaque(5f)) == 11, "float.MultiplyAddEstimate, operands");
+        CheckElements(Vector128.MultiplyAddEstimate(Vector128.Create(Opaque(2.0)), Vector128.Create(Opaque(3.0)), Vector128.Create(Opaque(5.0))), i => 11.0, "Vector128.MultiplyAddEstimate, operands");
     }
 }
