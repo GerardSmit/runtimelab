@@ -14,22 +14,26 @@ param(
     [switch]$GcStress,
     # Runs the Linux applications that "-TargetOS linux" published on Windows into this directory.
     [string]$RunPublished = "",
-    # "armv6" with "-TargetOS linux" publishes for linux-armv6 and runs the applications in QEMU as an ARM1176, with the
-    # libraries of the sysroot in "-Sysroot".
-    [ValidateSet("","armv6")][string]$Arch = "",
+    # "arm" or "armv6" with "-TargetOS linux" publishes for linux-arm or linux-armv6 and runs the applications in QEMU as a
+    # Cortex-A7 or an ARM1176, with the libraries of the sysroot in "-Sysroot".
+    [ValidateSet("","arm","armv6")][string]$Arch = "",
     [string]$Sysroot = $env:ROOTFS_DIR
 )
 $ErrorActionPreference = "Stop"
 
-# Runs a published application for linux-armv6 in QEMU, after checking that it has no instructions that an ARM1176 lacks.
-function Invoke-ArmV6Application([string]$App)
+# Runs a published application for linux-arm or linux-armv6 in QEMU, after checking that one for linux-armv6 has no
+# instructions that an ARM1176 lacks.
+function Invoke-Arm32Application([string]$App)
 {
-    & python3 (Join-Path $PSScriptRoot ".." ".." "embedded" "validate-instructions.py") linux-armv6 $App --strict | Write-Host
-    if ($LastExitCode -ne 0)
+    if ($Arch -eq "armv6")
     {
-        Write-Error "'$App' has instructions that ARMv6 lacks"
+        & python3 (Join-Path $PSScriptRoot ".." ".." "embedded" "validate-instructions.py") linux-armv6 $App --strict | Write-Host
+        if ($LastExitCode -ne 0)
+        {
+            Write-Error "'$App' has instructions that ARMv6 lacks"
+        }
     }
-    & timeout 600 qemu-arm-static -cpu arm1176 -L $Sysroot $App 2>&1
+    & timeout 600 qemu-arm-static -cpu ($Arch -eq "armv6" ? "arm1176" : "cortex-a7") -L $Sysroot $App 2>&1
 }
 
 # "-TargetOS linux" on Windows publishes the applications, which Zig links, and a Linux machine then runs them.
@@ -48,9 +52,9 @@ if ($RunPublished)
         {
             $Output = & timeout 600 node (Join-Path $PSScriptRoot "smoke-test-sdk-web" "run.mjs") $Directory.FullName linux-x64 2>&1 | ForEach-Object { "$_" }
         }
-        elseif ($Arch -eq "armv6")
+        elseif ($Arch)
         {
-            $Output = Invoke-ArmV6Application $App[0].FullName | ForEach-Object { "$_" }
+            $Output = Invoke-Arm32Application $App[0].FullName | ForEach-Object { "$_" }
         }
         else
         {
@@ -86,11 +90,11 @@ $PackageVersion = $IlcPackage.BaseName.Substring("Microsoft.DotNet.ILCompiler.LL
 $HostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
 $IsNative = $TargetOS -in "win", "linux", "osx"
 $HostRid = "$($IsWindows ? 'win' : $IsMacOS ? 'osx' : 'linux')-$HostArch"
-$IsArmV6 = $Arch -eq "armv6"
+$IsArm32 = $Arch -ne ""
 $IsCross = $IsWindows -and $TargetOS -eq "linux"
-$TargetRid = $IsArmV6 ? "linux-armv6" : $IsNative ? "$TargetOS-$HostArch" : "$TargetOS-wasm"
+$TargetRid = $IsArm32 ? "linux-$Arch" : $IsNative ? "$TargetOS-$HostArch" : "$TargetOS-wasm"
 # On Windows, the applications for linux-armv6 are published here and run by "-RunPublished" on Linux.
-$RunInQemu = $IsArmV6 -and $IsLinux
+$RunInQemu = $IsArm32 -and $IsLinux
 Write-Host "Testing the $TargetRid packages of version $PackageVersion from '$PackagesPath'"
 
 # The applications are built outside of the repository's build infrastructure, with their own package cache,
@@ -178,7 +182,7 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     try
     {
         # The instruction check needs the symbols that tell code and data apart.
-        if ($IsArmV6) { $PublishArgs += "-p:StripSymbols=false" }
+        if ($IsArm32) { $PublishArgs += "-p:StripSymbols=false" }
         & $Dotnet publish "$ProjectName.csproj" -r $TargetRid -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" "-p:GcStress=$GcStress" -bl:publish.binlog @PublishArgs
         if ($LastExitCode -ne 0)
         {
@@ -203,10 +207,10 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
             {
                 Write-Error "Publishing '$ProjectName' did not produce LLVM bitcode"
             }
-            $App = Join-Path $PublishDir "$ProjectName$($IsWindows -and !$IsArmV6 ? '.exe' : '')"
+            $App = Join-Path $PublishDir "$ProjectName$($IsWindows -and !$IsArm32 ? '.exe' : '')"
             if ($RunInQemu)
             {
-                $Output = Invoke-ArmV6Application $App | ForEach-Object { "$_" }
+                $Output = Invoke-Arm32Application $App | ForEach-Object { "$_" }
             }
             elseif ($IsLinux)
             {
@@ -725,7 +729,7 @@ function Publish-ForLinux([string]$SourceName, [string]$ProjectName, [string]$Va
     }
 }
 
-if ($IsCross -and $IsArmV6)
+if ($IsCross -and $IsArm32)
 {
     # The instruction check of "-RunPublished" needs the symbols.
     Publish-ForLinux "smoke-test" "SmokeTest" -PublishArgs "-p:StripSymbols=false"
@@ -738,12 +742,12 @@ elseif ($IsCross)
     Publish-ForLinux "smoke-test-sdk-web" "SdkWebSmokeTest"
     Publish-ForLinux "smoke-test-sdk" "SdkSmokeTest" -Variant "-musl" -Rid "linux-musl-x64" -ExpectedError "NAOTLLVM031"
 }
-# The applications for linux-armv6 use the MSBuild SDK, which links them with Zig: its startup files and builtins are ARMv6.
-elseif ($Test -eq "runtime-async-test" -and $IsArmV6)
+# The applications for 32-bit ARM use the MSBuild SDK, which links them with Zig.
+elseif ($Test -eq "runtime-async-test" -and $IsArm32)
 {
     Test-Application "runtime-async-test" "RuntimeAsyncTest" -MSBuildSdk
 }
-elseif ($IsArmV6)
+elseif ($IsArm32)
 {
     Test-Application "smoke-test" "SmokeTest" -MSBuildSdk
     Test-Application "smoke-test-json" "SmokeTestJson" -MSBuildSdk

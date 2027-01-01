@@ -63,7 +63,7 @@ Kestrel does not run on WASI and in the browser, so an ASP.NET Core app uses [th
 | `win-x64`, `linux-x64`, `linux-arm64`, `osx-arm64` | the target itself | nothing for LLVM: the restore gets clang. To link, [the C++ tools of the platform](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/native-targets.md#prerequisites) |
 | `win-x86` | `win-x64` | the same |
 | `linux-x64`, `linux-arm64` | `win-x64` | nothing: the restore gets clang and [Zig](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/native-targets.md#publishing-for-linux-from-windows) |
-| `linux-armv6` | `linux-x64`, `win-x64` | nothing: the restore gets clang and Zig. [Raspberry Pi 1 and Zero](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/native-targets.md#raspberry-pi-1-and-zero-linux-armv6), tested in QEMU only |
+| `linux-arm`, `linux-armv6` | `linux-x64`, `win-x64` | nothing: the restore gets clang and Zig. [32-bit ARM](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/native-targets.md#32-bit-arm-linux-linux-arm-and-linux-armv6), tested in QEMU only |
 | `nds`, `3ds`, `gamecube`, `wii`, `wiiu`, `psp`, `vita`, `wince` | the first four | [the open toolchain of the console](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/consoles.md) |
 
 [Documentation](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/README.md) and [issues](https://github.com/GerardSmit/runtimelab/issues)

@@ -9,8 +9,13 @@
 
     <!-- The oldest glibc that the app runs on. The runtime libraries of the packages are built on Ubuntu 24.04 and use
          functions of glibc 2.38, so an older version fails to link. -->
-    <!-- The libraries for linux-armv6 are built on Raspberry Pi OS "bookworm", with glibc 2.36. -->
-    <IlcLlvmZigGlibcVersion Condition="'$(IlcLlvmZigGlibcVersion)' == '' and '$(_NativeAotLlvmTarget)' == 'linux-armv6'">2.36</IlcLlvmZigGlibcVersion>
+    <!-- The libraries for 32-bit ARM are built on "bookworm" of Raspberry Pi OS and of Debian, with glibc 2.36. -->
+    <_IlcZigIsArm32 Condition="'$(_NativeAotLlvmTarget)' == 'linux-arm' or '$(_NativeAotLlvmTarget)' == 'linux-armv6'">true</_IlcZigIsArm32>
+    <IlcLlvmZigGlibcVersion Condition="'$(IlcLlvmZigGlibcVersion)' == '' and '$(_IlcZigIsArm32)' == 'true'">2.36</IlcLlvmZigGlibcVersion>
+    <!-- The processor that Zig builds the startup files and the compiler builtins for. Those of linux-armv6 must have no
+         ARMv7 instructions. -->
+    <_IlcZigCpuArg Condition="'$(_NativeAotLlvmTarget)' == 'linux-armv6'">-mcpu=arm1176jzf_s</_IlcZigCpuArg>
+    <_IlcZigCpuArg Condition="'$(_NativeAotLlvmTarget)' == 'linux-arm'">-mcpu=generic+v7a+vfp3d16</_IlcZigCpuArg>
     <IlcLlvmZigGlibcVersion Condition="'$(IlcLlvmZigGlibcVersion)' == ''">2.38</IlcLlvmZigGlibcVersion>
 
     <_IlcZigPackageId>Vezel.Zig.Toolsets.$(_NativeAotLlvmHost)</_IlcZigPackageId>
@@ -46,7 +51,7 @@
     <PropertyGroup>
       <_IlcZigArch>x86_64</_IlcZigArch>
       <_IlcZigArch Condition="'$(_targetArchitecture)' == 'arm64'">aarch64</_IlcZigArch>
-      <_IlcZigArch Condition="'$(_NativeAotLlvmTarget)' == 'linux-armv6'">arm</_IlcZigArch>
+      <_IlcZigArch Condition="'$(_IlcZigIsArm32)' == 'true'">arm</_IlcZigArch>
       <!-- llvm-objcopy strips the symbols. It comes with the clang of the package, next to it. -->
       <_IlcZigObjCopy Condition="'$(OS)' == 'Windows_NT'">llvm-objcopy.exe</_IlcZigObjCopy>
       <_IlcZigObjCopy Condition="'$(OS)' != 'Windows_NT'">llvm-objcopy</_IlcZigObjCopy>
@@ -69,8 +74,7 @@
       <!-- Only Zig knows a glibc version in the target. -->
       <LinkerArg Remove="--target=$(TargetTriple)" Condition="'$(TargetTriple)' != ''" />
       <LinkerArg Include="--target=$(_IlcZigTarget)" />
-      <!-- The startup files and the compiler builtins that Zig builds must have no ARMv7 instructions either. -->
-      <LinkerArg Include="-mcpu=arm1176jzf_s" Condition="'$(_NativeAotLlvmTarget)' == 'linux-armv6'" />
+      <LinkerArg Include="$(_IlcZigCpuArg)" Condition="'$(_IlcZigCpuArg)' != ''" />
 
       <!-- The paths of the libraries are not quoted, and those in the package folder of a user can have spaces. -->
       <_IlcZigLinkerArg Include="@(LinkerArg)">
@@ -96,7 +100,6 @@
                      Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_IlcZigExportLine.Identity)', '^\s*[A-Za-z_]\w*%3B\s*$'))" />
     </ItemGroup>
     <PropertyGroup>
-      <_IlcZigCpuArg Condition="'$(_NativeAotLlvmTarget)' == 'linux-armv6'">-mcpu=arm1176jzf_s</_IlcZigCpuArg>
       <_IlcZigExportsSource>$(NativeIntermediateOutputPath)zig-exports.c</_IlcZigExportsSource>
       <_IlcZigExportsLibrary>$(NativeIntermediateOutputPath)libzig-exports.so</_IlcZigExportsLibrary>
     </PropertyGroup>

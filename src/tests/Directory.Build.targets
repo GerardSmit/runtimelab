@@ -619,6 +619,20 @@
     </ItemGroup>
   </Target>
 
+  <!-- NAOT-LLVM: the SDK of .NET has no NativeAOT compiler for linux-armv6, so the tests keep the runtime identifier linux-arm
+       with "/p:TargetRid=linux-armv6", which names the libraries, and compile for ARMv6 here. -->
+  <Target Name="_UseArmV6TargetTriple" AfterTargets="SetupOSSpecificProps" Condition="'$(TestBuildMode)' == 'nativeaot' and '$(TargetRid)' == 'linux-armv6'">
+    <ItemGroup>
+      <LinkerArg Remove="--target=$(TargetTriple)" />
+    </ItemGroup>
+    <PropertyGroup>
+      <TargetTriple>armv6k-linux-gnueabihf</TargetTriple>
+    </PropertyGroup>
+    <ItemGroup>
+      <LinkerArg Include="--target=$(TargetTriple)" />
+    </ItemGroup>
+  </Target>
+
   <Import Project="$(RepositoryEngineeringDir)nativeSanitizers.targets" Condition="'$(TestBuildMode)' == 'nativeaot'" />
 
   <Import Project="$(RepoRoot)eng/liveILLink.targets" />

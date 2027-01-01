@@ -425,7 +425,7 @@ class TestReferenceTypeAllocation
 
     public static void Run()
     {
-        if (RuntimeInformation.ProcessArchitecture is Architecture.Arm or Architecture.Wasm)
+        if (RuntimeInformation.ProcessArchitecture is Architecture.Arm or Architecture.Armv6 or Architecture.Wasm) // NAOT-LLVM: linux-armv6
         {
             // Because of the double field, this is not preinitialized
             Assert.IsLazyInitialized(typeof(TestReferenceTypeAllocation));
