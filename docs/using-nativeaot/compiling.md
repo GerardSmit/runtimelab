@@ -6,15 +6,22 @@ This document explains how to compile and publish your project using NativeAOT-L
 
 ## Create the project
 
-The MSBuild SDK `GerardSmit.NativeAOT.LLVM` builds on the one of .NET, selects the LLVM compiler for `dotnet publish`, and brings the packages that the target needs, from [nuget.org](https://www.nuget.org/packages/GerardSmit.NativeAOT.LLVM). A project file needs nothing else:
+The MSBuild SDK `GerardSmit.NativeAOT.LLVM` builds on the one of .NET, selects the LLVM compiler for `dotnet publish`, and brings the packages that the target needs, from [nuget.org](https://www.nuget.org/packages/GerardSmit.NativeAOT.LLVM). A project file needs nothing else, and `ImplicitUsings` is only for a shorter program:
 
 ```xml
 <Project Sdk="GerardSmit.NativeAOT.LLVM/11.0.1-llvm.6">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 </Project>
+```
+
+With it, this is a complete `Program.cs`:
+
+```csharp
+Console.WriteLine("Hello from LLVM");
 ```
 
 There is one for each kind of project:
@@ -46,6 +53,7 @@ A project can also keep its SDK and add this one after it. There is one package 
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 </Project>
 ```

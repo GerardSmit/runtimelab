@@ -21,6 +21,7 @@ The project references the packages of the components and the compiler:
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
     <PublishTrimmed>true</PublishTrimmed>
     <SelfContained>true</SelfContained>
   </PropertyGroup>

@@ -1,14 +1,23 @@
 Compiles .NET apps with NativeAOT and LLVM to WebAssembly (`browser-wasm`, `wasi-wasm`) and to native Windows, Linux and macOS apps, and to homebrew for game consoles. This is not an official Microsoft package.
 
-You need the .NET 11 SDK. With this `MyApp.csproj`, `dotnet publish` uses LLVM for every target, also for native Windows, Linux and macOS apps:
+You need the .NET 11 SDK. With these two files, `dotnet publish` uses LLVM for every target, also for native Windows, Linux and macOS apps.
+
+`MyApp.csproj`:
 
 ```xml
 <Project Sdk="GerardSmit.NativeAOT.LLVM/{VERSION}">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 </Project>
+```
+
+`Program.cs`:
+
+```csharp
+Console.WriteLine("Hello from LLVM");
 ```
 
 To keep the SDK that a project has, such as `Microsoft.NET.Sdk.Web`, add this one to it:
@@ -44,6 +53,8 @@ The SDK references the compiler and the runtime for the target. `dotnet build` a
 | `GerardSmit.NativeAOT.LLVM` | `Microsoft.NET.Sdk` | console apps and libraries |
 | `GerardSmit.NativeAOT.LLVM.Web` | `Microsoft.NET.Sdk.Web` | ASP.NET Core apps |
 | `GerardSmit.NativeAOT.LLVM.BlazorWebAssembly` | `Microsoft.NET.Sdk.BlazorWebAssembly` | Blazor WebAssembly apps |
+
+For WASI and the browser, an ASP.NET Core app also needs [a change in `Program.cs`](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/aspnetcore-server.md): Kestrel does not run there, so the app uses the server of its host instead.
 
 | Target | Compiled on | What else to install |
 | --- | --- | --- |

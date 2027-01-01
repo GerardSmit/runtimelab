@@ -17,15 +17,24 @@ This is an experimental fork of the .NET runtime, based on its NativeAOT-LLVM br
 
 ## Getting started
 
-Install the [.NET 11 SDK](https://dotnet.microsoft.com/download). Create a folder with a `Program.cs` and the project file below, `MyApp.csproj`. `dotnet publish` then uses LLVM for every target, also for native Windows, Linux and macOS apps.
+Install the [.NET 11 SDK](https://dotnet.microsoft.com/download). Create a folder with the two files below. `dotnet publish` then uses LLVM for every target, also for native Windows, Linux and macOS apps.
+
+`MyApp.csproj`:
 
 ```xml
 <Project Sdk="GerardSmit.NativeAOT.LLVM/11.0.1-llvm.6">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 </Project>
+```
+
+`Program.cs`:
+
+```csharp
+Console.WriteLine("Hello from LLVM");
 ```
 
 To keep the SDK that a project has, such as `Microsoft.NET.Sdk.Web`, add this one to it:
@@ -68,6 +77,8 @@ dotnet publish -r nds
 | `GerardSmit.NativeAOT.LLVM` | Console apps and libraries |
 | `GerardSmit.NativeAOT.LLVM.Web` | ASP.NET Core apps |
 | `GerardSmit.NativeAOT.LLVM.BlazorWebAssembly` | Blazor WebAssembly apps |
+
+For WASI and the browser, an ASP.NET Core app also needs a change in `Program.cs`, also one from `dotnet new web`: Kestrel does not run there, so the app uses the server of its host instead. [ASP.NET Core on a WebAssembly host](docs/using-nativeaot/aspnetcore-server.md) has a program that runs on all targets, and the `wasmtime serve` command for it.
 
 See the [releases](https://github.com/GerardSmit/runtimelab/releases) for the newest version, and [Setup without the SDKs](docs/using-nativeaot/manual-setup.md) for projects that can't use them.
 

@@ -26,6 +26,7 @@ You need the [.NET 11 SDK](https://dotnet.microsoft.com/download) and the toolch
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 </Project>
 ```
@@ -33,7 +34,7 @@ You need the [.NET 11 SDK](https://dotnet.microsoft.com/download) and the toolch
 `Program.cs`:
 
 ```csharp
-System.Console.WriteLine("Hello from C#");
+Console.WriteLine("Hello from C#");
 ```
 
 ```
