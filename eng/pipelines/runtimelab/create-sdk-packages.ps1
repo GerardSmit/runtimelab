@@ -30,7 +30,7 @@ $OldId = "Microsoft.DotNet.ILCompiler.LLVM"
 . (Join-Path $PSScriptRoot "ci-variables.ps1")
 # The machines that the compiler runs on, and the targets that have a runtime package.
 $HostRids = "win-x64", "linux-x64", "linux-arm64", "osx-arm64"
-$Rids = $HostRids + "win-x86", "browser-wasm", "wasi-wasm"
+$Rids = $HostRids + "win-x86", "linux-armv6", "browser-wasm", "wasi-wasm"
 # The Emscripten packages of .NET for the target browser-wasm, with the versions that build the runtime (eng/AcquireEmscriptenSdk.targets).
 # The jobs that publish only check out some directories, and the files directly in eng are always there.
 function Get-PinnedVersion([string]$File, [string]$Property)

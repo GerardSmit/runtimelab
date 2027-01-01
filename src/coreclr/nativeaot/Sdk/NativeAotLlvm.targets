@@ -41,8 +41,9 @@
   <Import Project="NativeAotLlvm.WasiSdk.targets" Condition="'$(UseNativeAotLlvm)' == 'true' and '$(_NativeAotLlvmTarget)' == 'wasi-wasm'" />
   <Import Project="NativeAotLlvm.Clang.targets" Condition="'$(UseNativeAotLlvm)' == 'true' and '$(_NativeAotLlvmTargetIsWasm)' != 'true' and '$(_NativeAotLlvmTargetIsConsole)' != 'true' and '$(IlcLlvmClang)' == '' and '$(IlcLlvmClangDownload)' != 'false'" />
 
-  <!-- Zig links Linux apps on the other operating systems, unless the project brings a linker or a sysroot of its own. -->
-  <Import Project="NativeAotLlvm.Zig.targets" Condition="'$(UseNativeAotLlvm)' == 'true' and $(_NativeAotLlvmTarget.StartsWith('linux-')) and '$(_NativeAotLlvmTargetSupported)' == 'true' and '$(CppCompilerAndLinker)' == '' and '$(SysRoot)' == '' and ('$(IlcLlvmZig)' != '' or (!$(_NativeAotLlvmHost.StartsWith('linux-')) and '$(IlcLlvmZigDownload)' != 'false'))" />
+  <!-- Zig links Linux apps on the other operating systems, unless the project brings a linker or a sysroot of its own. It also
+       links linux-armv6 apps on Linux: the startup files and libgcc of the distributions for ARM have ARMv7 instructions. -->
+  <Import Project="NativeAotLlvm.Zig.targets" Condition="'$(UseNativeAotLlvm)' == 'true' and $(_NativeAotLlvmTarget.StartsWith('linux-')) and '$(_NativeAotLlvmTargetSupported)' == 'true' and '$(CppCompilerAndLinker)' == '' and '$(SysRoot)' == '' and ('$(IlcLlvmZig)' != '' or ((!$(_NativeAotLlvmHost.StartsWith('linux-')) or '$(_NativeAotLlvmTarget)' == 'linux-armv6') and '$(IlcLlvmZigDownload)' != 'false'))" />
 
   <!-- A web app on WebAssembly gets its requests from its host. -->
   <PropertyGroup Condition="'$(UseNativeAotLlvm)' == 'true' and '$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk.Web' and '$(OutputType)' == 'Exe'">
@@ -99,7 +100,7 @@
     <Error Code="NAOTLLVM011" Condition="('$(_NativeAotLlvmTargetIsWasm)' == 'true' or '$(_NativeAotLlvmTargetIsConsole)' == 'true') and '$(PublishAot)' == 'true' and '$(_NativeAotLlvmHostSupported)' != 'true'"
            Text="There is no NativeAOT-LLVM compiler for this machine ($(_NativeAotLlvmHost)). It runs on $(NativeAotLlvmHostRuntimeIdentifiers.Trim(';').Replace(';', ', '))." />
     <Error Code="NAOTLLVM031" Condition="'$(PublishAot)' == 'true' and '$(DisableUnsupportedError)' != 'true' and $(_NativeAotLlvmTarget.StartsWith('linux-')) and !$(_NativeAotLlvmHost.StartsWith('linux-')) and '$(_NativeAotLlvmTargetSupported)' != 'true'"
-           Text="$(NativeAotLlvmSdkName) has no NativeAOT-LLVM packages for $(_NativeAotLlvmTarget). From $(_NativeAotLlvmHost) it publishes for linux-x64 and linux-arm64." />
+           Text="$(NativeAotLlvmSdkName) has no NativeAOT-LLVM packages for $(_NativeAotLlvmTarget). From $(_NativeAotLlvmHost) it publishes for linux-x64, linux-arm64 and linux-armv6." />
     <!-- "dotnet publish -f net11.0 -r wasi-wasm" restores the other target frameworks of the project for this target too. -->
     <PropertyGroup>
       <_NativeAotLlvmIsOtherFramework Condition="'$(MSBuildIsRestoring)' == 'true' and '$(TargetFrameworks)' != '' and $(TargetFrameworks.Contains('$(NativeAotLlvmTargetFramework)'))">true</_NativeAotLlvmIsOtherFramework>
