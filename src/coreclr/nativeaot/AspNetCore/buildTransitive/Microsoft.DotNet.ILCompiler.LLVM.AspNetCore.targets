@@ -9,14 +9,20 @@
     <UnmanagedEntryPointsAssembly Include="Microsoft.DotNet.ILCompiler.LLVM.AspNetCore" />
   </ItemGroup>
 
-  <!-- With the server of the host, the application has no use for Kestrel, which "WebApplication.CreateBuilder" adds. The assembly
-       of this package has the same methods, which do nothing, so the compiler leaves Kestrel out. -->
-  <Target Name="_LeaveOutKestrel" AfterTargets="_ResolveAspNetCoreFramework"
-          Condition="('$(WasiAspNetCoreServer)' == 'true' and '$(RuntimeIdentifier)' == 'wasi-wasm') or ('$(DotNetJsAspNetCoreServer)' == 'true' and '$(RuntimeIdentifier)' == 'browser-wasm')">
+  <!-- Assemblies of this package take the place of those of the ASP.NET Core shared framework:
+       - With the server of the host, the application has no use for Kestrel, which "WebApplication.CreateBuilder" adds. Ours has
+         the same methods, which do nothing, so the compiler leaves Kestrel out.
+       - The console logger starts a thread, which only an application with threads can. Ours writes directly. -->
+  <Target Name="_ReplaceAspNetCoreAssemblies" AfterTargets="_ResolveAspNetCoreFramework">
+    <PropertyGroup>
+      <_AspNetCoreReplacements>;</_AspNetCoreReplacements>
+      <_AspNetCoreReplacements Condition="('$(WasiAspNetCoreServer)' == 'true' and '$(RuntimeIdentifier)' == 'wasi-wasm') or ('$(DotNetJsAspNetCoreServer)' == 'true' and '$(RuntimeIdentifier)' == 'browser-wasm')">$(_AspNetCoreReplacements)Microsoft.AspNetCore.Server.Kestrel;</_AspNetCoreReplacements>
+      <_AspNetCoreReplacements Condition="$(RuntimeIdentifier.EndsWith('-wasm')) and '$(WasmEnableThreads)' != 'true'">$(_AspNetCoreReplacements)Microsoft.Extensions.Logging.Console;</_AspNetCoreReplacements>
+    </PropertyGroup>
     <ItemGroup>
-      <_AspNetCoreKestrelAssembly Include="@(_AspNetCoreFrameworkAssembly)" Condition="'%(Filename)' == 'Microsoft.AspNetCore.Server.Kestrel'" />
-      <_AspNetCoreFrameworkAssembly Remove="@(_AspNetCoreKestrelAssembly)" />
-      <_AspNetCoreFrameworkAssembly Include="@(_AspNetCoreKestrelAssembly->'$(MSBuildThisFileDirectory)%(Filename)%(Extension)')" />
+      <_AspNetCoreReplacedAssembly Include="@(_AspNetCoreFrameworkAssembly)" Condition="$(_AspNetCoreReplacements.Contains(';%(Filename);'))" />
+      <_AspNetCoreFrameworkAssembly Remove="@(_AspNetCoreReplacedAssembly)" />
+      <_AspNetCoreFrameworkAssembly Include="@(_AspNetCoreReplacedAssembly->'$(MSBuildThisFileDirectory)%(Filename)%(Extension)')" />
     </ItemGroup>
   </Target>
 

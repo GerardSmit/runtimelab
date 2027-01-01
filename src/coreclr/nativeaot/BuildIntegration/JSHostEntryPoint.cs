@@ -15,6 +15,10 @@ namespace System.Runtime.InteropServices.JavaScript
     internal static partial class GeneratedAsyncEntryPointThunkClass
     {
         static partial void InvokeServerEntryPoint(string[] args, ref Task<int> task)
-            => task = global::DotNetJs.AspNetCore.JSHostServerExtensions.RunEntryPoint(() => InvokeEntryPoint(args));
+        {
+            // The name of the application, which the host builder looks up assemblies with.
+            global::System.Reflection.Assembly.SetEntryAssembly(typeof(GeneratedAsyncEntryPointThunkClass).Assembly);
+            task = global::DotNetJs.AspNetCore.JSHostServerExtensions.RunEntryPoint(() => InvokeEntryPoint(args));
+        }
     }
 }

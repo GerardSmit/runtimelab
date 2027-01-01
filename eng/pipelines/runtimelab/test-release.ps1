@@ -148,12 +148,13 @@ function Assert-Output([string[]]$Output, [string]$Expected)
     if (!($Output -match [regex]::Escape($Expected))) { throw "The output does not have '$Expected'" }
 }
 
-function Assert-WebApp([string]$Directory, [string]$Rid, [string]$Expected)
+function Assert-WebApp([string]$Directory, [string]$Rid, [string]$Expected, [string]$Path = "/", [string]$ExpectedLog = "")
 {
     # It ends with exit code 100 when it passes.
-    $Output = & $Node (Join-Path $PSScriptRoot "smoke-test-sdk-web" "run.mjs") $Directory $Rid $Expected 2>&1 | ForEach-Object { "$_" }
+    $Output = & $Node (Join-Path $PSScriptRoot "smoke-test-sdk-web" "run.mjs") $Directory $Rid $Expected $Path 2>&1 | ForEach-Object { "$_" }
     $Output | Write-Host
     Assert-Output $Output "PASSED"
+    if ($ExpectedLog) { Assert-Output $Output $ExpectedLog }
 }
 
 # The compiler of the .NET SDK makes a working application too.
@@ -222,6 +223,19 @@ foreach ($Rid in $NativeRid, "wasi-wasm", "browser-wasm")
         (Get-Content -Raw $Project).Replace("  </PropertyGroup>", "    <DefineConstants>`$(DefineConstants);TEMPLATE_BUILDER</DefineConstants>`n  </PropertyGroup>") | Set-Content -NoNewline -LiteralPath $Project
         $Publish = Publish-Project $Directory $Rid
         Assert-WebApp $Publish $Rid "Hello from ASP.NET Core"
+    }
+}
+foreach ($Target in "wasi-wasm p2", "wasi-wasm p3", "browser-wasm")
+{
+    $Cases["webapiaot $Target"] = {
+        param($Directory, $Name)
+        $Rid = $Name.Split(" ")[1]
+        New-Project "webapiaot" "SdkWebSmokeTest" $Directory -Added
+        $Publish = Publish-Project $Directory $Rid ($Name -match "p3$" ? @("-p:WasiVersion=p3") : @())
+        Set-CheckVariable "WASMTIME" ($Name -match "p3$" ? $WasmtimeP3 : $Wasmtime)
+        # Its builder logs to the console.
+        Assert-WebApp $Publish $Rid '{"id":1,"title":"Walk the dog","dueBy":null,"isComplete":false}' "/todos/1" "Request starting HTTP"
+        Set-CheckVariable "WASMTIME" $null
     }
 }
 $Cases["blazorwasm"] = {

@@ -52,12 +52,12 @@ In a project of another SDK, add the package, which brings the reference to the 
 
 ### Applications that name no server
 
-With `DotNetJsApi` or `WasiAspNetCoreServer`, releases after 11.0.1-llvm.6 run an unchanged application of `dotnet new web`:
+With `DotNetJsApi` or `WasiAspNetCoreServer`, releases after 11.0.1-llvm.6 run an unchanged application of `dotnet new web` or `dotnet new webapiaot`:
 
 - The server of the host takes the place of Kestrel, or of no server, when the host is built. A server of your own (`IServer`) stays.
 - The compiler leaves Kestrel out: `UseKestrel`, `UseKestrelCore` and `ConfigureKestrel`, which `CreateBuilder` calls too, do nothing. Limits and endpoints that an application sets for Kestrel have no effect.
 - `app.Run()` works, but it [returns to the host early](#apprun).
-- `CreateSlimBuilder` adds the console logger, which needs a thread. Call `builder.Logging.ClearProviders()` after it, or the application fails to start.
+- The console logger, which `CreateSlimBuilder` adds, works without a thread: it writes each line when it is logged, so a slow console holds up the request. `AddConsole`, `AddSimpleConsole`, `AddSystemdConsole` and `AddJsonConsole` work too. `CreateBuilder` adds no console logger on these targets.
 
 The builder decides the size of a minimal application with one endpoint:
 
@@ -65,8 +65,10 @@ The builder decides the size of a minimal application with one endpoint:
 |---|---|---|
 | `CreateBuilder`, as in the template | 11.4 MB | 14.5 MB |
 | the same with Kestrel, as in 11.0.1-llvm.6 | 13.5 MB | 17.1 MB |
-| `CreateSlimBuilder` | 9.9 MB | 12.7 MB |
+| `CreateSlimBuilder` | 9.8 MB | 12.7 MB |
 | `CreateEmptyBuilder` and `AddRoutingCore` | 9.3 MB | 12.1 MB |
+
+The application of `dotnet new webapiaot`, which also has JSON and OpenAPI but no culture data, is 10.6 MB for `browser-wasm` and 11.9 MB for `wasi-wasm`.
 
 ### app.Run()
 

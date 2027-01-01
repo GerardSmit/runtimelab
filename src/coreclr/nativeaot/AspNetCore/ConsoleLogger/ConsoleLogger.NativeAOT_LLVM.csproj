@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The console logger of src/libraries for applications with one thread, with "ConsoleLoggerProcessor.Wasm.cs" in place of
+       the file that starts a thread. The package Microsoft.DotNet.ILCompiler.LLVM.AspNetCore has it, and puts it in the
+       place of the assembly of the ASP.NET Core shared framework. -->
+  <PropertyGroup>
+    <AssemblyName>Microsoft.Extensions.Logging.Console</AssemblyName>
+    <TargetFramework>$(NetCoreAppCurrent)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <IsTrimmable>true</IsTrimmable>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <IsPackable>false</IsPackable>
+    <UseLocalTargetingRuntimePack>false</UseLocalTargetingRuntimePack>
+    <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
+    <DefineConstants>$(DefineConstants);NO_SUPPRESS_GC_TRANSITION</DefineConstants>
+    <NoWarn>$(NoWarn);SYSLIB1100;SYSLIB1101</NoWarn>
+    <_ConsoleLoggerDir>$(LibrariesProjectRoot)Microsoft.Extensions.Logging.Console\src\</_ConsoleLoggerDir>
+    <CommonPath>$(LibrariesProjectRoot)Common\src\</CommonPath>
+    <StringResourcesPath>$(_ConsoleLoggerDir)Resources\Strings.resx</StringResourcesPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="ConsoleLoggerProcessor.Wasm.cs" />
+    <Compile Include="$(_ConsoleLoggerDir)*.cs" Exclude="$(_ConsoleLoggerDir)ConsoleLoggerProcessor.cs" LinkBase="src" />
+    <Compile Include="$(CommonPath)Extensions\Logging\NullExternalScopeProvider.cs" LinkBase="Common" />
+    <Compile Include="$(CommonPath)Extensions\Logging\NullScope.cs" LinkBase="Common" />
+    <Compile Include="$(CommonPath)System\Net\ArrayBuffer.cs" LinkBase="Common" />
+    <Compile Include="$(CommonPath)System\Text\Json\PooledByteBufferWriter.cs" LinkBase="Common" />
+    <Compile Include="$(CommonPath)System\Text\ValueStringBuilder.cs" LinkBase="Common" />
+    <Compile Include="$(CommonPath)Interop\Windows\Interop.Libraries.cs" LinkBase="Common" />
+    <Compile Include="$(CommonPath)Interop\Windows\Kernel32\Interop.GetConsoleMode.cs" LinkBase="Common" />
+    <Compile Include="$(CommonPath)Interop\Windows\Kernel32\Interop.GetStdHandle.cs" LinkBase="Common" />
+    <Compile Include="$(CommonPath)System\Console\ConsoleUtils.cs" LinkBase="Common" />
+    <Compile Include="$(CommonPath)System\NullableBool.cs" LinkBase="Common" />
+  </ItemGroup>
+
+  <!-- The class SR. -->
+  <Import Project="$(RepositoryEngineeringDir)resources.targets" />
+
+  <Target Name="RemoveReplacedReference" AfterTargets="ResolveTargetingPackAssets">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == '$(AssemblyName)'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

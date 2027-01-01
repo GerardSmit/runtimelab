@@ -41,9 +41,10 @@
     <Compile Include="HostEntryPoint.cs" Condition="'$(TargetPlatformIdentifier)' != ''" />
     <Compile Include="JSHostServer.cs" Condition="'$(TargetPlatformIdentifier)' == 'browser'" />
     <None Include="buildTransitive\*" Pack="true" PackagePath="buildTransitive" />
-    <!-- Takes the place of the assembly of the shared framework in the applications. -->
-    <ProjectReference Include="Kestrel\Microsoft.AspNetCore.Server.Kestrel.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="TargetFramework" />
+    <!-- Take the place of the assemblies of the shared framework in the applications. -->
+    <ProjectReference Include="Kestrel\Microsoft.AspNetCore.Server.Kestrel.csproj;ConsoleLogger\ConsoleLogger.NativeAOT_LLVM.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="TargetFramework" />
     <None Include="$(ArtifactsBinDir)Microsoft.AspNetCore.Server.Kestrel\$(Configuration)\$(NetCoreAppCurrent)\Microsoft.AspNetCore.Server.Kestrel.dll" Visible="false" Pack="true" PackagePath="buildTransitive" />
+    <None Include="$(ArtifactsBinDir)ConsoleLogger.NativeAOT_LLVM\$(Configuration)\$(NetCoreAppCurrent)\Microsoft.Extensions.Logging.Console.dll" Visible="false" Pack="true" PackagePath="buildTransitive" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'wasi'">

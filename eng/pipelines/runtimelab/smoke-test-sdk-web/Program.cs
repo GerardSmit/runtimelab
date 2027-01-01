@@ -13,6 +13,28 @@ var app = builder.Build();
 app.MapGet("/", () => "Hello from ASP.NET Core");
 
 app.Run();
+#elif TEMPLATE_AOT
+// The builder of "dotnet new webapiaot", which adds the console logger on all targets, and the other ways to add one.
+using (ILoggerFactory factory = LoggerFactory.Create(logging => logging.AddSimpleConsole(options => options.SingleLine = true)))
+{
+    factory.CreateLogger("Simple").LogInformation("simple {Name}", "console");
+}
+using (ILoggerFactory factory = LoggerFactory.Create(logging => logging.AddJsonConsole()))
+{
+    factory.CreateLogger("Json").LogWarning("json {Name}", "console");
+}
+
+var builder = WebApplication.CreateSlimBuilder(args);
+builder.Logging.AddConsole();
+var app = builder.Build();
+
+app.MapGet("/", (ILoggerFactory factory) =>
+{
+    factory.CreateLogger("Endpoint").LogInformation("slim {Name}", app.Environment.ApplicationName);
+    return "Hello from ASP.NET Core";
+});
+
+app.Run();
 #else
 #if TEMPLATE_BUILDER
 // As in the template of "dotnet new web".
