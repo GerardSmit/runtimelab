@@ -257,7 +257,7 @@ namespace System.Threading
 
         internal static bool Wait(Task task, int millisecondsTimeout, CancellationToken cancellationToken)
         {
-            if (WasiBlockingWait.IsSupported && WasiBlockingWait.OnWait(task, millisecondsTimeout) is Action onTurn)
+            if (HostBlockingWait.IsSupported && HostBlockingWait.OnWait(task, millisecondsTimeout) is Action onTurn)
             {
                 return RunUntil(task, state =>
                 {

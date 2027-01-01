@@ -56,7 +56,7 @@ app.MapRazorComponents<App>();
 await app.StartAsync();
 ```
 
-Use `CreateEmptyBuilder`: `CreateBuilder` and `CreateSlimBuilder` add Kestrel.
+Use `CreateEmptyBuilder`: `CreateBuilder` and `CreateSlimBuilder` add Kestrel, unless the application uses [a server of the package](aspnetcore-server.md).
 
 What had to be done to get there:
 

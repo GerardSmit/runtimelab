@@ -68,6 +68,13 @@
     <Error Text="DotNetJsAspNetCoreServer needs the package Microsoft.DotNet.ILCompiler.LLVM.AspNetCore: add a PackageReference to it, with the version of the Microsoft.DotNet.ILCompiler.LLVM package." />
   </Target>
 
+  <!-- With threads, a blocking wait would also stop the JS host, so the application has to await. -->
+  <ItemGroup Condition="'$(DotNetJsAspNetCoreServer)' == 'true' and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe') and '$(WasmEnableThreads)' != 'true'">
+    <!-- The server ends the blocking waits of Main, such as "app.Run()" (HostBlockingWait in CoreLib). -->
+    <IlcArg Include="--feature:System.Threading.HostBlockingWait.IsSupported=true" />
+    <Compile Include="$(MSBuildThisFileDirectory)JSHostEntryPoint.cs" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- Emscripten methods used by the JS runtime. Keep in sync with the same lists in "eng/native.wasm.targets". -->
     <EmccExportedFunction Include="_free" />

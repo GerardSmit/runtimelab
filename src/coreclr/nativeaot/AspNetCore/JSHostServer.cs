@@ -13,9 +13,12 @@ using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using NativeAot.AspNetCore;
 
@@ -38,10 +41,15 @@ namespace DotNetJs.AspNetCore
 
         public IFeatureCollection Features { get; } = new FeatureCollection();
 
+        public static void AddTo(IServiceCollection services) => services
+            .AddSingleton<IServer, JSHostServer>()
+            .AddSingleton<IPostConfigureOptions<KeyManagementOptions>, DataProtectionKeyOptions>();
+
         public Task StartAsync<TContext>(IHttpApplication<TContext> application, CancellationToken cancellationToken) where TContext : notnull
         {
             _process = request => request.ProcessAsync(application);
             s_current = this;
+            HostEntryPoint.OnServerStarted();
             return Task.CompletedTask;
         }
 
@@ -50,6 +58,7 @@ namespace DotNetJs.AspNetCore
             if (s_current == this)
             {
                 s_current = null;
+                HostEntryPoint.OnServerStopped();
             }
             return Task.CompletedTask;
         }
@@ -62,7 +71,7 @@ namespace DotNetJs.AspNetCore
         internal static Task<int> BeginRequestAsync(string method, string url, string[] headers, byte[]? body)
         {
             JSHostServer server = s_current
-                ?? throw new InvalidOperationException("The application has not started an ASP.NET Core host with UseJSHostServer.");
+                ?? throw new InvalidOperationException("The application has not started an ASP.NET Core host.");
             JSHostRequest request;
             lock (s_lock)
             {

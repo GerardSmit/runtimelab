@@ -95,6 +95,14 @@ namespace System.Runtime.InteropServices.JavaScript
         private static extern unsafe void SystemJS_RejectMainPromise(char* message, int messageLength, char* stackTrace, int stackTraceLength);
 
         [JSExport] // Keep the signature in sync with "JSHostImplementation.CallEntrypoint".
-        private static Task<int> AsyncEntryPointThunk(nint assemblyNamePtr, string[] args, bool waitForDebugger) => InvokeEntryPoint(args);
+        private static Task<int> AsyncEntryPointThunk(nint assemblyNamePtr, string[] args, bool waitForDebugger)
+        {
+            Task<int> task = null;
+            InvokeServerEntryPoint(args, ref task);
+            return task ?? InvokeEntryPoint(args);
+        }
+
+        // Implemented in "JSHostEntryPoint.cs", in an application with the ASP.NET Core server for JavaScript hosts.
+        static partial void InvokeServerEntryPoint(string[] args, ref Task<int> task);
     }
 }

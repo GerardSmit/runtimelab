@@ -4,7 +4,7 @@
 // Hands the requests of a JavaScript host to an ASP.NET Core application that runs on the server of
 // the package Microsoft.DotNet.ILCompiler.LLVM.AspNetCore (UseJSHostServer), and returns its responses, with the body
 // streamed in the chunks the application flushes. "exports" are the JS exports of the assembly of the package, which
-// "serverAssembly" names (getAssemblyExports, or the result of startDotnetOnWorkers), after Main has started the host.
+// "serverAssembly" names (getAssemblyExports, or the result of startDotnetOnWorkers), once runMain has completed.
 //
 // A Fetch API handler, for Cloudflare Workers (where the host must be started in a request, not in the global scope):
 //   import { createFetchHandler, serverAssembly } from "./dotnet.aspnetcore.js";

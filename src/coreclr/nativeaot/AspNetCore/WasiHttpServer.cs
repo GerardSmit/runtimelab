@@ -38,17 +38,8 @@ namespace Wasi.AspNetCore
     /// </summary>
     internal sealed partial class WasiHttpServer : IServer
     {
-        private static readonly TaskCompletionSource s_started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private static WasiHttpServer? s_current;
         private static Task? s_applicationStart;
-        private static bool s_stopped;
-
-        // Whether the code belongs to Main or was started by it, in contrast to the code of the requests.
-        private static readonly AsyncLocal<bool> s_isMain = new();
-        // What Main waited for when its blocking wait was ended.
-        private static Task? s_mainWait;
-        private const string MainWaitMessage =
-            "Main blocks the only thread of the WASI application, whose host calls it for each request. Use await instead of a synchronous wait, such as 'await app.RunAsync()'.";
 
         // Runs Main; the application sets it when it is initialized.
         internal static Func<Task<int>>? EntryPoint { get; set; }
@@ -56,7 +47,7 @@ namespace Wasi.AspNetCore
         // WasiVersion=p3: the switch of the event loop in CoreLib, which the build always passes. The compiler removes the
         // handler of the other version, with its imports, from the methods that test it.
         [FeatureSwitchDefinition("System.Threading.WasiAsyncEventLoop.IsSupported")]
-        private static bool IsPreview3 => AppContext.TryGetSwitch("System.Threading.WasiAsyncEventLoop.IsSupported", out bool isSupported) && isSupported;
+        internal static bool IsPreview3 => AppContext.TryGetSwitch("System.Threading.WasiAsyncEventLoop.IsSupported", out bool isSupported) && isSupported;
 
         private Func<HostRequest, Task>? _process;
 
@@ -70,7 +61,7 @@ namespace Wasi.AspNetCore
         {
             _process = request => request.ProcessAsync(application);
             s_current = this;
-            s_started.TrySetResult();
+            HostEntryPoint.OnServerStarted();
             return Task.CompletedTask;
         }
 
@@ -79,7 +70,7 @@ namespace Wasi.AspNetCore
             if (s_current == this)
             {
                 s_current = null;
-                s_stopped = true;
+                HostEntryPoint.OnServerStopped();
             }
             return Task.CompletedTask;
         }
@@ -155,82 +146,12 @@ namespace Wasi.AspNetCore
         // Runs Main until it has started the server. It can go on after that, waiting for the host to stop (RunAsync).
         private static async Task StartApplicationAsync()
         {
-            Func<Task<int>> entryPoint = EntryPoint
-                ?? throw new InvalidOperationException("The application was built without WasiAspNetCoreServer.");
-            BlockingWaitHook(null) = OnBlockingWait;
-            s_isMain.Value = true;
-            Task<int> main = entryPoint();
-            s_isMain.Value = false;
-
-            await Task.WhenAny(main, s_started.Task);
-            if (!main.IsCompleted)
-            {
-                _ = main.ContinueWith(static task => { if (!IsEndOfMainWait(task)) { Environment.FailFast("Main failed after it had started the server.", task.Exception!.InnerException); } },
-                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                return;
-            }
-
-            if (!IsEndOfMainWait(main))
-            {
-                await main;
-            }
-            if (!s_started.Task.IsCompleted && s_mainWait is not null)
-            {
-                // Main waits for the start of the host, or for work before it, which goes on without Main.
-                if (await Task.WhenAny(s_started.Task, s_mainWait) == s_mainWait)
-                {
-                    await s_mainWait;
-                    throw new InvalidOperationException(MainWaitMessage);
-                }
-            }
-            if (!s_started.Task.IsCompleted)
+            await HostEntryPoint.RunAsync(EntryPoint ?? throw new InvalidOperationException("The application was built without WasiAspNetCoreServer."));
+            if (!HostEntryPoint.IsServerStarted)
             {
                 throw new InvalidOperationException("Main returned without starting an ASP.NET Core host with UseWasiHttpServer.");
             }
         }
-
-        // "app.Run()" blocks until the host stops, which a call of the WASI host cannot do. But the task it waits for goes on
-        // without it, so the wait ends with an exception that leaves Main, and the application runs as with
-        // "await app.RunAsync()". Nothing tells what Main waits for: when that completes before the host has stopped, it
-        // was something else, and Main has not done the rest of its work.
-        private static Action? OnBlockingWait(Task task)
-        {
-            if (!s_isMain.Value)
-            {
-                return null;
-            }
-            if (!IsPreview3 || s_started.Task.IsCompleted)
-            {
-                EndMainWait(task);
-            }
-            // On preview 3, Main can wait for its own work until the server has started.
-            return () =>
-            {
-                if (s_started.Task.IsCompleted)
-                {
-                    EndMainWait(task);
-                }
-            };
-        }
-
-        private static void EndMainWait(Task task)
-        {
-            s_mainWait ??= task;
-            _ = task.ContinueWith(static _ =>
-            {
-                if (s_started.Task.IsCompleted && !s_stopped)
-                {
-                    Environment.FailFast(MainWaitMessage);
-                }
-            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-            // The exception that tools use to leave Main once the host is there. A catch block that logs fatal errors leaves it out.
-            throw new HostAbortedException(MainWaitMessage);
-        }
-
-        private static bool IsEndOfMainWait(Task main) => s_mainWait is not null && main.Exception?.InnerException is HostAbortedException;
-
-        [UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = "s_hook")]
-        private static extern ref Func<Task, Action?>? BlockingWaitHook([UnsafeAccessorType("System.Threading.WasiBlockingWait, System.Private.CoreLib")] object? type);
 
         [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "PollWasiEventLoopUntilResolvedVoid")]
         private static extern void PollWasiEventLoopUntilResolvedVoid(Thread? thread, Task mainTask);

@@ -54,7 +54,7 @@ The SDK references the compiler and the runtime for the target. `dotnet build` a
 | `GerardSmit.NativeAOT.LLVM.Web` | `Microsoft.NET.Sdk.Web` | ASP.NET Core apps |
 | `GerardSmit.NativeAOT.LLVM.BlazorWebAssembly` | `Microsoft.NET.Sdk.BlazorWebAssembly` | Blazor WebAssembly apps |
 
-Kestrel does not run on WASI and in the browser, so an ASP.NET Core app uses [the server of its host](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/aspnetcore-server.md) there. On WASI it gets that by itself. For the browser, `Program.cs` has to name it.
+Kestrel does not run on WASI and in the browser, so an ASP.NET Core app uses [the server of its host](https://github.com/GerardSmit/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/aspnetcore-server.md) there. It gets that by itself.
 
 | Target | Compiled on | What else to install |
 | --- | --- | --- |
