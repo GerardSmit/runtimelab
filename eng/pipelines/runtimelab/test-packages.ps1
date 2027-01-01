@@ -320,7 +320,8 @@ function ConvertTo-SdkProject([string]$Project)
 # The project file of the docs, in a new folder: published to the default directory and run there, without any setting.
 # "$Added" keeps the SDK of .NET and adds the one of the packages to it. "$Properties" goes into the project file.
 # "$Compiler" is the one that the application must have been compiled with: "llvm", "ryujit" or "none", a normal .NET application.
-function Test-Sdk([string]$SourceName, [string]$ProjectName, [string[]]$PublishArgs = @(), [string]$ExpectedError = "", [switch]$Added, [string]$Properties = "", [string]$Compiler = "llvm")
+# "$ExpectedOutput" are regular expressions that lines of the output must match.
+function Test-Sdk([string]$SourceName, [string]$ProjectName, [string[]]$PublishArgs = @(), [string]$ExpectedError = "", [switch]$Added, [string]$Properties = "", [string]$Compiler = "llvm", [string[]]$ExpectedOutput = @())
 {
     $script:SdkCase++
     $AppDir = Join-Path $WorkDir "$SourceName-$($script:SdkCase)"
@@ -415,6 +416,10 @@ function Test-Sdk([string]$SourceName, [string]$ProjectName, [string[]]$PublishA
         if (($Output -notcontains "PASSED") -or ($CheckExitCode -and $ExitCode -ne 100))
         {
             Write-Error "$Description failed with exit code $ExitCode"
+        }
+        foreach ($Expected in $ExpectedOutput)
+        {
+            if (!($Output -match $Expected)) { Write-Error "The output of $Description has no line that matches '$Expected'" }
         }
         Write-Host "The $TargetRid test $Description passed"
     }
@@ -720,6 +725,9 @@ else
         {
             # Without a server in the program, in place of Kestrel, and with "app.Run()".
             Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest" -Added -Properties "<DefineConstants>`$(DefineConstants);TEMPLATE</DefineConstants>"
+            # The console logger, without the thread that the original one starts.
+            Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest" -Added -Properties "<DefineConstants>`$(DefineConstants);TEMPLATE_AOT</DefineConstants>" `
+                -ExpectedOutput 'Simple\[0\] simple console', '"Message":"json console"', 'slim SdkWebSmokeTest', 'Request starting HTTP'
         }
         Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -Added -Properties "<NativeCodeGen $NotWasm>ryujit</NativeCodeGen>" -Compiler ($IsNative ? "ryujit" : "llvm")
     }

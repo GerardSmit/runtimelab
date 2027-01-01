@@ -15,7 +15,11 @@ namespace Internal.Runtime.CompilerHelpers
     internal static class LibraryInitializer
     {
         internal static void InitializeLibrary()
-            => global::Wasi.AspNetCore.WasiHttpServerExtensions.SetEntryPoint(static () =>
+        {
+            // The name of the application, which the host builder looks up assemblies with.
+            global::System.Reflection.Assembly.SetEntryAssembly(typeof(LibraryInitializer).Assembly);
+            global::Wasi.AspNetCore.WasiHttpServerExtensions.SetEntryPoint(static () =>
                 global::System.Runtime.InteropServices.JavaScript.GeneratedAsyncEntryPointThunkClass.InvokeEntryPoint(new string[0]));
+        }
     }
 }
