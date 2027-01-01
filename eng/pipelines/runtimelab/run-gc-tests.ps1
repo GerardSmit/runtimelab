@@ -122,7 +122,7 @@ foreach ($Module in $Modules)
         $Script = [IO.Path]::ChangeExtension($Module.FullName, "env.cjs")
         $Names = ($ModuleVariables | ForEach-Object { "'$_'" }) -join ","
         $Prefix = "var Module = { preRun: [() => { for (const name of [$Names]) ENV[name] = process.env[name]; }] };`n"
-        Set-Content -NoNewline $Script ($Prefix + (Get-Content -Raw $Module.FullName))
+        [IO.File]::WriteAllText($Script, $Prefix + [IO.File]::ReadAllText($Module.FullName))
         $StartInfo.ArgumentList[$ModuleArgument] = $Script
     }
     $StartInfo.WorkingDirectory = $Module.Directory.Parent.FullName
