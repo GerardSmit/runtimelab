@@ -209,7 +209,12 @@ void Llvm::MarkLoopsForGcPolls()
     LoopGcPoll*            loopPolls = nullptr; // By the index of the loop.
     if (_compiler->opts.OptimizationEnabled() && dfsTree->HasCycle())
     {
-        loops                           = FlowGraphNaturalLoops::Find(dfsTree);
+        loops = FlowGraphNaturalLoops::Find(dfsTree);
+    }
+
+    // The cycles of a method can all be irreducible, which are not natural loops.
+    if ((loops != nullptr) && (loops->NumLoops() != 0))
+    {
         FlowGraphDominatorTree* domTree = FlowGraphDominatorTree::Build(dfsTree);
         loopPolls                       = new (_compiler, CMK_Codegen) LoopGcPoll[loops->NumLoops()];
         for (unsigned i = static_cast<unsigned>(loops->NumLoops()); i-- > 0;) // The inner loops first.

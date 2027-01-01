@@ -18,6 +18,8 @@
 #define THUNK_SIZE  20
 #elif TARGET_X86
 #define THUNK_SIZE  12
+#elif TARGET_ARM && __ARM_ARCH < 7 // NAOT-LLVM: ARMv6 has no movw and movt
+#define THUNK_SIZE  16
 #elif TARGET_ARM
 #define THUNK_SIZE  12
 #elif TARGET_ARM64
@@ -198,6 +200,23 @@ EXTERN_C HRESULT QCALLTYPE RhAllocateThunksMapping(void** ppThunksSection)
 
             // nops for alignment
             *pCurrentThunkAddress++ = 0x90;
+
+#elif TARGET_ARM && __ARM_ARCH < 7 // NAOT-LLVM
+
+            // The callers set the Thumb bit of a thunk, so it starts in Thumb state and switches to ARM state.
+            // bx pc
+            // nop
+            // ldr r12, [pc, #0]            ; the word after the next instruction
+            // ldr pc, [r12, <delta to get to last dword in data page>]
+            // .word <thunk data address>
+            *((uint32_t*)pCurrentThunkAddress) = 0x46c04778;
+            pCurrentThunkAddress += 4;
+            *((uint32_t*)pCurrentThunkAddress) = 0xe59fc000;
+            pCurrentThunkAddress += 4;
+            *((uint32_t*)pCurrentThunkAddress) = 0xe59cf000 | (OS_PAGE_SIZE - POINTER_SIZE - (i * POINTER_SIZE * 2));
+            pCurrentThunkAddress += 4;
+            *((void**)pCurrentThunkAddress) = pCurrentDataAddress;
+            pCurrentThunkAddress += 4;
 
 #elif TARGET_ARM
 

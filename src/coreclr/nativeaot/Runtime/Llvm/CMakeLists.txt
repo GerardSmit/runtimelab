@@ -28,8 +28,15 @@ else()
   list(APPEND LLVM_RUNTIME_SOURCES
     HardwareExceptions.cpp
     $<TARGET_OBJECTS:Runtime.Llvm.Thunks>
-    $<FILTER:$<TARGET_OBJECTS:Runtime.AsmHelpers>,INCLUDE,InteropThunksHelpers|ThunkPoolThunks>
   )
+  if(CLR_ARM_ARCH STREQUAL armv6)
+    # There is no full runtime, and the common stub of linux-arm is Thumb-2.
+    list(APPEND LLVM_RUNTIME_SOURCES arm/InteropThunksHelpersArmV6.S ArmV6Thunks.cpp)
+  else()
+    list(APPEND LLVM_RUNTIME_SOURCES
+      $<FILTER:$<TARGET_OBJECTS:Runtime.AsmHelpers>,INCLUDE,InteropThunksHelpers|ThunkPoolThunks>
+    )
+  endif()
 endif()
 if(CLR_CMAKE_TARGET_WIN32 AND CLR_CMAKE_TARGET_ARCH_I386)
   list(APPEND LLVM_RUNTIME_SOURCES AtomicLibcalls.cpp MsvcX86Math.cpp)
@@ -135,8 +142,8 @@ install_static_library(Runtime.Llvm.ServerGC aotsdk nativeaot)
 install_static_library(EmulatedExceptionHandling aotsdk nativeaot)
 install_static_library(NativeExceptionHandling aotsdk nativeaot)
 install_static_library(standalonegc-disabled.Llvm aotsdk nativeaot)
-if(CLR_CMAKE_TARGET_EMBEDDED)
-  # The full runtime, which installs it elsewhere, is not built for the embedded platforms.
+if(CLR_CMAKE_TARGET_EMBEDDED OR CLR_ARM_ARCH STREQUAL armv6)
+  # The full runtime, which installs it elsewhere, is not built for the embedded platforms and linux-armv6.
   install_static_library(aotminipal aotsdk nativeaot)
 endif()
 

@@ -31,6 +31,13 @@ public static class Program
             () => Volatile.Read(ref FinallyLoops.Counter), stop => Volatile.Write(ref FinallyLoops.Stop, stop));
         Run("FinallyLoopOptimized", arr => FinallyLoops.Optimized(arr),
             () => Volatile.Read(ref FinallyLoops.Counter), stop => Volatile.Write(ref FinallyLoops.Stop, stop));
+        // These loops have two entries, so they are not natural loops.
+        foreach (bool enterInMiddle in new[] { false, true })
+        {
+            Run($"IrreducibleLoop({enterInMiddle})", arr => { IrreducibleLoops.Spin(enterInMiddle); return 0; },
+                () => Volatile.Read(ref IrreducibleLoops.Counter), stop => Volatile.Write(ref IrreducibleLoops.Stop, stop));
+        }
+
         Run(nameof(LockAtLoopEndMinOpts), LockAtLoopEndMinOpts, Progress, SetStop);
         Run(nameof(LockAtLoopEnd), LockAtLoopEnd, Progress, SetStop);
         Run(nameof(UsingAtLoopEndMinOpts), UsingAtLoopEndMinOpts, Progress, SetStop);

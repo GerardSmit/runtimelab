@@ -19,6 +19,10 @@ set(WITH_ARMV6 OFF)
 if(CLR_CMAKE_TARGET_ARCH_ARM AND CLR_CMAKE_TARGET_LINUX)
     set(WITH_NEON OFF)
 endif()
+# NAOT-LLVM: linux-armv6 has no CRC32 instructions, and its executables must not contain any, not even behind a CPU check.
+if(CLR_ARM_ARCH STREQUAL armv6)
+    set(WITH_ACLE OFF)
+endif()
 
 if (CLR_CMAKE_TARGET_WASI)
   # 'aligned_alloc' is not available in browser/wasi, yet it is set by zlib-ng/CMakeLists.txt.

@@ -92,6 +92,7 @@ See the [releases](https://github.com/GerardSmit/runtimelab/releases) for the ne
 | `win-x86` | Windows x64 | The same |
 | `linux-x64`, `linux-arm64` | The same platform | [A C++ compiler](docs/using-nativeaot/native-targets.md#prerequisites), such as `g++` |
 | `linux-x64`, `linux-arm64` | Windows x64 | Nothing: [the restore gets Zig](docs/using-nativeaot/native-targets.md#publishing-for-linux-from-windows), which links |
+| `linux-armv6` | Linux x64 or Windows x64 | Nothing: the restore gets Zig. [Raspberry Pi 1 and Zero](docs/using-nativeaot/native-targets.md#raspberry-pi-1-and-zero-linux-armv6), tested in QEMU only |
 | `osx-arm64` | The same platform | [Xcode command line tools](docs/using-nativeaot/native-targets.md#prerequisites) |
 
 ### Consoles

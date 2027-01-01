@@ -98,6 +98,29 @@ bool Llvm::SupportsVectorFmaEstimate() const
     return GetConsoleCpu(m_context->Module.getTargetTriple()) == ConsoleCpu::PowerPC750;
 }
 
+// Whether "MultiplyAddEstimate" is an FMA instruction on x86, as with RyuJIT. Only when the whole application requires
+// AVX2: a check at run time does not change the result of the estimate.
+bool Llvm::SupportsX86FmaEstimate(var_types type) const
+{
+    return varTypeIsFloating(type) && m_context->Module.getTargetTriple().isX86() && SupportsNativeVector128() &&
+           llvm::StringRef(m_context->TargetFeatures).contains("+fma");
+}
+
+// Whether only the first element of a "MultiplyAddEstimate" counts, as in the nodes that the importer makes for a scalar.
+// The other elements of "CreateScalarUnsafe" are undefined, and the importer makes a vector constant of a constant.
+static bool isScalarEstimate(GenTreeHWIntrinsic* node)
+{
+    bool scalar = false;
+    for (GenTree* operand : node->Operands())
+    {
+        if (operand->OperIsHWIntrinsic(NI_Vector_CreateScalarUnsafe))
+            scalar = true;
+        else if (!operand->IsCnsVec())
+            return false;
+    }
+    return scalar;
+}
+
 bool Llvm::UsesConsoleWordShuffle() const
 {
     ConsoleCpu cpu = GetConsoleCpu(m_context->Module.getTargetTriple());
@@ -1325,9 +1348,17 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
             break;
         }
         case NI_Vector_MultiplyAddEstimate:
-            assert(SupportsVectorFmaEstimate() && simdBaseType == TYP_FLOAT);
+            assert((SupportsVectorFmaEstimate() && simdBaseType == TYP_FLOAT) || SupportsX86FmaEstimate(simdBaseType));
+            if (!SupportsVectorFmaEstimate() && isScalarEstimate(node))
+            {
+                // LLVM does not put the scalar operation back by itself, and cannot vectorize a loop with this one.
+                auto scalarOp = [&](unsigned index) { return _builder.CreateExtractElement(simdOp(index), uint64_t(0)); };
+                result = _builder.CreateIntrinsic(llvm::Intrinsic::fma, {vectorType->getElementType()}, {scalarOp(1), scalarOp(2), scalarOp(3)});
+                result = _builder.CreateInsertElement(llvm::Constant::getNullValue(vectorType), result, uint64_t(0));
+                break;
+            }
             result = _builder.CreateIntrinsic(llvm::Intrinsic::fma, {vectorType}, {simdOp(1), simdOp(2), simdOp(3)});
-            if (auto* fma = llvm::dyn_cast<llvm::CallInst>(result))
+            if (auto* fma = llvm::dyn_cast<llvm::CallInst>(result); fma != nullptr && SupportsVectorFmaEstimate())
                 fma->setMetadata("naot.paired", llvm::MDNode::get(fma->getContext(), {}));
             break;
         case NI_PackedSimd_Divide:

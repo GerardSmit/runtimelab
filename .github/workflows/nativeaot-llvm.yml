@@ -147,6 +147,8 @@ jobs:
       windows-tests: ${{ steps.native.outputs.windows-tests }}
       # NAOT-LLVM: the win-x86 native job builds the 32-bit libraries, which takes about an hour.
       native-x86: ${{ steps.native.outputs.native-x86 }}
+      # NAOT-LLVM: the linux-armv6 native job cross-builds the libraries and runs the tests in QEMU.
+      native-armv6: ${{ steps.native.outputs.native-armv6 }}
       # Whether to run the debugger tests: pushes, and pull requests that change the debug information or its tests.
       debug-tests: ${{ steps.native.outputs.debug-tests }}
       # The library tests to run, as the JSON matrix of library-tests-linux.
@@ -181,6 +183,7 @@ jobs:
           native=true
           full=true
           native_x86=false
+          native_armv6=true
           debug_tests=true
           if [ "${{ github.event_name }}" = schedule ] || [ "${{ github.ref_type }}" = tag ]; then
             native_x86=true
@@ -207,6 +210,13 @@ jobs:
             # The win-x86 native job runs nightly, for releases, and in pull requests that change the LLVM JIT or what is specific to x86.
             x86_paths='x86|llvmabi|^src/coreclr/jit/llvm|^src/coreclr/nativeaot/Runtime/Llvm/|^src/tests/nativeaot/SmokeTests/PInvoke/|^eng/pipelines/runtimelab/test-native\.ps1$|^\.github/workflows/nativeaot-llvm\.yml$'
             if grep -qiE "$x86_paths" <<< "$native_files"; then native_x86=true; fi
+            # The linux-armv6 native job runs for pushes and releases, and in pull requests that change what is specific to it.
+            native_armv6=false
+            armv6_paths='armv6|^src/coreclr/nativeaot/(Runtime/(ThunksMapping\.cpp|Llvm/)|Sdk/NativeAotLlvm(\.Zig)?\.targets)|^eng/pipelines/runtimelab/test-packages\.ps1$|^eng/embedded/validate-instructions\.py$'
+            if grep -qiE "$armv6_paths" <<< "$files" || grep -qF '"full-ci"' <<< "$LABELS"; then
+              native_armv6=true
+              native=true
+            fi
           fi
           # The fast tier runs the library tests of the libraries that the pull request changes.
           if [ "$full" = true ]; then
@@ -217,6 +227,7 @@ jobs:
           fi
           echo "debug-tests=$debug_tests" >> "$GITHUB_OUTPUT"
           echo "native-x86=$native_x86" >> "$GITHUB_OUTPUT"
+          echo "native-armv6=$native_armv6" >> "$GITHUB_OUTPUT"
           echo "native=$native" >> "$GITHUB_OUTPUT"
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "threads=$full" >> "$GITHUB_OUTPUT"
@@ -1023,11 +1034,99 @@ jobs:
             artifacts/naot-llvm-*/**/*.binlog
           retention-days: 7
 
+  # NAOT-LLVM: the linux-armv6 target (Raspberry Pi 1 and Zero), cross-built against Raspberry Pi OS. Its applications
+  # run in QEMU as an ARM1176.
+  native-linux-armv6:
+    name: linux-armv6 native LLVM
+    needs: [build-id, host-linux, clang-packages]
+    if: >-
+      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.native == 'true' &&
+      needs.build-id.outputs.native-armv6 == 'true' && needs.clang-packages.result == 'success' &&
+      (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
+      ROOTFS_DIR: ${{ github.workspace }}/.tools/rootfs/armv6
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      # The same clang builds the runtime and compiles the applications of the tests.
+      - name: Install clang matching the JIT's LLVM bitcode version
+        run: ./eng/pipelines/runtimelab/install-native-llvm-tools.sh
+
+      - name: Install QEMU and the ARM objdump of the instruction check
+        run: sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q qemu-user-static binutils-arm-linux-gnueabihf
+
+      - name: Build the Raspberry Pi OS sysroot
+        run: ./eng/pipelines/runtimelab/build-armv6-rootfs.sh "$ROOTFS_DIR"
+
+      - name: Build and pack the LLVM runtime
+        run: |
+          set -euo pipefail
+          for subset in libs clr.nativeaotruntime+clr.nativeaotlibs+nativeaot.build nativeaot.packages; do
+            properties="/p:OfficialBuildId=$OFFICIAL_BUILD_ID /p:TargetRid=linux-armv6"
+            if [ "$subset" != libs ]; then properties="$properties /p:NativeAotLlvm=true"; fi
+            ./build.sh "$subset" -a arm -cross -c "$BUILD_CONFIG" $properties $VERSION_ARG -cmakeargs -DCLR_ARM_ARCH=armv6
+          done
+
+      - name: Download the host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
+          path: packages
+
+      - name: Download the clang packages
+        uses: actions/download-artifact@v4
+        with:
+          name: clang-packages
+          path: packages
+
+      # The compiler and the build integration of the host, with the runtime for linux-armv6.
+      - name: Collect the packages
+        run: |
+          set -euo pipefail
+          cp artifacts/packages/$BUILD_CONFIG/Shipping/runtime.linux-armv6.*.nupkg packages/
+          rm packages/*.symbols.nupkg 2>/dev/null || true
+
+      - name: Publish and run applications in QEMU
+        shell: pwsh
+        run: |
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Arch armv6 -Config $env:BUILD_CONFIG -PackagesPath packages
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Arch armv6 -Config $env:BUILD_CONFIG -PackagesPath packages -Test runtime-async-test -AppConfig Debug
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Arch armv6 -Config $env:BUILD_CONFIG -PackagesPath packages -Test runtime-async-test -AppConfig Release -GcStress
+
+      - name: Upload the runtime package
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-linux-armv6
+          path: packages/runtime.linux-armv6.*.nupkg
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-native-linux-armv6
+          path: |
+            artifacts/log/**
+            artifacts/naot-llvm-*/**/*.binlog
+          retention-days: 7
+
   # Publishes applications for linux-x64 on Windows, which Zig links, with the compiler of host-windows and the runtime of
   # native-linux. cross-linux-run runs them.
   cross-linux:
     name: linux-x64 publish on Windows
-    needs: [build-id, host-windows, native-linux, clang-packages]
+    needs: [build-id, host-windows, native-linux, native-linux-armv6, clang-packages]
     if: >-
       !cancelled() && needs.native-linux.result == 'success' && needs.clang-packages.result == 'success' &&
       (needs.host-windows.result == 'success' || needs.build-id.outputs.host-windows-run != '')
@@ -1082,6 +1181,29 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+      - name: Download the linux-armv6 package
+        if: needs.native-linux-armv6.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: native-linux-armv6
+          path: packages
+
+      # This removes the applications for linux-x64, so it comes after their upload.
+      - name: Publish the applications for linux-armv6
+        if: needs.native-linux-armv6.result == 'success'
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Arch armv6 -Config $env:BUILD_CONFIG -PackagesPath packages
+
+      - name: Upload the applications for linux-armv6
+        if: needs.native-linux-armv6.result == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-linux-armv6-apps
+          path: |
+            artifacts/naot-llvm-smoke-test/linux/apps
+            !artifacts/naot-llvm-smoke-test/linux/apps/**/*.dbg
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Upload the logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -1091,8 +1213,8 @@ jobs:
           retention-days: 7
 
   cross-linux-run:
-    name: run the linux-x64 apps published on Windows
-    needs: cross-linux
+    name: run the Linux apps published on Windows
+    needs: [cross-linux, native-linux-armv6]
     if: "!cancelled() && needs.cross-linux.result == 'success'"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1100,7 +1222,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-          sparse-checkout: eng/pipelines/runtimelab
+          sparse-checkout: |
+            eng/pipelines/runtimelab
+            eng/common/cross
+            eng/embedded
 
       - uses: actions/download-artifact@v4
         with:
@@ -1110,6 +1235,21 @@ jobs:
       - name: Run the applications
         shell: pwsh
         run: ./eng/pipelines/runtimelab/test-packages.ps1 -RunPublished apps
+
+      - uses: actions/download-artifact@v4
+        if: needs.native-linux-armv6.result == 'success'
+        with:
+          name: cross-linux-armv6-apps
+          path: apps-armv6
+
+      - name: Run the linux-armv6 applications in QEMU
+        if: needs.native-linux-armv6.result == 'success'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q qemu-user-static binutils-arm-linux-gnueabihf
+          ./eng/pipelines/runtimelab/build-armv6-rootfs.sh "$RUNNER_TEMP/armv6-rootfs"
+          pwsh ./eng/pipelines/runtimelab/test-packages.ps1 -Arch armv6 -Sysroot "$RUNNER_TEMP/armv6-rootfs" -RunPublished apps-armv6
 
   # Publishes a small application against the packages, the way a user's project consumes them, and runs it.
   smoke-windows:
@@ -2425,7 +2565,7 @@ jobs:
 
   publish:
     name: Publish to GitHub Packages
-    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, native-windows, native-windows-x86-packages, native-linux, cross-linux-run, smoke-windows, smoke-linux, consoles, wasi-sdk-packages, clang-packages]
+    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, native-windows, native-windows-x86-packages, native-linux, native-linux-armv6, cross-linux-run, smoke-windows, smoke-linux, consoles, wasi-sdk-packages, clang-packages]
     # The Linux host package is optional for nightly builds: publish the rest even if its build or tests failed
     # or were skipped. A release has to be complete.
     if: >-
@@ -2433,7 +2573,7 @@ jobs:
       needs.target-wasi-threads.result == 'success' && needs.target-browser-threads.result == 'success' &&
       needs.target.result == 'success' && needs.host-windows.result == 'success' && needs.smoke-windows.result == 'success' &&
       needs.native-windows.result == 'success' && needs.wasi-sdk-packages.result == 'success' && needs.clang-packages.result == 'success' &&
-      (github.ref_type != 'tag' || (needs.native-windows-x86-packages.result == 'success' && needs.smoke-linux.result == 'success' && needs.native-linux.result == 'success' && needs.cross-linux-run.result == 'success' && needs.consoles.result == 'success')) &&
+      (github.ref_type != 'tag' || (needs.native-windows-x86-packages.result == 'success' && needs.smoke-linux.result == 'success' && needs.native-linux.result == 'success' && needs.native-linux-armv6.result == 'success' && needs.cross-linux-run.result == 'success' && needs.consoles.result == 'success')) &&
       ((github.event_name == 'push' && (github.ref == 'refs/heads/feature/NativeAOT-LLVM' || github.ref_type == 'tag')) ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
@@ -2484,6 +2624,13 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: native-linux-x64
+          path: downloads/native
+
+      - name: Download the linux-armv6 runtime package
+        if: needs.native-linux-armv6.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: native-linux-armv6
           path: downloads/native
 
       # NAOT-LLVM: only the releases build and test the win-x86 package.
@@ -2537,7 +2684,7 @@ jobs:
           ids=(Microsoft.DotNet.ILCompiler.LLVM Microsoft.DotNet.ILCompiler.LLVM.AspNetCore Microsoft.DotNet.ILCompiler.LLVM.Wasi runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM
                runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM
                runtime.multithread.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.multithread.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM)
-          if [ "$GITHUB_REF_TYPE" = tag ]; then ids+=(runtime.win-x86.Microsoft.DotNet.ILCompiler.LLVM); fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then ids+=(runtime.win-x86.Microsoft.DotNet.ILCompiler.LLVM runtime.linux-armv6.Microsoft.DotNet.ILCompiler.LLVM); fi
           for id in "${ids[@]}"; do
             matches=(packages/"$id".[0-9]*.nupkg)
             if [ ${#matches[@]} -ne 1 ]; then

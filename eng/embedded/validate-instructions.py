@@ -2,7 +2,7 @@
 # Licensed to the .NET Foundation under one or more agreements.
 # The .NET Foundation licenses this file to you under the MIT license.
 
-"""Check ILC objects and linked console ELFs with the SDK's GNU objdump."""
+"""Check ILC objects and linked console and ARMv6 Linux ELFs with the GNU objdump of their SDK."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -25,6 +25,8 @@ PROFILES = {
     "wince": (ARM, "arm-none-eabi-objdump", "-m", "armv5te"),
     "horizon": (ARM, "arm-none-eabi-objdump", "-m", "armv6k"),
     "vita": (ARM, "arm-vita-eabi-objdump", "-m", "armv7"),
+    # Needs the mapping symbols: publish the app with StripSymbols=false.
+    "linux-armv6": (ARM, "arm-linux-gnueabihf-objdump", "-m", "armv6k"),
     "psp": (MIPS, "psp-objdump", "-m", "mips:allegrex"),
     "gamecube": (PPC, "powerpc-eabi-objdump", "-M", "gekko"),
     "wii": (PPC, "powerpc-eabi-objdump", "-M", "broadway"),
@@ -49,7 +51,7 @@ def arm_issue(target, raw, op, args):
         return "requires ARMv6 or later"
     if target != "vita" and op.endswith(".w"):
         return "Thumb-2"
-    if target == "horizon" and op.startswith(("movw", "movt", "rbit", "ubfx", "sbfx", "bfi", "bfc", "dmb", "dsb", "isb")):
+    if target in ("horizon", "linux-armv6") and op.startswith(("movw", "movt", "rbit", "ubfx", "sbfx", "bfi", "bfc", "dmb", "dsb", "isb")):
         return "requires ARMv6T2 or later"
     if target != "vita" and op.startswith(("ldc", "stc")) and re.match(r"p?1,", args):
         return "unsupported coprocessor 1 (WMMX)"
@@ -58,7 +60,7 @@ def arm_issue(target, raw, op, args):
             return "VFP/NEON"
         if op.startswith(("vfma", "vfms", "vfnm", "vrint", "vmaxnm", "vminnm")):
             return "requires VFPv4 or later"
-        if target == "horizon":
+        if target in ("horizon", "linux-armv6"):
             if HIGH_VFP.search(args.partition("@")[0]) or NEON.match(op):
                 return "NEON or high VFP register"
             if op.startswith("vmov") and "#" in args.partition("@")[0]:

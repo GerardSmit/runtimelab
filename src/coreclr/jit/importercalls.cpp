@@ -11240,6 +11240,13 @@ GenTree* Compiler::impEstimateIntrinsic(CORINFO_METHOD_HANDLE method,
 
                 swapOp1AndOp3 = true;
             }
+#elif defined(TARGET_LLVM)
+            // NAOT-LLVM: use the vector operation, as the code generator has no scalar one.
+            if (m_llvm->SupportsX86FmaEstimate(callType))
+            {
+                simdType    = TYP_SIMD16;
+                intrinsicId = NI_Vector_MultiplyAddEstimate;
+            }
 #endif // TARGET_ARM64
             break;
         }

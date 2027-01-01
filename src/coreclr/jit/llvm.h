@@ -920,6 +920,7 @@ public:
         return m_context->Module.getTargetTriple().isAArch64();
     }
     bool SupportsVectorFmaEstimate() const;
+    bool SupportsX86FmaEstimate(var_types type) const;
     bool UsesConsoleWordShuffle() const;
     bool PrefersScalarVectorFallback() const;
     bool IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const;
