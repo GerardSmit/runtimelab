@@ -149,6 +149,13 @@ PALEXPORT void* SystemNative_LoadLibrary(const char* name)
 
 PALEXPORT void* SystemNative_GetProcAddress(void* handle, const char* name)
 {
+    // "#123" is an ordinal, as in the .NET runtime for Windows.
+    if (name[0] == '#')
+    {
+        char* end;
+        unsigned long ordinal = strtoul(name + 1, &end, 10);
+        return *end || ordinal - 1 >= 0xffff ? NULL : ce_GetProcAddressW(handle, (const WCHAR*)ordinal);
+    }
     WCHAR wide[WINCE_PATH];
     return wince_utf16(name, wide, WINCE_PATH) < 0 ? NULL : ce_GetProcAddressW(handle, wide);
 }

@@ -136,7 +136,7 @@ For Pocket PC 2003, Windows Mobile and other devices with Windows CE 4.2 or late
 - **Not tested on a device:** all tests ran in an emulator that we patched to follow the documentation of Windows CE. Please report what you see on a real one.
 - **Processor:** ARMv4T or later, such as the ARM920T and XScale. The StrongARM of the first Pocket PCs does not work.
 - **Memory:** the GC takes up to 32 MB. The program, its stacks and the memory of C code share another 32 MB, the limit of Windows CE up to version 5.
-- **Windows functions:** C# calls them with `[DllImport("coredll.dll")]`. A function that Windows calls back has to be C code, which aligns the stack first.
+- **Windows functions:** C# calls them with `[DllImport("coredll.dll")]`. Some versions of Windows CE export them by number only, and then it needs that, such as `EntryPoint = "#535"` for `GetTickCount`. A function that Windows calls back has to be C code, which aligns the stack first.
 - No sockets, icons or resources yet.
 - [Windows CE in detail](../workflow/building/coreclr/nativeaot-llvm-wince.md)
 

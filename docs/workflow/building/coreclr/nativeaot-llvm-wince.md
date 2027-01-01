@@ -17,6 +17,8 @@ LLVM can't write ARM instructions to COFF objects: its COFF support is for Thumb
 
 No compiler or library of Microsoft is used. The C library is newlib, as Debian and Ubuntu package it. The files in `eng/embedded/wince/sdk` connect it to `coredll.dll`: the start of the program, memory, threads, files, time and the output for a debugger. `wince.h` declares the functions of `coredll.dll` that they use, with the prefix `ce_`.
 
+`imports.inc` lists the functions that the program imports, with their ordinals. Programs for Windows CE import `coredll.dll` by ordinal, because some versions have no names for them. The numbers come from the list of mingw-w64, and are the same in Windows CE 4.2 and Windows Mobile 5.
+
 Three differences between the calling convention of Windows CE and that of our code matter:
 
 - Windows CE aligns the stack to 4 bytes, and our code needs 8. The program, its threads and its window procedure start in a stub of `start.S` that aligns the stack. Other callbacks need such a stub too.
