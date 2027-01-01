@@ -123,7 +123,7 @@ The libraries of pspdev use other calling conventions than LLVM, so the runtime 
 
 ## PS Vita
 
-Install [VitaSDK](https://vitasdk.org), the regular build and not the one named `softfp`, and set `VITASDK` to its directory. Install the `.vpk` file in [Vita3K](https://vita3k.org), or on a Vita with VitaShell. `Console.WriteLine` writes to the log, not to the screen.
+Install [VitaSDK](https://vitasdk.org), the regular build and not the one named `softfp`, and set `VITASDK` to its directory. Use a version of August 2026 or later: with an older one, an app of an unlucky size fails to publish with "Cannot allocate ... bytes for SCE data". Install the `.vpk` file in [Vita3K](https://vita3k.org), or on a Vita with VitaShell. `Console.WriteLine` writes to the log, not to the screen.
 
 - **Memory:** the runtime takes 64 MB, and newlib's heap 128 MB unless `ConsoleNativeHeapSize` says otherwise.
 - **Threads:** managed code can use the three cores for programs. The priority number of a thread that calls C# has to be above 64.

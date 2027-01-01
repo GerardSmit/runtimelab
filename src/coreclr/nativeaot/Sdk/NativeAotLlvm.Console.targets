@@ -150,7 +150,9 @@
         <_ConsoleGccPrefix>$(_ConsoleSdkRoot)/bin/arm-vita-eabi-</_ConsoleGccPrefix>
         <_ConsoleFlags>-mthumb -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -pthread</_ConsoleFlags>
         <_ConsoleCompileFlags>-DSONY_VITA</_ConsoleCompileFlags>
-        <_ConsoleLinkFlags>-Wl,-q,--no-enum-size-warning,--no-warn-execstack</_ConsoleLinkFlags>
+        <!-- vita-elf-create puts the tables of the imports between the code and the data. The linker leaves room for them: -->
+        <!-- 128 KB of addresses, which take no space in the file. The imports of all libraries of VitaSDK together fit in it. -->
+        <_ConsoleLinkFlags>-Wl,-q,--no-enum-size-warning,--no-warn-execstack,--defsym=__sce_headroom=0x20000</_ConsoleLinkFlags>
         <_ConsoleLibraries>-lm</_ConsoleLibraries>
         <_ConsoleOutputExt>.vpk</_ConsoleOutputExt>
         <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">262144</ConsoleStackSize>

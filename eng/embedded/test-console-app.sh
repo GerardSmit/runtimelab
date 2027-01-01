@@ -74,6 +74,23 @@ publish()
     fi
     ls -l "$published"
     program="$published/$file"
+    if [[ "$rid" == vita ]]; then check_vita_gap "$app/obj/Release/net11.0/$rid/native/app.elf"; fi
+}
+
+# Checks that the program has 128 KB of addresses between its code and its data, where vita-elf-create puts the tables of
+# the imports. Without that room, only an app whose code ends just before the data fails to publish.
+check_vita_gap()
+{
+    local segments code size data gap
+    segments="$("${VITASDK:-/usr/local/vitasdk}/bin/arm-vita-eabi-readelf" -lW "$1" | awk '$1 == "LOAD" { print $3, $6 }')"
+    read -r code size data <<< "${segments//$'\n'/ }"
+    data="${data%% *}"
+    gap=$((data - code - size))
+    echo "$gap bytes between the code and the data"
+    if ((gap < 0x20000)); then
+        echo "error: expected at least 131072 bytes between the code and the data of $1" >&2
+        exit 1
+    fi
 }
 
 test_app=eng/pipelines/runtimelab/smoke-test-console
