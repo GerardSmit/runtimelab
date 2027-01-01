@@ -1,0 +1,122 @@
+Makes the files of PocketHLE behave as documented for Windows CE.
+
+- CreateFile: CREATE_NEW fails for a file that exists, OPEN_ALWAYS keeps the contents of a file, and TRUNCATE_EXISTING
+  empties it. PocketHLE treated the first two as CREATE_ALWAYS, and the last as OPEN_EXISTING.
+- SetEndOfFile cuts or extends the file at its position, and RemoveDirectory removes an empty directory. Both returned
+  TRUE without doing anything.
+- FindFirstFile gives the time of the last change for a path without wildcards. It was always 0.
+
+Still different from a device: all three times are that of the last change, and a search with a wildcard has no times.
+
+diff --git a/crates/pocket-kernel/src/vfs.rs b/crates/pocket-kernel/src/vfs.rs
+index 891b12b..f0167c6 100644
+--- a/crates/pocket-kernel/src/vfs.rs
++++ b/crates/pocket-kernel/src/vfs.rs
+@@ -530,6 +530,26 @@ impl Vfs {
+         std::fs::create_dir_all(path).is_ok()
+     }
+ 
++    /// Remove an empty guest directory from the writable mount that owns it.
++    pub fn remove_dir(&self, guest_path: &str) -> bool {
++        let normalised = self.normalise_guest_path(guest_path);
++        self.matching_mounts(&normalised)
++            .into_iter()
++            .find(|mount| !mount.read_only)
++            .and_then(|mount| self.host_path_for_mount(mount, &normalised))
++            .is_some_and(|path| std::fs::remove_dir(path).is_ok())
++    }
++
++    /// Cut or extend a file at its current position.
++    pub fn set_end(&mut self, handle: u32) -> bool {
++        self.handles.get_mut(&handle).is_some_and(|open| {
++            open.file
++                .stream_position()
++                .and_then(|position| open.file.set_len(position))
++                .is_ok()
++        })
++    }
++
+     /// Remove a guest file from the writable mount that owns it.
+     pub fn delete_file(&self, guest_path: &str) -> bool {
+         let normalised = self.normalise_guest_path(guest_path);
+diff --git a/crates/pocket-winceapi/src/coredll.rs b/crates/pocket-winceapi/src/coredll.rs
+index 127ec99..1138626 100644
+--- a/crates/pocket-winceapi/src/coredll.rs
++++ b/crates/pocket-winceapi/src/coredll.rs
+@@ -318,7 +318,7 @@ pub fn register(d: &mut WinCeDispatcher) {
+     d.register_handler(dll, "RemoveDirectoryW", remove_directory_w);
+     d.register_constant(dll, "CopyFileW", 1, one_returning);
+     d.register_handler(dll, "MoveFileW", move_file_w);
+-    d.register_constant(dll, "SetEndOfFile", 1, one_returning);
++    d.register_handler(dll, "SetEndOfFile", set_end_of_file);
+     d.register_constant(dll, "GetFileInformationByHandle", 0, zero_returning);
+     d.register_constant(dll, "OpenProcess", 0, zero_returning);
+     d.register_constant(dll, "GetExitCodeProcess", 1, one_returning);
+@@ -5912,7 +5912,12 @@ fn create_file(ctx: &mut CallCtx<'_>, for_mapping: bool) -> Result<DispatchOutco
+         (false, true) => Access::Write,
+         _ => Access::Read,
+     };
+-    let create = matches!(creation, 1 | 2 | 4);
++    // CREATE_NEW fails for a file that exists, OPEN_ALWAYS keeps its contents, and TRUNCATE_EXISTING empties it.
++    let exists = ctx.kernel.vfs.resolve(&path).is_some_and(|host| host.is_file());
++    if creation == 1 && exists {
++        return Ok(DispatchOutcome::ReturnedR0(INVALID_HANDLE_VALUE));
++    }
++    let create = matches!(creation, 1 | 2) || (creation == 4 && !exists);
+     let opened = if for_mapping {
+         ctx.kernel.vfs.open_for_mapping(&path, access, create)
+     } else {
+@@ -5920,6 +5925,9 @@ fn create_file(ctx: &mut CallCtx<'_>, for_mapping: bool) -> Result<DispatchOutco
+     };
+     match opened {
+         Some(handle) => {
++            if matches!(creation, 2 | 5) && access != Access::Read {
++                ctx.kernel.vfs.set_end(handle);
++            }
+             log::debug!(
+                 "{}({path:?}, access={access:?}) -> 0x{handle:08x}",
+                 if for_mapping {
+@@ -6253,18 +6261,21 @@ fn move_file_w(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+     Ok(DispatchOutcome::ReturnedR0(u32::from(ok)))
+ }
+ 
++fn set_end_of_file(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    let handle = ctx.arg_u32(0)?;
++    let ok = ctx.kernel.vfs.set_end(handle);
++    Ok(DispatchOutcome::ReturnedR0(u32::from(ok)))
++}
++
+ fn remove_directory_w(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+     let name_p = ctx.arg_u32(0)?;
+     if name_p == 0 {
+         return Ok(DispatchOutcome::ReturnedR0(0));
+     }
+-    if let Ok(name_w) = read_wstr(ctx, name_p, 260) {
+-        log::debug!(
+-            "RemoveDirectoryW({:?}) -> 1 (no-op)",
+-            String::from_utf16_lossy(&name_w)
+-        );
+-    }
+-    Ok(DispatchOutcome::ReturnedR0(1))
++    let name = String::from_utf16_lossy(&read_wstr(ctx, name_p, 260)?);
++    let ok = ctx.kernel.vfs.remove_dir(&name);
++    log::debug!("RemoveDirectoryW({name:?}) -> {ok}");
++    Ok(DispatchOutcome::ReturnedR0(u32::from(ok)))
+ }
+ 
+ fn get_file_attributes_w(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+@@ -16585,6 +16596,14 @@ fn find_first_file_w(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelErr
+                     .to_string();
+                 let entry = (name, meta.len(), meta.is_dir());
+                 write_find_data(ctx, out, &entry)?;
++                // The three times, which are in units of 100 ns since 1601.
++                let changed = meta.modified().ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
++                if let (Some(time), true) = (changed, out != 0) {
++                    let time = 116_444_736_000_000_000 + (time.as_nanos() / 100) as u64;
++                    for offset in [4, 12, 20] {
++                        ctx.cpu.write_mem(out + offset, &time.to_le_bytes())?;
++                    }
++                }
+                 let handle = FIND_HANDLE_BASE.saturating_add(ctx.kernel.next_find_handle);
+                 ctx.kernel.next_find_handle = ctx.kernel.next_find_handle.wrapping_add(1);
+                 ctx.kernel

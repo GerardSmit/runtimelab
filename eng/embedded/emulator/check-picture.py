@@ -4,7 +4,7 @@
 
 """Checks a picture of samples/ConsoleGame.
 
-The input is the screen file of Xvfb (-fbdir), an XWD image. The script writes it as a PNG file, finds the background, the
+The input is the screen file of Xvfb (-fbdir), an XWD image, or a PPM image. The script writes it as a PNG file, finds the background, the
 paddle and the ball by their colors in Program.cs, and prints the place of the ball as its last line. With the place of an
 earlier picture, the ball has to be somewhere else.
 
@@ -29,6 +29,8 @@ TOLERANCE = 10
 def read_xwd(path):
     with open(path, "rb") as file:
         data = file.read()
+    if data.startswith(b"P6"):
+        return read_ppm(data)
     header = struct.unpack(">25I", data[:100])
     size, width, height, big_endian, bits, line, colors = (header[i] for i in (0, 4, 5, 7, 11, 12, 19))
     if bits != 32:
@@ -44,6 +46,12 @@ def read_xwd(path):
             pixels[channel::3] = row[order[channel]::4]
         rows.append(bytes(pixels))
     return width, height, rows
+
+
+def read_ppm(data):
+    _, size, _, pixels = data.split(b"\n", 3)
+    width, height = map(int, size.split())
+    return width, height, [pixels[y * width * 3:(y + 1) * width * 3] for y in range(height)]
 
 
 def write_png(path, width, height, rows):
