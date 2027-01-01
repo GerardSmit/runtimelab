@@ -4,7 +4,7 @@ Besides WebAssembly, the packages can compile an app to a native executable for 
 
 ## Supported runtime identifiers
 
-The app is compiled on a machine with the same operating system and architecture as the target. The exceptions are `win-x86`, which is compiled on Windows x64, and [Linux, which can be published from Windows](#publishing-for-linux-from-windows).
+The app is compiled on a machine with the same operating system and architecture as the target. The exceptions are `win-x86`, which is compiled on Windows x64, [Linux, which can be published from Windows](#publishing-for-linux-from-windows), and [`linux-armv6`](#raspberry-pi-1-and-zero-linux-armv6), which is compiled on Linux x64 or Windows x64.
 
 | Runtime identifier | Package | Native apps work from |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ The app is compiled on a machine with the same operating system and architecture
 | `linux-x64` | `GerardSmit.NativeAOT.LLVM.Runtime.linux-x64` | the first release after 11.0.1-llvm.3 |
 | `linux-arm64` | `GerardSmit.NativeAOT.LLVM.Runtime.linux-arm64` | 11.0.1-llvm.3 |
 | `osx-arm64` | `GerardSmit.NativeAOT.LLVM.Runtime.osx-arm64` | the first release after 11.0.1-llvm.2 that has this package |
+| `linux-armv6` | `GerardSmit.NativeAOT.LLVM.Runtime.linux-armv6`, with the compiler of the machine that publishes | the first release after 11.0.1-llvm.6; releases only |
 
 The [MSBuild SDK](compiling.md#create-the-project) references them. These packages contain the compiler, the native runtime and the framework. Older versions only have the compiler, which is enough for WebAssembly but not for native apps. The build then stops with an error that names the package.
 
@@ -71,6 +72,30 @@ The app is different from one that is published on Linux:
 `IlcLlvmLto` works, `full` or `thin`. `StripSymbols` works too. `StaticExecutable`, `StaticOpenSslLinking` and `StaticICULinking` are not supported, and stop the build with the error `NAOTLLVM030`. There are no packages for `linux-musl-x64` and `linux-musl-arm64`, on any host: from Windows the publish stops with `NAOTLLVM031`.
 
 To use an installed Zig, set the property `IlcLlvmZig` to its path; it needs the LLVM version of the clang, 22, for link-time optimization. Set `IlcLlvmZigDownload` to `false` to not use Zig. The SDK also leaves Zig out if the project sets `CppCompilerAndLinker` or `SysRoot`, to link with a toolchain of its own.
+
+## Raspberry Pi 1 and Zero (linux-armv6)
+
+`linux-armv6` is 32-bit ARMv6 Linux with hardware floating point: Raspberry Pi OS on a Raspberry Pi 1 or Zero. **It has only run in QEMU, emulating the ARM1176 of these boards, not on a board.**
+
+With the MSBuild SDK, publish on Linux x64 or Windows x64 with nothing to install:
+
+```powershell
+dotnet publish -r linux-armv6
+```
+
+Copy the executable to the board, run `chmod +x` on it if it was published on Windows, and start it. Zig links the app, as for [Linux from Windows](#publishing-for-linux-from-windows), also when you publish on Linux: the startup files and libraries of an ARM toolchain of a distribution have instructions that an ARMv6 processor lacks.
+
+The app needs:
+
+- glibc 2.36 or later, as in Raspberry Pi OS "bookworm".
+- ICU and OpenSSL, unless the app does not use them. `InvariantGlobalization` removes the need for ICU.
+
+What to know about ARMv6:
+
+- The app has ARMv6 instructions and VFPv2 only, no Thumb-2 and no NEON. `System.Runtime.Intrinsics` has no hardware acceleration.
+- The app also runs on ARMv7 and newer processors, but not well: its memory barriers are instructions that those processors deprecate, and a 64-bit ARM kernel traps and emulates them.
+- Exceptions use the emulated model of the LLVM code generator, so a throw costs more than with RyuJIT.
+- `StaticExecutable`, `StaticOpenSslLinking` and `StaticICULinking` are not supported.
 
 ## Example
 
