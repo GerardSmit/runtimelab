@@ -49,7 +49,8 @@ namespace Wasi.AspNetCore
     {
         /// <summary>
         /// Serves the application to the requests of its WASI host, such as <c>wasmtime serve</c>, which calls the
-        /// <c>wasi:http/incoming-handler</c> interface that the component exports with <c>WasiAspNetCoreServer</c>.
+        /// <c>wasi:http/incoming-handler</c> interface that the component exports with <c>WasiAspNetCoreServer</c>. An
+        /// application with Kestrel or without a server gets this one by itself.
         /// </summary>
         /// <param name="builder">The web host builder of the application.</param>
         /// <returns>The same builder.</returns>
@@ -58,16 +59,14 @@ namespace Wasi.AspNetCore
         {
             ArgumentNullException.ThrowIfNull(builder);
 #if TARGET_WASI
-            return builder.ConfigureServices(static services => services
-                .AddSingleton<IServer, WasiHttpServer>()
-                .AddSingleton<IPostConfigureOptions<KeyManagementOptions>, DataProtectionKeyOptions>());
+            return builder.ConfigureServices(WasiHttpServer.AddTo);
 #else
             throw new PlatformNotSupportedException("UseWasiHttpServer needs an application for wasi-wasm.");
 #endif
         }
 
         /// <summary>
-        /// Sets the entry point of the application, which the first request runs. The build adds the call to the
+        /// Sets the entry point of the application, which the first request runs, and the default server. The build adds the call to the
         /// application; it is not meant to be called by hand.
         /// </summary>
         /// <param name="entryPoint">Runs the entry point and returns its exit code.</param>
@@ -77,6 +76,7 @@ namespace Wasi.AspNetCore
             ArgumentNullException.ThrowIfNull(entryPoint);
 #if TARGET_WASI
             WasiHttpServer.EntryPoint = entryPoint;
+            WasiDefaultServer.Register();
 #endif
         }
     }

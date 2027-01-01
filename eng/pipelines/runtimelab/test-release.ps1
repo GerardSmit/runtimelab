@@ -148,6 +148,14 @@ function Assert-Output([string[]]$Output, [string]$Expected)
     if (!($Output -match [regex]::Escape($Expected))) { throw "The output does not have '$Expected'" }
 }
 
+function Assert-WebApp([string]$Directory, [string]$Rid, [string]$Expected)
+{
+    # It ends with exit code 100 when it passes.
+    $Output = & $Node (Join-Path $PSScriptRoot "smoke-test-sdk-web" "run.mjs") $Directory $Rid $Expected 2>&1 | ForEach-Object { "$_" }
+    $Output | Write-Host
+    Assert-Output $Output "PASSED"
+}
+
 # The compiler of the .NET SDK makes a working application too.
 function Assert-CompiledWithLlvm([string]$Directory)
 {
@@ -205,16 +213,15 @@ foreach ($Rid in $NativeRid, "wasi-wasm", "browser-wasm")
         param($Directory, $Name)
         $Rid = $Name.Split(" ")[-1]
         New-Project "web" "SdkWebSmokeTest" $Directory -Added
-        # The template as it is.
-        Publish-Project $Directory $Rid | Out-Null
+        # The template as it is. In the browser, it needs the server of the JavaScript host.
+        $Publish = Publish-Project $Directory $Rid
+        if ($Rid -ne "browser-wasm") { Assert-WebApp $Publish $Rid "Hello World!" }
         # The application of the docs, which has a server for each host, with the builder of the template.
         Copy-Item (Join-Path $PSScriptRoot "smoke-test-sdk-web" "Program.cs") $Directory
         $Project = Join-Path $Directory "SdkWebSmokeTest.csproj"
         (Get-Content -Raw $Project).Replace("  </PropertyGroup>", "    <DefineConstants>`$(DefineConstants);TEMPLATE_BUILDER</DefineConstants>`n  </PropertyGroup>") | Set-Content -NoNewline -LiteralPath $Project
         $Publish = Publish-Project $Directory $Rid
-        $Output = & $Node (Join-Path $PSScriptRoot "smoke-test-sdk-web" "run.mjs") $Publish $Rid 2>&1 | ForEach-Object { "$_" }
-        $Output | Write-Host
-        Assert-Output $Output "PASSED"
+        Assert-WebApp $Publish $Rid "Hello from ASP.NET Core"
     }
 }
 $Cases["blazorwasm"] = {
