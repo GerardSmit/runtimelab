@@ -74,6 +74,7 @@ Link with VitaSDK, then package the ELF:
 
 ```bash
 arm-vita-eabi-g++ -mthumb -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -pthread -Wl,-q -Wl,--no-enum-size-warning \
+  -Wl,--defsym=__sce_headroom=0x20000 \
   -o app.elf host.o managed/*.o \
   $SDK/libbootstrapperdll.Llvm.o $SDK/libRuntime.Llvm.a $SDK/libEmulatedExceptionHandling.a \
   $SDK/libstandalonegc-disabled.Llvm.a $SDK/libSystem.Native.a $SDK/libaotminipal.a -lm
@@ -82,6 +83,8 @@ vita-make-fself -c app.velf eboot.bin
 vita-mksfoex -s TITLE_ID=ABCD00001 "App" param.sfo
 vita-pack-vpk -s param.sfo -b eboot.bin app.vpk
 ```
+
+`__sce_headroom` makes the linker leave at least 128 KB of addresses between the code and the data. `vita-elf-create` puts the tables of the imports there, directly after the code. The imports of all libraries of VitaSDK together take 76 KB. The room takes no space in the file. Without it, the gap depends on the size of the code, and `vita-elf-create` stops with "Cannot allocate ... bytes for SCE data" when it is too small. VitaSDK has the symbol since August 2026. An older linker ignores it.
 
 `-pthread` links all of pthread-embedded. Without it, libgcc's emulated thread locals and libstdc++'s thread-local destructors find no threads: all threads share the same thread locals, and the runtime is not told when a thread exits.
 
