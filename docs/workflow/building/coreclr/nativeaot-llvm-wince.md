@@ -1,12 +1,12 @@
 # Building the NativeAOT-LLVM runtime for Windows CE
 
-The target is Windows CE 4.2 or later on ARM, which includes Pocket PC 2003, Windows Mobile 2003, 5 and 6. No device was used for its development or tests: everything here ran in an emulator, which also needed [patches](#the-emulator). To make an app, see [Making an app for a console](../../../using-nativeaot/consoles.md#windows-ce).
+The target is Windows CE 4.2 or later on ARM, which includes Pocket PC 2003, Windows Mobile 2003, 5 and 6. It was developed in an emulator, which also needed [patches](#the-emulator), and has run on [one device](#tests-on-a-device). To make an app, see [Making an app for a console](../../../using-nativeaot/consoles.md#windows-ce).
 
 ## Requirements of the device
 
 - **Windows CE 4.2.** The program only loads on that version or later.
 - **ARMv4T.** The code has ARM instructions of the ARM920T and no floating-point instructions, so it also runs on the later XScale and ARM11 processors. The StrongARM of the first Pocket PCs lacks the `BX` instruction.
-- **Memory for the program itself and the GC heap.** The smoke test of the MSBuild SDK has an `.exe` of 1.4 MB, and one that uses more of .NET 2 to 3 MB.
+- **Memory for the program itself and the GC heap.** The smoke test of the MSBuild SDK has an `.exe` of 1.5 MB, and one that uses more of .NET 2 to 3 MB.
 
 ## How the program is made
 
@@ -58,10 +58,19 @@ PocketHLE was made for games, and differs from Windows CE in ways that matter to
 A test that passes there shows that the program follows the documentation as we read it. It does not show that it works on a device. These are the largest gaps:
 
 - Threads only switch when they wait, so a mistake that needs an interruption at another moment does not show.
-- Its text field shows only the last text, so the scrolling output of the default host was not seen.
+- Its text field shows only the last text, so the emulator cannot show that the output of the default host scrolls.
 - The speed and the cache of a real processor are not there.
 
 CI publishes an app and the package smoke tests, runs them in this emulator, and checks that all instructions are in ARMv4T.
+
+## Tests on a device
+
+Two programs ran on an ASUS MyPal A620 with Pocket PC 2003, both published with `-r wince`:
+
+- **A test program:** its 10 checks passed. They cover a function of `coredll.dll` by ordinal, a caught exception, generics and LINQ, floating point, 64-bit division, a collection after 2000 blocks of 4 KB, three threads with `Interlocked`, `Task.Run` and `Task.Delay`, a file, and the clock. Its output scrolled in the window of the default host.
+- **The [console game](../../../../samples/ConsoleGame).**
+
+Nothing else has run on a device: no other version of Windows CE, no other processor, no long run, and none of the larger tests of CI.
 
 ## Not supported
 

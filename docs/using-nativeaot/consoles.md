@@ -11,10 +11,10 @@ This page takes you from nothing to a C# program that runs on a console. It is f
 | [Wii U](#wii-u) | `wiiu` | `.rpx` | CI publishes an app. The runtime has run in Cemu |
 | [PSP](#psp) | `psp` | `EBOOT.PBP` | CI publishes an app and the sample and runs them in PPSSPP |
 | [PS Vita](#ps-vita) | `vita` | `.vpk` | CI publishes an app. The runtime has run in Vita3K |
-| [Windows CE](#windows-ce) (Pocket PC and Windows Mobile) | `wince` | `.exe` | CI publishes an app and the sample and runs them in a patched PocketHLE |
+| [Windows CE](#windows-ce) (Pocket PC and Windows Mobile) | `wince` | `.exe` | CI publishes an app and the sample and runs them in a patched PocketHLE. A test program and the sample have run on a Pocket PC |
 | [Nintendo Switch](#nintendo-switch) | | `.nro` | The runtime has run in Eden. There is no package, you build the SDK yourself |
 
-All of them are experimental. None has a test on real hardware in this repository.
+All of them are experimental. CI has no real hardware. Only Windows CE has results from a device, [one Pocket PC](#windows-ce).
 
 ## Your first program
 
@@ -133,7 +133,18 @@ Install [VitaSDK](https://vitasdk.org), the regular build and not the one named 
 
 For Pocket PC 2003, Windows Mobile and other devices with Windows CE 4.2 or later on an ARM processor. Install [LLVM](https://releases.llvm.org) with clang and lld, and set `LLVM_BIN` to the directory of its programs if it is not in the default one. Copy the `.exe` file to the device and tap it. The default host shows the output of `Console.WriteLine` in a window. "OK" in the title bar ends the program.
 
-- **Not tested on a device:** all tests ran in an emulator that we patched to follow the documentation of Windows CE. Please report what you see on a real one.
+- **Tested on one device:** a test program and the [console game](../../samples/ConsoleGame) ran on an ASUS MyPal A620 with Pocket PC 2003. The program checked exceptions, generics, floating point, the GC, threads, tasks, a file and the clock. Windows Mobile 5 and 6 and other processors have not been tried. The tests in CI run in an emulator that we patched to follow the documentation of Windows CE. Please report what you see on your device.
+- **Output in a file:** to get the text of `Console.WriteLine` off the device, add a C file to the project that names a log file:
+
+  ```xml
+  <NativeSource Include="log.c" />
+  ```
+
+  ```c
+  const char* wince_log_file = "log.txt";
+  ```
+
+  The file is in the folder of the program, unless the name starts with a slash, as in `/My Documents/log.txt`. Each run starts a new file. Every write goes to the storage at once, so the file also has the last lines of a program that crashed.
 - **Processor:** ARMv4T or later, such as the ARM920T and XScale. The StrongARM of the first Pocket PCs does not work.
 - **Memory:** the GC takes up to 32 MB. The program, its stacks and the memory of C code share another 32 MB, the limit of Windows CE up to version 5.
 - **Windows functions:** C# calls them with `[DllImport("coredll.dll")]`. Some versions of Windows CE export them by number only, and then it needs that, such as `EntryPoint = "#535"` for `GetTickCount`. A function that Windows calls back has to be C code, which aligns the stack first.

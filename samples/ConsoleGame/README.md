@@ -21,4 +21,4 @@ The other names are `3ds`, `gamecube`, `wii`, `wiiu`, `psp`, `vita` and `wince`.
 
 The left and right buttons move the paddle. Start ends the game, except on the Wii (HOME on the remote, or Reset), and the Wii U and PSP (the HOME menu). On Windows CE, OK in the title bar ends it.
 
-CI publishes the game for every console, and checks its picture in an emulator of the DS, 3DS, GameCube, Wii, PSP and Windows CE. On the Wii U and PS Vita it has only been built, not run.
+CI publishes the game for every console, and checks its picture in an emulator of the DS, 3DS, GameCube, Wii, PSP and Windows CE. It has also run on a Pocket PC, an ASUS MyPal A620. On the Wii U and PS Vita it has only been built, not run.
