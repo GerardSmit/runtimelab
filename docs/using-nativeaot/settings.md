@@ -94,7 +94,7 @@ For `browser-wasm` and `wasi-wasm`. [WebAssembly application configuration](comp
 | `WasmInlineThreshold` | `150`; the value of LLVM with `OptimizationPreference` or `WasmClangOptimization` | How large a method can be that LLVM still inlines. |
 | `EmccStackSize` | `1048576` (1 MB) | The size of the native stack, in bytes. Applies to WASI too. |
 | `WasmGCSegmentLayout` | `small`; `large` on Cloudflare Workers | `large` gives new objects more room, with fewer but longer collections. |
-| `WasmGCMarkSweep` | `false` | Experimental: a mark-and-sweep collector, for apps without threads. |
+| `WasmGCMarkSweep` | `false` | Experimental: a mark-and-sweep collector, for apps without threads. It can be many times faster for an app that allocates a lot and keeps much of it alive, and uses more memory. |
 | `WasmEnableBulkMemory`, `WasmEnableSignExtension`, `WasmEnableMutableGlobals`, `WasmEnableMultivalue`, `WasmEnableReferenceTypes`, `WasmEnableNonTrappingFloatToIntConversions` | `true` | Features of WebAssembly that all supported engines have. |
 
 ## WASI

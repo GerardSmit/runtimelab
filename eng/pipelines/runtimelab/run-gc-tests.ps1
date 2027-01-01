@@ -64,11 +64,13 @@ foreach ($Module in $Modules)
     if ($Browser)
     {
         $StartInfo.ArgumentList.Add("--stack_trace_limit=100")
-        # Node.js passes its environment to the module; the runtime reads DOTNET_* from there.
+        # Emscripten does not give a module the environment of Node.js, see below for how the runtime gets these.
+        $ModuleVariables = @()
         foreach ($Var in $Environment)
         {
             $Pair = $Var -split "=", 2
             $StartInfo.Environment[$Pair[0]] = $Pair[1]
+            $ModuleVariables += $Pair[0]
         }
     }
     else
@@ -83,6 +85,7 @@ foreach ($Module in $Modules)
             $StartInfo.ArgumentList.Add($Var)
         }
     }
+    $ModuleArgument = $StartInfo.ArgumentList.Count
     $StartInfo.ArgumentList.Add($Module.FullName)
     # The arguments the test project asks for (CLRTestExecutionArguments), from its source project:
     # <test root>/A/B/<name>/native/<name>.wasm is built from src/tests/GC/A/B/<name>.csproj.
@@ -97,6 +100,7 @@ foreach ($Module in $Modules)
             if ($Browser)
             {
                 $StartInfo.Environment[$EnvMatch.Groups[1].Value] = $EnvMatch.Groups[2].Value
+                $ModuleVariables += $EnvMatch.Groups[1].Value
                 continue
             }
             $StartInfo.ArgumentList.Insert($StartInfo.ArgumentList.Count - 1, "--env")
@@ -110,6 +114,16 @@ foreach ($Module in $Modules)
                 $StartInfo.ArgumentList.Add($TestArg)
             }
         }
+    }
+    if ($Browser -and $ModuleVariables)
+    {
+        # Run a copy of the module's script that copies the variables into Emscripten's "ENV" before the runtime starts.
+        # Its extension keeps it out of the modules of the next run.
+        $Script = [IO.Path]::ChangeExtension($Module.FullName, "env.cjs")
+        $Names = ($ModuleVariables | ForEach-Object { "'$_'" }) -join ","
+        $Prefix = "var Module = { preRun: [() => { for (const name of [$Names]) ENV[name] = process.env[name]; }] };`n"
+        Set-Content -NoNewline $Script ($Prefix + (Get-Content -Raw $Module.FullName))
+        $StartInfo.ArgumentList[$ModuleArgument] = $Script
     }
     $StartInfo.WorkingDirectory = $Module.Directory.Parent.FullName
     $StartInfo.RedirectStandardOutput = $true
