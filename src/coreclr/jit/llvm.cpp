@@ -1111,6 +1111,7 @@ static SingleThreadedCompilationContext* StartSingleThreadedCompilation(
 
     extern ICorJitHost* g_jitHost;
     context->ShrinkWrapShadowFrame = g_jitHost->getIntConfigValue("JitLlvmShrinkWrapShadowFrame", 1) != 0;
+    context->SinkLoopSpills = g_jitHost->getIntConfigValue("JitLlvmSinkLoopSpills", 1) != 0;
     context->SinkEntryGcPoll = g_jitHost->getIntConfigValue("JitLlvmSinkEntryGcPoll", 1) != 0;
     context->GuardGcPolls = g_jitHost->getIntConfigValue("JitLlvmGuardGcPolls", 1) != 0;
     context->SinkShadowStackCheck = g_jitHost->getIntConfigValue("JitLlvmSinkShadowStackCheck", 1) != 0;

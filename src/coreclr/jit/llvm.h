@@ -364,6 +364,8 @@ public:
     bool ShadowStackGuardPage = false;
     // Move the initialization of shadow frames from the prolog to the paths that use them.
     bool ShrinkWrapShadowFrame = true;
+    // Spill the values of loops to the shadow frame only on the paths that use it.
+    bool SinkLoopSpills = true;
     // Poll on entry to recursive methods only on the paths that call.
     bool SinkEntryGcPoll = true;
     // Test the trap flag before calling the GC poll helper on entry to recursive methods, like loops do.
