@@ -5,7 +5,7 @@ This page takes you from nothing to a C# program that runs on a console. It is f
 | Console | `-r` | Result | Tested |
 | --- | --- | --- | --- |
 | [Nintendo DS](#nintendo-ds) | `nds` | `.nds` | CI publishes an app and runs it in melonDS |
-| [Nintendo 3DS](#nintendo-3ds) | `3ds` | `.3dsx` | CI publishes an app. The runtime has run in Citra |
+| [Nintendo 3DS](#nintendo-3ds) | `3ds` | `.3dsx` | CI publishes an app and the sample and runs them in Azahar |
 | [GameCube](#gamecube-and-wii) | `gamecube` | `.dol` | CI publishes an app. The runtime has run in Dolphin |
 | [Wii](#gamecube-and-wii) | `wii` | `.dol` | CI publishes an app. The runtime has run in Dolphin |
 | [Wii U](#wii-u) | `wiiu` | `.rpx` | CI publishes an app. The runtime has run in Cemu |
@@ -84,7 +84,7 @@ Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the package
 
 ## Nintendo 3DS
 
-Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the package group `3ds-dev`. Open the `.3dsx` file in Citra or one of its successors, or start it from the Homebrew Launcher.
+Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the package group `3ds-dev`. Open the `.3dsx` file in [Azahar](https://azahar-emu.org), or start it from the Homebrew Launcher.
 
 - **Memory:** the GC gets what `ConsoleNativeHeapSize` and `ConsoleLinearHeapSize` leave.
 - **Threads:** managed code runs on core 0 only. A thread that your own C code made must not end after it called C#.
@@ -255,7 +255,7 @@ With devkitPro, the build also finds what its package manager installs in `portl
 | PSP | sceGu, a part of pspsdk | `-lpspgu -lpspge -lpspdisplay` | in the runtime package |
 | PS Vita | vita2d, which draws with SceGxm | `-lvita2d` and the stubs of the system | see [VitaSDK](https://vitasdk.org) |
 
-CI publishes the sample for every console, runs the ones for the DS and PSP in melonDS and PPSSPP and checks the picture. On the other consoles, the sample has only been built. It has not run in an emulator or on a console.
+CI publishes the sample for every console, runs the ones for the DS, 3DS and PSP in melonDS, Azahar and PPSSPP and checks the picture. On the other consoles, the sample has only been built. It has not run in an emulator or on a console.
 
 How it works:
 

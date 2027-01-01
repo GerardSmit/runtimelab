@@ -107,9 +107,14 @@ jobs:
               if [[ -f "eng/embedded/$os/ci-setup.sh" ]]; then
                 setup=true
               fi
-              entries+=("{\"os\":\"$os\",\"image\":\"$image\",\"setup\":$setup}")
+              # The jobs that publish and run apps use the runner itself for a platform with a ci-host.sh.
+              host=false
+              if [[ -f "eng/embedded/$os/ci-host.sh" ]]; then
+                host=true
+              fi
+              entries+=("{\"os\":\"$os\",\"image\":\"$image\",\"setup\":$setup,\"host\":$host}")
               if [[ -f "eng/embedded/emulator/$os.sh" ]]; then
-                emulators+=("{\"os\":\"$os\",\"image\":\"$image\"}")
+                emulators+=("{\"os\":\"$os\",\"image\":\"$image\",\"host\":$host}")
               fi
             fi
           done
@@ -313,9 +318,9 @@ jobs:
     if: ${{ !cancelled() && needs.packages.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # The container of the PSP is Alpine, where the compiler does not run. Its job uses the build of pspdev for Ubuntu.
+    # A platform with a ci-host.sh runs on the runner: the compiler or its emulator can't run in its container.
     container:
-      image: ${{ matrix.os != 'psp' && matrix.image || '' }}
+      image: ${{ !matrix.host && matrix.image || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -330,7 +335,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install the system packages
-        if: matrix.os != 'psp'
+        if: ${{ !matrix.host }}
         run: |
           emulator_packages=()
           if [ -f "eng/embedded/emulator/$OS_NAME.sh" ]; then source "eng/embedded/emulator/$OS_NAME.sh"; fi
@@ -342,9 +347,9 @@ jobs:
         with:
           path: artifacts/emulator
           key: emulator-${{ matrix.os }}-${{ hashFiles(format('eng/embedded/emulator/{0}.sh', matrix.os)) }}
-      - name: Install pspdev, clang and the virtual X server
-        if: matrix.os == 'psp'
-        run: eng/embedded/psp/ci-host.sh
+      - name: Set up the runner for the platform
+        if: ${{ matrix.host }}
+        run: eng/embedded/$OS_NAME/ci-host.sh
       - name: Download the packages
         uses: actions/download-artifact@v4
         with:
@@ -375,9 +380,9 @@ jobs:
     if: ${{ !cancelled() && needs.packages.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # As in the app job, the PSP has no container.
+    # As in the app job.
     container:
-      image: ${{ matrix.os != 'psp' && matrix.image || '' }}
+      image: ${{ !matrix.host && matrix.image || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -392,7 +397,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install the emulator's system packages
-        if: matrix.os != 'psp'
+        if: ${{ !matrix.host }}
         run: |
           source "eng/embedded/emulator/$OS_NAME.sh"
           apt-get update
@@ -402,9 +407,9 @@ jobs:
         with:
           path: artifacts/emulator
           key: emulator-${{ matrix.os }}-${{ hashFiles(format('eng/embedded/emulator/{0}.sh', matrix.os)) }}
-      - name: Install pspdev, clang and the virtual X server
-        if: matrix.os == 'psp'
-        run: eng/embedded/psp/ci-host.sh
+      - name: Set up the runner for the platform
+        if: ${{ matrix.host }}
+        run: eng/embedded/$OS_NAME/ci-host.sh
       - name: Download the packages
         uses: actions/download-artifact@v4
         with:

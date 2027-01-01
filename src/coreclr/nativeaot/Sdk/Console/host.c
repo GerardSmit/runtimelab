@@ -64,7 +64,19 @@ static ssize_t write_screen_and_debug(struct _reent *r, void *fd, const char *te
 #if defined(DS)
     nocashWrite(text, length);
 #else
-    svcOutputDebugString(text, length);
+    // Each call is a line of its own in an emulator's log, and the standard output can come a character at a time.
+    static char line[256];
+    static size_t used;
+    for (size_t i = 0; i < length; i++)
+    {
+        if (text[i] != '\n')
+            line[used++] = text[i];
+        if (text[i] == '\n' || used == sizeof(line))
+        {
+            svcOutputDebugString(line, used);
+            used = 0;
+        }
+    }
 #endif
     return screen->write_r(r, fd, text, length);
 }
