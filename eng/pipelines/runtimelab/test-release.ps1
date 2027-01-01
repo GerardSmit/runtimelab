@@ -5,7 +5,8 @@
 #   ./test-release.ps1 -Version 11.0.1-llvm.6
 #
 # It needs the .NET 11 SDK, Node.js, wasmtime (a second one for WASI preview 3) and Chrome, and what a native app needs on this
-# machine (docs/using-nativeaot/native-targets.md). Another machine without these tools is a better check of the prerequisites.
+# machine (docs/using-nativeaot/native-targets.md). On Windows, Docker with Linux containers runs the application for Linux; without
+# it, the check only looks at the file. Another machine without these tools is a better check of the prerequisites.
 [CmdletBinding(PositionalBinding=$false)]
 param(
     [Parameter(Mandatory)][string]$Version,
@@ -19,6 +20,9 @@ param(
     [string]$Wasmtime = "wasmtime",
     [string]$WasmtimeP3 = ($env:WASMTIME_P3 ? $env:WASMTIME_P3 : "wasmtime"),
     [string]$Chrome = $env:CHROME_PATH,
+    [string]$Docker = "docker",
+    # The image that runs the application for Linux: what a .NET application needs, without .NET.
+    [string]$LinuxImage = "mcr.microsoft.com/dotnet/runtime-deps:11.0",
     # A new directory, outside of the repository, so that its build files are not used.
     [string]$WorkPath = (Join-Path ([IO.Path]::GetTempPath()) "naot-release-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"),
     # Keeps the projects and the packages when all cases pass.
@@ -45,6 +49,8 @@ if (!$Chrome)
     $Chrome = $Candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
     if (!$Chrome) { throw "Chrome not found, set -Chrome" }
 }
+$Docker = Get-Command $Docker -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+if ($Docker -and "$(& $Docker version --format '{{.Server.Os}}' 2>$null)" -ne "linux") { $Docker = "" }
 
 $SavedVariables = @{}
 function Set-CheckVariable([string]$Name, [string]$Value)
@@ -142,20 +148,44 @@ function Assert-Output([string[]]$Output, [string]$Expected)
     if (!($Output -match [regex]::Escape($Expected))) { throw "The output does not have '$Expected'" }
 }
 
+# The compiler of the .NET SDK makes a working application too.
+function Assert-CompiledWithLlvm([string]$Directory)
+{
+    if (!(Get-ChildItem (Join-Path $Directory "obj") -Recurse -Filter "App.data.bc")) { throw "The application is not compiled with LLVM" }
+}
+
 $Executable = $IsWindows ? ".exe" : ""
 $Cases = [ordered]@{
     "console $NativeRid" = {
         param($Directory)
         New-Project "console" "App" $Directory
         $Publish = Publish-Project $Directory $NativeRid
-        # The compiler of the .NET SDK makes a working application too.
-        if (!(Get-ChildItem (Join-Path $Directory "obj") -Recurse -Filter "App.data.bc")) { throw "The application is not compiled with LLVM" }
+        Assert-CompiledWithLlvm $Directory
         Assert-Output (Invoke-Tool (Join-Path $Publish "App$Executable")) "Hello, World!"
     }
     "console browser-wasm" = {
         param($Directory)
         New-Project "console" "App" $Directory
         Assert-Output (Invoke-Tool $Node (Join-Path (Publish-Project $Directory "browser-wasm") "App.js")) "Hello, World!"
+    }
+}
+if ($IsWindows)
+{
+    # Zig links it, from a package that the SDK gets.
+    $Cases["console linux-x64"] = {
+        param($Directory)
+        New-Project "console" "App" $Directory
+        $Publish = Publish-Project $Directory "linux-x64"
+        Assert-CompiledWithLlvm $Directory
+        # The start of an ELF file: 64 bits, little endian, and at 18 the number of x64.
+        $Header = Get-Content (Join-Path $Publish "App") -AsByteStream -TotalCount 20
+        if ([BitConverter]::ToString($Header, 0, 6) -ne "7F-45-4C-46-02-01" -or [BitConverter]::ToUInt16($Header, 18) -ne 62) { throw "The application is not a Linux x64 executable" }
+        if (!$Docker)
+        {
+            $script:Note = "Not run: there is no Docker with Linux containers. The file is a Linux x64 executable."
+            return
+        }
+        Assert-Output (Invoke-Tool $Docker @("run", "--rm", "--platform", "linux/amd64", "-v", "${Publish}:/app:ro", $LinuxImage, "/app/App")) "Hello, World!"
     }
 }
 foreach ($Preview in "p1", "p2", "p3")
@@ -209,8 +239,9 @@ try
         Write-Host "`n==== $Name"
         $Watch = [Diagnostics.Stopwatch]::StartNew()
         $Problem = ""
+        $Note = ""
         try { & $Cases[$Name] (Join-Path $WorkPath $Name.Replace(" ", "-")) $Name | Out-Null } catch { $Problem = "$_"; Write-Host "FAILED: $Problem" }
-        $Results.Add([PSCustomObject]@{ Case = $Name; Result = $Problem ? "FAILED" : "passed"; Seconds = [int]$Watch.Elapsed.TotalSeconds; Problem = $Problem })
+        $Results.Add([PSCustomObject]@{ Case = $Name; Result = $Problem ? "FAILED" : "passed"; Seconds = [int]$Watch.Elapsed.TotalSeconds; Problem = $Problem ? $Problem : $Note })
     }
 
     # All tools have to be in the NuGet cache.
@@ -218,7 +249,7 @@ try
     {
         $Results.Add([PSCustomObject]@{ Case = "NuGet cache"; Result = "FAILED"; Seconds = 0; Problem = "A WASI SDK was downloaded to .dotnet/wasi-sdk" })
     }
-    $Packages = @(Get-ChildItem (Join-Path $WorkPath "packages") -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "nativeaot\.llvm|emscripten" } |
+    $Packages = @(Get-ChildItem (Join-Path $WorkPath "packages") -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "nativeaot\.llvm|emscripten|zig" } |
         ForEach-Object { "$($_.Name) $((Get-ChildItem $_.FullName -Directory).Name -join ', ')" })
 }
 finally
