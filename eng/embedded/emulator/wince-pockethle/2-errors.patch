@@ -1,0 +1,109 @@
+Adds the calls that the C library of NativeAOT needs and PocketHLE only had a constant for.
+
+- GetLastError returns ERROR_FILE_NOT_FOUND (2) after CreateFile or GetFileAttributes fails, or ERROR_FILE_EXISTS (80) for
+  CREATE_NEW. It always returned 0. Windows CE documents it as the error of the last call that failed.
+- CeGenRandom fills the buffer with random bytes and returns TRUE, as documented.
+
+Still different from a device: other calls that fail do not set the error, and a missing directory gives 2 instead of 3.
+
+diff --git a/crates/pocket-kernel/src/lib.rs b/crates/pocket-kernel/src/lib.rs
+index c591166..7a98b30 100644
+--- a/crates/pocket-kernel/src/lib.rs
++++ b/crates/pocket-kernel/src/lib.rs
+@@ -1087,6 +1087,8 @@ pub struct KernelState {
+     pub semaphores: HashMap<u32, SemaphoreObject>,
+     /// Index of the thread whose register context is currently active.
+     pub current_thread: usize,
++    /// What `GetLastError` returns.
++    pub last_error: u32,
+     /// Where the search for the next worker starts, so that all of them get a turn.
+     pub next_thread: usize,
+     /// The owner (see `current_thread`) and the depth of each entered critical section.
+@@ -2276,6 +2278,7 @@ impl Process {
+                 key_repeat_cursor: 0,
+                 should_stop: false,
+                 tls_slots_used: 0,
++                last_error: 0,
+                 next_thread: 0,
+                 critical_sections: HashMap::new(),
+                 vector_iter_stack: Vec::new(),
+diff --git a/crates/pocket-winceapi/src/coredll.rs b/crates/pocket-winceapi/src/coredll.rs
+index 180d51a..5e2c688 100644
+--- a/crates/pocket-winceapi/src/coredll.rs
++++ b/crates/pocket-winceapi/src/coredll.rs
+@@ -94,8 +94,9 @@ pub fn register(d: &mut WinCeDispatcher) {
+     d.register_handler(dll, "ResumeThread", resume_thread);
+     d.register_handler(dll, "ExitProcess", exit_process);
+     d.register_handler(dll, "TerminateProcess", exit_process);
+-    d.register_constant(dll, "GetLastError", 0, zero_returning);
++    d.register_handler(dll, "GetLastError", get_last_error);
+     d.register_constant(dll, "SetLastError", 0, zero_returning);
++    d.register_handler(dll, "CeGenRandom", ce_gen_random);
+     d.register_handler(dll, "GetCommandLineW", get_command_line_w);
+     d.register_handler(dll, "GetModuleHandleW", get_module_handle_w);
+     d.register_handler(dll, "GetModuleFileNameW", get_module_file_name_w);
+@@ -273,7 +274,7 @@ pub fn register(d: &mut WinCeDispatcher) {
+     d.register_handler(dll, "NKDbgPrintfW", nk_dbg_printf_w);
+ 
+     // ---- File I/O backed by the VFS ----
+-    d.register_handler(dll, "CreateFileW", create_file_w);
++    d.register_handler(dll, "CreateFileW", create_file_w_with_error);
+     d.register_handler(dll, "CreateFileForMapping", create_file_for_mapping_w);
+     d.register_handler(dll, "CreateFileForMappingW", create_file_for_mapping_w);
+     d.register_handler(dll, "CreateFileMapping", create_file_mapping_w);
+@@ -312,7 +313,7 @@ pub fn register(d: &mut WinCeDispatcher) {
+     );
+     d.register_handler(dll, "DeleteFileW", delete_file_w);
+     d.register_constant(dll, "SetFileAttributesW", 1, one_returning);
+-    d.register_handler(dll, "GetFileAttributesW", get_file_attributes_w);
++    d.register_handler(dll, "GetFileAttributesW", get_file_attributes_w_with_error);
+     d.register_handler(dll, "CreateDirectoryW", create_directory_w);
+     d.register_handler(dll, "RemoveDirectoryW", remove_directory_w);
+     d.register_constant(dll, "CopyFileW", 1, one_returning);
+@@ -5842,6 +5843,46 @@ fn char_lower_a(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+ /// `CreateFileW` and `CreateFileForMappingW` have the same argument
+ /// layout. The latter marks its VFS handle so a successfully-created
+ /// mapping object owns the file handle, as Windows CE expects.
++/// The last error of a failed call for a file name: the file doesn't exist, or it does and has to be new.
++fn file_error(
++    ctx: &mut CallCtx<'_>,
++    outcome: DispatchOutcome,
++    error: u32,
++) -> Result<DispatchOutcome, KernelError> {
++    if outcome == DispatchOutcome::ReturnedR0(0xffff_ffff) {
++        ctx.kernel.last_error = error;
++    }
++    Ok(outcome)
++}
++
++fn create_file_w_with_error(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    let error = if ctx.arg_u32(4)? == 1 { 80 } else { 2 };
++    let outcome = create_file_w(ctx)?;
++    file_error(ctx, outcome, error)
++}
++
++fn get_file_attributes_w_with_error(
++    ctx: &mut CallCtx<'_>,
++) -> Result<DispatchOutcome, KernelError> {
++    let outcome = get_file_attributes_w(ctx)?;
++    file_error(ctx, outcome, 2)
++}
++
++fn get_last_error(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    Ok(DispatchOutcome::ReturnedR0(ctx.kernel.last_error))
++}
++
++fn ce_gen_random(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    use std::hash::{BuildHasher, Hasher};
++    let size = ctx.arg_u32(0)?;
++    let buffer = ctx.arg_u32(1)?;
++    let bytes: Vec<u8> = (0..size)
++        .map(|_| std::collections::hash_map::RandomState::new().build_hasher().finish() as u8)
++        .collect();
++    ctx.cpu.write_mem(buffer, &bytes)?;
++    Ok(DispatchOutcome::ReturnedR0(1))
++}
++
+ fn create_file_w(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+     create_file(ctx, false)
+ }
