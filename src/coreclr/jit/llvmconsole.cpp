@@ -349,7 +349,8 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
             options.MCOptions.ABIName = "o32";
             break;
         case ConsoleCpu::Arm9:
-            cpu = "arm946e-s";
+            // Windows CE also runs on ARMv4T processors.
+            cpu = triple.getSubArch() == llvm::Triple::ARMSubArch_v4t ? "arm920t" : "arm946e-s";
             features = ndsThumb ? "+thumb-mode,+soft-float,+strict-align,-neon" : "+soft-float,+strict-align,-neon";
             options.FloatABIType = llvm::FloatABI::Soft;
             break;
