@@ -177,7 +177,7 @@ wasmtime serve -S cli -O pooling-allocator=n --dir .::/ MyApp.wasm
 
 - `-S cli` gives the component the interfaces of `wasi:cli`, which the C library uses.
 - `--dir` gives it a directory. The ASP.NET Core host fails to start when its content root, which is `/` by default, does not exist.
-- `-O pooling-allocator=n` turns off the pool that `wasmtime serve` allocates instances from. Its default limits are too low for an application with Razor components: 20,000 table elements and 1 MiB of metadata for an instance, where the smoke test needs 40,965 and 1.26 MiB. The options `pooling-table-elements` and `pooling-max-core-instance-size` raise them instead.
+- `-O pooling-allocator=n` turns off the pool that `wasmtime serve` allocates instances from. Every application needs it, also the one above, because the default limits of the pool are too low: 20,000 table elements and 1 MiB of metadata for an instance. Otherwise `wasmtime serve` stops with "does not fit in pooling allocator requirements". The application above needs 26,293 table elements, and the smoke test, which has Razor components, 40,965 and 1.26 MiB. To keep the pool, raise its limits instead: `-O pooling-table-elements=50000 -O pooling-max-core-instance-size=2097152`.
 - The runtime starts when the host creates an instance, and the first request of the instance runs `Main` until it has started the server. Requests that come in meanwhile wait for that. On preview 2, `wasmtime serve` creates an instance for each request by default, so nothing the application keeps in memory is there for the next one. On preview 3 it uses an instance for more requests, also at the same time, and stops it after a number of them or when it is idle: do not rely on either.
 - Use `await app.RunAsync()` rather than `app.Run()`, see [below](#apprun-on-wasi).
 - If `Main` fails or returns without starting the server, the component traps, and the host answers the request with an error.
@@ -234,7 +234,7 @@ What was protected with such a key is not valid after a restart or in another in
   ```
 
   ```
-  wasmtime serve -S cli --dir keys::/keys --dir tmp::/tmp app.wasm
+  wasmtime serve -S cli -O pooling-allocator=n --dir keys::/keys --dir tmp::/tmp app.wasm
   ```
 
   ASP.NET Core writes a key to a temporary file first, so `/tmp` has to exist as well. Without `PersistKeysToFileSystem`, it uses `.aspnet/DataProtection-Keys` in the directory that `HOME` names, or in `/`, if it can create that.

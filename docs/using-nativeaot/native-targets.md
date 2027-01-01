@@ -82,9 +82,16 @@ A complete project file:
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
 </Project>
+```
+
+And a `Program.cs`:
+
+```csharp
+Console.WriteLine("Hello from LLVM");
 ```
 
 Publish it for the machine you are on:

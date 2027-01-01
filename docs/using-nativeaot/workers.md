@@ -7,6 +7,8 @@ An application published with `WasmCloudflareWorkers` runs as a Cloudflare Worke
 ```xml
 <PropertyGroup>
   <OutputType>Exe</OutputType>
+  <ImplicitUsings>enable</ImplicitUsings>
+  <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- For [JSExport]. -->
   <DotNetJsApi>true</DotNetJsApi>
   <WasmCloudflareWorkers>true</WasmCloudflareWorkers>
 </PropertyGroup>
@@ -17,13 +19,17 @@ An application published with `WasmCloudflareWorkers` runs as a Cloudflare Worke
 
 `WasmCloudflareWorkers` turns on the size defaults described in [Reducing the download size of browser apps](browser-size.md#cloudflare-workers): invariant globalization and time zones, wasm-opt, and no native debug information. The application must be single-threaded and started through the JS runtime (`DotNetJsApi`).
 
-The methods the Worker calls are `[JSExport]` methods:
+The methods the Worker calls are `[JSExport]` methods. The application also needs a `Main`, which can be empty:
 
 ```csharp
+using System.Runtime.InteropServices.JavaScript;
+
 internal static partial class Handler
 {
     [JSExport]
     internal static async Task<string> HandleAsync(string url) => $"Hello from {url}";
+
+    private static void Main() { }
 }
 ```
 
