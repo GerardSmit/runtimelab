@@ -4607,8 +4607,9 @@ GenTree* Compiler::impXplatIntrinsic(NamedIntrinsic        intrinsic,
             op1 = impSIMDPopStack();
 
 #ifdef TARGET_LLVM
-            // NAOT-LLVM: Preserve the permission to fuse this operation on PowerPC.
-            if (simdBaseType == TYP_FLOAT && m_llvm->SupportsVectorFmaEstimate())
+            // NAOT-LLVM: Preserve the permission to fuse this operation on PowerPC and on x86 with FMA.
+            if ((simdBaseType == TYP_FLOAT && m_llvm->SupportsVectorFmaEstimate()) ||
+                m_llvm->SupportsX86FmaEstimate(simdBaseType))
             {
                 retNode = gtNewSimdHWIntrinsicNode(retType, op1, op2, op3, intrinsic, simdBaseType, simdSize);
                 break;
