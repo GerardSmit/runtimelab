@@ -51,6 +51,7 @@ PocketHLE was made for games, and differs from Windows CE in ways that matter to
 | `2-errors` | `GetLastError` and `CeGenRandom` |
 | `3-memory` | `VirtualAlloc` and the 32 MB of a process |
 | `4-files` | Opening, cutting and removing files, and their times |
+| `5-date` | The current date |
 
 A test that passes there shows that the program follows the documentation as we read it. It does not show that it works on a device. These are the largest gaps:
 
