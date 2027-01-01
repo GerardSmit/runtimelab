@@ -36,6 +36,8 @@
 
   <PropertyGroup>
     <DefineConstants>SYSTEM_PRIVATE_CORELIB;$(DefineConstants)</DefineConstants>
+    <!-- NAOT-LLVM: linux-armv6 is built as "arm"; this makes RuntimeInformation report Armv6. -->
+    <DefineConstants Condition="'$(TargetRid)' == 'linux-armv6'">$(DefineConstants);TARGET_ARMV6</DefineConstants>
     <SkipCommonResourcesIncludes>true</SkipCommonResourcesIncludes>
     <FeatureNativeAot>true</FeatureNativeAot>
     <RuntimeBasePath>..\..\Runtime.Base\src\</RuntimeBasePath>

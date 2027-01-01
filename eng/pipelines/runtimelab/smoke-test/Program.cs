@@ -135,7 +135,7 @@ internal static class Program
             CheckThunkGrowth();
             // The LLVM code generation model must not leak WebAssembly into the target's description.
             Architecture architecture = RuntimeInformation.ProcessArchitecture;
-            Check(architecture != Architecture.Wasm && IntPtr.Size == (architecture is Architecture.X86 or Architecture.Arm ? 4 : 8), "native LLVM targets report their real architecture");
+            Check(architecture != Architecture.Wasm && IntPtr.Size == (architecture is Architecture.X86 or Architecture.Arm or Architecture.Armv6 ? 4 : 8), "native LLVM targets report their real architecture");
 #endif
             int resolutions = 0;
             NativeLibrary.SetDllImportResolver(typeof(Program).Assembly, (name, _, _) =>
