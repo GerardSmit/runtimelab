@@ -28,6 +28,7 @@ class InstructionTests(unittest.TestCase):
         self.check("error", "nds", "e730f211", "@", "<UNDEFINED> instruction: 0xe730f211")
         self.check("error", "vita", "fbb1 f0f2", "udiv")
         self.check("error", "nds-service", "e16f0f11", "clz")
+        self.check("error", "wince", "e1c800d0", "ldrd", "r0, [r8]")
         self.check("instruction", "nds", "e16f0f11", "clz")
         self.check("error", "horizon", "f2220844", "vadd.i32", "q0, q1, q2")
         self.check("instruction", "vita", "f2220844", "vadd.i32", "q0, q1, q2")

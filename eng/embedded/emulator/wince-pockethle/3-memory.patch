@@ -1,0 +1,179 @@
+Makes VirtualAlloc and the address space of a process as limited as on Windows CE 4 and 5.
+
+- A call with no address, 2 MB or more, MEM_RESERVE and PAGE_NOACCESS reserves addresses in the area that all processes
+  share, at a multiple of 64 KB. That is the documented condition up to Windows CE 5; any other call takes its addresses
+  from the 32 MB of the process. PocketHLE took them from its heap, without the alignment to a page.
+- A page of such a reservation faults until it is committed, and is zero after it was committed again. PocketHLE ignored
+  the difference, so a program that forgot to commit worked. A decommitted page gets 0xdd here, where a device faults.
+- The program, its DLLs, the stacks and the heaps have 32 MB together, the documented size of a process slot. PocketHLE
+  gave 64 MB to the heap alone. The 4 MB for the program and the 4 MB for the DLLs are an assumption.
+
+Still different from a device: the area for large reservations is 224 MB here and not shared with other programs.
+
+diff --git a/crates/pocket-kernel/src/lib.rs b/crates/pocket-kernel/src/lib.rs
+index 7a98b30..baa200b 100644
+--- a/crates/pocket-kernel/src/lib.rs
++++ b/crates/pocket-kernel/src/lib.rs
+@@ -1087,6 +1087,10 @@ pub struct KernelState {
+     pub semaphores: HashMap<u32, SemaphoreObject>,
+     /// Index of the thread whose register context is currently active.
+     pub current_thread: usize,
++    /// The end of the last reservation in the area that the processes share, and its pages: true
++    /// while committed, false after a decommit.
++    pub shared_area_end: u32,
++    pub shared_pages: HashMap<u32, bool>,
+     /// What `GetLastError` returns.
+     pub last_error: u32,
+     /// Where the search for the next worker starts, so that all of them get a turn.
+@@ -1343,6 +1347,8 @@ pub struct GuestThread {
+     pub parameter: u32,
+     pub stack_top: u32,
+     pub stack_size: u32,
++    /// What the stack takes of the 32 MB of the process.
++    pub reserved_stack: u32,
+     pub exit_va: u32,
+     pub resume_pc: u32,
+     pub handle: u32,
+@@ -1386,6 +1392,7 @@ impl GuestThread {
+             parameter,
+             stack_top,
+             stack_size,
++            reserved_stack: stack_size,
+             exit_va,
+             resume_pc,
+             handle,
+@@ -2278,6 +2285,8 @@ impl Process {
+                 key_repeat_cursor: 0,
+                 should_stop: false,
+                 tls_slots_used: 0,
++                shared_area_end: 0x4200_0000,
++                shared_pages: HashMap::new(),
+                 last_error: 0,
+                 next_thread: 0,
+                 critical_sections: HashMap::new(),
+diff --git a/crates/pocket-winceapi/src/coredll.rs b/crates/pocket-winceapi/src/coredll.rs
+index 5e2c688..a85de93 100644
+--- a/crates/pocket-winceapi/src/coredll.rs
++++ b/crates/pocket-winceapi/src/coredll.rs
+@@ -396,7 +396,7 @@ pub fn register(d: &mut WinCeDispatcher) {
+     d.register_handler(dll, "GetProcessHeap", get_process_heap);
+     d.register_handler(dll, "FlushInstructionCache", flush_instruction_cache);
+     d.register_handler(dll, "VirtualAlloc", virtual_alloc);
+-    d.register_constant(dll, "VirtualFree", 1, one_returning);
++    d.register_handler(dll, "VirtualFree", virtual_free);
+     d.register_handler(dll, "qsort", qsort);
+     d.register_handler(dll, "malloc", malloc);
+     d.register_handler(dll, "calloc", calloc);
+@@ -6975,10 +6975,75 @@ fn flush_instruction_cache(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, Ker
+     Ok(DispatchOutcome::ReturnedR0(1))
+ }
+ 
++/// Up to Windows CE 5 the program, its DLLs, the stacks and the heaps share the 32 MB slot of the
++/// process. Assumes 4 MB for the program and 4 MB for the DLLs.
++fn slot_has_room(ctx: &CallCtx<'_>, size: u32) -> bool {
++    let heap = ctx.kernel.heap.size() - ctx.kernel.heap.free_bytes();
++    let stacks: u32 = ctx
++        .kernel
++        .threads
++        .iter()
++        .filter(|thread| !thread.finished)
++        .map(|thread| thread.reserved_stack)
++        .sum();
++    let main_stack = 0x0010_0000;
++    let used = heap + stacks + main_stack + 0x0080_0000;
++    used.checked_add(size).is_some_and(|total| total <= 0x0200_0000)
++}
++
++/// Commits or decommits pages of a large reservation. Pages that were never committed are not
++/// mapped, so that a program that forgets it stops, and a decommitted page loses its content.
++fn commit_shared_pages(
++    ctx: &mut CallCtx<'_>,
++    addr: u32,
++    size: u32,
++    commit: bool,
++) -> Result<(), KernelError> {
++    let mut page = addr & !0xfff;
++    while page < addr + size {
++        match ctx.kernel.shared_pages.insert(page, commit) {
++            None if commit => ctx.cpu.map_region(
++                page,
++                0x1000,
++                pocket_cpu::Prot::READ | pocket_cpu::Prot::WRITE,
++            )?,
++            None => {
++                ctx.kernel.shared_pages.remove(&page);
++            }
++            Some(old) if old != commit => {
++                ctx.cpu.write_mem(page, &[if commit { 0 } else { 0xdd }; 0x1000])?;
++            }
++            _ => {}
++        }
++        page += 0x1000;
++    }
++    Ok(())
++}
++
++fn virtual_free(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    let addr = ctx.arg_u32(0)?;
++    let size = ctx.arg_u32(1)?;
++    if (0x4200_0000..ctx.kernel.shared_area_end).contains(&addr) {
++        commit_shared_pages(ctx, addr, size, false)?;
++    }
++    Ok(DispatchOutcome::ReturnedR0(1))
++}
++
+ fn virtual_alloc(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+     // VirtualAlloc(LPVOID addr, SIZE_T size, DWORD type, DWORD protect)
+     let addr = ctx.arg_u32(0)?;
+     let size = ctx.arg_u32(1)?;
++    let kind = ctx.arg_u32(2)?;
++    let protect = ctx.arg_u32(3)?;
++    let end = ctx.kernel.shared_area_end;
++    if addr == 0 && kind == 0x2000 && protect == 1 && size >= 0x0020_0000 && size < 0x5000_0000 - end {
++        ctx.kernel.shared_area_end = (end + size + 0xffff) & !0xffff;
++        return Ok(DispatchOutcome::ReturnedR0(end));
++    }
++    if (0x4200_0000..end).contains(&addr) {
++        commit_shared_pages(ctx, addr, size, true)?;
++        return Ok(DispatchOutcome::ReturnedR0(addr));
++    }
+ 
+     // The reserve/commit split does not exist here: a reservation is
+     // already backed by real heap memory. So a commit naming an address
+@@ -7033,6 +7098,10 @@ fn realloc(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+ /// `LocalSize` / `_msize` / `do_free` / `do_realloc` can recover it
+ /// later without trusting guest memory.
+ fn do_alloc(ctx: &mut CallCtx<'_>, size: u32) -> Result<DispatchOutcome, KernelError> {
++    if !slot_has_room(ctx, size) {
++        log::warn!("the 32 MB of the process are full; alloc({size}) failed");
++        return Ok(DispatchOutcome::ReturnedR0(0));
++    }
+     let user_ptr = match ctx.kernel.heap.alloc(size) {
+         Some(p) => p,
+         None => {
+@@ -12455,6 +12524,17 @@ fn create_thread(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError>
+         return Ok(DispatchOutcome::ReturnedR0(0));
+     }
+ 
++    // Without STACK_SIZE_PARAM_IS_A_RESERVATION the size is that of the linker, 1 MB by default.
++    let reserved_stack = if creation_flags & 0x0001_0000 != 0 {
++        (stack_size + 0xffff) & !0xffff
++    } else {
++        0x0010_0000
++    };
++    if !slot_has_room(ctx, reserved_stack) {
++        log::warn!("the 32 MB of the process are full; CreateThread failed");
++        return Ok(DispatchOutcome::ReturnedR0(0));
++    }
++
+     let thread_index = ctx.kernel.threads.len();
+     let stack_top = 0x6200_0000u32.saturating_sub(thread_index as u32 * 0x0011_0000);
+     let exit_va = THREAD_EXIT_TRAMPOLINE_BASE.saturating_sub(thread_index as u32 * 0x100);
+@@ -12512,6 +12592,7 @@ fn create_thread(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError>
+         entry, parameter, stack_top, stack_size, exit_va, resume_pc, handle, saved_regs,
+     );
+     thread.id = thread_id;
++    thread.reserved_stack = reserved_stack;
+     // `lpThreadId` is not optional in practice: a game that opens a
+     // waveOut device with `CALLBACK_THREAD` passes the id it read back
+     // here, and leaving the caller's variable untouched made it ask the

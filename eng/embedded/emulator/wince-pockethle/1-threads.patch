@@ -1,0 +1,256 @@
+Gives PocketHLE the threads that Windows CE has, as far as a program that waits can tell.
+
+PocketHLE switches threads only in calls that wait, and had room for one thread besides the main one.
+
+- The stacks no longer overlap: a second CreateThread always failed.
+- Every thread has its own slots of TlsAlloc. Windows CE documents them as one value per thread, and keeps the address of
+  the slots of the current thread at the start of its page at 0xffffc800 (PUserKData, lpvTls in kfuncs.h).
+- The threads take turns. The first one that could run got every turn.
+- A thread that returned is finished, so that a wait for its handle ends, as documented for WaitForSingleObject.
+- EnterCriticalSection, TryEnterCriticalSection and LeaveCriticalSection lock, recursively for the owner, as documented.
+
+Still different from a device: the system never interrupts a thread, and priorities have no effect.
+
+diff --git a/crates/pocket-kernel/src/lib.rs b/crates/pocket-kernel/src/lib.rs
+index 24f4f3a..c591166 100644
+--- a/crates/pocket-kernel/src/lib.rs
++++ b/crates/pocket-kernel/src/lib.rs
+@@ -1087,6 +1087,10 @@ pub struct KernelState {
+     pub semaphores: HashMap<u32, SemaphoreObject>,
+     /// Index of the thread whose register context is currently active.
+     pub current_thread: usize,
++    /// Where the search for the next worker starts, so that all of them get a turn.
++    pub next_thread: usize,
++    /// The owner (see `current_thread`) and the depth of each entered critical section.
++    pub critical_sections: HashMap<u32, (usize, u32)>,
+     /// Current state of the Pocket PC virtual keys.
+     pub pressed_keys: [bool; 256],
+     /// Latest host stylus position in guest screen coordinates, read by `GetCursorPos`.
+@@ -2272,6 +2276,8 @@ impl Process {
+                 key_repeat_cursor: 0,
+                 should_stop: false,
+                 tls_slots_used: 0,
++                next_thread: 0,
++                critical_sections: HashMap::new(),
+                 vector_iter_stack: Vec::new(),
+                 qsort_frames: HashMap::new(),
+                 strtok_pos: 0,
+@@ -2664,9 +2670,11 @@ pub fn run_main_loop_with_hook(
+                                 *value,
+                             )?;
+                         }
++                        process.state.threads[thread_index].finished = true;
+                         process.state.current_thread = 0;
+                         pc = thread.resume_pc;
+                     }
++                    cpu.write_mem(USER_KDATA_STRUCT_VA, &USER_KDATA_TLS_ARRAY_VA.to_le_bytes())?;
+                     log::debug!(
+                         "guest thread {} returned; resuming main at 0x{:08x}",
+                         thread_index,
+diff --git a/crates/pocket-winceapi/src/coredll.rs b/crates/pocket-winceapi/src/coredll.rs
+index b283998..180d51a 100644
+--- a/crates/pocket-winceapi/src/coredll.rs
++++ b/crates/pocket-winceapi/src/coredll.rs
+@@ -37,7 +37,7 @@ use pocket_kernel::{
+     KernelError, KernelState, LoadedModule, ModalDialog, QsortFrame, VectorIterFrame,
+     WaveCallbackKind, DEFAULT_STACK_TOP, FAKE_CURRENT_PROCESS_HANDLE, FAKE_CURRENT_THREAD_HANDLE,
+     HSS_MODULE_HANDLE, MODULE_REGION_END, MODULE_REGION_STRIDE, PROCESS_INSTANCE_HANDLE,
+-    SLOT_ALIAS_BASE, SYNTHETIC_FRAMEBUFFER_BASE, THREAD_EXIT_TRAMPOLINE_BASE, TLS_SLOT_COUNT,
++    SLOT_ALIAS_BASE, USER_KDATA_STRUCT_VA, SYNTHETIC_FRAMEBUFFER_BASE, THREAD_EXIT_TRAMPOLINE_BASE, TLS_SLOT_COUNT,
+     USER_KDATA_TLS_ARRAY_VA,
+ };
+ use pocket_pe::{ResourceEntry, ResourceKey};
+@@ -769,8 +769,9 @@ pub fn register(d: &mut WinCeDispatcher) {
+     d.register_handler(dll, "WaitForSingleObject", wait_for_single_object);
+     d.register_constant(dll, "InitializeCriticalSection", 0, zero_returning);
+     d.register_constant(dll, "DeleteCriticalSection", 0, zero_returning);
+-    d.register_constant(dll, "EnterCriticalSection", 0, zero_returning);
+-    d.register_constant(dll, "LeaveCriticalSection", 0, zero_returning);
++    d.register_handler(dll, "EnterCriticalSection", enter_critical_section);
++    d.register_handler(dll, "LeaveCriticalSection", leave_critical_section);
++    d.register_handler(dll, "TryEnterCriticalSection", try_enter_critical_section);
+     d.register_handler(dll, "GetCurrentThreadId", get_current_thread_id);
+     d.register_handler(dll, "GetCurrentProcessId", get_current_thread_id);
+     d.register_handler(dll, "GetCurrentProcess", get_current_process);
+@@ -2054,7 +2055,7 @@ fn park_worker_at(
+         // see the field's doc.
+         thread.parked_in_pump = resume_at.is_some();
+     }
+-    ctx.kernel.current_thread = 0;
++    switch_thread(ctx, 0)?;
+     let Some(main_regs) = main_regs else {
+         return Ok(None);
+     };
+@@ -2070,6 +2071,79 @@ fn park_worker_at(
+ /// the main thread into the middle of its startup path with dead
+ /// registers. Bejeweled's watchdog thread made that corruption visible
+ /// (`r4` came back as `2` and the game faulted).
++/// The first worker that can run, starting after the one that ran last.
++fn next_worker(ctx: &mut CallCtx<'_>, parked_in_pump: bool) -> Option<usize> {
++    let count = ctx.kernel.threads.len();
++    let start = ctx.kernel.next_thread;
++    let index = (0..count).map(|i| (start + i) % count).find(|&i| {
++        let thread = &ctx.kernel.threads[i];
++        thread.worker_saved
++            && thread.started
++            && !thread.finished
++            && (parked_in_pump || !thread.parked_in_pump)
++    })?;
++    ctx.kernel.next_thread = index + 1;
++    Some(index)
++}
++
++/// Makes a thread the current one. Each thread has its own TLS array: that of a worker is in the page above its stack.
++fn switch_thread(ctx: &mut CallCtx<'_>, current: usize) -> Result<(), KernelError> {
++    ctx.kernel.current_thread = current;
++    let array = match current {
++        0 => USER_KDATA_TLS_ARRAY_VA,
++        n => ctx.kernel.threads[n - 1].stack_top + 0x100,
++    };
++    ctx.cpu.write_mem(USER_KDATA_STRUCT_VA, &array.to_le_bytes())?;
++    Ok(())
++}
++
++fn tls_slot_va(ctx: &mut CallCtx<'_>, slot: u32) -> Result<u32, KernelError> {
++    let b = ctx.cpu.read_mem(USER_KDATA_STRUCT_VA, 4)?;
++    Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]) + slot * 4)
++}
++
++/// Takes a critical section if it is free or belongs to the current thread already.
++fn take_critical_section(ctx: &mut CallCtx<'_>, address: u32) -> bool {
++    let current = ctx.kernel.current_thread;
++    let entry = ctx.kernel.critical_sections.entry(address).or_insert((current, 0));
++    if entry.0 != current {
++        return false;
++    }
++    entry.1 += 1;
++    true
++}
++
++fn enter_critical_section(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    let address = ctx.arg_u32(0)?;
++    if take_critical_section(ctx, address) {
++        return Ok(DispatchOutcome::ReturnedR0(0));
++    }
++    if let Some(outcome) = park_worker_and_reevaluate(ctx)? {
++        return Ok(outcome);
++    }
++    if let Some(outcome) = resume_worker_reenter_from(ctx, true)? {
++        return Ok(outcome);
++    }
++    Ok(DispatchOutcome::ReturnedR0(0))
++}
++
++fn try_enter_critical_section(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    let address = ctx.arg_u32(0)?;
++    let taken = take_critical_section(ctx, address);
++    Ok(DispatchOutcome::ReturnedR0(taken as u32))
++}
++
++fn leave_critical_section(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    let address = ctx.arg_u32(0)?;
++    if let Some(entry) = ctx.kernel.critical_sections.get_mut(&address) {
++        entry.1 -= 1;
++        if entry.1 == 0 {
++            ctx.kernel.critical_sections.remove(&address);
++        }
++    }
++    Ok(DispatchOutcome::ReturnedR0(0))
++}
++
+ fn resume_worker(
+     ctx: &mut CallCtx<'_>,
+     return_r0: u32,
+@@ -2077,12 +2151,7 @@ fn resume_worker(
+     if ctx.kernel.current_thread != 0 {
+         return Ok(None);
+     }
+-    let Some(thread_index) = ctx
+-        .kernel
+-        .threads
+-        .iter()
+-        .position(|thread| thread.worker_saved && thread.started && !thread.finished)
+-    else {
++    let Some(thread_index) = next_worker(ctx, true) else {
+         return Ok(None);
+     };
+     resume_worker_at(ctx, thread_index, return_r0)
+@@ -2115,7 +2184,7 @@ fn resume_worker_at(
+         thread.parked_in_pump = false;
+     }
+     write_guest_regs(ctx.cpu, &worker_regs)?;
+-    ctx.kernel.current_thread = thread_index + 1;
++    switch_thread(ctx, thread_index + 1)?;
+     log::debug!(
+         "scheduling worker thread {} at 0x{:08x}",
+         thread_index,
+@@ -2155,21 +2224,20 @@ fn resume_worker_at(
+ /// their own thunk, find the same empty queue, and park again — an
+ /// infinite thunk-to-thunk bounce that never executes guest code.
+ fn resume_worker_reenter(ctx: &mut CallCtx<'_>) -> Result<Option<DispatchOutcome>, KernelError> {
++    resume_worker_reenter_from(ctx, false)
++}
++
++fn resume_worker_reenter_from(
++    ctx: &mut CallCtx<'_>,
++    parked_in_pump: bool,
++) -> Result<Option<DispatchOutcome>, KernelError> {
+     if ctx.kernel.current_thread != 0 {
+         return Ok(None);
+     }
+-    let Some((thread_index, worker_regs)) = ctx
+-        .kernel
+-        .threads
+-        .iter()
+-        .enumerate()
+-        .find(|(_, thread)| {
+-            thread.worker_saved && thread.started && !thread.finished && !thread.parked_in_pump
+-        })
+-        .map(|(index, thread)| (index, thread.worker_regs))
+-    else {
++    let Some(thread_index) = next_worker(ctx, parked_in_pump) else {
+         return Ok(None);
+     };
++    let worker_regs = ctx.kernel.threads[thread_index].worker_regs;
+     let mut main_regs = read_guest_regs(ctx.cpu)?;
+     // Re-enter the *same* blocking call when the worker yields back.
+     // R0..R3 keep the original arguments (the MSG pointer most of all).
+@@ -2181,7 +2249,7 @@ fn resume_worker_reenter(ctx: &mut CallCtx<'_>) -> Result<Option<DispatchOutcome
+         thread.parked_in_pump = false;
+     }
+     write_guest_regs(ctx.cpu, &worker_regs)?;
+-    ctx.kernel.current_thread = thread_index + 1;
++    switch_thread(ctx, thread_index + 1)?;
+     log::debug!(
+         "scheduling worker thread {} at 0x{:08x} from a blocking wait",
+         thread_index,
+@@ -12347,7 +12415,7 @@ fn create_thread(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError>
+     }
+ 
+     let thread_index = ctx.kernel.threads.len();
+-    let stack_top = 0x6200_0000u32.saturating_sub(thread_index as u32 * 0x0010_0000);
++    let stack_top = 0x6200_0000u32.saturating_sub(thread_index as u32 * 0x0011_0000);
+     let exit_va = THREAD_EXIT_TRAMPOLINE_BASE.saturating_sub(thread_index as u32 * 0x100);
+     let resume_pc = ctx.cpu.read_reg(ArmReg::Lr)?;
+     let mut saved_regs = [0u32; 17];
+@@ -13364,7 +13432,8 @@ fn tls_get_value(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError>
+     if slot >= TLS_SLOT_COUNT {
+         return Ok(DispatchOutcome::ReturnedR0(0));
+     }
+-    let bytes = ctx.cpu.read_mem(USER_KDATA_TLS_ARRAY_VA + slot * 4, 4)?;
++    let slot_va = tls_slot_va(ctx, slot)?;
++    let bytes = ctx.cpu.read_mem(slot_va, 4)?;
+     let v = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+     Ok(DispatchOutcome::ReturnedR0(v))
+ }
+@@ -13377,8 +13446,8 @@ fn tls_set_value(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError>
+     if slot >= TLS_SLOT_COUNT {
+         return Ok(DispatchOutcome::ReturnedR0(0));
+     }
+-    ctx.cpu
+-        .write_mem(USER_KDATA_TLS_ARRAY_VA + slot * 4, &value.to_le_bytes())?;
++    let slot_va = tls_slot_va(ctx, slot)?;
++    ctx.cpu.write_mem(slot_va, &value.to_le_bytes())?;
+     Ok(DispatchOutcome::ReturnedR0(1))
+ }
+ 

@@ -21,6 +21,8 @@ ARM, MIPS, PPC = 40, 8, 20
 PROFILES = {
     "nds-service": (ARM, "arm-none-eabi-objdump", "-m", "armv4t"),
     "nds": (ARM, "arm-none-eabi-objdump", "-m", "armv5te"),
+    # ARMv4T, but the disassembler only names LDRD and STRD, the likely mistakes, when it knows ARMv5TE.
+    "wince": (ARM, "arm-none-eabi-objdump", "-m", "armv5te"),
     "horizon": (ARM, "arm-none-eabi-objdump", "-m", "armv6k"),
     "vita": (ARM, "arm-vita-eabi-objdump", "-m", "armv7"),
     # Needs the mapping symbols: publish the app with StripSymbols=false.
@@ -42,9 +44,9 @@ def arm_issue(target, raw, op, args):
         return "integer divide"
     if raw.startswith(("fb9", "fbb")) and re.fullmatch(r"fb[9b]. f.f.", raw):
         return "Thumb integer divide"
-    if target == "nds-service" and op.startswith(("blx", "clz", "pld", "ldrd", "strd", "qadd", "qsub")):
+    if target in ("nds-service", "wince") and op.startswith(("blx", "clz", "pld", "ldrd", "strd", "qadd", "qsub")):
         return "requires ARMv5 or later"
-    if target.startswith("nds") and op.startswith(("ldrex", "strex", "movw", "movt", "dmb", "dsb", "isb",
+    if target.startswith(("nds", "wince")) and op.startswith(("ldrex", "strex", "movw", "movt", "dmb", "dsb", "isb",
                                                  "rev", "rbit", "ubfx", "sbfx", "bfi", "bfc", "cps", "it")):
         return "requires ARMv6 or later"
     if target != "vita" and op.endswith(".w"):
@@ -54,7 +56,7 @@ def arm_issue(target, raw, op, args):
     if target != "vita" and op.startswith(("ldc", "stc")) and re.match(r"p?1,", args):
         return "unsupported coprocessor 1 (WMMX)"
     if op.startswith(("v", "fldm", "fstm")):
-        if target.startswith("nds"):
+        if target.startswith(("nds", "wince")):
             return "VFP/NEON"
         if op.startswith(("vfma", "vfms", "vfnm", "vrint", "vmaxnm", "vminnm")):
             return "requires VFPv4 or later"
