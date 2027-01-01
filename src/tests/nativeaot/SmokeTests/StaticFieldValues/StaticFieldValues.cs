@@ -304,6 +304,9 @@ public static unsafe class StaticFieldValues
     [MethodImpl(MethodImplOptions.NoInlining)] private static Vector128<int> Int128Ops(int x, int y) => Vector128.Create(x) + Vector128.Create(y, x, y, 7);
     [MethodImpl(MethodImplOptions.NoInlining)] private static Vector<double> VectorOps(double x, double y) => new Vector<double>(x) * new Vector<double>(y);
     [MethodImpl(MethodImplOptions.NoInlining)] private static double VectorSum(double x, double y) => Vector.Sum(new Vector<double>(x) * new Vector<double>(y));
+    [MethodImpl(MethodImplOptions.NoInlining)] private static double VectorDot(double x, double y) => Vector.Dot(new Vector<double>(x), new Vector<double>(y));
+    [MethodImpl(MethodImplOptions.NoInlining)] private static T VectorSum<T>(T x) => Vector.Sum(new Vector<T>(x));
+    [MethodImpl(MethodImplOptions.NoInlining)] private static float Vector128Sum(float x, float y) => Vector128.Sum(Vector128.Create(x, y, y, x));
     [MethodImpl(MethodImplOptions.NoInlining)] private static Vector4 Vector4Ops(float x, float y) => new Vector4(x) * y + new Vector4(1, 2, 3, x);
     [MethodImpl(MethodImplOptions.NoInlining)] private static int Counts(uint x) => BitOperations.PopCount(x) * 1000 + BitOperations.LeadingZeroCount(x) * 100 + BitOperations.TrailingZeroCount(x);
     [MethodImpl(MethodImplOptions.NoInlining)] private static double MaxMin(double x, double y) => Math.Max(x, y) - Math.Min(y, x);
@@ -321,6 +324,10 @@ public static unsafe class StaticFieldValues
     private static class Int128Vector { public static readonly Vector128<int> A = Int128Ops(-5, int.MaxValue); }
     private static class DoubleVector { public static readonly Vector<double> A = VectorOps(-1.5, 0.1); }
     private static class DoubleSum { public static readonly double A = VectorSum(1.5, -2), NegativeZero = VectorSum(-0.0, 1); }
+    private static class DoubleDot { public static readonly double NegativeZero = VectorDot(-0.0, 1); }
+    private static class FloatSum { public static readonly float NegativeZero = VectorSum(-0f), Rounded = VectorSum(0.1f); }
+    private static class FloatSum128 { public static readonly float NegativeZero = Vector128Sum(-0f, -0f), Rounded = Vector128Sum(1e8f, 3); }
+    private static class IntSum { public static readonly int A = VectorSum(int.MaxValue); }
     private static class FloatVector4 { public static readonly Vector4 A = Vector4Ops(1.5f, -2); }
     private static class BitCounts { public static readonly int A = Counts(0x00F0_F000); }
     private static class MaxMinValues { public static readonly double A = MaxMin(double.NaN, 1), B = MaxMin(-0.0, 0.0); }
@@ -330,11 +337,13 @@ public static unsafe class StaticFieldValues
         Check(typeof(Int128Vector), "A", in Int128Vector.A, Int128Vector.A, Int128Ops(Input(-5), Input(int.MaxValue)), evaluated: false);
         Check(typeof(DoubleVector), "A", in DoubleVector.A, DoubleVector.A, VectorOps(Input(-1.5), Input(0.1)), evaluated: false);
         Check(typeof(DoubleSum), "A", in DoubleSum.A, DoubleSum.A, VectorSum(Input(1.5), Input(-2.0)), evaluated: false);
-        // TODO-LLVM: on win-x86, ILC evaluates the managed body of "Vector.Sum", which loses the sign. See issue #783.
-        if (RuntimeInformation.ProcessArchitecture != Architecture.X86)
-        {
-            Check(typeof(DoubleSum), "NegativeZero", in DoubleSum.NegativeZero, DoubleSum.NegativeZero, VectorSum(Input(-0.0), Input(1.0)), evaluated: false);
-        }
+        Check(typeof(DoubleSum), "NegativeZero", in DoubleSum.NegativeZero, DoubleSum.NegativeZero, VectorSum(Input(-0.0), Input(1.0)), evaluated: false);
+        Check(typeof(DoubleDot), "NegativeZero", in DoubleDot.NegativeZero, DoubleDot.NegativeZero, VectorDot(Input(-0.0), Input(1.0)), evaluated: false);
+        Check(typeof(FloatSum), "NegativeZero", in FloatSum.NegativeZero, FloatSum.NegativeZero, VectorSum(Input(-0f)), evaluated: false);
+        Check(typeof(FloatSum), "Rounded", in FloatSum.Rounded, FloatSum.Rounded, VectorSum(Input(0.1f)), evaluated: false);
+        Check(typeof(FloatSum128), "NegativeZero", in FloatSum128.NegativeZero, FloatSum128.NegativeZero, Vector128Sum(Input(-0f), Input(-0f)), evaluated: false);
+        Check(typeof(FloatSum128), "Rounded", in FloatSum128.Rounded, FloatSum128.Rounded, Vector128Sum(Input(1e8f), Input(3f)), evaluated: false);
+        Check(typeof(IntSum), "A", in IntSum.A, IntSum.A, VectorSum(Input(int.MaxValue)), evaluated: false);
         Check(typeof(FloatVector4), "A", in FloatVector4.A, FloatVector4.A, Vector4Ops(Input(1.5f), Input(-2f)), evaluated: false);
         Check(typeof(BitCounts), "A", in BitCounts.A, BitCounts.A, Counts(Input(0x00F0_F000u)), evaluated: false);
         Check(typeof(X86Crc32), "A", in X86Crc32.A, X86Crc32.A, Crc32(Input(0u), Input(5u)), evaluated: false);
