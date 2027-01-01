@@ -13,7 +13,7 @@ emulator_tests=(Hello PackageSmoke)
 # For check-picture.py: the window shows the screen of the TV in another size.
 export EMULATOR_SCREEN_LINES=720
 # The Debian packages that the AppImage needs from the system, and the virtual X server.
-emulator_packages=(xvfb xauth libbluetooth3 libegl1 libgl1 libgl1-mesa-dri libgtk-3-0 libpulse0 libsecret-1-0
+emulator_packages=(xvfb xauth libbluetooth3 libegl1 libgl1 libgl1-mesa-dri libgtk-3-0 libopengl0 libpulse0 libsecret-1-0
     libusb-1.0-0 libvulkan1 mesa-vulkan-drivers)
 
 # Downloads and unpacks the emulator into emulator_dir, unless it is there already.
