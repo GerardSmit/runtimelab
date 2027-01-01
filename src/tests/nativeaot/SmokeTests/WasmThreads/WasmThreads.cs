@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -371,6 +372,13 @@ public static partial class Program
     // the write barrier records the store for the GC to revisit (write watch).
     private static bool BackgroundGCWhileOtherThreadsWrite()
     {
+        // 32-bit ARM Linux has no write watch, and with that no background GC, as in the NativeAOT compiler of .NET.
+        if (RuntimeInformation.ProcessArchitecture is Architecture.Arm or Architecture.Armv6 && !OperatingSystem.IsWindows())
+        {
+            Console.WriteLine("  Skipped: there is no background GC");
+            return true;
+        }
+
         if (GCSettings.LatencyMode != GCLatencyMode.Interactive)
         {
             Console.WriteLine($"  Concurrent GC is off: {GCSettings.LatencyMode}");

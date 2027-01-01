@@ -1,10 +1,12 @@
 # Build the native dependencies and run the smoke tests of a native target (win-x64, win-x86, linux-x64, ...)
 # with the published LLVM compiler. The target architecture defaults to the host's.
 # The compiler of the host targets x86 too, so for win-x86 build it first, then the target runtime and libraries with "-a x86".
+# "-Arch armv6" cross-builds for linux-armv6 against the sysroot "-Sysroot" and runs the tests in QEMU as an ARM1176.
 [CmdletBinding()]
 param(
     [string]$Config = "Release",
-    [string]$Arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+    [string]$Arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant(),
+    [string]$Sysroot = $env:ROOTFS_DIR
 )
 $ErrorActionPreference = 'Stop'
 $RepoRoot = [IO.Path]::GetFullPath('../../..', $PSScriptRoot)
@@ -17,12 +19,40 @@ $Script = $IsWindows ? 'cmd' : 'sh'
 # cmd.exe splits arguments at "=", so build.cmd takes the value of a CMake define as the next argument; build.sh takes one argument.
 $SmokeTestsDefine = $IsWindows ? @('-DCLR_CMAKE_NATIVEAOT_LLVM_SMOKE_TESTS', 'ON') : @('-DCLR_CMAKE_NATIVEAOT_LLVM_SMOKE_TESTS=ON')
 
+# linux-armv6 is the "arm" architecture with another runtime identifier (see the builds of the runtime).
+$IsArmV6 = $Arch -eq 'armv6'
+$CrossNativeOptions = @()
+$CrossOptions = @()
+$Runner = @()
+if ($IsArmV6)
+{
+    $Arch = 'arm'
+    $env:ROOTFS_DIR = $Sysroot
+    $CrossNativeOptions = @('cross')
+    $SmokeTestsDefine += 'cmakeargs', '-DCLR_ARM_ARCH=armv6'
+    # The libraries have the runtime identifier linux-armv6, which the SDK of .NET has no NativeAOT compiler for. So the
+    # tests keep linux-arm, and "src/tests/Directory.Build.targets" gives them the target of ARMv6.
+    $CrossOptions = @('-p:TargetRid=linux-armv6', '-p:RuntimeIdentifier=linux-arm', "-p:SysRoot=$Sysroot", '-p:LinkerFlavor=lld')
+    $Runner = @('qemu-arm-static')
+    # In variables, so that the processes that a test starts get the CPU and the sysroot too (through binfmt_misc).
+    $env:QEMU_CPU = 'arm1176'
+    $env:QEMU_LD_PREFIX = $Sysroot
+    # For the tests that depend on what QEMU does not emulate.
+    $env:NAOT_LLVM_TEST_QEMU_ARMV6 = '1'
+}
+
+# Runs a test application, in QEMU when it is for another processor.
+function Invoke-TestApplication([string]$Path)
+{
+    if ($Runner) { & $Runner[0] $Path } else { & $Path }
+}
+
 Push-Location $RepoRoot
 try
 {
     $ToolDir = "$RepoRoot/artifacts/bin/coreclr/$OS.$HostArch.$Config/ilc-published/"
     $TestDir = "$RepoRoot/artifacts/tests/coreclr/$OS.$Arch.$Config/nativeaot/SmokeTests"
-    & "./src/tests/build.$Script" nativeaot $Config $Arch skipmanaged skipgeneratelayout tree nativeaot cmakeargs @SmokeTestsDefine /p:NativeCodeGen=llvm
+    & "./src/tests/build.$Script" nativeaot $Config $Arch @CrossNativeOptions skipmanaged skipgeneratelayout tree nativeaot cmakeargs @SmokeTestsDefine /p:NativeCodeGen=llvm
     if ($LASTEXITCODE) { throw 'Building native test dependencies failed' }
 
     function Test-NativeProject([string]$Project, [string[]]$BuildOptions = @(), [int]$Copies = 1)
@@ -33,7 +63,7 @@ try
         Write-Host "Testing $Project $BuildOptions"
         & "./dotnet.$Script" build "src/tests/nativeaot/SmokeTests/$Path.csproj" -c $Config -t:BuildNativeAot `
             -p:NativeCodeGen=llvm -p:TestBuildMode=nativeaot "-p:TargetArchitecture=$Arch" "-p:TargetOS=$OS" "-p:LibrariesConfiguration=$Config" `
-            "-p:IlcToolsPath=$ToolDir" -p:IlcUseEnvironmentalTools=false -p:IlcMaxLlvmModuleCount=8 @BuildOptions
+            "-p:IlcToolsPath=$ToolDir" -p:IlcUseEnvironmentalTools=false -p:IlcMaxLlvmModuleCount=8 @CrossOptions @BuildOptions
         if ($LASTEXITCODE) { throw "Building $Project failed" }
 
         if ($Name -eq 'SharedLibrary')
@@ -46,7 +76,7 @@ try
         {
             if ($Copies -eq 1)
             {
-                & "./native/$Name$ExeExt"
+                Invoke-TestApplication "./native/$Name$ExeExt"
                 if ($LASTEXITCODE -ne 100) { throw "$Project exited with $LASTEXITCODE (expected 100)" }
             }
             else
@@ -55,7 +85,9 @@ try
                 $Runs = foreach ($Copy in 1..$Copies)
                 {
                     $Log = "$TestDir/$Path/native/$Name.$Copy.log"
-                    $Process = Start-Process "./native/$Name$ExeExt" -WorkingDirectory "$TestDir/$Path" -NoNewWindow -PassThru `
+                    $Command = $Runner + "./native/$Name$ExeExt"
+                    $Arguments = $Command.Count -gt 1 ? @{ ArgumentList = $Command[1..($Command.Count - 1)] } : @{}
+                    $Process = Start-Process $Command[0] @Arguments -WorkingDirectory "$TestDir/$Path" -NoNewWindow -PassThru `
                         -RedirectStandardOutput $Log -RedirectStandardError "$Log.err"
                     $null = $Process.Handle # Keeps the exit code available after the process ends.
                     @{ Process = $Process; Log = $Log }

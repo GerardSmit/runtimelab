@@ -1057,6 +1057,16 @@ jobs:
         with:
           fetch-depth: 1
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: ilc-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the compiler
+        run: tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
+
       # The same clang builds the runtime and compiles the applications of the tests.
       - name: Install clang matching the JIT's LLVM bitcode version
         run: ./eng/pipelines/runtimelab/install-native-llvm-tools.sh
@@ -1103,6 +1113,10 @@ jobs:
           ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Arch armv6 -Config $env:BUILD_CONFIG -PackagesPath packages
           ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Arch armv6 -Config $env:BUILD_CONFIG -PackagesPath packages -Test runtime-async-test -AppConfig Debug
           ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Arch armv6 -Config $env:BUILD_CONFIG -PackagesPath packages -Test runtime-async-test -AppConfig Release -GcStress
+
+      - name: Run the native LLVM smoke tests in QEMU
+        shell: pwsh
+        run: ./eng/pipelines/runtimelab/test-native.ps1 -Arch armv6 -Config $env:BUILD_CONFIG
 
       - name: Upload the runtime package
         uses: actions/upload-artifact@v4
