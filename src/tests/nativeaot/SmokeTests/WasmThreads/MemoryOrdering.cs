@@ -181,6 +181,14 @@ public static unsafe partial class Program
     // unlike the other tests of ordering, this one also fails there when an optimizer removes the fences of the module.
     private static bool MemoryBarrierOrdersStoreAndLoad()
     {
+        // TODO-LLVM: "test-native.ps1 -Arch armv6" runs this in QEMU, which does nothing for the memory barrier of ARMv6 (a
+        // CP15 write), so the host reorders the accesses; remove once QEMU emulates it. See issue #873.
+        if (Environment.GetEnvironmentVariable("NAOT_LLVM_TEST_QEMU_ARMV6") == "1")
+        {
+            Console.WriteLine("  Skipped in QEMU, which has no ARMv6 memory barrier");
+            return true;
+        }
+
         const int MaxRounds = 300_000;
         const int MaxMilliseconds = 1000; // Rounds are slow when there are more threads than processors.
         const int Stride = 64; // Each value has a cache line of its own.
