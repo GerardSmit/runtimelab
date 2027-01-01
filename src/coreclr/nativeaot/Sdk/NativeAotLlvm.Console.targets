@@ -250,6 +250,10 @@
       <_ConsolePackage>@(ResolvedTargetILCompilerPack->'%(PackageDirectory)')</_ConsolePackage>
       <_ConsolePackage>$(_ConsolePackage.Replace('\', '/'))</_ConsolePackage>
       <_ConsoleRuntime>$(_ConsolePackage)/sdk/</_ConsoleRuntime>
+      <!-- For work on the runtime or the compiler: a build of them in place of the ones of the packages. -->
+      <_ConsoleRuntime Condition="'$(NativeAotLlvmConsoleRuntimePath)' != ''">$(NativeAotLlvmConsoleRuntimePath.Replace('\', '/').TrimEnd('/'))/</_ConsoleRuntime>
+      <_ConsoleIlc>$(NativeAotLlvmConsoleIlcPath)</_ConsoleIlc>
+      <_ConsoleIlc Condition="'$(_ConsoleIlc)' == ''">$(_ConsoleHostPackage)/tools/ilc$(_ConsoleExeExt)</_ConsoleIlc>
     </PropertyGroup>
     <Error Code="NAOTLLVM026" Condition="'$(_ConsoleHostPackage)' == '' or !Exists('$(_ConsoleRuntime)libRuntime.Llvm.a')"
            Text="The packages with the compiler and the runtime for '$(RuntimeIdentifier)' were not restored." />
@@ -289,7 +293,8 @@
       <_ConsoleIlcArg Include="--initassembly:System.Private.CoreLib;--initassembly:System.Private.TypeLoader;--initassembly:System.Private.Reflection.Execution" />
       <_ConsoleIlcArg Include="--initassembly:System.Private.StackTraceMetadata" Condition="'$(NativeAotLlvmConsole)' != 'nds'" />
       <_ConsoleIlcArg Include="--stacktracedata:none;--resourcekeys:System.Private.CoreLib" Condition="'$(StackTraceSupport)' == 'false'" />
-      <_ConsoleIlcArg Include="--stacktracedata:frames" Condition="'$(StackTraceSupport)' != 'false'" />
+      <_ConsoleIlcArg Include="--stacktracedata:frames" Condition="'$(StackTraceSupport)' != 'false' and '$(StackTraceLineNumberSupport)' != 'true'" />
+      <_ConsoleIlcArg Include="--stacktracedata:lines" Condition="'$(StackTraceSupport)' != 'false' and '$(StackTraceLineNumberSupport)' == 'true'" />
       <_ConsoleIlcArg Include="--Os" Condition="'$(OptimizationPreference)' != 'Speed'" />
       <_ConsoleIlcArg Include="--Ot" Condition="'$(OptimizationPreference)' == 'Speed'" />
       <_ConsoleIlcArg Include="--scanreflection;--resilient" />
@@ -308,9 +313,9 @@
   </Target>
 
   <Target Name="_CompileConsoleApp" DependsOnTargets="_WriteConsoleIlcResponseFile"
-          Inputs="@(IntermediateAssembly);@(_ConsoleReference);$(_ConsoleObj)app.ilc.rsp;$(_ConsoleHostPackage)/tools/ilc$(_ConsoleExeExt)" Outputs="$(_ConsoleObj)app.results.txt">
+          Inputs="@(IntermediateAssembly);@(_ConsoleReference);$(_ConsoleObj)app.ilc.rsp;$(_ConsoleIlc)" Outputs="$(_ConsoleObj)app.results.txt">
     <Message Text="Generating native code for the $(_ConsoleName)" Importance="high" />
-    <Exec Command="&quot;$(_ConsoleHostPackage)/tools/ilc&quot; @&quot;$(_ConsoleObj)app.ilc.rsp&quot;" />
+    <Exec Command="&quot;$(_ConsoleIlc)&quot; @&quot;$(_ConsoleObj)app.ilc.rsp&quot;" />
   </Target>
 
   <Target Name="_CompileConsoleNativeSources" DependsOnTargets="_ResolveConsolePackages">
@@ -341,11 +346,14 @@
           EnvironmentVariables="$(_ConsoleEnvironment)" Condition="'@(_ConsoleSource)' != ''" />
   </Target>
 
-  <Target Name="_LinkConsoleApp" DependsOnTargets="_CompileConsoleApp;_CompileConsoleNativeSources">
+  <!-- Apart from the link, so that a project can change the objects or add native sources in between. -->
+  <Target Name="_ReadConsoleObjects" DependsOnTargets="_CompileConsoleApp">
     <ReadLinesFromFile File="$(_ConsoleObj)app.results.txt">
       <Output TaskParameter="Lines" ItemName="_ConsoleObject" />
     </ReadLinesFromFile>
+  </Target>
 
+  <Target Name="_LinkConsoleApp" DependsOnTargets="_ReadConsoleObjects;_CompileConsoleNativeSources">
     <!-- The start of the runtime. The host has the "main" of the console, so the one of an application gets another name. -->
     <PropertyGroup>
       <_ConsoleStartup>$(_ConsoleRuntime)libbootstrapperdll.Llvm.o</_ConsoleStartup>
@@ -355,7 +363,7 @@
 
     <!-- Room for a larger program: the script of the SDK leaves memory below the area of the ARM7 unused. -->
     <WriteLinesToFile File="$(_ConsoleObj)ds9.ld" Lines="$([System.IO.File]::ReadAllText('$(_ConsoleSdkFile)').Replace('LENGTH = 0x27c000', 'LENGTH = 0x2bc000').Replace(';', '%3B'))"
-                      Overwrite="true" Condition="'$(NativeAotLlvmConsole)' == 'nds'" />
+                      Overwrite="true" Condition="'$(NativeAotLlvmConsole)' == 'nds' and '$(_ConsoleLinkerScriptWritten)' != 'true'" />
 
     <ItemGroup>
       <_ConsoleLinkArg Include="$(_ConsoleFlags) -o &quot;$(_ConsoleElf)&quot;" />
@@ -394,8 +402,11 @@
     </PropertyGroup>
     <Error Code="NAOTLLVM027" Condition="'$(_ConsoleIcon)' != '' and !Exists('$(_ConsoleIcon)')" Text="The icon '$(_ConsoleIcon)' does not exist." />
 
+    <PropertyGroup>
+      <_ConsoleNdstool Condition="'$(_ConsoleNdstool)' == ''">$(_ConsoleTools)ndstool</_ConsoleNdstool>
+    </PropertyGroup>
     <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'nds'">
-      <_ConsoleCommand Include="&quot;$(_ConsoleTools)ndstool&quot; -c &quot;$(_ConsoleOutput)&quot; -9 &quot;$(_ConsoleElf)&quot; -7 &quot;$(_ConsoleSdkRoot)/calico/bin/ds7_maine.elf&quot; -b &quot;$(_ConsoleIcon)&quot; &quot;$([MSBuild]::Escape($(_ConsoleBanner)))&quot;" />
+      <_ConsoleCommand Include="&quot;$(_ConsoleNdstool)&quot; -c &quot;$(_ConsoleOutput)&quot; -9 &quot;$(_ConsoleElf)&quot; -7 &quot;$(_ConsoleSdkRoot)/calico/bin/ds7_maine.elf&quot; -b &quot;$(_ConsoleIcon)&quot; &quot;$([MSBuild]::Escape($(_ConsoleBanner)))&quot; $(_ConsoleRomArguments)" />
     </ItemGroup>
     <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'horizon'">
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)smdhtool&quot; --create &quot;$(_ConsoleTitle)&quot; &quot;$(_ConsoleDescription)&quot; &quot;$(_ConsoleAuthor)&quot; &quot;$(_ConsoleIcon)&quot; &quot;$(_ConsoleObj)app.smdh&quot;" />

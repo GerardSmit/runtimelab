@@ -17,7 +17,7 @@ Nintendo DS (ARM9) is the first one. The examples below use it.
 | Compiler | `--codegenopt:LlvmMovableCode=1`, `--codegenopt:LlvmLazyLiterals=1` | |
 
 The DS backend operates on the ARMv5TE Thumb objects emitted by
-[compile.sh](../package-smoke/compile.sh). It reads banks.bin from the game's own NitroFS
+[Smoke.targets](../package-smoke/Smoke.targets). It reads banks.bin from the game's own NitroFS
 image (nds/overlays/storage.c) and enters bodies through ARM9 Thumb gates (nds/overlays/gate.S).
 
 ### Add a console
@@ -28,7 +28,7 @@ backend: the ELF machine, call and absolute relocations, `relocate`, `gate_bytes
 `COMMANDS` for the image checks. Write overlay-backend.h with the macros listed in
 [overlays.h](overlays.h), a storage reader implementing `overlay_read` and `overlay_fail`,
 and a gate stub that calls `overlay_enter` and `overlay_leave` around the body. Then link
-them in the console's branch of [link.sh](../package-smoke/link.sh) like the DS does.
+them in the console's branch of [Overlays.targets](Overlays.targets) like the DS does.
 
 ### Per-console settings
 
@@ -44,41 +44,36 @@ The rules file can set every size. The ones it leaves out come from the console'
 | Allocation block for short literals | `OVERLAY_LITERAL_SLAB` | 2048 B |
 | Read cost estimate for prefetch | `OVERLAY_READ_COST`, `OVERLAY_COMPACT_COST` | 180 + bytes/7 and 600 + bytes/7 ticks |
 
-Set the variables of the same name for link.sh to override `OVERLAY_PREFETCH_BUDGET`,
+Set the variables of the same name when publishing to override `OVERLAY_PREFETCH_BUDGET`,
 `OVERLAY_LITERAL_PAGES` and `OVERLAY_LITERAL_SLAB` for one build.
 
 ## Run the custom collection test
 
 Use the [console test prerequisites](../package-smoke/README.md#build), Python 3.10 or later,
-a host C compiler and Bash. Set DEVKITPRO, SDK and ILC as for the other DS package tests.
-Use an output directory dedicated to this test. From the repository root run
+a host C compiler and Bash. Set DEVKITPRO as for the other DS package tests.
+From the repository root run
 
 ```bash
 ov="$PWD/eng/embedded/overlays"
 smoke="$PWD/eng/embedded/package-smoke"
+packages=/path/to/packages
 python3 -B "$ov/test/test_planner.py"
 export OUT="$PWD/artifacts/package-smoke/nds-entities"
-mkdir -p "$OUT/src"
-cp "$ov/test/Entities.csproj" "$ov/test/Entities.cs" "$OUT/src/"
-dotnet build "$OUT/src/Entities.csproj" -c Release \
-  -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false
-bash "$smoke/compile.sh" nds "$OUT/src/bin/Release/net11.0/Entities.dll"
-python3 -B "$PWD/eng/embedded/nds/overlays/test/publish.py" "$OUT" -v
+bash "$smoke/publish.sh" nds "$packages" Entities
+python3 -B "$PWD/eng/embedded/nds/overlays/test/publish.py" "$OUT" "$packages" -v
 export OVERLAY_RULES="$ov/test/entities.json"
-OVERLAY_MODE=Plan bash "$smoke/link.sh" nds
-OVERLAY_MODE=Overlay bash "$smoke/link.sh" nds
+OVERLAY_MODE=Plan bash "$smoke/publish.sh" nds "$packages" Entities
+OVERLAY_MODE=Overlay bash "$smoke/publish.sh" nds "$packages" Entities
 ```
 
-With a runtime-only SDK supply the two reference sets as described in the package guide.
-Static is the default. Plan writes overlay-plan/plan.json and leaves the previous ROM alone.
-Overlay writes banks/plan.json, transformed copies of the input objects, a linked app.elf
-and a checked app.nds. Static and Overlay package into a temporary directory on the
-output filesystem. Both check the ARM9 bytes against the linked ELF and check the
-ARM7 range. Overlay also checks the NitroFS bank payload. Only a successful check
-replaces app.nds. Always check the exit status because a previous ROM survives
-failure and intermediate files such as app.elf may already have changed.
+Static is the default. Plan writes native/overlay-plan/plan.json and leaves the previous ROM
+alone. Overlay writes native/banks/plan.json, transformed copies of the input objects, a
+linked app.elf and a checked app.nds. Static and Overlay check the ARM9 bytes against the
+linked ELF and check the ARM7 range. Overlay also checks the NitroFS bank payload. Only a
+successful check replaces app.nds. Always check the exit status because a previous ROM
+survives failure and intermediate files such as app.elf may already have changed.
 
-The publish test uses temporary copies of the compiled Entities objects. It exercises
+The publish test publishes the Entities project of OUT again with other rules and settings. It exercises
 all [publish diagnostics](design.md#publish-failures), including a linker overflow,
 a failed packager and corrupt output. It does not need an emulator.
 
@@ -88,7 +83,7 @@ The enabled setting exercises the DLDI driver and FAT filesystem used by flashca
 
 The overlay host opens the ROM before preloading code. On a flashcart, launch it with
 a DLDI-capable menu. If the menu omits the filename, put `app.nds` in the microSD root.
-To use another name, set `NDS_ROM_FILENAME=Game.nds` before linking and copy the output
+To use another name, set `NDS_ROM_FILENAME=Game.nds` before publishing and copy the output
 to the card as `Game.nds`. This variable sets the fallback filename only. A matching
 launcher path takes priority. The console displays a storage error if the FAT volume,
 ROM header, NitroFS or `banks.bin` cannot be read. Use a fresh copy of the complete ROM.
@@ -109,8 +104,8 @@ The smoke test calls a custom visitor 64 times. Each visit uses three interface 
 python3 "$ov/test/generate.py" > "$OUT/src/Entities.cs"
 ```
 
-After a source change rebuild the DLL and rerun compile.sh. For a rules-only change rerun
-link.sh with the new OVERLAY_RULES. The large fixture uses ten consecutive types, which
+After a source change publish again. For a rules-only change publish with the new
+OVERLAY_RULES. The large fixture uses ten consecutive types, which
 pack together in the tested build. Other orderings can miss repeatedly even with the same
 number of live objects. Load counts are workload and compiler dependent.
 
@@ -201,7 +196,7 @@ read already in progress can still overrun. Measure `overlay_prefetched` and
 `overlay_prefetch_bytes` alongside demand loads and presentation intervals.
 An unavailable or incomplete hint never changes call eligibility.
 
-Set `NDS_WINDOW_KB` at link time to override the DS host's GC window in
+Set `NDS_WINDOW_KB` when publishing to override the DS host's GC window in
 4 KiB increments. Reducing the window by 96 KiB can fund twelve additional
 8 KiB slots plus a small increase in bookkeeping from the remaining budget.
 Adjust the rules' runtime reserve to include the new window, stack and native
@@ -211,18 +206,17 @@ The link checks cannot prove the game has enough space for live objects.
 ## Reduce memory at compile time
 
 Rebuild ILC and its LLVM32 JIT together. The switches below are optional. Set them
-when running compile.sh, then link the resulting objects with the same SDK.
+when publishing.
 
 ```bash
-EMBEDDED_STATIC_TYPES=ON OVERLAY_CODE=ON bash "$smoke/compile.sh" nds \
-  "$OUT/src/bin/Release/net11.0/Entities.dll"
+EMBEDDED_STATIC_TYPES=ON OVERLAY_CODE=ON bash "$smoke/publish.sh" nds "$packages" Entities
 ```
 
 * The implicit Stream.CopyTo buffer is a per-console setting,
   `NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE` in the console's toolchain file. The DS
   uses 8 KiB, even for short seekable streams; the other consoles keep the library's
   default. The SDK carries it as stream-buffers.xml. Set EMBEDDED_STREAM_COPY_BUFFER_SIZE
-  for compile.sh to use another size, or 0 for the default, in one build. Explicit buffer
+  when publishing to use another size, or 0 for the default, in one build. Explicit buffer
   sizes are unchanged. A small buffer reduces shared pool allocations for large copies at
   the cost of more reads.
 * EMBEDDED_STATIC_TYPES selects `--feature:Internal.Runtime.EmbeddedStaticTypes=true` with
@@ -254,8 +248,8 @@ To test both features, rebuild the Entities project above with
 
 ```bash
 EMBEDDED_STATIC_TYPES=ON EMBEDDED_INLINE_TYPE_CACHE=ON OVERLAY_LITERALS=ON \
-  bash "$smoke/compile.sh" nds "$OUT/src/bin/Release/net11.0/Entities.dll"
-OVERLAY_MODE=Overlay OVERLAY_RULES="$ov/test/entities.json" bash "$smoke/link.sh" nds
+OVERLAY_MODE=Overlay OVERLAY_RULES="$ov/test/entities.json" \
+  bash "$smoke/publish.sh" nds "$packages" Entities
 ```
 
 Expect result 100 after Unicode, embedded null, type and string identity checks.
@@ -346,8 +340,8 @@ Leave it unset for production. Capture a raw 4 MiB main RAM dump after a complet
 calls using an emulator and retain the matching banks directory. Then run
 
 ```bash
-python3 "$ov/planner.py" --target nds profile --out "$OUT/banks" capture.ram
-OVERLAY_RULES="$OUT/banks/profile.json" OVERLAY_MODE=Overlay bash "$smoke/link.sh" nds
+python3 "$ov/planner.py" --target nds profile --out "$OUT/native/banks" capture.ram
+OVERLAY_RULES="$OUT/native/banks/profile.json" OVERLAY_MODE=Overlay bash "$smoke/publish.sh" nds "$packages" Entities
 ```
 
 The decoder checks layout identity and balanced returns. A truncated trace is rejected.

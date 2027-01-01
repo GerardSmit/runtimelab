@@ -4,5 +4,5 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
-  <Import Project="../../EmbeddedProfile.targets" />
+  <Import Project="$(RepositoryRoot)eng/embedded/package-smoke/Smoke.targets" />
 </Project>

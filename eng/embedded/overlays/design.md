@@ -46,7 +46,7 @@ Make the host provide a versioned memory layout with physical ranges, alias info
 
 Check all of these independently.
 
-1. The initial ARM9 copy, including padding and initialized data, fits the boot region. The [smoke linker](../package-smoke/link.sh) uses 0x02004000 through 0x022c0000 exclusive, or 2,867,200 bytes. That is a host profile.
+1. The initial ARM9 copy, including padding and initialized data, fits the boot region. The [smoke linker](../package-smoke/Smoke.targets) uses 0x02004000 through 0x022c0000 exclusive, or 2,867,200 bytes. That is a host profile.
 2. Every runtime allocation range fits its allowed physical region at boot and during play. Reserve native and managed stacks including shadow stacks, a bounded heap, GC bookkeeping, engine and asset arenas, communication buffers, loader scratch, directory, entry stubs, metadata, resident code and data, zero-fill, overlay slots and margin. Include temporary source and destination when copying or decompressing. Charge overlapping lifetimes together.
 3. Each packed payload fits its slot after final linking, including alignment, branch veneers, literals, jump tables and local read-only data. Count uncompressed bytes in RAM. Verify storage offsets, lengths and the final package size separately.
 4. Production publishing requires a successful final link and validated package. A map from a failed link is a sizing estimate only.
@@ -218,7 +218,7 @@ Recompute the proof on every publish. A new scene that fits an existing mutually
 
 ## Implementation and acceptance
 
-1. **Budget checker.** Integrate with the DS packaging link, starting with [package smoke](../package-smoke/link.sh). Compare map, ELF and package against the host layout. Test exact fit, one-byte overflow, holes, BSS, alignment, shared ARM7 regions, aliases and boot copy. Fail on unresolved links.
+1. **Budget checker.** Integrate with the DS packaging link, starting with [package smoke](../package-smoke/Smoke.targets). Compare map, ELF and package against the host layout. Test exact fit, one-byte overflow, holes, BSS, alignment, shared ARM7 regions, aliases and boot copy. Fail on unresolved links.
 2. **Planner and verifier.** Test sibling reuse, nested banks, recursion, indirect class switches, default interface implementations, generic sharing, native reentry and unknown pointers. Compare small generated graphs against exhaustive assignments. Every accepted plan must pass an independent conflict and relocation audit. Ensure adding an unseen implementation triggers revalidation.
 3. **Runtime prototype.** Run the same managed scene tests with static and overlay builds. Alternate two different functions at the same address for 10,000 swaps, check deterministic output and zero residual pins. Test a three-level chain, same-bank recursion, exceptions through multiple wrappers, filters, finally, GC stress, delegates surviving replacement, synchronous and deferred continuations. Inject short reads, corrupt payloads and a pinned-slot request. Require controlled failures and no execution of stale bytes.
 4. **Hardware validation.** Verify on original DS hardware as well as an interpreter. Exercise real storage, instruction cache replacement, interrupts and audio. Compare cold and warm timings against the same static test when it fits. Require zero storage misses in declared no-I/O intervals and zero dropped events in acceptance traces.
