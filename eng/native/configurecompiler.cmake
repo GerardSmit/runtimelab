@@ -920,6 +920,12 @@ elseif(CLR_CMAKE_HOST_UNIX_ARM)
    endif(ARM_SOFTFP)
 endif()
 
+# NAOT-LLVM: "-cmakeargs -DCLR_ARM_ARCH=armv6" builds the linux-arm code for the ARM11 of linux-armv6, which has
+# neither Thumb-2 nor NEON. The options come after those of linux-arm, so that they replace them.
+if(CLR_CMAKE_HOST_UNIX_ARM AND CLR_ARM_ARCH STREQUAL armv6)
+   add_compile_options(-marm -march=armv6k -mtune=arm1176jzf-s -mfpu=vfp)
+endif()
+
 if(CLR_CMAKE_HOST_UNIX_ARMV6)
    add_compile_options(-mfpu=vfp)
    add_definitions(-DCLR_ARM_FPU_CAPABILITY=0x0)

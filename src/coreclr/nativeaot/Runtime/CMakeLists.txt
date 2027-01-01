@@ -450,8 +450,9 @@ convert_to_absolute_path(RUNTIME_SOURCES_ARCH_ASM ${RUNTIME_SOURCES_ARCH_ASM})
 convert_to_absolute_path(VXSORT_SOURCES ${VXSORT_SOURCES})
 convert_to_absolute_path(DUMMY_VXSORT_SOURCES ${DUMMY_VXSORT_SOURCES})
 
-# NAOT-LLVM: the embedded platforms only have the runtime for the LLVM backend.
-if(CLR_CMAKE_TARGET_EMBEDDED)
+# NAOT-LLVM: the embedded platforms and linux-armv6 only have the runtime for the LLVM backend. The assembly of the full
+# runtime is Thumb-2.
+if(CLR_CMAKE_TARGET_EMBEDDED OR CLR_ARM_ARCH STREQUAL armv6)
   add_subdirectory(Llvm)
 elseif(NOT CLR_CMAKE_TARGET_ARCH_WASM)
   add_subdirectory(Full)
