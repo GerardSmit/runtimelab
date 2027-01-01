@@ -23,6 +23,8 @@ emulator_install()
 emulator_run()
 {
     mkdir -p "$2/Config"
+    # Dolphin 5.0 writes files with broken names into the current directory.
+    cd "$2" || return
     printf '%s\n' '[Options]' 'WriteToConsole = True' 'WriteToFile = False' 'Verbosity = 4' \
         '[Logs]' 'OSREPORT = True' 'OSREPORT_HLE = True' > "$2/Config/Logger.ini"
     printf '%s\n' '[Interface]' 'ConfirmStop = False' 'UsePanicHandlers = False' '[Analytics]' 'PermissionAsked = True' \
