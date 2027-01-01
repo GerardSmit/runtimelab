@@ -74,9 +74,6 @@ concurrency:
 # The LLVM version of the clang that compiles the runtime, the one that the LLVM JIT is built with.
 env:
   LLVM_VERSION: 22
-  # The pspdev that publishes the app of the PSP.
-  PSPDEV_VERSION: v20261203
-  PSPDEV_SHA256: 31a0ce300f9d8551fb0687a6272459216015dbdfabc2ecbfddb1ac4ce1e7d6b0
 
 jobs:
   host-tests:
@@ -345,19 +342,9 @@ jobs:
         with:
           path: artifacts/emulator
           key: emulator-${{ matrix.os }}-${{ hashFiles(format('eng/embedded/emulator/{0}.sh', matrix.os)) }}
-      - name: Install pspdev and clang
+      - name: Install pspdev, clang and the virtual X server
         if: matrix.os == 'psp'
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/pspdev.tar.gz" \
-            "https://github.com/pspdev/pspdev/releases/download/$PSPDEV_VERSION/pspdev-ubuntu-latest-x86_64.tar.gz"
-          echo "$PSPDEV_SHA256  $RUNNER_TEMP/pspdev.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/pspdev.tar.gz" -C "$RUNNER_TEMP"
-          echo "PSPDEV=$RUNNER_TEMP/pspdev" >> "$GITHUB_ENV"
-          wget -qO "$RUNNER_TEMP/llvm.sh" https://apt.llvm.org/llvm.sh
-          sudo bash "$RUNNER_TEMP/llvm.sh" "$LLVM_VERSION"
-          sudo apt-get install -y --no-install-recommends "llvm-$LLVM_VERSION-dev"
-          echo "LLVM_BIN=/usr/lib/llvm-$LLVM_VERSION/bin" >> "$GITHUB_ENV"
+        run: eng/embedded/psp/ci-host.sh
       - name: Download the packages
         uses: actions/download-artifact@v4
         with:
@@ -388,7 +375,9 @@ jobs:
     if: ${{ !cancelled() && needs.packages.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    container: ${{ matrix.image }}
+    # As in the app job, the PSP has no container.
+    container:
+      image: ${{ matrix.os != 'psp' && matrix.image || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -403,6 +392,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install the emulator's system packages
+        if: matrix.os != 'psp'
         run: |
           source "eng/embedded/emulator/$OS_NAME.sh"
           apt-get update
@@ -412,6 +402,9 @@ jobs:
         with:
           path: artifacts/emulator
           key: emulator-${{ matrix.os }}-${{ hashFiles(format('eng/embedded/emulator/{0}.sh', matrix.os)) }}
+      - name: Install pspdev, clang and the virtual X server
+        if: matrix.os == 'psp'
+        run: eng/embedded/psp/ci-host.sh
       - name: Download the packages
         uses: actions/download-artifact@v4
         with:
