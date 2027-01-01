@@ -6,7 +6,7 @@ chosen method. LLVM optimizes away the wrapper and unused runtime plumbing.
 The build rejects remaining calls, globals and unresolved symbols.
 The kernel cannot allocate, throw or accept managed references.
 
-Use the [package smoke prerequisites](../../README.md) with LLVM tools on PATH,
+This compiles one method and no app, so it calls ILC itself. Use LLVM tools on PATH,
 ILC set to the console compiler and SDK set to the matching aotsdk directory.
 
 ~~~bash

@@ -24,6 +24,7 @@ uint32_t _nativeaot_memory_size = NATIVEAOT_MEMORY_SIZE;
 unsigned int __stacksize__ = NATIVEAOT_STACK_SIZE;
 #elif defined(CTR)
 #include <3ds.h>
+#include <sys/iosupport.h>
 unsigned int __stacksize__ = NATIVEAOT_STACK_SIZE;
 // The GC gets the memory that these two leave.
 u32 __ctru_heap_size = NATIVEAOT_HEAP_SIZE;
@@ -53,14 +54,30 @@ unsigned int _newlib_heap_size_user = NATIVEAOT_HEAP_SIZE;
 #endif
 #endif
 
-#if defined(DS)
-// Copy the standard output to the no$gba debug port as well, so that emulators can pass it to the PC. A DS ignores the
-// writes. libnds sends the standard error there already.
+#if defined(DS) || defined(CTR)
+// Copy the standard output to the debug output of the system as well, so that emulators can pass it to the PC. The
+// consoles ignore the writes. libnds sends the standard error there already, and libctru is told to.
 static const devoptab_t *screen;
 static devoptab_t screen_and_debug;
 static ssize_t write_screen_and_debug(struct _reent *r, void *fd, const char *text, size_t length)
 {
+#if defined(DS)
     nocashWrite(text, length);
+#else
+    // Each call is a line of its own in an emulator's log, and the standard output can come a character at a time.
+    static char line[256];
+    static size_t used;
+    for (size_t i = 0; i < length; i++)
+    {
+        if (text[i] != '\n')
+            line[used++] = text[i];
+        if (text[i] == '\n' || used == sizeof(line))
+        {
+            svcOutputDebugString(line, used);
+            used = 0;
+        }
+    }
+#endif
     return screen->write_r(r, fd, text, length);
 }
 #elif defined(WUT)
@@ -107,6 +124,11 @@ static void open_console(void)
 #elif defined(CTR)
     gfxInitDefault();
     consoleInit(GFX_TOP, NULL);
+    consoleDebugInit(debugDevice_SVC);
+    screen = devoptab_list[STD_OUT];
+    screen_and_debug = *screen;
+    screen_and_debug.write_r = write_screen_and_debug;
+    devoptab_list[STD_OUT] = &screen_and_debug;
 #elif defined(OGC)
     VIDEO_Init();
     PAD_Init();

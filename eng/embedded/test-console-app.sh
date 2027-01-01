@@ -76,14 +76,18 @@ publish()
 }
 
 test_app=eng/pipelines/runtimelab/smoke-test-console
+# The name of the console's platform in eng/embedded.
+os="$rid"
+if [[ $os == 3ds ]]; then os=horizon; fi
+
 publish own-host "$test_app" ConsoleSmokeTest -p:OwnHost=true
 publish app "$test_app" ConsoleSmokeTest
-if [[ -f "$repo/eng/embedded/emulator/$rid.sh" ]]; then
-    bash "$repo/eng/embedded/emulator/run.sh" "$rid" "$program"
+if [[ -f "$repo/eng/embedded/emulator/$os.sh" ]]; then
+    bash "$repo/eng/embedded/emulator/run.sh" "$os" "$program"
 fi
 
 publish game samples/ConsoleGame ConsoleGame
-if [[ -f "$repo/eng/embedded/emulator/$rid.sh" ]]; then
-    bash "$repo/eng/embedded/emulator/test-picture.sh" "$rid" "$program" "$work/pictures"
+if [[ -f "$repo/eng/embedded/emulator/$os.sh" ]]; then
+    bash "$repo/eng/embedded/emulator/test-picture.sh" "$os" "$program" "$work/pictures"
 fi
 echo "PASS the console apps for $rid"

@@ -67,15 +67,36 @@ bool Llvm::IsHorizon() const
 // be forwarded as it is, but a field of a packed struct or an under-aligned
 // local needs a fresh, aligned copy.
 //
-bool Llvm::MustCopyForwardedStructArg(GenTreeCall* call, LclVarDsc* varDsc, bool implicitByRef, target_ssize_t offset)
+bool Llvm::MustCopyForwardedStructArg(
+    GenTreeCall* call, CallArg* arg, LclVarDsc* varDsc, bool implicitByRef, target_ssize_t offset)
 {
     if (!IsHorizon() || call->IsUnmanaged())
     {
         return false;
     }
 
-    return (offset != 0) || (!implicitByRef && !varTypeIsStruct(varDsc->TypeGet())) ||
-           (varDsc->GetLayout()->GetAlignmentRequirement(_compiler) < TARGET_POINTER_SIZE);
+    if ((offset != 0) || (!implicitByRef && !varTypeIsStruct(varDsc->TypeGet())))
+    {
+        return true;
+    }
+
+    // A struct local has a layout of its own. An implicit byref parameter is a byref by now and a vector local has
+    // no layout either, so ask about the type that the call passes.
+    ClassLayout* layout;
+    if (!implicitByRef && varDsc->TypeIs(TYP_STRUCT))
+    {
+        layout = varDsc->GetLayout();
+    }
+    else if (arg->GetSignatureType() == TYP_STRUCT)
+    {
+        layout = _compiler->typGetObjLayout(arg->GetSignatureClassHandle());
+    }
+    else
+    {
+        return true;
+    }
+
+    return layout->GetAlignmentRequirement(_compiler) < TARGET_POINTER_SIZE;
 }
 
 using AllocaMap = JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, llvm::AllocaInst*>;

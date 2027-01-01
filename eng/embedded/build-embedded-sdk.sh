@@ -107,7 +107,7 @@ if [[ "$mode" != "--managed-only" ]]; then
   if [[ "$os" == nds ]]; then
     cp "$obj/embedded-threads.txt" "$sdk/"
   fi
-  # The ILC substitution for NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE, read by package-smoke/compile.sh.
+  # The ILC substitution for NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE, read by the console targets of the MSBuild SDK.
   rm -f "$sdk/stream-buffers.xml"
   if [[ -f "$obj/stream-buffers.xml" ]]; then
     cp "$obj/stream-buffers.xml" "$sdk/"

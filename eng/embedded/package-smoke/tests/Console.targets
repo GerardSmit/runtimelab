@@ -1,4 +1,6 @@
+<!-- For the NativeAOT smoke tests of src/tests/nativeaot, which publish.sh imports this into. -->
 <Project>
+  <Import Project="$(RepositoryRoot)eng/embedded/package-smoke/Smoke.targets" />
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Determinism'">
     <!-- The LLVM backend writes a set of objects. Select the multi-file comparison. -->
     <DefineConstants>$(DefineConstants);CODEGEN_WASM</DefineConstants>
@@ -20,6 +22,6 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'UnitTests'">
     <ProjectReference Remove="LlvmBlockAccess.IL.ilproj" />
-    <Reference Include="LlvmBlockAccess.IL" HintPath="$(ArtifactsPath)/LlvmBlockAccess.IL.dll" />
+    <Reference Include="LlvmBlockAccess.IL" HintPath="$(SmokeILAssembly)" />
   </ItemGroup>
 </Project>

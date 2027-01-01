@@ -165,16 +165,19 @@
         <_ConsoleSdkVariable>PSPDEV</_ConsoleSdkVariable>
         <_ConsoleSdkUrl>https://pspdev.github.io</_ConsoleSdkUrl>
         <_ConsoleTools>$(_ConsoleSdkRoot)/bin/</_ConsoleTools>
-        <_ConsoleEnvironment>PSPDEV=$(_ConsoleSdkRoot);PSP_O32=$(PSP_O32)</_ConsoleEnvironment>
+        <_ConsoleEnvironment>PSPDEV=$(_ConsoleSdkRoot);PSP_O32=$(_ConsolePspSysroot)</_ConsoleEnvironment>
         <_ConsoleArch>mipsel</_ConsoleArch>
         <_ConsoleGccPrefix>$(_ConsoleSdkRoot)/bin/psp-</_ConsoleGccPrefix>
         <!-- The libraries of pspdev have another calling convention than LLVM, so all code comes from the o32 sysroot. -->
-        <_ConsoleCompiler>$(PSP_O32)/bin/psp-o32-clang</_ConsoleCompiler>
-        <_ConsoleCxxCompiler>$(PSP_O32)/bin/psp-o32-clang++</_ConsoleCxxCompiler>
-        <_ConsoleLinker>$(PSP_O32)/bin/psp-o32-link</_ConsoleLinker>
-        <_ConsoleCompileFlags>-DSONY_PSP "-I$(PSP_O32)/psp/sdk/include"</_ConsoleCompileFlags>
-        <_ConsoleLinkFlags>"-specs=$(PSP_O32)/psp/lib/o32-prx.specs" "-Wl,-q,-T$(PSP_O32)/psp/sdk/lib/linkfile.prx" -Wl,-zmax-page-size=128</_ConsoleLinkFlags>
-        <_ConsoleLibraries>"$(PSP_O32)/psp/sdk/lib/prxexports.o" -lm</_ConsoleLibraries>
+        <!-- PSP_O32 is a sysroot of one's own. Without it, the build makes one from the libraries of the runtime package. -->
+        <_ConsolePspSysroot>$(PSP_O32)</_ConsolePspSysroot>
+        <_ConsolePspSysroot Condition="'$(PSP_O32)' == ''">$(_ConsoleObj)psp-o32</_ConsolePspSysroot>
+        <_ConsoleCompiler>$(_ConsolePspSysroot)/bin/psp-o32-clang</_ConsoleCompiler>
+        <_ConsoleCxxCompiler>$(_ConsolePspSysroot)/bin/psp-o32-clang++</_ConsoleCxxCompiler>
+        <_ConsoleLinker>$(_ConsolePspSysroot)/bin/psp-o32-link</_ConsoleLinker>
+        <_ConsoleCompileFlags>-DSONY_PSP "-I$(_ConsolePspSysroot)/psp/sdk/include"</_ConsoleCompileFlags>
+        <_ConsoleLinkFlags>"-specs=$(_ConsolePspSysroot)/psp/lib/o32-prx.specs" "-Wl,-q,-T$(_ConsolePspSysroot)/psp/sdk/lib/linkfile.prx" -Wl,-zmax-page-size=128</_ConsoleLinkFlags>
+        <_ConsoleLibraries>"$(_ConsolePspSysroot)/psp/sdk/lib/prxexports.o" -lm</_ConsoleLibraries>
         <_ConsoleOutputExt>.PBP</_ConsoleOutputExt>
         <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">262144</ConsoleStackSize>
         <ConsoleNativeHeapSize Condition="'$(ConsoleNativeHeapSize)' == ''">4194304</ConsoleNativeHeapSize>
@@ -212,8 +215,8 @@
            Text="The toolchain of the PSP does not run on Windows. Publish the app in WSL." />
     <Error Code="NAOTLLVM021" Condition="!Exists('$(_ConsoleSdkFile)') or !Exists('$(_ConsoleGccPrefix)gcc$(_ConsoleExeExt)')"
            Text="An app for the $(_ConsoleName) needs $(_ConsoleToolchain), which was not found in '$(_ConsoleSdkRoot)'. Install it ($(_ConsoleSdkUrl)$(_ConsoleSdkHint)) and set the environment variable $(_ConsoleSdkVariable) to its directory." />
-    <Error Code="NAOTLLVM022" Condition="'$(NativeAotLlvmConsole)' == 'psp' and !Exists('$(PSP_O32)/bin/psp-o32-clang')"
-           Text="An app for the PSP needs libraries that are built once with eng/embedded/psp/build-o32-sysroot.sh. Set the environment variable PSP_O32 to their directory. See docs/using-nativeaot/consoles.md." />
+    <Error Code="NAOTLLVM022" Condition="'$(NativeAotLlvmConsole)' == 'psp' and '$(PSP_O32)' != '' and !Exists('$(PSP_O32)/bin/psp-o32-clang')"
+           Text="PSP_O32 is set to '$(PSP_O32)', which has no sysroot. Unset it to use the libraries of the runtime package." />
     <Error Code="NAOTLLVM023" Condition="'$(NativeAotLlvmConsole)' == 'vita' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(ConsoleTitleId)', '^[A-Z]{4}[0-9]{5}$'))"
            Text="ConsoleTitleId has to be four capital letters and five digits, not '$(ConsoleTitleId)'." />
     <Error Code="NAOTLLVM024" Condition="'$(ConsoleDefaultHost)' != 'true' and '@(NativeSource)' == '' and '@(NativeLibrary)' == ''"
@@ -250,6 +253,10 @@
       <_ConsolePackage>@(ResolvedTargetILCompilerPack->'%(PackageDirectory)')</_ConsolePackage>
       <_ConsolePackage>$(_ConsolePackage.Replace('\', '/'))</_ConsolePackage>
       <_ConsoleRuntime>$(_ConsolePackage)/sdk/</_ConsoleRuntime>
+      <!-- For work on the runtime or the compiler: a build of them in place of the ones of the packages. -->
+      <_ConsoleRuntime Condition="'$(NativeAotLlvmConsoleRuntimePath)' != ''">$(NativeAotLlvmConsoleRuntimePath.Replace('\', '/').TrimEnd('/'))/</_ConsoleRuntime>
+      <_ConsoleIlc>$(NativeAotLlvmConsoleIlcPath)</_ConsoleIlc>
+      <_ConsoleIlc Condition="'$(_ConsoleIlc)' == ''">$(_ConsoleHostPackage)/tools/ilc$(_ConsoleExeExt)</_ConsoleIlc>
     </PropertyGroup>
     <Error Code="NAOTLLVM026" Condition="'$(_ConsoleHostPackage)' == '' or !Exists('$(_ConsoleRuntime)libRuntime.Llvm.a')"
            Text="The packages with the compiler and the runtime for '$(RuntimeIdentifier)' were not restored." />
@@ -289,7 +296,8 @@
       <_ConsoleIlcArg Include="--initassembly:System.Private.CoreLib;--initassembly:System.Private.TypeLoader;--initassembly:System.Private.Reflection.Execution" />
       <_ConsoleIlcArg Include="--initassembly:System.Private.StackTraceMetadata" Condition="'$(NativeAotLlvmConsole)' != 'nds'" />
       <_ConsoleIlcArg Include="--stacktracedata:none;--resourcekeys:System.Private.CoreLib" Condition="'$(StackTraceSupport)' == 'false'" />
-      <_ConsoleIlcArg Include="--stacktracedata:frames" Condition="'$(StackTraceSupport)' != 'false'" />
+      <_ConsoleIlcArg Include="--stacktracedata:frames" Condition="'$(StackTraceSupport)' != 'false' and '$(StackTraceLineNumberSupport)' != 'true'" />
+      <_ConsoleIlcArg Include="--stacktracedata:lines" Condition="'$(StackTraceSupport)' != 'false' and '$(StackTraceLineNumberSupport)' == 'true'" />
       <_ConsoleIlcArg Include="--Os" Condition="'$(OptimizationPreference)' != 'Speed'" />
       <_ConsoleIlcArg Include="--Ot" Condition="'$(OptimizationPreference)' == 'Speed'" />
       <_ConsoleIlcArg Include="--scanreflection;--resilient" />
@@ -308,12 +316,30 @@
   </Target>
 
   <Target Name="_CompileConsoleApp" DependsOnTargets="_WriteConsoleIlcResponseFile"
-          Inputs="@(IntermediateAssembly);@(_ConsoleReference);$(_ConsoleObj)app.ilc.rsp;$(_ConsoleHostPackage)/tools/ilc$(_ConsoleExeExt)" Outputs="$(_ConsoleObj)app.results.txt">
+          Inputs="@(IntermediateAssembly);@(_ConsoleReference);$(_ConsoleObj)app.ilc.rsp;$(_ConsoleIlc)" Outputs="$(_ConsoleObj)app.results.txt">
     <Message Text="Generating native code for the $(_ConsoleName)" Importance="high" />
-    <Exec Command="&quot;$(_ConsoleHostPackage)/tools/ilc&quot; @&quot;$(_ConsoleObj)app.ilc.rsp&quot;" />
+    <Exec Command="&quot;$(_ConsoleIlc)&quot; @&quot;$(_ConsoleObj)app.ilc.rsp&quot;" />
   </Target>
 
-  <Target Name="_CompileConsoleNativeSources" DependsOnTargets="_ResolveConsolePackages">
+  <!-- The libraries of the runtime package, with the tools for this machine: the wrappers of clang, the pass plugin that
+       they load and psp-prxgen. -->
+  <Target Name="_MakeConsolePspSysroot" DependsOnTargets="_ResolveConsolePackages" Condition="'$(NativeAotLlvmConsole)' == 'psp' and '$(PSP_O32)' == ''"
+          Inputs="$(_ConsoleRuntime)o32/build-o32-sysroot.sh" Outputs="$(_ConsolePspSysroot)/.made">
+    <Error Code="NAOTLLVM022" Condition="!Exists('$(_ConsoleRuntime)o32/psp')"
+           Text="The runtime package has no libraries of the PSP. Build them with eng/embedded/psp/build-o32-sysroot.sh and set the environment variable PSP_O32 to their directory. See docs/using-nativeaot/consoles.md." />
+    <Error Code="NAOTLLVM032" Condition="$(_ConsolePspSysroot.Contains(' '))"
+           Text="The PSP tools can't use a path with spaces: '$(_ConsolePspSysroot)'. Move the project, or set BaseIntermediateOutputPath to a directory without spaces." />
+    <ItemGroup>
+      <_ConsolePspFile Include="$(_ConsoleRuntime)o32/psp/**/*" />
+    </ItemGroup>
+    <RemoveDir Directories="$(_ConsolePspSysroot)" />
+    <Copy SourceFiles="@(_ConsolePspFile)" DestinationFiles="@(_ConsolePspFile->'$(_ConsolePspSysroot)/psp/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Exec Command="bash &quot;$(_ConsoleRuntime)o32/build-o32-sysroot.sh&quot; &quot;$(_ConsolePspSysroot)&quot; plugin wrappers selftest prxgen specs"
+          EnvironmentVariables="PSPDEV=$(_ConsoleSdkRoot)" />
+    <Touch Files="$(_ConsolePspSysroot)/.made" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="_CompileConsoleNativeSources" DependsOnTargets="_ResolveConsolePackages;_MakeConsolePspSysroot">
     <ItemGroup>
       <_ConsoleDefine Include="NATIVEAOT_CONSOLE=1" />
       <_ConsoleDefine Include="NATIVEAOT_MEMORY_SIZE=$(ConsoleMemorySize)" Condition="'$(ConsoleMemorySize)' != ''" />
@@ -341,11 +367,14 @@
           EnvironmentVariables="$(_ConsoleEnvironment)" Condition="'@(_ConsoleSource)' != ''" />
   </Target>
 
-  <Target Name="_LinkConsoleApp" DependsOnTargets="_CompileConsoleApp;_CompileConsoleNativeSources">
+  <!-- Apart from the link, so that a project can change the objects or add native sources in between. -->
+  <Target Name="_ReadConsoleObjects" DependsOnTargets="_CompileConsoleApp">
     <ReadLinesFromFile File="$(_ConsoleObj)app.results.txt">
       <Output TaskParameter="Lines" ItemName="_ConsoleObject" />
     </ReadLinesFromFile>
+  </Target>
 
+  <Target Name="_LinkConsoleApp" DependsOnTargets="_ReadConsoleObjects;_CompileConsoleNativeSources">
     <!-- The start of the runtime. The host has the "main" of the console, so the one of an application gets another name. -->
     <PropertyGroup>
       <_ConsoleStartup>$(_ConsoleRuntime)libbootstrapperdll.Llvm.o</_ConsoleStartup>
@@ -355,7 +384,7 @@
 
     <!-- Room for a larger program: the script of the SDK leaves memory below the area of the ARM7 unused. -->
     <WriteLinesToFile File="$(_ConsoleObj)ds9.ld" Lines="$([System.IO.File]::ReadAllText('$(_ConsoleSdkFile)').Replace('LENGTH = 0x27c000', 'LENGTH = 0x2bc000').Replace(';', '%3B'))"
-                      Overwrite="true" Condition="'$(NativeAotLlvmConsole)' == 'nds'" />
+                      Overwrite="true" Condition="'$(NativeAotLlvmConsole)' == 'nds' and '$(_ConsoleLinkerScriptWritten)' != 'true'" />
 
     <ItemGroup>
       <_ConsoleLinkArg Include="$(_ConsoleFlags) -o &quot;$(_ConsoleElf)&quot;" />
@@ -394,8 +423,11 @@
     </PropertyGroup>
     <Error Code="NAOTLLVM027" Condition="'$(_ConsoleIcon)' != '' and !Exists('$(_ConsoleIcon)')" Text="The icon '$(_ConsoleIcon)' does not exist." />
 
+    <PropertyGroup>
+      <_ConsoleNdstool Condition="'$(_ConsoleNdstool)' == ''">$(_ConsoleTools)ndstool</_ConsoleNdstool>
+    </PropertyGroup>
     <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'nds'">
-      <_ConsoleCommand Include="&quot;$(_ConsoleTools)ndstool&quot; -c &quot;$(_ConsoleOutput)&quot; -9 &quot;$(_ConsoleElf)&quot; -7 &quot;$(_ConsoleSdkRoot)/calico/bin/ds7_maine.elf&quot; -b &quot;$(_ConsoleIcon)&quot; &quot;$([MSBuild]::Escape($(_ConsoleBanner)))&quot;" />
+      <_ConsoleCommand Include="&quot;$(_ConsoleNdstool)&quot; -c &quot;$(_ConsoleOutput)&quot; -9 &quot;$(_ConsoleElf)&quot; -7 &quot;$(_ConsoleSdkRoot)/calico/bin/ds7_maine.elf&quot; -b &quot;$(_ConsoleIcon)&quot; &quot;$([MSBuild]::Escape($(_ConsoleBanner)))&quot; $(_ConsoleRomArguments)" />
     </ItemGroup>
     <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'horizon'">
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)smdhtool&quot; --create &quot;$(_ConsoleTitle)&quot; &quot;$(_ConsoleDescription)&quot; &quot;$(_ConsoleAuthor)&quot; &quot;$(_ConsoleIcon)&quot; &quot;$(_ConsoleObj)app.smdh&quot;" />
@@ -411,7 +443,7 @@
     </ItemGroup>
     <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'psp'">
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)psp-fixup-imports&quot; &quot;$(_ConsoleElf)&quot;" />
-      <_ConsoleCommand Include="&quot;$(PSP_O32)/bin/psp-prxgen&quot; &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleObj)app.prx&quot;" />
+      <_ConsoleCommand Include="&quot;$(_ConsolePspSysroot)/bin/psp-prxgen&quot; &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleObj)app.prx&quot;" />
       <!-- MEMSIZE: the memory of the later models. -->
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)mksfoex&quot; -d MEMSIZE=1 &quot;$(_ConsoleTitle)&quot; &quot;$(_ConsoleSfo)&quot;" />
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)pack-pbp&quot; &quot;$(_ConsoleOutput)&quot; &quot;$(_ConsoleSfo)&quot; &quot;$([MSBuild]::ValueOrDefault('$(_ConsoleIcon)', 'NULL'))&quot; NULL NULL NULL NULL &quot;$(_ConsoleObj)app.prx&quot; NULL" />

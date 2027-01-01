@@ -1051,7 +1051,8 @@ public:
     void* GetArrayInitializationData(CORINFO_FIELD_HANDLE field, unsigned size, unsigned elementSize);
     bool IsUnsupportedPInvokeCallConv(CorInfoCallConvExtension callConv) const;
     bool IsHorizon() const;
-    bool MustCopyForwardedStructArg(GenTreeCall* call, LclVarDsc* varDsc, bool implicitByRef, target_ssize_t offset);
+    bool MustCopyForwardedStructArg(
+        GenTreeCall* call, CallArg* arg, LclVarDsc* varDsc, bool implicitByRef, target_ssize_t offset);
     bool IsMustTailCandidate(GenTreeCall* call);
     bool IsLlvmIntrinsic(NamedIntrinsic intrinsicName) const;
 
