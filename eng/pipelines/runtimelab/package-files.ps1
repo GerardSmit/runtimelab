@@ -2,6 +2,12 @@
 $RepositoryUrl = "https://github.com/GerardSmit/runtimelab"
 $Notice = "This is not an official Microsoft package."
 
+# nuget.org refuses a package with a license expression but without this URL for it, which "dotnet pack" adds itself.
+function Get-LicenseUrl([string]$License)
+{
+    return "https://licenses.nuget.org/$($License.Replace(' ', '%20'))"
+}
+
 function Add-Entry([IO.Compression.ZipArchive]$Archive, [string]$Name, [string]$Text)
 {
     $Writer = [IO.StreamWriter]::new($Archive.CreateEntry($Name).Open(), [Text.UTF8Encoding]::new($false))
@@ -37,6 +43,7 @@ $Overrides
     <version>$Version</version>
     <authors>Gerard Smit</authors>
     <license type="expression">$License</license>
+    <licenseUrl>$(Get-LicenseUrl $License)</licenseUrl>
     <projectUrl>$RepositoryUrl</projectUrl>
     <description>$Description $Notice</description>
     $Extra

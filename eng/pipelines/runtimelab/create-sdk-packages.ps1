@@ -79,6 +79,9 @@ function ConvertTo-NewNuspec([string]$Text, [string]$Id)
         $Node = $Metadata.SelectSingleNode("*[local-name()='$Name']")
         if ($Node) { $Metadata.RemoveChild($Node) | Out-Null }
     }
+    $LicenseUrl = $Nuspec.CreateElement("licenseUrl", $Metadata.NamespaceURI)
+    $LicenseUrl.InnerText = Get-LicenseUrl $Metadata.license.InnerText
+    $Metadata.InsertAfter($LicenseUrl, $Metadata.SelectSingleNode("*[local-name()='license']")) | Out-Null
     $Metadata.id = $Id
     $Metadata.authors = "Gerard Smit"
     $Metadata.projectUrl = $RepositoryUrl
