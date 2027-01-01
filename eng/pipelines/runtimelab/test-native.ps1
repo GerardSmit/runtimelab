@@ -1,7 +1,8 @@
 # Build the native dependencies and run the smoke tests of a native target (win-x64, win-x86, linux-x64, ...)
 # with the published LLVM compiler. The target architecture defaults to the host's.
 # The compiler of the host targets x86 too, so for win-x86 build it first, then the target runtime and libraries with "-a x86".
-# "-Arch armv6" cross-builds for linux-armv6 against the sysroot "-Sysroot" and runs the tests in QEMU as an ARM1176.
+# "-Arch arm" or "-Arch armv6" cross-builds for linux-arm or linux-armv6 against the sysroot "-Sysroot" and runs the tests
+# in QEMU as a Cortex-A7 or an ARM1176.
 [CmdletBinding()]
 param(
     [string]$Config = "Release",
@@ -21,23 +22,30 @@ $SmokeTestsDefine = $IsWindows ? @('-DCLR_CMAKE_NATIVEAOT_LLVM_SMOKE_TESTS', 'ON
 
 # linux-armv6 is the "arm" architecture with another runtime identifier (see the builds of the runtime).
 $IsArmV6 = $Arch -eq 'armv6'
+$IsArm32 = $IsArmV6 -or ($Arch -eq 'arm' -and [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm')
 $CrossNativeOptions = @()
 $CrossOptions = @()
 $Runner = @()
-if ($IsArmV6)
+if ($IsArm32)
 {
     $Arch = 'arm'
     $env:ROOTFS_DIR = $Sysroot
     $CrossNativeOptions = @('cross')
+    $CrossOptions = @("-p:SysRoot=$Sysroot", '-p:LinkerFlavor=lld')
+    $Runner = @('qemu-arm-static')
+    # In variables, so that the processes that a test starts get the CPU and the sysroot too (through binfmt_misc).
+    $env:QEMU_CPU = 'cortex-a7'
+    $env:QEMU_LD_PREFIX = $Sysroot
+    # For the tests that depend on what QEMU does not emulate.
+    $env:NAOT_LLVM_TEST_QEMU = '1'
+}
+if ($IsArmV6)
+{
     $SmokeTestsDefine += 'cmakeargs', '-DCLR_ARM_ARCH=armv6'
     # The libraries have the runtime identifier linux-armv6, which the SDK of .NET has no NativeAOT compiler for. So the
     # tests keep linux-arm, and "src/tests/Directory.Build.targets" gives them the target of ARMv6.
-    $CrossOptions = @('-p:TargetRid=linux-armv6', '-p:RuntimeIdentifier=linux-arm', "-p:SysRoot=$Sysroot", '-p:LinkerFlavor=lld')
-    $Runner = @('qemu-arm-static')
-    # In variables, so that the processes that a test starts get the CPU and the sysroot too (through binfmt_misc).
+    $CrossOptions += '-p:TargetRid=linux-armv6', '-p:RuntimeIdentifier=linux-arm'
     $env:QEMU_CPU = 'arm1176'
-    $env:QEMU_LD_PREFIX = $Sysroot
-    # For the tests that depend on what QEMU does not emulate.
     $env:NAOT_LLVM_TEST_QEMU_ARMV6 = '1'
 }
 

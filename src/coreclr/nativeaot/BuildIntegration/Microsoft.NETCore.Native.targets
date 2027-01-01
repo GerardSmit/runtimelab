@@ -718,6 +718,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <PropertyGroup>
       <_CompileLlvmArgs>--target=$(_IlcCompiledTarget) -c $(IlcLlvmClangOptimization) -Wno-override-module $(_IlcCompiledCpuArgs)</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -fPIC</_CompileLlvmArgs>
+      <!-- NAOT-LLVM: linux-arm has no NEON in its minimum, and clang assumes it for ARMv7. -->
+      <_CompileLlvmArgs Condition="'$(_targetOS)' == 'linux' and $(_IlcCompiledTarget.StartsWith('armv7-'))">$(_CompileLlvmArgs) -mfpu=vfpv3-d16</_CompileLlvmArgs>
       <!-- NAOT-LLVM: the runtime verifies SSE4.2 (including CRC32) and POPCNT at startup. LLVM needs the CRC32
            feature explicitly to select the crc32 intrinsics. Added to, rather than replacing, the target's features. -->
       <_CompileLlvmArgs Condition="'$(_targetArchitecture)' == 'x64' or '$(_targetArchitecture)' == 'x86'">$(_CompileLlvmArgs) -msse4.2 -mcrc32 -mpopcnt</_CompileLlvmArgs>

@@ -220,9 +220,9 @@ internal static class Program
         if (!OperatingSystem.IsLinux())
             return;
 
-        // TODO-LLVM: "test-native.ps1 -Arch armv6" runs this in QEMU user mode, which does not emulate ptrace; remove once
-        // it does. See issue #873.
-        if (Environment.GetEnvironmentVariable("NAOT_LLVM_TEST_QEMU_ARMV6") == "1")
+        // TODO-LLVM: "test-native.ps1" runs the tests of 32-bit ARM in QEMU user mode, which does not emulate ptrace; remove
+        // once it does. See issue #873.
+        if (Environment.GetEnvironmentVariable("NAOT_LLVM_TEST_QEMU") == "1")
         {
             Console.WriteLine("Forwarded faults skipped in QEMU, which has no ptrace");
             return;
