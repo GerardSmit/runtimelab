@@ -32,3 +32,15 @@ rm -f "$output/libwince.a"
 rm -f "${objects[@]}"
 "${bin}clang" "${flags[@]}" -c "$source/pe-header.S" -o "$output/pe-header.o"
 cp "$source/wince.ld" "$newlib/lib/libc.a" "$newlib/lib/libm.a" "$libgcc" "$output/"
+# Without the debug information, which has most of their size.
+"${bin}llvm-strip" --strip-debug "$output/libc.a" "$output/libm.a" "$output/libgcc.a"
+
+# The headers for C code of an app, without those of C++, and the licenses of newlib and libgcc.
+rm -rf "$output/include" "$output/licenses"
+mkdir -p "$output/include/sys" "$output/licenses"
+tar -C "$newlib/include" --exclude=./c++ -chf - . | tar -C "$output/include" -xf -
+cp "$source/wince.h" "$output/include/"
+cp "$source/include/sys/dirent.h" "$output/include/sys/"
+for package in libnewlib-dev gcc-arm-none-eabi; do
+  cp -L "/usr/share/doc/$package/copyright" "$output/licenses/$package.txt"
+done

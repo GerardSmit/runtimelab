@@ -67,8 +67,7 @@ static size_t utf8(const WCHAR* text, char* result, size_t size)
     return n;
 }
 
-// Returns the number of characters, or -1 if the text is not valid or does not fit with its zero.
-static int utf16(const char* text, WCHAR* result, size_t size)
+int wince_utf16(const char* text, WCHAR* result, size_t size)
 {
     size_t n = 0;
     while (*text)
@@ -158,7 +157,7 @@ bool wince_path(const char* path, WCHAR* result)
     if (out == full)
         *out++ = '\\';
     *out = 0;
-    if ((size_t)length >= sizeof(full) || utf16(full, result, WINCE_PATH) < 0)
+    if ((size_t)length >= sizeof(full) || wince_utf16(full, result, WINCE_PATH) < 0)
     {
         errno = ENAMETOOLONG;
         return false;
@@ -176,6 +175,8 @@ char* getcwd(char* buffer, size_t size)
     }
     return strcpy(buffer, path);
 }
+
+__attribute__((weak)) void wince_show_output(const char* text, size_t length);
 
 // Files. The descriptors 0, 1 and 2 are the standard streams.
 
@@ -249,6 +250,8 @@ ssize_t write(int fd, const void* buffer, size_t size)
     if (fd == 1 || fd == 2)
     {
         wince_debug_output(buffer, size);
+        if (wince_show_output)
+            wince_show_output(buffer, size);
         return size;
     }
     HANDLE file = handleOf(fd);
@@ -408,7 +411,7 @@ void wince_debug_output(const char* text, size_t length)
             line[used] = 0;
             WCHAR text16[sizeof(line)];
             wide[used] = 0;
-            ce_OutputDebugStringW(utf16(line, text16, sizeof(line)) >= 0 ? text16 : wide);
+            ce_OutputDebugStringW(wince_utf16(line, text16, sizeof(line)) >= 0 ? text16 : wide);
             used = 0;
         }
     }

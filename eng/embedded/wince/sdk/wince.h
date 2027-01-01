@@ -86,10 +86,65 @@ int ce_FindClose(HANDLE find);
 uint32_t ce_GetFileAttributesW(const WCHAR* path);
 uint32_t ce_GetModuleFileNameW(HANDLE module, WCHAR* path, uint32_t length);
 
+HANDLE ce_LoadLibraryW(const WCHAR* name);
+int ce_FreeLibrary(HANDLE module);
+HANDLE ce_GetModuleHandleW(const WCHAR* name);
+void* ce_GetProcAddressW(HANDLE module, const WCHAR* name);
+
 uint32_t ce_GetLastError(void);
 void ce_OutputDebugStringW(const WCHAR* text);
 int ce_TerminateProcess(HANDLE process, uint32_t code);
 int ce_CeGenRandom(uint32_t length, void* buffer);
+
+// Windows and drawing, for a host.
+typedef struct { int32_t left, top, right, bottom; } ce_rect;
+typedef struct { HANDLE window; uint32_t message; uintptr_t w, l; uint32_t time; int32_t x, y; } ce_message;
+typedef struct
+{
+    uint32_t style;
+    intptr_t (*procedure)(HANDLE window, uint32_t message, uintptr_t w, intptr_t l);
+    int classExtra, windowExtra;
+    HANDLE instance, icon, cursor, background;
+    const WCHAR* menu;
+    const WCHAR* name;
+} ce_windowclass;
+// A BITMAPINFO with 32 bits for each pixel: 0x00RRGGBB.
+typedef struct
+{
+    uint32_t size;
+    int32_t width, height; // A negative height: the first row is at the top.
+    uint16_t planes, bits;
+    uint32_t compression, imageSize;
+    int32_t xPelsPerMeter, yPelsPerMeter;
+    uint32_t colorsUsed, colorsImportant, colors[1];
+} ce_bitmapinfo;
+
+uint16_t ce_RegisterClassW(const ce_windowclass* class_);
+HANDLE ce_CreateWindowExW(uint32_t exStyle, const WCHAR* class_, const WCHAR* title, uint32_t style, int x, int y, int width, int height,
+                          HANDLE parent, HANDLE menu, HANDLE instance, void* argument);
+intptr_t ce_DefWindowProcW(HANDLE window, uint32_t message, uintptr_t w, intptr_t l);
+int ce_GetMessageW(ce_message* message, HANDLE window, uint32_t first, uint32_t last);
+int ce_PeekMessageW(ce_message* message, HANDLE window, uint32_t first, uint32_t last, uint32_t remove);
+int ce_TranslateMessage(const ce_message* message);
+intptr_t ce_DispatchMessageW(const ce_message* message);
+void ce_PostQuitMessage(int code);
+intptr_t ce_SendMessageW(HANDLE window, uint32_t message, uintptr_t w, intptr_t l);
+int ce_SetWindowTextW(HANDLE window, const WCHAR* text);
+int ce_MoveWindow(HANDLE window, int x, int y, int width, int height, int repaint);
+int ce_GetClientRect(HANDLE window, ce_rect* rect);
+int16_t ce_GetAsyncKeyState(int key);
+HANDLE ce_GetDC(HANDLE window);
+int ce_ReleaseDC(HANDLE window, HANDLE dc);
+HANDLE ce_CreateCompatibleDC(HANDLE dc);
+int ce_DeleteDC(HANDLE dc);
+HANDLE ce_CreateDIBSection(HANDLE dc, const ce_bitmapinfo* info, uint32_t usage, void** pixels, HANDLE section, uint32_t offset);
+HANDLE ce_SelectObject(HANDLE dc, HANDLE object);
+int ce_DeleteObject(HANDLE object);
+int ce_BitBlt(HANDLE dc, int x, int y, int width, int height, HANDLE source, int sourceX, int sourceY, uint32_t operation);
+
+// The window procedure of the host, and the stub that aligns the stack and calls it, for ce_windowclass.procedure.
+intptr_t wince_window_proc(HANDLE window, uint32_t message, uintptr_t w, intptr_t l);
+intptr_t wince_window_entry(HANDLE window, uint32_t message, uintptr_t w, intptr_t l);
 
 // What this library keeps for each thread. The thread pointer of the EABI points at a pointer to it, and the
 // thread locals follow.
@@ -128,10 +183,15 @@ extern char __pe_stack_reserve;
 // Converts between the paths of the C library, UTF-8 with slashes, and those of Windows CE, which are always absolute.
 #define WINCE_PATH 260
 bool wince_path(const char* path, WCHAR* result);
+void wince_module_path(char* path, size_t size);
+// Returns the number of characters, or -1 if the text is not valid UTF-8 or does not fit with its zero.
+int wince_utf16(const char* text, WCHAR* result, size_t size);
 
 // If not null, the file that gets a copy of the standard output and error. The host can set it before main runs.
 extern const char* wince_log_file;
 void wince_debug_output(const char* text, size_t length);
+// The host can define this to show the standard output and error to the user.
+void wince_show_output(const char* text, size_t length);
 
 #ifdef __cplusplus
 }

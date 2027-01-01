@@ -17,5 +17,5 @@ fi
 embedded_post_install()
 {
   mkdir -p "$1/wince"
-  cp "$WINCE_SDK"/* "$1/wince/"
+  cp -R "$WINCE_SDK"/* "$1/wince/"
 }

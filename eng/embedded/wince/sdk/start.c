@@ -89,6 +89,12 @@ __attribute__((noreturn)) void _exit(int code)
 // newlib calls this after the functions of .fini_array. Only the start files of GCC have code for it.
 void _fini(void) { }
 
+// The tables of the compiler name these functions, but nothing unwinds: the exceptions of C# are emulated. Those of GCC
+// also save registers of coprocessors that the processors here do not have.
+void __aeabi_unwind_cpp_pr0(void) { abort(); }
+void __aeabi_unwind_cpp_pr1(void) { abort(); }
+void __aeabi_unwind_cpp_pr2(void) { abort(); }
+
 void wince_main(void* stack)
 {
     wince_tls_slot = ce_TlsCall(0, 0);
@@ -96,7 +102,6 @@ void wince_main(void* stack)
     for (void (**init)(void) = __init_array_start; init < __init_array_end; init++)
         (*init)();
     static char name[WINCE_PATH * 3] = "app";
-    extern void wince_module_path(char* path, size_t size);
     wince_module_path(name, sizeof(name));
     static char* arguments[] = {name, NULL};
     exit(main(1, arguments));
