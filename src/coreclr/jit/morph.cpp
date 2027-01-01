@@ -2664,7 +2664,7 @@ void Compiler::fgMakeOutgoingStructArgCopy(GenTreeCall* call, CallArg* arg)
 
 #ifdef TARGET_LLVM
             // NAOT-LLVM: a target can require an aligned copy of a forwarded argument.
-            omitCopy = omitCopy && !m_llvm->MustCopyForwardedStructArg(call, varDsc, implicitByRefLcl != nullptr,
+            omitCopy = omitCopy && !m_llvm->MustCopyForwardedStructArg(call, arg, varDsc, implicitByRefLcl != nullptr,
                                                                        implicitByRefLclOffs);
 #endif
 
