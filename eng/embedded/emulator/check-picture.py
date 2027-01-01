@@ -9,8 +9,12 @@ paddle and the ball by their colors in Program.cs, and prints the place of the b
 earlier picture, the ball has to be somewhere else.
 
 Usage: check-picture.py <screen file> <png file> [<place of the ball>]
+
+EMULATOR_SCREEN_LINES is the number of lines of the console's screen, if it is not a multiple of 96 and the emulator can
+show it larger.
 """
 
+import os
 import struct
 import sys
 import zlib
@@ -75,7 +79,10 @@ def main():
     ball = find(rows, width, BALL, "ball", 80)
 
     # The paddle is 24 x 4 units in a screen of 96 units, and the ball is 8 x 8.
-    unit = (screen[3] - screen[1]) / 96
+    # The game makes a unit a whole number of the console's pixels.
+    shown = screen[3] - screen[1]
+    lines = int(os.environ.get("EMULATOR_SCREEN_LINES") or shown)
+    unit = (lines // 96) * shown / lines if lines % 96 else shown / 96
     for name, box, size in (("paddle", paddle, (24, 4)), ("ball", ball, (8, 8))):
         for actual, expected in ((box[2] - box[0], size[0] * unit), (box[3] - box[1], size[1] * unit)):
             if abs(actual - expected) > 2:

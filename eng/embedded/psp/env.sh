@@ -25,4 +25,9 @@ MANAGED_RID=linux-arm
 embedded_post_install()
 {
   cp "$PSP_O32"/lib/ExpandI64Shifts.* "$1/"
+  # The libraries of the sysroot, for apps of the MSBuild SDK. A sysroot of an older script has none to pass on.
+  rm -rf "$1/o32"
+  if [[ -d "$PSP_O32/dist" ]]; then
+    cp -R "$PSP_O32/dist" "$1/o32"
+  fi
 }

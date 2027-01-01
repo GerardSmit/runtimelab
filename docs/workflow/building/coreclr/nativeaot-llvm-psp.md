@@ -27,7 +27,9 @@ pspdev compiles its libraries with gcc for Sony's EABI, which clang does not sup
 PSPDEV=/path/to/pspdev ./eng/embedded/psp/build-o32-sysroot.sh /path/to/psp-o32
 ```
 
-The sources go to `PSP_O32_SRC`, or else to `build/src` in the sysroot. Name steps after the directory to run only those, for example `shims crt`. The steps are `fetch host plugin wrappers selftest newlib pthread pspsdk shims crt builtins atomic support specs`. The build takes about 5 minutes on 16 cores.
+The sources go to `PSP_O32_SRC`, or else to `build/src` in the sysroot. Name steps after the directory to run only those, for example `shims crt`. The steps are `fetch host plugin wrappers selftest newlib pthread pspsdk shims crt builtins atomic support specs dist`, and `prxgen`, which is not one of the default ones. The build takes about 5 minutes on 16 cores.
+
+The `dist` step puts in `dist` what the runtime package of the MSBuild SDK carries for apps: the libraries and headers, their licenses, the source of pthread-embedded and this script. The build of an app then makes its sysroot from that with the steps `plugin wrappers selftest prxgen specs`.
 
 ## Prerequisites
 
