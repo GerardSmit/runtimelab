@@ -10,6 +10,7 @@ Each platform has a document that says how to build its SDK:
 - [Horizon (Nintendo 3DS)](nativeaot-llvm-horizon.md)
 - [Nintendo Switch](nativeaot-llvm-switch.md)
 - [PS Vita](nativeaot-llvm-vita.md)
+- [Windows CE](nativeaot-llvm-wince.md)
 - [PSP](nativeaot-llvm-psp.md)
 - [Wii and GameCube](nativeaot-llvm-wii.md)
 - [Wii U](nativeaot-llvm-wiiu.md)
@@ -22,7 +23,7 @@ A release has the SDK of each platform that CI builds, which excludes the Switch
 
 ## Layout
 
-The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in the way of `wasm`. What is specific to one platform is in a subfolder named after its OS (`nds`, `horizon`, `psp`, `switch`, `vita`, `wii`, `wiiu`). The build uses `CLR_CMAKE_TARGET_OS` unless the toolchain selects a shared source folder through `NAOT_EMBEDDED_PLATFORM_DIR`. GameCube shares the Wii sources. Wii U shares the GC layer through `NAOT_EMBEDDED_GC_DIR`.
+The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in the way of `wasm`. What is specific to one platform is in a subfolder named after its OS (`nds`, `horizon`, `psp`, `switch`, `vita`, `wii`, `wiiu`, `wince`). The build uses `CLR_CMAKE_TARGET_OS` unless the toolchain selects a shared source folder through `NAOT_EMBEDDED_PLATFORM_DIR`. GameCube shares the Wii sources. Wii U shares the GC layer through `NAOT_EMBEDDED_GC_DIR`.
 
 | Folder | What it holds |
 | --- | --- |
@@ -108,6 +109,7 @@ Build ILC and the LLVM32 JIT together with LLVM's ARM, Mips and PowerPC backends
 | `nds` | `arm` | ARM946E-S, ARMv5TE, soft-float |
 | `horizon` | `arm` | ARM11 MPCore, hard-float |
 | `vita` | `arm` | Cortex-A9, Thumb-2, hard-float |
+| `wince` | `arm` | ARM920T (ARMv4T), ARM instructions, soft-float |
 
 Use `--codegenopt:ObjectWriter=native -o:app.o` for direct ELF output. The linker inputs are the method and data objects listed in `app.results.txt`. The empty `app.o` is a build marker. To stage the objects for the link examples, start with an empty `managed/` directory and run
 

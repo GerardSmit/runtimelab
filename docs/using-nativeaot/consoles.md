@@ -11,6 +11,7 @@ This page takes you from nothing to a C# program that runs on a console. It is f
 | [Wii U](#wii-u) | `wiiu` | `.rpx` | CI publishes an app. The runtime has run in Cemu |
 | [PSP](#psp) | `psp` | `EBOOT.PBP` | CI publishes an app and the sample and runs them in PPSSPP |
 | [PS Vita](#ps-vita) | `vita` | `.vpk` | CI publishes an app. The runtime has run in Vita3K |
+| [Windows CE](#windows-ce) (Pocket PC and Windows Mobile) | `wince` | `.exe` | CI publishes an app and runs it in a patched PocketHLE |
 | [Nintendo Switch](#nintendo-switch) | | `.nro` | The runtime has run in Eden. There is no package, you build the SDK yourself |
 
 All of them are experimental. None has a test on real hardware in this repository.
@@ -62,7 +63,7 @@ A setting that the console doesn't have gives the warning `NAOTLLVM028`.
 
 ### The same code on the PC
 
-`dotnet build` and `dotnet run` build the project for the PC, so you can try the logic of a program there. Code for the consoles only goes in `#if CONSOLE`, and code for one console in `#if CONSOLE_NDS`, `CONSOLE_3DS`, `CONSOLE_GAMECUBE`, `CONSOLE_WII`, `CONSOLE_WIIU`, `CONSOLE_PSP` or `CONSOLE_VITA`:
+`dotnet build` and `dotnet run` build the project for the PC, so you can try the logic of a program there. Code for the consoles only goes in `#if CONSOLE`, and code for one console in `#if CONSOLE_NDS`, `CONSOLE_3DS`, `CONSOLE_GAMECUBE`, `CONSOLE_WII`, `CONSOLE_WIIU`, `CONSOLE_PSP`, `CONSOLE_VITA` or `CONSOLE_WINCE`:
 
 ```csharp
 #if CONSOLE
@@ -128,6 +129,17 @@ Install [VitaSDK](https://vitasdk.org), the regular build and not the one named 
 - **Threads:** managed code can use the three cores for programs. The priority number of a thread that calls C# has to be above 64.
 - [The PS Vita in detail](../workflow/building/coreclr/nativeaot-llvm-vita.md)
 
+## Windows CE
+
+For Pocket PC 2003, Windows Mobile and other devices with Windows CE 4.2 or later on an ARM processor. Install [LLVM](https://releases.llvm.org) with clang and lld, and set `LLVM_BIN` to the directory of its programs if it is not in the default one. Copy the `.exe` file to the device and tap it. The default host shows the output of `Console.WriteLine` in a window. "OK" in the title bar ends the program.
+
+- **Not tested on a device:** all tests ran in an emulator that we patched to follow the documentation of Windows CE. Please report what you see on a real one.
+- **Processor:** ARMv4T or later, such as the ARM920T and XScale. The StrongARM of the first Pocket PCs does not work.
+- **Memory:** the GC takes up to 32 MB. The program, its stacks and the memory of C code share another 32 MB, the limit of Windows CE up to version 5.
+- **Windows functions:** C# calls them with `[DllImport("coredll.dll")]`. A function that Windows calls back has to be C code, which aligns the stack first.
+- No sockets, icons or resources yet.
+- [Windows CE in detail](../workflow/building/coreclr/nativeaot-llvm-wince.md)
+
 ## Nintendo Switch
 
 There is no package for the Switch. You build the SDK from this repository and link by hand:
@@ -139,7 +151,7 @@ There is no package for the Switch. You build the SDK from this repository and l
 
 ## Making a game
 
-The default host opens a text console, runs `Main`, and waits until you press Start (or Reset on the GameCube and Wii, and HOME on the Wii U). A game brings its own host in C, which uses the libraries of the console for graphics, sound and input and calls C# for each frame. This one is for the DS:
+The default host opens a text console, runs `Main`, and waits until you press Start (or Reset on the GameCube and Wii, HOME on the Wii U, and OK on Windows CE). A game brings its own host in C, which uses the libraries of the console for graphics, sound and input and calls C# for each frame. This one is for the DS:
 
 <details>
 <summary><code>Game.csproj</code>: the project</summary>

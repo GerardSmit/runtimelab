@@ -346,7 +346,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: artifacts/emulator
-          key: emulator-${{ matrix.os }}-${{ hashFiles(format('eng/embedded/emulator/{0}.sh', matrix.os)) }}
+          key: emulator-${{ matrix.os }}-${{ hashFiles(format('eng/embedded/emulator/{0}.sh', matrix.os), format('eng/embedded/emulator/{0}-*/**', matrix.os)) }}
       - name: Set up the runner for the platform
         if: ${{ matrix.host }}
         run: eng/embedded/$OS_NAME/ci-host.sh
@@ -406,7 +406,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: artifacts/emulator
-          key: emulator-${{ matrix.os }}-${{ hashFiles(format('eng/embedded/emulator/{0}.sh', matrix.os)) }}
+          key: emulator-${{ matrix.os }}-${{ hashFiles(format('eng/embedded/emulator/{0}.sh', matrix.os), format('eng/embedded/emulator/{0}-*/**', matrix.os)) }}
       - name: Set up the runner for the platform
         if: ${{ matrix.host }}
         run: eng/embedded/$OS_NAME/ci-host.sh

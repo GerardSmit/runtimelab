@@ -63,6 +63,7 @@ publish()
         psp) file=EBOOT.PBP ;;
         vita) file="$name.vpk" ;;
         3ds) file="$name.3dsx" ;;
+        wince) file="$name.exe" ;;
         *) file="$name.$rid" ;;
     esac
     local published="$app/bin/Release/net11.0/$rid/publish"

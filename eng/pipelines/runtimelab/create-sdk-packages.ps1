@@ -42,7 +42,7 @@ $EmscriptenVersion = Get-PinnedVersion "Versions.props" "EmsdkVersion"
 $EmscriptenPackageVersion = Get-PinnedVersion "Version.Details.props" "MicrosoftNETRuntimeEmscriptenInternalPackageVersion"
 if (!$EmscriptenVersion -or !$EmscriptenPackageVersion) { Write-Error "Cannot find the version of the Emscripten packages" }
 # The runtime identifier of each console, and its name in eng/embedded.
-$Consoles = [ordered]@{ "nds" = "nds"; "3ds" = "horizon"; "gamecube" = "gamecube"; "wii" = "wii"; "wiiu" = "wiiu"; "psp" = "psp"; "vita" = "vita" }
+$Consoles = [ordered]@{ "nds" = "nds"; "3ds" = "horizon"; "gamecube" = "gamecube"; "wii" = "wii"; "wiiu" = "wiiu"; "psp" = "psp"; "vita" = "vita"; "wince" = "wince" }
 
 $SdkSource = [IO.Path]::GetFullPath("../../../src/coreclr/nativeaot/Sdk", $PSScriptRoot)
 $PackagesPath = (Resolve-Path $PackagesPath).Path
@@ -253,6 +253,8 @@ function New-ConsolePackage([string]$Rid, [IO.FileInfo]$Sdk, [string]$Version, [
             else { $FilesWithoutExtension.Add("sdk/$Name") }
             # The libraries of the PSP have licenses of their own, whose texts are next to them.
             if ($Name.StartsWith("o32/")) { $License = "MIT AND LGPL-2.1-or-later AND BSD-3-Clause AND BSD-2-Clause AND Apache-2.0 WITH LLVM-exception" }
+            # The same for the C library of Windows CE.
+            if ($Name.StartsWith("wince/")) { $License = "MIT AND BSD-3-Clause AND BSD-2-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1" }
             $Target = $Archive.CreateEntry("sdk/$Name").Open()
             try { if ($TarEntry.DataStream) { $TarEntry.DataStream.CopyTo($Target) } } finally { $Target.Dispose() }
         }
