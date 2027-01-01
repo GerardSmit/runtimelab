@@ -282,12 +282,23 @@ bool RuntimeInstance::RegisterTypeManager(TypeManager * pTypeManager)
     return true;
 }
 
-FCIMPL4(TypeManagerHandle, RhpCreateTypeManager, HANDLE osModule, void* pModuleHeader, PTR_PTR_VOID pClasslibFunctions, uint32_t nClasslibFunctions)
+// NAOT-LLVM: the o32 ABI of MIPS returns every struct through a hidden pointer, which managed code does not pass. It
+// takes a struct of one pointer to be returned as that pointer.
+#ifdef __mips__
+#define RHP_TYPE_MANAGER_HANDLE_RETURN TypeManager*
+#else
+#define RHP_TYPE_MANAGER_HANDLE_RETURN TypeManagerHandle
+#endif
+FCIMPL4(RHP_TYPE_MANAGER_HANDLE_RETURN, RhpCreateTypeManager, HANDLE osModule, void* pModuleHeader, PTR_PTR_VOID pClasslibFunctions, uint32_t nClasslibFunctions)
 {
     TypeManager * typeManager = TypeManager::Create(osModule, pModuleHeader, pClasslibFunctions, nClasslibFunctions);
     GetRuntimeInstance()->RegisterTypeManager(typeManager);
 
+#ifdef __mips__
+    return typeManager;
+#else
     return TypeManagerHandle::Create(typeManager);
+#endif
 }
 FCIMPLEND
 

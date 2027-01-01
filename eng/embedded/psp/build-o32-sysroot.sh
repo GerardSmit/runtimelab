@@ -12,7 +12,12 @@
 # the plugin also needs llvm-config and the LLVM headers.
 #
 # Usage: build-o32-sysroot.sh <sysroot> [step...]
-# Steps: fetch host plugin wrappers selftest newlib pthread pspsdk shims crt builtins atomic support specs
+# Steps: fetch host plugin wrappers selftest newlib pthread pspsdk shims crt builtins atomic support specs dist
+#
+# The dist step writes <sysroot>/dist, which the runtime package of the PSP carries: the libraries and headers of the
+# sysroot with their licenses, and this script. From a copy of dist/psp, "dist/build-o32-sysroot.sh <copy> plugin
+# wrappers selftest prxgen specs" makes a sysroot in a few seconds, without building the libraries again. The console
+# targets of the MSBuild SDK do that.
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -341,6 +346,50 @@ step_support() {
 	psp-ar rcs "$SYS/lib/libpspo32.a" "$B"/support/*.o
 }
 
+# psp-prxgen as the pspsdk step patches it, from the sources that the dist step saves. The pspsdk step installs its own.
+step_prxgen() {
+	log "psp-prxgen"
+	local src
+	src="$(dirname "$here")/prxgen"
+	mkdir -p "$O32/bin"
+	"$llvm_bin/clang" -O2 -w -I"$src" "$src/psp-prxgen.c" -o "$O32/bin/psp-prxgen"
+}
+
+# What another machine needs to use the libraries of this sysroot. Everything in it may be redistributed: pspsdk and
+# newlib have BSD-style licenses, compiler-rt the Apache license with the LLVM exceptions, and pthread-embedded the
+# LGPL, which is why its source comes along.
+step_dist() {
+	log "files to redistribute"
+	local dist="$O32/dist"
+	rm -rf "$dist" && mkdir -p "$dist/prxgen" "$dist/o32/selftest" "$dist/licenses" "$dist/sources"
+	# Without links, which a package can't hold.
+	cp -RL "$SYS" "$dist/psp"
+	rm -rf "$dist/psp/sdk/samples"
+	cp "$here/../build-o32-sysroot.sh" "$here/../ExpandI64Shifts.cpp" "$here/../ExpandI64Shifts.h" "$dist/"
+	cp "$here/selftest/shifts.c" "$dist/o32/selftest/"
+	cp "$B/pspsdk/tools/psp-prxgen.c" "$B/pspsdk/tools/types.h" "$B/pspsdk/tools/elftypes.h" "$B/pspsdk/tools/prxtypes.h" "$dist/prxgen/"
+	printf '#define HAVE_STDINT_H 1\n#define HAVE_INTTYPES_H 1\n' > "$dist/prxgen/config.h"
+
+	local f
+	mkdir "$dist/licenses/pspsdk" "$dist/licenses/newlib" "$dist/licenses/pthread-embedded" "$dist/licenses/compiler-rt"
+	cp "$SRC/pspsdk/LICENSE" "$dist/licenses/pspsdk/"
+	for f in "$SRC"/newlib/COPYING*; do cp "$f" "$dist/licenses/newlib/"; done
+	for f in "$SRC"/pthread-embedded/COPYING*; do cp "$f" "$dist/licenses/pthread-embedded/"; done
+	cp "$SRC/llvm-project/compiler-rt/LICENSE.TXT" "$dist/licenses/compiler-rt/"
+	tar -C "$SRC" --exclude=.git -czf "$dist/sources/pthread-embedded-$PTHREAD_REV.tar.gz" pthread-embedded
+	cat > "$dist/README.md" <<-EOF
+	# Libraries of the PSP for clang
+
+	Built by eng/embedded/psp/build-o32-sysroot.sh of https://github.com/GerardSmit/runtimelab from
+	pspsdk \`$PSPSDK_REV\`, newlib \`$NEWLIB_REV\` and pthread-embedded \`$PTHREAD_REV\` of https://github.com/pspdev,
+	and compiler-rt of LLVM \`$LLVM_TAG\`. Their licenses are in licenses/.
+
+	pthread-embedded is under the GNU Lesser General Public License, version 2.1 or later, and is linked into every app
+	(psp/lib/libpthread.a). Its source is in sources/; the script above builds it. If you pass on an app, the license
+	asks you to give its users what they need to link it with a changed version of that library.
+	EOF
+}
+
 # gcc searches its own EABI crt files and pspdev's psp/lib before any sysroot, so the specs name every startup
 # file and library directory explicitly. o32-prx.specs goes after o32.specs and only swaps crt0.o for crt0_prx.o.
 step_specs() {
@@ -369,7 +418,7 @@ step_specs() {
 
 shift
 steps=("$@")
-[ ${#steps[@]} -eq 0 ] && steps=(fetch host plugin wrappers selftest newlib pthread pspsdk shims crt builtins atomic support specs)
+[ ${#steps[@]} -eq 0 ] && steps=(fetch host plugin wrappers selftest newlib pthread pspsdk shims crt builtins atomic support specs dist)
 mkdir -p "$B"
 for s in "${steps[@]}"; do "step_$s"; done
 log done

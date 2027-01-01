@@ -1,0 +1,33 @@
+Give the real date.
+
+Windows CE: GetSystemTime gives the current date and time in UTC. PocketHLE gave the time of 1 January 2026 on every day.
+
+Still different: GetLocalTime also gives UTC, as if the device has no time zone.
+
+diff --git a/crates/pocket-winceapi/src/coredll.rs b/crates/pocket-winceapi/src/coredll.rs
+index eae10b5..9b68095 100644
+--- a/crates/pocket-winceapi/src/coredll.rs
++++ b/crates/pocket-winceapi/src/coredll.rs
+@@ -13716,14 +13716,15 @@ fn get_system_time(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError
+     let secs = (total_secs % 60) as u16;
+     let mins = ((total_secs / 60) % 60) as u16;
+     let hours = ((total_secs / 3600) % 24) as u16;
+-    // We don't bother with proper civil-calendar conversion: most
+-    // games only care that the fields look plausible (non-zero year,
+-    // month in 1..=12, day in 1..=31). 2026-01-01 is a fine fake.
++    let days = (total_secs / 86_400) as i64;
++    let (year, month, day) = civil_from_days(days);
++    // 1970-01-01 was a Thursday.
++    let weekday = ((days + 4) % 7) as u16;
+     let mut buf = [0u8; 16];
+-    buf[0..2].copy_from_slice(&2026u16.to_le_bytes()); // wYear
+-    buf[2..4].copy_from_slice(&1u16.to_le_bytes()); // wMonth
+-    buf[4..6].copy_from_slice(&4u16.to_le_bytes()); // wDayOfWeek (Thu)
+-    buf[6..8].copy_from_slice(&1u16.to_le_bytes()); // wDay
++    buf[0..2].copy_from_slice(&(year as u16).to_le_bytes()); // wYear
++    buf[2..4].copy_from_slice(&(month as u16).to_le_bytes()); // wMonth
++    buf[4..6].copy_from_slice(&weekday.to_le_bytes()); // wDayOfWeek
++    buf[6..8].copy_from_slice(&(day as u16).to_le_bytes()); // wDay
+     buf[8..10].copy_from_slice(&hours.to_le_bytes());
+     buf[10..12].copy_from_slice(&mins.to_le_bytes());
+     buf[12..14].copy_from_slice(&secs.to_le_bytes());

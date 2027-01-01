@@ -5,15 +5,16 @@ This page takes you from nothing to a C# program that runs on a console. It is f
 | Console | `-r` | Result | Tested |
 | --- | --- | --- | --- |
 | [Nintendo DS](#nintendo-ds) | `nds` | `.nds` | CI publishes an app and runs it in melonDS |
-| [Nintendo 3DS](#nintendo-3ds) | `3ds` | `.3dsx` | CI publishes an app. The runtime has run in Citra |
-| [GameCube](#gamecube-and-wii) | `gamecube` | `.dol` | CI publishes an app. The runtime has run in Dolphin |
-| [Wii](#gamecube-and-wii) | `wii` | `.dol` | CI publishes an app. The runtime has run in Dolphin |
+| [Nintendo 3DS](#nintendo-3ds) | `3ds` | `.3dsx` | CI publishes an app and the sample and runs them in Azahar |
+| [GameCube](#gamecube-and-wii) | `gamecube` | `.dol` | CI publishes an app and the sample and runs them in Dolphin |
+| [Wii](#gamecube-and-wii) | `wii` | `.dol` | CI publishes an app and the sample and runs them in Dolphin |
 | [Wii U](#wii-u) | `wiiu` | `.rpx` | CI publishes an app. The runtime has run in Cemu |
-| [PSP](#psp) | `psp` | `EBOOT.PBP` | CI publishes an app. The runtime has run in PPSSPP |
+| [PSP](#psp) | `psp` | `EBOOT.PBP` | CI publishes an app and the sample and runs them in PPSSPP |
 | [PS Vita](#ps-vita) | `vita` | `.vpk` | CI publishes an app. The runtime has run in Vita3K |
+| [Windows CE](#windows-ce) (Pocket PC and Windows Mobile) | `wince` | `.exe` | CI publishes an app and the sample and runs them in a patched PocketHLE. A test program and the sample have run on a Pocket PC |
 | [Nintendo Switch](#nintendo-switch) | | `.nro` | The runtime has run in Eden. There is no package, you build the SDK yourself |
 
-All of them are experimental. None has a test on real hardware in this repository.
+All of them are experimental. CI has no real hardware. Only Windows CE has results from a device, [one Pocket PC](#windows-ce).
 
 ## Your first program
 
@@ -62,7 +63,7 @@ A setting that the console doesn't have gives the warning `NAOTLLVM028`.
 
 ### The same code on the PC
 
-`dotnet build` and `dotnet run` build the project for the PC, so you can try the logic of a program there. Code for the consoles only goes in `#if CONSOLE`, and code for one console in `#if CONSOLE_NDS`, `CONSOLE_3DS`, `CONSOLE_GAMECUBE`, `CONSOLE_WII`, `CONSOLE_WIIU`, `CONSOLE_PSP` or `CONSOLE_VITA`:
+`dotnet build` and `dotnet run` build the project for the PC, so you can try the logic of a program there. Code for the consoles only goes in `#if CONSOLE`, and code for one console in `#if CONSOLE_NDS`, `CONSOLE_3DS`, `CONSOLE_GAMECUBE`, `CONSOLE_WII`, `CONSOLE_WIIU`, `CONSOLE_PSP`, `CONSOLE_VITA` or `CONSOLE_WINCE`:
 
 ```csharp
 #if CONSOLE
@@ -84,7 +85,7 @@ Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the package
 
 ## Nintendo 3DS
 
-Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the package group `3ds-dev`. Open the `.3dsx` file in Citra or one of its successors, or start it from the Homebrew Launcher.
+Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the package group `3ds-dev`. Open the `.3dsx` file in [Azahar](https://azahar-emu.org), or start it from the Homebrew Launcher.
 
 - **Memory:** the GC gets what `ConsoleNativeHeapSize` and `ConsoleLinearHeapSize` leave.
 - **Threads:** managed code runs on core 0 only. A thread that your own C code made must not end after it called C#.
@@ -110,17 +111,11 @@ Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the package
 
 ## PSP
 
-Install [pspdev](https://pspdev.github.io) and set `PSPDEV` to its directory. Its libraries use other calling conventions than LLVM, so a script builds them again. You do this once, with clang and LLVM 22 with their headers, `cmake`, `ninja`, `curl` and `perl`. It takes about 5 minutes:
+Install [pspdev](https://pspdev.github.io) and set `PSPDEV` to its directory. You also need clang and LLVM 22 with their headers (on Ubuntu `clang-22` and `llvm-22-dev` from [apt.llvm.org](https://apt.llvm.org)), on the `PATH` or in the directory that `LLVM_BIN` names.
 
-```bash
-git clone --depth 1 --branch v11.0.1-llvm.6 https://github.com/GerardSmit/runtimelab.git
-export PSPDEV=/usr/local/pspdev PATH="/usr/local/pspdev/bin:$PATH"
-export LLVM_BIN=/usr/lib/llvm-22/bin
-export PSP_O32=~/psp-o32
-bash runtimelab/eng/embedded/psp/build-o32-sysroot.sh "$PSP_O32"
-```
+The libraries of pspdev use other calling conventions than LLVM, so the runtime package carries them built again with clang, with their licenses. pthread-embedded, which every app links, is under the [LGPL](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html): its source is in the package, and if you pass on an app, read what the license asks of you. The first publish of a project makes the tools of this machine from the package, which takes a few seconds. To use a sysroot that you build yourself with `eng/embedded/psp/build-o32-sysroot.sh`, set `PSP_O32` to its directory.
 
-`PSPDEV` and `PSP_O32` have to be set when you publish. Open `EBOOT.PBP` in [PPSSPP](https://www.ppsspp.org). On a PSP with custom firmware, copy it to its own folder in `PSP/GAME`. `Console.WriteLine` writes to the log of PPSSPP, not to the screen.
+`PSPDEV` has to be set when you publish. Open `EBOOT.PBP` in [PPSSPP](https://www.ppsspp.org). On a PSP with custom firmware, copy it to its own folder in `PSP/GAME`. `Console.WriteLine` writes to the log of PPSSPP, not to the screen.
 
 - **Memory:** the first model has 24 MB for a program, later ones 52 MB. The runtime takes 8 MB.
 - **`double` is slow:** the PSP only has hardware for `float`.
@@ -134,6 +129,28 @@ Install [VitaSDK](https://vitasdk.org), the regular build and not the one named 
 - **Threads:** managed code can use the three cores for programs. The priority number of a thread that calls C# has to be above 64.
 - [The PS Vita in detail](../workflow/building/coreclr/nativeaot-llvm-vita.md)
 
+## Windows CE
+
+For Pocket PC 2003, Windows Mobile and other devices with Windows CE 4.2 or later on an ARM processor. Install [LLVM](https://releases.llvm.org) with clang and lld, and set `LLVM_BIN` to the directory of its programs if it is not in the default one. Copy the `.exe` file to the device and tap it. The default host shows the output of `Console.WriteLine` in a window. "OK" in the title bar ends the program.
+
+- **Tested on one device:** a test program and the [console game](../../samples/ConsoleGame) ran on an ASUS MyPal A620 with Pocket PC 2003. The program checked exceptions, generics, floating point, the GC, threads, tasks, a file and the clock. Windows Mobile 5 and 6 and other processors have not been tried. The tests in CI run in an emulator that we patched to follow the documentation of Windows CE. Please report what you see on your device.
+- **Output in a file:** to get the text of `Console.WriteLine` off the device, add a C file to the project that names a log file:
+
+  ```xml
+  <NativeSource Include="log.c" />
+  ```
+
+  ```c
+  const char* wince_log_file = "log.txt";
+  ```
+
+  The file is in the folder of the program, unless the name starts with a slash, as in `/My Documents/log.txt`. Each run starts a new file. Every write goes to the storage at once, so the file also has the last lines of a program that crashed.
+- **Processor:** ARMv4T or later, such as the ARM920T and XScale. The StrongARM of the first Pocket PCs does not work.
+- **Memory:** the GC takes up to 32 MB. The program, its stacks and the memory of C code share another 32 MB, the limit of Windows CE up to version 5.
+- **Windows functions:** C# calls them with `[DllImport("coredll.dll")]`. Some versions of Windows CE export them by number only, and then it needs that, such as `EntryPoint = "#535"` for `GetTickCount`. A function that Windows calls back has to be C code, which aligns the stack first.
+- No sockets, icons or resources yet.
+- [Windows CE in detail](../workflow/building/coreclr/nativeaot-llvm-wince.md)
+
 ## Nintendo Switch
 
 There is no package for the Switch. You build the SDK from this repository and link by hand:
@@ -145,7 +162,7 @@ There is no package for the Switch. You build the SDK from this repository and l
 
 ## Making a game
 
-The default host opens a text console, runs `Main`, and waits until you press Start (or Reset on the GameCube and Wii, and HOME on the Wii U). A game brings its own host in C, which uses the libraries of the console for graphics, sound and input and calls C# for each frame. This one is for the DS:
+The default host opens a text console, runs `Main`, and waits until you press Start (or Reset on the GameCube and Wii, HOME on the Wii U, and OK on Windows CE). A game brings its own host in C, which uses the libraries of the console for graphics, sound and input and calls C# for each frame. This one is for the DS:
 
 <details>
 <summary><code>Game.csproj</code>: the project</summary>
@@ -258,10 +275,10 @@ With devkitPro, the build also finds what its package manager installs in `portl
 | Nintendo 3DS | citro2d | `-lcitro2d -lcitro3d` | yes |
 | GameCube, Wii | GX, a part of libogc | | yes |
 | Wii U | SDL2, which draws with GX2 | `-lSDL2` | no, install `wiiu-sdl2` |
-| PSP | sceGu, a part of pspsdk | `-lpspgu -lpspge -lpspdisplay` | built with `PSP_O32` |
+| PSP | sceGu, a part of pspsdk | `-lpspgu -lpspge -lpspdisplay` | in the runtime package |
 | PS Vita | vita2d, which draws with SceGxm | `-lvita2d` and the stubs of the system | see [VitaSDK](https://vitasdk.org) |
 
-CI publishes the sample for every console, runs the one for the DS in melonDS and checks the picture. On the other consoles, the sample has only been built. It has not run in an emulator or on a console.
+CI publishes the sample for every console, runs the ones for the DS, 3DS, PSP, GameCube and Wii in melonDS, Azahar, PPSSPP and Dolphin and checks the picture. On the other consoles, the sample has only been built. It has not run in an emulator or on a console.
 
 How it works:
 
@@ -484,7 +501,7 @@ The whole file: [wiiu.c](../../samples/ConsoleGame/native/wiiu.c)
 <details>
 <summary>PSP: sceGu</summary>
 
-The screen has 480x272 pixels. **Use only libraries from `PSP_O32`**, where the build script puts those of pspsdk. The ones that pspdev installs, such as its SDL2, have another calling convention than the code of the compiler: they may link, but numbers arrive in the wrong registers. Build other libraries from their source with `psp-o32-clang`.
+The screen has 480x272 pixels. **Use only libraries of the runtime package**, which has those of pspsdk. The ones that pspdev installs, such as its SDL2, have another calling convention than the code of the compiler: they may link, but numbers arrive in the wrong registers. Build other libraries from their source with `psp-o32-clang`.
 
 ```xml
 <LinkerArg Include="-lpspgu -lpspge -lpspdisplay" />
@@ -586,6 +603,7 @@ The whole file: [vita.c](../../samples/ConsoleGame/native/vita.c)
 | What you see | What to do |
 | --- | --- |
 | `NAOTLLVM021` | The toolchain is not where the environment variable in the message says. |
+| `NAOTLLVM033` | An app for Windows CE needs clang, lld and llvm-objcopy. Install LLVM, and set `LLVM_BIN` to the directory of its programs if they are somewhere else. |
 | `NU1101` for `GerardSmit.NativeAOT.LLVM.Runtime.<console>` | Nightly builds have no packages for the consoles. Use a release. |
 | `undefined reference to SystemNative_...` | Your code, or a library, uses a part of .NET that the consoles don't have. |
 | `undefined reference to` a function of yours | The `EntryPoint` of the C# function has another name, or the C file is not a `NativeSource` item. |

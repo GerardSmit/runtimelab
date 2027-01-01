@@ -42,7 +42,7 @@ $EmscriptenVersion = Get-PinnedVersion "Versions.props" "EmsdkVersion"
 $EmscriptenPackageVersion = Get-PinnedVersion "Version.Details.props" "MicrosoftNETRuntimeEmscriptenInternalPackageVersion"
 if (!$EmscriptenVersion -or !$EmscriptenPackageVersion) { Write-Error "Cannot find the version of the Emscripten packages" }
 # The runtime identifier of each console, and its name in eng/embedded.
-$Consoles = [ordered]@{ "nds" = "nds"; "3ds" = "horizon"; "gamecube" = "gamecube"; "wii" = "wii"; "wiiu" = "wiiu"; "psp" = "psp"; "vita" = "vita" }
+$Consoles = [ordered]@{ "nds" = "nds"; "3ds" = "horizon"; "gamecube" = "gamecube"; "wii" = "wii"; "wiiu" = "wiiu"; "psp" = "psp"; "vita" = "vita"; "wince" = "wince" }
 
 $SdkSource = [IO.Path]::GetFullPath("../../../src/coreclr/nativeaot/Sdk", $PSScriptRoot)
 $PackagesPath = (Resolve-Path $PackagesPath).Path
@@ -241,17 +241,24 @@ function New-ConsolePackage([string]$Rid, [IO.FileInfo]$Sdk, [string]$Version, [
     try
     {
         $Extensions = [Collections.Generic.HashSet[string]]::new([string[]]("py", "c"), [StringComparer]::OrdinalIgnoreCase)
+        $FilesWithoutExtension = [Collections.Generic.List[string]]::new()
+        $License = "MIT"
         while ($TarEntry = $Tar.GetNextEntry())
         {
             if ($TarEntry.EntryType -notin [Formats.Tar.TarEntryType]::RegularFile, [Formats.Tar.TarEntryType]::V7RegularFile) { continue }
             $Name = $TarEntry.Name -replace '^\./', ''
             # NuGet leaves out files that start with a dot. The stamp of the libraries is only for building them.
             if ([IO.Path]::GetFileName($Name).StartsWith('.')) { continue }
-            $Extensions.Add([IO.Path]::GetExtension($Name).TrimStart('.')) | Out-Null
+            if ([IO.Path]::GetExtension($Name)) { $Extensions.Add([IO.Path]::GetExtension($Name).TrimStart('.')) | Out-Null }
+            else { $FilesWithoutExtension.Add("sdk/$Name") }
+            # The libraries of the PSP have licenses of their own, whose texts are next to them.
+            if ($Name.StartsWith("o32/")) { $License = "MIT AND LGPL-2.1-or-later AND BSD-3-Clause AND BSD-2-Clause AND Apache-2.0 WITH LLVM-exception" }
+            # The same for the C library of Windows CE.
+            if ($Name.StartsWith("wince/")) { $License = "MIT AND BSD-3-Clause AND BSD-2-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1" }
             $Target = $Archive.CreateEntry("sdk/$Name").Open()
             try { if ($TarEntry.DataStream) { $TarEntry.DataStream.CopyTo($Target) } } finally { $Target.Dispose() }
         }
-        Add-PackageMetadata $Archive $Id $Version $Commit "The NativeAOT-LLVM runtime for apps that the MSBuild SDK $Prefix compiles for $Rid." -Extensions $Extensions
+        Add-PackageMetadata $Archive $Id $Version $Commit "The NativeAOT-LLVM runtime for apps that the MSBuild SDK $Prefix compiles for $Rid." -License $License -Extensions $Extensions -FilesWithoutExtension $FilesWithoutExtension
         foreach ($Path in "eng/embedded/package-smoke/specialize-arm-unwind.py", "eng/embedded/validate-instructions.py")
         {
             Add-Entry $Archive "tools/$([IO.Path]::GetFileName($Path))" (Get-Content -Raw ([IO.Path]::GetFullPath("../../../$Path", $PSScriptRoot)))

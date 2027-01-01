@@ -1,72 +1,73 @@
-// The functions of coredll.dll that wince.h declares. Windows CE 4.2 exports all of them. A program gets others, and those
-// of other libraries, with ce_LoadLibraryW and ce_GetProcAddressW.
-    import  BitBlt
-    import  CeGenRandom
-    import  CloseHandle
-    import  CreateCompatibleDC
-    import  CreateDIBSection
-    import  CreateDirectoryW
-    import  CreateEventW
-    import  CreateFileW
-    import  CreateThread
-    import  CreateWindowExW
-    import  DefWindowProcW
-    import  DeleteCriticalSection
-    import  DeleteDC
-    import  DeleteFileW
-    import  DeleteObject
-    import  DispatchMessageW
-    import  EnterCriticalSection
-    import  EventModify
-    import  FindClose
-    import  FindFirstFileW
-    import  FindNextFileW
-    import  FlushFileBuffers
-    import  FreeLibrary
-    import  GetAsyncKeyState
-    import  GetClientRect
-    import  GetDC
-    import  GetFileAttributesW
-    import  GetFileSize
-    import  GetLastError
-    import  GetMessageW
-    import  GetModuleFileNameW
-    import  GetModuleHandleW
-    import  GetProcAddressW
-    import  GetSystemTime
-    import  GetTickCount
-    import  GlobalMemoryStatus
-    import  InitializeCriticalSection
-    import  InterlockedCompareExchange
-    import  LeaveCriticalSection
-    import  LoadLibraryW
-    import  LocalAlloc
-    import  LocalFree
-    import  MoveFileW
-    import  MoveWindow
-    import  OutputDebugStringW
-    import  PeekMessageW
-    import  PostQuitMessage
-    import  QueryPerformanceCounter
-    import  QueryPerformanceFrequency
-    import  ReadFile
-    import  RegisterClassW
-    import  ReleaseDC
-    import  RemoveDirectoryW
-    import  ResumeThread
-    import  SelectObject
-    import  SendMessageW
-    import  SetEndOfFile
-    import  SetFilePointer
-    import  SetWindowTextW
-    import  Sleep
-    import  SystemTimeToFileTime
-    import  TerminateProcess
-    import  TlsCall
-    import  TlsSetValue
-    import  TranslateMessage
-    import  TryEnterCriticalSection
-    import  VirtualAlloc
-    import  VirtualFree
-    import  WaitForSingleObject
-    import  WriteFile
+// The functions of coredll.dll that wince.h declares, with their ordinals. Programs for Windows CE import by ordinal, because
+// some versions export no names. Windows CE 4.2 has all of these, and later versions keep the ordinals. A program gets other
+// functions, and those of other libraries, with ce_LoadLibraryW and ce_GetProcAddressW.
+    import  BitBlt, 903
+    import  CeGenRandom, 1601
+    import  CloseHandle, 553
+    import  CreateCompatibleDC, 910
+    import  CreateDIBSection, 90
+    import  CreateDirectoryW, 160
+    import  CreateEventW, 495
+    import  CreateFileW, 168
+    import  CreateThread, 492
+    import  CreateWindowExW, 246
+    import  DefWindowProcW, 264
+    import  DeleteCriticalSection, 3
+    import  DeleteDC, 911
+    import  DeleteFileW, 165
+    import  DeleteObject, 912
+    import  DispatchMessageW, 859
+    import  EnterCriticalSection, 4
+    import  EventModify, 494
+    import  FindClose, 180
+    import  FindFirstFileW, 167
+    import  FindNextFileW, 181
+    import  FlushFileBuffers, 175
+    import  FreeLibrary, 529
+    import  GetAsyncKeyState, 826
+    import  GetClientRect, 249
+    import  GetDC, 262
+    import  GetFileAttributesW, 166
+    import  GetFileSize, 172
+    import  GetLastError, 516
+    import  GetMessageW, 861
+    import  GetModuleFileNameW, 537
+    import  GetModuleHandleW, 1177
+    import  GetProcAddressW, 530
+    import  GetSystemTime, 25
+    import  GetTickCount, 535
+    import  GlobalMemoryStatus, 88
+    import  InitializeCriticalSection, 2
+    import  InterlockedCompareExchange, 1492
+    import  LeaveCriticalSection, 5
+    import  LoadLibraryW, 528
+    import  LocalAlloc, 33
+    import  LocalFree, 36
+    import  MoveFileW, 163
+    import  MoveWindow, 272
+    import  OutputDebugStringW, 541
+    import  PeekMessageW, 864
+    import  PostQuitMessage, 866
+    import  QueryPerformanceCounter, 538
+    import  QueryPerformanceFrequency, 539
+    import  ReadFile, 170
+    import  RegisterClassW, 95
+    import  ReleaseDC, 263
+    import  RemoveDirectoryW, 161
+    import  ResumeThread, 500
+    import  SelectObject, 921
+    import  SendMessageW, 868
+    import  SetEndOfFile, 178
+    import  SetFilePointer, 173
+    import  SetWindowTextW, 256
+    import  Sleep, 496
+    import  SystemTimeToFileTime, 19
+    import  TerminateProcess, 544
+    import  TlsCall, 520
+    import  TlsSetValue, 16
+    import  TranslateMessage, 870
+    import  TryEnterCriticalSection, 1233
+    import  VirtualAlloc, 524
+    import  VirtualFree, 525
+    import  WaitForSingleObject, 497
+    import  WriteFile, 171

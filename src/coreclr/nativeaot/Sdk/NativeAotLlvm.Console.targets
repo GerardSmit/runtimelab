@@ -1,6 +1,6 @@
 <!--
   Publishes an app for a console: ILC compiles it with the runtime package of the console, and the toolchain of the console
-  (devkitPro, VitaSDK, pspdev) compiles the host, links the app and makes the file that the console runs. The .NET SDK
+  (devkitPro, VitaSDK, pspdev, or LLVM for Windows CE) compiles the host, links the app and makes the file that the console runs. The .NET SDK
   imports this file in place of the targets of the compiler package. See docs/using-nativeaot/consoles.md.
 -->
 <Project>
@@ -49,7 +49,7 @@
     <_ConsoleExeExt Condition="'$(OS)' == 'Windows_NT'">.exe</_ConsoleExeExt>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(NativeAotLlvmConsole)' != 'vita' and '$(NativeAotLlvmConsole)' != 'psp'">
+  <PropertyGroup Condition="'$(NativeAotLlvmConsole)' != 'vita' and '$(NativeAotLlvmConsole)' != 'psp' and '$(NativeAotLlvmConsole)' != 'wince'">
     <_ConsoleToolchain>devkitPro</_ConsoleToolchain>
     <_ConsoleSdkRoot>$(DEVKITPRO)</_ConsoleSdkRoot>
     <!-- The installer for Windows sets a path that only its own shell has. -->
@@ -156,6 +156,27 @@
         <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">262144</ConsoleStackSize>
       </PropertyGroup>
     </When>
+    <!-- The rest of the toolchain is in the runtime package. See _ResolveConsolePackages. -->
+    <When Condition="'$(NativeAotLlvmConsole)' == 'wince'">
+      <PropertyGroup>
+        <_ConsoleName>Windows CE device</_ConsoleName>
+        <_ConsoleToolchain>LLVM</_ConsoleToolchain>
+        <_ConsoleTools>$(LLVM_BIN)</_ConsoleTools>
+        <_ConsoleTools Condition="'$(_ConsoleTools)' == '' and '$(OS)' == 'Windows_NT' and Exists('$(ProgramFiles)/LLVM/bin/clang.exe')">$(ProgramFiles)/LLVM/bin</_ConsoleTools>
+        <_ConsoleTools Condition="'$(_ConsoleTools)' != ''">$(_ConsoleTools.Replace('\', '/').TrimEnd('/'))/</_ConsoleTools>
+        <_ConsoleArch>arm</_ConsoleArch>
+        <_ConsoleGccPrefix>$(_ConsoleTools)llvm-</_ConsoleGccPrefix>
+        <_ConsoleCompiler>$(_ConsoleTools)clang</_ConsoleCompiler>
+        <_ConsoleCxxCompiler>$(_ConsoleTools)clang++</_ConsoleCxxCompiler>
+        <_ConsoleLinker>$(_ConsoleTools)clang</_ConsoleLinker>
+        <_ConsoleFlags>--target=armv4t-none-eabi -mcpu=arm920t -marm -mfloat-abi=soft -mtp=soft</_ConsoleFlags>
+        <_ConsoleOutputExt>.exe</_ConsoleOutputExt>
+        <!-- The check needs the disassembler of GNU, which LLVM does not have. -->
+        <ConsoleCheckInstructions Condition="'$(ConsoleCheckInstructions)' == ''">false</ConsoleCheckInstructions>
+        <_ConsoleObjdump>arm-none-eabi-objdump</_ConsoleObjdump>
+        <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">262144</ConsoleStackSize>
+      </PropertyGroup>
+    </When>
     <When Condition="'$(NativeAotLlvmConsole)' == 'psp'">
       <PropertyGroup>
         <_ConsoleName>PlayStation Portable</_ConsoleName>
@@ -165,16 +186,19 @@
         <_ConsoleSdkVariable>PSPDEV</_ConsoleSdkVariable>
         <_ConsoleSdkUrl>https://pspdev.github.io</_ConsoleSdkUrl>
         <_ConsoleTools>$(_ConsoleSdkRoot)/bin/</_ConsoleTools>
-        <_ConsoleEnvironment>PSPDEV=$(_ConsoleSdkRoot);PSP_O32=$(PSP_O32)</_ConsoleEnvironment>
+        <_ConsoleEnvironment>PSPDEV=$(_ConsoleSdkRoot);PSP_O32=$(_ConsolePspSysroot)</_ConsoleEnvironment>
         <_ConsoleArch>mipsel</_ConsoleArch>
         <_ConsoleGccPrefix>$(_ConsoleSdkRoot)/bin/psp-</_ConsoleGccPrefix>
         <!-- The libraries of pspdev have another calling convention than LLVM, so all code comes from the o32 sysroot. -->
-        <_ConsoleCompiler>$(PSP_O32)/bin/psp-o32-clang</_ConsoleCompiler>
-        <_ConsoleCxxCompiler>$(PSP_O32)/bin/psp-o32-clang++</_ConsoleCxxCompiler>
-        <_ConsoleLinker>$(PSP_O32)/bin/psp-o32-link</_ConsoleLinker>
-        <_ConsoleCompileFlags>-DSONY_PSP "-I$(PSP_O32)/psp/sdk/include"</_ConsoleCompileFlags>
-        <_ConsoleLinkFlags>"-specs=$(PSP_O32)/psp/lib/o32-prx.specs" "-Wl,-q,-T$(PSP_O32)/psp/sdk/lib/linkfile.prx" -Wl,-zmax-page-size=128</_ConsoleLinkFlags>
-        <_ConsoleLibraries>"$(PSP_O32)/psp/sdk/lib/prxexports.o" -lm</_ConsoleLibraries>
+        <!-- PSP_O32 is a sysroot of one's own. Without it, the build makes one from the libraries of the runtime package. -->
+        <_ConsolePspSysroot>$(PSP_O32)</_ConsolePspSysroot>
+        <_ConsolePspSysroot Condition="'$(PSP_O32)' == ''">$(_ConsoleObj)psp-o32</_ConsolePspSysroot>
+        <_ConsoleCompiler>$(_ConsolePspSysroot)/bin/psp-o32-clang</_ConsoleCompiler>
+        <_ConsoleCxxCompiler>$(_ConsolePspSysroot)/bin/psp-o32-clang++</_ConsoleCxxCompiler>
+        <_ConsoleLinker>$(_ConsolePspSysroot)/bin/psp-o32-link</_ConsoleLinker>
+        <_ConsoleCompileFlags>-DSONY_PSP "-I$(_ConsolePspSysroot)/psp/sdk/include"</_ConsoleCompileFlags>
+        <_ConsoleLinkFlags>"-specs=$(_ConsolePspSysroot)/psp/lib/o32-prx.specs" "-Wl,-q,-T$(_ConsolePspSysroot)/psp/sdk/lib/linkfile.prx" -Wl,-zmax-page-size=128</_ConsoleLinkFlags>
+        <_ConsoleLibraries>"$(_ConsolePspSysroot)/psp/sdk/lib/prxexports.o" -lm</_ConsoleLibraries>
         <_ConsoleOutputExt>.PBP</_ConsoleOutputExt>
         <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">262144</ConsoleStackSize>
         <ConsoleNativeHeapSize Condition="'$(ConsoleNativeHeapSize)' == ''">4194304</ConsoleNativeHeapSize>
@@ -193,6 +217,7 @@
   </PropertyGroup>
 
   <PropertyGroup>
+    <_ConsoleObjdump Condition="'$(_ConsoleObjdump)' == ''">$(_ConsoleGccPrefix)objdump$(_ConsoleExeExt)</_ConsoleObjdump>
     <_ConsoleCompiler Condition="'$(_ConsoleCompiler)' == ''">$(_ConsoleGccPrefix)gcc</_ConsoleCompiler>
     <_ConsoleCxxCompiler Condition="'$(_ConsoleCxxCompiler)' == ''">$(_ConsoleGccPrefix)g++</_ConsoleCxxCompiler>
     <!-- g++ would add the C++ library, which conflicts with the small one of the runtime for the PowerPC consoles. -->
@@ -210,10 +235,16 @@
   <Target Name="_CheckConsoleToolchain">
     <Error Code="NAOTLLVM020" Condition="'$(NativeAotLlvmConsole)' == 'psp' and '$(OS)' == 'Windows_NT'"
            Text="The toolchain of the PSP does not run on Windows. Publish the app in WSL." />
-    <Error Code="NAOTLLVM021" Condition="!Exists('$(_ConsoleSdkFile)') or !Exists('$(_ConsoleGccPrefix)gcc$(_ConsoleExeExt)')"
+    <Error Code="NAOTLLVM021" Condition="'$(NativeAotLlvmConsole)' != 'wince' and (!Exists('$(_ConsoleSdkFile)') or !Exists('$(_ConsoleGccPrefix)gcc$(_ConsoleExeExt)'))"
            Text="An app for the $(_ConsoleName) needs $(_ConsoleToolchain), which was not found in '$(_ConsoleSdkRoot)'. Install it ($(_ConsoleSdkUrl)$(_ConsoleSdkHint)) and set the environment variable $(_ConsoleSdkVariable) to its directory." />
-    <Error Code="NAOTLLVM022" Condition="'$(NativeAotLlvmConsole)' == 'psp' and !Exists('$(PSP_O32)/bin/psp-o32-clang')"
-           Text="An app for the PSP needs libraries that are built once with eng/embedded/psp/build-o32-sysroot.sh. Set the environment variable PSP_O32 to their directory. See docs/using-nativeaot/consoles.md." />
+    <Exec Command="&quot;$(_ConsoleCompiler)&quot; --target=armv4t-none-eabi -fuse-ld=lld --print-prog-name=ld.lld &amp;&amp; &quot;$(_ConsoleGccPrefix)objcopy&quot; --version" Condition="'$(NativeAotLlvmConsole)' == 'wince'"
+          StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ExitCode" PropertyName="_ConsoleLlvmResult" />
+    </Exec>
+    <Error Code="NAOTLLVM033" Condition="'$(NativeAotLlvmConsole)' == 'wince' and '$(_ConsoleLlvmResult)' != '0'"
+           Text="An app for Windows CE needs clang, lld and llvm-objcopy. Install LLVM (https://releases.llvm.org) and set the environment variable LLVM_BIN to the directory of its programs." />
+    <Error Code="NAOTLLVM022" Condition="'$(NativeAotLlvmConsole)' == 'psp' and '$(PSP_O32)' != '' and !Exists('$(PSP_O32)/bin/psp-o32-clang')"
+           Text="PSP_O32 is set to '$(PSP_O32)', which has no sysroot. Unset it to use the libraries of the runtime package." />
     <Error Code="NAOTLLVM023" Condition="'$(NativeAotLlvmConsole)' == 'vita' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(ConsoleTitleId)', '^[A-Z]{4}[0-9]{5}$'))"
            Text="ConsoleTitleId has to be four capital letters and five digits, not '$(ConsoleTitleId)'." />
     <Error Code="NAOTLLVM024" Condition="'$(ConsoleDefaultHost)' != 'true' and '@(NativeSource)' == '' and '@(NativeLibrary)' == ''"
@@ -254,6 +285,13 @@
       <_ConsoleRuntime Condition="'$(NativeAotLlvmConsoleRuntimePath)' != ''">$(NativeAotLlvmConsoleRuntimePath.Replace('\', '/').TrimEnd('/'))/</_ConsoleRuntime>
       <_ConsoleIlc>$(NativeAotLlvmConsoleIlcPath)</_ConsoleIlc>
       <_ConsoleIlc Condition="'$(_ConsoleIlc)' == ''">$(_ConsoleHostPackage)/tools/ilc$(_ConsoleExeExt)</_ConsoleIlc>
+    </PropertyGroup>
+    <!-- The C library and the files that make the program one for Windows CE. -->
+    <PropertyGroup Condition="'$(NativeAotLlvmConsole)' == 'wince'">
+      <_ConsoleWinCE>$(_ConsoleRuntime)wince</_ConsoleWinCE>
+      <_ConsoleCompileFlags>-DWINCE -isystem "$(_ConsoleWinCE)/include" -D_POSIX_THREADS -D_UNIX98_THREAD_MUTEX_ATTRIBUTES -D_POSIX_TIMERS -D_POSIX_MONOTONIC_CLOCK=200112L -D_POSIX_CLOCK_SELECTION=200112L</_ConsoleCompileFlags>
+      <_ConsoleLinkFlags>-fuse-ld=lld -nostdlib -T "$(_ConsoleWinCE)/wince.ld" -Wl,-z,norelro "$(_ConsoleWinCE)/pe-header.o" "-L$(_ConsoleWinCE)"</_ConsoleLinkFlags>
+      <_ConsoleLibraries>-lstdc++compat -lwince -lc -lm -lgcc</_ConsoleLibraries>
     </PropertyGroup>
     <Error Code="NAOTLLVM026" Condition="'$(_ConsoleHostPackage)' == '' or !Exists('$(_ConsoleRuntime)libRuntime.Llvm.a')"
            Text="The packages with the compiler and the runtime for '$(RuntimeIdentifier)' were not restored." />
@@ -318,7 +356,25 @@
     <Exec Command="&quot;$(_ConsoleIlc)&quot; @&quot;$(_ConsoleObj)app.ilc.rsp&quot;" />
   </Target>
 
-  <Target Name="_CompileConsoleNativeSources" DependsOnTargets="_ResolveConsolePackages">
+  <!-- The libraries of the runtime package, with the tools for this machine: the wrappers of clang, the pass plugin that
+       they load and psp-prxgen. -->
+  <Target Name="_MakeConsolePspSysroot" DependsOnTargets="_ResolveConsolePackages" Condition="'$(NativeAotLlvmConsole)' == 'psp' and '$(PSP_O32)' == ''"
+          Inputs="$(_ConsoleRuntime)o32/build-o32-sysroot.sh" Outputs="$(_ConsolePspSysroot)/.made">
+    <Error Code="NAOTLLVM022" Condition="!Exists('$(_ConsoleRuntime)o32/psp')"
+           Text="The runtime package has no libraries of the PSP. Build them with eng/embedded/psp/build-o32-sysroot.sh and set the environment variable PSP_O32 to their directory. See docs/using-nativeaot/consoles.md." />
+    <Error Code="NAOTLLVM032" Condition="$(_ConsolePspSysroot.Contains(' '))"
+           Text="The PSP tools can't use a path with spaces: '$(_ConsolePspSysroot)'. Move the project, or set BaseIntermediateOutputPath to a directory without spaces." />
+    <ItemGroup>
+      <_ConsolePspFile Include="$(_ConsoleRuntime)o32/psp/**/*" />
+    </ItemGroup>
+    <RemoveDir Directories="$(_ConsolePspSysroot)" />
+    <Copy SourceFiles="@(_ConsolePspFile)" DestinationFiles="@(_ConsolePspFile->'$(_ConsolePspSysroot)/psp/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Exec Command="bash &quot;$(_ConsoleRuntime)o32/build-o32-sysroot.sh&quot; &quot;$(_ConsolePspSysroot)&quot; plugin wrappers selftest prxgen specs"
+          EnvironmentVariables="PSPDEV=$(_ConsoleSdkRoot)" />
+    <Touch Files="$(_ConsolePspSysroot)/.made" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="_CompileConsoleNativeSources" DependsOnTargets="_ResolveConsolePackages;_MakeConsolePspSysroot">
     <ItemGroup>
       <_ConsoleDefine Include="NATIVEAOT_CONSOLE=1" />
       <_ConsoleDefine Include="NATIVEAOT_MEMORY_SIZE=$(ConsoleMemorySize)" Condition="'$(ConsoleMemorySize)' != ''" />
@@ -389,7 +445,7 @@
     <!-- The unwinder of the toolchain has instructions that these processors don't have. -->
     <Exec Command="&quot;$(ConsolePython)&quot; &quot;$(_ConsolePackage)/tools/specialize-arm-unwind.py&quot; --readelf &quot;$(_ConsoleGccPrefix)readelf$(_ConsoleExeExt)&quot; $(NativeAotLlvmConsole) &quot;$(_ConsoleElf)&quot;"
           Condition="'$(ConsolePython)' != '' and ('$(NativeAotLlvmConsole)' == 'nds' or '$(NativeAotLlvmConsole)' == 'horizon')" />
-    <Exec Command="&quot;$(ConsolePython)&quot; &quot;$(_ConsolePackage)/tools/validate-instructions.py&quot; --objdump &quot;$(_ConsoleGccPrefix)objdump$(_ConsoleExeExt)&quot; --json &quot;$(_ConsoleObj)app.isa.json&quot; $(NativeAotLlvmConsole) &quot;$(_ConsoleElf)&quot;"
+    <Exec Command="&quot;$(ConsolePython)&quot; &quot;$(_ConsolePackage)/tools/validate-instructions.py&quot; --objdump &quot;$(_ConsoleObjdump)&quot; --json &quot;$(_ConsoleObj)app.isa.json&quot; $(NativeAotLlvmConsole) &quot;$(_ConsoleElf)&quot;"
           StandardOutputImportance="low" Condition="'$(ConsolePython)' != '' and '$(ConsoleCheckInstructions)' != 'false'" />
   </Target>
 
@@ -420,9 +476,13 @@
       <_ConsoleCommand Include="&quot;$(_ConsoleGccPrefix)objcopy&quot; -R .note.GNU-stack &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleObj)clean.elf&quot;" />
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)elf2rpl&quot; &quot;$(_ConsoleObj)clean.elf&quot; &quot;$(_ConsoleOutput)&quot;" />
     </ItemGroup>
+    <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'wince'">
+      <!-- The linked program has the headers of a PE file at its start, so its contents in memory are the file. -->
+      <_ConsoleCommand Include="&quot;$(_ConsoleGccPrefix)objcopy&quot; -O binary &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleOutput)&quot;" />
+    </ItemGroup>
     <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'psp'">
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)psp-fixup-imports&quot; &quot;$(_ConsoleElf)&quot;" />
-      <_ConsoleCommand Include="&quot;$(PSP_O32)/bin/psp-prxgen&quot; &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleObj)app.prx&quot;" />
+      <_ConsoleCommand Include="&quot;$(_ConsolePspSysroot)/bin/psp-prxgen&quot; &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleObj)app.prx&quot;" />
       <!-- MEMSIZE: the memory of the later models. -->
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)mksfoex&quot; -d MEMSIZE=1 &quot;$(_ConsoleTitle)&quot; &quot;$(_ConsoleSfo)&quot;" />
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)pack-pbp&quot; &quot;$(_ConsoleOutput)&quot; &quot;$(_ConsoleSfo)&quot; &quot;$([MSBuild]::ValueOrDefault('$(_ConsoleIcon)', 'NULL'))&quot; NULL NULL NULL NULL &quot;$(_ConsoleObj)app.prx&quot; NULL" />

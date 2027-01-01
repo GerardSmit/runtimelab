@@ -129,7 +129,7 @@
       <_SmokeValidatorArgs Condition="'$(CEMU_26)' == 'ON'">$(_SmokeValidatorArgs) --cemu-2.6</_SmokeValidatorArgs>
     </PropertyGroup>
     <Exec Command="$(_SmokePlanner) budget --reserve $(NDS_RUNTIME_RESERVE) &quot;$(_ConsoleElf)&quot;" Condition="'$(NativeAotLlvmConsole)' == 'nds'" />
-    <Exec Command="&quot;$(ConsolePython)&quot; &quot;$(RepositoryRoot)eng/embedded/validate-instructions.py&quot; $(_SmokeValidatorArgs) --objdump &quot;$(_ConsoleGccPrefix)objdump$(_ConsoleExeExt)&quot; --json &quot;$(_ConsoleObj)app.isa.json&quot; $(NativeAotLlvmConsole) @(_SmokeObject->'&quot;%(Identity)&quot;', ' ') &quot;$(_ConsoleElf)&quot;" />
+    <Exec Command="&quot;$(ConsolePython)&quot; &quot;$(RepositoryRoot)eng/embedded/validate-instructions.py&quot; $(_SmokeValidatorArgs) --objdump &quot;$(_ConsoleObjdump)&quot; --json &quot;$(_ConsoleObj)app.isa.json&quot; $(NativeAotLlvmConsole) @(_SmokeObject->'&quot;%(Identity)&quot;', ' ') &quot;$(_ConsoleElf)&quot;" />
   </Target>
 
   <!-- The packaged program has the bytes of the linked one. A failure here leaves the published program alone. -->

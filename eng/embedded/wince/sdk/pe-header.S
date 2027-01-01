@@ -80,17 +80,12 @@ sections_end:
 __pe_dll_name:
     .asciz  "COREDLL.dll"
 
-    .macro import name
-    .section .idata.names
-    .balign 2
-.Lname_\name:
-    .short  0
-    .asciz  "\name"
+    .macro import name, ordinal
     .section .idata.ilt
-    .long   .Lname_\name - 0x10000
+    .long   0x80000000 + \ordinal
     .section .idata.iat
 .Liat_\name:
-    .long   .Lname_\name - 0x10000
+    .long   0x80000000 + \ordinal
     .section .text.ce_\name, "ax", %progbits
     .arm
     .balign 4
@@ -98,7 +93,8 @@ __pe_dll_name:
     .type   ce_\name, %function
 ce_\name:
     ldr     ip, 1f
-    ldr     pc, [ip]
+    ldr     ip, [ip]
+    bx      ip              // The function can be Thumb code, and ARMv4T only changes to that here.
 1:  .long   .Liat_\name
     .size   ce_\name, . - ce_\name
     .endm

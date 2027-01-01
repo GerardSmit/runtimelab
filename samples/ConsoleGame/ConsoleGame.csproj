@@ -46,4 +46,8 @@
     <LinkerArg Include="-lvita2d -lSceGxm_stub -lSceDisplay_stub -lSceCtrl_stub -lSceSysmodule_stub -lSceCommonDialog_stub -lSceAppMgr_stub" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'wince'">
+    <NativeSource Include="native/main.c;native/wince.c" />
+  </ItemGroup>
+
 </Project>

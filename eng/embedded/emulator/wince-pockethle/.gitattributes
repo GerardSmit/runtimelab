@@ -1,0 +1,2 @@
+# The emulator source has LF line endings, and a patch has to match it.
+*.patch text eol=lf
