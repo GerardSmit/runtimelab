@@ -34,7 +34,7 @@ inline ConsoleCpu GetConsoleCpu(const llvm::Triple& triple)
         return ConsoleCpu::PowerPC750;
     if (name == "mipsel-unknown-unknown-elf")
         return ConsoleCpu::Allegrex;
-    if (name == "armv5te-unknown-none-eabi")
+    if (name == "armv5te-unknown-none-eabi" || name == "armv4t-unknown-none-eabi")
         return ConsoleCpu::Arm9;
     if (name == "armv6k-unknown-none-eabihf")
         return ConsoleCpu::Arm11;
