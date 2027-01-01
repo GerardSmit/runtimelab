@@ -384,7 +384,7 @@ function Test-Sdk([string]$SourceName, [string]$ProjectName, [string[]]$PublishA
         if ($SourceName -eq "smoke-test-sdk-web")
         {
             # The names of the types of Kestrel would be in the module.
-            if (!$IsNative -and (Get-ChildItem $PublishDir -Filter "*.wasm" -File | Select-String "KestrelServerImpl" -CaseSensitive -Encoding latin1 -Quiet))
+            if (!$IsNative -and (Get-ChildItem $PublishDir -Filter "*.wasm" -File | Select-String "KestrelServerImpl" -CaseSensitive -Encoding latin1 -List))
             {
                 Write-Error "The module of $Description contains Kestrel"
             }
