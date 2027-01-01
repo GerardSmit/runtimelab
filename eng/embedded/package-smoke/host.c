@@ -272,6 +272,10 @@ int main(void)
     // The last line of the output. eng/embedded/emulator/run.sh waits for it and takes the code as the exit code.
     printf("PackageSmoke exit %d\n", smoke_result);
     fflush(stdout);
+#if defined(WUT)
+    // Emulators log OSReport, not the standard output.
+    OSReport("PackageSmoke exit %d\n", smoke_result);
+#endif
 #if defined(DS)
     for (;;) swiWaitForVBlank();
 #elif defined(CTR)
