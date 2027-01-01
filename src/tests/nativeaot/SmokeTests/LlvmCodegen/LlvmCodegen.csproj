@@ -15,6 +15,7 @@
     <Compile Include="LlvmCodegen.cs" />
     <Compile Include="EarlyExits.cs" />
     <Compile Include="FieldAccesses.cs" />
+    <Compile Include="LoopSpills.cs" />
     <Compile Include="NullChecks.cs" />
     <Compile Include="PackedFields.cs" />
     <Compile Include="Shifts.cs" />

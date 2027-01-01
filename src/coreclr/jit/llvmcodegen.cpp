@@ -37,6 +37,8 @@
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/Analysis/AssumptionCache.h"
+#include "llvm/Analysis/BlockFrequencyInfo.h"
+#include "llvm/Analysis/BranchProbabilityInfo.h"
 #include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/InlineCost.h"
@@ -45,6 +47,7 @@
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/CodeExtractor.h"
 #include "llvm/Transforms/Utils/Local.h"
+#include "llvm/Transforms/Utils/SSAUpdater.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
 #pragma warning(pop)
 #include "llvmjitassert.h"
@@ -140,6 +143,7 @@ static bool isInCycle(llvm::BasicBlock* block)
 }
 
 #include "llvmexceptioncheck.inl"
+#include "llvmloopspills.inl"
 
 // A successful faulting read of base on Windows x64 puts it outside the
 // low 64 KiB and below the high reserved address range. Adding a small
@@ -519,11 +523,13 @@ static bool isShadowTailCall(llvm::User* user)
 // paths to the paths that use the frame.
 //
 // Arguments:
-//    function  - The root function, without EH
-//    shadow    - Its shadow stack argument
-//    frameSize - The size of its shadow frame
-//    mayCopy   - Whether the stores may be copied to several blocks, which
-//                makes the code larger
+//    function      - The root function, without EH
+//    shadow        - Its shadow stack argument
+//    frameSize     - The size of its shadow frame
+//    mayCopy       - Whether the stores may be copied to several blocks,
+//                    which makes the code larger
+//    sinkInLoops   - Whether the stores in loops may move too
+//    pinnedOffsets - The offsets of the pinned locals in the frame
 //
 // Notes:
 //    Only this method, its callees and the runtime, while a callee runs,
@@ -537,7 +543,12 @@ static bool isShadowTailCall(llvm::User* user)
 //    that a path that returns without a call does not store at all. LLVM
 //    cannot do this, as the frame is memory its caller can see.
 //
-static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned frameSize, bool mayCopy)
+static void shrinkWrapShadowFrame(Function*                function,
+                                  Value*                   shadow,
+                                  unsigned                 frameSize,
+                                  bool                     mayCopy,
+                                  bool                     sinkInLoops,
+                                  llvm::ArrayRef<unsigned> pinnedOffsets)
 {
     // The overflow check only compares the address of the frame, it does not let it escape.
     std::function<bool(Value*)> isOnlyCompared = [&](Value* value) {
@@ -711,6 +722,14 @@ static void shrinkWrapShadowFrame(Function* function, Value* shadow, unsigned fr
 
     llvm::DominatorTree dominators(*function);
     llvm::LoopInfo loops(dominators);
+    if (sinkInLoops && !escaped)
+    {
+        LoopSpillSinker sinker(function, loops, getFrameStoreRange, mayObserveFrame, getFrameOffset, pinnedOffsets);
+        // On WASM, the size of the code comes first. There are no polls, so a second copy is rarely needed.
+        bool isWasm = function->getParent()->getTargetTriple().isWasm();
+        sinker.Run(!mayCopy ? 0 : (isWasm ? 1 : 3));
+    }
+
     llvm::ReversePostOrderTraversal<Function*> order(function);
     for (llvm::BasicBlock* block : order)
     {
@@ -1560,7 +1579,17 @@ void Llvm::Compile()
         bool mayCopy = _compiler->opts.compCodeOpt != Compiler::SMALL_CODE;
         if (m_context->ShrinkWrapShadowFrame)
         {
-            shrinkWrapShadowFrame(root.LlvmFunction, shadowStack, getShadowFrameSize(ROOT_FUNC_IDX), mayCopy);
+            llvm::SmallVector<unsigned, 4> pinnedOffsets;
+            for (unsigned lclNum = 0; lclNum < _compiler->lvaCount; lclNum++)
+            {
+                LclVarDsc* varDsc = _compiler->lvaGetDesc(lclNum);
+                if (varDsc->lvPinned && isShadowFrameLocal(varDsc))
+                {
+                    pinnedOffsets.push_back(varDsc->GetStackOffset());
+                }
+            }
+            shrinkWrapShadowFrame(root.LlvmFunction, shadowStack, getShadowFrameSize(ROOT_FUNC_IDX), mayCopy,
+                                  m_context->SinkLoopSpills, pinnedOffsets);
         }
         if (m_context->SinkShadowStackCheck && (root.ShadowLimitCheck != nullptr) &&
             (m_shadowFrameAlignment <= TARGET_POINTER_SIZE) &&

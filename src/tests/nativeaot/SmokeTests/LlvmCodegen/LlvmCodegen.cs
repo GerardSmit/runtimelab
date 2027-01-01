@@ -36,6 +36,7 @@ internal static partial class Program
         LoadsBeforeCollection();
         UninitializedMemory();
         StackAllocations();
+        LoopSpills();
         Shifts();
         PackedFields();
 
