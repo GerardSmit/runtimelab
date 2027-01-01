@@ -6,7 +6,7 @@ The target is Windows CE 4.2 or later on ARM, which includes Pocket PC 2003, Win
 
 - **Windows CE 4.2.** The program only loads on that version or later.
 - **ARMv4T.** The code has ARM instructions of the ARM920T and no floating-point instructions, so it also runs on the later XScale and ARM11 processors. The StrongARM of the first Pocket PCs lacks the `BX` instruction.
-- **Memory for the program itself and the GC heap.** A small app has an `.exe` of about 2 MB.
+- **Memory for the program itself and the GC heap.** The smoke test of the MSBuild SDK has an `.exe` of 1.4 MB, and one that uses more of .NET 2 to 3 MB.
 
 ## How the program is made
 

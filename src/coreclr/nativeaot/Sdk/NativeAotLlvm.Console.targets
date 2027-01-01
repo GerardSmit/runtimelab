@@ -159,7 +159,7 @@
     <!-- The rest of the toolchain is in the runtime package. See _ResolveConsolePackages. -->
     <When Condition="'$(NativeAotLlvmConsole)' == 'wince'">
       <PropertyGroup>
-        <_ConsoleName>Windows CE</_ConsoleName>
+        <_ConsoleName>Windows CE device</_ConsoleName>
         <_ConsoleToolchain>LLVM</_ConsoleToolchain>
         <_ConsoleTools>$(LLVM_BIN)</_ConsoleTools>
         <_ConsoleTools Condition="'$(_ConsoleTools)' == '' and '$(OS)' == 'Windows_NT' and Exists('$(ProgramFiles)/LLVM/bin/clang.exe')">$(ProgramFiles)/LLVM/bin</_ConsoleTools>
