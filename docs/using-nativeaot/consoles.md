@@ -578,7 +578,7 @@ The whole file: [vita.c](../../samples/ConsoleGame/native/vita.c)
 - `RandomNumberGenerator` and `Guid.NewGuid` throw on the 3DS, GameCube, Wii and Switch, which have no secure random source. Use `Random`.
 - `Marshal.GetFunctionPointerForDelegate` throws, except for a small number of delegates on the 3DS. Use `[UnmanagedCallersOnly]` functions and their address.
 - `System.Text.Json` needs a [source generator](https://learn.microsoft.com/dotnet/standard/serialization/system-text-json/source-generation), because reflection for it is off. `JsonSerializerIsReflectionEnabledByDefault` turns it on, for a larger program.
-- Exceptions have no stack trace, because that data is left out. `StackTraceSupport` adds it, except on the DS.
+- Exceptions have no stack trace, because that data is left out. `StackTraceSupport` adds it, except on the DS, and `StackTraceLineNumberSupport` adds the line numbers.
 - A crash in native code ends the program without a message.
 
 ## Problems

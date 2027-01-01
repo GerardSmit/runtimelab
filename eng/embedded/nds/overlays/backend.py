@@ -288,5 +288,5 @@ def _budget_options(cmd):
     cmd.add_argument('--reserve', type=int, required=True)
 
 
-# Checks of the linked ELF and the packaged .nds image, run by package-smoke/link.sh.
+# Checks of the linked ELF and the packaged .nds image, run by package-smoke/Smoke.targets.
 COMMANDS = {'verify-rom': (_verify_rom_options, verify_rom), 'budget': (_budget_options, budget)}

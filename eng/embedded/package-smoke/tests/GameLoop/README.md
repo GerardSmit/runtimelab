@@ -4,28 +4,24 @@ This headless shooter simulates pursuit, projectile spawns, tile collisions, lev
 
 ## Reproduce
 
-Use the [package smoke prerequisites](../../README.md#build). Run from the repository root with ILC and a matching SDK. For DS use the min profile. Set `NAOT_EMBEDDED_GC_SOH_SIZE_KB` when **building the native DS SDK** to change its 512 KiB initial small-object segment. Relink after changing the SDK or the host budget.
+Use the [package smoke prerequisites](../../README.md#build). Run from the repository root with the packages, and SDK set to one that you built. For DS use the min profile. Set `NAOT_EMBEDDED_GC_SOH_SIZE_KB` when **building the native DS SDK** to change its 512 KiB initial small-object segment. Relink after changing the SDK or the host budget.
 
 ```bash
-target=nds  # or horizon
+rid=nds  # or 3ds
 smoke=eng/embedded/package-smoke
 game=$smoke/tests/GameLoop
-export OUT="$PWD/artifacts/package-smoke/game-$target"
-dotnet build "$game/GameLoop.csproj" -c Release \
-    -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false \
-    --artifacts-path artifacts/package-smoke
-bash "$smoke/compile.sh" "$target" artifacts/package-smoke/bin/GameLoop/release/GameLoop.dll
-GAME_LOOP=ON GAME_FRAMES=12000 bash "$smoke/link.sh" "$target"
+export OUT="$PWD/artifacts/package-smoke/game-$rid"
+GAME_LOOP=ON GAME_FRAMES=12000 bash "$smoke/publish.sh" $rid <packages> GameLoop
 ```
 
 Run `app.nds` in melonDS or `app.3dsx` with Citra in Old 3DS mode. Wait for PackageSmoke 100. Remove any stale game.bin before starting. Check the emulator log for faults even on success. The decoder also checks a sibling emu.log if available. On DS capture the 4 MiB main RAM starting at 0x02000000 before reset. On 3DS read game.bin from the emulated SD root.
 
 ```bash
-python3 "$game/read-results.py" --map "$OUT/app.map" ram > ds.csv
+python3 "$game/read-results.py" --map "$OUT/native/app.map" ram > ds.csv
 python3 "$game/read-results.py" game.bin > ctr.csv
 ```
 
-The default run is 1,200 ticks per mode. The maximum is 60,000 to keep allocation counters in range. For the original host budgets pass `GAME_WINDOW_KB=1024` on DS or `GAME_HEAP_KB=12288 GAME_LINEAR_KB=4096 GAME_STACK_KB=256 GAME_VRAM=OFF` on 3DS at link time.
+The default run is 1,200 ticks per mode. The maximum is 60,000 to keep allocation counters in range. For the original host budgets pass `GAME_WINDOW_KB=1024` on DS or `GAME_HEAP_KB=12288 GAME_LINEAR_KB=4096 GAME_STACK_KB=256 GAME_VRAM=OFF` on 3DS when publishing.
 
 ## Instruction selection
 

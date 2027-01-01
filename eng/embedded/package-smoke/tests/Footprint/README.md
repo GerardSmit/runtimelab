@@ -25,24 +25,21 @@ All profiles now use the same linker flags and go directly to `3dsxtool`.
 ## Build and compare
 
 Run these commands from the repository root in an environment with both the
-.NET 11 SDK and devkitARM. Pass explicit reference globs as extra arguments to
-build.sh for a runtime-only SDK. Each workload gets a separate assembly.
+.NET 11 SDK and devkitARM. Set SDK to use a runtime of your own. Each workload
+gets a separate assembly.
 
 ~~~bash
 bench=eng/embedded/package-smoke/tests/Footprint
 export OUT="$PWD/artifacts/footprint"
 for p in Full Compact Minimal; do
-    NativeAotEmbeddedProfile=$p bash "$bench/build.sh"
-    NativeAotEmbeddedProfile=$p MEASURE=ON bash "$bench/build.sh"
+    NativeAotEmbeddedProfile=$p bash "$bench/build.sh" <packages>
+    NativeAotEmbeddedProfile=$p MEASURE=ON bash "$bench/build.sh" <packages>
 done
-NativeAotEmbeddedProfile=Minimal LLVM_OPTIMIZATION=O2 OUT="$OUT/fast" bash "$bench/build.sh"
+NativeAotEmbeddedProfile=Minimal LLVM_OPTIMIZATION=O2 OUT="$OUT/fast" bash "$bench/build.sh" <packages>
 ~~~
 
-Alternatively set `-p:NativeAotEmbeddedProfile=Minimal` on the managed build.
-Transfer the .profile beside the DLL to compile.sh. The environment variable
-overrides this file. Transfer app.results.txt and the objects
-to link.sh. For individual Footprint builds set FOOTPRINT=ON when linking and
-pair `-p:Measure=true` with MEASURE=ON. Use LLVM_MODULES=1 to compare against
+For individual Footprint builds set FOOTPRINT=ON for publish.sh and pair
+`-p:Measure=true` with MEASURE=ON. Use LLVM_MODULES=1 to compare against
 four modules and DEPENDENCY_GRAPH=ON to emit scan.dgml and compile.dgml.
 Use separate output directories for different settings.
 
@@ -52,9 +49,9 @@ before the next run overwrites it. Keep the uninstrumented ELF, map and 3DSX
 together. For GameLoop put the decoded game.csv alongside these files.
 
 ~~~bash
-python3 "$bench/report.py" "$OUT/Full/HELLO"
-python3 "$bench/report.py" "$OUT/Minimal/HELLO" \
-    --baseline "$OUT/Full/HELLO/size.json" --max-bytes 1048576
+python3 "$bench/report.py" "$OUT/Full/HELLO/native"
+python3 "$bench/report.py" "$OUT/Minimal/HELLO/native" \
+    --baseline "$OUT/Full/HELLO/native/size.json" --max-bytes 1048576
 ~~~
 
 size.json contains byte totals and optional runtime samples. The command fails

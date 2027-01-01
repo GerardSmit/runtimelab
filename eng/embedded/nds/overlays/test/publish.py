@@ -1,12 +1,14 @@
 # Licensed to the .NET Foundation under one or more agreements.
 # The .NET Foundation licenses this file to you under the MIT license.
 
-"""Run the DS package pipeline of the code overlay cache against an isolated copy of compiled Entities objects."""
+"""Publish the Entities test with the code overlay cache, and check the diagnostics.
+
+Usage: publish.py <OUT of a publish of Entities> <packages> [unittest arguments]
+"""
 
 import json
 import os
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 import sys
@@ -14,33 +16,35 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
-LINK = HERE.parents[2]/'package-smoke'/'link.sh'
+PUBLISH = HERE.parents[2]/'package-smoke'/'publish.sh'
 PLANNER = HERE.parents[2]/'overlays'/'planner.py'
 RULES = HERE.parents[2]/'overlays'/'test'
+
+
+# The cross tools of devkitPro, for the object and the packagers that this test runs itself.
+os.environ['PATH'] = os.pathsep.join([os.path.join(os.environ['DEVKITPRO'], 'devkitARM', 'bin'),
+                                      os.path.join(os.environ['DEVKITPRO'], 'tools', 'bin'), os.environ['PATH']])
 
 
 class Publish(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.out = Path(temp.name)
-        self.rom = self.out/'app.nds'
-        self.rules = self.out/'rules.json'
+        self.temp = Path(temp.name)
+        self.out = OUT/'native'
+        self.rom = OUT/'app.nds'
+        self.rules = self.temp/'rules.json'
         self.config = json.loads((RULES/'entities.json').read_text())
         self.rules.write_text(json.dumps(self.config))
-        manifest = self.out/'app.results.txt'
-        shutil.copyfile(INPUT/manifest.name, manifest)
-        for obj in manifest.read_text().splitlines():
-            shutil.copyfile(INPUT/Path(obj).name, self.out/Path(obj).name)
 
     def publish(self, mode, error=None, **options):
         before = self.rom.read_bytes() if self.rom.exists() else None
-        env = dict(os.environ, OUT=str(self.out), OVERLAY_MODE=mode, ISA_STRICT='ON',
+        env = dict(os.environ, OUT=str(OUT), OVERLAY_MODE=mode, ISA_STRICT='ON',
                    NDS_DRIVER='', NDS_NITROFS='', NDS_WINDOW_KB='', NDS_ROM_FILENAME='',
                    OVERLAY_RULES=str(self.rules), CONCURRENCY='OFF', SMOKE_THREAD_STRESS='OFF',
-                   NDS_RUNTIME_RESERVE='16384', NDSTOOL='ndstool')
+                   NDS_RUNTIME_RESERVE='16384', NDSTOOL='', SMOKE_LINKER_ARGS='')
         env.update(options)
-        result = subprocess.run(['bash', LINK, 'nds'], env=env, text=True,
+        result = subprocess.run(['bash', PUBLISH, 'nds', PACKAGES, 'Entities'], env=env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.assertEqual(bool(result.returncode), bool(error), result.stdout)
         if error:
@@ -50,7 +54,6 @@ class Publish(unittest.TestCase):
                             (before is not None and before == self.rom.read_bytes()))
         else:
             self.assertGreater(self.rom.stat().st_size, 0x4000)
-        self.assertFalse(list(self.out.glob('.nds-publish.*')))
 
     def reject(self, code, *args):
         result = subprocess.run([sys.executable, PLANNER, '--target', 'nds', *args], cwd=self.out,
@@ -77,15 +80,14 @@ class Publish(unittest.TestCase):
                 self.publish('Overlay', error)
 
     def test_link_overflow(self):
-        subprocess.run(['arm-none-eabi-gcc', '-c', '-x', 'assembler', '-o', 'pad.o', '-'],
-                       cwd=self.out, check=True, text=True,
+        pad = self.temp/'pad.o'
+        subprocess.run(['arm-none-eabi-gcc', '-c', '-x', 'assembler', '-o', pad, '-'],
+                       check=True, text=True,
                        input='.section .rodata.pad,"aR",%progbits\n.space 2900000\n')
-        with (self.out/'app.results.txt').open('a') as manifest:
-            manifest.write('pad.o\n')
-        self.publish('Static', 'OVL100')
+        self.publish('Static', 'OVL100', SMOKE_LINKER_ARGS=f'"{pad}"')
 
     def test_static(self):
-        tool = self.out/'broken'
+        tool = self.temp/'broken'
         tool.write_text('#!/bin/sh\nprintf partial > "$2"\n')
         tool.chmod(0o755)
         self.publish('Static', 'OVL100', NDSTOOL=str(tool))
@@ -117,7 +119,7 @@ class Publish(unittest.TestCase):
             struct.pack_into('<I', damaged, field, 0)
             (self.out/'bad.nds').write_bytes(damaged)
             self.reject(code, 'verify-rom', '--out', 'banks', 'bad.nds')
-        tool = self.out/'corrupt'
+        tool = self.temp/'corrupt'
         tool.write_text("""#!/bin/bash
 set -e
 ndstool "$@"
@@ -136,7 +138,7 @@ PY
         self.publish('Overlay', 'OVL140', NDSTOOL=str(tool))
 
     def test_assets_and_small_slots(self):
-        assets = self.out/'assets'
+        assets = self.temp/'assets'
         (assets/'sub').mkdir(parents=True)
         (assets/'aaa').write_bytes(b'first')
         (assets/'sub'/'asset').write_bytes(b'second')
@@ -149,5 +151,6 @@ PY
 
 
 if __name__ == '__main__':
-    INPUT = Path(sys.argv.pop(1)).resolve()
+    OUT = Path(sys.argv.pop(1)).resolve()
+    PACKAGES = Path(sys.argv.pop(1)).resolve()
     unittest.main()

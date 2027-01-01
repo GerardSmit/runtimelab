@@ -1,0 +1,153 @@
+<!--
+  How a test is built for a console: it is an app of the MSBuild SDK, like that of a user, with the host and the extra
+  checks of the tests. publish.sh sets it up. The settings are properties, which environment variables set too. See
+  README.md.
+-->
+<Project>
+  <PropertyGroup>
+    <RepositoryRoot Condition="'$(RepositoryRoot)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..'))</RepositoryRoot>
+    <!-- A library test has package_smoke_run. An application has Main, which host.c calls. -->
+    <SMOKE_EXE Condition="'$(OutputType)' == 'Exe'">ON</SMOKE_EXE>
+    <ConsoleDefaultHost>false</ConsoleDefaultHost>
+    <ConsoleTitle>PackageSmoke</ConsoleTitle>
+    <ConsoleTitleId>NAOT00001</ConsoleTitleId>
+    <!-- The checks of the tests need Python, and check the objects as well as the program. -->
+    <ConsolePython Condition="'$(ConsolePython)' == ''">python3</ConsolePython>
+    <ConsoleCheckInstructions>false</ConsoleCheckInstructions>
+    <SMOKE_EXPECTED Condition="'$(SMOKE_EXPECTED)' == ''">100</SMOKE_EXPECTED>
+    <NativeAotEmbeddedProfile Condition="'$(NativeAotEmbeddedProfile)' == ''">Full</NativeAotEmbeddedProfile>
+    <OptimizationPreference Condition="'$(NativeAotEmbeddedProfile)' != 'Full' or '$(LLVM_OPTIMIZATION)' == 'Oz'">Size</OptimizationPreference>
+    <StackTraceSupport Condition="'$(SMOKE_EXE)' == 'ON'">true</StackTraceSupport>
+    <StackTraceLineNumberSupport Condition="'$(SMOKE_EXE)' == 'ON'">true</StackTraceLineNumberSupport>
+    <_ConsoleNdstool Condition="'$(NDSTOOL)' != ''">$(NDSTOOL)</_ConsoleNdstool>
+    <GAME_FRAMES Condition="'$(GAME_FRAMES)' == ''">1200</GAME_FRAMES>
+    <NDS_RUNTIME_RESERVE Condition="'$(NDS_RUNTIME_RESERVE)' == ''">16384</NDS_RUNTIME_RESERVE>
+    <OVERLAY_MODE Condition="'$(OVERLAY_MODE)' == ''">Static</OVERLAY_MODE>
+
+    <NativeCompileArgs>$(NativeCompileArgs) -DSMOKE_EXPECTED=$(SMOKE_EXPECTED)</NativeCompileArgs>
+    <NativeCompileArgs Condition="'$(WIIU_HEADLESS)' == 'ON'">$(NativeCompileArgs) -DWIIU_HEADLESS</NativeCompileArgs>
+    <NativeCompileArgs Condition="'$(CONCURRENCY)' == 'ON'">$(NativeCompileArgs) -DCONCURRENCY</NativeCompileArgs>
+    <NativeCompileArgs Condition="'$(FOOTPRINT)' == 'ON'">$(NativeCompileArgs) -DFOOTPRINT</NativeCompileArgs>
+    <NativeCompileArgs Condition="'$(FOOTPRINT)' == 'ON' and '$(MEASURE)' == 'ON'">$(NativeCompileArgs) -DFOOTPRINT_METRICS</NativeCompileArgs>
+    <NativeCompileArgs Condition="'$(GAME_LOOP)' == 'ON' and '$(GAME_VRAM)' != 'OFF'">$(NativeCompileArgs) -DGAME_VRAM</NativeCompileArgs>
+    <NativeCompileArgs Condition="'$(GAME_LOOP)' == 'ON'">$(NativeCompileArgs) -DGAME_LOOP -DGAME_STACK_KB=$([MSBuild]::ValueOrDefault('$(GAME_STACK_KB)', '64')) -DGAME_FRAMES=$(GAME_FRAMES) -DGAME_WINDOW_KB=$([MSBuild]::ValueOrDefault('$(GAME_WINDOW_KB)', '896')) -DGAME_HEAP_KB=$([MSBuild]::ValueOrDefault('$(GAME_HEAP_KB)', '512')) -DGAME_LINEAR_KB=$([MSBuild]::ValueOrDefault('$(GAME_LINEAR_KB)', '32'))</NativeCompileArgs>
+    <NativeCompileArgs Condition="'$(SMOKE_EXE)' == 'ON'">$(NativeCompileArgs) -DSMOKE_EXE</NativeCompileArgs>
+    <NativeCompileArgs Condition="'$(SMOKE_EXE)' == 'ON' and '$(SMOKE_THREAD_STRESS)' == 'ON'">$(NativeCompileArgs) -DSMOKE_THREAD_STRESS</NativeCompileArgs>
+    <NativeCompileArgs Condition="'$(NDS_WINDOW_KB)' != ''">$(NativeCompileArgs) -DNDS_WINDOW_KB=$(NDS_WINDOW_KB)</NativeCompileArgs>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <NativeSource Include="$(MSBuildThisFileDirectory)host.c" />
+    <!-- The tests of the 3DS PAL, for an application. -->
+    <NativeSource Include="$(MSBuildThisFileDirectory)tests/horizon.c" Condition="'$(SMOKE_EXE)' == 'ON' and '$(RuntimeIdentifier)' == '3ds'"
+                  CompileArgs="-Os -DHOST_UNIX -DNDEBUG &quot;-I$(MSBuildThisFileDirectory)tests/horizon-include&quot; &quot;-I$(RepositoryRoot)src/native&quot; &quot;-I$(RepositoryRoot)src/native/inc&quot; &quot;-I$(RepositoryRoot)src/native/libs/Common&quot; &quot;-I$(RepositoryRoot)src/native/libs/System.Native&quot;" />
+
+    <LinkerArg Include="-Wl,--wrap=RhpGcPoll" Condition="('$(CONCURRENCY)' == 'ON' and '$(RuntimeIdentifier)' == 'nds') or ('$(FOOTPRINT)' == 'ON' and '$(MEASURE)' == 'ON' and '$(RuntimeIdentifier)' == '3ds')" />
+    <!-- A native driver can implement package_smoke_run for a library with its own exported entry points. -->
+    <LinkerArg Include="&quot;$(NDS_DRIVER)&quot; -lfat" Condition="'$(NDS_DRIVER)' != '' and '$(RuntimeIdentifier)' == 'nds'" />
+    <LinkerArg Include="$(SMOKE_LINKER_ARGS)" Condition="'$(SMOKE_LINKER_ARGS)' != ''" />
+  </ItemGroup>
+
+  <Target Name="_CheckSmokeSettings" BeforeTargets="_WriteConsoleIlcResponseFile">
+    <Error Condition="'$(NativeAotEmbeddedProfile)' != 'Full' and '$(NativeAotEmbeddedProfile)' != 'Compact' and '$(NativeAotEmbeddedProfile)' != 'Minimal'"
+           Text="Unknown NativeAotEmbeddedProfile: $(NativeAotEmbeddedProfile)" />
+    <Error Condition="'$(NativeAotEmbeddedProfile)' != 'Full' and ('$(RuntimeIdentifier)' != '3ds' or '$(SMOKE_EXE)' == 'ON')"
+           Text="Compact and Minimal require a 3DS library smoke test" />
+    <Error Condition="'$(LLVM_OPTIMIZATION)' != '' and ('$(RuntimeIdentifier)' != '3ds' or ('$(LLVM_OPTIMIZATION)' != 'O2' and '$(LLVM_OPTIMIZATION)' != 'Oz'))"
+           Text="LLVM_OPTIMIZATION is O2 or Oz, and requires the 3DS" />
+    <Error Condition="'$(OVERLAY_MODE)' != 'Static' and '$(OVERLAY_MODE)' != 'Plan' and '$(OVERLAY_MODE)' != 'Overlay'" Text="OVERLAY_MODE must be Static, Plan or Overlay" />
+    <Error Condition="'$(LLVM_MODULES)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(LLVM_MODULES)', '^[1-9][0-9]*$'))" Text="Invalid LLVM_MODULES" />
+    <Error Condition="'$(EMBEDDED_INLINE_TYPE_CACHE)' == 'ON' and '$(EMBEDDED_STATIC_TYPES)' != 'ON'" Text="EMBEDDED_INLINE_TYPE_CACHE requires EMBEDDED_STATIC_TYPES=ON" />
+    <Error Condition="'$(EMBEDDED_STREAM_COPY_BUFFER_SIZE)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(EMBEDDED_STREAM_COPY_BUFFER_SIZE)', '^([0-9]{1,4}|[0-7][0-9]{4}|80[0-9]{3}|81[0-8][0-9]{2}|819[01][0-9]|81920)$'))"
+           Text="EMBEDDED_STREAM_COPY_BUFFER_SIZE must be 0..81920 bytes" />
+    <Error Condition="'$(CONCURRENCY)' == 'ON' and ('$(GAME_LOOP)' == 'ON' or '$(SMOKE_EXE)' == 'ON' or '$(FOOTPRINT)' == 'ON')" Text="Concurrency requires its own library smoke host" />
+    <Error Condition="'$(FOOTPRINT)' == 'ON' and ('$(RuntimeIdentifier)' != '3ds' or '$(GAME_LOOP)' == 'ON' or '$(SMOKE_EXE)' == 'ON')" Text="Footprint requires a standalone 3DS library" />
+    <Error Condition="'$(GAME_LOOP)' == 'ON' and '$(RuntimeIdentifier)' != 'nds' and '$(RuntimeIdentifier)' != '3ds'" Text="GameLoop supports nds and 3ds" />
+    <!-- The largest mode allocates 32,780 bytes per frame into a signed 32-bit counter. -->
+    <Error Condition="'$(GAME_LOOP)' == 'ON' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(GAME_FRAMES)', '^([1-9][0-9]{0,3}|[1-5][0-9]{4}|60000)$'))" Text="GAME_FRAMES must be between 1 and 60000" />
+    <Error Code="OVL110" Condition="'$(NDS_WINDOW_KB)' != '' and (!$([System.Text.RegularExpressions.Regex]::IsMatch('$(NDS_WINDOW_KB)', '^[1-9][0-9]{0,3}$')) or $([MSBuild]::Modulo($([MSBuild]::ValueOrDefault('$(NDS_WINDOW_KB)', '0')), 4)) != 0)"
+           Text="NDS_WINDOW_KB must be a positive multiple of 4 below 10000" />
+    <!-- Older SDKs have no thread policy file. -->
+    <Error Condition="'$(_ConsoleThreads)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(_ConsoleThreads)', '^[1-9][0-9]{0,4} [1-9][0-9]{0,4}$'))" Text="Invalid thread pool limits" />
+    <PropertyGroup Condition="'$(_ConsoleThreads)' != ''">
+      <_SmokeMinThreads>$(_ConsoleThreads.Split(' ')[0])</_SmokeMinThreads>
+      <_SmokeMaxThreads>$(_ConsoleThreads.Split(' ')[1])</_SmokeMaxThreads>
+    </PropertyGroup>
+    <Error Condition="'$(_SmokeMinThreads)' != '' and ($(_SmokeMinThreads) &gt; $(_SmokeMaxThreads) or $(_SmokeMaxThreads) &gt; 32767)" Text="Invalid thread pool limits" />
+
+    <ItemGroup>
+      <IlcArg Include="--codegenopt:JitVerifyLlvmIR=1" />
+      <IlcArg Include="--feature:Internal.Runtime.MinimalFailFast=true;--feature:Internal.Runtime.SmallThreadPoolStacks=true;--runtimeknob:System.Threading.ThreadPool.MinThreads=1"
+              Condition="'$(NativeAotEmbeddedProfile)' != 'Full'" />
+      <IlcArg Include="--codegenopt:LlvmHorizonThumb=1;--codegenopt:LlvmConsoleMergeFunctions=1" Condition="'$(NativeAotEmbeddedProfile)' == 'Minimal'" />
+      <IlcArg Include="--codegenopt:MaxLlvmModuleCount=$(LLVM_MODULES)" Condition="'$(LLVM_MODULES)' != ''" />
+      <IlcArg Include="--runtimeknob:System.Globalization.PredefinedCulturesOnly=false;--order:$(MSBuildProjectDirectory)/order.txt" Condition="'$(MSBuildProjectName)' == 'UnitTests'" />
+      <IlcArg Include="--reflectiondata:all" Condition="'$(MSBuildProjectName)' == 'Preinitialization'" />
+      <IlcArg Include="--parallelism:$(SMOKE_PARALLELISM)" Condition="'$(SMOKE_PARALLELISM)' != ''" />
+      <IlcArg Include="--feature:Internal.Runtime.EmbeddedInlineTypeCache=true" Condition="'$(EMBEDDED_INLINE_TYPE_CACHE)' == 'ON'" />
+      <!-- Code for the code overlay cache (eng/embedded/overlays): bodies that the packer can move between cache slots,
+           and string literals that stay in storage until their first use. -->
+      <IlcArg Include="--codegenopt:LlvmMovableCode=1" Condition="'$(OVERLAY_CODE)' == 'ON' or '$(OVERLAY_LITERALS)' == 'ON'" />
+      <IlcArg Include="--codegenopt:LlvmLazyLiterals=1" Condition="'$(OVERLAY_LITERALS)' == 'ON'" />
+      <IlcArg Include="--dgmllog:$(_ConsoleObj)compile.dgml;--scandgmllog:$(_ConsoleObj)scan.dgml" Condition="'$(DEPENDENCY_GRAPH)' == 'ON'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- What the arguments of the project can't express: taking arguments of the SDK away. -->
+  <Target Name="_ChangeSmokeCompile" AfterTargets="_WriteConsoleIlcResponseFile">
+    <ItemGroup>
+      <_ConsoleIlcArg Remove="--initassembly:System.Private.StackTraceMetadata" Condition="'$(NativeAotEmbeddedProfile)' != 'Full'" />
+    </ItemGroup>
+    <!-- A closed-world image without the type loader. See eng/embedded/overlays/README.md. -->
+    <ItemGroup Condition="'$(EMBEDDED_STATIC_TYPES)' == 'ON'">
+      <_SmokeFramework Include="$(_ConsoleRuntime)llvm/System.Private.CoreLib.dll;$(_ConsoleRuntime)framework/*.dll" />
+      <_ConsoleIlcArg Remove="@(_ConsoleFramework->'-r:%(FullPath)')" />
+      <_ConsoleIlcArg Include="@(_SmokeFramework->'-r:%(FullPath)')" />
+      <_ConsoleIlcArg Remove="--initassembly:System.Private.TypeLoader;--initassembly:System.Private.Reflection.Execution;--scanreflection" />
+      <_ConsoleIlcArg Include="--reflectiondata:none;--feature:Internal.Runtime.EmbeddedStaticTypes=true" />
+    </ItemGroup>
+    <!-- The console's Stream.CopyTo buffer (NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE in its toolchain file), which the SDK
+         carries, or EMBEDDED_STREAM_COPY_BUFFER_SIZE for this build. -->
+    <ItemGroup Condition="'$(EMBEDDED_STREAM_COPY_BUFFER_SIZE)' != ''">
+      <_ConsoleIlcArg Remove="--substitution:$(_ConsoleRuntime)stream-buffers.xml" />
+      <_ConsoleIlcArg Include="--substitution:$(_ConsoleObj)stream-buffers.xml" Condition="$(EMBEDDED_STREAM_COPY_BUFFER_SIZE) &gt; 0" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_ConsoleObj)stream-buffers.xml" Condition="'$(EMBEDDED_STREAM_COPY_BUFFER_SIZE)' != ''"
+                      Lines="$([System.IO.File]::ReadAllText('$(RepositoryRoot)eng/embedded/stream-buffers.xml.in').Replace('@NAOT_EMBEDDED_STREAM_COPY_BUFFER_SIZE@', '$(EMBEDDED_STREAM_COPY_BUFFER_SIZE)').Replace(';', '%3B'))"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <WriteLinesToFile File="$(_ConsoleObj)app.ilc.rsp" Lines="@(_ConsoleIlcArg)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+  <!-- The checks of the linked program, over every object of the compiler, including code that the link left out. -->
+  <Target Name="_CheckSmokeProgram" AfterTargets="_CheckConsoleProgram">
+    <ReadLinesFromFile File="$(_ConsoleObj)app.results.txt">
+      <Output TaskParameter="Lines" ItemName="_SmokeObject" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <_SmokePlanner>&quot;$(ConsolePython)&quot; &quot;$(RepositoryRoot)eng/embedded/overlays/planner.py&quot; --target $(NativeAotLlvmConsole)</_SmokePlanner>
+      <_SmokeValidatorArgs Condition="'$(ISA_STRICT)' == 'ON'">--strict</_SmokeValidatorArgs>
+      <_SmokeValidatorArgs Condition="'$(CEMU_26)' == 'ON'">$(_SmokeValidatorArgs) --cemu-2.6</_SmokeValidatorArgs>
+    </PropertyGroup>
+    <Exec Command="$(_SmokePlanner) budget --reserve $(NDS_RUNTIME_RESERVE) &quot;$(_ConsoleElf)&quot;" Condition="'$(NativeAotLlvmConsole)' == 'nds'" />
+    <Exec Command="&quot;$(ConsolePython)&quot; &quot;$(RepositoryRoot)eng/embedded/validate-instructions.py&quot; $(_SmokeValidatorArgs) --objdump &quot;$(_ConsoleGccPrefix)objdump$(_ConsoleExeExt)&quot; --json &quot;$(_ConsoleObj)app.isa.json&quot; $(NativeAotLlvmConsole) @(_SmokeObject->'&quot;%(Identity)&quot;', ' ') &quot;$(_ConsoleElf)&quot;" />
+  </Target>
+
+  <!-- The packaged program has the bytes of the linked one. A failure here leaves the published program alone. -->
+  <Target Name="_VerifySmokeRom" AfterTargets="_PackConsoleApp" Condition="'$(NativeAotLlvmConsole)' == 'nds'">
+    <PropertyGroup>
+      <_SmokeVerify>--static</_SmokeVerify>
+      <_SmokeVerify Condition="'$(OVERLAY_MODE)' == 'Overlay'">--out &quot;$(_ConsoleObj)banks&quot;</_SmokeVerify>
+    </PropertyGroup>
+    <Exec Command="$(_SmokePlanner) verify-rom --elf &quot;$(_ConsoleElf)&quot; $(_SmokeVerify) &quot;$(_ConsoleOutput)&quot;" />
+  </Target>
+
+  <!-- Assets for NitroFS. -->
+  <Target Name="_AddSmokeAssets" BeforeTargets="_PackConsoleApp" Condition="'$(NativeAotLlvmConsole)' == 'nds' and '$(OVERLAY_MODE)' == 'Static' and '$(NDS_NITROFS)' != ''">
+    <Error Code="OVL140" Condition="!Exists('$(NDS_NITROFS)') or Exists('$(NDS_NITROFS)/banks.bin')" Text="Invalid asset directory or reserved banks.bin" />
+    <PropertyGroup>
+      <_ConsoleRomArguments>-d &quot;$(NDS_NITROFS)&quot;</_ConsoleRomArguments>
+    </PropertyGroup>
+  </Target>
+
+  <Import Project="$(RepositoryRoot)eng/embedded/overlays/Overlays.targets" />
+</Project>
