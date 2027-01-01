@@ -19,6 +19,7 @@ unsigned int _nativeaot_memory_size = 960 * 1024;
 #endif
 #elif defined(CTR)
 #include <3ds.h>
+#include <sys/iosupport.h>
 #if defined(GAME_LOOP)
 unsigned int __stacksize__ = GAME_STACK_KB * 1024;
 u32 __ctru_heap_size = GAME_HEAP_KB * 1024;
@@ -79,6 +80,8 @@ void SystemNative_Exit(int code)
     extern void smoke_report(int, int);
     smoke_result = code;
     smoke_report(code, 0);
+    printf("PackageSmoke exit %d\n", code);
+    fflush(stdout);
     while (aptMainLoop()) gspWaitForVBlank();
 #endif
     exit(code);
@@ -143,14 +146,18 @@ void smoke_report(int value, int detail)
 #endif
 }
 
-#if defined(DS)
-// Copy the standard output to the no$gba debug port as well, so that emulators can pass it to the host (melonDS
-// prints it on its standard output). The writes do nothing on a DS. libnds sends the standard error there already.
+#if defined(DS) || defined(CTR)
+// Copy the standard output to the debug output of the system as well, so that emulators can pass it to the host. The
+// writes do nothing on a console. libnds and libctru can send the standard error there.
 static const devoptab_t *screen;
 static devoptab_t screen_and_debug;
 static ssize_t write_screen_and_debug(struct _reent *r, void *fd, const char *ptr, size_t len)
 {
+#if defined(DS)
     nocashWrite(ptr, len);
+#else
+    svcOutputDebugString(ptr, len);
+#endif
     return screen->write_r(r, fd, ptr, len);
 }
 #endif
@@ -195,6 +202,11 @@ int main(void)
     gfxInitDefault();
 #endif
     consoleInit(GFX_TOP, NULL);
+    consoleDebugInit(debugDevice_SVC);
+    screen = devoptab_list[STD_OUT];
+    screen_and_debug = *screen;
+    screen_and_debug.write_r = write_screen_and_debug;
+    devoptab_list[STD_OUT] = &screen_and_debug;
 #elif defined(OGC)
     VIDEO_Init();
     GXRModeObj *mode = VIDEO_GetPreferredMode(NULL);
