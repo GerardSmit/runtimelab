@@ -57,6 +57,19 @@ until check "$pictures/first.png" > "$work/check.log" 2>&1; do
     sleep 1
 done
 cat "$work/check.log"
-sleep 1
-check "$pictures/second.png" "$(tail -n 1 "$work/check.log")"
+place="$(tail -n 1 "$work/check.log")"
+# Nobody moves the paddle, so the ball leaves the screen at the bottom in each round. A picture of that moment has only a
+# part of the ball: take another one.
+for attempt in {1..10}; do
+    sleep 1
+    if check "$pictures/second.png" "$place" > "$work/check.log" 2>&1; then
+        break
+    fi
+    if (( attempt == 10 )) || ! kill -0 "$emulator" 2> /dev/null; then
+        cat "$work/check.log"
+        echo "FAIL $(basename "$program"): no later picture is right" >&2
+        exit 1
+    fi
+done
+cat "$work/check.log"
 echo "PASS $(basename "$program"): the game draws and the ball moves"
