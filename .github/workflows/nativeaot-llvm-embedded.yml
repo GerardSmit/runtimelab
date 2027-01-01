@@ -321,6 +321,8 @@ jobs:
     # A platform with a ci-host.sh runs on the runner: the compiler or its emulator can't run in its container.
     container:
       image: ${{ !matrix.host && matrix.image || '' }}
+      # Dolphin maps the memory of a console in shared memory, which is small by default.
+      options: --shm-size=1g
     strategy:
       fail-fast: false
       matrix:
@@ -383,6 +385,8 @@ jobs:
     # As in the app job.
     container:
       image: ${{ !matrix.host && matrix.image || '' }}
+      # Dolphin maps the memory of a console in shared memory, which is small by default.
+      options: --shm-size=1g
     strategy:
       fail-fast: false
       matrix:
