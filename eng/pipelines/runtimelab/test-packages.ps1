@@ -711,6 +711,11 @@ else
         }
         Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest"
         Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest" -Added -Properties "<DefineConstants>`$(DefineConstants);TEMPLATE_BUILDER</DefineConstants>"
+        if ($TargetOS -eq "wasi")
+        {
+            # Without a server in the program, in place of Kestrel.
+            Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest" -Added -Properties "<DefineConstants>`$(DefineConstants);TEMPLATE</DefineConstants>"
+        }
         Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -Added -Properties "<NativeCodeGen $NotWasm>ryujit</NativeCodeGen>" -Compiler ($IsNative ? "ryujit" : "llvm")
     }
     if ($IsNative)

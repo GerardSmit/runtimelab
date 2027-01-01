@@ -42,6 +42,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'wasi'">
+    <Compile Include="WasiDefaultServer.cs" />
     <Compile Include="WasiHttpServer.cs" />
     <Compile Include="WasiHttpServer.Preview3.cs" />
     <!-- An internal copy, so that the package has no dependency on the one with the public class. -->

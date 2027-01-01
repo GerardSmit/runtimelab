@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// Starts the published web app on its host and requests its page: node run.mjs <publish directory> <runtime identifier>.
+// Starts the published web app on its host and requests its page: node run.mjs <publish directory> <runtime identifier> [<expected text>].
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 
 const directory = resolve(process.argv[2]);
 const rid = process.argv[3];
+const expected = process.argv[4] ?? "Hello from ASP.NET Core";
 
 let base;
 let child;
@@ -45,6 +46,6 @@ for (let attempt = 0; attempt < 60 && !text; attempt++) {
 }
 console.log(text);
 child?.kill();
-const ok = text === "200 Hello from ASP.NET Core";
+const ok = text === `200 ${expected}`;
 console.log(ok ? "PASSED" : "FAILED");
 process.exit(ok ? 100 : 1);

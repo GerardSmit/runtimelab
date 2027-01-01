@@ -5,6 +5,15 @@
 using DotNetJs.AspNetCore;
 using Wasi.AspNetCore;
 
+#if TEMPLATE
+// The program of "dotnet new web", which names no server.
+var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
+
+app.MapGet("/", () => "Hello from ASP.NET Core");
+
+app.Run();
+#else
 #if TEMPLATE_BUILDER
 // As in the template of "dotnet new web". It brings all of Kestrel, also to the targets that don't use it.
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -34,3 +43,4 @@ if (!OperatingSystem.IsBrowser())
 {
     await app.WaitForShutdownAsync();
 }
+#endif

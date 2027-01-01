@@ -158,7 +158,7 @@ A WASI host such as `wasmtime serve` runs a component that exports the handler o
 - `p2`, the default, exports `wasi:http/incoming-handler` 0.2. An instance handles one request at a time.
 - `p3` exports `wasi:http/handler` 0.3, an async function, so an instance handles many requests at the same time. It is experimental and needs wasmtime 48 or later: earlier versions with preview 3 can lose requests under load.
 
-The property exports the handler of the server and links a component without a `wasi:cli/run` export, so `wasmtime run` cannot start it. Without the property, the package changes nothing in a WASI application. `Main` is the usual one, with the server of the host:
+The property exports the handler of the server and links a component without a `wasi:cli/run` export, so `wasmtime run` cannot start it. Without the property, the package changes nothing in a WASI application. `Main` is the usual one, and can name the server of the host:
 
 ```csharp
 using Wasi.AspNetCore;
@@ -175,6 +175,7 @@ await app.RunAsync();
 wasmtime serve -S cli -O pooling-allocator=n --dir .::/ MyApp.wasm
 ```
 
+- In releases after 11.0.1-llvm.6, an application that does not call `UseWasiHttpServer`, such as the one of `dotnet new web`, gets this server too: it takes the place of Kestrel, or of no server, when the host is built. With 11.0.1-llvm.6, the application has to call `UseWasiHttpServer`, or it starts Kestrel and each request gets status 500. A server of your own (`IServer`) stays. `CreateBuilder` still brings all of Kestrel into the module, so name the server and use `CreateEmptyBuilder` for a smaller one: 13 MB instead of 17 MB for a minimal application.
 - `-S cli` gives the component the interfaces of `wasi:cli`, which the C library uses.
 - `--dir` gives it a directory. The ASP.NET Core host fails to start when its content root, which is `/` by default, does not exist.
 - `-O pooling-allocator=n` turns off the pool that `wasmtime serve` allocates instances from. Every application needs it, also the one above, because the default limits of the pool are too low: 20,000 table elements and 1 MiB of metadata for an instance. Otherwise `wasmtime serve` stops with "does not fit in pooling allocator requirements". The application above needs 26,293 table elements, and the smoke test, which has Razor components, 40,965 and 1.26 MiB. To keep the pool, raise its limits instead: `-O pooling-table-elements=50000 -O pooling-max-core-instance-size=2097152`.

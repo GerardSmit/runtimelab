@@ -16,10 +16,13 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using NativeAot.AspNetCore;
 using WasiHttpWorld;
@@ -58,6 +61,10 @@ namespace Wasi.AspNetCore
         private Func<HostRequest, Task>? _process;
 
         public IFeatureCollection Features { get; } = new FeatureCollection();
+
+        public static void AddTo(IServiceCollection services) => services
+            .AddSingleton<IServer, WasiHttpServer>()
+            .AddSingleton<IPostConfigureOptions<KeyManagementOptions>, DataProtectionKeyOptions>();
 
         public Task StartAsync<TContext>(IHttpApplication<TContext> application, CancellationToken cancellationToken) where TContext : notnull
         {
