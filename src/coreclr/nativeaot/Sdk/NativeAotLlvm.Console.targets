@@ -165,16 +165,19 @@
         <_ConsoleSdkVariable>PSPDEV</_ConsoleSdkVariable>
         <_ConsoleSdkUrl>https://pspdev.github.io</_ConsoleSdkUrl>
         <_ConsoleTools>$(_ConsoleSdkRoot)/bin/</_ConsoleTools>
-        <_ConsoleEnvironment>PSPDEV=$(_ConsoleSdkRoot);PSP_O32=$(PSP_O32)</_ConsoleEnvironment>
+        <_ConsoleEnvironment>PSPDEV=$(_ConsoleSdkRoot);PSP_O32=$(_ConsolePspSysroot)</_ConsoleEnvironment>
         <_ConsoleArch>mipsel</_ConsoleArch>
         <_ConsoleGccPrefix>$(_ConsoleSdkRoot)/bin/psp-</_ConsoleGccPrefix>
         <!-- The libraries of pspdev have another calling convention than LLVM, so all code comes from the o32 sysroot. -->
-        <_ConsoleCompiler>$(PSP_O32)/bin/psp-o32-clang</_ConsoleCompiler>
-        <_ConsoleCxxCompiler>$(PSP_O32)/bin/psp-o32-clang++</_ConsoleCxxCompiler>
-        <_ConsoleLinker>$(PSP_O32)/bin/psp-o32-link</_ConsoleLinker>
-        <_ConsoleCompileFlags>-DSONY_PSP "-I$(PSP_O32)/psp/sdk/include"</_ConsoleCompileFlags>
-        <_ConsoleLinkFlags>"-specs=$(PSP_O32)/psp/lib/o32-prx.specs" "-Wl,-q,-T$(PSP_O32)/psp/sdk/lib/linkfile.prx" -Wl,-zmax-page-size=128</_ConsoleLinkFlags>
-        <_ConsoleLibraries>"$(PSP_O32)/psp/sdk/lib/prxexports.o" -lm</_ConsoleLibraries>
+        <!-- PSP_O32 is a sysroot of one's own. Without it, the build makes one from the libraries of the runtime package. -->
+        <_ConsolePspSysroot>$(PSP_O32)</_ConsolePspSysroot>
+        <_ConsolePspSysroot Condition="'$(PSP_O32)' == ''">$(_ConsoleObj)psp-o32</_ConsolePspSysroot>
+        <_ConsoleCompiler>$(_ConsolePspSysroot)/bin/psp-o32-clang</_ConsoleCompiler>
+        <_ConsoleCxxCompiler>$(_ConsolePspSysroot)/bin/psp-o32-clang++</_ConsoleCxxCompiler>
+        <_ConsoleLinker>$(_ConsolePspSysroot)/bin/psp-o32-link</_ConsoleLinker>
+        <_ConsoleCompileFlags>-DSONY_PSP "-I$(_ConsolePspSysroot)/psp/sdk/include"</_ConsoleCompileFlags>
+        <_ConsoleLinkFlags>"-specs=$(_ConsolePspSysroot)/psp/lib/o32-prx.specs" "-Wl,-q,-T$(_ConsolePspSysroot)/psp/sdk/lib/linkfile.prx" -Wl,-zmax-page-size=128</_ConsoleLinkFlags>
+        <_ConsoleLibraries>"$(_ConsolePspSysroot)/psp/sdk/lib/prxexports.o" -lm</_ConsoleLibraries>
         <_ConsoleOutputExt>.PBP</_ConsoleOutputExt>
         <ConsoleStackSize Condition="'$(ConsoleStackSize)' == ''">262144</ConsoleStackSize>
         <ConsoleNativeHeapSize Condition="'$(ConsoleNativeHeapSize)' == ''">4194304</ConsoleNativeHeapSize>
@@ -212,8 +215,8 @@
            Text="The toolchain of the PSP does not run on Windows. Publish the app in WSL." />
     <Error Code="NAOTLLVM021" Condition="!Exists('$(_ConsoleSdkFile)') or !Exists('$(_ConsoleGccPrefix)gcc$(_ConsoleExeExt)')"
            Text="An app for the $(_ConsoleName) needs $(_ConsoleToolchain), which was not found in '$(_ConsoleSdkRoot)'. Install it ($(_ConsoleSdkUrl)$(_ConsoleSdkHint)) and set the environment variable $(_ConsoleSdkVariable) to its directory." />
-    <Error Code="NAOTLLVM022" Condition="'$(NativeAotLlvmConsole)' == 'psp' and !Exists('$(PSP_O32)/bin/psp-o32-clang')"
-           Text="An app for the PSP needs libraries that are built once with eng/embedded/psp/build-o32-sysroot.sh. Set the environment variable PSP_O32 to their directory. See docs/using-nativeaot/consoles.md." />
+    <Error Code="NAOTLLVM022" Condition="'$(NativeAotLlvmConsole)' == 'psp' and '$(PSP_O32)' != '' and !Exists('$(PSP_O32)/bin/psp-o32-clang')"
+           Text="PSP_O32 is set to '$(PSP_O32)', which has no sysroot. Unset it to use the libraries of the runtime package." />
     <Error Code="NAOTLLVM023" Condition="'$(NativeAotLlvmConsole)' == 'vita' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(ConsoleTitleId)', '^[A-Z]{4}[0-9]{5}$'))"
            Text="ConsoleTitleId has to be four capital letters and five digits, not '$(ConsoleTitleId)'." />
     <Error Code="NAOTLLVM024" Condition="'$(ConsoleDefaultHost)' != 'true' and '@(NativeSource)' == '' and '@(NativeLibrary)' == ''"
@@ -313,7 +316,25 @@
     <Exec Command="&quot;$(_ConsoleHostPackage)/tools/ilc&quot; @&quot;$(_ConsoleObj)app.ilc.rsp&quot;" />
   </Target>
 
-  <Target Name="_CompileConsoleNativeSources" DependsOnTargets="_ResolveConsolePackages">
+  <!-- The libraries of the runtime package, with the tools for this machine: the wrappers of clang, the pass plugin that
+       they load and psp-prxgen. -->
+  <Target Name="_MakeConsolePspSysroot" DependsOnTargets="_ResolveConsolePackages" Condition="'$(NativeAotLlvmConsole)' == 'psp' and '$(PSP_O32)' == ''"
+          Inputs="$(_ConsoleRuntime)o32/build-o32-sysroot.sh" Outputs="$(_ConsolePspSysroot)/.made">
+    <Error Code="NAOTLLVM022" Condition="!Exists('$(_ConsoleRuntime)o32/psp')"
+           Text="The runtime package has no libraries of the PSP. Build them with eng/embedded/psp/build-o32-sysroot.sh and set the environment variable PSP_O32 to their directory. See docs/using-nativeaot/consoles.md." />
+    <Error Code="NAOTLLVM032" Condition="$(_ConsolePspSysroot.Contains(' '))"
+           Text="The PSP tools can't use a path with spaces: '$(_ConsolePspSysroot)'. Move the project, or set BaseIntermediateOutputPath to a directory without spaces." />
+    <ItemGroup>
+      <_ConsolePspFile Include="$(_ConsoleRuntime)o32/psp/**/*" />
+    </ItemGroup>
+    <RemoveDir Directories="$(_ConsolePspSysroot)" />
+    <Copy SourceFiles="@(_ConsolePspFile)" DestinationFiles="@(_ConsolePspFile->'$(_ConsolePspSysroot)/psp/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Exec Command="bash &quot;$(_ConsoleRuntime)o32/build-o32-sysroot.sh&quot; &quot;$(_ConsolePspSysroot)&quot; plugin wrappers selftest prxgen specs"
+          EnvironmentVariables="PSPDEV=$(_ConsoleSdkRoot)" />
+    <Touch Files="$(_ConsolePspSysroot)/.made" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="_CompileConsoleNativeSources" DependsOnTargets="_ResolveConsolePackages;_MakeConsolePspSysroot">
     <ItemGroup>
       <_ConsoleDefine Include="NATIVEAOT_CONSOLE=1" />
       <_ConsoleDefine Include="NATIVEAOT_MEMORY_SIZE=$(ConsoleMemorySize)" Condition="'$(ConsoleMemorySize)' != ''" />
@@ -411,7 +432,7 @@
     </ItemGroup>
     <ItemGroup Condition="'$(NativeAotLlvmConsole)' == 'psp'">
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)psp-fixup-imports&quot; &quot;$(_ConsoleElf)&quot;" />
-      <_ConsoleCommand Include="&quot;$(PSP_O32)/bin/psp-prxgen&quot; &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleObj)app.prx&quot;" />
+      <_ConsoleCommand Include="&quot;$(_ConsolePspSysroot)/bin/psp-prxgen&quot; &quot;$(_ConsoleElf)&quot; &quot;$(_ConsoleObj)app.prx&quot;" />
       <!-- MEMSIZE: the memory of the later models. -->
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)mksfoex&quot; -d MEMSIZE=1 &quot;$(_ConsoleTitle)&quot; &quot;$(_ConsoleSfo)&quot;" />
       <_ConsoleCommand Include="&quot;$(_ConsoleTools)pack-pbp&quot; &quot;$(_ConsoleOutput)&quot; &quot;$(_ConsoleSfo)&quot; &quot;$([MSBuild]::ValueOrDefault('$(_ConsoleIcon)', 'NULL'))&quot; NULL NULL NULL NULL &quot;$(_ConsoleObj)app.prx&quot; NULL" />

@@ -110,17 +110,11 @@ Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the package
 
 ## PSP
 
-Install [pspdev](https://pspdev.github.io) and set `PSPDEV` to its directory. Its libraries use other calling conventions than LLVM, so a script builds them again. You do this once, with clang and LLVM 22 with their headers, `cmake`, `ninja`, `curl` and `perl`. It takes about 5 minutes:
+Install [pspdev](https://pspdev.github.io) and set `PSPDEV` to its directory. You also need clang and LLVM 22 with their headers (on Ubuntu `clang-22` and `llvm-22-dev` from [apt.llvm.org](https://apt.llvm.org)), on the `PATH` or in the directory that `LLVM_BIN` names.
 
-```bash
-git clone --depth 1 --branch v11.0.1-llvm.6 https://github.com/GerardSmit/runtimelab.git
-export PSPDEV=/usr/local/pspdev PATH="/usr/local/pspdev/bin:$PATH"
-export LLVM_BIN=/usr/lib/llvm-22/bin
-export PSP_O32=~/psp-o32
-bash runtimelab/eng/embedded/psp/build-o32-sysroot.sh "$PSP_O32"
-```
+The libraries of pspdev use other calling conventions than LLVM, so the runtime package carries them built again with clang, with their licenses. pthread-embedded, which every app links, is under the [LGPL](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html): its source is in the package, and if you pass on an app, read what the license asks of you. The first publish of a project makes the tools of this machine from the package, which takes a few seconds. To use a sysroot that you build yourself with `eng/embedded/psp/build-o32-sysroot.sh`, set `PSP_O32` to its directory.
 
-`PSPDEV` and `PSP_O32` have to be set when you publish. Open `EBOOT.PBP` in [PPSSPP](https://www.ppsspp.org). On a PSP with custom firmware, copy it to its own folder in `PSP/GAME`. `Console.WriteLine` writes to the log of PPSSPP, not to the screen.
+`PSPDEV` has to be set when you publish. Open `EBOOT.PBP` in [PPSSPP](https://www.ppsspp.org). On a PSP with custom firmware, copy it to its own folder in `PSP/GAME`. `Console.WriteLine` writes to the log of PPSSPP, not to the screen.
 
 - **Memory:** the first model has 24 MB for a program, later ones 52 MB. The runtime takes 8 MB.
 - **`double` is slow:** the PSP only has hardware for `float`.
@@ -258,7 +252,7 @@ With devkitPro, the build also finds what its package manager installs in `portl
 | Nintendo 3DS | citro2d | `-lcitro2d -lcitro3d` | yes |
 | GameCube, Wii | GX, a part of libogc | | yes |
 | Wii U | SDL2, which draws with GX2 | `-lSDL2` | no, install `wiiu-sdl2` |
-| PSP | sceGu, a part of pspsdk | `-lpspgu -lpspge -lpspdisplay` | built with `PSP_O32` |
+| PSP | sceGu, a part of pspsdk | `-lpspgu -lpspge -lpspdisplay` | in the runtime package |
 | PS Vita | vita2d, which draws with SceGxm | `-lvita2d` and the stubs of the system | see [VitaSDK](https://vitasdk.org) |
 
 CI publishes the sample for every console, runs the one for the DS in melonDS and checks the picture. On the other consoles, the sample has only been built. It has not run in an emulator or on a console.
@@ -484,7 +478,7 @@ The whole file: [wiiu.c](../../samples/ConsoleGame/native/wiiu.c)
 <details>
 <summary>PSP: sceGu</summary>
 
-The screen has 480x272 pixels. **Use only libraries from `PSP_O32`**, where the build script puts those of pspsdk. The ones that pspdev installs, such as its SDL2, have another calling convention than the code of the compiler: they may link, but numbers arrive in the wrong registers. Build other libraries from their source with `psp-o32-clang`.
+The screen has 480x272 pixels. **Use only libraries of the runtime package**, which has those of pspsdk. The ones that pspdev installs, such as its SDL2, have another calling convention than the code of the compiler: they may link, but numbers arrive in the wrong registers. Build other libraries from their source with `psp-o32-clang`.
 
 ```xml
 <LinkerArg Include="-lpspgu -lpspge -lpspdisplay" />
