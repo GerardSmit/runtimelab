@@ -46,6 +46,7 @@ u32 __ctru_linear_heap_size = 128 * 1024;
 #endif
 #elif defined(OGC)
 #include <gccore.h>
+#include <sys/iosupport.h>
 #elif defined(WUT)
 #include <coreinit/debug.h>
 #include <whb/log.h>
@@ -146,7 +147,7 @@ void smoke_report(int value, int detail)
 #endif
 }
 
-#if defined(DS) || defined(CTR)
+#if defined(DS) || defined(CTR) || defined(OGC)
 // Copy the standard output to the debug output of the system as well, so that emulators can pass it to the host. The
 // writes do nothing on a console. libnds and libctru can send the standard error there.
 static const devoptab_t *screen;
@@ -165,7 +166,11 @@ static ssize_t write_screen_and_debug(struct _reent *r, void *fd, const char *pt
             line[used++] = ptr[i];
         if (ptr[i] == '\n' || used == sizeof(line))
         {
+#if defined(CTR)
             svcOutputDebugString(line, used);
+#else
+            SYS_Report("%.*s\n", (int)used, line);
+#endif
             used = 0;
         }
     }
@@ -229,6 +234,10 @@ int main(void)
     VIDEO_SetBlack(false);
     VIDEO_Flush();
     VIDEO_WaitVSync();
+    screen = devoptab_list[STD_OUT];
+    screen_and_debug = *screen;
+    screen_and_debug.write_r = write_screen_and_debug;
+    devoptab_list[STD_OUT] = &screen_and_debug;
 #endif
     smoke_result = -2;
     smoke_report(smoke_result, 0);

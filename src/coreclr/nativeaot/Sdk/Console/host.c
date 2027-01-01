@@ -31,6 +31,7 @@ u32 __ctru_heap_size = NATIVEAOT_HEAP_SIZE;
 u32 __ctru_linear_heap_size = NATIVEAOT_LINEAR_HEAP_SIZE;
 #elif defined(OGC)
 #include <gccore.h>
+#include <sys/iosupport.h>
 #elif defined(WUT)
 #include <coreinit/debug.h>
 #include <coreinit/thread.h>
@@ -143,7 +144,7 @@ void wince_show_output(const char *text, size_t length)
     }
     pthread_mutex_unlock(&lock);
 }
-#elif defined(DS) || defined(CTR)
+#elif defined(DS) || defined(CTR) || defined(OGC)
 // Copy the standard output to the debug output of the system as well, so that emulators can pass it to the PC. The
 // consoles ignore the writes. libnds sends the standard error there already, and libctru is told to.
 static const devoptab_t *screen;
@@ -162,7 +163,11 @@ static ssize_t write_screen_and_debug(struct _reent *r, void *fd, const char *te
             line[used++] = text[i];
         if (text[i] == '\n' || used == sizeof(line))
         {
+#if defined(CTR)
             svcOutputDebugString(line, used);
+#else
+            SYS_Report("%.*s\n", (int)used, line);
+#endif
             used = 0;
         }
     }
@@ -229,6 +234,10 @@ static void open_console(void)
     VIDEO_SetBlack(false);
     VIDEO_Flush();
     VIDEO_WaitVSync();
+    screen = devoptab_list[STD_OUT];
+    screen_and_debug = *screen;
+    screen_and_debug.write_r = write_screen_and_debug;
+    devoptab_list[STD_OUT] = &screen_and_debug;
 #elif defined(WUT)
     WHBProcInit();
     WHBLogConsoleInit();
