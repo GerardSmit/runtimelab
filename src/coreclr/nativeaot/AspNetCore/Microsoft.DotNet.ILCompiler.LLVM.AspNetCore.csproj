@@ -37,12 +37,16 @@
     <Compile Include="HostServerExtensions.cs" />
     <Compile Include="AspNetCoreHostRequest.cs" Condition="'$(TargetPlatformIdentifier)' != ''" />
     <Compile Include="DataProtectionKeys.cs" Condition="'$(TargetPlatformIdentifier)' != ''" />
+    <Compile Include="HostDefaultServer.cs" Condition="'$(TargetPlatformIdentifier)' != ''" />
+    <Compile Include="HostEntryPoint.cs" Condition="'$(TargetPlatformIdentifier)' != ''" />
     <Compile Include="JSHostServer.cs" Condition="'$(TargetPlatformIdentifier)' == 'browser'" />
     <None Include="buildTransitive\*" Pack="true" PackagePath="buildTransitive" />
+    <!-- Takes the place of the assembly of the shared framework in the applications. -->
+    <ProjectReference Include="Kestrel\Microsoft.AspNetCore.Server.Kestrel.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="TargetFramework" />
+    <None Include="$(ArtifactsBinDir)Microsoft.AspNetCore.Server.Kestrel\$(Configuration)\$(NetCoreAppCurrent)\Microsoft.AspNetCore.Server.Kestrel.dll" Visible="false" Pack="true" PackagePath="buildTransitive" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'wasi'">
-    <Compile Include="WasiDefaultServer.cs" />
     <Compile Include="WasiHttpServer.cs" />
     <Compile Include="WasiHttpServer.Preview3.cs" />
     <!-- An internal copy, so that the package has no dependency on the one with the public class. -->

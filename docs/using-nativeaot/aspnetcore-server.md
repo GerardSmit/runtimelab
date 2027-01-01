@@ -5,7 +5,9 @@ Kestrel does not run on the WebAssembly targets: the runtime has one thread, and
 - `browser-wasm`, in [a JavaScript host](#javascript-hosts) (Node.js, Cloudflare Workers): `UseJSHostServer`
 - `wasi-wasm`, in [a WASI host](#wasi-hosts) (`wasmtime serve`): `UseWasiHttpServer`
 
-The MSBuild SDK for web projects references it, and sets the property that selects the host for each target:
+In releases after 11.0.1-llvm.6, an application that names no server, such as the one of `dotnet new web`, [gets the one of its host](#applications-that-name-no-server). With 11.0.1-llvm.6, it has to name the server as shown below.
+
+The MSBuild SDK for web projects references this package, and sets the property that selects the host for each target:
 
 ```xml
 <Project Sdk="GerardSmit.NativeAOT.LLVM.Web/11.0.1-llvm.6">
@@ -16,7 +18,7 @@ The MSBuild SDK for web projects references it, and sets the property that selec
 </Project>
 ```
 
-The same application can run on all targets, with Kestrel on the native ones:
+An application that names its servers can run on all targets too, with Kestrel on the native ones:
 
 ```csharp
 using DotNetJs.AspNetCore;
@@ -34,7 +36,7 @@ builder.Services.AddRoutingCore();
 WebApplication app = builder.Build();
 app.MapGet("/", () => "Hello");
 
-// A JavaScript host hands in requests when Main has returned.
+// With 11.0.1-llvm.6, a JavaScript host hands in requests when Main has returned. Later releases can use "await app.RunAsync()".
 await app.StartAsync();
 if (!OperatingSystem.IsBrowser())
     await app.WaitForShutdownAsync();
@@ -47,6 +49,51 @@ In a project of another SDK, add the package, which brings the reference to the 
   <PackageReference Include="GerardSmit.NativeAOT.LLVM.AspNetCore" />
 </ItemGroup>
 ```
+
+### Applications that name no server
+
+With `DotNetJsApi` or `WasiAspNetCoreServer`, releases after 11.0.1-llvm.6 run an unchanged application of `dotnet new web`:
+
+- The server of the host takes the place of Kestrel, or of no server, when the host is built. A server of your own (`IServer`) stays.
+- The compiler leaves Kestrel out: `UseKestrel`, `UseKestrelCore` and `ConfigureKestrel`, which `CreateBuilder` calls too, do nothing. Limits and endpoints that an application sets for Kestrel have no effect.
+- `app.Run()` works, but it [returns to the host early](#apprun).
+- `CreateSlimBuilder` adds the console logger, which needs a thread. Call `builder.Logging.ClearProviders()` after it, or the application fails to start.
+
+The builder decides the size of a minimal application with one endpoint:
+
+| Builder | `browser-wasm` | `wasi-wasm` |
+|---|---|---|
+| `CreateBuilder`, as in the template | 11.4 MB | 14.5 MB |
+| the same with Kestrel, as in 11.0.1-llvm.6 | 13.5 MB | 17.1 MB |
+| `CreateSlimBuilder` | 9.9 MB | 12.7 MB |
+| `CreateEmptyBuilder` and `AddRoutingCore` | 9.3 MB | 12.1 MB |
+
+### app.Run()
+
+`app.Run()` blocks until the host stops, which a call of a WebAssembly host cannot do. The server ends that wait with a `HostAbortedException` that leaves `Main`, and goes on without it. The application serves requests as with `await app.RunAsync()`, but what comes after `Run` in `Main` happens when the application has started instead of when it stops:
+
+```csharp
+try
+{
+    app.Run();
+}
+catch (Exception ex) when (ex is not HostAbortedException) // Without the filter, this logs a crash at startup.
+{
+    Log.Fatal(ex, "The application failed");
+}
+finally
+{
+    Log.CloseAndFlush(); // Closes the log when the application has started.
+}
+```
+
+With `await app.RunAsync()` instead of `app.Run()`, the `finally` block runs when the host stops, as does the end of a `using` declaration in `Main`.
+
+Any other synchronous wait in `Main` after the server has started, such as `task.Wait()`, ends the same way. The application then stops with an error that says to use `await`. Before the server has started, such waits work on WASI preview 3 only.
+
+In the browser, `runMain` completes when `Main` has ended or the server has started, whichever comes first. So `await app.RunAsync()` does not hold it up, and the exit code of a `Main` that goes on is lost. A `Main` that fails after the server has started stops the application.
+
+Two settings of a browser application change this. With `WasmEnableJspi`, the wait of `app.Run()` keeps `runMain` waiting, so use `await app.RunAsync()`. With `WasmEnableThreads`, the application has to call `UseJSHostServer` and `await app.StartAsync()`, and return from `Main`.
 
 ### The ASP.NET Core shared framework
 
@@ -65,7 +112,7 @@ A Cloudflare Worker gets its requests from its `fetch` handler, and a Node.js pr
 </PropertyGroup>
 ```
 
-The package publishes `dotnet.aspnetcore.js` next to the application; set `DotNetJsAspNetCoreServer` to `false` to leave it out. `Main` builds the host with the server, starts it and returns:
+The package publishes `dotnet.aspnetcore.js` next to the application; set `DotNetJsAspNetCoreServer` to `false` to leave it out. `Main` is the usual one, and can name the server of the host:
 
 ```csharp
 using DotNetJs.AspNetCore;
@@ -80,7 +127,7 @@ app.MapPost("/echo", async context => await context.Request.Body.CopyToAsync(con
 await app.StartAsync();
 ```
 
-Use `CreateEmptyBuilder`: `CreateBuilder` and `CreateSlimBuilder` add Kestrel. Do not call `app.Run()`, which waits for the host to stop; the JS side starts handing in requests once `Main` has returned.
+`CreateEmptyBuilder` makes the smallest application. With 11.0.1-llvm.6, `CreateBuilder` and `CreateSlimBuilder` add Kestrel, and `Main` may not call `app.Run()` or await `app.RunAsync()`.
 
 ### Node.js
 
@@ -175,12 +222,11 @@ await app.RunAsync();
 wasmtime serve -S cli -O pooling-allocator=n --dir .::/ MyApp.wasm
 ```
 
-- In releases after 11.0.1-llvm.6, an application that does not call `UseWasiHttpServer`, such as the one of `dotnet new web`, gets this server too: it takes the place of Kestrel, or of no server, when the host is built. With 11.0.1-llvm.6, the application has to call `UseWasiHttpServer`, or it starts Kestrel and each request gets status 500. A server of your own (`IServer`) stays. `CreateBuilder` still brings all of Kestrel into the module, so name the server and use `CreateEmptyBuilder` for a smaller one: 13 MB instead of 17 MB for a minimal application.
 - `-S cli` gives the component the interfaces of `wasi:cli`, which the C library uses.
 - `--dir` gives it a directory. The ASP.NET Core host fails to start when its content root, which is `/` by default, does not exist.
 - `-O pooling-allocator=n` turns off the pool that `wasmtime serve` allocates instances from. Every application needs it, also the one above, because the default limits of the pool are too low: 20,000 table elements and 1 MiB of metadata for an instance. Otherwise `wasmtime serve` stops with "does not fit in pooling allocator requirements". The application above needs 26,293 table elements, and the smoke test, which has Razor components, 40,965 and 1.26 MiB. To keep the pool, raise its limits instead: `-O pooling-table-elements=50000 -O pooling-max-core-instance-size=2097152`.
 - The runtime starts when the host creates an instance, and the first request of the instance runs `Main` until it has started the server. Requests that come in meanwhile wait for that. On preview 2, `wasmtime serve` creates an instance for each request by default, so nothing the application keeps in memory is there for the next one. On preview 3 it uses an instance for more requests, also at the same time, and stops it after a number of them or when it is idle: do not rely on either.
-- Use `await app.RunAsync()` rather than `app.Run()`, see [below](#apprun-on-wasi).
+- Use `await app.RunAsync()` rather than `app.Run()`, see [above](#apprun).
 - If `Main` fails or returns without starting the server, the component traps, and the host answers the request with an error.
 
 Requests are handled as on a JavaScript host, except that bodies stream both ways:
@@ -192,29 +238,6 @@ Requests are handled as on a JavaScript host, except that bodies stream both way
 - On preview 3, what the application writes synchronously before the host has the response is buffered.
 - When the client goes away, the next read or write notices it and cancels `HttpContext.RequestAborted`.
 - `Connection`, `Transfer-Encoding` and the other headers of the connection are the host's, and are left out of the response.
-
-### app.Run() on WASI
-
-`app.Run()` blocks until the host stops, which a call of the WASI host cannot do. The server ends that wait with a `HostAbortedException` that leaves `Main`, and goes on without it. The application serves requests as with `await app.RunAsync()`, but what comes after `Run` in `Main` happens when the application has started instead of when it stops:
-
-```csharp
-try
-{
-    app.Run();
-}
-catch (Exception ex) when (ex is not HostAbortedException) // Without the filter, this logs a crash at startup.
-{
-    Log.Fatal(ex, "The application failed");
-}
-finally
-{
-    Log.CloseAndFlush(); // Closes the log when the application has started.
-}
-```
-
-With `await app.RunAsync()` instead of `app.Run()`, the `finally` block runs when the host stops, as does the end of a `using` declaration in `Main`.
-
-Any other synchronous wait in `Main` after the server has started, such as `task.Wait()`, ends the same way. The instance then stops with an error that says to use `await`. Before the server has started, such waits work on preview 3 only.
 
 WebSockets and trailers are not supported. Threaded WASI applications (`WasmEnableThreads`) use WASI preview 1, which has no `wasi:http`.
 

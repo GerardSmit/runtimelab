@@ -6,15 +6,15 @@ using System.Threading.Tasks;
 
 namespace System.Threading
 {
-    // Lets a library that runs the entry point of a single-threaded WASI application inside a call of its host end the
-    // blocking waits of Main. Such a call cannot wait for ever, as "app.Run()" of ASP.NET Core does: preview 2 has no
-    // blocking waits, and on preview 3 the host does not call into the instance again before the wait is over.
-    // The server of Microsoft.DotNet.ILCompiler.LLVM.AspNetCore sets the hook.
-    internal static class WasiBlockingWait
+    // Lets a library that runs the entry point of a single-threaded WebAssembly application inside a call of its host end
+    // the blocking waits of Main. Such a call cannot wait for ever, as "app.Run()" of ASP.NET Core does: the browser and
+    // WASI preview 2 have no blocking waits, and on preview 3 the host does not call into the instance again before the
+    // wait is over. The servers of Microsoft.DotNet.ILCompiler.LLVM.AspNetCore set the hook.
+    internal static class HostBlockingWait
     {
         // Only the build of an application with such a library turns this on. ILC takes a missing value as off.
-        [FeatureSwitchDefinition("System.Threading.WasiBlockingWait.IsSupported")]
-        internal static bool IsSupported => AppContext.TryGetSwitch("System.Threading.WasiBlockingWait.IsSupported", out bool isSupported) && isSupported;
+        [FeatureSwitchDefinition("System.Threading.HostBlockingWait.IsSupported")]
+        internal static bool IsSupported => AppContext.TryGetSwitch("System.Threading.HostBlockingWait.IsSupported", out bool isSupported) && isSupported;
 
         // Called with the task before a wait without a timeout. It can throw to end the wait, and return a method that
         // can do so later, which is called in each turn of the event loop that the wait runs.

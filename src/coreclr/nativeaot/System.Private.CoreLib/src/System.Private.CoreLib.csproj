@@ -351,7 +351,7 @@
     <Compile Include="System\Threading\Thread.NativeAot.Wasm.cs" Condition="'$(TargetsWasm)' == 'true' and '$(WasmEnableThreads)' == 'true'" />
     <Compile Include="System\Threading\LowLevelLock.SingleThreaded.cs" Condition="'$(TargetsSingleThreadedWasm)' == 'true'" />
     <Compile Include="System\Threading\WasiAsyncEventLoop.cs" Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' != 'true'" />
-    <Compile Include="System\Threading\WasiBlockingWait.cs" Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' != 'true'" />
+    <Compile Include="System\Threading\HostBlockingWait.cs" Condition="'$(TargetsSingleThreadedWasm)' == 'true'" />
     <Compile Include="System\Threading\WasiAsyncEventLoop.Exports.cs" Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' != 'true'" />
     <Compile Include="System\Threading\WasiAsyncEventLoop.Streams.cs" Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' != 'true'" />
     <Compile Include="System\Threading\WasiEventLoop.Wasi.Threads.cs" Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' == 'true'" />

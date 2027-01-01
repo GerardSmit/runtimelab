@@ -213,9 +213,9 @@ foreach ($Rid in $NativeRid, "wasi-wasm", "browser-wasm")
         param($Directory, $Name)
         $Rid = $Name.Split(" ")[-1]
         New-Project "web" "SdkWebSmokeTest" $Directory -Added
-        # The template as it is. In the browser, it needs the server of the JavaScript host.
+        # The template as it is.
         $Publish = Publish-Project $Directory $Rid
-        if ($Rid -ne "browser-wasm") { Assert-WebApp $Publish $Rid "Hello World!" }
+        Assert-WebApp $Publish $Rid "Hello World!"
         # The application of the docs, which has a server for each host, with the builder of the template.
         Copy-Item (Join-Path $PSScriptRoot "smoke-test-sdk-web" "Program.cs") $Directory
         $Project = Join-Path $Directory "SdkWebSmokeTest.csproj"

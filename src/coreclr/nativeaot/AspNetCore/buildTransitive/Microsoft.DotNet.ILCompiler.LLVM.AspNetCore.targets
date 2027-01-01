@@ -9,6 +9,17 @@
     <UnmanagedEntryPointsAssembly Include="Microsoft.DotNet.ILCompiler.LLVM.AspNetCore" />
   </ItemGroup>
 
+  <!-- With the server of the host, the application has no use for Kestrel, which "WebApplication.CreateBuilder" adds. The assembly
+       of this package has the same methods, which do nothing, so the compiler leaves Kestrel out. -->
+  <Target Name="_LeaveOutKestrel" AfterTargets="_ResolveAspNetCoreFramework"
+          Condition="('$(WasiAspNetCoreServer)' == 'true' and '$(RuntimeIdentifier)' == 'wasi-wasm') or ('$(DotNetJsAspNetCoreServer)' == 'true' and '$(RuntimeIdentifier)' == 'browser-wasm')">
+    <ItemGroup>
+      <_AspNetCoreKestrelAssembly Include="@(_AspNetCoreFrameworkAssembly)" Condition="'%(Filename)' == 'Microsoft.AspNetCore.Server.Kestrel'" />
+      <_AspNetCoreFrameworkAssembly Remove="@(_AspNetCoreKestrelAssembly)" />
+      <_AspNetCoreFrameworkAssembly Include="@(_AspNetCoreKestrelAssembly->'$(MSBuildThisFileDirectory)%(Filename)%(Extension)')" />
+    </ItemGroup>
+  </Target>
+
   <!-- After the world of the framework: the linker merges a file only into one that has all of its types. -->
   <Target Name="_AddWasiHttpServerWit" AfterTargets="SetupOSSpecificProps"
           Condition="'$(WasiAspNetCoreServer)' == 'true' and '$(RuntimeIdentifier)' == 'wasi-wasm'">

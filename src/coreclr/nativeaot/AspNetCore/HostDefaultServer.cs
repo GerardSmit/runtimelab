@@ -1,8 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// Makes an application that names no server for WASI work as it is, such as the one of "dotnet new web". Its builder
-// registers Kestrel, which needs sockets that listen and threads, so the server of the WASI host takes its place.
+// Makes an application that names no server for its WebAssembly host work as it is, such as the one of "dotnet new web".
+// Its builder registers Kestrel, which needs sockets that listen and threads, so the server of the host takes its place.
+// An application that is built with this package has no Kestrel to register ("Kestrel/WebHostBuilderKestrelExtensions.cs").
 
 using System;
 using System.Collections.Generic;
@@ -12,17 +13,17 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
-namespace Wasi.AspNetCore
+namespace NativeAot.AspNetCore
 {
     /// <summary>Gives each host that the application builds the server, unless it has one of its own.</summary>
-    internal sealed class WasiDefaultServer : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>
+    internal sealed class HostDefaultServer : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>
     {
         // The event that tools use to change a host, such as WebApplicationFactory. It comes after the code of the application
         // has registered its services.
         private const string HostingListener = "Microsoft.Extensions.Hosting";
         private const string HostBuildingEvent = "HostBuilding";
 
-        public static void Register() => DiagnosticListener.AllListeners.Subscribe(new WasiDefaultServer());
+        public static void Register() => DiagnosticListener.AllListeners.Subscribe(new HostDefaultServer());
 
         public void OnNext(DiagnosticListener listener)
         {
@@ -42,7 +43,11 @@ namespace Wasi.AspNetCore
                     ServiceDescriptor? server = services.LastOrDefault(static service => service.ServiceType == typeof(IServer) && !service.IsKeyedService);
                     if (server is null || IsKestrel(server))
                     {
-                        WasiHttpServer.AddTo(services);
+#if TARGET_WASI
+                        Wasi.AspNetCore.WasiHttpServer.AddTo(services);
+#else
+                        DotNetJs.AspNetCore.JSHostServer.AddTo(services);
+#endif
                     }
                 });
             }

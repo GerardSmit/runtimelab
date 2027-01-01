@@ -3231,10 +3231,12 @@ namespace System.Threading.Tasks
                 {
                     return WasiAsyncEventLoop.Wait(this, millisecondsTimeout, cancellationToken);
                 }
+#endif
+#if NATIVEAOT && TARGET_WASM && !FEATURE_WASM_MANAGED_THREADS
                 // NAOT-LLVM: Lets the server that runs Main tell what to do instead of the wait.
-                if (WasiBlockingWait.IsSupported)
+                if (HostBlockingWait.IsSupported)
                 {
-                    WasiBlockingWait.OnWait(this, millisecondsTimeout);
+                    HostBlockingWait.OnWait(this, millisecondsTimeout);
                 }
 #endif
                 RuntimeFeature.ThrowIfMultithreadingIsNotSupported();

@@ -56,8 +56,9 @@ internal static partial class Program
         });
         app.MapGet("/api/fail", context => throw new InvalidOperationException("The endpoint failed"));
 #if JS_HOST
-        await app.StartAsync();
         s_app = app;
+        // Goes on for as long as the application; the requests do not wait for its end.
+        await app.RunAsync();
 #else
         // Answers each part of the request body as it arrives.
         app.MapPost("/api/upload", async context =>

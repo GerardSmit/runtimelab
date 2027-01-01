@@ -383,6 +383,11 @@ function Test-Sdk([string]$SourceName, [string]$ProjectName, [string[]]$PublishA
         $PublishDir = $Compiler -eq "none" ? (Join-Path $AppDir "bin" "Release" "net11.0" "publish") : (Join-Path $AppDir "bin" "Release" "net11.0" $TargetRid "publish")
         if ($SourceName -eq "smoke-test-sdk-web")
         {
+            # The names of the types of Kestrel would be in the module.
+            if (!$IsNative -and (Get-ChildItem $PublishDir -Filter "*.wasm" -File | Select-String "KestrelServerImpl" -CaseSensitive -Encoding latin1 -List))
+            {
+                Write-Error "The module of $Description contains Kestrel"
+            }
             $Output = & (Get-NodeExecutable) (Join-Path $PSScriptRoot $SourceName "run.mjs") $PublishDir $TargetRid 2>&1
         }
         elseif ($Compiler -eq "none")
@@ -711,9 +716,9 @@ else
         }
         Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest"
         Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest" -Added -Properties "<DefineConstants>`$(DefineConstants);TEMPLATE_BUILDER</DefineConstants>"
-        if ($TargetOS -eq "wasi")
+        if (!$IsNative)
         {
-            # Without a server in the program, in place of Kestrel.
+            # Without a server in the program, in place of Kestrel, and with "app.Run()".
             Test-Sdk "smoke-test-sdk-web" "SdkWebSmokeTest" -Added -Properties "<DefineConstants>`$(DefineConstants);TEMPLATE</DefineConstants>"
         }
         Test-Sdk "smoke-test-sdk" "SdkSmokeTest" -Added -Properties "<NativeCodeGen $NotWasm>ryujit</NativeCodeGen>" -Compiler ($IsNative ? "ryujit" : "llvm")

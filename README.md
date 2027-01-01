@@ -78,7 +78,7 @@ dotnet publish -r nds
 | `GerardSmit.NativeAOT.LLVM.Web` | ASP.NET Core apps |
 | `GerardSmit.NativeAOT.LLVM.BlazorWebAssembly` | Blazor WebAssembly apps |
 
-Kestrel does not run on WASI and in the browser, so an ASP.NET Core app uses the server of its host there. With 11.0.1-llvm.6, `Program.cs` has to name that server, or each request gets status 500. In releases after 11.0.1-llvm.6, an app from `dotnet new web` works on WASI as it is, and only the browser needs the change. [ASP.NET Core on a WebAssembly host](docs/using-nativeaot/aspnetcore-server.md) has a program that runs on all targets, and the `wasmtime serve` command for it.
+Kestrel does not run on WASI and in the browser, so an ASP.NET Core app uses the server of its host there. With 11.0.1-llvm.6, `Program.cs` has to name that server, or each request gets status 500. In releases after 11.0.1-llvm.6, an app from `dotnet new web` works as it is. [ASP.NET Core on a WebAssembly host](docs/using-nativeaot/aspnetcore-server.md) has a program that runs on all targets, and the `wasmtime serve` command for it.
 
 See the [releases](https://github.com/GerardSmit/runtimelab/releases) for the newest version, and [Setup without the SDKs](docs/using-nativeaot/manual-setup.md) for projects that can't use them.
 

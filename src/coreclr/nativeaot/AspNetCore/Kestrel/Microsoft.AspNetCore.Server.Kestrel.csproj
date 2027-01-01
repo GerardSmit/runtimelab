@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The stand-in for the assembly of the ASP.NET Core shared framework with this name, which adds Kestrel to a host. The
+       package Microsoft.DotNet.ILCompiler.LLVM.AspNetCore has it, see "WebHostBuilderKestrelExtensions.cs". -->
+  <PropertyGroup>
+    <TargetFramework>$(NetCoreAppCurrent)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <IsTrimmable>true</IsTrimmable>
+    <IsPackable>false</IsPackable>
+    <UseLocalTargetingRuntimePack>false</UseLocalTargetingRuntimePack>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="WebHostBuilderKestrelExtensions.cs" />
+  </ItemGroup>
+
+  <Target Name="RemoveReplacedReference" AfterTargets="ResolveTargetingPackAssets">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == '$(AssemblyName)'" />
+    </ItemGroup>
+  </Target>
+
+</Project>
