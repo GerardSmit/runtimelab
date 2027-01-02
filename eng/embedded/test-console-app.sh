@@ -75,6 +75,7 @@ publish()
     ls -l "$published"
     program="$published/$file"
     if [[ "$rid" == vita ]]; then check_vita_gap "$app/obj/Release/net11.0/$rid/native/app.elf"; fi
+    if [[ "$rid" == wince ]]; then python3 "$repo/eng/embedded/wince/check-exe.py" "$program"; fi
 }
 
 # Checks that the program has 128 KB of addresses between its code and its data, where vita-elf-create puts the tables of
