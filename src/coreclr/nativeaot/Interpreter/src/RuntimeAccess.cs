@@ -90,6 +90,15 @@ namespace NativeAot.Interpreter
         [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "TryGetArrayTypeForElementType")]
         private static extern bool TryMakeArray([UnsafeAccessorType(Callbacks)] object loader, RuntimeTypeHandle element, bool isMdArray, int rank, out RuntimeTypeHandle result);
 
+        [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "SetTypeInfo")]
+        private static extern void SetTypeInfo([UnsafeAccessorType("NativeAot.Interpreter.Access, NativeAot.Interpreter.Access")] object c, RuntimeTypeHandle type,
+            string name, string @namespace, string fullName, string assembly, int attributes, Type declaringType, bool isByRefLike, string[] enumNames, object[] enumValues, bool isFlags);
+
+        /// <summary>Gives reflection the names of an interpreted type, which has no metadata in the app.</summary>
+        public static void SetTypeInfo(nint methodTable, string name, string @namespace, string fullName, string assembly, TypeAttributes attributes,
+            Type declaringType, bool isByRefLike, string[] enumNames, object[] enumValues, bool isFlags) =>
+            SetTypeInfo(null, RuntimeTypeHandle.FromIntPtr(methodTable), name, @namespace, fullName, assembly, (int)attributes, declaringType, isByRefLike, enumNames, enumValues, isFlags);
+
         public static Array NewArray(nint methodTable, int length)
         {
             if (length < 0)
@@ -178,14 +187,21 @@ namespace NativeAot.Interpreter
         [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "ResolveDispatchOnType")]
         private static extern IntPtr ResolveDispatchOnType([UnsafeAccessorType(Augments)] object c, RuntimeTypeHandle instanceType, RuntimeTypeHandle declaringType, int slot);
 
+        [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "ResolveMethod")]
+        private static extern IntPtr ResolveGenericVirtual([UnsafeAccessorType("Internal.Runtime.CompilerServices.OpenMethodResolver, System.Private.CoreLib")] object c, IntPtr resolver, object self);
+
         /// <summary>Finds the code that a virtual or interface call of a compiled method runs for a type.</summary>
-        public static nint ResolveVirtual(HostMethod method, nint methodTable)
+        public static nint ResolveVirtual(HostMethod method, object self)
         {
             ResolverLayout* layout = (ResolverLayout*)method.Resolver;
             if (layout->ResolveType != 0)
-                throw new NotSupportedException("Generic virtual methods are not supported by the interpreter yet.");
-            return ResolveDispatchOnType(null, RuntimeTypeHandle.FromIntPtr(methodTable), RuntimeTypeHandle.FromIntPtr(method.Owner.MethodTable), (int)layout->Slot);
+                return ResolveGenericVirtual(null, method.Resolver, self);
+            return ResolveVirtualOfType(method, MethodTableOf(self));
         }
+
+        /// <summary>The same for a method that is not generic, which needs no object.</summary>
+        public static nint ResolveVirtualOfType(HostMethod method, nint methodTable) =>
+            ResolveDispatchOnType(null, RuntimeTypeHandle.FromIntPtr(methodTable), RuntimeTypeHandle.FromIntPtr(method.Owner.MethodTable), (int)((ResolverLayout*)method.Resolver)->Slot);
 
         // Keep in sync with the fields of "OpenMethodResolver".
         private struct ResolverLayout

@@ -7,6 +7,7 @@ namespace NativeAot.Interpreter
 {
     internal enum Op
     {
+        Invalid,
         Mov4,
         Mov8,
         MovN,
@@ -108,7 +109,6 @@ namespace NativeAot.Interpreter
         SubR4,
         MulR4,
         DivR4,
-        RemR4,
         NegR4,
         CeqR4,
         CgtR4,
@@ -119,7 +119,6 @@ namespace NativeAot.Interpreter
         SubR8,
         MulR8,
         DivR8,
-        RemR8,
         NegR8,
         CeqR8,
         CgtR8,
@@ -131,6 +130,66 @@ namespace NativeAot.Interpreter
         AndI4Imm,
         ShlI4Imm,
         ShrI4Imm,
+        DivI4Imm,
+        RemI4Imm,
+        OrI4Imm,
+        XorI4Imm,
+        ShrUnI4Imm,
+        AddR8K,
+        SubR8K,
+        MulR8K,
+        DivR8K,
+        RSubR8K,
+        RDivR8K,
+        BrCeqR4,
+        BrNCeqR4,
+        BrCgtR4,
+        BrNCgtR4,
+        BrCltR4,
+        BrNCltR4,
+        BrCgtUnR4,
+        BrNCgtUnR4,
+        BrCltUnR4,
+        BrNCltUnR4,
+        BrCeqR8,
+        BrNCeqR8,
+        BrCgtR8,
+        BrNCgtR8,
+        BrCltR8,
+        BrNCltR8,
+        BrCgtUnR8,
+        BrNCgtUnR8,
+        BrCltUnR8,
+        BrNCltUnR8,
+        BrCeqR8K,
+        BrNCeqR8K,
+        BrCgtR8K,
+        BrNCgtR8K,
+        BrCltR8K,
+        BrNCltR8K,
+        BrCgtUnR8K,
+        BrNCgtUnR8K,
+        BrCltUnR8K,
+        BrNCltUnR8K,
+        AddBltI4,
+        AddBltI4Imm,
+        AddBleI4,
+        AddBleI4Imm,
+        AddBgtI4,
+        AddBgtI4Imm,
+        AddBgeI4,
+        AddBgeI4Imm,
+        AddBneI4,
+        AddBneI4Imm,
+        AddVBltI4,
+        AddVBltI4Imm,
+        AddVBleI4,
+        AddVBleI4Imm,
+        LdAbs4,
+        StAbs4,
+        LdAbs8,
+        StAbs8,
+        StAbsRef,
         LdFldI1,
         LdElemI1,
         LdFldU1,
@@ -153,9 +212,7 @@ namespace NativeAot.Interpreter
         StFld8,
         StElem8,
         StFldRef,
-        StFldN,
         LdElemN,
-        StElemN,
         StElemRef,
         LdElemA,
         LdLen,
@@ -188,13 +245,202 @@ namespace NativeAot.Interpreter
         ConvI4I2,
         ConvI4U2,
         SqrtR8,
-        Invalid,
-        LdStaticRef,
-        StStaticRef,
-        LdStaticRefA,
-        LdHostStatic,
-        StHostStatic,
-        LdData,
+        LdElem4_BltI4_1,
+        LdElem4_BltI4_2,
+        LdLen_BltI4_2,
+        LdFld4_BltI4_1,
+        LdFld4_BltI4_2,
+        LdFld4_BltI4Imm_1,
+        LdElem4_BltI4Imm_1,
+        LdElem4_BleI4_1,
+        LdElem4_BleI4_2,
+        LdLen_BleI4_2,
+        LdFld4_BleI4_1,
+        LdFld4_BleI4_2,
+        LdFld4_BleI4Imm_1,
+        LdElem4_BleI4Imm_1,
+        LdElem4_BgtI4_1,
+        LdElem4_BgtI4_2,
+        LdLen_BgtI4_2,
+        LdFld4_BgtI4_1,
+        LdFld4_BgtI4_2,
+        LdFld4_BgtI4Imm_1,
+        LdElem4_BgtI4Imm_1,
+        LdElem4_BgeI4_1,
+        LdElem4_BgeI4_2,
+        LdLen_BgeI4_2,
+        LdFld4_BgeI4_1,
+        LdFld4_BgeI4_2,
+        LdFld4_BgeI4Imm_1,
+        LdElem4_BgeI4Imm_1,
+        LdElem4_BeqI4_1,
+        LdElem4_BeqI4_2,
+        LdLen_BeqI4_2,
+        LdFld4_BeqI4_1,
+        LdFld4_BeqI4_2,
+        LdFld4_BeqI4Imm_1,
+        LdElem4_BeqI4Imm_1,
+        LdElem4_BneI4_1,
+        LdElem4_BneI4_2,
+        LdLen_BneI4_2,
+        LdFld4_BneI4_1,
+        LdFld4_BneI4_2,
+        LdFld4_BneI4Imm_1,
+        LdElem4_BneI4Imm_1,
+        LdChar_BeqI4Imm_1,
+        LdChar_BneI4Imm_1,
+        LdChar_BltI4Imm_1,
+        LdChar_BgtI4Imm_1,
+        LdElem4_BrTrueI4_1,
+        LdElem4_BrFalseI4_1,
+        LdFld4_BrTrueI4_1,
+        LdFld4_BrFalseI4_1,
+        LdElemU1_BrTrueI4_1,
+        LdElemU1_BrFalseI4_1,
+        LdFldU1_BrTrueI4_1,
+        LdFldU1_BrFalseI4_1,
+        AndI4Imm_BrTrueI4_1,
+        AndI4Imm_BrFalseI4_1,
+        CeqI4_BrTrueI4_1,
+        CeqI4_BrFalseI4_1,
+        CgtI4_BrTrueI4_1,
+        CgtI4_BrFalseI4_1,
+        CltI4_BrTrueI4_1,
+        CltI4_BrFalseI4_1,
+        CgtUnI4_BrTrueI4_1,
+        CgtUnI4_BrFalseI4_1,
+        LdFld8_BrTrueI8_1,
+        LdFld8_BrFalseI8_1,
+        LdElem4_AddI4_2,
+        LdElem4_AddI4_3,
+        LdFld4_AddI4_2,
+        LdFld4_AddI4_3,
+        MulI4Imm_AddI4_2,
+        MulI4Imm_AddI4_3,
+        MulI4_AddI4_2,
+        MulI4_AddI4_3,
+        ShlI4Imm_AddI4_2,
+        ShlI4Imm_AddI4_3,
+        LdElemU1_AddI4_3,
+        LdChar_AddI4_3,
+        ShrI4Imm_AddI4_3,
+        XorI4_AddI4_3,
+        AndI4Imm_AddI4_3,
+        LdFld4_MulI4_3,
+        LdElem4_MulI4_3,
+        LdFld4_SubI4_3,
+        LdFld4_SubI4_2,
+        LdFld4_AddI4Imm_2,
+        MulI4Imm_AddI4Imm_2,
+        ShrI4Imm_AndI4Imm_2,
+        XorI4_MulI4Imm_2,
+        ShrI4Imm_XorI4_3,
+        ShlI4Imm_XorI4_3,
+        LdChar_XorI4_3,
+        LdElemU1_XorI4_3,
+        ShrUnI4Imm_XorI4_3,
+        AddI4_LdElem4_3,
+        AddI4Imm_LdElem4_3,
+        AndI4Imm_LdElem4_3,
+        LdFld4_LdElem4_3,
+        LdElem4_LdElem4_3,
+        AndI4Imm_LdElem8_3,
+        LdFld4_LdFld4_2,
+        LdFld4_LdFld8_2,
+        LdFld4_LdElem4_2,
+        LdFld4_LdElemU1_2,
+        LdFld4_LdElem8_2,
+        LdFld4_LdLen_2,
+        LdFld4_LdFldU1_2,
+        LdFld8_LdFld4_2,
+        LdFld8_LdFld8_2,
+        LdFld8_LdElem4_2,
+        LdFld8_LdElemU1_2,
+        LdFld8_LdElem8_2,
+        LdFld8_LdLen_2,
+        LdFld8_LdFldU1_2,
+        LdElem4_LdFld4_2,
+        LdElem4_LdFld8_2,
+        LdElem8_LdFld4_2,
+        LdElem8_LdFld8_2,
+        AddI4_StFld4_3,
+        AddI4_StElem4_3,
+        AddI4Imm_StFld4_3,
+        AddI4Imm_StElem4_3,
+        SubI4_StFld4_3,
+        SubI4_StElem4_3,
+        MulI4_StFld4_3,
+        MulI4_StElem4_3,
+        Ldc4_StElem1_3,
+        Ldc4_StElem4_3,
+        Ldc4_StFld1_3,
+        Ldc4_StFld4_3,
+        Ldc4_RetMov4_1,
+        LdElem4_StElem4_3,
+        LdFld4_StFld4_3,
+        AddI4_RetMov4_1,
+        AddI4Imm_RetMov4_1,
+        MulI4_RetMov4_1,
+        LdFld4_RetMov4_1,
+        LdElem4_RetMov4_1,
+        LdFld8_RetMov8_1,
+        MulR8_AddR8_2,
+        MulR8_SubR8_2,
+        MulR8_MulR8_2,
+        MulR8_AddR8_3,
+        MulR8_SubR8_3,
+        MulR8_MulR8_3,
+        MulR8K_AddR8_2,
+        MulR8K_SubR8_2,
+        MulR8K_MulR8_2,
+        MulR8K_AddR8_3,
+        MulR8K_SubR8_3,
+        MulR8K_MulR8_3,
+        ConvI4R8_AddR8_2,
+        ConvI4R8_SubR8_2,
+        ConvI4R8_MulR8_2,
+        ConvI4R8_AddR8_3,
+        ConvI4R8_SubR8_3,
+        ConvI4R8_MulR8_3,
+        LdFld8_AddR8_2,
+        LdFld8_SubR8_2,
+        LdFld8_MulR8_2,
+        LdFld8_AddR8_3,
+        LdFld8_SubR8_3,
+        LdFld8_MulR8_3,
+        LdElem8_AddR8_2,
+        LdElem8_SubR8_2,
+        LdElem8_MulR8_2,
+        LdElem8_AddR8_3,
+        LdElem8_SubR8_3,
+        LdElem8_MulR8_3,
+        ConvI4R8_DivR8_3,
+        ConvI4R8_MulR8K_2,
+        ConvI4R8_DivR8K_2,
+        MulR8_MulR8K_2,
+        SubR8_MulR8_2,
+        SubR8_MulR8_3,
+        DivR8_SubR8K_2,
+        DivR8_AddR8K_2,
+        AddR8_StFld8_3,
+        AddR8_StElem8_3,
+        SubR8_StFld8_3,
+        SubR8_StElem8_3,
+        MulR8_StFld8_3,
+        MulR8_StElem8_3,
+        MulR8K_StFld8_3,
+        MulR8K_StElem8_3,
+        AddR8_BrCltR8K_1,
+        AddR8_BrCltR8_1,
+        AddR8_BrCgtR8K_1,
+        LdFld8_BrCltR8_2,
+        LdFld8_BrNCltR8_2,
+        LdFld8_BrCgtR8_2,
+        LdFld8_BrNCgtR8_2,
+        LdFld8_BrCgtUnR8_2,
+        LdFld8_BrNCgtUnR8_2,
+        LdFld8_BrCltUnR8_2,
+        LdFld8_BrNCltUnR8_2,
         Br,
         Switch,
         Ret,
@@ -203,20 +449,34 @@ namespace NativeAot.Interpreter
         RetMovN,
         Call,
         CallVirt,
-        CallHost,
         CallHostVirt,
-        CallHostConstrained,
-        CallDelegate,
+        CallDirect,
         NewObject,
-        NewString,
-        NewDelegate,
         NewArray,
         Box,
-        Unbox,
         UnboxAny,
         IsInst,
         CastClass,
+        LdData,
+        Nop1,
         ZeroFrame,
+        SetRegion,
+        CallFinally,
+        EndFinally,
+        EndFilter,
+        FirstSlow,
+        RemR4,
+        RemR8,
+        StFldN,
+        StElemN,
+        LdHostStatic,
+        StHostStatic,
+        CallHost,
+        CallHostConstrained,
+        CallDelegate,
+        NewString,
+        NewDelegate,
+        Unbox,
         InitObject,
         CopyBlock,
         InitBlock,
@@ -228,19 +488,20 @@ namespace NativeAot.Interpreter
         CheckFinite,
         Throw,
         Rethrow,
-        SetRegion,
-        CallFinally,
-        EndFinally,
-        EndFilter,
+        CallAsync,
+        Fail,
+        CallPointer,
+        LdHostStaticA,
     }
 
     internal static unsafe partial class Interpreter
     {
+#if ALL_LOOPS
         /// <summary>
         /// Runs bytecode from "ip" until the method returns (0), a finally that was run by the exception handling
         /// ends (1), or a filter ends (2 and 3, for false and true).
         /// </summary>
-        private static int Loop(InterpMethod method, int* ip, byte* fp, byte* limit)
+        private static int LoopPlain(InterpMethod method, int* ip, byte* fp, byte* limit)
         {
             int* code = method.Code;
             while (true)
@@ -371,6 +632,66 @@ namespace NativeAot.Interpreter
                     case Op.AndI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) & ip[3]; ip += 4; continue;
                     case Op.ShlI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) << ip[3]; ip += 4; continue;
                     case Op.ShrI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) >> ip[3]; ip += 4; continue;
+                    case Op.DivI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) / ip[3]; ip += 4; continue;
+                    case Op.RemI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) % ip[3]; ip += 4; continue;
+                    case Op.OrI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) | ip[3]; ip += 4; continue;
+                    case Op.XorI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) ^ ip[3]; ip += 4; continue;
+                    case Op.ShrUnI4Imm: *(uint*)(fp + ip[1]) = *(uint*)(fp + ip[2]) >> ip[3]; ip += 4; continue;
+                    case Op.AddR8K: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) + Unsafe.ReadUnaligned<double>(ip + 3); ip += 5; continue;
+                    case Op.SubR8K: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) - Unsafe.ReadUnaligned<double>(ip + 3); ip += 5; continue;
+                    case Op.MulR8K: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) * Unsafe.ReadUnaligned<double>(ip + 3); ip += 5; continue;
+                    case Op.DivR8K: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) / Unsafe.ReadUnaligned<double>(ip + 3); ip += 5; continue;
+                    case Op.RSubR8K: *(double*)(fp + ip[1]) = Unsafe.ReadUnaligned<double>(ip + 3) - *(double*)(fp + ip[2]); ip += 5; continue;
+                    case Op.RDivR8K: *(double*)(fp + ip[1]) = Unsafe.ReadUnaligned<double>(ip + 3) / *(double*)(fp + ip[2]); ip += 5; continue;
+                    case Op.BrCeqR4: if ((*(float*)(fp + ip[1]) == *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCeqR4: if (!(*(float*)(fp + ip[1]) == *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCgtR4: if ((*(float*)(fp + ip[1]) > *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCgtR4: if (!(*(float*)(fp + ip[1]) > *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCltR4: if ((*(float*)(fp + ip[1]) < *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCltR4: if (!(*(float*)(fp + ip[1]) < *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCgtUnR4: if (!(*(float*)(fp + ip[1]) <= *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCgtUnR4: if ((*(float*)(fp + ip[1]) <= *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCltUnR4: if (!(*(float*)(fp + ip[1]) >= *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCltUnR4: if ((*(float*)(fp + ip[1]) >= *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCeqR8: if ((*(double*)(fp + ip[1]) == *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCeqR8: if (!(*(double*)(fp + ip[1]) == *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCgtR8: if ((*(double*)(fp + ip[1]) > *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCgtR8: if (!(*(double*)(fp + ip[1]) > *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCltR8: if ((*(double*)(fp + ip[1]) < *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCltR8: if (!(*(double*)(fp + ip[1]) < *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCgtUnR8: if (!(*(double*)(fp + ip[1]) <= *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCgtUnR8: if ((*(double*)(fp + ip[1]) <= *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCltUnR8: if (!(*(double*)(fp + ip[1]) >= *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCltUnR8: if ((*(double*)(fp + ip[1]) >= *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCeqR8K: if ((*(double*)(fp + ip[1]) == Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrNCeqR8K: if (!(*(double*)(fp + ip[1]) == Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrCgtR8K: if ((*(double*)(fp + ip[1]) > Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrNCgtR8K: if (!(*(double*)(fp + ip[1]) > Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrCltR8K: if ((*(double*)(fp + ip[1]) < Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrNCltR8K: if (!(*(double*)(fp + ip[1]) < Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrCgtUnR8K: if (!(*(double*)(fp + ip[1]) <= Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrNCgtUnR8K: if ((*(double*)(fp + ip[1]) <= Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrCltUnR8K: if (!(*(double*)(fp + ip[1]) >= Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrNCltUnR8K: if ((*(double*)(fp + ip[1]) >= Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.AddBltI4: if ((*(int*)(fp + ip[1]) += ip[2]) < *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBltI4Imm: if ((*(int*)(fp + ip[1]) += ip[2]) < ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBleI4: if ((*(int*)(fp + ip[1]) += ip[2]) <= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBleI4Imm: if ((*(int*)(fp + ip[1]) += ip[2]) <= ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBgtI4: if ((*(int*)(fp + ip[1]) += ip[2]) > *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBgtI4Imm: if ((*(int*)(fp + ip[1]) += ip[2]) > ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBgeI4: if ((*(int*)(fp + ip[1]) += ip[2]) >= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBgeI4Imm: if ((*(int*)(fp + ip[1]) += ip[2]) >= ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBneI4: if ((*(int*)(fp + ip[1]) += ip[2]) != *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBneI4Imm: if ((*(int*)(fp + ip[1]) += ip[2]) != ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddVBltI4: if ((*(int*)(fp + ip[1]) += *(int*)(fp + ip[2])) < *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddVBltI4Imm: if ((*(int*)(fp + ip[1]) += *(int*)(fp + ip[2])) < ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddVBleI4: if ((*(int*)(fp + ip[1]) += *(int*)(fp + ip[2])) <= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddVBleI4Imm: if ((*(int*)(fp + ip[1]) += *(int*)(fp + ip[2])) <= ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.LdAbs4: *(int*)(fp + ip[1]) = *(int*)Pointer(ip + 2); ip += 4; continue;
+                    case Op.StAbs4: *(int*)Pointer(ip + 1) = *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.LdAbs8: *(long*)(fp + ip[1]) = *(long*)Pointer(ip + 2); ip += 4; continue;
+                    case Op.StAbs8: *(long*)Pointer(ip + 1) = *(long*)(fp + ip[3]); ip += 4; continue;
+                    case Op.StAbsRef: Unsafe.AsRef<object>((void*)Pointer(ip + 1)) = Unsafe.AsRef<object>(fp + ip[3]); ip += 4; continue;
                     case Op.LdFldI1: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(int*)(fp + ip[1]) = *(sbyte*)(p + ip[3]); } ip += 4; continue;
                     case Op.LdElemI1: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[1]) = ((sbyte*)(p + 2 * IntPtr.Size))[i]; } ip += 4; continue;
                     case Op.LdFldU1: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(int*)(fp + ip[1]) = *(byte*)(p + ip[3]); } ip += 4; continue;
@@ -428,9 +749,202 @@ namespace NativeAot.Interpreter
                     case Op.ConvI4I2: *(int*)(fp + ip[1]) = (short)*(int*)(fp + ip[2]); ip += 3; continue;
                     case Op.ConvI4U2: *(int*)(fp + ip[1]) = (ushort)*(int*)(fp + ip[2]); ip += 3; continue;
                     case Op.SqrtR8: *(double*)(fp + ip[1]) = Math.Sqrt(*(double*)(fp + ip[2])); ip += 3; continue;
-                    case Op.LdStaticRef: Unsafe.AsRef<object>(fp + ip[1]) = ((object[])method.Data[ip[2]])[ip[3]]; ip += 4; continue;
-                    case Op.StStaticRef: ((object[])method.Data[ip[1]])[ip[2]] = Unsafe.AsRef<object>(fp + ip[3]); ip += 4; continue;
-                    case Op.LdStaticRefA: *(void**)(fp + ip[1]) = Unsafe.AsPointer(ref ((object[])method.Data[ip[2]])[ip[3]]); ip += 4; continue;
+                    case Op.LdElem4_BltI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r < *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BltI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (*(int*)(fp + ip[3]) < r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdLen_BltI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + IntPtr.Size); } if (*(int*)(fp + ip[2]) < r) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BltI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r < *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BltI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (*(int*)(fp + ip[3]) < r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BltI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r < (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BltI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r < (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BleI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r <= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BleI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (*(int*)(fp + ip[3]) <= r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdLen_BleI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + IntPtr.Size); } if (*(int*)(fp + ip[2]) <= r) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BleI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r <= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BleI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (*(int*)(fp + ip[3]) <= r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BleI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r <= (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BleI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r <= (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BgtI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r > *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BgtI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (*(int*)(fp + ip[3]) > r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdLen_BgtI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + IntPtr.Size); } if (*(int*)(fp + ip[2]) > r) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BgtI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r > *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BgtI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (*(int*)(fp + ip[3]) > r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BgtI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r > (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BgtI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r > (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BgeI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r >= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BgeI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (*(int*)(fp + ip[3]) >= r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdLen_BgeI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + IntPtr.Size); } if (*(int*)(fp + ip[2]) >= r) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BgeI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r >= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BgeI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (*(int*)(fp + ip[3]) >= r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BgeI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r >= (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BgeI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r >= (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BeqI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r == *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BeqI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (*(int*)(fp + ip[3]) == r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdLen_BeqI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + IntPtr.Size); } if (*(int*)(fp + ip[2]) == r) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BeqI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r == *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BeqI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (*(int*)(fp + ip[3]) == r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BeqI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r == (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BeqI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r == (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BneI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r != *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BneI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (*(int*)(fp + ip[3]) != r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdLen_BneI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + IntPtr.Size); } if (*(int*)(fp + ip[2]) != r) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BneI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r != *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BneI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (*(int*)(fp + ip[3]) != r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BneI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r != (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BneI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r != (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdChar_BeqI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((char*)(p + IntPtr.Size + 4))[i]; } if (r == (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdChar_BneI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((char*)(p + IntPtr.Size + 4))[i]; } if (r != (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdChar_BltI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((char*)(p + IntPtr.Size + 4))[i]; } if (r < (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdChar_BgtI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((char*)(p + IntPtr.Size + 4))[i]; } if (r > (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BrTrueI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdElem4_BrFalseI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BrTrueI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BrFalseI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdElemU1_BrTrueI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((byte*)(p + 2 * IntPtr.Size))[i]; } if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdElemU1_BrFalseI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((byte*)(p + 2 * IntPtr.Size))[i]; } if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFldU1_BrTrueI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(byte*)(p + ip[2]); } if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFldU1_BrFalseI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(byte*)(p + ip[2]); } if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.AndI4Imm_BrTrueI4_1: { int r; r = *(int*)(fp + ip[1]) & ip[2]; if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.AndI4Imm_BrFalseI4_1: { int r; r = *(int*)(fp + ip[1]) & ip[2]; if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CeqI4_BrTrueI4_1: { int r; r = *(int*)(fp + ip[1]) == *(int*)(fp + ip[2]) ? 1 : 0; if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CeqI4_BrFalseI4_1: { int r; r = *(int*)(fp + ip[1]) == *(int*)(fp + ip[2]) ? 1 : 0; if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CgtI4_BrTrueI4_1: { int r; r = *(int*)(fp + ip[1]) > *(int*)(fp + ip[2]) ? 1 : 0; if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CgtI4_BrFalseI4_1: { int r; r = *(int*)(fp + ip[1]) > *(int*)(fp + ip[2]) ? 1 : 0; if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CltI4_BrTrueI4_1: { int r; r = *(int*)(fp + ip[1]) < *(int*)(fp + ip[2]) ? 1 : 0; if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CltI4_BrFalseI4_1: { int r; r = *(int*)(fp + ip[1]) < *(int*)(fp + ip[2]) ? 1 : 0; if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CgtUnI4_BrTrueI4_1: { int r; r = *(uint*)(fp + ip[1]) > *(uint*)(fp + ip[2]) ? 1 : 0; if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CgtUnI4_BrFalseI4_1: { int r; r = *(uint*)(fp + ip[1]) > *(uint*)(fp + ip[2]) ? 1 : 0; if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld8_BrTrueI8_1: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld8_BrFalseI8_1: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdElem4_AddI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } *(int*)(fp + ip[3]) = r + *(int*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdElem4_AddI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.LdFld4_AddI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)(fp + ip[3]) = r + *(int*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdFld4_AddI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.MulI4Imm_AddI4_2: { int r; r = *(int*)(fp + ip[1]) * ip[2]; *(int*)(fp + ip[3]) = r + *(int*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.MulI4Imm_AddI4_3: { int r; r = *(int*)(fp + ip[1]) * ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.MulI4_AddI4_2: { int r; r = *(int*)(fp + ip[1]) * *(int*)(fp + ip[2]); *(int*)(fp + ip[3]) = r + *(int*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.MulI4_AddI4_3: { int r; r = *(int*)(fp + ip[1]) * *(int*)(fp + ip[2]); *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.ShlI4Imm_AddI4_2: { int r; r = *(int*)(fp + ip[1]) << ip[2]; *(int*)(fp + ip[3]) = r + *(int*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.ShlI4Imm_AddI4_3: { int r; r = *(int*)(fp + ip[1]) << ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.LdElemU1_AddI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((byte*)(p + 2 * IntPtr.Size))[i]; } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.LdChar_AddI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((char*)(p + IntPtr.Size + 4))[i]; } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.ShrI4Imm_AddI4_3: { int r; r = *(int*)(fp + ip[1]) >> ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.XorI4_AddI4_3: { int r; r = *(int*)(fp + ip[1]) ^ *(int*)(fp + ip[2]); *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.AndI4Imm_AddI4_3: { int r; r = *(int*)(fp + ip[1]) & ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.LdFld4_MulI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) * r; } ip += 5; continue;
+                    case Op.LdElem4_MulI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) * r; } ip += 5; continue;
+                    case Op.LdFld4_SubI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) - r; } ip += 5; continue;
+                    case Op.LdFld4_SubI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)(fp + ip[3]) = r - *(int*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdFld4_AddI4Imm_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)(fp + ip[3]) = r + ip[4]; } ip += 5; continue;
+                    case Op.MulI4Imm_AddI4Imm_2: { int r; r = *(int*)(fp + ip[1]) * ip[2]; *(int*)(fp + ip[3]) = r + ip[4]; } ip += 5; continue;
+                    case Op.ShrI4Imm_AndI4Imm_2: { int r; r = *(int*)(fp + ip[1]) >> ip[2]; *(int*)(fp + ip[3]) = r & ip[4]; } ip += 5; continue;
+                    case Op.XorI4_MulI4Imm_2: { int r; r = *(int*)(fp + ip[1]) ^ *(int*)(fp + ip[2]); *(int*)(fp + ip[3]) = r * ip[4]; } ip += 5; continue;
+                    case Op.ShrI4Imm_XorI4_3: { int r; r = *(int*)(fp + ip[1]) >> ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) ^ r; } ip += 5; continue;
+                    case Op.ShlI4Imm_XorI4_3: { int r; r = *(int*)(fp + ip[1]) << ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) ^ r; } ip += 5; continue;
+                    case Op.LdChar_XorI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((char*)(p + IntPtr.Size + 4))[i]; } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) ^ r; } ip += 5; continue;
+                    case Op.LdElemU1_XorI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((byte*)(p + 2 * IntPtr.Size))[i]; } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) ^ r; } ip += 5; continue;
+                    case Op.ShrUnI4Imm_XorI4_3: { uint r; r = *(uint*)(fp + ip[1]) >> ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) ^ (int)r; } ip += 5; continue;
+                    case Op.AddI4_LdElem4_3: { int r; r = *(int*)(fp + ip[1]) + *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = (uint)r; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.AddI4Imm_LdElem4_3: { int r; r = *(int*)(fp + ip[1]) + ip[2]; { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = (uint)r; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.AndI4Imm_LdElem4_3: { int r; r = *(int*)(fp + ip[1]) & ip[2]; { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = (uint)r; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld4_LdElem4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = (uint)r; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdElem4_LdElem4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = (uint)r; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.AndI4Imm_LdElem8_3: { int r; r = *(int*)(fp + ip[1]) & ip[2]; { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = (uint)r; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(long*)(fp + ip[3]) = ((long*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld4_LdFld4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(int*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdFld4_LdFld8_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(long*)(fp + ip[3]) = *(long*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdFld4_LdElem4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld4_LdElemU1_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((byte*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld4_LdElem8_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(long*)(fp + ip[3]) = ((long*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld4_LdLen_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(int*)(p + IntPtr.Size); } } ip += 4; continue;
+                    case Op.LdFld4_LdFldU1_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(byte*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdFld8_LdFld4_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(int*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdFld8_LdFld8_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(long*)(fp + ip[3]) = *(long*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdFld8_LdElem4_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld8_LdElemU1_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((byte*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld8_LdElem8_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(long*)(fp + ip[3]) = ((long*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld8_LdLen_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(int*)(p + IntPtr.Size); } } ip += 4; continue;
+                    case Op.LdFld8_LdFldU1_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(byte*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdElem4_LdFld4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(int*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdElem4_LdFld8_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(long*)(fp + ip[3]) = *(long*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdElem8_LdFld4_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((long*)(p + 2 * IntPtr.Size))[i]; } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(int*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdElem8_LdFld8_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((long*)(p + 2 * IntPtr.Size))[i]; } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(long*)(fp + ip[3]) = *(long*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.AddI4_StFld4_3: { int r; r = *(int*)(fp + ip[1]) + *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(int*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.AddI4_StElem4_3: { int r; r = *(int*)(fp + ip[1]) + *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.AddI4Imm_StFld4_3: { int r; r = *(int*)(fp + ip[1]) + ip[2]; { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(int*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.AddI4Imm_StElem4_3: { int r; r = *(int*)(fp + ip[1]) + ip[2]; { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.SubI4_StFld4_3: { int r; r = *(int*)(fp + ip[1]) - *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(int*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.SubI4_StElem4_3: { int r; r = *(int*)(fp + ip[1]) - *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.MulI4_StFld4_3: { int r; r = *(int*)(fp + ip[1]) * *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(int*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.MulI4_StElem4_3: { int r; r = *(int*)(fp + ip[1]) * *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.Ldc4_StElem1_3: { int r; r = ip[1]; { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((byte*)(p + 2 * IntPtr.Size))[i] = (byte)r; } } ip += 4; continue;
+                    case Op.Ldc4_StElem4_3: { int r; r = ip[1]; { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 4; continue;
+                    case Op.Ldc4_StFld1_3: { int r; r = ip[1]; { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(byte*)(p + ip[3]) = (byte)r; } } ip += 4; continue;
+                    case Op.Ldc4_StFld4_3: { int r; r = ip[1]; { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(int*)(p + ip[3]) = r; } } ip += 4; continue;
+                    case Op.Ldc4_RetMov4_1: { int r; r = ip[1]; *(int*)fp = r; } return 0;
+                    case Op.LdElem4_StElem4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.LdFld4_StFld4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(int*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.AddI4_RetMov4_1: { int r; r = *(int*)(fp + ip[1]) + *(int*)(fp + ip[2]); *(int*)fp = r; } return 0;
+                    case Op.AddI4Imm_RetMov4_1: { int r; r = *(int*)(fp + ip[1]) + ip[2]; *(int*)fp = r; } return 0;
+                    case Op.MulI4_RetMov4_1: { int r; r = *(int*)(fp + ip[1]) * *(int*)(fp + ip[2]); *(int*)fp = r; } return 0;
+                    case Op.LdFld4_RetMov4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)fp = r; } return 0;
+                    case Op.LdElem4_RetMov4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } *(int*)fp = r; } return 0;
+                    case Op.LdFld8_RetMov8_1: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } *(long*)fp = r; } return 0;
+                    case Op.MulR8_AddR8_2: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r + *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.MulR8_SubR8_2: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r - *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.MulR8_MulR8_2: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r * *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.MulR8_AddR8_3: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.MulR8_SubR8_3: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) - r; } ip += 5; continue;
+                    case Op.MulR8_MulR8_3: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) * r; } ip += 5; continue;
+                    case Op.MulR8K_AddR8_2: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); *(double*)(fp + ip[4]) = r + *(double*)(fp + ip[5]); } ip += 6; continue;
+                    case Op.MulR8K_SubR8_2: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); *(double*)(fp + ip[4]) = r - *(double*)(fp + ip[5]); } ip += 6; continue;
+                    case Op.MulR8K_MulR8_2: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); *(double*)(fp + ip[4]) = r * *(double*)(fp + ip[5]); } ip += 6; continue;
+                    case Op.MulR8K_AddR8_3: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); *(double*)(fp + ip[4]) = *(double*)(fp + ip[5]) + r; } ip += 6; continue;
+                    case Op.MulR8K_SubR8_3: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); *(double*)(fp + ip[4]) = *(double*)(fp + ip[5]) - r; } ip += 6; continue;
+                    case Op.MulR8K_MulR8_3: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); *(double*)(fp + ip[4]) = *(double*)(fp + ip[5]) * r; } ip += 6; continue;
+                    case Op.ConvI4R8_AddR8_2: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = r + *(double*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.ConvI4R8_SubR8_2: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = r - *(double*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.ConvI4R8_MulR8_2: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = r * *(double*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.ConvI4R8_AddR8_3: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = *(double*)(fp + ip[3]) + r; } ip += 4; continue;
+                    case Op.ConvI4R8_SubR8_3: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = *(double*)(fp + ip[3]) - r; } ip += 4; continue;
+                    case Op.ConvI4R8_MulR8_3: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = *(double*)(fp + ip[3]) * r; } ip += 4; continue;
+                    case Op.LdFld8_AddR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } *(double*)(fp + ip[3]) = r + *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdFld8_SubR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } *(double*)(fp + ip[3]) = r - *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdFld8_MulR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } *(double*)(fp + ip[3]) = r * *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdFld8_AddR8_3: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.LdFld8_SubR8_3: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) - r; } ip += 5; continue;
+                    case Op.LdFld8_MulR8_3: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) * r; } ip += 5; continue;
+                    case Op.LdElem8_AddR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((double*)(p + 2 * IntPtr.Size))[i]; } *(double*)(fp + ip[3]) = r + *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdElem8_SubR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((double*)(p + 2 * IntPtr.Size))[i]; } *(double*)(fp + ip[3]) = r - *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdElem8_MulR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((double*)(p + 2 * IntPtr.Size))[i]; } *(double*)(fp + ip[3]) = r * *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdElem8_AddR8_3: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((double*)(p + 2 * IntPtr.Size))[i]; } *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.LdElem8_SubR8_3: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((double*)(p + 2 * IntPtr.Size))[i]; } *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) - r; } ip += 5; continue;
+                    case Op.LdElem8_MulR8_3: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((double*)(p + 2 * IntPtr.Size))[i]; } *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) * r; } ip += 5; continue;
+                    case Op.ConvI4R8_DivR8_3: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = *(double*)(fp + ip[3]) / r; } ip += 4; continue;
+                    case Op.ConvI4R8_MulR8K_2: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = r * Unsafe.ReadUnaligned<double>(ip + 3); } ip += 5; continue;
+                    case Op.ConvI4R8_DivR8K_2: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = r / Unsafe.ReadUnaligned<double>(ip + 3); } ip += 5; continue;
+                    case Op.MulR8_MulR8K_2: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r * Unsafe.ReadUnaligned<double>(ip + 4); } ip += 6; continue;
+                    case Op.SubR8_MulR8_2: { double r; r = *(double*)(fp + ip[1]) - *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r * *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.SubR8_MulR8_3: { double r; r = *(double*)(fp + ip[1]) - *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) * r; } ip += 5; continue;
+                    case Op.DivR8_SubR8K_2: { double r; r = *(double*)(fp + ip[1]) / *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r - Unsafe.ReadUnaligned<double>(ip + 4); } ip += 6; continue;
+                    case Op.DivR8_AddR8K_2: { double r; r = *(double*)(fp + ip[1]) / *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r + Unsafe.ReadUnaligned<double>(ip + 4); } ip += 6; continue;
+                    case Op.AddR8_StFld8_3: { double r; r = *(double*)(fp + ip[1]) + *(double*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(double*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.AddR8_StElem8_3: { double r; r = *(double*)(fp + ip[1]) + *(double*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((double*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.SubR8_StFld8_3: { double r; r = *(double*)(fp + ip[1]) - *(double*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(double*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.SubR8_StElem8_3: { double r; r = *(double*)(fp + ip[1]) - *(double*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((double*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.MulR8_StFld8_3: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(double*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.MulR8_StElem8_3: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((double*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.MulR8K_StFld8_3: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; *(double*)(p + ip[5]) = r; } } ip += 6; continue;
+                    case Op.MulR8K_StElem8_3: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[5]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((double*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 6; continue;
+                    case Op.AddR8_BrCltR8K_1: { double r; r = *(double*)(fp + ip[1]) + *(double*)(fp + ip[2]); if ((r < Unsafe.ReadUnaligned<double>(ip + 3))) ip = code + ip[5]; else ip += 6; } continue;
+                    case Op.AddR8_BrCltR8_1: { double r; r = *(double*)(fp + ip[1]) + *(double*)(fp + ip[2]); if ((r < *(double*)(fp + ip[3]))) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.AddR8_BrCgtR8K_1: { double r; r = *(double*)(fp + ip[1]) + *(double*)(fp + ip[2]); if ((r > Unsafe.ReadUnaligned<double>(ip + 3))) ip = code + ip[5]; else ip += 6; } continue;
+                    case Op.LdFld8_BrCltR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if ((*(double*)(fp + ip[3]) < r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrNCltR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if (!(*(double*)(fp + ip[3]) < r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrCgtR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if ((*(double*)(fp + ip[3]) > r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrNCgtR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if (!(*(double*)(fp + ip[3]) > r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrCgtUnR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if (!(*(double*)(fp + ip[3]) <= r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrNCgtUnR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if ((*(double*)(fp + ip[3]) <= r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrCltUnR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if (!(*(double*)(fp + ip[3]) >= r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrNCltUnR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if ((*(double*)(fp + ip[3]) >= r)) ip = code + ip[4]; else ip += 5; } continue;
                     case Op.LdData: Unsafe.AsRef<object>(fp + ip[1]) = method.Data[ip[2]]; ip += 3; continue;
                     case Op.LdHostStatic: LoadHostStatic((InterpField)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
                     case Op.StHostStatic: StoreHostStatic((InterpField)method.Data[ip[1]], fp + ip[2]); ip += 3; continue;
@@ -450,26 +964,39 @@ namespace NativeAot.Interpreter
                     {
                         InterpMethod target = Unsafe.As<InterpMethod>(method.Data[ip[2]]);
                         Run(target, fp + ip[1], limit);
-                        ip += 3;
+                        ip += 4;
                         continue;
                     }
-                    case Op.CallVirt: CallVirtual(Unsafe.As<InterpMethod>(method.Data[ip[2]]), fp + ip[1], limit); ip += 3; continue;
+                    case Op.CallVirt: CallVirtual(Unsafe.As<InterpMethod>(method.Data[ip[2]]), fp + ip[1], limit); ip += 4; continue;
+                    case Op.CallDirect:
+                    {
+                        // The low bits are the shape, then comes the kind of a small result, and whether there is a "this".
+                        int info = ip[3];
+                        byte* args = fp + ip[1];
+                        if (info < 0 && *(nint*)args == 0)
+                            goto Null;
+                        CallDirect(info & 0xFF, (nint)Pointer(ip + 4), args);
+                        if ((info & 0xFF00) != 0)
+                            Normalize((Kind)((info >> 8) & 0xFF), args);
+                        ip += 6;
+                        continue;
+                    }
                     case Op.CallHost: CallHost(Unsafe.As<HostMethod>(method.Data[ip[2]]), fp + ip[1], 0); ip += 3; continue;
-                    case Op.CallHostVirt: CallHostVirtual(Unsafe.As<HostCallSite>(method.Data[ip[2]]), fp + ip[1], limit); ip += 3; continue;
-                    case Op.CallHostConstrained: CallHostConstrained((HostCallSite)method.Data[ip[2]], (InterpType)method.Data[ip[3]], fp + ip[1], limit); ip += 4; continue;
+                    case Op.CallHostVirt: CallHostVirtual(Unsafe.As<HostMethod>(method.Data[ip[2]]), fp + ip[1], limit); ip += 4; continue;
+                    case Op.CallHostConstrained: CallHostConstrained((HostMethod)method.Data[ip[2]], (InterpType)method.Data[ip[3]], fp + ip[1], limit); ip += 4; continue;
                     case Op.CallDelegate: CallDelegate(method.Data[ip[2]], fp + ip[1], limit); ip += 3; continue;
-                    case Op.NewObject: Unsafe.AsRef<object>(fp + ip[1]) = RuntimeAccess.NewObject(((InterpType)method.Data[ip[2]]).MethodTable); ip += 3; continue;
+                    case Op.NewObject: Unsafe.AsRef<object>(fp + ip[1]) = RuntimeAccess.NewObject(((InterpType)method.Data[ip[2]]).MethodTable); ip += 6; continue;
                     case Op.NewString: NewString((HostMethod)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
                     case Op.NewDelegate: Unsafe.AsRef<object>(fp + ip[1]) = CreateDelegate((InterpType)method.Data[ip[2]], method.Data[ip[3]], Unsafe.AsRef<object>(fp + ip[1])); ip += 4; continue;
-                    case Op.NewArray: Unsafe.AsRef<object>(fp + ip[1]) = RuntimeAccess.NewArray(((InterpType)method.Data[ip[2]]).MethodTable, *(int*)(fp + ip[3])); ip += 4; continue;
-                    case Op.Box: Unsafe.AsRef<object>(fp + ip[1]) = Box((InterpType)method.Data[ip[3]], fp + ip[2]); ip += 4; continue;
+                    case Op.NewArray: Unsafe.AsRef<object>(fp + ip[1]) = RuntimeAccess.NewArray(((InterpType)method.Data[ip[2]]).MethodTable, *(int*)(fp + ip[3])); ip += 6; continue;
+                    case Op.Box: Unsafe.AsRef<object>(fp + ip[1]) = Box((InterpType)method.Data[ip[3]], fp + ip[2]); ip += 8; continue;
                     case Op.Unbox: *(byte**)(fp + ip[1]) = Unbox((InterpType)method.Data[ip[3]], fp + ip[2]); ip += 4; continue;
-                    case Op.UnboxAny: UnboxAny((InterpType)method.Data[ip[3]], fp + ip[2], fp + ip[1]); ip += 4; continue;
+                    case Op.UnboxAny: UnboxAny((InterpType)method.Data[ip[3]], fp + ip[2], fp + ip[1]); ip += 8; continue;
                     case Op.IsInst:
                     {
                         object o = Unsafe.AsRef<object>(fp + ip[2]);
                         Unsafe.AsRef<object>(fp + ip[1]) = o != null && IsInstance(o, (InterpType)method.Data[ip[3]]) ? o : null;
-                        ip += 4;
+                        ip += 6;
                         continue;
                     }
                     case Op.CastClass:
@@ -478,7 +1005,7 @@ namespace NativeAot.Interpreter
                         if (o != null && !IsInstance(o, (InterpType)method.Data[ip[3]]))
                             ThrowInvalidCast(o, (InterpType)method.Data[ip[3]]);
                         Unsafe.AsRef<object>(fp + ip[1]) = o;
-                        ip += 4;
+                        ip += 6;
                         continue;
                     }
                     case Op.ZeroFrame: new Span<byte>(fp + ip[1], ip[2]).Clear(); ip += 3; continue;
@@ -494,11 +1021,14 @@ namespace NativeAot.Interpreter
                     case Op.CopyBlock: Buffer.MemoryCopy(*(void**)(fp + ip[2]), *(void**)(fp + ip[1]), *(uint*)(fp + ip[3]), *(uint*)(fp + ip[3])); ip += 4; continue;
                     case Op.InitBlock: new Span<byte>(*(void**)(fp + ip[1]), *(int*)(fp + ip[3])).Fill(*(byte*)(fp + ip[2])); ip += 4; continue;
                     case Op.LocAlloc: *(void**)(fp + ip[1]) = Unsafe.AsPointer(ref GC.AllocateArray<byte>(Math.Max(1, *(int*)(fp + ip[2])), pinned: true)[0]); ip += 3; continue;
+                    case Op.Nop1: ip += 2; continue;
                     case Op.InitClass:
                     {
                         InterpType type = Unsafe.As<InterpType>(method.Data[ip[1]]);
                         if (!type.CctorDone)
                             type.RunCctor();
+                        if (type.CctorDone)
+                            *ip = (int)Op.Nop1;
                         ip += 2;
                         continue;
                     }
@@ -518,6 +1048,10 @@ namespace NativeAot.Interpreter
                         ip = code + target;
                         continue;
                     }
+                    case Op.CallAsync: ((AsyncCall)method.Data[ip[2]]).Invoke(fp + ip[1], limit); ip += 3; continue;
+                    case Op.CallPointer: CallPointer((PointerSignature)method.Data[ip[2]], fp + ip[1], limit); ip += 3; continue;
+                    case Op.LdHostStaticA: LoadHostStaticAddress((InterpField)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
+                    case Op.Fail: throw Fail((Exception)method.Data[ip[1]]);
                     case Op.EndFilter: return *(int*)(fp + ip[1]) != 0 ? 3 : 2;
                     default: throw new InvalidProgramException();
                 }
@@ -528,5 +1062,788 @@ namespace NativeAot.Interpreter
                 throw new IndexOutOfRangeException();
             }
         }
+#endif
+
+        /// <summary>
+        /// Runs bytecode from "ip" until the method returns (0), a finally that was run by the exception handling
+        /// ends (1), or a filter ends (2 and 3, for false and true).
+        /// </summary>
+        private static int LoopSlow(LoopState* state)
+        {
+            InterpMethod method = Fast.Methods[state->Method->Id];
+            int* code = state->Method->Code, ip = state->Ip;
+            byte* fp = state->Fp, limit = state->Limit;
+            bool isFirst = true;
+            while (true)
+            {
+                if (!isFirst && *ip < (int)Op.FirstSlow)
+                {
+                    state->Ip = ip;
+                    return -1;
+                }
+                isFirst = false;
+                switch ((Op)(*ip))
+                {
+                    case Op.Mov4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]); ip += 3; continue;
+                    case Op.Mov8: *(long*)(fp + ip[1]) = *(long*)(fp + ip[2]); ip += 3; continue;
+                    case Op.MovN: Buffer.MemoryCopy(fp + ip[2], fp + ip[1], ip[3], ip[3]); ip += 4; continue;
+                    case Op.LdFrameI1: *(int*)(fp + ip[1]) = *(sbyte*)(fp + ip[2]); ip += 3; continue;
+                    case Op.LdFrameU1: *(int*)(fp + ip[1]) = *(byte*)(fp + ip[2]); ip += 3; continue;
+                    case Op.LdFrameI2: *(int*)(fp + ip[1]) = *(short*)(fp + ip[2]); ip += 3; continue;
+                    case Op.LdFrameU2: *(int*)(fp + ip[1]) = *(ushort*)(fp + ip[2]); ip += 3; continue;
+                    case Op.StFrame1: *(byte*)(fp + ip[1]) = *(byte*)(fp + ip[2]); ip += 3; continue;
+                    case Op.StFrame2: *(short*)(fp + ip[1]) = *(short*)(fp + ip[2]); ip += 3; continue;
+                    case Op.Ldc4: *(int*)(fp + ip[1]) = ip[2]; ip += 3; continue;
+                    case Op.Ldc8: *(long*)(fp + ip[1]) = (uint)ip[2] | ((long)ip[3] << 32); ip += 4; continue;
+                    case Op.AddI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) + *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.SubI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) - *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.MulI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) * *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.DivI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) / *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.RemI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) % *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.NegI4: *(int*)(fp + ip[1]) = -*(int*)(fp + ip[2]); ip += 3; continue;
+                    case Op.CeqI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) == *(int*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.CgtI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) > *(int*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.CltI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) < *(int*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.DivUnI4: *(uint*)(fp + ip[1]) = *(uint*)(fp + ip[2]) / *(uint*)(fp + ip[3]); ip += 4; continue;
+                    case Op.RemUnI4: *(uint*)(fp + ip[1]) = *(uint*)(fp + ip[2]) % *(uint*)(fp + ip[3]); ip += 4; continue;
+                    case Op.AndI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) & *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.OrI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) | *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.XorI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) ^ *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.ShlI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) << *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.ShrI4: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) >> *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.ShrUnI4: *(uint*)(fp + ip[1]) = *(uint*)(fp + ip[2]) >> *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.NotI4: *(int*)(fp + ip[1]) = ~*(int*)(fp + ip[2]); ip += 3; continue;
+                    case Op.AddOvfI4: *(int*)(fp + ip[1]) = checked(*(int*)(fp + ip[2]) + *(int*)(fp + ip[3])); ip += 4; continue;
+                    case Op.AddOvfUnI4: *(uint*)(fp + ip[1]) = checked(*(uint*)(fp + ip[2]) + *(uint*)(fp + ip[3])); ip += 4; continue;
+                    case Op.SubOvfI4: *(int*)(fp + ip[1]) = checked(*(int*)(fp + ip[2]) - *(int*)(fp + ip[3])); ip += 4; continue;
+                    case Op.SubOvfUnI4: *(uint*)(fp + ip[1]) = checked(*(uint*)(fp + ip[2]) - *(uint*)(fp + ip[3])); ip += 4; continue;
+                    case Op.MulOvfI4: *(int*)(fp + ip[1]) = checked(*(int*)(fp + ip[2]) * *(int*)(fp + ip[3])); ip += 4; continue;
+                    case Op.MulOvfUnI4: *(uint*)(fp + ip[1]) = checked(*(uint*)(fp + ip[2]) * *(uint*)(fp + ip[3])); ip += 4; continue;
+                    case Op.CgtUnI4: *(int*)(fp + ip[1]) = *(uint*)(fp + ip[2]) > *(uint*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.CltUnI4: *(int*)(fp + ip[1]) = *(uint*)(fp + ip[2]) < *(uint*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.BeqI4: if (*(int*)(fp + ip[1]) == *(int*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BeqI4Imm: if (*(int*)(fp + ip[1]) == (int)ip[2]) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BneI4: if (*(int*)(fp + ip[1]) != *(int*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BneI4Imm: if (*(int*)(fp + ip[1]) != (int)ip[2]) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BltI4: if (*(int*)(fp + ip[1]) < *(int*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BltI4Imm: if (*(int*)(fp + ip[1]) < (int)ip[2]) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BleI4: if (*(int*)(fp + ip[1]) <= *(int*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BleI4Imm: if (*(int*)(fp + ip[1]) <= (int)ip[2]) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BgtI4: if (*(int*)(fp + ip[1]) > *(int*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BgtI4Imm: if (*(int*)(fp + ip[1]) > (int)ip[2]) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BgeI4: if (*(int*)(fp + ip[1]) >= *(int*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BgeI4Imm: if (*(int*)(fp + ip[1]) >= (int)ip[2]) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BltUnI4: if (*(uint*)(fp + ip[1]) < *(uint*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BltUnI4Imm: if (*(uint*)(fp + ip[1]) < (uint)ip[2]) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BleUnI4: if (*(uint*)(fp + ip[1]) <= *(uint*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BleUnI4Imm: if (*(uint*)(fp + ip[1]) <= (uint)ip[2]) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BgtUnI4: if (*(uint*)(fp + ip[1]) > *(uint*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BgtUnI4Imm: if (*(uint*)(fp + ip[1]) > (uint)ip[2]) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BgeUnI4: if (*(uint*)(fp + ip[1]) >= *(uint*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BgeUnI4Imm: if (*(uint*)(fp + ip[1]) >= (uint)ip[2]) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrTrueI4: if (*(int*)(fp + ip[1]) != 0) ip = code + ip[2]; else ip += 3; continue;
+                    case Op.BrFalseI4: if (*(int*)(fp + ip[1]) == 0) ip = code + ip[2]; else ip += 3; continue;
+                    case Op.AddI8: *(long*)(fp + ip[1]) = *(long*)(fp + ip[2]) + *(long*)(fp + ip[3]); ip += 4; continue;
+                    case Op.SubI8: *(long*)(fp + ip[1]) = *(long*)(fp + ip[2]) - *(long*)(fp + ip[3]); ip += 4; continue;
+                    case Op.MulI8: *(long*)(fp + ip[1]) = *(long*)(fp + ip[2]) * *(long*)(fp + ip[3]); ip += 4; continue;
+                    case Op.DivI8: *(long*)(fp + ip[1]) = *(long*)(fp + ip[2]) / *(long*)(fp + ip[3]); ip += 4; continue;
+                    case Op.RemI8: *(long*)(fp + ip[1]) = *(long*)(fp + ip[2]) % *(long*)(fp + ip[3]); ip += 4; continue;
+                    case Op.NegI8: *(long*)(fp + ip[1]) = -*(long*)(fp + ip[2]); ip += 3; continue;
+                    case Op.CeqI8: *(int*)(fp + ip[1]) = *(long*)(fp + ip[2]) == *(long*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.CgtI8: *(int*)(fp + ip[1]) = *(long*)(fp + ip[2]) > *(long*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.CltI8: *(int*)(fp + ip[1]) = *(long*)(fp + ip[2]) < *(long*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.DivUnI8: *(ulong*)(fp + ip[1]) = *(ulong*)(fp + ip[2]) / *(ulong*)(fp + ip[3]); ip += 4; continue;
+                    case Op.RemUnI8: *(ulong*)(fp + ip[1]) = *(ulong*)(fp + ip[2]) % *(ulong*)(fp + ip[3]); ip += 4; continue;
+                    case Op.AndI8: *(long*)(fp + ip[1]) = *(long*)(fp + ip[2]) & *(long*)(fp + ip[3]); ip += 4; continue;
+                    case Op.OrI8: *(long*)(fp + ip[1]) = *(long*)(fp + ip[2]) | *(long*)(fp + ip[3]); ip += 4; continue;
+                    case Op.XorI8: *(long*)(fp + ip[1]) = *(long*)(fp + ip[2]) ^ *(long*)(fp + ip[3]); ip += 4; continue;
+                    case Op.ShlI8: *(long*)(fp + ip[1]) = *(long*)(fp + ip[2]) << *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.ShrI8: *(long*)(fp + ip[1]) = *(long*)(fp + ip[2]) >> *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.ShrUnI8: *(ulong*)(fp + ip[1]) = *(ulong*)(fp + ip[2]) >> *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.NotI8: *(long*)(fp + ip[1]) = ~*(long*)(fp + ip[2]); ip += 3; continue;
+                    case Op.AddOvfI8: *(long*)(fp + ip[1]) = checked(*(long*)(fp + ip[2]) + *(long*)(fp + ip[3])); ip += 4; continue;
+                    case Op.AddOvfUnI8: *(ulong*)(fp + ip[1]) = checked(*(ulong*)(fp + ip[2]) + *(ulong*)(fp + ip[3])); ip += 4; continue;
+                    case Op.SubOvfI8: *(long*)(fp + ip[1]) = checked(*(long*)(fp + ip[2]) - *(long*)(fp + ip[3])); ip += 4; continue;
+                    case Op.SubOvfUnI8: *(ulong*)(fp + ip[1]) = checked(*(ulong*)(fp + ip[2]) - *(ulong*)(fp + ip[3])); ip += 4; continue;
+                    case Op.MulOvfI8: *(long*)(fp + ip[1]) = checked(*(long*)(fp + ip[2]) * *(long*)(fp + ip[3])); ip += 4; continue;
+                    case Op.MulOvfUnI8: *(ulong*)(fp + ip[1]) = checked(*(ulong*)(fp + ip[2]) * *(ulong*)(fp + ip[3])); ip += 4; continue;
+                    case Op.CgtUnI8: *(int*)(fp + ip[1]) = *(ulong*)(fp + ip[2]) > *(ulong*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.CltUnI8: *(int*)(fp + ip[1]) = *(ulong*)(fp + ip[2]) < *(ulong*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.BeqI8: if (*(long*)(fp + ip[1]) == *(long*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BneI8: if (*(long*)(fp + ip[1]) != *(long*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BltI8: if (*(long*)(fp + ip[1]) < *(long*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BleI8: if (*(long*)(fp + ip[1]) <= *(long*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BgtI8: if (*(long*)(fp + ip[1]) > *(long*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BgeI8: if (*(long*)(fp + ip[1]) >= *(long*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BltUnI8: if (*(ulong*)(fp + ip[1]) < *(ulong*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BleUnI8: if (*(ulong*)(fp + ip[1]) <= *(ulong*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BgtUnI8: if (*(ulong*)(fp + ip[1]) > *(ulong*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BgeUnI8: if (*(ulong*)(fp + ip[1]) >= *(ulong*)(fp + ip[2])) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrTrueI8: if (*(long*)(fp + ip[1]) != 0) ip = code + ip[2]; else ip += 3; continue;
+                    case Op.BrFalseI8: if (*(long*)(fp + ip[1]) == 0) ip = code + ip[2]; else ip += 3; continue;
+                    case Op.AddR4: *(float*)(fp + ip[1]) = *(float*)(fp + ip[2]) + *(float*)(fp + ip[3]); ip += 4; continue;
+                    case Op.SubR4: *(float*)(fp + ip[1]) = *(float*)(fp + ip[2]) - *(float*)(fp + ip[3]); ip += 4; continue;
+                    case Op.MulR4: *(float*)(fp + ip[1]) = *(float*)(fp + ip[2]) * *(float*)(fp + ip[3]); ip += 4; continue;
+                    case Op.DivR4: *(float*)(fp + ip[1]) = *(float*)(fp + ip[2]) / *(float*)(fp + ip[3]); ip += 4; continue;
+                    case Op.RemR4: *(float*)(fp + ip[1]) = *(float*)(fp + ip[2]) % *(float*)(fp + ip[3]); ip += 4; continue;
+                    case Op.NegR4: *(float*)(fp + ip[1]) = -*(float*)(fp + ip[2]); ip += 3; continue;
+                    case Op.CeqR4: *(int*)(fp + ip[1]) = *(float*)(fp + ip[2]) == *(float*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.CgtR4: *(int*)(fp + ip[1]) = *(float*)(fp + ip[2]) > *(float*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.CltR4: *(int*)(fp + ip[1]) = *(float*)(fp + ip[2]) < *(float*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.CgtUnR4: *(int*)(fp + ip[1]) = !(*(float*)(fp + ip[2]) <= *(float*)(fp + ip[3])) ? 1 : 0; ip += 4; continue;
+                    case Op.CltUnR4: *(int*)(fp + ip[1]) = !(*(float*)(fp + ip[2]) >= *(float*)(fp + ip[3])) ? 1 : 0; ip += 4; continue;
+                    case Op.AddR8: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) + *(double*)(fp + ip[3]); ip += 4; continue;
+                    case Op.SubR8: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) - *(double*)(fp + ip[3]); ip += 4; continue;
+                    case Op.MulR8: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) * *(double*)(fp + ip[3]); ip += 4; continue;
+                    case Op.DivR8: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) / *(double*)(fp + ip[3]); ip += 4; continue;
+                    case Op.RemR8: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) % *(double*)(fp + ip[3]); ip += 4; continue;
+                    case Op.NegR8: *(double*)(fp + ip[1]) = -*(double*)(fp + ip[2]); ip += 3; continue;
+                    case Op.CeqR8: *(int*)(fp + ip[1]) = *(double*)(fp + ip[2]) == *(double*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.CgtR8: *(int*)(fp + ip[1]) = *(double*)(fp + ip[2]) > *(double*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.CltR8: *(int*)(fp + ip[1]) = *(double*)(fp + ip[2]) < *(double*)(fp + ip[3]) ? 1 : 0; ip += 4; continue;
+                    case Op.CgtUnR8: *(int*)(fp + ip[1]) = !(*(double*)(fp + ip[2]) <= *(double*)(fp + ip[3])) ? 1 : 0; ip += 4; continue;
+                    case Op.CltUnR8: *(int*)(fp + ip[1]) = !(*(double*)(fp + ip[2]) >= *(double*)(fp + ip[3])) ? 1 : 0; ip += 4; continue;
+                    case Op.AddI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) + ip[3]; ip += 4; continue;
+                    case Op.MulI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) * ip[3]; ip += 4; continue;
+                    case Op.AndI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) & ip[3]; ip += 4; continue;
+                    case Op.ShlI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) << ip[3]; ip += 4; continue;
+                    case Op.ShrI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) >> ip[3]; ip += 4; continue;
+                    case Op.DivI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) / ip[3]; ip += 4; continue;
+                    case Op.RemI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) % ip[3]; ip += 4; continue;
+                    case Op.OrI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) | ip[3]; ip += 4; continue;
+                    case Op.XorI4Imm: *(int*)(fp + ip[1]) = *(int*)(fp + ip[2]) ^ ip[3]; ip += 4; continue;
+                    case Op.ShrUnI4Imm: *(uint*)(fp + ip[1]) = *(uint*)(fp + ip[2]) >> ip[3]; ip += 4; continue;
+                    case Op.AddR8K: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) + Unsafe.ReadUnaligned<double>(ip + 3); ip += 5; continue;
+                    case Op.SubR8K: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) - Unsafe.ReadUnaligned<double>(ip + 3); ip += 5; continue;
+                    case Op.MulR8K: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) * Unsafe.ReadUnaligned<double>(ip + 3); ip += 5; continue;
+                    case Op.DivR8K: *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]) / Unsafe.ReadUnaligned<double>(ip + 3); ip += 5; continue;
+                    case Op.RSubR8K: *(double*)(fp + ip[1]) = Unsafe.ReadUnaligned<double>(ip + 3) - *(double*)(fp + ip[2]); ip += 5; continue;
+                    case Op.RDivR8K: *(double*)(fp + ip[1]) = Unsafe.ReadUnaligned<double>(ip + 3) / *(double*)(fp + ip[2]); ip += 5; continue;
+                    case Op.BrCeqR4: if ((*(float*)(fp + ip[1]) == *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCeqR4: if (!(*(float*)(fp + ip[1]) == *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCgtR4: if ((*(float*)(fp + ip[1]) > *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCgtR4: if (!(*(float*)(fp + ip[1]) > *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCltR4: if ((*(float*)(fp + ip[1]) < *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCltR4: if (!(*(float*)(fp + ip[1]) < *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCgtUnR4: if (!(*(float*)(fp + ip[1]) <= *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCgtUnR4: if ((*(float*)(fp + ip[1]) <= *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCltUnR4: if (!(*(float*)(fp + ip[1]) >= *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCltUnR4: if ((*(float*)(fp + ip[1]) >= *(float*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCeqR8: if ((*(double*)(fp + ip[1]) == *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCeqR8: if (!(*(double*)(fp + ip[1]) == *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCgtR8: if ((*(double*)(fp + ip[1]) > *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCgtR8: if (!(*(double*)(fp + ip[1]) > *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCltR8: if ((*(double*)(fp + ip[1]) < *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCltR8: if (!(*(double*)(fp + ip[1]) < *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCgtUnR8: if (!(*(double*)(fp + ip[1]) <= *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCgtUnR8: if ((*(double*)(fp + ip[1]) <= *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCltUnR8: if (!(*(double*)(fp + ip[1]) >= *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrNCltUnR8: if ((*(double*)(fp + ip[1]) >= *(double*)(fp + ip[2]))) ip = code + ip[3]; else ip += 4; continue;
+                    case Op.BrCeqR8K: if ((*(double*)(fp + ip[1]) == Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrNCeqR8K: if (!(*(double*)(fp + ip[1]) == Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrCgtR8K: if ((*(double*)(fp + ip[1]) > Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrNCgtR8K: if (!(*(double*)(fp + ip[1]) > Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrCltR8K: if ((*(double*)(fp + ip[1]) < Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrNCltR8K: if (!(*(double*)(fp + ip[1]) < Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrCgtUnR8K: if (!(*(double*)(fp + ip[1]) <= Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrNCgtUnR8K: if ((*(double*)(fp + ip[1]) <= Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrCltUnR8K: if (!(*(double*)(fp + ip[1]) >= Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.BrNCltUnR8K: if ((*(double*)(fp + ip[1]) >= Unsafe.ReadUnaligned<double>(ip + 2))) ip = code + ip[4]; else ip += 5; continue;
+                    case Op.AddBltI4: if ((*(int*)(fp + ip[1]) += ip[2]) < *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBltI4Imm: if ((*(int*)(fp + ip[1]) += ip[2]) < ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBleI4: if ((*(int*)(fp + ip[1]) += ip[2]) <= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBleI4Imm: if ((*(int*)(fp + ip[1]) += ip[2]) <= ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBgtI4: if ((*(int*)(fp + ip[1]) += ip[2]) > *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBgtI4Imm: if ((*(int*)(fp + ip[1]) += ip[2]) > ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBgeI4: if ((*(int*)(fp + ip[1]) += ip[2]) >= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBgeI4Imm: if ((*(int*)(fp + ip[1]) += ip[2]) >= ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBneI4: if ((*(int*)(fp + ip[1]) += ip[2]) != *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddBneI4Imm: if ((*(int*)(fp + ip[1]) += ip[2]) != ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddVBltI4: if ((*(int*)(fp + ip[1]) += *(int*)(fp + ip[2])) < *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddVBltI4Imm: if ((*(int*)(fp + ip[1]) += *(int*)(fp + ip[2])) < ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddVBleI4: if ((*(int*)(fp + ip[1]) += *(int*)(fp + ip[2])) <= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.AddVBleI4Imm: if ((*(int*)(fp + ip[1]) += *(int*)(fp + ip[2])) <= ip[3]) ip = code + ip[4]; else ip = code + ip[5]; continue;
+                    case Op.LdAbs4: *(int*)(fp + ip[1]) = *(int*)Pointer(ip + 2); ip += 4; continue;
+                    case Op.StAbs4: *(int*)Pointer(ip + 1) = *(int*)(fp + ip[3]); ip += 4; continue;
+                    case Op.LdAbs8: *(long*)(fp + ip[1]) = *(long*)Pointer(ip + 2); ip += 4; continue;
+                    case Op.StAbs8: *(long*)Pointer(ip + 1) = *(long*)(fp + ip[3]); ip += 4; continue;
+                    case Op.StAbsRef: Unsafe.AsRef<object>((void*)Pointer(ip + 1)) = Unsafe.AsRef<object>(fp + ip[3]); ip += 4; continue;
+                    case Op.LdFldI1: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(int*)(fp + ip[1]) = *(sbyte*)(p + ip[3]); } ip += 4; continue;
+                    case Op.LdElemI1: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[1]) = ((sbyte*)(p + 2 * IntPtr.Size))[i]; } ip += 4; continue;
+                    case Op.LdFldU1: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(int*)(fp + ip[1]) = *(byte*)(p + ip[3]); } ip += 4; continue;
+                    case Op.LdElemU1: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[1]) = ((byte*)(p + 2 * IntPtr.Size))[i]; } ip += 4; continue;
+                    case Op.LdFldI2: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(int*)(fp + ip[1]) = *(short*)(p + ip[3]); } ip += 4; continue;
+                    case Op.LdElemI2: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[1]) = ((short*)(p + 2 * IntPtr.Size))[i]; } ip += 4; continue;
+                    case Op.LdFldU2: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(int*)(fp + ip[1]) = *(ushort*)(p + ip[3]); } ip += 4; continue;
+                    case Op.LdElemU2: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[1]) = ((ushort*)(p + 2 * IntPtr.Size))[i]; } ip += 4; continue;
+                    case Op.LdFld4: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(int*)(fp + ip[1]) = *(int*)(p + ip[3]); } ip += 4; continue;
+                    case Op.LdElem4: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[1]) = ((int*)(p + 2 * IntPtr.Size))[i]; } ip += 4; continue;
+                    case Op.LdFld8: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(long*)(fp + ip[1]) = *(long*)(p + ip[3]); } ip += 4; continue;
+                    case Op.LdElem8: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(long*)(fp + ip[1]) = ((long*)(p + 2 * IntPtr.Size))[i]; } ip += 4; continue;
+                    case Op.LdFldN: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; Buffer.MemoryCopy(p + ip[3], fp + ip[1], ip[4], ip[4]); } ip += 5; continue;
+                    case Op.StFld1: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; *(byte*)(p + ip[2]) = *(byte*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.StElem1: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((byte*)(p + 2 * IntPtr.Size))[i] = *(byte*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.StFld2: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; *(short*)(p + ip[2]) = *(short*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.StElem2: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((short*)(p + 2 * IntPtr.Size))[i] = *(short*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.StFld4: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; *(int*)(p + ip[2]) = *(int*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.StElem4: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = *(int*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.StFld8: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; *(long*)(p + ip[2]) = *(long*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.StElem8: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((long*)(p + 2 * IntPtr.Size))[i] = *(long*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.StFldRef: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; Unsafe.AsRef<object>(p + ip[2]) = Unsafe.AsRef<object>(fp + ip[3]); } ip += 4; continue;
+                    case Op.StFldN: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; RuntimeAccess.CopyWithBarrier(p + ip[2], fp + ip[3], ip[4]); } ip += 5; continue;
+                    case Op.LdElemN: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; Buffer.MemoryCopy(p + 2 * IntPtr.Size + i * (nuint)ip[4], fp + ip[1], ip[4], ip[4]); } ip += 5; continue;
+                    case Op.StElemN: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; RuntimeAccess.CopyWithBarrier(p + 2 * IntPtr.Size + i * (nuint)ip[4], fp + ip[3], ip[4]); } ip += 5; continue;
+                    case Op.StElemRef: Unsafe.AsRef<object[]>(fp + ip[1])[*(int*)(fp + ip[2])] = Unsafe.AsRef<object>(fp + ip[3]); ip += 4; continue;
+                    case Op.LdElemA: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(byte**)(fp + ip[1]) = p + 2 * IntPtr.Size + i * (nuint)ip[4]; } ip += 5; continue;
+                    case Op.LdLen: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(int*)(fp + ip[1]) = *(int*)(p + IntPtr.Size); } ip += 3; continue;
+                    case Op.LdFldA: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(byte**)(fp + ip[1]) = p + ip[3]; } ip += 4; continue;
+                    case Op.LdFrameA: *(byte**)(fp + ip[1]) = fp + ip[2]; ip += 3; continue;
+                    case Op.LdChar: { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[1]) = ((char*)(p + IntPtr.Size + 4))[i]; } ip += 4; continue;
+                    case Op.ConvI4I8: *(long*)(fp + ip[1]) = (long)*(int*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvI4R4: *(float*)(fp + ip[1]) = (float)*(int*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvI4R8: *(double*)(fp + ip[1]) = (double)*(int*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvU4I8: *(long*)(fp + ip[1]) = (long)*(uint*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvU4R4: *(float*)(fp + ip[1]) = (float)*(uint*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvU4R8: *(double*)(fp + ip[1]) = (double)*(uint*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvI8I4: *(int*)(fp + ip[1]) = (int)*(long*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvI8R4: *(float*)(fp + ip[1]) = (float)*(long*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvI8R8: *(double*)(fp + ip[1]) = (double)*(long*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvU8R4: *(float*)(fp + ip[1]) = (float)*(ulong*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvU8R8: *(double*)(fp + ip[1]) = (double)*(ulong*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvR4R8: *(double*)(fp + ip[1]) = (double)*(float*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvR8R4: *(float*)(fp + ip[1]) = (float)*(double*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvR4I4: *(int*)(fp + ip[1]) = (int)*(float*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvR8I4: *(int*)(fp + ip[1]) = (int)*(double*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvR4U4: *(uint*)(fp + ip[1]) = (uint)*(float*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvR8U4: *(uint*)(fp + ip[1]) = (uint)*(double*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvR4I8: *(long*)(fp + ip[1]) = (long)*(float*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvR8I8: *(long*)(fp + ip[1]) = (long)*(double*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvR4U8: *(ulong*)(fp + ip[1]) = (ulong)*(float*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvR8U8: *(ulong*)(fp + ip[1]) = (ulong)*(double*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvI4I1: *(int*)(fp + ip[1]) = (sbyte)*(int*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvI4U1: *(int*)(fp + ip[1]) = (byte)*(int*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvI4I2: *(int*)(fp + ip[1]) = (short)*(int*)(fp + ip[2]); ip += 3; continue;
+                    case Op.ConvI4U2: *(int*)(fp + ip[1]) = (ushort)*(int*)(fp + ip[2]); ip += 3; continue;
+                    case Op.SqrtR8: *(double*)(fp + ip[1]) = Math.Sqrt(*(double*)(fp + ip[2])); ip += 3; continue;
+                    case Op.LdElem4_BltI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r < *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BltI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (*(int*)(fp + ip[3]) < r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdLen_BltI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + IntPtr.Size); } if (*(int*)(fp + ip[2]) < r) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BltI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r < *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BltI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (*(int*)(fp + ip[3]) < r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BltI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r < (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BltI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r < (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BleI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r <= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BleI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (*(int*)(fp + ip[3]) <= r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdLen_BleI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + IntPtr.Size); } if (*(int*)(fp + ip[2]) <= r) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BleI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r <= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BleI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (*(int*)(fp + ip[3]) <= r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BleI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r <= (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BleI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r <= (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BgtI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r > *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BgtI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (*(int*)(fp + ip[3]) > r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdLen_BgtI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + IntPtr.Size); } if (*(int*)(fp + ip[2]) > r) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BgtI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r > *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BgtI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (*(int*)(fp + ip[3]) > r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BgtI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r > (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BgtI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r > (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BgeI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r >= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BgeI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (*(int*)(fp + ip[3]) >= r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdLen_BgeI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + IntPtr.Size); } if (*(int*)(fp + ip[2]) >= r) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BgeI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r >= *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BgeI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (*(int*)(fp + ip[3]) >= r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BgeI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r >= (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BgeI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r >= (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BeqI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r == *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BeqI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (*(int*)(fp + ip[3]) == r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdLen_BeqI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + IntPtr.Size); } if (*(int*)(fp + ip[2]) == r) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BeqI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r == *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BeqI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (*(int*)(fp + ip[3]) == r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BeqI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r == (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BeqI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r == (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BneI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r != *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BneI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (*(int*)(fp + ip[3]) != r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdLen_BneI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + IntPtr.Size); } if (*(int*)(fp + ip[2]) != r) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BneI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r != *(int*)(fp + ip[3])) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BneI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (*(int*)(fp + ip[3]) != r) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld4_BneI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r != (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BneI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r != (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdChar_BeqI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((char*)(p + IntPtr.Size + 4))[i]; } if (r == (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdChar_BneI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((char*)(p + IntPtr.Size + 4))[i]; } if (r != (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdChar_BltI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((char*)(p + IntPtr.Size + 4))[i]; } if (r < (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdChar_BgtI4Imm_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((char*)(p + IntPtr.Size + 4))[i]; } if (r > (int)ip[3]) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdElem4_BrTrueI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdElem4_BrFalseI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BrTrueI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld4_BrFalseI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdElemU1_BrTrueI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((byte*)(p + 2 * IntPtr.Size))[i]; } if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdElemU1_BrFalseI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((byte*)(p + 2 * IntPtr.Size))[i]; } if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFldU1_BrTrueI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(byte*)(p + ip[2]); } if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFldU1_BrFalseI4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(byte*)(p + ip[2]); } if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.AndI4Imm_BrTrueI4_1: { int r; r = *(int*)(fp + ip[1]) & ip[2]; if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.AndI4Imm_BrFalseI4_1: { int r; r = *(int*)(fp + ip[1]) & ip[2]; if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CeqI4_BrTrueI4_1: { int r; r = *(int*)(fp + ip[1]) == *(int*)(fp + ip[2]) ? 1 : 0; if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CeqI4_BrFalseI4_1: { int r; r = *(int*)(fp + ip[1]) == *(int*)(fp + ip[2]) ? 1 : 0; if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CgtI4_BrTrueI4_1: { int r; r = *(int*)(fp + ip[1]) > *(int*)(fp + ip[2]) ? 1 : 0; if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CgtI4_BrFalseI4_1: { int r; r = *(int*)(fp + ip[1]) > *(int*)(fp + ip[2]) ? 1 : 0; if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CltI4_BrTrueI4_1: { int r; r = *(int*)(fp + ip[1]) < *(int*)(fp + ip[2]) ? 1 : 0; if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CltI4_BrFalseI4_1: { int r; r = *(int*)(fp + ip[1]) < *(int*)(fp + ip[2]) ? 1 : 0; if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CgtUnI4_BrTrueI4_1: { int r; r = *(uint*)(fp + ip[1]) > *(uint*)(fp + ip[2]) ? 1 : 0; if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.CgtUnI4_BrFalseI4_1: { int r; r = *(uint*)(fp + ip[1]) > *(uint*)(fp + ip[2]) ? 1 : 0; if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld8_BrTrueI8_1: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } if (r != 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdFld8_BrFalseI8_1: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } if (r == 0) ip = code + ip[3]; else ip += 4; } continue;
+                    case Op.LdElem4_AddI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } *(int*)(fp + ip[3]) = r + *(int*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdElem4_AddI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.LdFld4_AddI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)(fp + ip[3]) = r + *(int*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdFld4_AddI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.MulI4Imm_AddI4_2: { int r; r = *(int*)(fp + ip[1]) * ip[2]; *(int*)(fp + ip[3]) = r + *(int*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.MulI4Imm_AddI4_3: { int r; r = *(int*)(fp + ip[1]) * ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.MulI4_AddI4_2: { int r; r = *(int*)(fp + ip[1]) * *(int*)(fp + ip[2]); *(int*)(fp + ip[3]) = r + *(int*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.MulI4_AddI4_3: { int r; r = *(int*)(fp + ip[1]) * *(int*)(fp + ip[2]); *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.ShlI4Imm_AddI4_2: { int r; r = *(int*)(fp + ip[1]) << ip[2]; *(int*)(fp + ip[3]) = r + *(int*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.ShlI4Imm_AddI4_3: { int r; r = *(int*)(fp + ip[1]) << ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.LdElemU1_AddI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((byte*)(p + 2 * IntPtr.Size))[i]; } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.LdChar_AddI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((char*)(p + IntPtr.Size + 4))[i]; } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.ShrI4Imm_AddI4_3: { int r; r = *(int*)(fp + ip[1]) >> ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.XorI4_AddI4_3: { int r; r = *(int*)(fp + ip[1]) ^ *(int*)(fp + ip[2]); *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.AndI4Imm_AddI4_3: { int r; r = *(int*)(fp + ip[1]) & ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.LdFld4_MulI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) * r; } ip += 5; continue;
+                    case Op.LdElem4_MulI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) * r; } ip += 5; continue;
+                    case Op.LdFld4_SubI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) - r; } ip += 5; continue;
+                    case Op.LdFld4_SubI4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)(fp + ip[3]) = r - *(int*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdFld4_AddI4Imm_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)(fp + ip[3]) = r + ip[4]; } ip += 5; continue;
+                    case Op.MulI4Imm_AddI4Imm_2: { int r; r = *(int*)(fp + ip[1]) * ip[2]; *(int*)(fp + ip[3]) = r + ip[4]; } ip += 5; continue;
+                    case Op.ShrI4Imm_AndI4Imm_2: { int r; r = *(int*)(fp + ip[1]) >> ip[2]; *(int*)(fp + ip[3]) = r & ip[4]; } ip += 5; continue;
+                    case Op.XorI4_MulI4Imm_2: { int r; r = *(int*)(fp + ip[1]) ^ *(int*)(fp + ip[2]); *(int*)(fp + ip[3]) = r * ip[4]; } ip += 5; continue;
+                    case Op.ShrI4Imm_XorI4_3: { int r; r = *(int*)(fp + ip[1]) >> ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) ^ r; } ip += 5; continue;
+                    case Op.ShlI4Imm_XorI4_3: { int r; r = *(int*)(fp + ip[1]) << ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) ^ r; } ip += 5; continue;
+                    case Op.LdChar_XorI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((char*)(p + IntPtr.Size + 4))[i]; } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) ^ r; } ip += 5; continue;
+                    case Op.LdElemU1_XorI4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((byte*)(p + 2 * IntPtr.Size))[i]; } *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) ^ r; } ip += 5; continue;
+                    case Op.ShrUnI4Imm_XorI4_3: { uint r; r = *(uint*)(fp + ip[1]) >> ip[2]; *(int*)(fp + ip[3]) = *(int*)(fp + ip[4]) ^ (int)r; } ip += 5; continue;
+                    case Op.AddI4_LdElem4_3: { int r; r = *(int*)(fp + ip[1]) + *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = (uint)r; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.AddI4Imm_LdElem4_3: { int r; r = *(int*)(fp + ip[1]) + ip[2]; { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = (uint)r; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.AndI4Imm_LdElem4_3: { int r; r = *(int*)(fp + ip[1]) & ip[2]; { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = (uint)r; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld4_LdElem4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = (uint)r; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdElem4_LdElem4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = (uint)r; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.AndI4Imm_LdElem8_3: { int r; r = *(int*)(fp + ip[1]) & ip[2]; { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = (uint)r; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(long*)(fp + ip[3]) = ((long*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld4_LdFld4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(int*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdFld4_LdFld8_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(long*)(fp + ip[3]) = *(long*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdFld4_LdElem4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld4_LdElemU1_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((byte*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld4_LdElem8_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(long*)(fp + ip[3]) = ((long*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld4_LdLen_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(int*)(p + IntPtr.Size); } } ip += 4; continue;
+                    case Op.LdFld4_LdFldU1_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(byte*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdFld8_LdFld4_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(int*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdFld8_LdFld8_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(long*)(fp + ip[3]) = *(long*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdFld8_LdElem4_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((int*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld8_LdElemU1_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(int*)(fp + ip[3]) = ((byte*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld8_LdElem8_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; *(long*)(fp + ip[3]) = ((long*)(p + 2 * IntPtr.Size))[i]; } } ip += 5; continue;
+                    case Op.LdFld8_LdLen_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(int*)(p + IntPtr.Size); } } ip += 4; continue;
+                    case Op.LdFld8_LdFldU1_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(byte*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdElem4_LdFld4_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(int*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdElem4_LdFld8_2: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(long*)(fp + ip[3]) = *(long*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdElem8_LdFld4_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((long*)(p + 2 * IntPtr.Size))[i]; } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(int*)(fp + ip[3]) = *(int*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.LdElem8_LdFld8_2: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((long*)(p + 2 * IntPtr.Size))[i]; } { byte* p = (byte*)(nint)r; if (p == null) goto Null; *(long*)(fp + ip[3]) = *(long*)(p + ip[4]); } } ip += 5; continue;
+                    case Op.AddI4_StFld4_3: { int r; r = *(int*)(fp + ip[1]) + *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(int*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.AddI4_StElem4_3: { int r; r = *(int*)(fp + ip[1]) + *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.AddI4Imm_StFld4_3: { int r; r = *(int*)(fp + ip[1]) + ip[2]; { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(int*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.AddI4Imm_StElem4_3: { int r; r = *(int*)(fp + ip[1]) + ip[2]; { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.SubI4_StFld4_3: { int r; r = *(int*)(fp + ip[1]) - *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(int*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.SubI4_StElem4_3: { int r; r = *(int*)(fp + ip[1]) - *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.MulI4_StFld4_3: { int r; r = *(int*)(fp + ip[1]) * *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(int*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.MulI4_StElem4_3: { int r; r = *(int*)(fp + ip[1]) * *(int*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.Ldc4_StElem1_3: { int r; r = ip[1]; { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((byte*)(p + 2 * IntPtr.Size))[i] = (byte)r; } } ip += 4; continue;
+                    case Op.Ldc4_StElem4_3: { int r; r = ip[1]; { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[3]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 4; continue;
+                    case Op.Ldc4_StFld1_3: { int r; r = ip[1]; { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(byte*)(p + ip[3]) = (byte)r; } } ip += 4; continue;
+                    case Op.Ldc4_StFld4_3: { int r; r = ip[1]; { byte* p = *(byte**)(fp + ip[2]); if (p == null) goto Null; *(int*)(p + ip[3]) = r; } } ip += 4; continue;
+                    case Op.Ldc4_RetMov4_1: { int r; r = ip[1]; *(int*)fp = r; } return 0;
+                    case Op.LdElem4_StElem4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((int*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.LdFld4_StFld4_3: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(int*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.AddI4_RetMov4_1: { int r; r = *(int*)(fp + ip[1]) + *(int*)(fp + ip[2]); *(int*)fp = r; } return 0;
+                    case Op.AddI4Imm_RetMov4_1: { int r; r = *(int*)(fp + ip[1]) + ip[2]; *(int*)fp = r; } return 0;
+                    case Op.MulI4_RetMov4_1: { int r; r = *(int*)(fp + ip[1]) * *(int*)(fp + ip[2]); *(int*)fp = r; } return 0;
+                    case Op.LdFld4_RetMov4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(int*)(p + ip[2]); } *(int*)fp = r; } return 0;
+                    case Op.LdElem4_RetMov4_1: { int r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((int*)(p + 2 * IntPtr.Size))[i]; } *(int*)fp = r; } return 0;
+                    case Op.LdFld8_RetMov8_1: { long r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(long*)(p + ip[2]); } *(long*)fp = r; } return 0;
+                    case Op.MulR8_AddR8_2: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r + *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.MulR8_SubR8_2: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r - *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.MulR8_MulR8_2: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r * *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.MulR8_AddR8_3: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.MulR8_SubR8_3: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) - r; } ip += 5; continue;
+                    case Op.MulR8_MulR8_3: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) * r; } ip += 5; continue;
+                    case Op.MulR8K_AddR8_2: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); *(double*)(fp + ip[4]) = r + *(double*)(fp + ip[5]); } ip += 6; continue;
+                    case Op.MulR8K_SubR8_2: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); *(double*)(fp + ip[4]) = r - *(double*)(fp + ip[5]); } ip += 6; continue;
+                    case Op.MulR8K_MulR8_2: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); *(double*)(fp + ip[4]) = r * *(double*)(fp + ip[5]); } ip += 6; continue;
+                    case Op.MulR8K_AddR8_3: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); *(double*)(fp + ip[4]) = *(double*)(fp + ip[5]) + r; } ip += 6; continue;
+                    case Op.MulR8K_SubR8_3: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); *(double*)(fp + ip[4]) = *(double*)(fp + ip[5]) - r; } ip += 6; continue;
+                    case Op.MulR8K_MulR8_3: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); *(double*)(fp + ip[4]) = *(double*)(fp + ip[5]) * r; } ip += 6; continue;
+                    case Op.ConvI4R8_AddR8_2: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = r + *(double*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.ConvI4R8_SubR8_2: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = r - *(double*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.ConvI4R8_MulR8_2: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = r * *(double*)(fp + ip[3]); } ip += 4; continue;
+                    case Op.ConvI4R8_AddR8_3: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = *(double*)(fp + ip[3]) + r; } ip += 4; continue;
+                    case Op.ConvI4R8_SubR8_3: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = *(double*)(fp + ip[3]) - r; } ip += 4; continue;
+                    case Op.ConvI4R8_MulR8_3: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = *(double*)(fp + ip[3]) * r; } ip += 4; continue;
+                    case Op.LdFld8_AddR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } *(double*)(fp + ip[3]) = r + *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdFld8_SubR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } *(double*)(fp + ip[3]) = r - *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdFld8_MulR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } *(double*)(fp + ip[3]) = r * *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdFld8_AddR8_3: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.LdFld8_SubR8_3: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) - r; } ip += 5; continue;
+                    case Op.LdFld8_MulR8_3: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) * r; } ip += 5; continue;
+                    case Op.LdElem8_AddR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((double*)(p + 2 * IntPtr.Size))[i]; } *(double*)(fp + ip[3]) = r + *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdElem8_SubR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((double*)(p + 2 * IntPtr.Size))[i]; } *(double*)(fp + ip[3]) = r - *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdElem8_MulR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((double*)(p + 2 * IntPtr.Size))[i]; } *(double*)(fp + ip[3]) = r * *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.LdElem8_AddR8_3: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((double*)(p + 2 * IntPtr.Size))[i]; } *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) + r; } ip += 5; continue;
+                    case Op.LdElem8_SubR8_3: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((double*)(p + 2 * IntPtr.Size))[i]; } *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) - r; } ip += 5; continue;
+                    case Op.LdElem8_MulR8_3: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; r = ((double*)(p + 2 * IntPtr.Size))[i]; } *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) * r; } ip += 5; continue;
+                    case Op.ConvI4R8_DivR8_3: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = *(double*)(fp + ip[3]) / r; } ip += 4; continue;
+                    case Op.ConvI4R8_MulR8K_2: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = r * Unsafe.ReadUnaligned<double>(ip + 3); } ip += 5; continue;
+                    case Op.ConvI4R8_DivR8K_2: { double r; r = (double)*(int*)(fp + ip[1]); *(double*)(fp + ip[2]) = r / Unsafe.ReadUnaligned<double>(ip + 3); } ip += 5; continue;
+                    case Op.MulR8_MulR8K_2: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r * Unsafe.ReadUnaligned<double>(ip + 4); } ip += 6; continue;
+                    case Op.SubR8_MulR8_2: { double r; r = *(double*)(fp + ip[1]) - *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r * *(double*)(fp + ip[4]); } ip += 5; continue;
+                    case Op.SubR8_MulR8_3: { double r; r = *(double*)(fp + ip[1]) - *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = *(double*)(fp + ip[4]) * r; } ip += 5; continue;
+                    case Op.DivR8_SubR8K_2: { double r; r = *(double*)(fp + ip[1]) / *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r - Unsafe.ReadUnaligned<double>(ip + 4); } ip += 6; continue;
+                    case Op.DivR8_AddR8K_2: { double r; r = *(double*)(fp + ip[1]) / *(double*)(fp + ip[2]); *(double*)(fp + ip[3]) = r + Unsafe.ReadUnaligned<double>(ip + 4); } ip += 6; continue;
+                    case Op.AddR8_StFld8_3: { double r; r = *(double*)(fp + ip[1]) + *(double*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(double*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.AddR8_StElem8_3: { double r; r = *(double*)(fp + ip[1]) + *(double*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((double*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.SubR8_StFld8_3: { double r; r = *(double*)(fp + ip[1]) - *(double*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(double*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.SubR8_StElem8_3: { double r; r = *(double*)(fp + ip[1]) - *(double*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((double*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.MulR8_StFld8_3: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; *(double*)(p + ip[4]) = r; } } ip += 5; continue;
+                    case Op.MulR8_StElem8_3: { double r; r = *(double*)(fp + ip[1]) * *(double*)(fp + ip[2]); { byte* p = *(byte**)(fp + ip[3]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[4]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((double*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 5; continue;
+                    case Op.MulR8K_StFld8_3: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; *(double*)(p + ip[5]) = r; } } ip += 6; continue;
+                    case Op.MulR8K_StElem8_3: { double r; r = *(double*)(fp + ip[1]) * Unsafe.ReadUnaligned<double>(ip + 2); { byte* p = *(byte**)(fp + ip[4]); if (p == null) goto Null; uint i = *(uint*)(fp + ip[5]); if (i >= *(uint*)(p + IntPtr.Size)) goto Range; ((double*)(p + 2 * IntPtr.Size))[i] = r; } } ip += 6; continue;
+                    case Op.AddR8_BrCltR8K_1: { double r; r = *(double*)(fp + ip[1]) + *(double*)(fp + ip[2]); if ((r < Unsafe.ReadUnaligned<double>(ip + 3))) ip = code + ip[5]; else ip += 6; } continue;
+                    case Op.AddR8_BrCltR8_1: { double r; r = *(double*)(fp + ip[1]) + *(double*)(fp + ip[2]); if ((r < *(double*)(fp + ip[3]))) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.AddR8_BrCgtR8K_1: { double r; r = *(double*)(fp + ip[1]) + *(double*)(fp + ip[2]); if ((r > Unsafe.ReadUnaligned<double>(ip + 3))) ip = code + ip[5]; else ip += 6; } continue;
+                    case Op.LdFld8_BrCltR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if ((*(double*)(fp + ip[3]) < r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrNCltR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if (!(*(double*)(fp + ip[3]) < r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrCgtR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if ((*(double*)(fp + ip[3]) > r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrNCgtR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if (!(*(double*)(fp + ip[3]) > r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrCgtUnR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if (!(*(double*)(fp + ip[3]) <= r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrNCgtUnR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if ((*(double*)(fp + ip[3]) <= r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrCltUnR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if (!(*(double*)(fp + ip[3]) >= r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdFld8_BrNCltUnR8_2: { double r; { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Null; r = *(double*)(p + ip[2]); } if ((*(double*)(fp + ip[3]) >= r)) ip = code + ip[4]; else ip += 5; } continue;
+                    case Op.LdData: Unsafe.AsRef<object>(fp + ip[1]) = method.Data[ip[2]]; ip += 3; continue;
+                    case Op.LdHostStatic: LoadHostStatic((InterpField)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
+                    case Op.StHostStatic: StoreHostStatic((InterpField)method.Data[ip[1]], fp + ip[2]); ip += 3; continue;
+                    case Op.Br: ip = code + ip[1]; continue;
+                    case Op.Switch:
+                    {
+                        uint i = *(uint*)(fp + ip[1]);
+                        uint count = (uint)ip[2];
+                        ip = i < count ? code + ip[3 + i] : ip + 3 + count;
+                        continue;
+                    }
+                    case Op.Ret: return 0;
+                    case Op.RetMov4: *(int*)fp = *(int*)(fp + ip[1]); return 0;
+                    case Op.RetMov8: *(long*)fp = *(long*)(fp + ip[1]); return 0;
+                    case Op.RetMovN: Buffer.MemoryCopy(fp + ip[1], fp, ip[2], ip[2]); return 0;
+                    case Op.Call:
+                    {
+                        InterpMethod target = Unsafe.As<InterpMethod>(method.Data[ip[2]]);
+                        Run(target, fp + ip[1], limit);
+                        ip += 4;
+                        continue;
+                    }
+                    case Op.CallVirt: CallVirtual(Unsafe.As<InterpMethod>(method.Data[ip[2]]), fp + ip[1], limit); ip += 4; continue;
+                    case Op.CallDirect:
+                    {
+                        // The low bits are the shape, then comes the kind of a small result, and whether there is a "this".
+                        int info = ip[3];
+                        byte* args = fp + ip[1];
+                        if (info < 0 && *(nint*)args == 0)
+                            goto Null;
+                        CallDirect(info & 0xFF, (nint)Pointer(ip + 4), args);
+                        if ((info & 0xFF00) != 0)
+                            Normalize((Kind)((info >> 8) & 0xFF), args);
+                        ip += 6;
+                        continue;
+                    }
+                    case Op.CallHost: CallHost(Unsafe.As<HostMethod>(method.Data[ip[2]]), fp + ip[1], 0); ip += 3; continue;
+                    case Op.CallHostVirt: CallHostVirtual(Unsafe.As<HostMethod>(method.Data[ip[2]]), fp + ip[1], limit); ip += 4; continue;
+                    case Op.CallHostConstrained: CallHostConstrained((HostMethod)method.Data[ip[2]], (InterpType)method.Data[ip[3]], fp + ip[1], limit); ip += 4; continue;
+                    case Op.CallDelegate: CallDelegate(method.Data[ip[2]], fp + ip[1], limit); ip += 3; continue;
+                    case Op.NewObject: Unsafe.AsRef<object>(fp + ip[1]) = RuntimeAccess.NewObject(((InterpType)method.Data[ip[2]]).MethodTable); ip += 6; continue;
+                    case Op.NewString: NewString((HostMethod)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
+                    case Op.NewDelegate: Unsafe.AsRef<object>(fp + ip[1]) = CreateDelegate((InterpType)method.Data[ip[2]], method.Data[ip[3]], Unsafe.AsRef<object>(fp + ip[1])); ip += 4; continue;
+                    case Op.NewArray: Unsafe.AsRef<object>(fp + ip[1]) = RuntimeAccess.NewArray(((InterpType)method.Data[ip[2]]).MethodTable, *(int*)(fp + ip[3])); ip += 6; continue;
+                    case Op.Box: Unsafe.AsRef<object>(fp + ip[1]) = Box((InterpType)method.Data[ip[3]], fp + ip[2]); ip += 8; continue;
+                    case Op.Unbox: *(byte**)(fp + ip[1]) = Unbox((InterpType)method.Data[ip[3]], fp + ip[2]); ip += 4; continue;
+                    case Op.UnboxAny: UnboxAny((InterpType)method.Data[ip[3]], fp + ip[2], fp + ip[1]); ip += 8; continue;
+                    case Op.IsInst:
+                    {
+                        object o = Unsafe.AsRef<object>(fp + ip[2]);
+                        Unsafe.AsRef<object>(fp + ip[1]) = o != null && IsInstance(o, (InterpType)method.Data[ip[3]]) ? o : null;
+                        ip += 6;
+                        continue;
+                    }
+                    case Op.CastClass:
+                    {
+                        object o = Unsafe.AsRef<object>(fp + ip[2]);
+                        if (o != null && !IsInstance(o, (InterpType)method.Data[ip[3]]))
+                            ThrowInvalidCast(o, (InterpType)method.Data[ip[3]]);
+                        Unsafe.AsRef<object>(fp + ip[1]) = o;
+                        ip += 6;
+                        continue;
+                    }
+                    case Op.ZeroFrame: new Span<byte>(fp + ip[1], ip[2]).Clear(); ip += 3; continue;
+                    case Op.InitObject:
+                    {
+                        byte* p = *(byte**)(fp + ip[1]);
+                        if (p == null)
+                            goto Null;
+                        new Span<byte>(p, ip[2]).Clear();
+                        ip += 3;
+                        continue;
+                    }
+                    case Op.CopyBlock: Buffer.MemoryCopy(*(void**)(fp + ip[2]), *(void**)(fp + ip[1]), *(uint*)(fp + ip[3]), *(uint*)(fp + ip[3])); ip += 4; continue;
+                    case Op.InitBlock: new Span<byte>(*(void**)(fp + ip[1]), *(int*)(fp + ip[3])).Fill(*(byte*)(fp + ip[2])); ip += 4; continue;
+                    case Op.LocAlloc: *(void**)(fp + ip[1]) = Unsafe.AsPointer(ref GC.AllocateArray<byte>(Math.Max(1, *(int*)(fp + ip[2])), pinned: true)[0]); ip += 3; continue;
+                    case Op.Nop1: ip += 2; continue;
+                    case Op.InitClass:
+                    {
+                        InterpType type = Unsafe.As<InterpType>(method.Data[ip[1]]);
+                        if (!type.CctorDone)
+                            type.RunCctor();
+                        if (type.CctorDone)
+                            *ip = (int)Op.Nop1;
+                        ip += 2;
+                        continue;
+                    }
+                    case Op.InitArray: InitializeArray(Unsafe.AsRef<Array>(fp + ip[1]), (InterpField)method.Data[ip[2]]); ip += 3; continue;
+                    case Op.ArrayCall: CallArray((ArrayMethod)method.Data[ip[2]], fp + ip[1], ip[3]); ip += 4; continue;
+                    case Op.ConvOvf: ConvertChecked(fp + ip[1], fp + ip[2], ip[3]); ip += 4; continue;
+                    case Op.CheckFinite: if (!double.IsFinite(*(double*)(fp + ip[2]))) throw new ArithmeticException(); *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]); ip += 3; continue;
+                    case Op.Throw: throw Unsafe.AsRef<Exception>(fp + ip[1]) ?? new NullReferenceException();
+                    case Op.Rethrow: System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(Unsafe.AsRef<Exception>(fp + ip[1])); continue;
+                    case Op.SetRegion: *(int*)(fp + ip[1]) = ip[2]; ip += 3; continue;
+                    case Op.CallFinally: *(int*)(fp + ip[2]) = (int)(ip + 3 - code); ip = code + ip[1]; continue;
+                    case Op.EndFinally:
+                    {
+                        int target = *(int*)(fp + ip[1]);
+                        if (target < 0)
+                            return 1;
+                        ip = code + target;
+                        continue;
+                    }
+                    case Op.CallAsync: ((AsyncCall)method.Data[ip[2]]).Invoke(fp + ip[1], limit); ip += 3; continue;
+                    case Op.CallPointer: CallPointer((PointerSignature)method.Data[ip[2]], fp + ip[1], limit); ip += 3; continue;
+                    case Op.LdHostStaticA: LoadHostStaticAddress((InterpField)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
+                    case Op.Fail: throw Fail((Exception)method.Data[ip[1]]);
+                    case Op.EndFilter: return *(int*)(fp + ip[1]) != 0 ? 3 : 2;
+                    default: throw new InvalidProgramException();
+                }
+
+            Null:
+                throw new NullReferenceException();
+            Range:
+                throw new IndexOutOfRangeException();
+            }
+        }
+
+        internal static readonly byte[] s_lengths = { 0, 2, 2, 3, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 3, 3, 3, 3, 3, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 3, 3, 3, 3, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 3, 4, 2, 3, 2, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 4, 3, 4, 4, 4, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 1, 4, 4, 2, 2, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 4, 4, 5, 4, 4, 5, 5, 4, 4, 4, 4, 4, 4, 5, 5, 5, 4, 5, 4, 4, 4, 4, 4, 4, 4, 4, 1, 2, 0, 1, 1, 2, 3, 3, 3, 5, 5, 5, 7, 7, 5, 5, 2, 1, 2, 2, 2, 1, 1, 0, 3, 3, 4, 4, 2, 2, 2, 3, 2, 2, 3, 3, 2, 3, 3, 2, 1, 2, 3, 3, 2, 1, 1, 2, 1, 2, 2 };
+
+        /// <summary>Whether the last instruction of the pair has a result, which is its first operand.</summary>
+        internal static bool HasResult(Op op) => op is not (Op.BltI4 or Op.BltI4Imm or Op.BleI4 or Op.BleI4Imm or Op.BgtI4 or Op.BgtI4Imm or Op.BgeI4 or Op.BgeI4Imm or Op.BeqI4 or Op.BeqI4Imm or Op.BneI4 or Op.BneI4Imm or Op.BrTrueI4 or Op.BrFalseI4 or Op.BrTrueI8 or Op.BrFalseI8 or Op.StFld4 or Op.StElem4 or Op.StElem1 or Op.StFld1 or Op.RetMov4 or Op.RetMov8 or Op.StFld8 or Op.StElem8 or Op.BrCltR8K or Op.BrCltR8 or Op.BrCgtR8K or Op.BrNCltR8 or Op.BrCgtR8 or Op.BrNCgtR8 or Op.BrCgtUnR8 or Op.BrNCgtUnR8 or Op.BrCltUnR8 or Op.BrNCltUnR8);
+
+        /// <summary>Gets the instruction that does both, or "Invalid".</summary>
+        internal static Op Fuse(Op first, Op second, int operand) => (first, second, operand) switch
+        {
+            (Op.LdElem4, Op.BltI4, 1) => Op.LdElem4_BltI4_1,
+            (Op.LdElem4, Op.BltI4, 2) => Op.LdElem4_BltI4_2,
+            (Op.LdLen, Op.BltI4, 2) => Op.LdLen_BltI4_2,
+            (Op.LdFld4, Op.BltI4, 1) => Op.LdFld4_BltI4_1,
+            (Op.LdFld4, Op.BltI4, 2) => Op.LdFld4_BltI4_2,
+            (Op.LdFld4, Op.BltI4Imm, 1) => Op.LdFld4_BltI4Imm_1,
+            (Op.LdElem4, Op.BltI4Imm, 1) => Op.LdElem4_BltI4Imm_1,
+            (Op.LdElem4, Op.BleI4, 1) => Op.LdElem4_BleI4_1,
+            (Op.LdElem4, Op.BleI4, 2) => Op.LdElem4_BleI4_2,
+            (Op.LdLen, Op.BleI4, 2) => Op.LdLen_BleI4_2,
+            (Op.LdFld4, Op.BleI4, 1) => Op.LdFld4_BleI4_1,
+            (Op.LdFld4, Op.BleI4, 2) => Op.LdFld4_BleI4_2,
+            (Op.LdFld4, Op.BleI4Imm, 1) => Op.LdFld4_BleI4Imm_1,
+            (Op.LdElem4, Op.BleI4Imm, 1) => Op.LdElem4_BleI4Imm_1,
+            (Op.LdElem4, Op.BgtI4, 1) => Op.LdElem4_BgtI4_1,
+            (Op.LdElem4, Op.BgtI4, 2) => Op.LdElem4_BgtI4_2,
+            (Op.LdLen, Op.BgtI4, 2) => Op.LdLen_BgtI4_2,
+            (Op.LdFld4, Op.BgtI4, 1) => Op.LdFld4_BgtI4_1,
+            (Op.LdFld4, Op.BgtI4, 2) => Op.LdFld4_BgtI4_2,
+            (Op.LdFld4, Op.BgtI4Imm, 1) => Op.LdFld4_BgtI4Imm_1,
+            (Op.LdElem4, Op.BgtI4Imm, 1) => Op.LdElem4_BgtI4Imm_1,
+            (Op.LdElem4, Op.BgeI4, 1) => Op.LdElem4_BgeI4_1,
+            (Op.LdElem4, Op.BgeI4, 2) => Op.LdElem4_BgeI4_2,
+            (Op.LdLen, Op.BgeI4, 2) => Op.LdLen_BgeI4_2,
+            (Op.LdFld4, Op.BgeI4, 1) => Op.LdFld4_BgeI4_1,
+            (Op.LdFld4, Op.BgeI4, 2) => Op.LdFld4_BgeI4_2,
+            (Op.LdFld4, Op.BgeI4Imm, 1) => Op.LdFld4_BgeI4Imm_1,
+            (Op.LdElem4, Op.BgeI4Imm, 1) => Op.LdElem4_BgeI4Imm_1,
+            (Op.LdElem4, Op.BeqI4, 1) => Op.LdElem4_BeqI4_1,
+            (Op.LdElem4, Op.BeqI4, 2) => Op.LdElem4_BeqI4_2,
+            (Op.LdLen, Op.BeqI4, 2) => Op.LdLen_BeqI4_2,
+            (Op.LdFld4, Op.BeqI4, 1) => Op.LdFld4_BeqI4_1,
+            (Op.LdFld4, Op.BeqI4, 2) => Op.LdFld4_BeqI4_2,
+            (Op.LdFld4, Op.BeqI4Imm, 1) => Op.LdFld4_BeqI4Imm_1,
+            (Op.LdElem4, Op.BeqI4Imm, 1) => Op.LdElem4_BeqI4Imm_1,
+            (Op.LdElem4, Op.BneI4, 1) => Op.LdElem4_BneI4_1,
+            (Op.LdElem4, Op.BneI4, 2) => Op.LdElem4_BneI4_2,
+            (Op.LdLen, Op.BneI4, 2) => Op.LdLen_BneI4_2,
+            (Op.LdFld4, Op.BneI4, 1) => Op.LdFld4_BneI4_1,
+            (Op.LdFld4, Op.BneI4, 2) => Op.LdFld4_BneI4_2,
+            (Op.LdFld4, Op.BneI4Imm, 1) => Op.LdFld4_BneI4Imm_1,
+            (Op.LdElem4, Op.BneI4Imm, 1) => Op.LdElem4_BneI4Imm_1,
+            (Op.LdChar, Op.BeqI4Imm, 1) => Op.LdChar_BeqI4Imm_1,
+            (Op.LdChar, Op.BneI4Imm, 1) => Op.LdChar_BneI4Imm_1,
+            (Op.LdChar, Op.BltI4Imm, 1) => Op.LdChar_BltI4Imm_1,
+            (Op.LdChar, Op.BgtI4Imm, 1) => Op.LdChar_BgtI4Imm_1,
+            (Op.LdElem4, Op.BrTrueI4, 1) => Op.LdElem4_BrTrueI4_1,
+            (Op.LdElem4, Op.BrFalseI4, 1) => Op.LdElem4_BrFalseI4_1,
+            (Op.LdFld4, Op.BrTrueI4, 1) => Op.LdFld4_BrTrueI4_1,
+            (Op.LdFld4, Op.BrFalseI4, 1) => Op.LdFld4_BrFalseI4_1,
+            (Op.LdElemU1, Op.BrTrueI4, 1) => Op.LdElemU1_BrTrueI4_1,
+            (Op.LdElemU1, Op.BrFalseI4, 1) => Op.LdElemU1_BrFalseI4_1,
+            (Op.LdFldU1, Op.BrTrueI4, 1) => Op.LdFldU1_BrTrueI4_1,
+            (Op.LdFldU1, Op.BrFalseI4, 1) => Op.LdFldU1_BrFalseI4_1,
+            (Op.AndI4Imm, Op.BrTrueI4, 1) => Op.AndI4Imm_BrTrueI4_1,
+            (Op.AndI4Imm, Op.BrFalseI4, 1) => Op.AndI4Imm_BrFalseI4_1,
+            (Op.CeqI4, Op.BrTrueI4, 1) => Op.CeqI4_BrTrueI4_1,
+            (Op.CeqI4, Op.BrFalseI4, 1) => Op.CeqI4_BrFalseI4_1,
+            (Op.CgtI4, Op.BrTrueI4, 1) => Op.CgtI4_BrTrueI4_1,
+            (Op.CgtI4, Op.BrFalseI4, 1) => Op.CgtI4_BrFalseI4_1,
+            (Op.CltI4, Op.BrTrueI4, 1) => Op.CltI4_BrTrueI4_1,
+            (Op.CltI4, Op.BrFalseI4, 1) => Op.CltI4_BrFalseI4_1,
+            (Op.CgtUnI4, Op.BrTrueI4, 1) => Op.CgtUnI4_BrTrueI4_1,
+            (Op.CgtUnI4, Op.BrFalseI4, 1) => Op.CgtUnI4_BrFalseI4_1,
+            (Op.LdFld8, Op.BrTrueI8, 1) => Op.LdFld8_BrTrueI8_1,
+            (Op.LdFld8, Op.BrFalseI8, 1) => Op.LdFld8_BrFalseI8_1,
+            (Op.LdElem4, Op.AddI4, 2) => Op.LdElem4_AddI4_2,
+            (Op.LdElem4, Op.AddI4, 3) => Op.LdElem4_AddI4_3,
+            (Op.LdFld4, Op.AddI4, 2) => Op.LdFld4_AddI4_2,
+            (Op.LdFld4, Op.AddI4, 3) => Op.LdFld4_AddI4_3,
+            (Op.MulI4Imm, Op.AddI4, 2) => Op.MulI4Imm_AddI4_2,
+            (Op.MulI4Imm, Op.AddI4, 3) => Op.MulI4Imm_AddI4_3,
+            (Op.MulI4, Op.AddI4, 2) => Op.MulI4_AddI4_2,
+            (Op.MulI4, Op.AddI4, 3) => Op.MulI4_AddI4_3,
+            (Op.ShlI4Imm, Op.AddI4, 2) => Op.ShlI4Imm_AddI4_2,
+            (Op.ShlI4Imm, Op.AddI4, 3) => Op.ShlI4Imm_AddI4_3,
+            (Op.LdElemU1, Op.AddI4, 3) => Op.LdElemU1_AddI4_3,
+            (Op.LdChar, Op.AddI4, 3) => Op.LdChar_AddI4_3,
+            (Op.ShrI4Imm, Op.AddI4, 3) => Op.ShrI4Imm_AddI4_3,
+            (Op.XorI4, Op.AddI4, 3) => Op.XorI4_AddI4_3,
+            (Op.AndI4Imm, Op.AddI4, 3) => Op.AndI4Imm_AddI4_3,
+            (Op.LdFld4, Op.MulI4, 3) => Op.LdFld4_MulI4_3,
+            (Op.LdElem4, Op.MulI4, 3) => Op.LdElem4_MulI4_3,
+            (Op.LdFld4, Op.SubI4, 3) => Op.LdFld4_SubI4_3,
+            (Op.LdFld4, Op.SubI4, 2) => Op.LdFld4_SubI4_2,
+            (Op.LdFld4, Op.AddI4Imm, 2) => Op.LdFld4_AddI4Imm_2,
+            (Op.MulI4Imm, Op.AddI4Imm, 2) => Op.MulI4Imm_AddI4Imm_2,
+            (Op.ShrI4Imm, Op.AndI4Imm, 2) => Op.ShrI4Imm_AndI4Imm_2,
+            (Op.XorI4, Op.MulI4Imm, 2) => Op.XorI4_MulI4Imm_2,
+            (Op.ShrI4Imm, Op.XorI4, 3) => Op.ShrI4Imm_XorI4_3,
+            (Op.ShlI4Imm, Op.XorI4, 3) => Op.ShlI4Imm_XorI4_3,
+            (Op.LdChar, Op.XorI4, 3) => Op.LdChar_XorI4_3,
+            (Op.LdElemU1, Op.XorI4, 3) => Op.LdElemU1_XorI4_3,
+            (Op.ShrUnI4Imm, Op.XorI4, 3) => Op.ShrUnI4Imm_XorI4_3,
+            (Op.AddI4, Op.LdElem4, 3) => Op.AddI4_LdElem4_3,
+            (Op.AddI4Imm, Op.LdElem4, 3) => Op.AddI4Imm_LdElem4_3,
+            (Op.AndI4Imm, Op.LdElem4, 3) => Op.AndI4Imm_LdElem4_3,
+            (Op.LdFld4, Op.LdElem4, 3) => Op.LdFld4_LdElem4_3,
+            (Op.LdElem4, Op.LdElem4, 3) => Op.LdElem4_LdElem4_3,
+            (Op.AndI4Imm, Op.LdElem8, 3) => Op.AndI4Imm_LdElem8_3,
+            (Op.LdFld4, Op.LdFld4, 2) => Op.LdFld4_LdFld4_2,
+            (Op.LdFld4, Op.LdFld8, 2) => Op.LdFld4_LdFld8_2,
+            (Op.LdFld4, Op.LdElem4, 2) => Op.LdFld4_LdElem4_2,
+            (Op.LdFld4, Op.LdElemU1, 2) => Op.LdFld4_LdElemU1_2,
+            (Op.LdFld4, Op.LdElem8, 2) => Op.LdFld4_LdElem8_2,
+            (Op.LdFld4, Op.LdLen, 2) => Op.LdFld4_LdLen_2,
+            (Op.LdFld4, Op.LdFldU1, 2) => Op.LdFld4_LdFldU1_2,
+            (Op.LdFld8, Op.LdFld4, 2) => Op.LdFld8_LdFld4_2,
+            (Op.LdFld8, Op.LdFld8, 2) => Op.LdFld8_LdFld8_2,
+            (Op.LdFld8, Op.LdElem4, 2) => Op.LdFld8_LdElem4_2,
+            (Op.LdFld8, Op.LdElemU1, 2) => Op.LdFld8_LdElemU1_2,
+            (Op.LdFld8, Op.LdElem8, 2) => Op.LdFld8_LdElem8_2,
+            (Op.LdFld8, Op.LdLen, 2) => Op.LdFld8_LdLen_2,
+            (Op.LdFld8, Op.LdFldU1, 2) => Op.LdFld8_LdFldU1_2,
+            (Op.LdElem4, Op.LdFld4, 2) => Op.LdElem4_LdFld4_2,
+            (Op.LdElem4, Op.LdFld8, 2) => Op.LdElem4_LdFld8_2,
+            (Op.LdElem8, Op.LdFld4, 2) => Op.LdElem8_LdFld4_2,
+            (Op.LdElem8, Op.LdFld8, 2) => Op.LdElem8_LdFld8_2,
+            (Op.AddI4, Op.StFld4, 3) => Op.AddI4_StFld4_3,
+            (Op.AddI4, Op.StElem4, 3) => Op.AddI4_StElem4_3,
+            (Op.AddI4Imm, Op.StFld4, 3) => Op.AddI4Imm_StFld4_3,
+            (Op.AddI4Imm, Op.StElem4, 3) => Op.AddI4Imm_StElem4_3,
+            (Op.SubI4, Op.StFld4, 3) => Op.SubI4_StFld4_3,
+            (Op.SubI4, Op.StElem4, 3) => Op.SubI4_StElem4_3,
+            (Op.MulI4, Op.StFld4, 3) => Op.MulI4_StFld4_3,
+            (Op.MulI4, Op.StElem4, 3) => Op.MulI4_StElem4_3,
+            (Op.Ldc4, Op.StElem1, 3) => Op.Ldc4_StElem1_3,
+            (Op.Ldc4, Op.StElem4, 3) => Op.Ldc4_StElem4_3,
+            (Op.Ldc4, Op.StFld1, 3) => Op.Ldc4_StFld1_3,
+            (Op.Ldc4, Op.StFld4, 3) => Op.Ldc4_StFld4_3,
+            (Op.Ldc4, Op.RetMov4, 1) => Op.Ldc4_RetMov4_1,
+            (Op.LdElem4, Op.StElem4, 3) => Op.LdElem4_StElem4_3,
+            (Op.LdFld4, Op.StFld4, 3) => Op.LdFld4_StFld4_3,
+            (Op.AddI4, Op.RetMov4, 1) => Op.AddI4_RetMov4_1,
+            (Op.AddI4Imm, Op.RetMov4, 1) => Op.AddI4Imm_RetMov4_1,
+            (Op.MulI4, Op.RetMov4, 1) => Op.MulI4_RetMov4_1,
+            (Op.LdFld4, Op.RetMov4, 1) => Op.LdFld4_RetMov4_1,
+            (Op.LdElem4, Op.RetMov4, 1) => Op.LdElem4_RetMov4_1,
+            (Op.LdFld8, Op.RetMov8, 1) => Op.LdFld8_RetMov8_1,
+            (Op.MulR8, Op.AddR8, 2) => Op.MulR8_AddR8_2,
+            (Op.MulR8, Op.SubR8, 2) => Op.MulR8_SubR8_2,
+            (Op.MulR8, Op.MulR8, 2) => Op.MulR8_MulR8_2,
+            (Op.MulR8, Op.AddR8, 3) => Op.MulR8_AddR8_3,
+            (Op.MulR8, Op.SubR8, 3) => Op.MulR8_SubR8_3,
+            (Op.MulR8, Op.MulR8, 3) => Op.MulR8_MulR8_3,
+            (Op.MulR8K, Op.AddR8, 2) => Op.MulR8K_AddR8_2,
+            (Op.MulR8K, Op.SubR8, 2) => Op.MulR8K_SubR8_2,
+            (Op.MulR8K, Op.MulR8, 2) => Op.MulR8K_MulR8_2,
+            (Op.MulR8K, Op.AddR8, 3) => Op.MulR8K_AddR8_3,
+            (Op.MulR8K, Op.SubR8, 3) => Op.MulR8K_SubR8_3,
+            (Op.MulR8K, Op.MulR8, 3) => Op.MulR8K_MulR8_3,
+            (Op.ConvI4R8, Op.AddR8, 2) => Op.ConvI4R8_AddR8_2,
+            (Op.ConvI4R8, Op.SubR8, 2) => Op.ConvI4R8_SubR8_2,
+            (Op.ConvI4R8, Op.MulR8, 2) => Op.ConvI4R8_MulR8_2,
+            (Op.ConvI4R8, Op.AddR8, 3) => Op.ConvI4R8_AddR8_3,
+            (Op.ConvI4R8, Op.SubR8, 3) => Op.ConvI4R8_SubR8_3,
+            (Op.ConvI4R8, Op.MulR8, 3) => Op.ConvI4R8_MulR8_3,
+            (Op.LdFld8, Op.AddR8, 2) => Op.LdFld8_AddR8_2,
+            (Op.LdFld8, Op.SubR8, 2) => Op.LdFld8_SubR8_2,
+            (Op.LdFld8, Op.MulR8, 2) => Op.LdFld8_MulR8_2,
+            (Op.LdFld8, Op.AddR8, 3) => Op.LdFld8_AddR8_3,
+            (Op.LdFld8, Op.SubR8, 3) => Op.LdFld8_SubR8_3,
+            (Op.LdFld8, Op.MulR8, 3) => Op.LdFld8_MulR8_3,
+            (Op.LdElem8, Op.AddR8, 2) => Op.LdElem8_AddR8_2,
+            (Op.LdElem8, Op.SubR8, 2) => Op.LdElem8_SubR8_2,
+            (Op.LdElem8, Op.MulR8, 2) => Op.LdElem8_MulR8_2,
+            (Op.LdElem8, Op.AddR8, 3) => Op.LdElem8_AddR8_3,
+            (Op.LdElem8, Op.SubR8, 3) => Op.LdElem8_SubR8_3,
+            (Op.LdElem8, Op.MulR8, 3) => Op.LdElem8_MulR8_3,
+            (Op.ConvI4R8, Op.DivR8, 3) => Op.ConvI4R8_DivR8_3,
+            (Op.ConvI4R8, Op.MulR8K, 2) => Op.ConvI4R8_MulR8K_2,
+            (Op.ConvI4R8, Op.DivR8K, 2) => Op.ConvI4R8_DivR8K_2,
+            (Op.MulR8, Op.MulR8K, 2) => Op.MulR8_MulR8K_2,
+            (Op.SubR8, Op.MulR8, 2) => Op.SubR8_MulR8_2,
+            (Op.SubR8, Op.MulR8, 3) => Op.SubR8_MulR8_3,
+            (Op.DivR8, Op.SubR8K, 2) => Op.DivR8_SubR8K_2,
+            (Op.DivR8, Op.AddR8K, 2) => Op.DivR8_AddR8K_2,
+            (Op.AddR8, Op.StFld8, 3) => Op.AddR8_StFld8_3,
+            (Op.AddR8, Op.StElem8, 3) => Op.AddR8_StElem8_3,
+            (Op.SubR8, Op.StFld8, 3) => Op.SubR8_StFld8_3,
+            (Op.SubR8, Op.StElem8, 3) => Op.SubR8_StElem8_3,
+            (Op.MulR8, Op.StFld8, 3) => Op.MulR8_StFld8_3,
+            (Op.MulR8, Op.StElem8, 3) => Op.MulR8_StElem8_3,
+            (Op.MulR8K, Op.StFld8, 3) => Op.MulR8K_StFld8_3,
+            (Op.MulR8K, Op.StElem8, 3) => Op.MulR8K_StElem8_3,
+            (Op.AddR8, Op.BrCltR8K, 1) => Op.AddR8_BrCltR8K_1,
+            (Op.AddR8, Op.BrCltR8, 1) => Op.AddR8_BrCltR8_1,
+            (Op.AddR8, Op.BrCgtR8K, 1) => Op.AddR8_BrCgtR8K_1,
+            (Op.LdFld8, Op.BrCltR8, 2) => Op.LdFld8_BrCltR8_2,
+            (Op.LdFld8, Op.BrNCltR8, 2) => Op.LdFld8_BrNCltR8_2,
+            (Op.LdFld8, Op.BrCgtR8, 2) => Op.LdFld8_BrCgtR8_2,
+            (Op.LdFld8, Op.BrNCgtR8, 2) => Op.LdFld8_BrNCgtR8_2,
+            (Op.LdFld8, Op.BrCgtUnR8, 2) => Op.LdFld8_BrCgtUnR8_2,
+            (Op.LdFld8, Op.BrNCgtUnR8, 2) => Op.LdFld8_BrNCgtUnR8_2,
+            (Op.LdFld8, Op.BrCltUnR8, 2) => Op.LdFld8_BrCltUnR8_2,
+            (Op.LdFld8, Op.BrNCltUnR8, 2) => Op.LdFld8_BrNCltUnR8_2,
+            _ => Op.Invalid,
+        };
     }
 }

@@ -71,6 +71,121 @@ namespace Plugins
         }
     }
 
+    public class BenchShape { public int Side; public virtual int Area() => 0; }
+    public class BenchSquare : BenchShape { public override int Area() => Side * Side; }
+    public class BenchHalf : BenchShape { public override int Area() => Side * Side / 2; }
+
+    public static class Bench
+    {
+        public static int Sort(int count)
+        {
+            int[] data = new int[count];
+            uint seed = 1;
+            for (int i = 0; i < count; i++)
+                data[i] = (int)((seed = seed * 1664525 + 1013904223) >> 8);
+            Quick(data, 0, count - 1);
+            return data[count / 2];
+        }
+
+        private static void Quick(int[] a, int low, int high)
+        {
+            while (low < high)
+            {
+                int i = low, j = high, pivot = a[(low + high) / 2];
+                while (i <= j)
+                {
+                    while (a[i] < pivot) i++;
+                    while (a[j] > pivot) j--;
+                    if (i <= j)
+                    {
+                        int t = a[i]; a[i] = a[j]; a[j] = t;
+                        i++; j--;
+                    }
+                }
+                Quick(a, low, j);
+                low = i;
+            }
+        }
+
+        // Allocations and stores of references.
+        public static int Objects(int count)
+        {
+            int sum = 0;
+            for (int round = 0; round < count / 100; round++)
+            {
+                Node head = null;
+                for (int i = 0; i < 100; i++)
+                    head = new Node { Next = head };
+                for (Node n = head; n != null; n = n.Next)
+                    sum++;
+            }
+            return sum;
+        }
+
+        public static int Virtual(int count)
+        {
+            BenchShape[] shapes = { new BenchSquare { Side = 3 }, new BenchHalf { Side = 4 } };
+            int sum = 0;
+            for (int i = 0; i < count; i++)
+                sum += shapes[i & 1].Area();
+            return sum;
+        }
+
+        // Calls from the loop to compiled code that throws, for each way to call it.
+        private static int Thrown<TException>(System.Action action) where TException : System.Exception
+        {
+            try { action(); return 0; } catch (TException) { return 1; }
+        }
+
+        public static int Throwing(int n)
+        {
+            List<int> list = new List<int> { 1 };
+            IList<int> items = list;
+            string text = null;
+            int length = -n, sum = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                try { sum += list[n]; } catch (System.ArgumentOutOfRangeException) { sum += 1; }
+                try { sum += items[n]; } catch (System.ArgumentOutOfRangeException) { sum += 10; }
+                try { sum += new int[length].Length; } catch (System.OverflowException) { sum += 100; }
+                try { sum += text.Trim().Length; } catch (System.NullReferenceException) { sum += 1000; }
+                sum += 10000 * Thrown<System.ArgumentOutOfRangeException>(() => list.RemoveAt(n));
+                try { sum += list[n]; } catch (System.ArgumentOutOfRangeException) when (i > 5) { sum += 7; } catch (System.Exception) { sum += 100000; } finally { sum += 1000000; }
+            }
+            return sum;
+        }
+
+        private static bool Same<T>(T a, T b) where T : System.IEquatable<T> => a.Equals(b);
+
+        // Nothing in the loop may allocate.
+        public static int Steady(int count)
+        {
+            List<int> list = new List<int> { 1, 2, 3, 4 };
+            IList<int> items = list;
+            BenchShape shape = new BenchSquare { Side = 2 };
+            int sum = 0;
+            for (int i = 0; i < count; i++)
+            {
+                sum += list[i & 3] + items[1] + shape.Area() + items.Count;
+                if (Same(sum, i)) sum++;
+                if (shape is BenchSquare square) sum += square.Side;
+            }
+            return sum;
+        }
+
+        // Calls of compiled code.
+        public static int Host(int count)
+        {
+            List<int> list = new List<int>();
+            for (int i = 0; i < count; i++)
+                list.Add(i);
+            int sum = 0;
+            for (int i = 0; i < list.Count; i++)
+                sum ^= list[i];
+            return sum;
+        }
+    }
+
     public static class Calls
     {
         public static void Hello(string name) => Console.WriteLine("Hello from interpreted code, " + name + "!");
@@ -266,6 +381,48 @@ namespace Plugins
         public static string PluginDelegate() { Transform t = x => x * x; return t(3).ToString(); }
         public static string Multicast() { int n = 0; Action a = () => n++; a += () => n++; a(); return n.ToString(); }
         public static string StructList() { List<Size> sizes = new List<Size>(); sizes.Add(new Size(5, 6)); return sizes[0].W.ToString(); }
+        public static string StructLoop()
+        {
+            List<Size> sizes = new List<Size>();
+            for (int i = 0; i < 20; i++) sizes.Add(new Size(i, 2 * i));
+            int sum = 0;
+            foreach (Size size in sizes) sum += size.H;
+            IEnumerable<Size> all = sizes.ToArray();
+            foreach (Size size in all) sum += size.W;
+            return sum + " " + sizes.Contains(new Size(3, 6)) + " " + sizes.IndexOf(new Size(4, 8));
+        }
+        public static string StructKeys()
+        {
+            Dictionary<Size, string> names = new Dictionary<Size, string> { [new Size(1, 2)] = "a", [new Size(3, 4)] = "b" };
+            string text = names[new Size(3, 4)] + names.ContainsKey(new Size(5, 6));
+            foreach (KeyValuePair<Size, string> pair in names) text += pair.Key.W + pair.Value;
+            return text;
+        }
+        private struct Mixed { public int A; public string B; public long C; public object D, E; public int F; }
+        public static string StructGC()
+        {
+            // The only references to these strings are in the structs of an array and of a list.
+            Mixed[] array = new Mixed[500];
+            List<Mixed> list = new List<Mixed>();
+            for (int i = 0; i < array.Length; i++)
+            {
+                Mixed mixed = new Mixed { A = i, B = "b" + i, C = 1L << 40, D = "d" + i, E = new int[] { i }, F = -i };
+                array[i] = mixed;
+                list.Add(mixed);
+            }
+            for (int i = 0; i < 20; i++) { object garbage = new object[2000]; GC.Collect(); garbage = new string('x', 5000); }
+            int wrong = 0;
+            for (int i = 0; i < array.Length; i++)
+            {
+                Mixed mixed = list[i];
+                if (array[i].B != "b" + i || (string)array[i].D != "d" + i || ((int[])array[i].E)[0] != i || array[i].F != -i || array[i].C != 1L << 40) wrong++;
+                if (mixed.B != "b" + i || (string)mixed.D != "d" + i || ((int[])mixed.E)[0] != i || mixed.A != i) wrong++;
+            }
+            return wrong.ToString();
+        }
+        public static string StructNullable() { Size? none = null, some = new Size(7, 8); return none.HasValue + " " + some.Value.H; }
+        public static string StructTuple() { (Size, int) pair = (new Size(1, 9), 3); return (pair.Item1.H + pair.Item2).ToString(); }
+        public static string StructDelegate() { Func<Size, int> width = s => s.W; return width(new Size(11, 0)).ToString(); }
         public static string EnumToString() => Mode.Fast.ToString();
         private static float AreaOf<T>(T shape) where T : IShape => shape.Area();
         public static string GenericConstraint() => ((int)AreaOf(new Square { Side = 2 })).ToString();

@@ -51,11 +51,15 @@ namespace NativeAot.Interpreter
 
         // Filled by the translator.
         public volatile int* Code;
-        public int FrameSize;
+        public NativeMethod* NativeOrNull;
+        public NativeMethod* Native => NativeOrNull != null ? NativeOrNull : Interpreter.Register(this);
+        public int FrameSize, LinkOffset;
         public int ArgsSize, ZeroStart, ZeroSize;
         public int[] ArgOffsets;                                // With "this".
         public Clause[] Clauses;
         public int RegionSlot;
+        public bool IsLeaf;                                     // Calls nothing that needs more of the frame memory.
+        public bool HasPlainArgs;                               // No structs and no small integers.
         public object[] Data;
 
         public InterpMethod(InterpType owner, MethodDefinitionHandle handle) : this(owner, handle, null)
@@ -115,7 +119,20 @@ namespace NativeAot.Interpreter
             lock (InterpType.Lock)
             {
                 if (Code == null)
+                {
                     new Translator(this).Translate();
+                    NativeMethod* native = Native;
+                    HasPlainArgs = !Array.Exists(Parameters, p => p.Kind is Kind.Struct or Kind.I1 or Kind.U1 or Kind.I2 or Kind.U2);
+                    native->Data = System.Runtime.CompilerServices.Unsafe.AsPointer(ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(Data)); // It is pinned.
+                    native->FrameSize = FrameSize;
+                    native->LinkOffset = LinkOffset;
+                    native->ZeroStart = ZeroStart;
+                    native->ZeroSize = ZeroSize;
+                    native->HasClauses = Clauses == null ? 0 : 1;
+                    native->Entry = EntryKind.Ready | (IsStatic ? 0 : EntryKind.HasThis) |
+                        (IsLeaf && HasPlainArgs && ReturnType.Kind != Kind.Struct && Clauses == null && FrameSize <= (Interpreter.StubWords - 3) * IntPtr.Size ? EntryKind.FitsStub : 0);
+                    System.Threading.Volatile.Write(ref *(nint*)&native->Code, (nint)Code);
+                }
             }
         }
 
@@ -126,12 +143,22 @@ namespace NativeAot.Interpreter
     internal sealed unsafe class HostMethod
     {
         private static readonly Dictionary<(MethodBase, InterpType), HostMethod> s_methods = new();
+        private static readonly Dictionary<(HostMethod, string), HostMethod> s_instantiations = new();
 
         public readonly MethodBase Method;
         public readonly InterpType Owner, ReturnType;
         public readonly InterpType[] Parameters;
+        public InterpType[] MethodArgs = Array.Empty<InterpType>();
+        public HostMethod GenericDefinition;
         public readonly bool IsStatic, IsVirtual, IsCallable, NeedsBox, IsNullable;
         public readonly nint Thunk, Code, Resolver;
+        public readonly int Key = Interpreter.FirstHostKey + System.Threading.Interlocked.Increment(ref s_nextKey);
+        public readonly int DirectShape = -1;
+        private static int s_nextKey;
+
+        /// <summary>For "CallDirect": the shape, the kind of a small result, and in the sign whether there is a "this". Zero if it cannot be used.</summary>
+        public int CallInfo => DirectShape < 0 ? 0 : DirectShape | (IsStatic ? 0 : int.MinValue) |
+            (ReturnType.Kind is Kind.I1 or Kind.U1 or Kind.I2 or Kind.U2 ? (int)ReturnType.Kind << 8 : 0);
 
         private HostMethod(MethodBase method, InterpType owner)
         {
@@ -149,6 +176,8 @@ namespace NativeAot.Interpreter
 
             // Code that is shared between instantiations finds its type arguments in the boxed object.
             NeedsBox = Owner.IsValueType && Array.Exists(Owner.Args, a => a.ContainsReferences);
+            if (!NeedsBox && !IsNullable && !(Owner.Kind == Kind.Ref && typeof(Delegate).IsAssignableFrom(method.DeclaringType)))
+                DirectShape = Interpreter.DirectShapeOf(this);
         }
 
         // The method with "T" in its signature, for a method of a type with interpreted type arguments.
@@ -173,6 +202,36 @@ namespace NativeAot.Interpreter
             {
                 if (!s_methods.TryGetValue((method, owner), out HostMethod result))
                     s_methods.Add((method, owner), result = new HostMethod(method, owner));
+                return result;
+            }
+        }
+
+        public static HostMethod Instantiate(HostMethod definition, InterpType[] args)
+        {
+            string key = string.Join(",", Array.ConvertAll(args, a => a.FullName));
+            lock (s_instantiations)
+            {
+                if (s_instantiations.TryGetValue((definition, key), out HostMethod result))
+                    return result;
+
+                // The runtime can make the instantiation over a class of a loaded assembly if the app has the shared
+                // code of the method. If that does not work, "object" is close enough for most methods.
+                MethodInfo method = (MethodInfo)definition.Method;
+                if (Array.Exists(args, a => !a.IsKnownToReflection) && Array.TrueForAll(args, a => a.Kind == Kind.Ref))
+                {
+                    try
+                    {
+                        result = new HostMethod(method.MakeGenericMethod(Array.ConvertAll(args, a => a.RuntimeType)), definition.Owner);
+                    }
+                    catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException or TypeLoadException)
+                    {
+                    }
+                }
+                if (result?.IsCallable != true)
+                    result = new HostMethod(method.MakeGenericMethod(Array.ConvertAll(args, a => a.Erase().Host)), definition.Owner);
+                result.MethodArgs = args;
+                result.GenericDefinition = definition;
+                s_instantiations.Add((definition, key), result);
                 return result;
             }
         }

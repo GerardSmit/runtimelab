@@ -236,6 +236,21 @@ namespace NativeAot.Interpreter
         {
             if (args.Length == 0)
                 return this;
+            if (LoadedAssembly.Library is LoadedAssembly library)
+            {
+                // The library is for structs of loaded assemblies, and only for those: otherwise the app could not see
+                // the objects. The compiler does the same in "PluginRootProvider.Redirect".
+                bool needsLibrary = Array.Exists(args, a => a.IsLoadedStruct);
+                if (needsLibrary && !IsInterpreted && _host != null)
+                {
+                    if (library.FindTypeOrNull(_host.FullName) is InterpType same)
+                        return same.Instantiate(args);
+                }
+                else if (!needsLibrary && Assembly == library && LoadedAssembly.FindHostType(library.GetTypeName(Definition), null, canFail: true) is Type host)
+                {
+                    return FromHost(host).Instantiate(args);
+                }
+            }
             string key = "<";
             foreach (InterpType arg in args)
                 key += arg._id + ",";
@@ -285,6 +300,9 @@ namespace NativeAot.Interpreter
             return GenericDefinition.Instantiate(Array.ConvertAll(Args, a => a.Erase()));
         }
 
+        /// <summary>A struct of a loaded assembly, or something made of one.</summary>
+        public bool IsLoadedStruct => IsInterpreted && IsValueType || Element?.IsLoadedStruct == true || Array.Exists(Args, a => a.IsLoadedStruct);
+
         private bool HasInterpretedStructArgument => Array.Exists(Args, a => a.IsInterpreted ? a.IsValueType : a.HasInterpretedStructArgument);
 
         /// <summary>The type object that the code of the app sees.</summary>
@@ -300,7 +318,8 @@ namespace NativeAot.Interpreter
                         _methodTable = Host.TypeHandle.Value;
                     else if (!IsInterpreted)
                     {
-                        nint table = IsArray ? RuntimeAccess.MakeArray(Element.MethodTable, Rank)
+                        nint table = Rank == 1 && Element.IsInterpreted && Element.IsValueType ? MethodTableBuilder.CreateArray(Element)
+                            : IsArray ? RuntimeAccess.MakeArray(Element.MethodTable, Rank)
                             : Element != null ? Element.Host.MakePointerType().TypeHandle.Value
                             : RuntimeAccess.Instantiate(GenericDefinition.MethodTable, Array.ConvertAll(Args, a => a.MethodTable));
                         if (table == 0)
@@ -343,6 +362,43 @@ namespace NativeAot.Interpreter
         public bool[] GCMap { get { Load(); return _gcMap; } }
 
         public bool ContainsReferences => Kind == Kind.Ref || (Kind == Kind.Struct && GCMap != null);
+
+        /// <summary>The number or reference that a struct consists of, or null if there is more in it.</summary>
+        public InterpType OnlyField
+        {
+            get
+            {
+                InterpType only = null;
+                if (!IsInterpreted)
+                {
+                    if (Size > 8)
+                        return null;
+                    foreach (FieldInfo host in Host.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+                    {
+                        if (only != null)
+                            return null;
+                        only = FromHost(host.FieldType);
+                    }
+                }
+                else
+                {
+                    foreach (InterpField own in AllFields)
+                    {
+                        if (own.IsStatic)
+                            continue;
+                        if (only != null)
+                            return null;
+                        only = own.Type;
+                    }
+                }
+                if (only == null || only.Size != Size)
+                    return null;
+                return only.Kind == Kind.Struct ? only.OnlyField : only;
+            }
+        }
+
+        public bool IsPassedByReference => Kind == Kind.Struct && (_passedByReference ??= OnlyField == null);
+        private bool? _passedByReference;
 
         public InterpType Base { get { Load(); return _base; } }
 
@@ -446,7 +502,40 @@ namespace NativeAot.Interpreter
             {
                 MethodTableBuilder.Complete(this, _unfinishedTable);
                 _methodTable = _unfinishedTable;
+                DescribeToReflection(assembly, definition);
             }
+        }
+
+        private void DescribeToReflection(LoadedAssembly assembly, TypeDefinition definition)
+        {
+            MetadataReader reader = assembly.Reader;
+            List<string> names = new();
+            List<object> values = new();
+            bool isFlags = false;
+            if (IsEnum)
+            {
+                foreach (FieldDefinitionHandle handle in definition.GetFields())
+                {
+                    FieldDefinition field = reader.GetFieldDefinition(handle);
+                    if ((field.Attributes & FieldAttributes.Literal) == 0)
+                        continue;
+                    // The runtime wants the values as unsigned numbers.
+                    BlobReader value = reader.GetBlobReader(reader.GetConstant(field.GetDefaultValue()).Value);
+                    names.Add(reader.GetString(field.Name));
+                    values.Add(Size switch { 1 => value.ReadByte(), 2 => value.ReadUInt16(), 4 => value.ReadUInt32(), _ => (object)value.ReadUInt64() });
+                }
+                foreach (CustomAttributeHandle attribute in definition.GetCustomAttributes())
+                    isFlags |= assembly.GetAttributeTypeName(attribute) == "System.FlagsAttribute";
+            }
+            Type declaringType = null;
+            if (definition.IsNested && Args.Length == 0)
+            {
+                InterpType declaring = assembly.GetDefinition(definition.GetDeclaringType());
+                if (!declaring._loading)
+                    declaringType = declaring.RuntimeType;
+            }
+            RuntimeAccess.SetTypeInfo(_methodTable, reader.GetString(definition.Name), definition.Namespace.IsNil ? null : reader.GetString(definition.Namespace),
+                FullName, assembly.Name, definition.Attributes, declaringType, IsByRefLike, names.ToArray(), values.ToArray(), isFlags);
         }
 
         // An upper limit for the number of interfaces, without loading them.
@@ -542,7 +631,7 @@ namespace NativeAot.Interpreter
             }
 
             Fields = fields.ToArray();
-            StaticRefs = new object[staticRefs];
+            StaticRefs = GC.AllocateArray<object>(staticRefs, pinned: true); // The bytecode has the addresses of the fields.
             UnalignedEnd = end;
             if (isValueType)
             {
@@ -657,7 +746,7 @@ namespace NativeAot.Interpreter
                     MethodImplementation implementation = assembly.Reader.GetMethodImplementation(handle);
                     object target = assembly.ResolveMethod(implementation.MethodDeclaration, type.Context);
                     if (target == declaration)
-                        return VirtualBodyOf((InterpMethod)assembly.ResolveMethod(implementation.MethodBody, type.Context));
+                        return VirtualBodyOf(Array.Find(type.Methods, m => m.Handle == implementation.MethodBody)); // It is a method of this type.
                 }
                 foreach (InterpMethod method in type.Methods)
                     if (method.IsVirtual && !method.IsStatic && method.IsPublic && method.Name == name &&

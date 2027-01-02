@@ -1,0 +1,3 @@
+/native/obj/
+/native/*.g.h
+/test/Plugin/Random.g.cs

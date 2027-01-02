@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Generic types for use with the structs of loaded assemblies. The interpreter runs this code. -->
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>annotations</Nullable>
+    <DebugType>none</DebugType>
+    <NoWarn>$(NoWarn);CS0436;CS8632;CS0108;CS0114;CS1591;SYSLIB0051;SYSLIB0050;CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8625;CS8714;CS8767;CS8769;CS8981;CS3021;CS8500;CS9191;CA2252</NoWarn>
+    <CoreLibSource>$(MSBuildThisFileDirectory)../../../../libraries/System.Private.CoreLib/src/System/</CoreLibSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/List.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/Dictionary.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/HashSet.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/HashSetEqualityComparer.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/InsertionBehavior.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/Queue.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/ICollection.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/IComparer.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/IDictionary.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/IEnumerable.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/IEnumerator.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/IEqualityComparer.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/IAlternateEqualityComparer.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/IList.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/IReadOnlyCollection.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/IReadOnlyDictionary.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/IReadOnlyList.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/IReadOnlySet.cs" />
+    <Compile Include="$(CoreLibSource)Collections/Generic/ISet.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../../../libraries/Common/src/System/Obsoletions.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../../../libraries/Common/src/System/Collections/Generic/BitHelper.cs" />
+    <Compile Include="$(CoreLibSource)IEquatable.cs" />
+    <Compile Include="$(CoreLibSource)IComparable.cs" />
+    <Compile Include="$(CoreLibSource)Action.cs" />
+    <Compile Include="$(CoreLibSource)Function.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../../../libraries/System.Collections/src/System/Collections/Generic/Stack.cs" />
+  </ItemGroup>
+</Project>

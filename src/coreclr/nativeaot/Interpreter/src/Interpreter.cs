@@ -34,7 +34,7 @@ namespace NativeAot.Interpreter
         // ---- Calls -----------------------------------------------------------------------------------------------
 
         /// <summary>Runs a method whose arguments are at "fp". The result is written there too.</summary>
-        private static void Run(InterpMethod method, byte* fp, byte* limit)
+        internal static void Run(InterpMethod method, byte* fp, byte* limit)
         {
             if (method.Code == null)
                 method.EnsureCode();
@@ -89,18 +89,45 @@ namespace NativeAot.Interpreter
 
         private static void CallVirtual(InterpMethod declared, byte* args, byte* limit)
         {
-            object target = Unsafe.AsRef<object>(args) ?? throw new NullReferenceException();
-            InterpMethod method = InterpType.OfObject(target).FindOverride(declared) ?? throw new EntryPointNotFoundException(declared.ToString());
-            if (declared.GenericArity != 0)
-                method = method.Instantiate(declared.MethodArgs);
-            if (method.Owner.IsValueType)
-                *(nint*)args += IntPtr.Size;
-            Run(method, args, limit);
+            object self = Unsafe.AsRef<object>(args) ?? throw new NullReferenceException();
+            nint methodTable = RuntimeAccess.MethodTableOf(self);
+            int key = declared.Native->Id;
+            VirtualTarget* target = FindVirtual(methodTable, key);
+            if (target == null)
+            {
+                InterpType type = InterpType.FromMethodTable(methodTable);
+                if (HasLibraryInterface(type, declared.Owner))
+                {
+                    InterpType wrapper = LoadedAssembly.Library.FindType("NativeAot.Interpreter.ArrayInterfaces`1").Instantiate([type.Element]);
+                    wrapper.Load();
+                    object wrapped = RuntimeAccess.NewObject(wrapper.MethodTable);
+                    Invoke(Array.Find(wrapper.Methods, m => m.Name == ".ctor"), wrapped, [self]);
+                    Unsafe.AsRef<object>(args) = wrapped;
+                    CallVirtual(declared, args, limit);
+                    return;
+                }
+                InterpMethod method = type.FindOverride(declared) ?? throw new EntryPointNotFoundException(declared.ToString());
+                if (declared.GenericArity != 0)
+                    method = method.Instantiate(declared.MethodArgs);
+                target = AddVirtual(methodTable, key, method, 0);
+            }
+            *(nint*)args += target->Adjust;
+            Run(Fast.Methods[target->Target->Id], args, limit);
         }
 
         /// <summary>Calls compiled code. "code" is the override to call, or zero for the method itself.</summary>
-        private static void CallHost(HostMethod method, byte* args, nint code)
+        internal static void CallHost(HostMethod method, byte* args, nint code)
         {
+            if (method.DirectShape >= 0)
+            {
+                if (!method.IsStatic && *(nint*)args == 0)
+                    throw new NullReferenceException();
+                if (method.Owner.IsValueType && code == 0 && !method.IsStatic)
+                    *(nint*)args -= IntPtr.Size; // Its code expects a boxed value.
+                CallDirect(method.DirectShape, code == 0 ? method.Code : code, args);
+                Normalize(method.ReturnType.Kind, args);
+                return;
+            }
             if (method.IsNullable)
             {
                 CallNullable(method, args);
@@ -137,9 +164,17 @@ namespace NativeAot.Interpreter
             void* returned = thunk((void*)(code == 0 ? method.Code : code), box == null ? &self : Unsafe.AsPointer(ref box), result, pointers);
             if (box != null)
                 RuntimeAccess.CopyWithBarrier((byte*)self, (byte*)*(nint*)Unsafe.AsPointer(ref box) + IntPtr.Size, method.Owner.Size);
-            switch (method.ReturnType.Kind)
+            if (method.ReturnType.Kind == Kind.ByRef)
+                *(void**)result = returned;
+            else
+                Normalize(method.ReturnType.Kind, result);
+        }
+
+        // Only the low bytes of a small result count, but its slot has to have all of an "int".
+        private static void Normalize(Kind kind, byte* result)
+        {
+            switch (kind)
             {
-                case Kind.ByRef: *(void**)result = returned; break;
                 case Kind.I1: *(int*)result = *(sbyte*)result; break;
                 case Kind.U1: *(int*)result = *result; break;
                 case Kind.I2: *(int*)result = *(short*)result; break;
@@ -179,47 +214,29 @@ namespace NativeAot.Interpreter
         }
 
         /// <summary>A virtual call of a compiled method, which can land in compiled or interpreted code.</summary>
-        internal sealed class HostCallSite
-        {
-            public readonly HostMethod Method;
-            public Target Last;
-
-            public HostCallSite(HostMethod method) => Method = method;
-
-            public sealed class Target
-            {
-                public nint MethodTable, Code;
-                public InterpMethod Interpreted;
-            }
-        }
-
-        private static void CallHostVirtual(HostCallSite site, byte* args, byte* limit)
+        private static void CallHostVirtual(HostMethod declared, byte* args, byte* limit)
         {
             object self = Unsafe.AsRef<object>(args) ?? throw new NullReferenceException();
             nint methodTable = RuntimeAccess.MethodTableOf(self);
-            HostCallSite.Target target = site.Last;
-            if (target == null || target.MethodTable != methodTable)
+            VirtualTarget* target = FindVirtual(methodTable, declared.Key);
+            if (target == null)
             {
-                target = new HostCallSite.Target { MethodTable = methodTable };
                 InterpType type = InterpType.FromMethodTable(methodTable);
-                if (type.IsInterpreted)
-                    target.Interpreted = type.FindOverride(site.Method);
-                if (target.Interpreted == null)
-                    target.Code = site.Method.Resolver == 0 ? site.Method.Code : RuntimeAccess.ResolveVirtual(site.Method, methodTable);
-                site.Last = target;
+                InterpMethod method = type.IsInterpreted ? type.FindOverride(declared) : null;
+                target = AddVirtual(methodTable, declared.Key, method,
+                    method != null ? 0 : declared.Resolver == 0 ? declared.Code : RuntimeAccess.ResolveVirtual(declared, self), declared.CallInfo);
             }
-            if (target.Interpreted is InterpMethod method)
+            if (target->Target != null)
             {
-                if (method.Owner.IsValueType)
-                    *(nint*)args += IntPtr.Size;
-                Run(method, args, limit);
+                *(nint*)args += target->Adjust;
+                Run(Fast.Methods[target->Target->Id], args, limit);
                 return;
             }
-            CallHost(site.Method, args, target.Code);
+            CallHost(declared, args, target->Code);
         }
 
         /// <summary>"constrained. T callvirt" on a value type of the app: calls a box, and copies the changes back.</summary>
-        private static void CallHostConstrained(HostCallSite site, InterpType type, byte* args, byte* limit)
+        private static void CallHostConstrained(HostMethod site, InterpType type, byte* args, byte* limit)
         {
             byte* self = *(byte**)args;
             object box = Box(type, self);
@@ -227,6 +244,17 @@ namespace NativeAot.Interpreter
             CallHostVirtual(site, args, limit);
             if (box != null && !type.IsInterpreted)
                 RuntimeAccess.CopyWithBarrier(self, (byte*)*(nint*)Unsafe.AsPointer(ref box) + IntPtr.Size, type.Size);
+        }
+
+        private static void CallPointer(PointerSignature signature, byte* args, byte* limit)
+        {
+            nint pointer = *(nint*)(args + signature.ArgsSize);
+            if (pointer == 0)
+                throw new NullReferenceException();
+            if (FunctionPointers.Find(pointer) is InterpMethod method)
+                Run(method, args, limit);
+            else
+                CallHost((HostMethod)FunctionPointers.Find(pointer), args, 0);
         }
 
         // ---- Calls from compiled code ----------------------------------------------------------------------------
@@ -239,42 +267,115 @@ namespace NativeAot.Interpreter
         {
             public InterpMethod Method;
             public object Target;
+            public bool PassTarget;     // A static method whose first argument is the target, such as an extension method.
+            public HostMethod Host;     // Instead of "Method": a compiled method in a delegate type of a loaded assembly.
+            public nint HostCode;
+            public NativeMethod* Native;
+            public nint Adjust;
+
+            public Closure() { }
+
+            public Closure(InterpMethod method, object target, bool passTarget)
+            {
+                Method = method;
+                Target = target;
+                PassTarget = passTarget;
+                Native = method.Native;
+                Adjust = !method.IsStatic && method.Owner.IsValueType ? IntPtr.Size : 0;
+            }
         }
 
-        /// <summary>Called by the stubs, with their arguments in 8-byte slots.</summary>
-        internal static void Enter(object self, nint stub, byte* args, void* result)
-        {
-            Objects256 chunk = default;
-            byte* fp = (byte*)(((nint)Unsafe.AsPointer(ref chunk) + 7) & ~7);
-            byte* limit = (byte*)Unsafe.AsPointer(ref chunk) + 256 * IntPtr.Size;
+        /// <summary>The memory of a stub, in words: enough for "this" and 12 parameters on 32-bit targets.</summary>
+        internal const int StubWords = 32;
 
-            InterpMethod method;
-            if (self is Closure closure)
+        /// <summary>
+        /// Called by the stubs, with their arguments in 8-byte slots after one for "this". Returns where the result is.
+        /// </summary>
+        internal static byte* Enter(object self, nint stub, byte* memory)
+        {
+            NativeMethod* method;
+            nint adjust;
+            bool passTarget = false;
+            nint methodTable = RuntimeAccess.MethodTableOf(self);
+            if (methodTable == Fast.ClosureTable)
             {
-                method = closure.Method;
+                Closure closure = Unsafe.As<Closure>(self);
+                method = closure.Native;
                 self = closure.Target;
+                adjust = closure.Adjust;
+                passTarget = closure.PassTarget;
             }
             else
             {
-                method = InterpType.OfObject(self).Stubs[stub];
+                VirtualTarget* target = FindVirtual(methodTable, -stub - 1);
+                if (target == null)
+                    target = AddVirtual(methodTable, -stub - 1, InterpType.FromMethodTable(methodTable).Stubs[stub], 0);
+                method = target->Target;
+                adjust = target->Adjust;
             }
-            byte* arg = fp;
-            if (!method.IsStatic)
+            EntryKind entry = method->Entry;
+            if (entry == EntryKind.None)
             {
-                Unsafe.AsRef<object>(fp) = self;
-                if (method.Owner.IsValueType)
-                    *(nint*)fp += IntPtr.Size;
+                Fast.Methods[method->Id].EnsureCode();
+                entry = method->Entry;
+            }
+            byte* fp = memory + 8;
+            if (passTarget || (entry & EntryKind.HasThis) != 0)
+            {
+                // This is a GC reference in a slot of the stub, which the GC looks at.
+                fp = memory;
+                *(nint*)fp = Unsafe.As<object, nint>(ref self) + adjust;
+            }
+            if ((entry & EntryKind.FitsStub) == 0 || Fast.Mode == 0)
+            {
+                EnterOther(Fast.Methods[method->Id], fp, passTarget);
+                return fp;
+            }
+            byte* zero = fp + method->ZeroStart;
+            for (byte* end = zero + method->ZeroSize; zero < end; zero += 8)
+                *(long*)zero = 0;
+            LoopFast(method, method->Code, fp, memory + (StubWords - 2) * IntPtr.Size);
+            return fp;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void EnterOther(InterpMethod method, byte* args, bool passTarget)
+        {
+            Objects256 chunk = default;
+            byte* fp = (byte*)(((nint)Unsafe.AsPointer(ref chunk) + 7) & ~7);
+            byte* arg = fp, from = args, result = null;
+            if (passTarget || !method.IsStatic)
+            {
+                *(nint*)arg = *(nint*)from;
                 arg += 8;
+                from += 8;
             }
-            foreach (InterpType type in method.Parameters)
+            if (method.ReturnType.IsPassedByReference)
             {
-                int slotSize = (type.Size + 7) & ~7;
-                LoadValue(type, args, arg);
-                args += slotSize;
-                arg += slotSize;
+                result = *(byte**)from;
+                from += 8;
             }
-            Run(method, fp, limit);
-            StoreValue(method.ReturnType, fp, (byte*)result);
+            foreach (InterpType type in method.Parameters.AsSpan(passTarget ? 1 : 0))
+            {
+                LoadValue(type, type.IsPassedByReference ? *(byte**)from : from, arg);
+                from += 8;
+                arg += (type.Size + 7) & ~7;
+            }
+            Run(method, fp, (byte*)Unsafe.AsPointer(ref chunk) + 256 * IntPtr.Size);
+            if (result != null)
+            {
+                StoreValue(method.ReturnType, fp, result);
+            }
+            else if (method.ReturnType.Kind == Kind.Struct)
+            {
+                // It has only one field, and the caller takes that for a whole number.
+                *(long*)args = 0;
+                Buffer.MemoryCopy(fp, args, 8, method.ReturnType.Size);
+            }
+            else if (method.ReturnType.Size != 0)
+            {
+                *(long*)args = *(long*)fp;
+            }
         }
 
         public static object Invoke(InterpMethod method, object self, object[] args)
@@ -326,22 +427,26 @@ namespace NativeAot.Interpreter
                     if (targetType.IsInterpreted && targetType.FindOverride(host) is InterpMethod method)
                         function = method;
                     else
-                        code = RuntimeAccess.ResolveVirtual(host, RuntimeAccess.MethodTableOf(target));
+                        code = RuntimeAccess.ResolveVirtual(host, target);
                 }
                 if (function == host)
                 {
-                    if (type.IsInterpreted)
-                        throw new NotSupportedException($"A delegate of type '{type}' cannot call compiled code yet.");
                     if (!host.IsCallable)
                         throw new MissingMethodException($"The code of '{host}' was trimmed.");
+                    if (type.IsInterpreted)
+                    {
+                        Closure compiled = new Closure { Host = host, HostCode = host.IsVirtual ? code : 0, Target = target, PassTarget = host.IsStatic && target != null };
+                        return RuntimeAccess.NewDelegate(type.MethodTable, StubTable.Any, compiled, isStatic: false, isOpen: false);
+                    }
                     return RuntimeAccess.NewDelegate(type.MethodTable, code, target, host.IsStatic, isOpen: target == null);
                 }
             }
             InterpMethod interpreted = (InterpMethod)function;
             if (isVirtual && interpreted.IsVirtual)
                 interpreted = InterpType.OfObject(target).FindOverride(interpreted);
-            nint stub = type.IsInterpreted ? StubTable.Any : StubTable.Find(interpreted, 0); // Compiled code only sees the base class of a plugin's delegate.
-            return RuntimeAccess.NewDelegate(type.MethodTable, stub, new Closure { Method = interpreted, Target = target }, isStatic: false, isOpen: false);
+            bool passTarget = interpreted.IsStatic && target != null;
+            nint stub = type.IsInterpreted ? StubTable.Any : StubTable.Find(interpreted, 0, passTarget ? 1 : 0); // Compiled code only sees the base class of a plugin's delegate.
+            return RuntimeAccess.NewDelegate(type.MethodTable, stub, new Closure(interpreted, target, passTarget), isStatic: false, isOpen: false);
         }
 
         private static void CallDelegate(object invoke, byte* args, byte* limit)
@@ -349,18 +454,35 @@ namespace NativeAot.Interpreter
             Delegate target = Unsafe.AsRef<Delegate>(args) ?? throw new NullReferenceException();
             if (target.HasSingleTarget && target.Target is Closure closure)
             {
-                // From interpreted code to interpreted code.
+                // From interpreted code to interpreted code, or to compiled code with a delegate type of a loaded assembly.
                 InterpMethod method = closure.Method;
-                if (!method.IsStatic)
+                int size;
+                if (closure.Host is HostMethod compiled)
                 {
                     Unsafe.AsRef<object>(args) = closure.Target;
-                    if (method.Owner.IsValueType)
+                    if (!compiled.IsStatic && compiled.Owner.IsValueType)
                         *(nint*)args += IntPtr.Size;
-                    Run(method, args, limit);
-                    return;
+                    if (!compiled.IsStatic || closure.PassTarget)
+                    {
+                        CallHost(compiled, args, closure.HostCode);
+                        return;
+                    }
+                    CallHost(compiled, args + 8, 0);
+                    size = compiled.ReturnType.Size;
                 }
-                Run(method, args + 8, limit);
-                int size = method.ReturnType.Size;
+                else
+                {
+                    if (!method.IsStatic || closure.PassTarget)
+                    {
+                        Unsafe.AsRef<object>(args) = closure.Target;
+                        if (!method.IsStatic && method.Owner.IsValueType)
+                            *(nint*)args += IntPtr.Size;
+                        Run(method, args, limit);
+                        return;
+                    }
+                    Run(method, args + 8, limit);
+                    size = method.ReturnType.Size;
+                }
                 if (size != 0)
                     Buffer.MemoryCopy(args + 8, args, Math.Max(8, size), Math.Max(8, size));
                 return;
@@ -373,8 +495,6 @@ namespace NativeAot.Interpreter
 
             // A delegate type of a loaded assembly has no compiled "Invoke", so call one target after the other.
             InterpMethod signature = (InterpMethod)invoke;
-            if (target.HasSingleTarget)
-                throw new NotSupportedException($"A delegate of type '{signature.Owner}' cannot call compiled code yet.");
             int argsSize = 8;
             foreach (InterpType parameter in signature.Parameters)
                 argsSize += (parameter.Size + 7) & ~7;
@@ -547,7 +667,7 @@ namespace NativeAot.Interpreter
 
         private static int NullableValueOffset(InterpType type) => Math.Max(1, type.Args[0].Align);
 
-        private static object Box(InterpType type, byte* value)
+        internal static object Box(InterpType type, byte* value)
         {
             if (!type.IsValueType)
                 return Unsafe.AsRef<object>(value);
@@ -592,11 +712,17 @@ namespace NativeAot.Interpreter
             }
         }
 
+        /// <summary>Whether a type is an array of structs of a loaded assembly and has this interface from the library, which the runtime does not know.</summary>
+        private static bool HasLibraryInterface(InterpType type, InterpType interfaceType) =>
+            type.Rank == 1 && interfaceType.IsInterface && interfaceType.GenericDefinition is InterpType definition && definition.Assembly != null &&
+            definition.Assembly == LoadedAssembly.Library && interfaceType.Args.Length == 1 && interfaceType.Args[0] == type.Element;
+
         private static bool IsInstance(object o, InterpType type)
         {
             if (type.IsNullable)
                 type = type.Args[0];
-            return RuntimeAccess.IsAssignable(type.MethodTable, RuntimeAccess.MethodTableOf(o));
+            return RuntimeAccess.IsAssignable(type.MethodTable, RuntimeAccess.MethodTableOf(o)) ||
+                (type.IsInterface && o is Array && HasLibraryInterface(InterpType.OfObject(o), type));
         }
 
         private static void ThrowInvalidCast(object o, InterpType type) =>
@@ -610,6 +736,32 @@ namespace NativeAot.Interpreter
             else
                 Unsafe.AsRef<object>(to) = value;
         }
+
+        private static void LoadHostStaticAddress(InterpField field, byte* to)
+        {
+            // Nothing can write to the field through this, so the address of a copy is as good.
+            object box = field.Host.GetValue(null);
+            if (field.Type.IsValueType)
+            {
+                Unsafe.AsRef<object>(to) = box;
+                *(nint*)to += IntPtr.Size;
+            }
+            else
+            {
+                object[] holder = [box];
+                *(void**)to = Unsafe.AsPointer(ref holder[0]);
+            }
+        }
+
+        /// <summary>Makes the exception for something that the translator could not resolve, when the code gets there.</summary>
+        private static Exception Fail(Exception e) => e switch
+        {
+            MissingFieldException => new MissingFieldException(e.Message),
+            MissingMethodException => new MissingMethodException(e.Message),
+            TypeLoadException => new TypeLoadException(e.Message),
+            NotSupportedException => new NotSupportedException(e.Message),
+            _ => new InvalidProgramException(e.Message, e),
+        };
 
         private static void StoreHostStatic(InterpField field, byte* from) =>
             field.Host.SetValue(null, field.Type.IsValueType ? Box(field.Type, from) : Unsafe.AsRef<object>(from));
@@ -723,5 +875,42 @@ namespace NativeAot.Interpreter
     {
         public object Method;
         public bool IsVirtual;
+    }
+
+    /// <summary>The signature of a "calli". The pointer comes after the arguments.</summary>
+    internal sealed class PointerSignature
+    {
+        public InterpType ReturnType;
+        public int ArgsSize;
+    }
+
+    /// <summary>
+    /// The values of pointers to interpreted methods. There is no code that they could point to, so only interpreted
+    /// code can call them.
+    /// </summary>
+    internal static unsafe class FunctionPointers
+    {
+        private static readonly System.Collections.Generic.Dictionary<object, nint> s_pointers = new();
+        private static readonly System.Collections.Generic.Dictionary<nint, object> s_methods = new();
+
+        public static nint Get(object method)
+        {
+            lock (s_pointers)
+            {
+                if (!s_pointers.TryGetValue(method, out nint pointer))
+                {
+                    pointer = method is HostMethod { IsCallable: true } host ? host.Code : (nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed(8);
+                    s_pointers.Add(method, pointer);
+                    s_methods[pointer] = method;
+                }
+                return pointer;
+            }
+        }
+
+        public static object Find(nint pointer)
+        {
+            lock (s_pointers)
+                return s_methods.TryGetValue(pointer, out object method) ? method : throw new NotSupportedException("Interpreted code cannot call a function pointer from compiled code.");
+        }
     }
 }

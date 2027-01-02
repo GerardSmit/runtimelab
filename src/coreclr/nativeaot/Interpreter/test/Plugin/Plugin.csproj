@@ -1,4 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Optimize>true</Optimize></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../Contracts/Contracts.csproj" Private="false" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Contracts/Contracts.csproj" Private="false" />
+    <!-- Random functions, which the app also has as compiled code, to compare the results. -->
+    <Compile Remove="*.cs" />
+    <Compile Include="Small.cs" Condition="'$(Variant)' == 'Small'" />
+    <Compile Include="Plugin.cs;Random.g.cs" Condition="'$(Variant)' != 'Small'" />
+  </ItemGroup>
+  <Target Name="MakeRandomFunctions" BeforeTargets="BeforeBuild;CoreCompile" Inputs="../gen-random.py" Outputs="Random.g.cs">
+    <Exec Command="python ../gen-random.py 1 150 4-9 Random.g.cs" />
+  </Target>
 </Project>

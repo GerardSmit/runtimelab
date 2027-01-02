@@ -14,9 +14,17 @@ using (Stream stream = typeof(Program).Assembly.GetManifestResourceStream("plugi
     image = new byte[stream.Length];
     stream.ReadExactly(image);
 }
+#if !SMALL
+// Generic types for the structs of the plugin.
+using (Stream stream = typeof(Program).Assembly.GetManifestResourceStream("library")!)
+{
+    byte[] library = new byte[stream.Length];
+    stream.ReadExactly(library);
+    LoadedAssembly.Load(library);
+}
+#endif
 #if SMALL
 // For the size: the same with one call of interpreted code.
-InterpreterStubs.Add<int, int>();
 Console.WriteLine("Hello, World! " + LoadedAssembly.Load(image).CreateDelegate<Func<int, int>>("Plugins.Basics", "Fib")(10));
 #else
 return App.Run(image, args);
@@ -60,30 +68,6 @@ internal sealed class App : IHost
         if (!ok)
             s_failures++;
         Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {name}: {actual}" + (ok ? "" : $" (expected {expected})"));
-    }
-
-    private static void AddStubs()
-    {
-        InterpreterStubs.Add<int>();
-        InterpreterStubs.Add<int, int>();
-        InterpreterStubs.Add<int, int, int>();
-        InterpreterStubs.AddVoid();
-        InterpreterStubs.AddVoid<int>();
-        InterpreterStubs.Add<float, float>();
-        InterpreterStubs.Add<double, int>();
-        if (IntPtr.Size == 8)
-        {
-            // On 32-bit targets these are the same as "int".
-            InterpreterStubs.Add<nint>();
-            InterpreterStubs.AddVoid<nint>();
-            InterpreterStubs.Add<int, nint>();
-            InterpreterStubs.Add<nint, int>();
-            InterpreterStubs.Add<nint, nint>();
-            InterpreterStubs.Add<nint, int, nint>();
-        }
-
-        // Type instantiations over value types have to be in the app.
-        GC.KeepAlive(new Func<int, string, string>((i, s) => s + i));
     }
 
     private static int Loop(int count)
@@ -131,6 +115,7 @@ internal sealed class App : IHost
         return total;
     }
 
+    private static readonly int s_rounds = int.Parse(Environment.GetEnvironmentVariable("ROUNDS") ?? "12");
     private static void Time<T>(string name, Func<int, T> compiled, Func<int, T> interpreted, int n)
     {
         double Best(Func<int, T> f, int size, out T result)
@@ -151,8 +136,130 @@ internal sealed class App : IHost
 
     public static int Run(byte[] image, string[] args)
     {
-        AddStubs();
         LoadedAssembly plugin = LoadedAssembly.Load(image);
+        if (args.Length != 0 && args[0].StartsWith("loop="))
+        {
+            LoadedAssembly.SetLoop(int.Parse(args[0].AsSpan(5)));
+            args = args[1..];
+        }
+#if THREADS
+        if (args.Length == 1 && args[0] == "gcstress")
+        {
+            Func<int, int> Get(string type, string name) => plugin.CreateDelegate<Func<int, int>>("Plugins." + type, name);
+            Func<int, int> loop = Get("Basics", "Loop"), sort = Get("Bench", "Sort"), objects = Get("Bench", "Objects"), virt = Get("Bench", "Virtual"), fib = Get("Basics", "Fib");
+            (int, int, int, int, int) right = (loop(2_000_000), sort(20_000), objects(20_000), virt(50_000), fib(20));
+            for (int mode = 0; mode < 3; mode++)
+            {
+                LoadedAssembly.SetLoop(mode);
+                bool stop = false, ok = true;
+                int rounds = 0;
+                Thread worker = new Thread(() =>
+                {
+                    while (!Volatile.Read(ref stop))
+                    {
+                        ok &= (loop(2_000_000), sort(20_000), objects(20_000), virt(50_000), fib(20)) == right;
+                        rounds++;
+                    }
+                });
+                worker.Start();
+                double longest = 0;
+                int collections = 0;
+                for (Stopwatch time = Stopwatch.StartNew(); time.ElapsedMilliseconds < 3000; collections++)
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    GC.Collect(collections % 3);
+                    longest = Math.Max(longest, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                    Thread.Sleep(1);
+                }
+                Volatile.Write(ref stop, true);
+                worker.Join();
+                Console.WriteLine($"mode {mode}: {(ok ? "ok" : "WRONG RESULTS")}, {rounds} rounds, {collections} collections, the longest took {longest:F2} ms");
+            }
+            return 0;
+        }
+#endif
+        if (args.Length == 2 && args[0] == "random")
+        {
+            // The results of a file made with gen-random.py, to compare with those of another runtime.
+            LoadedAssembly other = LoadedAssembly.Load(System.IO.File.ReadAllBytes(args[1]));
+            var run = other.CreateDelegate<Func<int, int, int, long>>("Plugins.RandomFunctions", "Run");
+            System.Text.StringBuilder text = new();
+            for (int n = 0; ; n++)
+                foreach ((int a, int b) in new[] { (0, 0), (1, 2), (-7, 300), (123456, -98765), (int.MinValue, -1) })
+                {
+                    string result;
+                    try { result = run(n, a, b).ToString(); }
+                    catch (Exception e) { result = e.GetType().Name; }
+                    if (result == "-123456789")
+                    {
+                        Console.Write(text.ToString());
+                        return 0;
+                    }
+                    text.Append($"F{n}({a}, {b}) {result}\n");
+                }
+        }
+        if (args.Length == 1 && args[0] == "random")
+        {
+            var run = plugin.CreateDelegate<Func<int, int, int, long>>("Plugins.RandomFunctions", "Run");
+            int wrong = 0, runs = 0;
+            (int, int)[] inputs = { (0, 0), (1, 2), (-7, 300), (123456, -98765), (int.MinValue, -1) };
+            for (int mode = 0; mode < 3; mode++)
+            {
+                LoadedAssembly.SetLoop(mode);
+                for (int n = 0; n < Plugins.RandomFunctions.Count; n++)
+                    foreach ((int a, int b) in inputs)
+                    {
+                        string Result(Func<int, int, int, long> f)
+                        {
+                            try { return f(n, a, b).ToString(); }
+                            catch (Exception e) { return e.GetType().Name; }
+                        }
+                        string wanted = Result(Plugins.RandomFunctions.Run), actual = Result(run);
+                        runs++;
+                        if (wanted != actual && ++wrong <= 12)
+                            Console.WriteLine($"mode {mode}: F{n}({a}, {b}) gives {actual} instead of {wanted}");
+                    }
+            }
+            Console.WriteLine($"random: {runs} runs, {wrong} wrong");
+            return wrong == 0 ? 0 : 1;
+        }
+        if (args.Length != 0 && args[0] == "compare")
+        {
+            string[] names = { "C#", "C switch", "C goto" };
+            Func<int, int> Get(string type, string name) => plugin.CreateDelegate<Func<int, int>>("Plugins." + type, name);
+            Func<int, double> mandel = plugin.CreateDelegate<Func<int, double>>("Plugins.Basics", "Mandel");
+            Func<int, int, int> add = plugin.CreateDelegate<Func<int, int, int>>("Plugins.Basics", "Add");
+            (string, int, Func<int, int>)[] tests =
+            {
+                ("loop", 2_000_000, Get("Basics", "Loop")), ("primes", 500_000, Get("Basics", "Primes")), ("fib", 24, Get("Basics", "Fib")), ("mandel", 100, n => (int)mandel(n)),
+                ("sort", 50_000, Get("Bench", "Sort")), ("objects", 200_000, Get("Bench", "Objects")), ("virtual", 500_000, Get("Bench", "Virtual")), ("host", 200_000, Get("Bench", "Host")),
+                ("calls in", 300_000, n => { int sum = 0; for (int i = 0; i < n; i++) sum = add(sum, i); return sum; }),
+            };
+            Console.WriteLine("ms       " + string.Concat(names.Select(n => $"{n,13}")));
+            // "compare <test> <mode> <rounds>": only that one, for a profiler.
+            int onlyMode = args.Length > 2 ? int.Parse(args[2]) : -1, rounds = args.Length > 3 ? int.Parse(args[3]) : s_rounds;
+            foreach ((string name, int n, Func<int, int> f) in tests)
+            {
+                if (args.Length > 1 && args[1] != name.Replace(" ", ""))
+                    continue;
+                // The variants take turns, so that a busy moment of the computer does not count against one of them.
+                double[] best = new double[names.Length];
+                int[] results = new int[names.Length];
+                Array.Fill(best, double.MaxValue);
+                for (int round = 0; round < rounds; round++)
+                    for (int mode = 0; mode < names.Length; mode++)
+                    {
+                        if (onlyMode >= 0 && mode != onlyMode)
+                            continue;
+                        LoadedAssembly.SetLoop(mode);
+                        long start = Stopwatch.GetTimestamp();
+                        results[mode] = f(n);
+                        best[mode] = Math.Min(best[mode], Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                    }
+                Console.WriteLine($"{name,-9}" + string.Concat(best.Select(b => $"{b,13:F2}")) + (onlyMode >= 0 || results.All(r => r == results[0]) ? "" : " DIFFERENT RESULTS"));
+            }
+            return 0;
+        }
         if (args.Length == 1 && args[0] == "bench")
         {
             Func<int, int> Get(string name) => plugin.CreateDelegate<Func<int, int>>("Plugins.Basics", name);
@@ -172,7 +279,7 @@ internal sealed class App : IHost
             {
                 ("PluginList", "3,2,1"), ("LinqOnPluginTypes", "1,2,3"), ("LinqToArray", "3"), ("Iterator", "0,1,4,9"), ("Interpolated", "n=5 f=1.5 s=x"),
                 ("StringSwitch", "two"), ("Record", "Point { X = 1, Y = 2, Sum = 3 } True 3"), ("RecordStruct", "True"), ("Async", "7"), ("DictionaryOfPlugin", "b2"),
-                ("DictionaryLoop", "a=1,b=2,"), ("PluginDelegate", "9"), ("Multicast", "2"), ("StructList", "5"), ("EnumToString", "Fast"), ("GenericConstraint", "4"),
+                ("DictionaryLoop", "a=1,b=2,"), ("PluginDelegate", "9"), ("Multicast", "2"), ("StructList", "5"), ("StructLoop", "570 True 4"), ("StructKeys", "bFalse1a3b"), ("StructGC", "0"), ("StructNullable", "False 8"), ("StructTuple", "12"), ("StructDelegate", "11"), ("EnumToString", "Fast"), ("GenericConstraint", "4"),
                 ("DefaultInterface", "hi x"), ("TypeName", "Node"), ("SpanSum", "6"), ("Lock", "1"), ("DecimalMath", "3.5"), ("ExceptionText", "True"),
                 ("Tuples", "1b"), ("StringBuilder", "a1"), ("Ranges", "bc"), ("Goto", "10"), ("Nullable", "5 True"), ("Arrays2D", "7"), ("Cast", "65 A -1 255"),
             })
@@ -183,6 +290,25 @@ internal sealed class App : IHost
         s_filter = args.Length == 1 ? args[0] : null;
 
         // 1. Static methods.
+        Check("throwing calls", () => plugin.Invoke("Plugins.Bench", "Throwing", 9), 3333333);
+        Check("no allocations", () =>
+        {
+            Func<int, int> steady = plugin.CreateDelegate<Func<int, int>>("Plugins.Bench", "Steady");
+            Func<int, int, int> add = plugin.CreateDelegate<Func<int, int, int>>("Plugins.Basics", "Add");
+            long Allocated(int n)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                steady(n);
+                for (int i = 0; i < n; i++)
+                    add(i, n);
+                return GC.GetAllocatedBytesForCurrentThread() - before;
+            }
+            Allocated(10);
+            Allocated(10);
+            long few = Allocated(10), many = Allocated(2010), fewer = Allocated(10);
+            Console.WriteLine($"allocated: {few} {many} {fewer}");
+            return many - few;
+        }, 0L);
         Check("add", () => plugin.Invoke("Plugins.Basics", "Add", 2, 3), 5);
         Check("loop", () => plugin.Invoke("Plugins.Basics", "Loop", 1000), Loop(1000));
         Check("primes", () => plugin.Invoke("Plugins.Basics", "Primes", 1000), 168);

@@ -171,6 +171,84 @@ namespace NativeAot.Interpreter
             WriteFields(view, writableData, dispatchMap.Count == 0 ? 0 : CreateDispatchMap(dispatchMap));
         }
 
+        /// <summary>
+        /// Makes the type of an array of interpreted value types. The app has no template for it. It does not have the
+        /// generic interfaces: see "Interpreter.HasLibraryInterface".
+        /// </summary>
+        public static nint CreateArray(InterpType element)
+        {
+            if (element.Size > ushort.MaxValue)
+                throw new TypeLoadException($"'{element}' is too large for an array.");
+            // An array of pointers has no generic interfaces either.
+            MethodTableView template = new MethodTableView(RuntimeAccess.MethodTableOf(new void*[1]));
+            List<(int Skip, int Count)> runs = new(); // The words without references, then those with them.
+            if (element.Kind == Kind.Struct && element.GCMap is bool[] map)
+            {
+                for (int i = 0; i < map.Length;)
+                {
+                    int start = i;
+                    while (i < map.Length && !map[i])
+                        i++;
+                    int first = i;
+                    while (i < map.Length && map[i])
+                        i++;
+                    runs.Add((first - start, i - first));
+                }
+            }
+            int leading = 0;
+            if (runs.Count != 0)
+            {
+                leading = runs[0].Skip;
+                int trailing = runs[^1].Count == 0 ? runs[^1].Skip : 0;
+                if (trailing != 0)
+                    runs.RemoveAt(runs.Count - 1);
+                // The GC goes over the elements without a break, so what comes after the last reference is the end of
+                // one element and the start of the next.
+                for (int i = 0; i < runs.Count; i++)
+                    runs[i] = (i + 1 < runs.Count ? runs[i + 1].Skip : trailing + leading, runs[i].Count);
+            }
+
+            int descriptorSize = runs.Count == 0 ? 0 : (2 + runs.Count) * IntPtr.Size;
+            int vtableSlots = template.Raw->VtableSlots, interfaces = template.Raw->Interfaces;
+            int size = ((descriptorSize + 7) & ~7) + sizeof(MethodTableView.Header) + IntPtr.Size * (vtableSlots + interfaces + 6);
+            byte* memory = (byte*)NativeMemory.AlignedAlloc((nuint)size, 16);
+            NativeMemory.Clear(memory, (nuint)size);
+            nint result = (nint)(memory + ((descriptorSize + 7) & ~7));
+            MethodTableView view = new MethodTableView(result);
+            *view.Raw = *template.Raw;
+            view.Raw->Flags = (template.Raw->Flags & ~(0xFFFFu | MethodTableView.HasDispatchMap | MethodTableView.HasPointers)) | MethodTableView.IsDynamic |
+                (uint)element.Size | (runs.Count == 0 ? 0 : MethodTableView.HasPointers);
+            view.Raw->Related = element.MethodTable;
+            view.Raw->HashCode = s_nextHashCode += 0x9E3779B1;
+            for (int i = 0; i < vtableSlots; i++)
+                view.Vtable[i] = template.Vtable[i];
+            for (int i = 0; i < interfaces; i++)
+                view.InterfaceMap[i] = template.InterfaceMap[i];
+            WriteFields(view, (nint)NativeMemory.AllocZeroed(8), 0);
+
+            if (runs.Count != 0)
+            {
+                nint* descriptor = (nint*)result;
+                *--descriptor = -runs.Count;
+                *--descriptor = (2 + leading) * IntPtr.Size;
+                foreach ((int skip, int count) in runs)
+                {
+                    byte* run = (byte*)--descriptor;
+                    if (IntPtr.Size == 4)
+                    {
+                        ((ushort*)run)[0] = (ushort)count;
+                        ((ushort*)run)[1] = (ushort)(skip * IntPtr.Size);
+                    }
+                    else
+                    {
+                        ((uint*)run)[0] = (uint)count;
+                        ((uint*)run)[1] = (uint)(skip * IntPtr.Size);
+                    }
+                }
+            }
+            return result;
+        }
+
         private static MethodTableView ParentOf(InterpType type) =>
             new MethodTableView(type.Base == null ? typeof(object).TypeHandle.Value : type.Base.MethodTable);
 

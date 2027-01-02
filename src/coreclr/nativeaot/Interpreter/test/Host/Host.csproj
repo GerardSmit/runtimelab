@@ -9,6 +9,7 @@
     <!-- Test: the tests. For the size: Hello (no interpreter), Referenced (the same with a reference to it), Small (one
          call of interpreted code), Framework (the same, with the methods of Keep.xml for plugins). -->
     <Variant Condition="'$(Variant)' == ''">Test</Variant>
+    <AllLoops Condition="'$(Variant)' == 'Test'">true</AllLoops>
     <WithInterpreter Condition="'$(Variant)' != 'Hello' and '$(Variant)' != 'Referenced'">true</WithInterpreter>
     <DefineConstants Condition="'$(WithInterpreter)' != 'true'">$(DefineConstants);HELLO</DefineConstants>
     <DefineConstants Condition="'$(Variant)' == 'Small' or '$(Variant)' == 'Framework'">$(DefineConstants);SMALL</DefineConstants>
@@ -16,25 +17,34 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Contracts/Contracts.csproj" />
-    <ProjectReference Include="../../src/NativeAot.Interpreter.csproj" Condition="'$(Variant)' != 'Hello'" />
+    <ProjectReference Include="../../src/NativeAot.Interpreter.csproj" AdditionalProperties="AllLoops=$(AllLoops)" Condition="'$(Variant)' != 'Hello'" />
     <ProjectReference Include="../Plugin/Plugin.csproj" ReferenceOutputAssembly="false" OutputItemType="PluginImage" Condition="'$(WithInterpreter)' == 'true'" />
   </ItemGroup>
-  <ItemGroup Condition="'$(WithInterpreter)' == 'true'">
-    <TrimmerRootAssembly Include="Contracts" Condition="'$(Variant)' == 'Test'" />
-    <ProjectReference Include="../../keep/Keep.csproj" ReferenceOutputAssembly="false" OutputItemType="KeepTool" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained" />
+  <ItemGroup Condition="'$(Variant)' == 'Test'">
+    <Compile Include="../Plugin/Random.g.cs" />
   </ItemGroup>
-  <ItemGroup>
-    <!-- Without this, the compiler takes the types of the app for all types that there are, and calls virtual
-         methods directly if none of them overrides it. -->
-    <IlcArg Include="--noscan" Condition="'$(OpenWorld)' == 'true'" />
+  <PropertyGroup>
+    <LoopTarget Condition="'$(RuntimeIdentifier)' == 'wasi-wasm'">wasi</LoopTarget>
+    <LoopTarget Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">browser</LoopTarget>
+    <LoopTarget Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(WasmEnableThreads)' == 'true'">threads</LoopTarget>
+    <LoopTarget Condition="'$(RuntimeIdentifier)' == 'win-x64'">x64</LoopTarget>
+    <LoopTarget Condition="'$(AllLoops)' == 'true'">$(LoopTarget)-all</LoopTarget>
+    <LoopExt>.o</LoopExt>
+    <LoopExt Condition="'$(RuntimeIdentifier)' == 'win-x64'">.obj</LoopExt>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(WithInterpreter)' == 'true'">
+    <DirectPInvoke Include="interploop" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/interploop$(LoopExt)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Variant)' == 'Test'">
+    <ProjectReference Include="../../library/NativeAot.Interpreter.Library.csproj" ReferenceOutputAssembly="false" OutputItemType="LibraryImage" />
   </ItemGroup>
   <!-- The test carries the plugin as a resource: the compiler never looks into it. -->
   <Target Name="EmbedPlugin" AfterTargets="ResolveProjectReferences" Condition="'$(WithInterpreter)' == 'true'">
     <ItemGroup>
       <EmbeddedResource Include="@(PluginImage)" LogicalName="plugin" />
-      <RdXmlFile Include="$(IntermediateOutputPath)keep.rd.xml" Condition="'$(Variant)' != 'Small'" />
+      <EmbeddedResource Include="@(LibraryImage)" LogicalName="library" />
+      <IlcArg Include="@(PluginImage->'--plugin:%(FullPath)');@(LibraryImage->'--plugin:%(FullPath)')" />
     </ItemGroup>
-    <!-- Keeps what the plugin uses of the app. -->
-    <Exec Command="&quot;$(NetCoreTargetingPackRoot)/../dotnet&quot; exec &quot;@(KeepTool)&quot; &quot;$(IntermediateOutputPath)keep.rd.xml&quot; &quot;@(PluginImage)&quot; -r &quot;$(BaseOutputPath)../Contracts/$(Configuration)/$(TargetFramework)/Contracts.dll&quot;" Condition="'$(Variant)' != 'Small'" />
   </Target>
 </Project>

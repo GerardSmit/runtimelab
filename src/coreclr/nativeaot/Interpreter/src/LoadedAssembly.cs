@@ -20,6 +20,12 @@ namespace NativeAot.Interpreter
         private static readonly Dictionary<string, LoadedAssembly> s_assemblies = new();
         private static readonly Dictionary<string, Type> s_hostTypes = new();
 
+        /// <summary>
+        /// Generic types and methods for structs of loaded assemblies, which compiled generic code cannot use. Null if
+        /// the app did not load it.
+        /// </summary>
+        internal static LoadedAssembly Library { get; private set; }
+
         internal readonly MetadataReader Reader;
         internal readonly PEReader Image;
         internal readonly SignatureDecoder Signatures;
@@ -39,11 +45,20 @@ namespace NativeAot.Interpreter
 
         public string Name { get; }
 
+#if ALL_LOOPS
+        public static void SetLoop(int mode) => Interpreter.Fast.SetMode(mode);
+#endif
+
         public static LoadedAssembly Load(byte[] image)
         {
+            Interpreter.Fast.Initialize();
             LoadedAssembly assembly = new LoadedAssembly(image);
             lock (InterpType.Lock)
+            {
                 s_assemblies[assembly.Name] = assembly;
+                if (assembly.Name == "NativeAot.Interpreter.Library")
+                    Library = assembly;
+            }
             return assembly;
         }
 
@@ -75,6 +90,8 @@ namespace NativeAot.Interpreter
             type.Load();
             return Array.Find(type.Methods, m => m.Name == methodName) ?? throw new MissingMethodException(typeName, methodName);
         }
+
+        internal InterpType FindTypeOrNull(string name) => _typesByName.TryGetValue(name, out TypeDefinitionHandle handle) ? GetDefinition(handle) : null;
 
         internal InterpType FindType(string name) =>
             _typesByName.TryGetValue(name, out TypeDefinitionHandle handle) ? GetDefinition(handle) : throw new TypeLoadException($"'{name}' is not in '{Name}'.");
@@ -153,7 +170,7 @@ namespace NativeAot.Interpreter
             return InterpType.FromHost(FindHostType(name, assemblyName));
         }
 
-        private static Type FindHostType(string name, string assemblyName)
+        internal static Type FindHostType(string name, string assemblyName, bool canFail = false)
         {
             string key = name + ", " + assemblyName;
             lock (s_hostTypes)
@@ -164,6 +181,8 @@ namespace NativeAot.Interpreter
                 if (type == null)
                     foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
                         type ??= assembly.GetType(name);
+                if (type == null && canFail)
+                    return null;
                 if (type == null)
                     throw new TypeLoadException($"The app does not have the type '{key}'. Keep it from being trimmed to use it from a loaded assembly.");
                 s_hostTypes.Add(key, type);
@@ -179,12 +198,15 @@ namespace NativeAot.Interpreter
                 case HandleKind.MethodSpecification:
                 {
                     MethodSpecification specification = Reader.GetMethodSpecification((MethodSpecificationHandle)handle);
+                    if (AsyncCall.TryCreate(this, specification, context) is AsyncCall async)
+                        return async;
                     InterpType[] args = [.. specification.DecodeSignature(Signatures, context)];
+                    if (FindInLibrary(specification.Method, args) is InterpMethod replacement)
+                        return replacement.Instantiate(args);
                     object generic = ResolveMethod(specification.Method, context);
                     if (generic is InterpMethod interpreted)
                         return interpreted.Instantiate(args);
-                    MethodInfo host = (MethodInfo)((HostMethod)generic).Method;
-                    return HostMethod.Get(host.MakeGenericMethod(Array.ConvertAll(args, a => a.Erase().Host)), ((HostMethod)generic).Owner);
+                    return HostMethod.Instantiate((HostMethod)generic, args);
                 }
 
                 case HandleKind.MethodDefinition:
@@ -210,6 +232,28 @@ namespace NativeAot.Interpreter
                 }
             }
             throw new BadImageFormatException();
+        }
+
+        /// <summary>
+        /// Finds the replacement of a generic method of the app, such as "Array.IndexOf", if it is used with a struct
+        /// of a loaded assembly. The library has those in a class of the same name.
+        /// </summary>
+        private InterpMethod FindInLibrary(EntityHandle handle, InterpType[] args)
+        {
+            if (Library == null || handle.Kind != HandleKind.MemberReference || !Array.Exists(args, a => a.IsLoadedStruct))
+                return null;
+            MemberReference reference = Reader.GetMemberReference((MemberReferenceHandle)handle);
+            if (reference.Parent.Kind != HandleKind.TypeReference)
+                return null;
+            string className = Reader.GetString(Reader.GetTypeReference((TypeReferenceHandle)reference.Parent).Name);
+            InterpType type = Library.FindTypeOrNull("NativeAot.Interpreter.Methods." + className);
+            if (type == null)
+                return null;
+            type.Load();
+            MethodSignature<InterpType> signature = reference.DecodeMethodSignature(Signatures, default(GenericContext));
+            string name = Reader.GetString(reference.Name);
+            return Array.Find(type.Methods, m => m.Name == name && m.GenericArity == args.Length && m.ReturnType == signature.ReturnType &&
+                signature.ParameterTypes.AsSpan().SequenceEqual(m.Parameters));
         }
 
         private object FindInterpreted(InterpType owner, string name, MemberReference reference)
@@ -348,7 +392,15 @@ namespace NativeAot.Interpreter
         });
 
         public InterpType GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => _assembly.GetDefinition(handle);
-        public InterpType GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) => _assembly.ResolveType(handle, default);
+        public InterpType GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
+        {
+            // These only mark a signature, as "init" does. The app does not need to have them.
+            string name = _assembly.GetTypeName(handle);
+            if (name.StartsWith("System.Runtime.CompilerServices.Is", StringComparison.Ordinal) && LoadedAssembly.FindHostType(name, null, canFail: true) == null)
+                return InterpType.FromHost(typeof(void));
+            return _assembly.ResolveType(handle, default);
+        }
+
         public InterpType GetTypeFromSpecification(MetadataReader reader, GenericContext context, TypeSpecificationHandle handle, byte rawTypeKind) => _assembly.ResolveType(handle, context);
         public InterpType GetSZArrayType(InterpType element) => element.MakeArray(1);
         public InterpType GetArrayType(InterpType element, ArrayShape shape) => element.MakeArray(-shape.Rank);
@@ -356,7 +408,7 @@ namespace NativeAot.Interpreter
         public InterpType GetPointerType(InterpType element) => element.MakePointer();
         public InterpType GetPinnedType(InterpType element) => element;
         public InterpType GetModifiedType(InterpType modifier, InterpType type, bool isRequired) => type;
-        public InterpType GetFunctionPointerType(MethodSignature<InterpType> signature) => InterpType.FromHost(typeof(nint));
+        public InterpType GetFunctionPointerType(MethodSignature<InterpType> signature) => InterpType.FromHost(typeof(void)).MakePointer();
         public InterpType GetGenericInstantiation(InterpType type, ImmutableArray<InterpType> args) => type.Instantiate([.. args]);
         public InterpType GetGenericMethodParameter(GenericContext context, int index) =>
             index < context.MethodArgs.Length ? context.MethodArgs[index] : MethodParameter(index);

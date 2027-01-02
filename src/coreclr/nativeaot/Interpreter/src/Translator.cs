@@ -25,13 +25,15 @@ namespace NativeAot.Interpreter
             public int Alias;           // The local that it is a copy of, or -1. The copy is made when it is needed.
             public bool IsConst;
             public int Const;
+            public bool IsWide;         // A constant of 64 bits.
+            public long Bits;
             public int AddressOf;       // The address of this frame offset, or -1.
             public object Token;        // What "ldftn" or "ldtoken" pushed.
         }
 
         private readonly InterpMethod _method;
-        private readonly LoadedAssembly _assembly;
-        private readonly GenericContext _context;
+        private LoadedAssembly _assembly;
+        private GenericContext _context;
         private readonly List<int> _code = new();
         private readonly List<object> _data = new();
         private readonly List<Entry> _stack = new();
@@ -47,11 +49,20 @@ namespace NativeAot.Interpreter
         private int _stackBase, _frameSize, _regionSlot;
         private int _lastResult = -1;   // Where the last instruction has its result operand.
         private int _offset;            // The IL offset of the current instruction.
+        private int _next;              // The IL offset after the branch.
         private InterpType _constrained;
+        private int _lastStart = -1;    // The last instruction, if the next one can become one with it.
+        private int _addStart = -1;     // The last addition, which can become one with the branch at the end of a loop.
+        private bool _isLeaf = true;
+        private bool _isFieldNext;      // The next instruction is "ldfld".
+
+        // The method whose IL is being read: an inlined one or "_method".
+        private InterpMethod _current;
+        private int _inlineDepth, _inlineArgs = -1;
 
         public Translator(InterpMethod method)
         {
-            _method = method;
+            _method = _current = method;
             _assembly = method.Assembly;
             _context = method.Context;
         }
@@ -114,6 +125,9 @@ namespace NativeAot.Interpreter
                 }
             }
             _method.ZeroSize = offset - _method.ZeroStart;
+            // Where a fast loop remembers the caller. The result is at the start of the frame, so this comes after it.
+            _method.LinkOffset = Math.Max(offset, Align8(_method.ReturnType.Size));
+            offset = _method.LinkOffset + 24;
             _stackBase = _frameSize = offset;
 
             byte[] il = body.GetILBytes();
@@ -128,7 +142,20 @@ namespace NativeAot.Interpreter
                     _offset = reader.Offset;
                     StartInstruction(ref reachable);
                     _codeAt[_offset] = _code.Count;
-                    reachable = Instruction(ref reader, reachable);
+                    int next = _offset;
+                    try
+                    {
+                        reachable = Instruction(ref reader, reachable);
+                    }
+                    catch (Exception e) when (e is not (OutOfMemoryException or InsufficientExecutionStackException))
+                    {
+                        // Something that is not in the app or not supported. The code can still run if it does not get here.
+                        Emit(Op.Fail, Data(e));
+                        _constrained = null;
+                        reachable = false;
+                        reader.Offset = next;
+                        Skip(ref reader);
+                    }
                 }
             }
             _codeAt[il.Length] = _code.Count;
@@ -145,13 +172,38 @@ namespace NativeAot.Interpreter
             }
 
             _method.ArgOffsets = _argOffsets;
-            _method.Data = _data.ToArray();
+            // The fast loop reads this without the GC knowing.
+            _method.Data = GC.AllocateArray<object>(Math.Max(1, _data.Count), pinned: true);
+            _data.CopyTo(_method.Data);
+            _method.IsLeaf = _isLeaf;
             _method.Clauses = _clauses.Length == 0 ? null : _clauses;
             _method.RegionSlot = _regionSlot;
             _method.FrameSize = Math.Max(_frameSize, Align8(_method.ReturnType.Size)) + 16;
             int* code = (int*)NativeMemory.Alloc((nuint)_code.Count, sizeof(int));
             _code.CopyTo(new Span<int>(code, _code.Count));
+            if (Interpreter.s_dump)
+                Dump(code, _code.Count);
             _method.Code = code; // Last: other threads look at this to see whether the method is ready.
+        }
+
+        private void Dump(int* code, int count)
+        {
+            System.Text.StringBuilder text = new();
+            text.Append($"## {_method}\n");
+            HashSet<int> targets = new();
+            foreach ((int at, int target) in _fixups)
+                targets.Add(code[at]);
+            for (int i = 0; i < count;)
+            {
+                Op op = (Op)code[i];
+                int length = op == Op.Switch ? 2 + code[i + 2] : Interpreter.s_lengths[(int)op];
+                text.Append(targets.Contains(i) ? $"L{i,-4}" : $" {i,-4}").Append(op.ToString());
+                for (int j = 1; j <= length; j++)
+                    text.Append(' ').Append(code[i + j]);
+                text.Append('\n');
+                i += length + 1;
+            }
+            Console.Error.Write(text.ToString());
         }
 
         private static int[] Place(InterpType[] types, ref int offset)
@@ -213,10 +265,30 @@ namespace NativeAot.Interpreter
             }
         }
 
+        private static byte Peek(BlobReader reader, int offset)
+        {
+            reader.Offset += offset;
+            return reader.ReadByte();
+        }
+
         private static ILOpCode ReadOpCode(ref BlobReader reader)
         {
             int value = reader.ReadByte();
             return (ILOpCode)(value == 0xFE ? 0xFE00 | reader.ReadByte() : value);
+        }
+
+        private static void Skip(ref BlobReader reader)
+        {
+            ILOpCode op = ReadOpCode(ref reader);
+            if (op == ILOpCode.Switch)
+            {
+                int count = reader.ReadInt32();
+                reader.Offset += 4 * count;
+            }
+            else
+            {
+                reader.Offset += op.IsBranch() ? op.GetBranchOperandSize() : OperandSize(op);
+            }
         }
 
         private static int OperandSize(ILOpCode op) => op switch
@@ -244,7 +316,7 @@ namespace NativeAot.Interpreter
                 Flush();
                 SaveLabel(_offset);
             }
-            _lastResult = -1;
+            _lastResult = _lastStart = -1;
 
             bool isHandler = false;
             foreach (Clause clause in _clauses)
@@ -307,12 +379,12 @@ namespace NativeAot.Interpreter
         {
             if (entry.Alias >= 0)
                 return entry.Alias;
-            if (entry.IsConst)
-            {
+            if (entry.IsWide)
+                EmitLong(entry.Offset, entry.Bits);
+            else if (entry.IsConst && !Is32(entry.Kind))
+                EmitLong(entry.Offset, entry.Const);
+            else if (entry.IsConst)
                 Emit(Op.Ldc4, entry.Offset, entry.Const);
-                if (!Is32(entry.Kind))
-                    Emit(Op.ConvI4I8, entry.Offset, entry.Offset);
-            }
             else if (entry.AddressOf >= 0)
                 Emit(Op.LdFrameA, entry.Offset, entry.AddressOf);
             return entry.Offset;
@@ -326,7 +398,7 @@ namespace NativeAot.Interpreter
             if (from != entry.Offset)
                 EmitMove(entry.Kind, entry.Type, entry.Offset, from);
             entry.Alias = entry.AddressOf = -1;
-            entry.IsConst = false;
+            entry.IsConst = entry.IsWide = false;
             _stack[index] = entry;
             _lastResult = -1;
         }
@@ -341,10 +413,56 @@ namespace NativeAot.Interpreter
 
         private void Emit(Op op, params ReadOnlySpan<int> operands)
         {
+            if (op is Op.Call or Op.CallVirt or Op.CallHostVirt or Op.CallHostConstrained or Op.CallDelegate)
+                _isLeaf = false;
+            if (_lastStart >= 0 && TryFuse(op, operands))
+                return;
+            _lastStart = _code.Count;
+            if (op is Op.AddI4 or Op.AddI4Imm)
+                _addStart = _lastStart;
             _code.Add((int)op);
             _lastResult = _code.Count;
             foreach (int operand in operands)
                 _code.Add(operand);
+        }
+
+        /// <summary>
+        /// Makes one instruction of the last one and this one, if this one is the only one to use the result of the
+        /// last one. That saves the jump between them and the trip through the frame.
+        /// </summary>
+        private bool TryFuse(Op op, ReadOnlySpan<int> operands)
+        {
+            Op first = (Op)_code[_lastStart];
+            int length = Interpreter.s_lengths[(int)first];
+            if (length == 0)
+                return false;
+            int value = _code[_lastStart + 1];
+            if (value < _stackBase)
+                return false;
+            for (int i = 0; i < Math.Min(3, operands.Length); i++)
+            {
+                if (operands[i] != value)
+                    continue;
+                Op both = Interpreter.Fuse(first, op, i + 1);
+                if (both == Op.Invalid)
+                    continue;
+                bool isOverwritten = Interpreter.HasResult(op) && operands[0] == value;
+                for (int j = Interpreter.HasResult(op) ? 1 : 0; j < operands.Length; j++)
+                    if (j != i && operands[j] == value)
+                        return false;
+                foreach (Entry entry in _stack)
+                    if (entry.Alias == value || (entry.Offset == value && entry.Alias < 0 && !entry.IsConst && !entry.IsWide && entry.AddressOf < 0 && !isOverwritten))
+                        return false;
+                _code[_lastStart] = (int)both;
+                _code.RemoveAt(_lastStart + 1);
+                _lastResult = _code.Count;
+                for (int j = 0; j < operands.Length; j++)
+                    if (j != i)
+                        _code.Add(operands[j]);
+                _lastStart = -1;
+                return true;
+            }
+            return false;
         }
 
         private void EmitMove(Kind kind, InterpType type, int to, int from)
@@ -371,6 +489,7 @@ namespace NativeAot.Interpreter
         {
             _fixups.Add((_code.Count, target));
             _code.Add(0);
+            _lastStart = -1;
         }
 
         // ---- Instructions ----------------------------------------------------------------------------------------
@@ -382,15 +501,15 @@ namespace NativeAot.Interpreter
             if (!reachable)
             {
                 // Dead code. Its stack is not known, so skip it.
-                if (op == ILOpCode.Switch)
-                    reader.Offset += 4 * reader.ReadInt32();
-                else
-                    reader.Offset += op.IsBranch() ? op.GetBranchOperandSize() : OperandSize(op);
+                reader.Offset = _offset;
+                Skip(ref reader);
                 return false;
             }
             if (_clauses.Length != 0 && IsRegionStart(_offset))
                 EmitRegion(_offset);
 
+            // Then a struct does not have to be copied.
+            _isFieldNext = !_isTarget[reader.Offset + OperandSize(op)] && reader.RemainingBytes > OperandSize(op) && Peek(reader, OperandSize(op)) == (byte)ILOpCode.Ldfld;
             switch (op)
             {
                 case ILOpCode.Nop or ILOpCode.Break or ILOpCode.Volatile or ILOpCode.Tail or ILOpCode.Readonly: return true;
@@ -413,30 +532,19 @@ namespace NativeAot.Interpreter
                 case ILOpCode.Ldloca_s: PushAddressOf(_localOffsets[reader.ReadByte()]); return true;
                 case ILOpCode.Ldloca: PushAddressOf(_localOffsets[reader.ReadUInt16()]); return true;
 
-                case ILOpCode.Ldnull: EmitLong(Push(Kind.Ref, null), 0); return true;
-                case >= ILOpCode.Ldc_i4_m1 and <= ILOpCode.Ldc_i4_8: PushConst(op - ILOpCode.Ldc_i4_0); return true;
+                case ILOpCode.Ldnull: PushWide(Kind.Ref, 0); return true;
+                case >= ILOpCode.Ldc_i4_m1 and <= ILOpCode.Ldc_i4_8: PushConst((int)op - (int)ILOpCode.Ldc_i4_0); return true;
                 case ILOpCode.Ldc_i4_s: PushConst(reader.ReadSByte()); return true;
                 case ILOpCode.Ldc_i4: PushConst(reader.ReadInt32()); return true;
-                case ILOpCode.Ldc_i8: EmitLong(Push(Kind.I8, null), reader.ReadInt64()); return true;
+                case ILOpCode.Ldc_i8: PushWide(Kind.I8, reader.ReadInt64()); return true;
                 case ILOpCode.Ldc_r4: Emit(Op.Ldc4, Push(Kind.R4, null), BitConverter.SingleToInt32Bits(reader.ReadSingle())); return true;
-                case ILOpCode.Ldc_r8: EmitLong(Push(Kind.R8, null), BitConverter.DoubleToInt64Bits(reader.ReadDouble())); return true;
+                case ILOpCode.Ldc_r8: PushWide(Kind.R8, BitConverter.DoubleToInt64Bits(reader.ReadDouble())); return true;
                 case ILOpCode.Ldstr: { string s = _assembly.GetString(reader.ReadInt32()); Emit(Op.LdData, Push(Kind.Ref, InterpType.FromHost(typeof(string))), Data(s)); return true; }
 
                 case ILOpCode.Dup:
                 {
                     Entry top = _stack[^1];
-                    if (top.Alias < 0 && !top.IsConst && top.AddressOf < 0)
-                    {
-                        int to = Push(top.Kind, top.Type);
-                        EmitMove(top.Kind, top.Type, to, top.Offset);
-                        _lastResult = -1;
-                    }
-                    else
-                    {
-                        top.Offset = Top;
-                        _stack.Add(top);
-                        _frameSize = Math.Max(_frameSize, Top);
-                    }
+                    PushCopy(top);
                     return true;
                 }
                 case ILOpCode.Pop: Pop(); return true;
@@ -444,13 +552,13 @@ namespace NativeAot.Interpreter
                 case ILOpCode.Add: Binary(Op.AddI4); return true;
                 case ILOpCode.Sub: Binary(Op.SubI4); return true;
                 case ILOpCode.Mul: Binary(Op.MulI4); return true;
-                case ILOpCode.Div: Binary(Op.DivI4); return true;
-                case ILOpCode.Rem: Binary(Op.RemI4); return true;
+                case ILOpCode.Div: Binary(Op.DivI4, _stack[^1].Const is not (0 or -1) ? Op.DivI4Imm : 0); return true;
+                case ILOpCode.Rem: Binary(Op.RemI4, _stack[^1].Const is not (0 or -1) ? Op.RemI4Imm : 0); return true;
                 case ILOpCode.Div_un: BinaryInt(Op.DivUnI4, Op.DivUnI8); return true;
                 case ILOpCode.Rem_un: BinaryInt(Op.RemUnI4, Op.RemUnI8); return true;
                 case ILOpCode.And: BinaryInt(Op.AndI4, Op.AndI8, Op.AndI4Imm); return true;
-                case ILOpCode.Or: BinaryInt(Op.OrI4, Op.OrI8); return true;
-                case ILOpCode.Xor: BinaryInt(Op.XorI4, Op.XorI8); return true;
+                case ILOpCode.Or: BinaryInt(Op.OrI4, Op.OrI8, Op.OrI4Imm); return true;
+                case ILOpCode.Xor: BinaryInt(Op.XorI4, Op.XorI8, Op.XorI4Imm); return true;
                 case ILOpCode.Add_ovf: BinaryInt(Op.AddOvfI4, Op.AddOvfI8); return true;
                 case ILOpCode.Add_ovf_un: BinaryInt(Op.AddOvfUnI4, Op.AddOvfUnI8); return true;
                 case ILOpCode.Sub_ovf: BinaryInt(Op.SubOvfI4, Op.SubOvfI8); return true;
@@ -459,7 +567,7 @@ namespace NativeAot.Interpreter
                 case ILOpCode.Mul_ovf_un: BinaryInt(Op.MulOvfUnI4, Op.MulOvfUnI8); return true;
                 case ILOpCode.Shl: Shift(Op.ShlI4, Op.ShlI8, Op.ShlI4Imm); return true;
                 case ILOpCode.Shr: Shift(Op.ShrI4, Op.ShrI8, Op.ShrI4Imm); return true;
-                case ILOpCode.Shr_un: Shift(Op.ShrUnI4, Op.ShrUnI8, 0); return true;
+                case ILOpCode.Shr_un: Shift(Op.ShrUnI4, Op.ShrUnI8, Op.ShrUnI4Imm); return true;
                 case ILOpCode.Neg: { Entry a = Pop(); int from = Use(a); Emit(a.Kind switch { Kind.R4 => Op.NegR4, Kind.R8 => Op.NegR8, _ => Is32(a.Kind) ? Op.NegI4 : Op.NegI8 }, Push(a.Kind, null), from); return true; }
                 case ILOpCode.Not: { Entry a = Pop(); int from = Use(a); Emit(Is32(a.Kind) ? Op.NotI4 : Op.NotI8, Push(a.Kind, null), from); return true; }
 
@@ -578,8 +686,8 @@ namespace NativeAot.Interpreter
                 case ILOpCode.Ldsflda: LoadStaticAddress(ReadField(ref reader)); return true;
                 case ILOpCode.Stsfld: StoreStatic(ReadField(ref reader)); return true;
 
-                case ILOpCode.Newarr: { InterpType type = ReadType(ref reader).MakeArray(1); int length = Use(Pop()); Emit(Op.NewArray, Push(type), Data(type), length); return true; }
-                case ILOpCode.Ldlen: { int array = Use(Pop()); Emit(Op.LdLen, Push(Kind.I, null), array); if (!s_is32Bit) { int top = _stack[^1].Offset; Emit(Op.ConvI4I8, top, top); } return true; }
+                case ILOpCode.Newarr: { InterpType type = ReadType(ref reader).MakeArray(1); int length = Use(Pop()); EmitNewArray(Push(type), type, length); return true; }
+                case ILOpCode.Ldlen: { int from = Use(Pop()); Emit(Op.LdLen, Push(Kind.I4, null), from); return true; } // Never negative, so it can become an I8 later.
                 case ILOpCode.Ldelem_i1: LoadElement(Kind.I1, null); return true;
                 case ILOpCode.Ldelem_u1: LoadElement(Kind.U1, null); return true;
                 case ILOpCode.Ldelem_i2: LoadElement(Kind.I2, null); return true;
@@ -609,11 +717,11 @@ namespace NativeAot.Interpreter
                     return true;
                 }
 
-                case ILOpCode.Box: { InterpType type = ReadType(ref reader); if (type.IsValueType) { int from = Use(Pop()); Emit(Op.Box, Push(Kind.Ref, type), from, Data(type)); } return true; }
+                case ILOpCode.Box: { InterpType type = ReadType(ref reader); if (type.IsValueType) { int from = Use(Pop()); EmitBox(Push(Kind.Ref, type), from, type); } return true; }
                 case ILOpCode.Unbox: { InterpType type = ReadType(ref reader); int from = Materialized(Pop()); Emit(Op.Unbox, Push(Kind.ByRef, type), from, Data(type)); return true; }
-                case ILOpCode.Unbox_any: { InterpType type = ReadType(ref reader); int from = Use(Pop()); Emit(Op.UnboxAny, Push(type), from, Data(type)); return true; }
-                case ILOpCode.Isinst: { InterpType type = ReadType(ref reader); int from = Use(Pop()); Emit(Op.IsInst, Push(Kind.Ref, type), from, Data(type)); return true; }
-                case ILOpCode.Castclass: { InterpType type = ReadType(ref reader); int from = Use(Pop()); Emit(Op.CastClass, Push(Kind.Ref, type), from, Data(type)); return true; }
+                case ILOpCode.Unbox_any: { InterpType type = ReadType(ref reader); int from = Use(Pop()); EmitUnboxAny(Push(type), from, type); return true; }
+                case ILOpCode.Isinst: { InterpType type = ReadType(ref reader); int from = Use(Pop()); EmitCast(Op.IsInst, Push(Kind.Ref, type), from, type); return true; }
+                case ILOpCode.Castclass: { InterpType type = ReadType(ref reader); int from = Use(Pop()); EmitCast(Op.CastClass, Push(Kind.Ref, type), from, type); return true; }
 
                 case ILOpCode.Ldtoken:
                 {
@@ -638,7 +746,7 @@ namespace NativeAot.Interpreter
                 case ILOpCode.Ldftn:
                 {
                     object method = ReadMethod(ref reader);
-                    EmitAddress(Push(Kind.I, null), 0);
+                    EmitAddress(Push(Kind.I, null), FunctionPointers.Get(method));
                     SetToken(new FunctionReference { Method = method });
                     return true;
                 }
@@ -651,6 +759,21 @@ namespace NativeAot.Interpreter
                     return true;
                 }
 
+                case ILOpCode.Calli:
+                {
+                    StandaloneSignatureHandle handle = (StandaloneSignatureHandle)MetadataTokens.EntityHandle(reader.ReadInt32());
+                    MethodSignature<InterpType> signature = _assembly.Reader.GetStandaloneSignature(handle).DecodeMethodSignature(_assembly.Signatures, _context);
+                    if (signature.Header.CallingConvention is not (SignatureCallingConvention.Default or SignatureCallingConvention.VarArgs))
+                        throw new NotSupportedException("The interpreter cannot call native function pointers.");
+                    InterpType[] parameters = [.. signature.ParameterTypes, InterpType.FromHost(typeof(nint))];
+                    int start = PrepareArguments(parameters, signature.Header.IsInstance);
+                    int size = signature.Header.IsInstance ? 8 : 0;
+                    foreach (InterpType parameter in signature.ParameterTypes)
+                        size += Align8(parameter.Size);
+                    Emit(Op.CallPointer, start, Data(new PointerSignature { ReturnType = signature.ReturnType, ArgsSize = size }));
+                    PushResult(signature.ReturnType);
+                    return true;
+                }
                 case ILOpCode.Call: Call(ReadMethod(ref reader), false); return true;
                 case ILOpCode.Callvirt: Call(ReadMethod(ref reader), true); return true;
                 case ILOpCode.Newobj: NewObject(ReadMethod(ref reader)); return true;
@@ -690,22 +813,50 @@ namespace NativeAot.Interpreter
         private object ReadMethod(ref BlobReader reader) => _assembly.ResolveMethod(MetadataTokens.EntityHandle(reader.ReadInt32()), _context);
         private InterpField ReadField(ref BlobReader reader) => _assembly.ResolveField(MetadataTokens.EntityHandle(reader.ReadInt32()), _context);
 
-        private static int ReadTarget(ref BlobReader reader, ILOpCode op)
+        private int ReadTarget(ref BlobReader reader, ILOpCode op)
         {
             int delta = op.GetBranchOperandSize() == 1 ? reader.ReadSByte() : reader.ReadInt32();
-            return reader.Offset + delta;
+            _next = reader.Offset;
+            return _next + delta;
         }
 
         // ---- Loads and stores ------------------------------------------------------------------------------------
 
-        private void LoadArg(int index) => LoadFrame(_args[index], _argOffsets[index], _argAddressed[index]);
+        private void LoadArg(int index)
+        {
+            if (_inlineArgs >= 0 && !_argAddressed[index])
+                PushCopy(_stack[_inlineArgs + index]);
+            else
+                LoadFrame(_args[index], _argOffsets[index], _argAddressed[index]);
+        }
+
+        /// <summary>Pushes a value that is on the stack already. What is above a value never outlives it, so the copy can wait.</summary>
+        private void PushCopy(Entry entry)
+        {
+            if (entry.Alias < 0 && !entry.IsConst && !entry.IsWide && entry.AddressOf < 0)
+                entry.Alias = entry.Offset;
+            entry.Offset = Top;
+            _stack.Add(entry);
+            _frameSize = Math.Max(_frameSize, Top);
+        }
+
+        private void PushWide(Kind kind, long bits)
+        {
+            Push(kind, null);
+            Entry entry = Pop();
+            entry.IsWide = true;
+            entry.Bits = bits;
+            _stack.Add(entry);
+        }
+
         private void LoadLocal(int index) => LoadFrame(_locals[index], _localOffsets[index], _localAddressed[index]);
 
         private void LoadFrame(InterpType type, int from, bool isAddressed)
         {
             int to = Push(type);
-            if (!isAddressed)
+            if (!isAddressed || (type.Kind == Kind.Struct && _isFieldNext))
             {
+                // The copy is only made if something writes to the local while this is on the stack.
                 Entry entry = Pop();
                 entry.Alias = from;
                 _stack.Add(entry);
@@ -797,6 +948,12 @@ namespace NativeAot.Interpreter
             if (value.IsConst && type.Kind != Kind.Struct && Is32(StackKind(type.Kind)) && (!IsSmall(type.Kind) || Fits(value.Const, type.Kind)))
             {
                 Emit(Op.Ldc4, to, value.Const);
+                _lastResult = -1;
+                return;
+            }
+            if (value.IsWide && StackKind(type.Kind) == value.Kind)
+            {
+                EmitLong(to, value.Bits);
                 _lastResult = -1;
                 return;
             }
@@ -922,13 +1079,13 @@ namespace NativeAot.Interpreter
 
         private void EmitInitClass(InterpType type)
         {
-            if (type.IsInterpreted && type != _method.Owner)
+            if (type.IsInterpreted && type != _current.Owner)
             {
                 type.Load();
                 if (!type.CctorDone)
                     Emit(Op.InitClass, Data(type));
             }
-            else if (type == _method.Owner && !type.CctorDone && _method.IsStatic && _method.Name != ".cctor")
+            else if (type == _current.Owner && !type.CctorDone && _current.IsStatic && _current.Name != ".cctor")
             {
                 Emit(Op.InitClass, Data(type));
             }
@@ -945,17 +1102,40 @@ namespace NativeAot.Interpreter
             if (field.Type.Kind == Kind.Ref)
             {
                 EmitInitClass(field.Owner);
-                Emit(Op.LdStaticRef, Push(field.Type), Data(field.Owner.StaticRefs), field.StaticIndex);
+                EmitAbsolute(s_is32Bit ? Op.LdAbs4 : Op.LdAbs8, AddressOfReference(field), Push(field.Type));
+                return;
+            }
+            if (field.StaticAddress != 0 && !IsSmall(field.Type.Kind) && field.Type.Kind != Kind.Struct)
+            {
+                EmitInitClass(field.Owner);
+                EmitAbsolute(Is32(StackKind(field.Type.Kind)) ? Op.LdAbs4 : Op.LdAbs8, field.StaticAddress, Push(field.Type));
                 return;
             }
             LoadStaticAddress(field);
             LoadField(Pop(), field.Type, 0);
         }
 
+        // The array is pinned.
+        private static nint AddressOfReference(InterpField field) => (nint)Unsafe.AsPointer(ref field.Owner.StaticRefs[field.StaticIndex]);
+
+        private void EmitAbsolute(Op op, nint address, int slot)
+        {
+            int low = (int)address, high = (int)((long)address >> 32);
+            if (op is Op.LdAbs4 or Op.LdAbs8)
+                Emit(op, slot, low, high);
+            else
+                Emit(op, low, high, slot);
+        }
+
         private void LoadStaticAddress(InterpField field)
         {
             if (field.Host != null)
-                throw new NotSupportedException($"The address of the static field '{field.Owner}.{field.Name}' of the app is not supported yet.");
+            {
+                if (!field.Host.IsInitOnly)
+                    throw new NotSupportedException($"Interpreted code cannot use the address of the static field '{field.Owner}.{field.Name}' of the app.");
+                Emit(Op.LdHostStaticA, Push(Kind.ByRef, null), Data(field));
+                return;
+            }
             EmitInitClass(field.Owner);
             if (field.StaticAddress != 0)
             {
@@ -963,13 +1143,13 @@ namespace NativeAot.Interpreter
             }
             else if (field.Type.Kind == Kind.Ref)
             {
-                Emit(Op.LdStaticRefA, Push(Kind.ByRef, null), Data(field.Owner.StaticRefs), field.StaticIndex);
+                EmitAddress(Push(Kind.ByRef, null), AddressOfReference(field));
             }
             else
             {
                 field.Owner.InitializeStaticStructs();
                 int to = Push(Kind.ByRef, null);
-                Emit(Op.LdStaticRef, to, Data(field.Owner.StaticRefs), field.StaticIndex);
+                EmitAbsolute(s_is32Bit ? Op.LdAbs4 : Op.LdAbs8, AddressOfReference(field), to);
                 Emit(Op.LdFldA, to, to, IntPtr.Size);
             }
         }
@@ -987,7 +1167,13 @@ namespace NativeAot.Interpreter
             int from = UseAs(value, field.Type);
             if (field.Type.Kind == Kind.Ref)
             {
-                Emit(Op.StStaticRef, Data(field.Owner.StaticRefs), field.StaticIndex, from);
+                EmitAbsolute(Op.StAbsRef, AddressOfReference(field), from);
+                _lastResult = -1;
+                return;
+            }
+            if (field.StaticAddress != 0 && !IsSmall(field.Type.Kind) && field.Type.Kind != Kind.Struct)
+            {
+                EmitAbsolute(Is32(StackKind(field.Type.Kind)) ? Op.StAbs4 : Op.StAbs8, field.StaticAddress, from);
                 _lastResult = -1;
                 return;
             }
@@ -995,7 +1181,7 @@ namespace NativeAot.Interpreter
             LoadStaticAddress(field);
             Entry address = Pop();
             Pop();
-            value.IsConst = false;
+            value.IsConst = value.IsWide = false;
             value.AddressOf = -1;
             value.Alias = from == value.Offset ? -1 : from;
             if (IsSmall(field.Type.Kind) || field.Type.Kind is Kind.R4 or Kind.R8 or Kind.I or Kind.U)
@@ -1008,10 +1194,33 @@ namespace NativeAot.Interpreter
 
         // ---- Arithmetic ------------------------------------------------------------------------------------------
 
-        private void Binary(Op op)
+        private void Binary(Op op, Op immediate = 0)
         {
             Entry b = Pop(), a = Pop();
             Kind kind = ResultKind(a.Kind, b.Kind);
+            if (op is Op.AddI4 or Op.MulI4 && (a.IsConst || a.IsWide) && !b.IsConst && !b.IsWide)
+                (a, b) = (b, a);
+            if (kind == Kind.R8 && a.Kind == b.Kind && (a.IsWide || b.IsWide) && op != Op.RemI4)
+            {
+                // Two constants are not worth the trouble: the C# compiler computes those.
+                Op constant = op switch
+                {
+                    Op.AddI4 => Op.AddR8K,
+                    Op.SubI4 => b.IsWide ? Op.SubR8K : Op.RSubR8K,
+                    Op.MulI4 => Op.MulR8K,
+                    _ => b.IsWide ? Op.DivR8K : Op.RDivR8K,
+                };
+                int operand = Use(b.IsWide ? a : b);
+                long bits = b.IsWide ? b.Bits : a.Bits;
+                Emit(constant, Push(kind, null), operand, (int)bits, (int)(bits >> 32));
+                return;
+            }
+            if (immediate != 0 && b.IsConst && Is32(kind))
+            {
+                int dividend = Use(a);
+                Emit(immediate, Push(kind, null), dividend, b.Const);
+                return;
+            }
             if (kind is Kind.R4 or Kind.R8)
             {
                 int fa = ToFloat(a, kind), fb = ToFloat(b, kind);
@@ -1056,6 +1265,8 @@ namespace NativeAot.Interpreter
         {
             Entry b = Pop(), a = Pop();
             Kind kind = ResultKind(a.Kind, b.Kind);
+            if (immediate != 0 && a.IsConst && !b.IsConst)
+                (a, b) = (b, a); // "And", "or" and "xor".
             if (immediate != 0 && b.IsConst && Is32(kind))
             {
                 int from = Use(a);
@@ -1110,9 +1321,17 @@ namespace NativeAot.Interpreter
             if (a.Kind is Kind.R4 or Kind.R8)
             {
                 Kind kind = ResultKind(a.Kind, b.Kind);
-                int fa = ToFloat(a, kind), fb = ToFloat(b, kind);
-                Emit(kind == Kind.R4 ? r4 : r4 + (Op.AddR8 - Op.AddR4), a.Offset, fa, fb);
-                Emit(floatSense ? Op.BrTrueI4 : Op.BrFalseI4, a.Offset);
+                // For each type the branches are in this order, each followed by the one for the opposite.
+                int index = 2 * (r4 switch { Op.CeqR4 => 0, Op.CgtR4 => 1, Op.CltR4 => 2, Op.CgtUnR4 => 3, _ => 4 }) + (floatSense ? 0 : 1);
+                if (b.IsWide && kind == Kind.R8 && a.Kind == Kind.R8)
+                {
+                    Emit(Op.BrCeqR8K + index, Use(a), (int)b.Bits, (int)(b.Bits >> 32));
+                }
+                else
+                {
+                    int fa = ToFloat(a, kind), fb = ToFloat(b, kind);
+                    Emit((kind == Kind.R4 ? Op.BrCeqR4 : Op.BrCeqR8) + index, fa, fb);
+                }
             }
             else
             {
@@ -1129,6 +1348,53 @@ namespace NativeAot.Interpreter
             }
             EmitTarget(target);
             _lastResult = -1;
+            if (target <= _offset)
+                EndLoop(i4);
+        }
+
+        /// <summary>
+        /// Makes one instruction of "i += n; if (i &lt; count) goto start". The first round of the loop jumps to the
+        /// comparison, so that stays there too.
+        /// </summary>
+        private void EndLoop(Op i4)
+        {
+            int compare = _code.Count - 4, add = compare - 4;
+            if (add < 0 || _addStart != add || _inlineArgs >= 0)
+                return;
+            int local = _code[add + 1];
+            if (_code[add + 2] != local && (_code[add] != (int)Op.AddI4 || _code[add + 3] != local))
+                return;
+            if (_code[compare + 1] != local || ((Op)_code[compare] != i4 && (Op)_code[compare] != i4 + 1))
+                return;
+            bool isConst = (Op)_code[compare] == i4 + 1;
+            int step = _code[add + 2] == local ? _code[add + 3] : _code[add + 2];
+            Op both = i4 switch
+            {
+                Op.BltI4 => Op.AddBltI4,
+                Op.BleI4 => Op.AddBleI4,
+                Op.BgtI4 => Op.AddBgtI4,
+                Op.BgeI4 => Op.AddBgeI4,
+                Op.BneI4 => Op.AddBneI4,
+                _ => Op.Invalid,
+            };
+            if ((Op)_code[add] == Op.AddI4)
+                both = i4 switch { Op.BltI4 => Op.AddVBltI4, Op.BleI4 => Op.AddVBleI4, _ => Op.Invalid };
+            if (both == Op.Invalid)
+                return;
+            int[] old = [.. _code[compare..]];
+            int target = _fixups[^1].IL;
+            _fixups.RemoveAt(_fixups.Count - 1);
+            _code.RemoveRange(add, 8);
+            _code.Add((int)(isConst ? both + 1 : both));
+            _code.AddRange([local, step, old[2]]);
+            EmitTarget(target);
+            EmitTarget(_next);
+            for (int i = 0; i <= _offset; i++)
+                if (_codeAt[i] == compare)
+                    _codeAt[i] = _code.Count;
+            _code.AddRange([old[0], old[1], old[2]]);
+            EmitTarget(target);
+            _addStart = -1;
         }
 
         private void BranchIf(int target, bool sense)
@@ -1193,6 +1459,11 @@ namespace NativeAot.Interpreter
                 _ => to,
             };
             Kind from = value.Kind is Kind.R4 or Kind.R8 ? value.Kind : Is32(value.Kind) ? Kind.I4 : Kind.I8;
+            if (value.IsConst && from == Kind.I4 && !isChecked && !isUnsigned && width is Kind.I8 or Kind.U8 or Kind.R8 && value.IsConst)
+            {
+                PushWide(to, width switch { Kind.I8 => value.Const, Kind.U8 => (uint)value.Const, _ => BitConverter.DoubleToInt64Bits(value.Const) });
+                return true;
+            }
             int source = Use(value);
             InterpType type = IsSmall(to) ? KindType(to) : null;
 
@@ -1241,7 +1512,7 @@ namespace NativeAot.Interpreter
                         _stack.Add(value);
                         return true;
                     }
-                    value.IsConst = false;
+                    value.IsConst = value.IsWide = false;
                     value.AddressOf = -1;
                     _stack.Add(value);
                     break;
@@ -1309,6 +1580,7 @@ namespace NativeAot.Interpreter
             int count = parameters.Length + (hasThis ? 1 : 0);
             int first = _stack.Count - count;
             int start = count == 0 ? Top : _stack[first].Offset;
+            CopyAliases(first);
             for (int i = 0; i < count; i++)
             {
                 int index = first + i;
@@ -1330,6 +1602,14 @@ namespace NativeAot.Interpreter
             return start;
         }
 
+        // A conversion changes a value in its slot, so the copies of it that are still to be made have to come first.
+        private void CopyAliases(int first)
+        {
+            for (int i = first; i < _stack.Count; i++)
+                if (_stack[i].Alias >= _stack[first].Offset)
+                    Materialize(i);
+        }
+
         private void PushResult(InterpType type)
         {
             if (type.Kind != Kind.Void)
@@ -1347,6 +1627,14 @@ namespace NativeAot.Interpreter
             if (method is ArrayMethod arrayMethod)
             {
                 CallArray(arrayMethod);
+                return;
+            }
+            if (method is AsyncCall async)
+            {
+                InterpType[] references = new InterpType[async.ArgumentCount];
+                Array.Fill(references, InterpType.FromHost(typeof(nint)));
+                Emit(Op.CallAsync, PrepareArguments(references, true), Data(async));
+                PushResult(InterpType.FromHost(typeof(void)));
                 return;
             }
             if (method is HostMethod host)
@@ -1384,12 +1672,17 @@ namespace NativeAot.Interpreter
                     BoxSelf(self, constrained);
                 }
             }
+            if (isDirect && TryInline(target, isVirtual))
+                return;
             int args = PrepareArguments(target.Parameters, !target.IsStatic);
             if (target.IsStatic)
                 EmitInitClass(target.Owner);
             if (isDirect && isVirtual)
                 Emit(Op.LdFldA, Top, args, 0); // A null check.
-            Emit(isDirect ? Op.Call : Op.CallVirt, args, Data(target));
+            if (isDirect)
+                Emit(Op.Call, args, Data(target), target.Native->Id);
+            else
+                Emit(Op.CallVirt, args, Data(target), target.Native->Id);
             PushResult(target.ReturnType);
         }
 
@@ -1413,7 +1706,7 @@ namespace NativeAot.Interpreter
                 case Kind.I2 or Kind.U2: Emit(Op.LdFldU2, temp, slot, 0); break;
                 default: Emit(Is32(StackKind(type.Kind)) ? Op.LdFld4 : Op.LdFld8, temp, slot, 0); break;
             }
-            Emit(Op.Box, slot, temp, Data(type));
+            EmitBox(slot, temp, type);
         }
 
         private void CallDelegate(object invoke, InterpType[] parameters, InterpType returnType)
@@ -1434,7 +1727,7 @@ namespace NativeAot.Interpreter
                 return;
             }
 
-            bool dispatch = isVirtual && method.IsVirtual;
+            bool dispatch = isVirtual && method.IsVirtual && !method.Method.IsFinal && method.Owner.Host?.IsSealed != true;
             if (constrained != null)
             {
                 int self = _stack.Count - 1 - method.Parameters.Length;
@@ -1450,23 +1743,64 @@ namespace NativeAot.Interpreter
                         if (constrained.FindOverride(method) is InterpMethod target)
                         {
                             int direct = PrepareArguments(target.Parameters, true);
-                            Emit(Op.Call, direct, Data(target));
+                            Emit(Op.Call, direct, Data(target), target.Native->Id);
                             PushResult(target.ReturnType);
                             return;
                         }
                     }
+                    if (!constrained.IsInterpreted && FindUnboxedCode(constrained, method) is nint code and not 0)
+                    {
+                        int unboxed = PrepareArguments(method.Parameters, true);
+                        Emit(Op.LdFldA, unboxed, unboxed, -IntPtr.Size);
+                        _isLeaf = false;
+                        Emit(Op.CallDirect, unboxed, Data(method), method.CallInfo, (int)code, (int)((long)code >> 32));
+                        PushResult(method.ReturnType);
+                        return;
+                    }
                     int args = PrepareArguments(method.Parameters, true);
-                    Emit(Op.CallHostConstrained, args, Data(new Interpreter.HostCallSite(method)), Data(constrained));
+                    Emit(Op.CallHostConstrained, args, Data(method), Data(constrained));
                     PushResult(method.ReturnType);
                     return;
                 }
             }
             int start = PrepareArguments(method.Parameters, !method.IsStatic);
             if (dispatch)
-                Emit(Op.CallHostVirt, start, Data(new Interpreter.HostCallSite(method)));
+                Emit(Op.CallHostVirt, start, Data(method), method.Key);
             else
-                Emit(Op.CallHost, start, Data(method));
+                EmitCallHost(start, method);
             PushResult(method.ReturnType);
+        }
+
+        /// <summary>
+        /// Finds the code that a virtual or interface call runs for a compiled value type, if that needs no box. Such
+        /// code expects one, but only skips its header. Zero if the method is not the type's own.
+        /// </summary>
+        private static nint FindUnboxedCode(InterpType type, HostMethod declared)
+        {
+            if (declared.DirectShape < 0 || declared.Resolver == 0 || declared.Method.IsGenericMethod || type.IsEnum || type.IsNullable || Array.Exists(type.Args, a => a.ContainsReferences) ||
+                (declared.Owner.IsInterface && !declared.Method.IsAbstract))
+                return 0;
+            try
+            {
+                nint code = RuntimeAccess.ResolveVirtualOfType(declared, type.MethodTable);
+                // What a struct inherits does look at the header.
+                return declared.Owner.IsInterface || code != RuntimeAccess.ResolveVirtualOfType(declared, typeof(ValueType).TypeHandle.Value) ? code : 0;
+            }
+            catch (Exception e) when (e is NotSupportedException or EntryPointNotFoundException)
+            {
+                return 0;
+            }
+        }
+
+        private void EmitCallHost(int args, HostMethod method)
+        {
+            if (method.DirectShape < 0 || (method.Owner.IsValueType && !method.IsStatic))
+            {
+                Emit(Op.CallHost, args, Data(method));
+                return;
+            }
+            _isLeaf = false;
+            Emit(Op.CallDirect, args, Data(method), method.CallInfo, (int)method.Code, (int)((long)method.Code >> 32));
         }
 
         private void CallArray(ArrayMethod method)
@@ -1480,6 +1814,247 @@ namespace NativeAot.Interpreter
             int args = PrepareArguments(parameters, true);
             Emit(Op.ArrayCall, args, Data(method), rank);
             PushResult(method.Name == "Set" ? InterpType.FromHost(typeof(void)) : method.Name == "Get" ? element : element.MakeByRef());
+        }
+
+        private void EmitNewObject(int to, InterpType type, nint table)
+        {
+            // The fast loop allocates the object itself, unless it has a finalizer or needs to be aligned.
+            const uint HasFinalizer = 0x00100000, RequiresAlign8 = 0x1000;
+            uint flags = *(uint*)table;
+            bool isPlain = (flags & HasFinalizer) == 0 && (!s_is32Bit || (flags & RequiresAlign8) == 0);
+            Emit(Op.NewObject, to, Data(type), (int)table, (int)((long)table >> 32), isPlain ? ((int*)table)[1] : 0);
+        }
+
+        private void EmitBox(int to, int from, InterpType type)
+        {
+            nint table = type.IsNullable ? 0 : type.MethodTable;
+            bool isPlain = table != 0 && (!s_is32Bit || (*(uint*)table & 0x1000) == 0);
+            Emit(Op.Box, to, from, Data(type), (int)table, (int)((long)table >> 32), isPlain ? ((int*)table)[1] : 0, type.Size);
+        }
+
+        private void EmitUnboxAny(int to, int from, InterpType type)
+        {
+            nint table = type.IsValueType && !type.IsNullable ? type.MethodTable : 0;
+            Emit(Op.UnboxAny, to, from, Data(type), (int)table, (int)((long)table >> 32), (int)type.Kind, table == 0 ? 0 : type.Size);
+        }
+
+        private void EmitNewArray(int to, InterpType type, int length)
+        {
+            nint table = type.MethodTable;
+            if (s_is32Bit && type.Element.Align == 8)
+                table = 0;
+            Emit(Op.NewArray, to, Data(type), length, (int)table, (int)((long)table >> 32));
+        }
+
+        /// <summary>The exact type that the fast loop can look for, or zero if only the slow path knows.</summary>
+        private void EmitCast(Op op, int to, int from, InterpType type)
+        {
+            nint table = type.Kind == Kind.Ref && !type.IsInterface && !type.IsGenericParameter ? type.MethodTable : 0;
+            Emit(op, to, from, Data(type), (int)table, (int)((long)table >> 32));
+        }
+
+        // ---- Inlining --------------------------------------------------------------------------------------------
+
+        /// <summary>Whether the method is short and runs from its first instruction to its last one.</summary>
+        private bool CanInline(InterpMethod target, out byte[] il, out MethodBodyBlock body)
+        {
+            const int MaxDepth = 4, MaxSize = 40;
+            il = null;
+            body = null;
+            MethodDefinition definition = target.Assembly.Reader.GetMethodDefinition(target.Handle);
+            if (_inlineDepth >= MaxDepth || target.IsAbstract || definition.RelativeVirtualAddress == 0 ||
+                (definition.ImplAttributes & (MethodImplAttributes.NoInlining | MethodImplAttributes.NoOptimization | MethodImplAttributes.Synchronized)) != 0)
+                return false;
+            body = target.Assembly.Image.GetMethodBody(definition.RelativeVirtualAddress);
+            if (body.ExceptionRegions.Length != 0 || body.Size > MaxSize + 16)
+                return false;
+            il = body.GetILBytes();
+            if (il.Length > MaxSize)
+                return false;
+            fixed (byte* p = il)
+            {
+                BlobReader reader = new BlobReader(p, il.Length);
+                while (reader.RemainingBytes > 0)
+                {
+                    ILOpCode op = ReadOpCode(ref reader);
+                    if (op == ILOpCode.Ret)
+                        return reader.RemainingBytes == 0;
+                    if (op.IsBranch() || op is ILOpCode.Switch or ILOpCode.Starg or ILOpCode.Starg_s or ILOpCode.Localloc or ILOpCode.Throw or
+                        ILOpCode.Rethrow or ILOpCode.Jmp or ILOpCode.Endfinally or ILOpCode.Endfilter)
+                        return false;
+                    reader.Offset += OperandSize(op);
+                }
+            }
+            return false;
+        }
+
+        private bool TryInlineConstructor(InterpMethod constructor, InterpType type, int start, int self)
+        {
+            if (!CanInline(constructor, out _, out _))
+                return false;
+            // The stack: the new object, "this", the arguments.
+            int count = _stack.Count;
+            _stack.Add(new Entry { Kind = Kind.Ref, Type = type, Offset = start, Alias = -1, AddressOf = -1 });
+            _stack.Add(new Entry { Kind = Kind.Ref, Type = type, Offset = self, Alias = start, AddressOf = -1 });
+            int offset = self + 8;
+            foreach (InterpType parameter in constructor.Parameters)
+            {
+                _stack.Add(new Entry { Kind = StackKind(parameter.Kind), Type = parameter, Offset = offset, Alias = -1, AddressOf = -1 });
+                offset += Align8(parameter.Size);
+            }
+            _lastResult = _lastStart = -1;
+            if (TryInline(constructor, false))
+                return true;
+            _stack.RemoveRange(count, _stack.Count - count);
+            return false;
+        }
+
+        /// <summary>Puts the instructions of a short method here instead of a call. Its arguments are on the stack.</summary>
+        private bool TryInline(InterpMethod target, bool checkNull)
+        {
+            if (!Interpreter.s_optimize || !CanInline(target, out byte[] il, out MethodBodyBlock body))
+                return false;
+
+            // If something is missing that the method needs, it has to fail when it runs.
+            Entry[] oldStack = _stack.ToArray();
+            (int Code, int Fixups, int Data, int FrameSize, int LastResult, int LastStart, bool IsLeaf) old =
+                (_code.Count, _fixups.Count, _data.Count, _frameSize, _lastResult, _lastStart, _isLeaf);
+            int[] oldLast = _lastStart >= 0 ? [.. _code[_lastStart..]] : [];
+            var caller = (_current, _assembly, _context, _args, _argOffsets, _argAddressed, _locals, _localOffsets, _localAddressed, _clauses, _isTarget, _offset, _inlineArgs, _next);
+            bool succeeded = false;
+            try
+            {
+                InlineBody(target, checkNull, il, body);
+                succeeded = true;
+            }
+            catch (Exception e) when (e is NotSupportedException or MissingMemberException or TypeLoadException or BadImageFormatException)
+            {
+            }
+            (_current, _assembly, _context, _args, _argOffsets, _argAddressed, _locals, _localOffsets, _localAddressed, _clauses, _isTarget, _offset, _inlineArgs, _next) = caller;
+            if (succeeded)
+                return true;
+            _stack.Clear();
+            _stack.AddRange(oldStack);
+            _constrained = null;
+            int from = old.LastStart >= 0 ? old.LastStart : old.Code;
+            _code.RemoveRange(from, _code.Count - from);
+            _code.AddRange(oldLast);
+            _fixups.RemoveRange(old.Fixups, _fixups.Count - old.Fixups);
+            _data.RemoveRange(old.Data, _data.Count - old.Data);
+            (_frameSize, _lastResult, _lastStart, _isLeaf) = (old.FrameSize, old.LastResult, old.LastStart, old.IsLeaf);
+            _addStart = -1;
+            return false;
+        }
+
+        private void InlineBody(InterpMethod target, bool checkNull, byte[] il, MethodBodyBlock body)
+        {
+            List<InterpType> args = new();
+            if (!target.IsStatic)
+                args.Add(target.Owner.IsValueType ? target.Owner.MakeByRef() : target.Owner);
+            args.AddRange(target.Parameters);
+            int first = _stack.Count - args.Count, start = args.Count == 0 ? Top : _stack[first].Offset;
+            InterpType[] locals = body.LocalSignature.IsNil ? Array.Empty<InterpType>()
+                : [.. target.Assembly.Reader.GetStandaloneSignature(body.LocalSignature).DecodeLocalSignature(target.Assembly.Signatures, target.Context)];
+
+            if (target.IsStatic)
+                EmitInitClass(target.Owner);
+            (_current, _assembly, _context, _args, _locals, _clauses) = (target, target.Assembly, target.Context, args.ToArray(), locals, Array.Empty<Clause>());
+            FindTargets(il);
+
+            CopyAliases(first);
+
+            // The arguments stay on the stack while the method runs, as its locals. They get the types that it expects.
+            _argOffsets = new int[_args.Length];
+            for (int i = 0; i < _args.Length; i++)
+            {
+                Entry entry = _stack[first + i];
+                InterpType type = _args[i];
+                _argOffsets[i] = entry.Offset;
+                bool isThis = i == 0 && !target.IsStatic;
+                bool isConst = (entry.IsConst && Is32(StackKind(type.Kind)) && type.Kind != Kind.R4 && (!IsSmall(type.Kind) || Fits(entry.Const, type.Kind))) || (entry.IsWide && StackKind(type.Kind) == entry.Kind);
+                if (!isThis && type.Kind != Kind.Struct && !isConst && entry.AddressOf < 0 && UseAs(entry, type) == entry.Offset)
+                {
+                    entry.Alias = -1;
+                    entry.IsConst = entry.IsWide = false;
+                }
+                if (type.Kind != Kind.Struct)
+                    entry.Kind = StackKind(type.Kind);
+                entry.Type = type;
+                _stack[first + i] = entry;
+                if (_argAddressed[i])
+                    Materialize(first + i);
+            }
+            // A field access checks that itself.
+            bool startsWithField = il.Length > 2 && il[0] == (byte)ILOpCode.Ldarg_0 && il[1] == (byte)ILOpCode.Ldfld;
+            if (checkNull && !startsWithField)
+            {
+                int self = Use(_stack[first]);
+                _frameSize = Math.Max(_frameSize, Top + 8);
+                Emit(Op.LdFldA, Top, self, 0);
+            }
+
+            _localOffsets = new int[_locals.Length];
+            for (int i = 0; i < _locals.Length; i++)
+            {
+                _localOffsets[i] = Push(_locals[i]);
+                if (_locals[i].Kind == Kind.Struct)
+                    Emit(Op.ZeroFrame, _localOffsets[i], Align8(_locals[i].Size));
+                else
+                    EmitLong(_localOffsets[i], 0);
+            }
+            _lastResult = _lastStart = -1;
+            _inlineArgs = first;
+            _inlineDepth++;
+            try
+            {
+                fixed (byte* p = il)
+                {
+                    BlobReader reader = new BlobReader(p, il.Length);
+                    while (reader.RemainingBytes > 1)
+                    {
+                        _offset = reader.Offset;
+                        Instruction(ref reader, true);
+                    }
+                }
+            }
+            finally
+            {
+                _inlineDepth--;
+            }
+
+            InterpType returnType = target.ReturnType;
+            if (returnType.Kind == Kind.Void)
+            {
+                _stack.RemoveRange(first, _stack.Count - first);
+                _lastResult = _lastStart = -1;
+                return;
+            }
+            // The result goes where the first argument was, unless it is a copy of something that stays.
+            Entry result = Pop();
+            int count = _code.Count, last = _lastResult, lastStart = _lastStart;
+            int from = returnType.Kind == Kind.Struct || result.IsWide || result.AddressOf >= 0 ? Use(result) : UseAs(result, returnType);
+            if (_code.Count != count)
+                (last, lastStart) = (_lastResult, _lastStart);
+            _stack.RemoveRange(first, _stack.Count - first);
+            int to = Push(returnType);
+            if (from >= start && from != to)
+            {
+                if (from == result.Offset && last >= 0 && last < _code.Count && _code[last] == from && returnType.Kind != Kind.Struct)
+                {
+                    _code[last] = to;
+                    (_lastResult, _lastStart) = (last, lastStart);
+                }
+                else
+                {
+                    EmitMove(StackKind(returnType.Kind), returnType, to, from);
+                }
+            }
+            else if (from != to)
+            {
+                Pop();
+                result = new Entry { Kind = StackKind(returnType.Kind), Type = returnType, Offset = to, Alias = from, AddressOf = -1 };
+                _stack.Add(result);
+            }
         }
 
         private void NewObject(object constructor)
@@ -1537,13 +2112,17 @@ namespace NativeAot.Interpreter
             }
             else
             {
-                Emit(Op.NewObject, start, Data(type));
-                EmitMove(Kind.Ref, null, self, start);
+                nint table = type.MethodTable;
+                EmitNewObject(start, type, table);
+                if (interpreted == null || !TryInlineConstructor(interpreted, type, start, self))
+                    EmitMove(Kind.Ref, null, self, start);
+                else
+                    return;
             }
             if (host != null)
-                Emit(Op.CallHost, self, Data(host));
+                EmitCallHost(self, host);
             else
-                Emit(Op.Call, self, Data(interpreted));
+                Emit(Op.Call, self, Data(interpreted), interpreted.Native->Id);
             PushResult(type);
         }
 
