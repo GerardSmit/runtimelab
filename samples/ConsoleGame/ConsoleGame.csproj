@@ -7,7 +7,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ConsoleTitle>Console game</ConsoleTitle>
     <ConsoleDescription>A paddle and a ball</ConsoleDescription>
-    <!-- On a console, the game draws on the screen itself. On the PC, it is text in the terminal. -->
+    <!-- On the PC, the game is text, which Windows does not show for a WinExe. -->
     <OutputType Condition="'$(RuntimeIdentifier)' != ''">WinExe</OutputType>
   </PropertyGroup>
 

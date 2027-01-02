@@ -162,23 +162,19 @@ There is no package for the Switch. You build the SDK from this repository and l
 
 ## Making a game
 
-Each app gets a host: C code with the `main` of the console, which sets the sizes of the settings above and runs `Main`. `OutputType` says what else it does:
+`OutputType` decides how the app starts:
 
-| `OutputType` | What the host does |
+| `OutputType` | Start |
 | --- | --- |
-| `Exe` | It opens a text console for `Console.WriteLine`, and after `Main` it waits until you press Start (or Reset on the GameCube and Wii, HOME on the Wii U, and OK on Windows CE) |
-| `WinExe` | It leaves the screen to you, and the app ends when `Main` ends |
-| `Library` | There is no host, you [write it yourself](#a-host-of-your-own) |
-
-A game draws on the screen itself, so it is a `WinExe`:
+| `Exe` | A text console for `Console.WriteLine`. After `Main`, the app waits until you press Start (or Reset on the GameCube and Wii, HOME on the Wii U, and OK on Windows CE) |
+| `WinExe` | No text console: for games and apps that draw on the screen themselves |
+| `Library` | [A host of your own](#a-host-of-your-own) |
 
 ```xml
 <OutputType Condition="'$(RuntimeIdentifier)' != ''">WinExe</OutputType>
 ```
 
-The condition keeps the text in the terminal when you run the game on the PC, as Windows shows none for a `WinExe`. Leave it out if the game has no text there.
-
-`Main` has the loop of the game, and calls C functions of yours for graphics, sound and input. [Drawing](#drawing) shows how. `Console.WriteLine` is not visible in a `WinExe`, except where the system has a log for it.
+The condition is for `dotnet run` on the PC: Windows shows no text of a `WinExe`.
 
 ### C files and libraries
 
@@ -197,7 +193,7 @@ With devkitPro, the build also finds what its package manager installs in `portl
 
 ### A host of your own
 
-You only need this when C has the loop of the game, or for a start that the default host doesn't have. The C code then calls C# for each frame. This one is for the DS:
+For a game whose loop is in C and calls C# for each frame. This one is for the DS:
 
 <details>
 <summary><code>Game.csproj</code>: the project</summary>

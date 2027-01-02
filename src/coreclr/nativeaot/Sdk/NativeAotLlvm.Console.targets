@@ -381,7 +381,6 @@
   <Target Name="_CompileConsoleNativeSources" DependsOnTargets="_ResolveConsolePackages;_MakeConsolePspSysroot">
     <ItemGroup>
       <_ConsoleDefine Include="NATIVEAOT_CONSOLE=1" />
-      <!-- The app draws on the screen itself, so the default host opens no text console. -->
       <_ConsoleDefine Include="NATIVEAOT_WINEXE=1" Condition="'$(OutputType)' == 'WinExe'" />
       <_ConsoleDefine Include="NATIVEAOT_MEMORY_SIZE=$(ConsoleMemorySize)" Condition="'$(ConsoleMemorySize)' != ''" />
       <_ConsoleDefine Include="NATIVEAOT_STACK_SIZE=$(ConsoleStackSize)" Condition="'$(ConsoleStackSize)' != ''" />

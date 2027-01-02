@@ -5,8 +5,7 @@
 // visible, runs the app and waits until the user leaves. The build passes the sizes (ConsoleMemorySize and others) as
 // NATIVEAOT_* macros.
 //
-// With the OutputType WinExe, the build defines NATIVEAOT_WINEXE. The app then has the screen for itself: the host only
-// sets the sizes and runs the app. See docs/using-nativeaot/consoles.md.
+// The OutputType WinExe defines NATIVEAOT_WINEXE, which leaves out the text console and the wait.
 
 #include <stdint.h>
 #include <stdio.h>
@@ -63,7 +62,6 @@ unsigned int _newlib_heap_size_user = NATIVEAOT_HEAP_SIZE;
 #endif
 
 #if defined(NATIVEAOT_WINEXE)
-// No text console.
 #elif defined(WINCE)
 // A window with the output of the app, in a text field that the user can scroll. The app runs on a thread of its own, so
 // that the window keeps reacting. "OK" in the title bar ends the program.
