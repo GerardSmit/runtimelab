@@ -711,6 +711,9 @@ namespace System.Net.Security
             else if (sslPolicyErrors == SslPolicyErrors.RemoteCertificateChainErrors && chainStatus != X509ChainStatusFlags.NoError)
             {
                 // We failed only because of chain and we have some insight.
+#if SYSNETSECURITY_MBEDTLS // NAOT-LLVM: say that the clock can be wrong.
+                if (SslStreamPal.GetClockException(sslPolicyErrors, chainStatus) is Exception clock) return ExceptionDispatchInfo.SetCurrentStackTrace(clock);
+#endif
                 return ExceptionDispatchInfo.SetCurrentStackTrace(new AuthenticationException(SR.Format(SR.net_ssl_io_cert_chain_validation, chainStatus), null));
             }
             else

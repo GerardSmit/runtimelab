@@ -243,6 +243,7 @@ function New-ConsolePackage([string]$Rid, [IO.FileInfo]$Sdk, [string]$Version, [
         $Extensions = [Collections.Generic.HashSet[string]]::new([string[]]("py", "c"), [StringComparer]::OrdinalIgnoreCase)
         $FilesWithoutExtension = [Collections.Generic.List[string]]::new()
         $License = "MIT"
+        $TlsLicense = ""
         while ($TarEntry = $Tar.GetNextEntry())
         {
             if ($TarEntry.EntryType -notin [Formats.Tar.TarEntryType]::RegularFile, [Formats.Tar.TarEntryType]::V7RegularFile) { continue }
@@ -255,10 +256,11 @@ function New-ConsolePackage([string]$Rid, [IO.FileInfo]$Sdk, [string]$Version, [
             if ($Name.StartsWith("o32/")) { $License = "MIT AND LGPL-2.1-or-later AND BSD-3-Clause AND BSD-2-Clause AND Apache-2.0 WITH LLVM-exception" }
             # The same for the C library of Windows CE.
             if ($Name.StartsWith("wince/")) { $License = "MIT AND BSD-3-Clause AND BSD-2-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1" }
+            if ($Name -eq "licenses/mbedtls.txt") { $TlsLicense = " AND Apache-2.0" }
             $Target = $Archive.CreateEntry("sdk/$Name").Open()
             try { if ($TarEntry.DataStream) { $TarEntry.DataStream.CopyTo($Target) } } finally { $Target.Dispose() }
         }
-        Add-PackageMetadata $Archive $Id $Version $Commit "The NativeAOT-LLVM runtime for apps that the MSBuild SDK $Prefix compiles for $Rid." -License $License -Extensions $Extensions -FilesWithoutExtension $FilesWithoutExtension
+        Add-PackageMetadata $Archive $Id $Version $Commit "The NativeAOT-LLVM runtime for apps that the MSBuild SDK $Prefix compiles for $Rid." -License "$License$TlsLicense" -Extensions $Extensions -FilesWithoutExtension $FilesWithoutExtension
         foreach ($Path in "eng/embedded/package-smoke/specialize-arm-unwind.py", "eng/embedded/validate-instructions.py")
         {
             Add-Entry $Archive "tools/$([IO.Path]::GetFileName($Path))" (Get-Content -Raw ([IO.Path]::GetFullPath("../../../$Path", $PSScriptRoot)))

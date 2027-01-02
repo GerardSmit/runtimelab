@@ -127,13 +127,9 @@ PALEXPORT char* SystemNative_GetProcessPath(void)
     return strdup(path);
 }
 
-static bool isTls;
-
 // The DLLs of the system, such as coredll.dll, for DllImport and NativeLibrary.
 PALEXPORT void* SystemNative_LoadLibrary(const char* name)
 {
-    // The TLS of the managed libraries is OpenSSL, which is not in the package. See issue #921.
-    isTls = strstr(name, "System.Security.Cryptography.Native.OpenSsl") != NULL;
     WCHAR wide[WINCE_PATH];
     return wince_utf16(name, wide, WINCE_PATH) < 0 ? NULL : ce_LoadLibraryW(wide);
 }
@@ -154,7 +150,6 @@ PALEXPORT void* SystemNative_GetProcAddress(void* handle, const char* name)
 PALEXPORT const void* SystemNative_GetLoadLibraryError(void)
 {
     static char text[40];
-    if (isTls) return "TLS (https) is not supported on this platform yet";
     snprintf(text, sizeof(text), "Windows CE error %u", (unsigned)ce_GetLastError());
     return text;
 }

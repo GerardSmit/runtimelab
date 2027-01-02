@@ -9,8 +9,9 @@
 # Each embedded platform has an eng/embedded/<os>/env.sh that this script sources. It checks and exports the embedded
 # platform's SDK environment and may set EMBEDDED_ARCH (the runtime's architecture), MANAGED_ARCH and MANAGED_RID (the
 # linux build that the managed libraries come from); all three default to arm and linux-arm. EMBEDDED_BYTE_ORDER is big
-# for a big-endian embedded platform, whose managed libraries are built with IsBigEndian, and little by default. The
-# script may also define embedded_post_install, which is called with the SDK directory after the layout is complete.
+# for a big-endian embedded platform, whose managed libraries are built with IsBigEndian, and little by default.
+# EMBEDDED_TLS is true for an embedded platform with TLS, which takes System.Security.Cryptography and System.Net.Security
+# from builds with UseMbedTls. The script may also define embedded_post_install, which is called with the SDK directory after the layout is complete.
 #
 # clang and the LLVM tools come from LLVM_BIN, or else from the PATH. JOBS sets the number of compile jobs.
 # FRAMEWORK_ARTIFACTS can point at the artifacts directory of a tree that built the framework assemblies: a
@@ -38,6 +39,7 @@ fi
 
 EMBEDDED_ARCH=arm
 EMBEDDED_BYTE_ORDER=little
+EMBEDDED_TLS=false
 MANAGED_ARCH=
 MANAGED_RID=
 # shellcheck source=/dev/null
@@ -77,6 +79,11 @@ private_libs="$managed/bin/coreclr/linux.$MANAGED_ARCH.Release/aotsdk/llvm"
 framework="${FRAMEWORK_ARTIFACTS:-$managed}/bin/microsoft.netcore.app.runtime.$MANAGED_RID/Release/runtimes/$MANAGED_RID/lib/net11.0"
 crypto_project="src/libraries/System.Security.Cryptography/src/System.Security.Cryptography.csproj"
 crypto="$repo/artifacts/bin/System.Security.Cryptography/Release/net11.0-browser/System.Security.Cryptography.dll"
+security="$repo/artifacts/bin/System.Net.Security/Release/net11.0-linux/System.Net.Security.dll"
+tls_property=
+if [[ "$EMBEDDED_TLS" == true ]]; then
+  tls_property=" -p:UseMbedTls=true"
+fi
 
 if [[ "$mode" != "--managed-only" ]]; then
   mkdir -p "$repo/artifacts/obj"
@@ -188,7 +195,13 @@ fi
 
 if [[ ! -f "$crypto" ]]; then
   echo "error: build the browser System.Security.Cryptography first:" >&2
-  echo "./dotnet.sh build $crypto_project -c Release -f net11.0-browser -p:TargetOS=browser -p:TargetArchitecture=wasm -p:RuntimeFlavor=CoreCLR" >&2
+  echo "./dotnet.sh build $crypto_project -c Release -f net11.0-browser -p:TargetOS=browser -p:TargetArchitecture=wasm -p:RuntimeFlavor=CoreCLR$tls_property" >&2
+  exit 1
+fi
+if [[ "$EMBEDDED_TLS" == true ]] && ! { grep -qs SystemNative_TlsCreate "$security" && grep -q SystemNative_TlsVerifyChain "$crypto"; }; then
+  echo "error: build System.Security.Cryptography and System.Net.Security with Mbed TLS first:" >&2
+  echo "./dotnet.sh build $crypto_project -c Release -f net11.0-browser -p:TargetOS=browser -p:TargetArchitecture=wasm -p:RuntimeFlavor=CoreCLR$tls_property" >&2
+  echo "./dotnet.sh build src/libraries/System.Net.Security/src/System.Net.Security.csproj -c Release -f net11.0-linux -p:TargetOS=linux -p:TargetArchitecture=$MANAGED_ARCH -p:RuntimeFlavor=CoreCLR$tls_property" >&2
   exit 1
 fi
 
@@ -197,3 +210,6 @@ mkdir -p "$sdk/llvm" "$sdk/framework"
 cp "$private_libs"/*.dll "$private_libs/.nativeaot-flavor" "$sdk/llvm/"
 cp "$framework"/*.dll "$sdk/framework/"
 cp "$crypto" "$sdk/framework/"
+if [[ "$EMBEDDED_TLS" == true ]]; then
+  cp "$security" "$sdk/framework/"
+fi

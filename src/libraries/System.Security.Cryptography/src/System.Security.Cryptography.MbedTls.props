@@ -1,0 +1,17 @@
+<Project>
+  <!-- NAOT-LLVM: certificates and chains for the consoles, which use the browser build. The chains need Mbed TLS in
+       System.Native (src/native/libs/System.Native/embedded/pal_tls.c). -->
+  <ItemGroup>
+    <Compile Remove="System\Security\Cryptography\X509Certificates\CertificatePal.NotSupported.cs" />
+    <Compile Remove="System\Security\Cryptography\X509Certificates\ChainPal.NotSupported.cs" />
+    <Compile Remove="System\Security\Cryptography\X509Certificates\X509CertificateLoader.NotSupported.cs" />
+    <Compile Remove="System\Security\Cryptography\X509Certificates\X509Pal.NotSupported.cs" />
+    <Compile Include="System\Security\Cryptography\X509Certificates\CertificateData.ManagedDecode.cs" />
+    <Compile Include="System\Security\Cryptography\X509Certificates\CertificatePal.MbedTls.cs" />
+    <Compile Include="System\Security\Cryptography\X509Certificates\CertificatePolicy.cs" />
+    <Compile Include="System\Security\Cryptography\X509Certificates\ChainPal.MbedTls.cs" />
+    <Compile Include="System\Security\Cryptography\X509Certificates\UnixChainVerifier.cs" />
+    <Compile Include="System\Security\Cryptography\X509Certificates\X500NameEncoder.cs" />
+    <Compile Include="System\Security\Cryptography\X509Certificates\X500NameEncoder.ManagedDecode.cs" />
+  </ItemGroup>
+</Project>

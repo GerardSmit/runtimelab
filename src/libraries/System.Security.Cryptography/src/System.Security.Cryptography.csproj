@@ -2158,4 +2158,7 @@
     <None Include="@(AsnXml)" />
   </ItemGroup>
 
+  <!-- NAOT-LLVM: certificates for the TLS of the consoles. -->
+  <Import Project="System.Security.Cryptography.MbedTls.props" Condition="'$(UseMbedTls)' == 'true' and '$(TargetPlatformIdentifier)' == 'browser'" />
+
 </Project>

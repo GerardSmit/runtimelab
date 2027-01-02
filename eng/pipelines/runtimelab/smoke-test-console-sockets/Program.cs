@@ -21,7 +21,6 @@ using System.Text;
     (nameof(Closed), Closed),
     (nameof(Names), Names),
     (nameof(Http), Http),
-    (nameof(Https), Https),
 ];
 
 int failed = 0;
@@ -290,22 +289,5 @@ static async Task Http()
     text = await response.Content.ReadAsStringAsync();
     Check(text == "POST /second HTTP/1.1 hello", text);
     await server;
-    listener.Stop();
-}
-
-// There is no TLS yet, and the error has to say so.
-static async Task Https()
-{
-    int port = Start(out TcpListener listener);
-    using HttpClient client = new();
-    try
-    {
-        await client.GetStringAsync($"https://127.0.0.1:{port}/");
-        Check(false, "https has to fail");
-    }
-    catch (HttpRequestException e)
-    {
-        Check(e.ToString().Contains("TLS (https) is not supported on this platform yet"), e.ToString());
-    }
     listener.Stop();
 }

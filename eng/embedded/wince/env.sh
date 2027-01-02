@@ -8,6 +8,9 @@ EMBEDDED_ARCH=arm
 MANAGED_ARCH=arm
 MANAGED_RID=linux-arm
 
+# It has sockets and a secure random source.
+EMBEDDED_TLS=true
+
 # The toolchain file links the configuration checks with the platform library.
 if [[ "$mode" != --managed-only ]]; then
   export WINCE_SDK="$repo/artifacts/obj/wince-sdk"
