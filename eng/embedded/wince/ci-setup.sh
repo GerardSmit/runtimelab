@@ -12,7 +12,7 @@ llvm="${LLVM_VERSION:-22}"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends binutils-arm-none-eabi ca-certificates cmake curl gcc-arm-none-eabi git \
-  gnupg libnewlib-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-newlib lsb-release ninja-build python3 \
+  gnupg libnewlib-arm-none-eabi libnewlib-dev libstdc++-arm-none-eabi-dev lsb-release ninja-build python3 \
   software-properties-common wget
 wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
 bash /tmp/llvm.sh "$llvm"
