@@ -25,7 +25,9 @@ set(CMAKE_ASM_COMPILER_TARGET ${triple})
 execute_process(COMMAND "${DEVKITPPC}/bin/powerpc-eabi-gcc" -dumpversion OUTPUT_VARIABLE gcc_version OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(sysroot "${DEVKITPPC}/powerpc-eabi")
 set(cxx_include "${sysroot}/include/c++/${gcc_version}")
-set(wiiu_flags "--sysroot=${sysroot} -isystem ${DEVKITPRO}/wut/include -mcpu=750 -mhard-float -femulated-tls -DESPRESSO")
+# TODO-LLVM: -mno-crbits keeps "crnand" out of the runtime, which Cemu 2.6 does not implement (the compiler leaves it
+# out of managed code for the same reason); remove once Cemu has the instruction. See issue #884.
+set(wiiu_flags "--sysroot=${sysroot} -isystem ${DEVKITPRO}/wut/include -mcpu=750 -mhard-float -mno-crbits -femulated-tls -DESPRESSO")
 set(CMAKE_C_FLAGS_INIT "${wiiu_flags}")
 set(CMAKE_CXX_FLAGS_INIT "${wiiu_flags} -nostdinc++ -isystem ${cxx_include} -isystem ${cxx_include}/powerpc-eabi")
 set(CMAKE_ASM_FLAGS_INIT "${wiiu_flags}")
