@@ -21,6 +21,7 @@ using Internal.TypeSystem;
 using Internal.TypeSystem.Ecma;
 
 [assembly: InternalsVisibleTo("ILCompiler.LLVM")]
+[assembly: InternalsVisibleTo("ILCompiler.Compiler.Tests")]
 
 namespace Internal.JitInterface
 {
