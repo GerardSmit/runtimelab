@@ -763,6 +763,10 @@ elseif ($Test -eq "wasi-p3-threads-test")
     Test-Application "smoke-test-wasi-p3-threads" "WasiPreview3Threads" -Variant "-emulated" -PublishArgs "-p:WasmEnableExceptionHandling=false" -WasiArgs $ThreadsArgs -WasiPreview3 -EhModel "emulated"
     Test-Application "smoke-test-wasi-p3-threads" "WasiPreview3Threads" -Variant "-lto" -PublishArgs "-p:IlcLlvmLto=thin" -WasiArgs $ThreadsArgs -WasiPreview3
     Test-Application "smoke-test-wasi-p3-threads" "WasiPreview3Threads" -Variant "-msbuild-sdk" -WasiArgs $ThreadsArgs -WasiPreview3 -MSBuildSdk
+    # The scripts that start wasmtime look at this.
+    $env:WASMTIME_THREADS = "1"
+    # HttpClient and sockets. The script starts the server and wasmtime.
+    Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs" -PublishArgs "-p:WasmEnableThreads=true"
 }
 else
 {

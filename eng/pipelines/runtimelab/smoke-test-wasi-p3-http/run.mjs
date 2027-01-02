@@ -1,5 +1,6 @@
 // Runs the application in wasmtime (WASMTIME_P3, or the one on the path) against an HTTP server, and TCP and UDP servers.
 // Usage: node run.mjs <component.wasm>
+// WASMTIME_THREADS=1 turns on the cooperative threads of the component model, for an application with WasmEnableThreads.
 import { spawn } from "node:child_process";
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
@@ -79,7 +80,7 @@ const sink = createTcpServer(socket => {
 });
 
 server.listen(0, "127.0.0.1", () => echo.listen(0, "127.0.0.1", () => sink.listen(0, "127.0.0.1", () => udpEcho.bind(0, "127.0.0.1", () => {
-    const wasmtime = spawn(env.WASMTIME_P3 || "wasmtime", ["run", "-W", "timeout=60s", "-S", "http", "-S", "inherit-network", "-S", "tcp", "-S", "udp", argv[2], `http://127.0.0.1:${server.address().port}`, `${echo.address().port}`, `${sink.address().port}`, `${udpEcho.address().port}`], { stdio: "inherit" });
+    const wasmtime = spawn(env.WASMTIME_P3 || "wasmtime", ["run", ...(env.WASMTIME_THREADS === "1" ? ["-W", "component-model-threading=y"] : []), "-W", "timeout=60s", "-S", "http", "-S", "inherit-network", "-S", "allow-ip-name-lookup", "-S", "tcp", "-S", "udp", argv[2], `http://127.0.0.1:${server.address().port}`, `${echo.address().port}`, `${sink.address().port}`, `${udpEcho.address().port}`], { stdio: "inherit" });
     wasmtime.on("error", error => { console.error(error); exit(1); });
     wasmtime.on("exit", async code => {
         if (code === 100) {
