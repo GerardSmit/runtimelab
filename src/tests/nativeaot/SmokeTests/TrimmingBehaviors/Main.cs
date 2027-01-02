@@ -9,7 +9,7 @@ success &= RunTest(DeadCodeElimination.Run);
 success &= RunTest(FeatureSwitches.Run);
 success &= RunTest(ILLinkDescriptor.Run);
 success &= RunTest(DependencyInjectionPattern.Run);
-#if !CODEGEN_WASM // TODO-LLVM: NativeLibrary.GetMainProgramHandle/GetExport are not supported on WASM.
+#if !CODEGEN_WASM // TODO-LLVM: NativeLibrary.GetMainProgramHandle/GetExport are not supported on WASM. See issue #426.
 success &= RunTest(UnmanagedCallersOnlyAssociatedSourceType.Run);
 #endif
 

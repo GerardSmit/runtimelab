@@ -182,7 +182,7 @@ public static unsafe partial class Program
     private static bool MemoryBarrierOrdersStoreAndLoad()
     {
         // TODO-LLVM: "test-native.ps1 -Arch armv6" runs this in QEMU, which does nothing for the memory barrier of ARMv6 (a
-        // CP15 write), so the host reorders the accesses; remove once QEMU emulates it. See issue #873.
+        // CP15 write), so the host reorders the accesses; remove once QEMU emulates it. See issue #900.
         if (Environment.GetEnvironmentVariable("NAOT_LLVM_TEST_QEMU_ARMV6") == "1")
         {
             Console.WriteLine("  Skipped in QEMU, which has no ARMv6 memory barrier");
