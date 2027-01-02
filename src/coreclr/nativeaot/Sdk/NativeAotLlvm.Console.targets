@@ -245,6 +245,8 @@
     </Exec>
     <Error Code="NAOTLLVM033" Condition="'$(NativeAotLlvmConsole)' == 'wince' and '$(_ConsoleLlvmResult)' != '0'"
            Text="An app for Windows CE needs clang, lld and llvm-objcopy. Install LLVM (https://releases.llvm.org) and set the environment variable LLVM_BIN to the directory of its programs." />
+    <Error Code="NAOTLLVM034" Condition="'$(NativeAotLlvmConsole)' == 'wince' and '$(IlcInstructionSet)' != '' and '$(IlcInstructionSet)' != 'vfp2'"
+           Text="IlcInstructionSet is '$(IlcInstructionSet)', which Windows CE does not support. The accepted values are: vfp2. Without the setting, the app runs on all ARM processors since ARMv4T." />
     <Error Code="NAOTLLVM022" Condition="'$(NativeAotLlvmConsole)' == 'psp' and '$(PSP_O32)' != '' and !Exists('$(PSP_O32)/bin/psp-o32-clang')"
            Text="PSP_O32 is set to '$(PSP_O32)', which has no sysroot. Unset it to use the libraries of the runtime package." />
     <Error Code="NAOTLLVM023" Condition="'$(NativeAotLlvmConsole)' == 'vita' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(ConsoleTitleId)', '^[A-Z]{4}[0-9]{5}$'))"
@@ -324,6 +326,8 @@
       <_ConsoleIlcArg Include="--targetos:linux;--targetarch:$(_ConsoleArch);--codegen:llvm" />
       <_ConsoleIlcArg Include="--codegenopt:LlvmConsole=$(NativeAotLlvmConsole);--codegenopt:ObjectWriter=native;--codegenopt:LlvmExceptionHandlingModel=emulated" />
       <_ConsoleIlcArg Include="--codegenopt:LlvmNdsThumb=1" Condition="'$(NativeAotLlvmConsole)' == 'nds'" />
+      <!-- The compiler itself has no instruction sets for 32-bit ARM. _CheckConsoleToolchain rejects other values. -->
+      <_ConsoleIlcArg Include="--codegenopt:LlvmWinceVfp=1" Condition="'$(NativeAotLlvmConsole)' == 'wince' and '$(IlcInstructionSet)' == 'vfp2'" />
       <_ConsoleIlcArg Include="--codegenopt:LlvmConsoleOz=1" Condition="'$(NativeAotLlvmConsole)' == 'nds' or ('$(NativeAotLlvmConsole)' == 'horizon' and '$(OptimizationPreference)' == 'Size')" />
       <_ConsoleIlcArg Include="--codegenopt:LlvmPpcDisableCrBits=1" Condition="'$(NativeAotLlvmConsole)' == 'wiiu'" />
       <!-- Less memory for the DS app when one module has all of its code. -->

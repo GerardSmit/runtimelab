@@ -40,7 +40,7 @@ This page has the settings of the LLVM compiler and the ones of .NET that matter
 | `OptimizationPreference` | none | `Speed` inlines more and uses profiles. `Size` makes smaller, slower code. Without it, the compiler balances the two. |
 | `IlcFoldIdenticalMethodBodies` | `false`; `true` with `StackTraceSupport=false` | `true` keeps one copy of methods with the same code. Stack traces can then show the name of the other method. |
 | `IlcTrimMetadata` | `true` | `false` keeps the reflection data of everything that is compiled. |
-| `IlcInstructionSet` | `simd128` for WebAssembly, else the baseline of the target | The instruction sets that the compiler may use, such as `native` or `x86-64-v3`. The app then needs a CPU that has them. |
+| `IlcInstructionSet` | `simd128` for WebAssembly, else the baseline of the target | The instruction sets that the compiler may use, such as `native` or `x86-64-v3`. The app then needs a CPU that has them. Of the consoles, only [Windows CE](consoles.md#windows-ce) has one: `vfp2`. |
 | `IlcMaxVectorTBitWidth` | depends on the target | The largest size of `Vector<T>`, in bits. |
 | `IlcLlvmLto` | `thin` for release builds on `win-x64`, else off | Link-time optimization: `thin` or `full`. On WebAssembly it makes the module 4 to 5% larger. |
 | `UseSizeOptimizedLinq` | `true` | `false` uses the faster and larger version of LINQ. |

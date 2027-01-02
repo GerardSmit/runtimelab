@@ -915,6 +915,7 @@ RELEASE_CONFIG_INTEGER(LlvmPpcDisableCrBits, "LlvmPpcDisableCrBits", 0)
 RELEASE_CONFIG_INTEGER(LlvmHorizonThumb, "LlvmHorizonThumb", 0)
 RELEASE_CONFIG_INTEGER(LlvmConsoleMergeFunctions, "LlvmConsoleMergeFunctions", 0)
 RELEASE_CONFIG_INTEGER(LlvmNdsThumb, "LlvmNdsThumb", 0)
+RELEASE_CONFIG_INTEGER(LlvmWinceVfp, "LlvmWinceVfp", 0)
 // Emit code that the embedded code overlay packer can move between cache slots (eng/embedded/overlays).
 RELEASE_CONFIG_INTEGER(LlvmMovableCode, "LlvmMovableCode", 0)
 // Resolve frozen string literals through overlay_literal, so they can stay in storage until first use.

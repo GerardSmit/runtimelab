@@ -146,6 +146,9 @@ For Pocket PC 2003, Windows Mobile and other devices with Windows CE 4.2 or late
 
   The file is in the folder of the program, unless the name starts with a slash, as in `/My Documents/log.txt`. Each run starts a new file. Every write goes to the storage at once, so the file also has the last lines of a program that crashed.
 - **Processor:** ARMv4T or later, such as the ARM920T and XScale. The StrongARM of the first Pocket PCs does not work.
+- **Other devices with Windows CE 5.0 or 6.0:** the program should also load on ARM11 devices such as the Zune players, but nobody has tried that. Starting a program on a device without a desktop is up to your own tools, and so are its screen, buttons and sound. [What we checked](../workflow/building/coreclr/nativeaot-llvm-wince.md#windows-ce-50-and-60-on-arm11).
+- **Floating point:** `<IlcInstructionSet>vfp2</IlcInstructionSet>` in the project makes C# use the VFP of an ARM11, which takes far fewer instructions. The program then no longer runs on processors without VFP, such as the ARM920T and XScale. [Numbers and risks](../workflow/building/coreclr/nativeaot-llvm-wince.md#vfp).
+- **64-bit arguments:** pass a `long` or `ulong` to a function of Windows as two 32-bit arguments, the low half first. Windows CE can expect it in other registers than our code uses.
 - **Memory:** the GC takes up to 32 MB. The program, its stacks and the memory of C code share another 32 MB, the limit of Windows CE up to version 5.
 - **Windows functions:** C# calls them with `[DllImport("coredll.dll")]`. Some versions of Windows CE export them by number only, and then it needs that, such as `EntryPoint = "#535"` for `GetTickCount`. Windows CE does not align the stack for a function that it calls back, so it must not get the address of a C# function directly. For a window procedure, `wince.h` of the runtime package has a stub that aligns the stack. `wince_get_window_entry` returns its address, for the window class, and the stub calls your `[UnmanagedCallersOnly(EntryPoint = "wince_window_proc")]` function. Other callbacks have to be C code.
 - No sockets, icons or resources yet.
@@ -620,6 +623,7 @@ The whole file: [vita.c](../../samples/ConsoleGame/native/vita.c)
 | --- | --- |
 | `NAOTLLVM021` | The toolchain is not where the environment variable in the message says. |
 | `NAOTLLVM033` | An app for Windows CE needs clang, lld and llvm-objcopy. Install LLVM, and set `LLVM_BIN` to the directory of its programs if they are somewhere else. |
+| `NAOTLLVM034` | Windows CE only accepts `vfp2` for `IlcInstructionSet`. Remove the setting for an app that runs on all supported processors. |
 | `NU1101` for `GerardSmit.NativeAOT.LLVM.Runtime.<console>` | Nightly builds have no packages for the consoles. Use a release. |
 | `undefined reference to SystemNative_...` | Your code, or a library, uses a part of .NET that the consoles don't have. |
 | `undefined reference to` a function of yours | The `EntryPoint` of the C# function has another name, or the C file is not a `NativeSource` item. |

@@ -75,6 +75,7 @@ publish()
     ls -l "$published"
     program="$published/$file"
     if [[ "$rid" == vita ]]; then check_vita_gap "$app/obj/Release/net11.0/$rid/native/app.elf"; fi
+    if [[ "$rid" == wince ]]; then python3 "$repo/eng/embedded/wince/check-exe.py" "$program"; fi
 }
 
 # Checks that the program has 128 KB of addresses between its code and its data, where vita-elf-create puts the tables of
@@ -102,6 +103,20 @@ publish own-host "$test_app" ConsoleSmokeTest -p:OwnHost=true
 publish app "$test_app" ConsoleSmokeTest
 if [[ -f "$repo/eng/embedded/emulator/$os.sh" ]]; then
     bash "$repo/eng/embedded/emulator/run.sh" "$os" "$program"
+fi
+
+if [[ "$rid" == wince ]]; then
+    publish vfp "$test_app" ConsoleSmokeTest -p:IlcInstructionSet=vfp2
+    for app in app vfp; do
+        # Main divides two numbers.
+        divisions="$(arm-none-eabi-objdump -d "$work/$app/obj/Release/net11.0/$rid/native/app.elf" | grep -c 'vdiv\.f64' || true)"
+        echo "$divisions VFP divisions in $app"
+        if [[ $app == app && $divisions != 0 || $app == vfp && $divisions == 0 ]]; then exit 1; fi
+    done
+    bash "$repo/eng/embedded/emulator/run.sh" "$os" "$program"
+    # Any other value has to stop the build.
+    rejected="$(cd "$work/vfp" && "${dotnet[@]}" publish -r "$rid" -p:IlcInstructionSet=armv6 2>&1 || true)"
+    if [[ "$rejected" != *"error NAOTLLVM034"* ]]; then echo "$rejected" >&2; exit 1; fi
 fi
 
 publish game samples/ConsoleGame ConsoleGame
