@@ -13,6 +13,8 @@ import { checkRoutes } from "./check-routes.mjs";
 
 const module = fileURLToPath(new URL("./AspNetSsrSmokeTest.wasm", import.meta.url));
 const preview3 = !!process.env.ASPNETCORE_TEST_WASI_P3;
+// The application has cooperative threads (WasmEnableThreads).
+const threads = process.env.WASMTIME_THREADS === "1";
 const wasmtime = preview3 && process.env.WASMTIME_P3 || "wasmtime";
 // The host of ASP.NET Core needs its content root, "/", to exist.
 const root = fileURLToPath(new URL(".", import.meta.url));
@@ -22,7 +24,7 @@ mkdirSync(new URL("./tmp", import.meta.url), { recursive: true });
 // Starts the host, with the way in which Main waits ("run", "catch", "wait", or "" for RunAsync).
 async function startHost(main = "", env = []) {
     // The application has more functions than the default limits of the pool that "wasmtime serve" allocates instances from.
-    const child = spawn(wasmtime, ["serve", "-S", "cli", "-O", "pooling-allocator=n", "--dir", `${root}::/`,
+    const child = spawn(wasmtime, ["serve", ...(threads ? ["-W", "component-model-threading=y"] : []), "-S", "cli", "-O", "pooling-allocator=n", "--dir", `${root}::/`,
         "--env", `ASPNETCORE_TEST_MAIN=${main}`, ...env.flatMap(variable => ["--env", variable]), "--addr", "127.0.0.1:0", module], { stdio: ["ignore", "pipe", "pipe"] });
     const host = { output: "", base: undefined, stop() { child.removeAllListeners("exit"); child.kill(); } };
     try {
@@ -130,7 +132,7 @@ host.stop();
 if (!ok) console.log(`The output of wasmtime:\n${host.output}`);
 
 // "app.Run()" blocks until the host stops. The server goes on without Main then, also when Main catches the exception that
-// ends the wait and returns an error.
+// ends the wait and returns an error. With threads, the wait just goes on.
 for (const main of ["run", "catch"]) {
     const runHost = await startHost(main);
     let runOk = false;
@@ -139,7 +141,7 @@ for (const main of ["run", "catch"]) {
         const send = () => fetch(`${runHost.base}/api/hello`, { signal: AbortSignal.timeout(30000) }).then(async response => `${response.status} ${await response.text()}`);
         responses = [await send(), ...await Promise.all([send(), send(), send()])];
         runOk = responses.every(response => response === "200 Hello from a minimal API")
-            && (main !== "catch" || (runHost.output.includes("Main caught HostAbortedException") && runHost.output.includes("Main ran its finally block")));
+            && (main !== "catch" || threads || (runHost.output.includes("Main caught HostAbortedException") && runHost.output.includes("Main ran its finally block")));
     } catch (error) {
         responses.push(`${error}`);
     }
@@ -149,12 +151,13 @@ for (const main of ["run", "catch"]) {
 }
 
 // Another blocking wait of Main ends the instance, with an error that tells what to do. The first request can get its
-// response before that: the endpoint takes longer than the wait.
+// response before that: the endpoint takes longer than the wait. With threads, Main can wait for anything.
 const waitHost = await startHost("wait");
-await fetch(`${waitHost.base}/api/together`, { signal: AbortSignal.timeout(30000) }).then(response => response.text()).catch(() => { });
+const waitText = await fetch(`${waitHost.base}/api/${threads ? "hello" : "together"}`, { signal: AbortSignal.timeout(30000) }).then(response => response.text()).catch(error => `${error}`);
 waitHost.stop();
-check(waitHost.output.includes("await app.RunAsync()"), "the error for another blocking wait names RunAsync");
-if (!waitHost.output.includes("await app.RunAsync()")) console.log(`The output of wasmtime:\n${waitHost.output}`);
+const waitOk = threads ? waitText === "Hello from a minimal API" : waitHost.output.includes("await app.RunAsync()");
+check(waitOk, threads ? `another blocking wait of Main: ${waitText}` : "the error for another blocking wait names RunAsync");
+if (!waitOk) console.log(`The output of wasmtime:\n${waitHost.output}`);
 
 // Without a folder for the data protection keys, they stay in memory, and the application tells that. No folder can be in a file.
 const memoryHost = await startHost("", ["LOCALAPPDATA=/AspNetSsrSmokeTest.wasm"]);

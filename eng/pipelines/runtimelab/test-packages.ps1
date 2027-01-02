@@ -623,7 +623,7 @@ function Test-RenamedProperties([string[]]$Properties, [string]$ExpectedOption, 
 }
 
 # Publishes a component with async exports for WASI preview 3, and calls them.
-function Test-WasiAsyncExports
+function Test-WasiAsyncExports([switch]$Threads)
 {
     $AppDir = Join-Path $WorkDir "smoke-test-wasi-p3-exports"
     $PublishDir = Join-Path $WorkDir "publish" "smoke-test-wasi-p3-exports"
@@ -633,13 +633,13 @@ function Test-WasiAsyncExports
     Push-Location $AppDir
     try
     {
-        & $Dotnet publish "WasiPreview3Exports.csproj" -r $TargetRid -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" -bl:publish.binlog
+        & $Dotnet publish "WasiPreview3Exports.csproj" -r $TargetRid -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" "-p:WasmEnableThreads=$([bool]$Threads)" -bl:publish.binlog
         if ($LastExitCode -ne 0)
         {
             Write-Error "Publishing 'WasiPreview3Exports' failed"
         }
         $Wasmtime = $env:WASMTIME_P3 ? $env:WASMTIME_P3 : "wasmtime"
-        & (Join-Path $PSScriptRoot "test-wasi-p3-exports.ps1") -Component (Join-Path $PublishDir "WasiPreview3Exports.wasm") -Wasmtime $Wasmtime
+        & (Join-Path $PSScriptRoot "test-wasi-p3-exports.ps1") -Component (Join-Path $PublishDir "WasiPreview3Exports.wasm") -Wasmtime $Wasmtime -Threads:$Threads
         Write-Host "The $TargetRid test 'WasiPreview3Exports' ($AppConfig) passed"
     }
     finally
@@ -767,6 +767,8 @@ elseif ($Test -eq "wasi-p3-threads-test")
     $env:WASMTIME_THREADS = "1"
     # HttpClient and sockets. The script starts the server and wasmtime.
     Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs" -PublishArgs "-p:WasmEnableThreads=true"
+    Test-WasiAsyncExports -Threads
+    Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-wasmtime-p3.mjs" -Variant "-serve" -PublishArgs @("-p:WasiAspNetCoreServer=true", "-p:WasiVersion=p3", "-p:WasmEnableThreads=true", "-p:InvariantGlobalization=true")
 }
 else
 {

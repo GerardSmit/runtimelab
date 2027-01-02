@@ -41,6 +41,21 @@ namespace System.Threading
             }
         }
 
+        private static bool s_canMainThreadWait;
+
+        // Called before managed Main starts.
+        internal static void OnMainStarting() => s_canMainThreadWait = true;
+
+        // The host traps when a synchronous export waits or yields. All exports run on the main thread for .NET, which only
+        // can wait in Main and in an async export.
+        internal static void ThrowIfWaitIsNotSupported()
+        {
+            if (!s_canMainThreadWait && Environment.CurrentManagedThreadId == ManagedThreadId.IdMainThread)
+            {
+                throw new PlatformNotSupportedException();
+            }
+        }
+
         // The code that awaits an operation can run as part of its completion, and not on the thread of the event loop.
         private static void CompleteLater(ref bool completed, Action complete)
         {

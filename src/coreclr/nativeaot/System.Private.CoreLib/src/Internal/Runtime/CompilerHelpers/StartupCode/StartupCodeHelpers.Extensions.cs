@@ -54,7 +54,7 @@ namespace Internal.Runtime.CompilerHelpers
                 WasmJspi.OnMainStarting();
             }
 #endif
-#if TARGET_WASI && !FEATURE_WASM_MANAGED_THREADS
+#if TARGET_WASI && (!FEATURE_WASM_MANAGED_THREADS || FEATURE_WASM_COOPERATIVE_THREADS)
             // NAOT-LLVM: The waits of Main can run the event loop of WASI preview 3 (WasiAsyncEventLoop.cs).
             if (WasiAsyncEventLoop.IsSupported)
             {

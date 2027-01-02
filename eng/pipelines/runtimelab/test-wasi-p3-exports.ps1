@@ -1,11 +1,12 @@
-# Calls the async exports of the component of smoke-test-wasi-p3-exports in wasmtime.
+# Calls the async exports of the component of smoke-test-wasi-p3-exports in wasmtime. -Threads is for WasmEnableThreads.
 [CmdletBinding(PositionalBinding=$false)]
-param([Parameter(Mandatory)][string]$Component, [string]$Wasmtime = "wasmtime")
+param([Parameter(Mandatory)][string]$Component, [string]$Wasmtime = "wasmtime", [switch]$Threads)
 $ErrorActionPreference = "Stop"
+$ThreadsArgs = @($Threads ? @("-W", "component-model-threading=y") : @())
 
 function Test-Export([string]$Call, [string]$Expected)
 {
-    $Output = & $Wasmtime run -W timeout=30s -S http --invoke $Call $Component 2>&1 | ForEach-Object { "$_" }
+    $Output = & $Wasmtime run @ThreadsArgs -W timeout=30s -S http --invoke $Call $Component 2>&1 | ForEach-Object { "$_" }
     if ($LastExitCode -ne 0 -or "$Output" -ne $Expected)
     {
         $Output | Write-Host
@@ -25,7 +26,7 @@ $Listener.Start()
 $Port = $Listener.LocalEndpoint.Port
 $Listener.Stop()
 $Log = [IO.Path]::GetTempFileName()
-$Server = Start-Process $Wasmtime -ArgumentList "serve", "-S", "cli", "--addr", "127.0.0.1:$Port", "`"$Component`"" -PassThru -NoNewWindow -RedirectStandardError $Log
+$Server = Start-Process $Wasmtime -ArgumentList (@("serve") + $ThreadsArgs + @("-S", "cli", "--addr", "127.0.0.1:$Port", "`"$Component`"")) -PassThru -NoNewWindow -RedirectStandardError $Log
 $Client = [Net.Http.HttpClient]::new()
 try
 {

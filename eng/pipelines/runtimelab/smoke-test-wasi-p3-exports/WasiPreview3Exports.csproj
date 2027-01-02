@@ -23,6 +23,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
     <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <PackageReference Include="runtime.multithread-p3.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" Condition="'$(WasmEnableThreads)' == 'true'" />
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM.Wasi" Version="$(IlcLlvmPackageVersion)" />
   </ItemGroup>
 

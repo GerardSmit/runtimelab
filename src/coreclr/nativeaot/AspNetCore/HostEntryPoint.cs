@@ -44,10 +44,19 @@ namespace NativeAot.AspNetCore
         // (RunAsync). The result is the exit code of a Main that has ended.
         public static async Task<int> RunAsync(Func<Task<int>> entryPoint)
         {
-            BlockingWaitHook(null) = OnBlockingWait;
-            s_isMain.Value = true;
-            Task<int> main = entryPoint();
-            s_isMain.Value = false;
+            Task<int> main;
+            if (RuntimeFeature.IsMultithreadingSupported)
+            {
+                // Main can block its own thread.
+                main = Task.Factory.StartNew(entryPoint, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
+            }
+            else
+            {
+                BlockingWaitHook(null) = OnBlockingWait;
+                s_isMain.Value = true;
+                main = entryPoint();
+                s_isMain.Value = false;
+            }
 
             await Task.WhenAny(main, s_started.Task);
             if (!main.IsCompleted)
