@@ -1,0 +1,300 @@
+using System.Diagnostics;
+using Game;
+#if !HELLO
+using NativeAot.Interpreter;
+#endif
+
+#if HELLO
+// For the size: an app without the interpreter.
+Console.WriteLine("Hello, World!");
+#else
+byte[] image;
+using (Stream stream = typeof(Program).Assembly.GetManifestResourceStream("plugin")!)
+{
+    image = new byte[stream.Length];
+    stream.ReadExactly(image);
+}
+#if SMALL
+// For the size: the same with one call of interpreted code.
+InterpreterStubs.Add<int, int>();
+Console.WriteLine("Hello, World! " + LoadedAssembly.Load(image).CreateDelegate<Func<int, int>>("Plugins.Basics", "Fib")(10));
+#else
+return App.Run(image, args);
+#endif
+#endif
+
+#if !HELLO && !SMALL
+
+/// <summary>The only implementation that the compiler knows about.</summary>
+internal sealed class BuiltInPlugin : IPlugin
+{
+    public string Name => "built-in";
+    public int Update(int frame) => -1;
+    public void Start(IHost host) { }
+    public float Scale(float value) => value;
+}
+
+internal sealed class App : IHost
+{
+    private readonly List<string> _log = new();
+    public event Action<int>? Tick;
+    public void Log(string message) => _log.Add(message);
+
+    private static int s_failures;
+    private static string? s_filter;
+
+    private static void Check(string name, Func<object?> run, object? expected)
+    {
+        if (s_filter != null && !name.Contains(s_filter))
+            return;
+        object? actual;
+        try
+        {
+            actual = run();
+        }
+        catch (Exception e)
+        {
+            actual = e.ToString();
+        }
+        bool ok = Equals(actual, expected);
+        if (!ok)
+            s_failures++;
+        Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {name}: {actual}" + (ok ? "" : $" (expected {expected})"));
+    }
+
+    private static void AddStubs()
+    {
+        InterpreterStubs.Add<int>();
+        InterpreterStubs.Add<int, int>();
+        InterpreterStubs.Add<int, int, int>();
+        InterpreterStubs.AddVoid();
+        InterpreterStubs.AddVoid<int>();
+        InterpreterStubs.Add<float, float>();
+        InterpreterStubs.Add<double, int>();
+        if (IntPtr.Size == 8)
+        {
+            // On 32-bit targets these are the same as "int".
+            InterpreterStubs.Add<nint>();
+            InterpreterStubs.AddVoid<nint>();
+            InterpreterStubs.Add<int, nint>();
+            InterpreterStubs.Add<nint, int>();
+            InterpreterStubs.Add<nint, nint>();
+            InterpreterStubs.Add<nint, int, nint>();
+        }
+
+        // Type instantiations over value types have to be in the app.
+        GC.KeepAlive(new Func<int, string, string>((i, s) => s + i));
+    }
+
+    private static int Loop(int count)
+    {
+        int sum = 0;
+        for (int i = 0; i < count; i++)
+            sum += (i * 3) ^ (sum >> 1);
+        return sum;
+    }
+
+    private static int Primes(int limit)
+    {
+        bool[] composite = new bool[limit];
+        int count = 0;
+        for (int i = 2; i < limit; i++)
+        {
+            if (composite[i])
+                continue;
+            count++;
+            for (int j = i * 2; j < limit; j += i)
+                composite[j] = true;
+        }
+        return count;
+    }
+
+    private static int Fib(int n) => n < 2 ? n : Fib(n - 1) + Fib(n - 2);
+
+    private static double Mandel(int size)
+    {
+        double total = 0;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                double cr = 2.0 * x / size - 1.5, ci = 2.0 * y / size - 1, zr = 0, zi = 0;
+                int i = 0;
+                while (i < 50 && zr * zr + zi * zi < 4)
+                {
+                    double t = zr * zr - zi * zi + cr;
+                    zi = 2 * zr * zi + ci;
+                    zr = t;
+                    i++;
+                }
+                total += i;
+            }
+        return total;
+    }
+
+    private static void Time<T>(string name, Func<int, T> compiled, Func<int, T> interpreted, int n)
+    {
+        double Best(Func<int, T> f, int size, out T result)
+        {
+            double best = double.MaxValue;
+            result = default!;
+            for (int i = 0; i < 5; i++)
+            {
+                long start = Stopwatch.GetTimestamp();
+                result = f(size);
+                best = Math.Min(best, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            }
+            return best;
+        }
+        double c = Best(compiled, n, out T a), i = Best(interpreted, n, out T b);
+        Console.WriteLine($"{name,-8} compiled {c,8:F2} ms, interpreted {i,9:F2} ms, {i / c,6:F1}x {(Equals(a, b) ? "" : "DIFFERENT RESULTS")}");
+    }
+
+    public static int Run(byte[] image, string[] args)
+    {
+        AddStubs();
+        LoadedAssembly plugin = LoadedAssembly.Load(image);
+        if (args.Length == 1 && args[0] == "bench")
+        {
+            Func<int, int> Get(string name) => plugin.CreateDelegate<Func<int, int>>("Plugins.Basics", name);
+            Time("loop", Loop, Get("Loop"), 5_000_000);
+            Time("primes", Primes, Get("Primes"), 1_000_000);
+            Time("fib", Fib, Get("Fib"), 27);
+            Time("mandel", Mandel, plugin.CreateDelegate<Func<int, double>>("Plugins.Basics", "Mandel"), 200);
+            Func<int, int, int> add = plugin.CreateDelegate<Func<int, int, int>>("Plugins.Basics", "Add");
+            Time("calls in", n => { int sum = 0; for (int i = 0; i < n; i++) sum = add(sum, i); return sum; },
+                n => { int sum = 0; for (int i = 0; i < n; i++) sum = add(sum, i); return sum; }, 1_000_000);
+            return 0;
+        }
+        if (args.Length == 1 && args[0] == "wide")
+        {
+            // What else C# compiles to. Not all of it works yet.
+            foreach ((string name, string output) in new[]
+            {
+                ("PluginList", "3,2,1"), ("LinqOnPluginTypes", "1,2,3"), ("LinqToArray", "3"), ("Iterator", "0,1,4,9"), ("Interpolated", "n=5 f=1.5 s=x"),
+                ("StringSwitch", "two"), ("Record", "Point { X = 1, Y = 2, Sum = 3 } True 3"), ("RecordStruct", "True"), ("Async", "7"), ("DictionaryOfPlugin", "b2"),
+                ("DictionaryLoop", "a=1,b=2,"), ("PluginDelegate", "9"), ("Multicast", "2"), ("StructList", "5"), ("EnumToString", "Fast"), ("GenericConstraint", "4"),
+                ("DefaultInterface", "hi x"), ("TypeName", "Node"), ("SpanSum", "6"), ("Lock", "1"), ("DecimalMath", "3.5"), ("ExceptionText", "True"),
+                ("Tuples", "1b"), ("StringBuilder", "a1"), ("Ranges", "bc"), ("Goto", "10"), ("Nullable", "5 True"), ("Arrays2D", "7"), ("Cast", "65 A -1 255"),
+            })
+                Check(name, () => plugin.Invoke("Plugins.Wide", name), output);
+            Console.WriteLine($"{s_failures} do not work.");
+            return 0;
+        }
+        s_filter = args.Length == 1 ? args[0] : null;
+
+        // 1. Static methods.
+        Check("add", () => plugin.Invoke("Plugins.Basics", "Add", 2, 3), 5);
+        Check("loop", () => plugin.Invoke("Plugins.Basics", "Loop", 1000), Loop(1000));
+        Check("primes", () => plugin.Invoke("Plugins.Basics", "Primes", 1000), 168);
+        Check("fib", () => plugin.Invoke("Plugins.Basics", "Fib", 15), 610);
+        Check("mixed", () => plugin.Invoke("Plugins.Basics", "Mixed", 10L, 3f, (byte)250, 'x'), "39 150 4xy");
+
+        // 2. Calls in both directions.
+        Check("hello", () => plugin.Invoke("Plugins.Calls", "Hello", "app"), null);
+        Check("delegate", () => plugin.CreateDelegate<Func<int, int, int>>("Plugins.Basics", "Add")(20, 22), 42);
+        Check("callback", () => plugin.Invoke("Plugins.Calls", "Twice", (Func<int, int>)(x => x * 3), 5), 45);
+        Check("closure", () => ((Func<int, int>)plugin.Invoke("Plugins.Calls", "MakeAdder", 10)!)(5), 15);
+        Check("linq", () => new[] { 1, 2, 3 }.Select((Func<int, int>)plugin.Invoke("Plugins.Calls", "MakeAdder", 10)!).Sum(), 36);
+        Check("collections", () => plugin.Invoke("Plugins.Calls", "Collections"), "item4,item3,item2,item1,item0,2two1");
+        Check("sum", () => plugin.Invoke("Plugins.Calls", "SumOf", new int[] { 1, 2, 3 }), 6);
+        Check("table", () => plugin.Invoke("Plugins.Calls", "Table", 4), 16);
+
+        Check("ref and out", () => plugin.Invoke("Plugins.Calls", "References"), "12 True 43");
+
+        // 3. Types of the plugin.
+        App app = new();
+        Check("interface", () =>
+        {
+            IPlugin instance = (IPlugin)plugin.CreateInstance("Plugins.MyPlugin");
+            instance.Start(app);
+            app.Tick!(5);
+            ((IDisposable)instance).Dispose();
+            return $"{instance.Name} {instance.Update(10)} {instance.Scale(0.5f)} {string.Join(",", app._log)}";
+        }, "my-plugin#1 25 3.5 started circle 1,tick 5,disposed");
+        Check("object", () =>
+        {
+            object instance = plugin.CreateInstance("Plugins.MyPlugin");
+            return $"{instance} {instance.GetHashCode()} {instance.Equals(instance)} {instance is IPlugin} {instance is IHost} {instance.GetType() == plugin.GetType("Plugins.MyPlugin")}";
+        }, "MyPlugin!z4 1234 True True False True");
+        Check("subclass", () => ((Entity)plugin.CreateInstance("Plugins.Monster")).Report(), "entity 42 monster 107 damage 80");
+
+        Check("same interface as a compiled type", () =>
+        {
+            IPlugin[] plugins = [new BuiltInPlugin(), (IPlugin)plugin.CreateInstance("Plugins.MyPlugin")];
+            string all = "";
+            foreach (IPlugin p in plugins)
+                all += p.Name.Split('#')[0] + " " + p.Update(1) + ",";
+            return all;
+        }, "built-in -1,my-plugin 2,");
+
+        // 4. Exceptions and GC.
+        Check("throw", () =>
+        {
+            try
+            {
+                plugin.CreateDelegate<Action<int>>("Plugins.Errors", "Throw")(7);
+                return "nothing";
+            }
+            catch (Exception e)
+            {
+                return e.Message;
+            }
+        }, "plugin error 7");
+        Check("throw host type", () =>
+        {
+            try
+            {
+                plugin.CreateDelegate<Action>("Plugins.Errors", "ThrowHost")();
+                return "nothing";
+            }
+            catch (InvalidOperationException e)
+            {
+                return e.Message;
+            }
+        }, "from the plugin");
+        Check("catch", () => plugin.Invoke("Plugins.Errors", "CatchHost", (Action)(() => throw new InvalidOperationException("from the app"))), "caught from the app");
+        Check("filters 1", () => plugin.Invoke("Plugins.Errors", "Filters", 1), "one,inner,,f1,f2,f1,");
+        Check("filters 2", () => plugin.Invoke("Plugins.Errors", "Filters", 2), "filter,two,inner,outer2,f1,f2,f1,f1,");
+        Check("filters 3", () => plugin.Invoke("Plugins.Errors", "Filters", 3), "filter,inner,outer3,f1,f2,f1,f1,f1,");
+        Check("runtime errors", () => plugin.Invoke("Plugins.Errors", "Runtime"), "range,null,zero,cast,overflow");
+        int expected = 0;
+        for (int i = 0; i < 2000; i++)
+            expected += i + i.ToString().Length;
+        Check("gc", () => plugin.Invoke("Plugins.Memory", "Collect", 2000), expected);
+        Check("gc keeps objects of the plugin", () =>
+        {
+            Entity[] all = new Entity[100];
+            for (int i = 0; i < all.Length; i++)
+                all[i] = (Entity)plugin.CreateInstance("Plugins.Monster");
+            GC.Collect();
+            byte[][] garbage = new byte[100][];
+            for (int i = 0; i < 1000; i++)
+                garbage[i % 100] = new byte[1000];
+            return all.All(e => e.Report() == "entity 42 monster 107 damage 80");
+        }, true);
+
+#if THREADS
+        Check("threads", () =>
+        {
+            Func<int, int> work = plugin.CreateDelegate<Func<int, int>>("Plugins.Threads", "Work");
+            int[] results = new int[4];
+            Thread[] threads = new Thread[results.Length];
+            for (int i = 0; i < threads.Length; i++)
+            {
+                int index = i;
+                threads[i] = new Thread(() => results[index] = work(100_000));
+                threads[i].Start();
+            }
+            for (int i = 0; i < 20; i++)
+                GC.Collect();
+            foreach (Thread thread in threads)
+                thread.Join();
+            return string.Join(",", results) + " " + plugin.Invoke("Plugins.Threads", "get_Count");
+        }, "150000,150000,150000,150000 400000");
+#endif
+
+        Console.WriteLine(s_failures == 0 ? "All passed." : $"{s_failures} failed.");
+        return s_failures;
+    }
+}
+#endif

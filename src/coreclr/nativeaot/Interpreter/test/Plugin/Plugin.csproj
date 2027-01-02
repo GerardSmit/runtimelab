@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Optimize>true</Optimize></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Contracts/Contracts.csproj" Private="false" /></ItemGroup>
+</Project>

@@ -1,0 +1,40 @@
+<Project Sdk="GerardSmit.NativeAOT.LLVM/11.0.1-llvm.7">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <NoWarn>$(NoWarn);IL2026;IL3050;IL2104;IL3053;IL2057</NoWarn>
+    <!-- Test: the tests. For the size: Hello (no interpreter), Referenced (the same with a reference to it), Small (one
+         call of interpreted code), Framework (the same, with the methods of Keep.xml for plugins). -->
+    <Variant Condition="'$(Variant)' == ''">Test</Variant>
+    <WithInterpreter Condition="'$(Variant)' != 'Hello' and '$(Variant)' != 'Referenced'">true</WithInterpreter>
+    <DefineConstants Condition="'$(WithInterpreter)' != 'true'">$(DefineConstants);HELLO</DefineConstants>
+    <DefineConstants Condition="'$(Variant)' == 'Small' or '$(Variant)' == 'Framework'">$(DefineConstants);SMALL</DefineConstants>
+    <DefineConstants Condition="'$(WasmEnableThreads)' == 'true' or !$(RuntimeIdentifier.EndsWith('-wasm'))">$(DefineConstants);THREADS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Contracts/Contracts.csproj" />
+    <ProjectReference Include="../../src/NativeAot.Interpreter.csproj" Condition="'$(Variant)' != 'Hello'" />
+    <ProjectReference Include="../Plugin/Plugin.csproj" ReferenceOutputAssembly="false" OutputItemType="PluginImage" Condition="'$(WithInterpreter)' == 'true'" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(WithInterpreter)' == 'true'">
+    <TrimmerRootAssembly Include="Contracts" Condition="'$(Variant)' == 'Test'" />
+    <ProjectReference Include="../../keep/Keep.csproj" ReferenceOutputAssembly="false" OutputItemType="KeepTool" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Without this, the compiler takes the types of the app for all types that there are, and calls virtual
+         methods directly if none of them overrides it. -->
+    <IlcArg Include="--noscan" Condition="'$(OpenWorld)' == 'true'" />
+  </ItemGroup>
+  <!-- The test carries the plugin as a resource: the compiler never looks into it. -->
+  <Target Name="EmbedPlugin" AfterTargets="ResolveProjectReferences" Condition="'$(WithInterpreter)' == 'true'">
+    <ItemGroup>
+      <EmbeddedResource Include="@(PluginImage)" LogicalName="plugin" />
+      <RdXmlFile Include="$(IntermediateOutputPath)keep.rd.xml" Condition="'$(Variant)' != 'Small'" />
+    </ItemGroup>
+    <!-- Keeps what the plugin uses of the app. -->
+    <Exec Command="&quot;$(NetCoreTargetingPackRoot)/../dotnet&quot; exec &quot;@(KeepTool)&quot; &quot;$(IntermediateOutputPath)keep.rd.xml&quot; &quot;@(PluginImage)&quot; -r &quot;$(BaseOutputPath)../Contracts/$(Configuration)/$(TargetFramework)/Contracts.dll&quot;" Condition="'$(Variant)' != 'Small'" />
+  </Target>
+</Project>

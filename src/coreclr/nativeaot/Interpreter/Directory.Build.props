@@ -1,0 +1,11 @@
+<Project>
+  <!-- The prototype builds against the released packages with a stock SDK, so the build of the repository stays out. -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)../../../../artifacts/interp/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)../../../../artifacts/interp/bin/$(MSBuildProjectName)/</BaseOutputPath>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+</Project>
