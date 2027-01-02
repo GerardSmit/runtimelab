@@ -6,6 +6,10 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pal_config.h" "")
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/pal_${CLR_CMAKE_TARGET_OS}.c")
   target_sources(System.Native PRIVATE pal_${CLR_CMAKE_TARGET_OS}.c)
 endif()
+# The platform has BSD sockets.
+if(HAVE_SOCKETS)
+  target_sources(System.Native PRIVATE pal_networking.c)
+endif()
 target_include_directories(System.Native PRIVATE
   ${CMAKE_CURRENT_BINARY_DIR}
   ${CLR_SRC_NATIVE_DIR}/libs/Common

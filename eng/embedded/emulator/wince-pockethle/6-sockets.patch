@@ -1,0 +1,818 @@
+Gives ws2.dll the TCP sockets and the calls that the sockets of .NET need. PocketHLE only had UDP, inside the program.
+
+- socket, bind, listen, accept, connect, send, recv, shutdown and closesocket for SOCK_STREAM, on sockets of the host that
+  only reach this computer (127.0.0.0/8).
+- select, getsockname, getpeername, getsockopt and gethostbyaddr, and MSG_PEEK.
+- accept, send, recv, recvfrom and select wait, unless FIONBIO made the socket non-blocking, as documented. The calls for
+  UDP returned WSAEWOULDBLOCK at once.
+- A datagram that is larger than the buffer fills the buffer, as documented for WSAEMSGSIZE.
+- The threads that wait in such a call get a turn while the main thread is in its message loop. They got none before.
+
+Still different from a device: a socket listens from its bind on, INADDR_ANY is 127.0.0.1, a connected socket is always ready
+to send for select, a bound socket cannot connect, and SO_LINGER has no effect. There is no other network than the host itself.
+
+diff --git a/crates/pocket-kernel/src/lib.rs b/crates/pocket-kernel/src/lib.rs
+index baa200b..30a3e23 100644
+--- a/crates/pocket-kernel/src/lib.rs
++++ b/crates/pocket-kernel/src/lib.rs
+@@ -47,6 +47,7 @@ pub mod profile;
+ pub mod registry;
+ pub mod tracker;
+ pub mod vfs;
++pub mod tcp;
+ pub mod winsock;
+ 
+ pub use audio::{AudioEngine, AudioTap, GuestFormat, VoiceParams};
+@@ -1095,6 +1096,10 @@ pub struct KernelState {
+     pub last_error: u32,
+     /// Where the search for the next worker starts, so that all of them get a turn.
+     pub next_thread: usize,
++    /// The same for the workers that wait in a call.
++    pub next_waiting: usize,
++    /// Whether the next search is for a worker that waits in a call.
++    pub look_again: bool,
+     /// The owner (see `current_thread`) and the depth of each entered critical section.
+     pub critical_sections: HashMap<u32, (usize, u32)>,
+     /// Current state of the Pocket PC virtual keys.
+@@ -2289,6 +2294,8 @@ impl Process {
+                 shared_pages: HashMap::new(),
+                 last_error: 0,
+                 next_thread: 0,
++                next_waiting: 0,
++                look_again: false,
+                 critical_sections: HashMap::new(),
+                 vector_iter_stack: Vec::new(),
+                 qsort_frames: HashMap::new(),
+diff --git a/crates/pocket-kernel/src/tcp.rs b/crates/pocket-kernel/src/tcp.rs
+new file mode 100644
+index 0000000..076e0c9
+--- /dev/null
++++ b/crates/pocket-kernel/src/tcp.rs
+@@ -0,0 +1,238 @@
++//! The TCP sockets of `ws2.dll`, on sockets of the host that only reach this computer.
++use std::collections::{HashMap, HashSet};
++use std::io::{ErrorKind, Read, Write};
++use std::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
++use std::time::Instant;
++
++use crate::winsock::SockAddrV4;
++
++const HANDLE_BASE: u32 = 0xd100_0000;
++const WSAEWOULDBLOCK: u32 = 10_035;
++
++#[derive(Debug, Default)]
++pub struct TcpSocket {
++    listener: Option<TcpListener>,
++    listening: bool,
++    /// A connection that `select` has seen, for `accept`.
++    accepted: Option<(TcpStream, SockAddrV4)>,
++    stream: Option<TcpStream>,
++    /// `SO_ERROR`.
++    error: u32,
++    send_closed: bool,
++}
++
++#[derive(Debug, Default)]
++pub struct TcpState {
++    sockets: HashMap<u32, TcpSocket>,
++    created: u32,
++    /// The sockets of both protocols that `FIONBIO` made non-blocking.
++    pub nonblocking: HashSet<u32>,
++    /// The options that were set, of both protocols.
++    pub options: HashMap<(u32, u32, u32), Vec<u8>>,
++    /// When the `select` of a thread ends.
++    pub deadlines: HashMap<usize, Instant>,
++}
++
++fn code(error: std::io::Error) -> u32 {
++    match error.kind() {
++        ErrorKind::WouldBlock | ErrorKind::Interrupted => WSAEWOULDBLOCK,
++        ErrorKind::ConnectionRefused => 10_061,
++        ErrorKind::ConnectionReset | ErrorKind::BrokenPipe => 10_054,
++        ErrorKind::ConnectionAborted => 10_053,
++        ErrorKind::NotConnected => 10_057,
++        ErrorKind::AddrInUse => 10_048,
++        ErrorKind::AddrNotAvailable => 10_049,
++        ErrorKind::TimedOut => 10_060,
++        _ => 10_050,
++    }
++}
++
++fn to_host(address: SockAddrV4) -> SocketAddrV4 {
++    SocketAddrV4::new(Ipv4Addr::from(address.address.to_le_bytes()), address.port)
++}
++
++fn to_guest(address: SocketAddr) -> SockAddrV4 {
++    let octets = match address {
++        SocketAddr::V4(v4) => v4.ip().octets(),
++        SocketAddr::V6(_) => [0; 4],
++    };
++    SockAddrV4 { address: u32::from_le_bytes(octets), port: address.port() }
++}
++
++impl TcpState {
++    fn add(&mut self, socket: TcpSocket) -> u32 {
++        let handle = HANDLE_BASE + self.created;
++        self.created += 1;
++        self.sockets.insert(handle, socket);
++        handle
++    }
++
++    fn get(&mut self, handle: u32) -> Result<&mut TcpSocket, u32> {
++        self.sockets.get_mut(&handle).ok_or(10_038)
++    }
++
++    fn stream(&mut self, handle: u32) -> Result<&mut TcpStream, u32> {
++        self.get(handle)?.stream.as_mut().ok_or(10_057)
++    }
++
++    pub fn create(&mut self) -> u32 {
++        self.add(TcpSocket::default())
++    }
++
++    pub fn contains(&self, handle: u32) -> bool {
++        self.sockets.contains_key(&handle)
++    }
++
++    pub fn close(&mut self, handle: u32) {
++        self.sockets.remove(&handle);
++        self.nonblocking.remove(&handle);
++        self.options.retain(|key, _| key.0 != handle);
++    }
++
++    /// The host socket listens from here on, because that is what the standard library offers.
++    pub fn bind(&mut self, handle: u32, address: SockAddrV4) -> Result<(), u32> {
++        let socket = self.get(handle)?;
++        let host = to_host(address);
++        if !host.ip().is_loopback() && !host.ip().is_unspecified() {
++            return Err(10_049);
++        }
++        if socket.listener.is_some() || socket.stream.is_some() {
++            return Err(10_022);
++        }
++        let local = SocketAddrV4::new(if host.ip().is_unspecified() { Ipv4Addr::LOCALHOST } else { *host.ip() }, host.port());
++        let listener = TcpListener::bind(local).map_err(code)?;
++        listener.set_nonblocking(true).map_err(code)?;
++        socket.listener = Some(listener);
++        Ok(())
++    }
++
++    pub fn listen(&mut self, handle: u32) -> Result<(), u32> {
++        let socket = self.get(handle)?;
++        if socket.listener.is_none() {
++            return Err(10_022);
++        }
++        socket.listening = true;
++        Ok(())
++    }
++
++    fn take_connection(socket: &mut TcpSocket) -> Result<(TcpStream, SockAddrV4), u32> {
++        if let Some(connection) = socket.accepted.take() {
++            return Ok(connection);
++        }
++        let listener = socket.listener.as_ref().filter(|_| socket.listening).ok_or(10_022u32)?;
++        let (stream, peer) = listener.accept().map_err(code)?;
++        stream.set_nonblocking(true).map_err(code)?;
++        Ok((stream, to_guest(peer)))
++    }
++
++    /// The new socket is non-blocking when the one that listens is, as in Winsock.
++    pub fn accept(&mut self, handle: u32) -> Result<(u32, SockAddrV4), u32> {
++        let (stream, peer) = Self::take_connection(self.get(handle)?)?;
++        let accepted = self.add(TcpSocket { stream: Some(stream), ..Default::default() });
++        if self.nonblocking.contains(&handle) {
++            self.nonblocking.insert(accepted);
++        }
++        Ok((accepted, peer))
++    }
++
++    /// A connection to this computer succeeds or fails at once. A non-blocking socket still learns it from `select`.
++    pub fn connect(&mut self, handle: u32, address: SockAddrV4) -> Result<(), u32> {
++        let nonblocking = self.nonblocking.contains(&handle);
++        let socket = self.get(handle)?;
++        if socket.stream.is_some() {
++            return Err(10_056);
++        }
++        let host = to_host(address);
++        if !host.ip().is_loopback() {
++            return Err(10_051);
++        }
++        let result = TcpStream::connect(host).and_then(|stream| {
++            stream.set_nonblocking(true)?;
++            Ok(stream)
++        });
++        match result {
++            Ok(stream) => socket.stream = Some(stream),
++            Err(error) if nonblocking => socket.error = code(error),
++            Err(error) => return Err(code(error)),
++        }
++        if nonblocking { Err(WSAEWOULDBLOCK) } else { Ok(()) }
++    }
++
++    pub fn send(&mut self, handle: u32, data: &[u8]) -> Result<u32, u32> {
++        if self.get(handle)?.send_closed {
++            return Err(10_058);
++        }
++        self.stream(handle)?.write(data).map(|n| n as u32).map_err(code)
++    }
++
++    pub fn receive(&mut self, handle: u32, size: usize, peek: bool) -> Result<Vec<u8>, u32> {
++        let stream = self.stream(handle)?;
++        let mut data = vec![0; size];
++        let count = if peek { stream.peek(&mut data) } else { stream.read(&mut data) }.map_err(code)?;
++        data.truncate(count);
++        Ok(data)
++    }
++
++    pub fn shutdown(&mut self, handle: u32, how: u32) -> Result<(), u32> {
++        let socket = self.get(handle)?;
++        let stream = socket.stream.as_ref().ok_or(10_057u32)?;
++        let host = match how {
++            0 => Shutdown::Read,
++            1 => Shutdown::Write,
++            _ => Shutdown::Both,
++        };
++        let result = stream.shutdown(host).map_err(code);
++        socket.send_closed |= how != 0;
++        result
++    }
++
++    pub fn local(&mut self, handle: u32) -> Result<SockAddrV4, u32> {
++        let socket = self.get(handle)?;
++        let address = match (&socket.stream, &socket.listener) {
++            (Some(stream), _) => stream.local_addr(),
++            (None, Some(listener)) => listener.local_addr(),
++            (None, None) => return Err(10_022),
++        };
++        address.map(to_guest).map_err(code)
++    }
++
++    pub fn peer(&mut self, handle: u32) -> Result<SockAddrV4, u32> {
++        self.stream(handle)?.peer_addr().map(to_guest).map_err(code)
++    }
++
++    pub fn available(&mut self, handle: u32) -> Result<u32, u32> {
++        match self.receive(handle, 65_536, true) {
++            Ok(data) => Ok(data.len() as u32),
++            Err(WSAEWOULDBLOCK) => Ok(0),
++            Err(error) => Err(error),
++        }
++    }
++
++    pub fn take_error(&mut self, handle: u32) -> Result<u32, u32> {
++        Ok(std::mem::take(&mut self.get(handle)?.error))
++    }
++
++    pub fn is_listening(&mut self, handle: u32) -> Result<bool, u32> {
++        Ok(self.get(handle)?.listening)
++    }
++
++    pub fn readable(&mut self, handle: u32) -> Result<bool, u32> {
++        let socket = self.get(handle)?;
++        if socket.listening {
++            if let Ok(connection) = Self::take_connection(socket) {
++                socket.accepted = Some(connection);
++            }
++            return Ok(socket.accepted.is_some());
++        }
++        Ok(socket.stream.is_some() && self.receive(handle, 1, true) != Err(WSAEWOULDBLOCK))
++    }
++
++    /// The standard library cannot tell whether a buffer is full, so a connection is always ready.
++    pub fn writable(&mut self, handle: u32) -> Result<bool, u32> {
++        Ok(self.get(handle)?.stream.is_some())
++    }
++
++    pub fn failed(&mut self, handle: u32) -> Result<bool, u32> {
++        Ok(self.get(handle)?.error != 0)
++    }
++}
+diff --git a/crates/pocket-kernel/src/winsock.rs b/crates/pocket-kernel/src/winsock.rs
+index 29f8aa2..060ee16 100644
+--- a/crates/pocket-kernel/src/winsock.rs
++++ b/crates/pocket-kernel/src/winsock.rs
+@@ -105,6 +105,7 @@ pub struct WinsockState {
+     last_errors: HashMap<usize, u32>,
+     hostent_buffer: Option<u32>,
+     hostname: String,
++    pub tcp: crate::tcp::TcpState,
+ }
+ 
+ impl Default for WinsockState {
+@@ -117,6 +118,7 @@ impl Default for WinsockState {
+             last_errors: HashMap::new(),
+             hostent_buffer: None,
+             hostname: "pockethle".to_string(),
++            tcp: Default::default(),
+         }
+     }
+ }
+@@ -414,6 +416,27 @@ impl WinsockState {
+         Ok(())
+     }
+ 
++    /// The address and the peer of a UDP socket.
++    pub fn names(&self, handle: u32) -> Result<(Option<SockAddrV4>, Option<SockAddrV4>), SocketError> {
++        let socket = self.sockets.get(&handle).ok_or(SocketError::InvalidSocket)?;
++        Ok((socket.bound, socket.peer))
++    }
++
++    /// Whether a datagram waits, and if it is not from the peer of a connected socket, drops it.
++    pub fn readable(&mut self, handle: u32) -> Result<bool, SocketError> {
++        let socket = self.sockets.get_mut(&handle).ok_or(SocketError::InvalidSocket)?;
++        let peer = socket.peer;
++        socket.received.retain(|datagram| peer.is_none_or(|peer| peer == datagram.source));
++        Ok(!socket.received.is_empty())
++    }
++
++    /// Puts a datagram back that was only looked at.
++    pub fn put_back(&mut self, handle: u32, datagram: Datagram) {
++        if let Some(socket) = self.sockets.get_mut(&handle) {
++            socket.received.push_front(datagram);
++        }
++    }
++
+     pub fn pending_bytes(&self, handle: u32) -> Result<u32, SocketError> {
+         self.ensure_initialized()?;
+         let socket = self
+diff --git a/crates/pocket-winceapi/src/coredll.rs b/crates/pocket-winceapi/src/coredll.rs
+index 4ac5c2e..6617fa5 100644
+--- a/crates/pocket-winceapi/src/coredll.rs
++++ b/crates/pocket-winceapi/src/coredll.rs
+@@ -2087,6 +2087,18 @@ fn next_worker(ctx: &mut CallCtx<'_>, parked_in_pump: bool) -> Option<usize> {
+     Some(index)
+ }
+ 
++/// The next of the workers that wait in a call.
++fn next_waiting(ctx: &mut CallCtx<'_>) -> Option<usize> {
++    let count = ctx.kernel.threads.len();
++    let start = ctx.kernel.next_waiting;
++    let index = (0..count).map(|i| (start + i) % count).find(|&i| {
++        let thread = &ctx.kernel.threads[i];
++        thread.worker_saved && thread.started && !thread.finished && thread.parked_in_pump
++    })?;
++    ctx.kernel.next_waiting = index + 1;
++    Some(index)
++}
++
+ /// Makes a thread the current one. Each thread has its own TLS array: that of a worker is in the page above its stack.
+ fn switch_thread(ctx: &mut CallCtx<'_>, current: usize) -> Result<(), KernelError> {
+     ctx.kernel.current_thread = current;
+@@ -2228,6 +2240,18 @@ fn resume_worker_reenter(ctx: &mut CallCtx<'_>) -> Result<Option<DispatchOutcome
+     resume_worker_reenter_from(ctx, false)
+ }
+ 
++/// Runs the call of the current thread again later, after the other threads had a turn.
++pub(crate) fn wait_and_retry(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    if let Some(outcome) = park_worker_and_reevaluate(ctx)? {
++        return Ok(outcome);
++    }
++    if let Some(outcome) = resume_worker_reenter_from(ctx, true)? {
++        return Ok(outcome);
++    }
++    std::thread::sleep(std::time::Duration::from_millis(1));
++    Ok(DispatchOutcome::JumpTo(ctx.thunk.thunk_va))
++}
++
+ fn resume_worker_reenter_from(
+     ctx: &mut CallCtx<'_>,
+     parked_in_pump: bool,
+@@ -2235,7 +2259,11 @@ fn resume_worker_reenter_from(
+     if ctx.kernel.current_thread != 0 {
+         return Ok(None);
+     }
+-    let Some(thread_index) = next_worker(ctx, parked_in_pump) else {
++    // A thread that waits in a call, such as select, has to look again. Only every other time, so that the message loop of
++    // the main thread goes on. They have their own order, so that each of them gets a turn.
++    ctx.kernel.look_again = !ctx.kernel.look_again;
++    let waiting = if ctx.kernel.look_again && !parked_in_pump { next_waiting(ctx) } else { None };
++    let Some(thread_index) = waiting.or_else(|| next_worker(ctx, parked_in_pump)) else {
+         return Ok(None);
+     };
+     let worker_regs = ctx.kernel.threads[thread_index].worker_regs;
+diff --git a/crates/pocket-winceapi/src/ws2.rs b/crates/pocket-winceapi/src/ws2.rs
+index ab39a0c..7d6e039 100644
+--- a/crates/pocket-winceapi/src/ws2.rs
++++ b/crates/pocket-winceapi/src/ws2.rs
+@@ -3,6 +3,7 @@ use pocket_kernel::winsock::{
+     MAX_DATAGRAM_BYTES, WSADATA_SIZE,
+ };
+ 
++use crate::coredll::wait_and_retry;
+ use crate::{CallCtx, DispatchOutcome, KernelError, WinCeDispatcher};
+ 
+ const SOCKET_ERROR: u32 = u32::MAX;
+@@ -20,11 +21,19 @@ pub fn register(dispatcher: &mut WinCeDispatcher) {
+         dispatcher.register_handler(dll, "socket", socket);
+         dispatcher.register_handler(dll, "bind", bind);
+         dispatcher.register_handler(dll, "connect", connect);
++        dispatcher.register_handler(dll, "listen", listen);
++        dispatcher.register_handler(dll, "accept", accept_or_wait);
++        dispatcher.register_handler(dll, "shutdown", shutdown);
++        dispatcher.register_handler(dll, "select", select);
++        dispatcher.register_handler(dll, "getsockname", get_socket_name);
++        dispatcher.register_handler(dll, "getpeername", get_peer_name);
++        dispatcher.register_handler(dll, "getsockopt", get_socket_option);
++        dispatcher.register_handler(dll, "gethostbyaddr", get_host_by_address);
+         dispatcher.register_handler(dll, "closesocket", close_socket);
+-        dispatcher.register_handler(dll, "send", send);
++        dispatcher.register_handler(dll, "send", send_or_wait);
+         dispatcher.register_handler(dll, "sendto", send_to);
+-        dispatcher.register_handler(dll, "recv", recv);
+-        dispatcher.register_handler(dll, "recvfrom", recv_from);
++        dispatcher.register_handler(dll, "recv", recv_or_wait);
++        dispatcher.register_handler(dll, "recvfrom", recv_from_or_wait);
+         dispatcher.register_handler(dll, "setsockopt", set_socket_option);
+         dispatcher.register_handler(dll, "ioctlsocket", ioctlsocket);
+         dispatcher.register_handler(dll, "gethostname", get_hostname);
+@@ -35,6 +44,240 @@ pub fn register(dispatcher: &mut WinCeDispatcher) {
+     }
+ }
+ 
++const WSAEWOULDBLOCK: u32 = 10_035;
++const MSG_PEEK: u32 = 2;
++
++/// A call that would block runs again until it does not, if the socket blocks.
++fn or_wait(
++    ctx: &mut CallCtx<'_>,
++    call: fn(&mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError>,
++) -> Result<DispatchOutcome, KernelError> {
++    let handle = ctx.arg_u32(0)?;
++    let outcome = call(ctx)?;
++    let thread = ctx.kernel.current_thread;
++    if outcome == DispatchOutcome::ReturnedR0(SOCKET_ERROR)
++        && ctx.kernel.winsock.last_error_for_thread(thread) == WSAEWOULDBLOCK
++        && !ctx.kernel.winsock.tcp.nonblocking.contains(&handle)
++    {
++        return wait_and_retry(ctx);
++    }
++    Ok(outcome)
++}
++
++fn accept_or_wait(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    or_wait(ctx, accept)
++}
++
++fn send_or_wait(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    or_wait(ctx, send)
++}
++
++fn recv_or_wait(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    or_wait(ctx, recv)
++}
++
++fn recv_from_or_wait(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    or_wait(ctx, recv_from)
++}
++
++fn tcp_result(ctx: &mut CallCtx<'_>, result: Result<u32, u32>) -> DispatchOutcome {
++    match result {
++        Ok(value) => DispatchOutcome::ReturnedR0(value),
++        Err(error) => {
++            set_winsock_error(ctx, error);
++            DispatchOutcome::ReturnedR0(SOCKET_ERROR)
++        }
++    }
++}
++
++fn is_tcp(ctx: &CallCtx<'_>, handle: u32) -> bool {
++    ctx.kernel.winsock.tcp.contains(handle)
++}
++
++fn listen(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    let handle = ctx.arg_u32(0)?;
++    let result = ctx.kernel.winsock.tcp.listen(handle).map(|()| 0);
++    Ok(tcp_result(ctx, result))
++}
++
++fn shutdown(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    let handle = ctx.arg_u32(0)?;
++    let how = ctx.arg_u32(1)?;
++    if !is_tcp(ctx, handle) {
++        return Ok(DispatchOutcome::ReturnedR0(0));
++    }
++    let result = ctx.kernel.winsock.tcp.shutdown(handle, how).map(|()| 0);
++    Ok(tcp_result(ctx, result))
++}
++
++fn store_name(ctx: &mut CallCtx<'_>, pointer: u32, length: u32, name: SockAddrV4) -> DispatchOutcome {
++    if pointer != 0
++        && (ctx.cpu.write_mem(pointer, &write_sockaddr(name)).is_err()
++            || write_u32(ctx, length, SOCKADDR_IN_SIZE).is_err())
++    {
++        return socket_error(ctx, SocketError::Fault);
++    }
++    DispatchOutcome::ReturnedR0(0)
++}
++
++fn accept(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    let handle = ctx.arg_u32(0)?;
++    let pointer = ctx.arg_u32(1)?;
++    let length = ctx.arg_u32(2)?;
++    Ok(match ctx.kernel.winsock.tcp.accept(handle) {
++        Ok((accepted, peer)) => match store_name(ctx, pointer, length, peer) {
++            DispatchOutcome::ReturnedR0(0) => DispatchOutcome::ReturnedR0(accepted),
++            outcome => outcome,
++        },
++        Err(error) => tcp_result(ctx, Err(error)),
++    })
++}
++
++fn socket_name(ctx: &mut CallCtx<'_>, peer: bool) -> Result<DispatchOutcome, KernelError> {
++    let handle = ctx.arg_u32(0)?;
++    let pointer = ctx.arg_u32(1)?;
++    let length = ctx.arg_u32(2)?;
++    let winsock = &mut ctx.kernel.winsock;
++    let name = if winsock.tcp.contains(handle) {
++        if peer { winsock.tcp.peer(handle) } else { winsock.tcp.local(handle) }
++    } else {
++        winsock.names(handle).map_err(SocketError::code).and_then(|names| {
++            if peer { names.1.ok_or(10_057) } else { names.0.ok_or(10_022) }
++        })
++    };
++    Ok(match name {
++        Ok(name) => store_name(ctx, pointer, length, name),
++        Err(error) => tcp_result(ctx, Err(error)),
++    })
++}
++
++fn get_socket_name(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    socket_name(ctx, false)
++}
++
++fn get_peer_name(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    socket_name(ctx, true)
++}
++
++fn get_socket_option(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    let handle = ctx.arg_u32(0)?;
++    let level = ctx.arg_u32(1)?;
++    let option = ctx.arg_u32(2)?;
++    let output = ctx.arg_u32(3)?;
++    let length_ptr = ctx.arg_u32(4)?;
++    let winsock = &mut ctx.kernel.winsock;
++    let tcp = winsock.tcp.contains(handle);
++    if !tcp {
++        if let Err(error) = winsock.names(handle) {
++            return Ok(socket_error(ctx, error));
++        }
++    }
++    let value = match (level, option) {
++        (0xffff, 0x1008) => if tcp { 1 } else { 2 },
++        (0xffff, 0x1007) => winsock.tcp.take_error(handle).unwrap_or(0),
++        (0xffff, 0x0002) => winsock.tcp.is_listening(handle).unwrap_or(false) as u32,
++        _ => 0,
++    };
++    let data = winsock.tcp.options.get(&(handle, level, option)).cloned().unwrap_or_else(|| value.to_le_bytes().to_vec());
++    let length = match read_u32(ctx, length_ptr) {
++        Ok(length) => (length as usize).min(data.len()),
++        Err(error) => return Ok(socket_error(ctx, error)),
++    };
++    if ctx.cpu.write_mem(output, &data[..length]).is_err() || write_u32(ctx, length_ptr, length as u32).is_err() {
++        return Ok(socket_error(ctx, SocketError::Fault));
++    }
++    Ok(DispatchOutcome::ReturnedR0(0))
++}
++
++/// Only the names of this computer.
++fn get_host_by_address(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    let input = ctx.arg_u32(0)?;
++    let address = match read_u32(ctx, input) {
++        Ok(address) if address & 0xff == 127 => address,
++        Ok(_) => {
++            set_winsock_error(ctx, WSAHOST_NOT_FOUND);
++            return Ok(DispatchOutcome::ReturnedR0(0));
++        }
++        Err(error) => return Ok(socket_error(ctx, error)),
++    };
++    let buffer = match ctx.kernel.winsock.hostent_buffer(&mut ctx.kernel.heap) {
++        Ok(address) => address,
++        Err(error) => return Ok(socket_error(ctx, error)),
++    };
++    if ctx.cpu.write_mem(buffer, &make_hostent(buffer, address, "localhost")).is_err() {
++        return Ok(socket_error(ctx, SocketError::Fault));
++    }
++    Ok(DispatchOutcome::ReturnedR0(buffer))
++}
++
++/// `select(ignored, readfds, writefds, exceptfds, timeout)`. A set is a count with that many sockets.
++fn select(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
++    let mut ready = Vec::new();
++    let mut total = 0;
++    for argument in 1..4 {
++        let pointer = ctx.arg_u32(argument)?;
++        let count = if pointer == 0 { Ok(0) } else { read_u32(ctx, pointer) };
++        let mut found = Vec::new();
++        for index in 0..count.unwrap_or(0).min(64) {
++            let Ok(handle) = read_u32(ctx, pointer + 4 + index * 4) else {
++                return Ok(socket_error(ctx, SocketError::Fault));
++            };
++            let winsock = &mut ctx.kernel.winsock;
++            let result = if winsock.tcp.contains(handle) {
++                match argument {
++                    1 => winsock.tcp.readable(handle),
++                    2 => winsock.tcp.writable(handle),
++                    _ => winsock.tcp.failed(handle),
++                }
++            } else {
++                winsock.readable(handle).map(|readable| argument == 2 || (argument == 1 && readable)).map_err(SocketError::code)
++            };
++            match result {
++                Ok(true) => found.push(handle),
++                Ok(false) => {}
++                Err(error) => {
++                    let thread = ctx.kernel.current_thread;
++                    ctx.kernel.winsock.tcp.deadlines.remove(&thread);
++                    return Ok(tcp_result(ctx, Err(error)));
++                }
++            }
++        }
++        total += found.len() as u32;
++        ready.push((pointer, found));
++    }
++    let timeout = ctx.arg_u32(4)?;
++    let thread = ctx.kernel.current_thread;
++    if total == 0 {
++        let now = std::time::Instant::now();
++        let ended = if timeout == 0 {
++            false
++        } else {
++            let (Ok(seconds), Ok(micros)) = (read_u32(ctx, timeout), read_u32(ctx, timeout + 4)) else {
++                return Ok(socket_error(ctx, SocketError::Fault));
++            };
++            let duration = std::time::Duration::new(u64::from(seconds), micros * 1000);
++            now >= *ctx.kernel.winsock.tcp.deadlines.entry(thread).or_insert(now + duration)
++        };
++        if !ended {
++            return wait_and_retry(ctx);
++        }
++    }
++    ctx.kernel.winsock.tcp.deadlines.remove(&thread);
++    for (pointer, found) in ready {
++        if pointer == 0 {
++            continue;
++        }
++        let mut data = (found.len() as u32).to_le_bytes().to_vec();
++        for handle in found {
++            data.extend_from_slice(&handle.to_le_bytes());
++        }
++        if ctx.cpu.write_mem(pointer, &data).is_err() {
++            return Ok(socket_error(ctx, SocketError::Fault));
++        }
++    }
++    Ok(DispatchOutcome::ReturnedR0(total))
++}
++
+ fn wsa_startup(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+     let version = ctx.arg_u32(0)? as u16;
+     let output = ctx.arg_u32(1)?;
+@@ -80,6 +323,9 @@ fn socket(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+     let family = ctx.arg_u32(0)?;
+     let kind = ctx.arg_u32(1)?;
+     let protocol = ctx.arg_u32(2)?;
++    if family == AF_INET && kind == 1 && (protocol == 0 || protocol == 6) && ctx.kernel.winsock.initialized() {
++        return Ok(DispatchOutcome::ReturnedR0(ctx.kernel.winsock.tcp.create()));
++    }
+     Ok(
+         match ctx.kernel.winsock.create_socket(family, kind, protocol) {
+             Ok(handle) => DispatchOutcome::ReturnedR0(handle),
+@@ -96,6 +342,10 @@ fn bind(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+         Ok(address) => address,
+         Err(error) => return Ok(socket_error(ctx, error)),
+     };
++    if is_tcp(ctx, handle) {
++        let result = ctx.kernel.winsock.tcp.bind(handle, address).map(|()| 0);
++        return Ok(tcp_result(ctx, result));
++    }
+     Ok(match ctx.kernel.winsock.bind(handle, address) {
+         Ok(()) => DispatchOutcome::ReturnedR0(0),
+         Err(error) => socket_error(ctx, error),
+@@ -110,6 +360,10 @@ fn connect(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+         Ok(address) => address,
+         Err(error) => return Ok(socket_error(ctx, error)),
+     };
++    if is_tcp(ctx, handle) {
++        let result = ctx.kernel.winsock.tcp.connect(handle, address).map(|()| 0);
++        return Ok(tcp_result(ctx, result));
++    }
+     Ok(match ctx.kernel.winsock.connect(handle, address) {
+         Ok(()) => DispatchOutcome::ReturnedR0(0),
+         Err(error) => socket_error(ctx, error),
+@@ -118,6 +372,11 @@ fn connect(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+ 
+ fn close_socket(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+     let handle = ctx.arg_u32(0)?;
++    let tcp = is_tcp(ctx, handle);
++    ctx.kernel.winsock.tcp.close(handle);
++    if tcp {
++        return Ok(DispatchOutcome::ReturnedR0(0));
++    }
+     Ok(match ctx.kernel.winsock.close(handle) {
+         Ok(()) => DispatchOutcome::ReturnedR0(0),
+         Err(error) => socket_error(ctx, error),
+@@ -128,13 +387,17 @@ fn send(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+     let handle = ctx.arg_u32(0)?;
+     let buffer = ctx.arg_u32(1)?;
+     let length = ctx.arg_u32(2)? as i32;
+-    if length < 0 || length as usize > MAX_DATAGRAM_BYTES {
++    if length < 0 || (length as usize > MAX_DATAGRAM_BYTES && !is_tcp(ctx, handle)) {
+         return Ok(socket_error(ctx, SocketError::InvalidArgument));
+     }
+     let data = match read_guest_bytes(ctx, buffer, length as usize) {
+         Ok(data) => data,
+         Err(error) => return Ok(socket_error(ctx, error)),
+     };
++    if is_tcp(ctx, handle) {
++        let result = ctx.kernel.winsock.tcp.send(handle, &data);
++        return Ok(tcp_result(ctx, result));
++    }
+     Ok(match ctx.kernel.winsock.send(handle, &data) {
+         Ok(sent) => DispatchOutcome::ReturnedR0(sent as u32),
+         Err(error) => socket_error(ctx, error),
+@@ -176,10 +439,20 @@ fn recv(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+     if length < 0 {
+         return Ok(socket_error(ctx, SocketError::InvalidArgument));
+     }
++    let peek = ctx.arg_u32(3)? & MSG_PEEK != 0;
++    if is_tcp(ctx, handle) {
++        return Ok(match ctx.kernel.winsock.tcp.receive(handle, length as usize, peek) {
++            Ok(data) => copy_received_packet(ctx, buffer, length as usize, data),
++            Err(error) => tcp_result(ctx, Err(error)),
++        });
++    }
+     let packet = match ctx.kernel.winsock.receive(handle) {
+         Ok(packet) => packet,
+         Err(error) => return Ok(socket_error(ctx, error)),
+     };
++    if peek {
++        ctx.kernel.winsock.put_back(handle, packet.clone());
++    }
+     Ok(copy_received_packet(
+         ctx,
+         buffer,
+@@ -212,11 +485,18 @@ fn recv_from(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+     } else {
+         None
+     };
++    if is_tcp(ctx, handle) {
++        return recv(ctx);
++    }
+     let packet = match ctx.kernel.winsock.receive_from(handle) {
+         Ok(packet) => packet,
+         Err(error) => return Ok(socket_error(ctx, error)),
+     };
++    if ctx.arg_u32(3)? & MSG_PEEK != 0 {
++        ctx.kernel.winsock.put_back(handle, packet.clone());
++    }
+     if packet.data.len() > length as usize {
++        let _ = ctx.cpu.write_mem(buffer, &packet.data[..length as usize]);
+         return Ok(socket_error(ctx, SocketError::MessageTooLarge));
+     }
+     let copied = packet.data.len();
+@@ -250,6 +530,14 @@ fn set_socket_option(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelErr
+         Ok(value) => value,
+         Err(error) => return Ok(socket_error(ctx, error)),
+     };
++    let data = match read_guest_bytes(ctx, value_ptr, value_len as usize) {
++        Ok(data) => data,
++        Err(error) => return Ok(socket_error(ctx, error)),
++    };
++    ctx.kernel.winsock.tcp.options.insert((handle, level, option), data);
++    if is_tcp(ctx, handle) {
++        return Ok(DispatchOutcome::ReturnedR0(0));
++    }
+     Ok(
+         match ctx.kernel.winsock.set_option(handle, level, option, value) {
+             Ok(()) => DispatchOutcome::ReturnedR0(0),
+@@ -268,11 +556,22 @@ fn ioctlsocket(ctx: &mut CallCtx<'_>) -> Result<DispatchOutcome, KernelError> {
+                 Err(SocketError::Fault)
+             } else {
+                 match read_u32(ctx, value_ptr) {
+-                    Ok(value) => ctx.kernel.winsock.set_nonblocking(handle, value != 0),
++                    Ok(value) => {
++                        if value != 0 {
++                            ctx.kernel.winsock.tcp.nonblocking.insert(handle);
++                        } else {
++                            ctx.kernel.winsock.tcp.nonblocking.remove(&handle);
++                        }
++                        if is_tcp(ctx, handle) { Ok(()) } else { ctx.kernel.winsock.set_nonblocking(handle, value != 0) }
++                    }
+                     Err(error) => Err(error),
+                 }
+             }
+         }
++        FIONREAD if is_tcp(ctx, handle) => match ctx.kernel.winsock.tcp.available(handle) {
++            Ok(value) => write_u32(ctx, value_ptr, value),
++            Err(error) => return Ok(tcp_result(ctx, Err(error))),
++        },
+         FIONREAD => match ctx.kernel.winsock.pending_bytes(handle) {
+             Ok(value) if value_ptr != 0 => write_u32(ctx, value_ptr, value),
+             Ok(_) => Err(SocketError::Fault),
+@@ -442,6 +741,7 @@ fn copy_received_packet(
+     data: Vec<u8>,
+ ) -> DispatchOutcome {
+     if data.len() > capacity {
++        let _ = ctx.cpu.write_mem(buffer, &data[..capacity]);
+         return socket_error(ctx, SocketError::MessageTooLarge);
+     }
+     let copied = data.len();

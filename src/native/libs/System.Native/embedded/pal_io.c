@@ -25,7 +25,7 @@ typedef struct
 } FileStatus;
 
 // Low bytes of the stable PAL error numbers from pal_error_common.h.
-static const struct { int code; int pal; } errors[] =
+static const struct { int16_t code; uint8_t pal; } errors[] =
 {
     {EACCES, 2}, {EAGAIN, 6}, {EBADF, 8}, {EBUSY, 10}, {EEXIST, 20},
     {EFAULT, 21}, {EFBIG, 22}, {EINTR, 27}, {EINVAL, 28}, {EIO, 29},
@@ -33,7 +33,12 @@ static const struct { int code; int pal; } errors[] =
     {ENODEV, 44}, {ENOENT, 45}, {ENOMEM, 49}, {ENOSPC, 52}, {ENOSYS, 55},
     {ENOTDIR, 57}, {ENOTEMPTY, 58}, {ENOTSUP, 61}, {EOPNOTSUPP, 61},
     {ENXIO, 63}, {EOVERFLOW, 64}, {EPERM, 66}, {EPIPE, 67}, {ERANGE, 71},
-    {EROFS, 72}, {ESPIPE, 73}, {EXDEV, 79}
+    {EROFS, 72}, {ESPIPE, 73}, {EXDEV, 79},
+    // The errors of sockets.
+    {EADDRINUSE, 3}, {EADDRNOTAVAIL, 4}, {EAFNOSUPPORT, 5}, {EALREADY, 7}, {ECONNABORTED, 13}, {ECONNREFUSED, 14},
+    {ECONNRESET, 15}, {EDESTADDRREQ, 17}, {EHOSTUNREACH, 23}, {EINPROGRESS, 26}, {EISCONN, 30}, {EMSGSIZE, 35},
+    {ENETDOWN, 38}, {ENETRESET, 39}, {ENETUNREACH, 40}, {ENOBUFS, 42}, {ENOPROTOOPT, 51}, {ENOTCONN, 56},
+    {ENOTSOCK, 60}, {EPROTONOSUPPORT, 69}, {EPROTOTYPE, 70}, {ETIMEDOUT, 77}, {EPFNOSUPPORT, 96}, {EHOSTDOWN, 112}
 };
 
 PALEXPORT int32_t SystemNative_ConvertErrorPlatformToPal(int32_t code)
@@ -83,7 +88,14 @@ PALEXPORT intptr_t SystemNative_Open(const char* path, int32_t flags, int32_t mo
     return fd;
 }
 
-PALEXPORT int32_t SystemNative_Close(intptr_t fd) { return close((int)fd); }
+// In pal_networking.c, which only apps with sockets link.
+__attribute__((weak)) void EmbeddedSocketClosing(int fd);
+
+PALEXPORT int32_t SystemNative_Close(intptr_t fd)
+{
+    if (EmbeddedSocketClosing) EmbeddedSocketClosing((int)fd);
+    return close((int)fd);
+}
 PALEXPORT int32_t SystemNative_Unlink(const char* path) { return unlink(path); }
 
 PALEXPORT int32_t SystemNative_Read(intptr_t fd, void* buffer, int32_t size)
@@ -124,6 +136,73 @@ PALEXPORT int32_t SystemNative_PRead(intptr_t fd, void* buffer, int32_t size, in
     if (lseek((int)fd, pos, SEEK_SET) < 0) return -1;
     errno = saved;
     return n;
+}
+
+PALEXPORT int32_t SystemNative_PWrite(intptr_t fd, void* buffer, int32_t size, int64_t offset)
+{
+    if (offset < 0 || size < 0) return fail(EINVAL);
+    off_t pos = lseek((int)fd, 0, SEEK_CUR);
+    if (pos < 0 || SystemNative_LSeek(fd, offset, 0) < 0) return -1;
+    int32_t n = SystemNative_Write(fd, buffer, size);
+    int saved = errno;
+    if (lseek((int)fd, pos, SEEK_SET) < 0) return -1;
+    errno = saved;
+    return n;
+}
+
+// IOVector from pal_io.h.
+typedef struct
+{
+    uint8_t* Base;
+    uintptr_t Count;
+} IOVector;
+
+typedef int32_t (*Transfer)(intptr_t fd, void* buffer, int32_t size, int64_t offset);
+
+static int64_t transferVectors(Transfer transfer, intptr_t fd, IOVector* vectors, int32_t count, int64_t offset)
+{
+    int64_t total = 0;
+    for (int32_t i = 0; i < count; i++)
+    {
+        int32_t size = vectors[i].Count > INT32_MAX ? INT32_MAX : (int32_t)vectors[i].Count;
+        int32_t done = transfer(fd, vectors[i].Base, size, offset + total);
+        if (done < 0) return total ? total : -1;
+        total += done;
+        if (done < size) break;
+    }
+    return total;
+}
+
+static int32_t readNext(intptr_t fd, void* buffer, int32_t size, int64_t offset)
+{
+    (void)offset;
+    return SystemNative_Read(fd, buffer, size);
+}
+
+static int32_t writeNext(intptr_t fd, void* buffer, int32_t size, int64_t offset)
+{
+    (void)offset;
+    return SystemNative_Write(fd, buffer, size);
+}
+
+PALEXPORT int64_t SystemNative_PReadV(intptr_t fd, IOVector* vectors, int32_t count, int64_t offset)
+{
+    return transferVectors(SystemNative_PRead, fd, vectors, count, offset);
+}
+
+PALEXPORT int64_t SystemNative_PWriteV(intptr_t fd, IOVector* vectors, int32_t count, int64_t offset)
+{
+    return transferVectors(SystemNative_PWrite, fd, vectors, count, offset);
+}
+
+PALEXPORT int64_t SystemNative_ReadV(intptr_t fd, IOVector* vectors, int32_t count)
+{
+    return transferVectors(readNext, fd, vectors, count, 0);
+}
+
+PALEXPORT int64_t SystemNative_WriteV(intptr_t fd, IOVector* vectors, int32_t count)
+{
+    return transferVectors(writeNext, fd, vectors, count, 0);
 }
 
 static void status(FileStatus* output, const struct stat* s)
@@ -204,9 +283,11 @@ typedef struct
     int16_t TriggeredEvents;
 } PollEvent;
 
+__attribute__((weak)) int32_t EmbeddedSocketPoll(PollEvent* pollEvents, uint32_t eventCount, int32_t milliseconds, uint32_t* triggered);
+
 PALEXPORT int32_t SystemNative_Poll(PollEvent* pollEvents, uint32_t eventCount, int32_t milliseconds, uint32_t* triggered)
 {
-    (void)milliseconds;
+    if (EmbeddedSocketPoll) return EmbeddedSocketPoll(pollEvents, eventCount, milliseconds, triggered);
     if (pollEvents == NULL || triggered == NULL) return SystemNative_ConvertErrorPlatformToPal(EFAULT);
     for (uint32_t i = 0; i < eventCount; i++)
         pollEvents[i].TriggeredEvents = pollEvents[i].Events;

@@ -5,6 +5,7 @@
 # Publishes the app of eng/pipelines/runtimelab/smoke-test-console for a console with the MSBuild SDK, as a user does, and
 # runs it if the console has an emulator (eng/embedded/emulator). It publishes a second time with a host of its own, and with
 # the SDK next to the one of .NET.
+# It also runs a test of the sockets, where the console has them.
 # Then it publishes samples/ConsoleGame, which draws with the graphics library of the console, and checks its picture.
 #
 # <packages> is a directory that eng/pipelines/runtimelab/create-sdk-packages.ps1 filled, with the package of the console.
@@ -117,6 +118,12 @@ if [[ "$rid" == wince ]]; then
     # Any other value has to stop the build.
     rejected="$(cd "$work/vfp" && "${dotnet[@]}" publish -r "$rid" -p:IlcInstructionSet=armv6 2>&1 || true)"
     if [[ "$rejected" != *"error NAOTLLVM034"* ]]; then echo "$rejected" >&2; exit 1; fi
+fi
+
+# The consoles with sockets.
+if [[ "$rid" == wince ]]; then
+    publish sockets eng/pipelines/runtimelab/smoke-test-console-sockets ConsoleSocketsTest
+    bash "$repo/eng/embedded/emulator/run.sh" "$os" "$program"
 fi
 
 publish game samples/ConsoleGame ConsoleGame
