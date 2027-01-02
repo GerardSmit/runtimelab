@@ -5,8 +5,9 @@
 #   ./test-release.ps1 -Version 11.0.1-llvm.6
 #
 # It needs the .NET 11 SDK, Node.js, wasmtime (a second one for WASI preview 3) and Chrome, and what a native app needs on this
-# machine (docs/using-nativeaot/native-targets.md). On Windows, Docker with Linux containers runs the application for Linux; without
-# it, the check only looks at the file. Another machine without these tools is a better check of the prerequisites.
+# machine (docs/using-nativeaot/native-targets.md), and on Windows LLVM for the Windows CE case. Docker with Linux containers runs
+# the applications that are published for another Linux; without it, or where it cannot run an architecture, the check only looks
+# at the file. Another machine without these tools is a better check of the prerequisites.
 [CmdletBinding(PositionalBinding=$false)]
 param(
     [Parameter(Mandatory)][string]$Version,
@@ -21,7 +22,7 @@ param(
     [string]$WasmtimeP3 = ($env:WASMTIME_P3 ? $env:WASMTIME_P3 : "wasmtime"),
     [string]$Chrome = $env:CHROME_PATH,
     [string]$Docker = "docker",
-    # The image that runs the application for Linux: what a .NET application needs, without .NET.
+    # The image that runs the applications for Linux: what a .NET application needs, without .NET.
     [string]$LinuxImage = "mcr.microsoft.com/dotnet/runtime-deps:11.0",
     # A new directory, outside of the repository, so that its build files are not used.
     [string]$WorkPath = (Join-Path ([IO.Path]::GetTempPath()) "naot-release-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"),
@@ -113,7 +114,12 @@ function Invoke-Tool([string]$Program, [string[]]$Arguments)
 {
     $Output = @(& $Program @Arguments 2>&1 | ForEach-Object { "$_" })
     $Output | Write-Host
-    if ($LastExitCode -ne 0) { throw "'$(Split-Path $Program -Leaf) $Arguments' failed with exit code $LastExitCode" }
+    if ($LastExitCode -ne 0)
+    {
+        # The first error says more, such as the package that a release does not have.
+        $FirstError = "$($Output -match '\berror [A-Z]+\d+:' | Select-Object -First 1)" -replace '^.*?\berror ', ': '
+        throw "'$(Split-Path $Program -Leaf) $Arguments' failed with exit code $LastExitCode$FirstError"
+    }
     return $Output
 }
 
@@ -163,6 +169,41 @@ function Assert-CompiledWithLlvm([string]$Directory)
     if (!(Get-ChildItem (Join-Path $Directory "obj") -Recurse -Filter "App.data.bc")) { throw "The application is not compiled with LLVM" }
 }
 
+# Publishes a console app for another Linux, checks the ELF header and runs it in Docker, when that can.
+function Assert-CrossPublishedApp([string]$Directory, [string]$Rid)
+{
+    # The number of bits, the number of the machine, and the platform of Docker. There is no image for ARMv6; ARMv7 runs its code.
+    $Bits, $Machine, $Platform = @{
+        "linux-x64" = 64, 62, "linux/amd64"
+        "linux-arm64" = 64, 183, "linux/arm64"
+        "linux-arm" = 32, 40, "linux/arm/v7"
+        "linux-armv6" = 32, 40, "linux/arm/v7"
+    }[$Rid]
+
+    New-Project "console" "App" $Directory
+    $Publish = Publish-Project $Directory $Rid
+    Assert-CompiledWithLlvm $Directory
+    # The start of an ELF file: the class (1 is 32 bits, 2 is 64), little endian, and at 18 the number of the machine.
+    $Header = Get-Content (Join-Path $Publish "App") -AsByteStream -TotalCount 20
+    if ([BitConverter]::ToString($Header, 0, 6) -ne "7F-45-4C-46-0$($Bits / 32)-01" -or [BitConverter]::ToUInt16($Header, 18) -ne $Machine) { throw "The application is not a $Rid executable" }
+
+    $File = "The file is a $Bits-bit ELF executable of machine $Machine."
+    if (!$Docker)
+    {
+        $script:Note = "Not run: there is no Docker with Linux containers. $File"
+        return
+    }
+    # A program of the image shows whether this machine runs the platform.
+    $Probe = @(& $Docker run --rm --platform $Platform $LinuxImage /bin/true 2>&1 | ForEach-Object { "$_" })
+    if ($LastExitCode -ne 0)
+    {
+        $script:Note = "Not run: Docker cannot run $Platform here ($($Probe | Select-Object -Last 1)). $File"
+        return
+    }
+    Assert-Output (Invoke-Tool $Docker @("run", "--rm", "--platform", $Platform, "-v", "${Publish}:/app:ro", $LinuxImage, "/app/App")) "Hello, World!"
+    if ($Rid -eq "linux-armv6") { $script:Note = "Ran as ARMv7: there is no ARMv6 image." }
+}
+
 $Executable = $IsWindows ? ".exe" : ""
 $Cases = [ordered]@{
     "console $NativeRid" = {
@@ -178,23 +219,31 @@ $Cases = [ordered]@{
         Assert-Output (Invoke-Tool $Node (Join-Path (Publish-Project $Directory "browser-wasm") "App.js")) "Hello, World!"
     }
 }
+# Zig links them, from a package that the SDK gets.
+$CrossRids = if ($IsWindows) { "linux-x64", "linux-arm64", "linux-arm", "linux-armv6" } elseif ($NativeRid -eq "linux-x64") { "linux-arm", "linux-armv6" }
+foreach ($Rid in $CrossRids)
+{
+    $Cases["console $Rid"] = {
+        param($Directory, $Name)
+        Assert-CrossPublishedApp $Directory $Name.Split(" ")[-1]
+    }
+}
 if ($IsWindows)
 {
-    # Zig links it, from a package that the SDK gets.
-    $Cases["console linux-x64"] = {
+    # It needs only LLVM, which is found before the tools are hidden. Nothing here runs the file.
+    $LlvmBin = $env:LLVM_BIN ? $env:LLVM_BIN : (Join-Path $env:ProgramFiles "LLVM" "bin")
+    $Cases["console wince"] = {
         param($Directory)
         New-Project "console" "App" $Directory
-        $Publish = Publish-Project $Directory "linux-x64"
-        Assert-CompiledWithLlvm $Directory
-        # The start of an ELF file: 64 bits, little endian, and at 18 the number of x64.
-        $Header = Get-Content (Join-Path $Publish "App") -AsByteStream -TotalCount 20
-        if ([BitConverter]::ToString($Header, 0, 6) -ne "7F-45-4C-46-02-01" -or [BitConverter]::ToUInt16($Header, 18) -ne 62) { throw "The application is not a Linux x64 executable" }
-        if (!$Docker)
-        {
-            $script:Note = "Not run: there is no Docker with Linux containers. The file is a Linux x64 executable."
-            return
-        }
-        Assert-Output (Invoke-Tool $Docker @("run", "--rm", "--platform", "linux/amd64", "-v", "${Publish}:/app:ro", $LinuxImage, "/app/App")) "Hello, World!"
+        Set-CheckVariable "LLVM_BIN" $LlvmBin
+        $Publish = Publish-Project $Directory "wince"
+        Set-CheckVariable "LLVM_BIN" $null
+        # A PE file: at 60 the place of its header, there "PE", the machine, and the subsystem (9 is Windows CE).
+        $Bytes = [IO.File]::ReadAllBytes((Join-Path $Publish "App.exe"))
+        $Start = [BitConverter]::ToInt32($Bytes, 60)
+        if ([BitConverter]::ToUInt32($Bytes, $Start) -ne 0x4550 -or [BitConverter]::ToUInt16($Bytes, $Start + 4) -ne 0x1C0 -or
+            [BitConverter]::ToUInt16($Bytes, $Start + 92) -ne 9) { throw "The application is not a Windows CE executable for ARM" }
+        $script:Note = "Not run: there is no Windows CE here. The file is a Windows CE executable for ARM."
     }
 }
 foreach ($Preview in "p1", "p2", "p3")
