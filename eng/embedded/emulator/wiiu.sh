@@ -43,10 +43,13 @@ emulator_run()
     : > "$2/data/Cemu/log.txt"
     # Cemu writes its log to this file only. run.sh stops this process with the emulator.
     tail -n +1 -F "$2/data/Cemu/log.txt" 2> /dev/null &
+    # TODO-LLVM: run with the interpreter, because the recompiler changes a register of a stwcx. that has two for its
+    # address, and allocating a GC handle fails then; remove once Cemu keeps the register. See issue #928.
+    # Cemu sometimes hangs at its start when it has to start a D-Bus session itself, so it gets an address without one.
     # No display and no sound device: Cemu draws to a virtual X server, with Mesa's OpenGL in software.
     # EMULATOR_SCREEN_DIR is a directory for the file with the screen, for test-picture.sh.
     HOME="$2" XDG_CONFIG_HOME="$2/config" XDG_DATA_HOME="$2/data" XDG_CACHE_HOME="$2/cache" XDG_RUNTIME_DIR="$2" \
-        SDL_AUDIODRIVER=dummy \
+        SDL_AUDIODRIVER=dummy DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
         xvfb-run -a -s "-screen 0 1280x800x24${EMULATOR_SCREEN_DIR:+ -fbdir $EMULATOR_SCREEN_DIR}" \
-        "$emulator_dir/cemu-$CEMU_VERSION/squashfs-root/AppRun" -g "$1" ${EMULATOR_SCREEN_DIR:+-f}
+        "$emulator_dir/cemu-$CEMU_VERSION/squashfs-root/AppRun" --force-interpreter -g "$1" ${EMULATOR_SCREEN_DIR:+-f}
 }

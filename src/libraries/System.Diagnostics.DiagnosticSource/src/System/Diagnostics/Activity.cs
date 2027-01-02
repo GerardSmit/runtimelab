@@ -1432,8 +1432,12 @@ namespace System.Diagnostics
         private static unsafe long GetRandomNumber()
         {
             // Use the first 8 bytes of the GUID as a random number.
+#if NET // NAOT-LLVM: Guid.NewGuid throws on a console without a secure random source, and this number needs none.
+            return Random.Shared.NextInt64(long.MinValue, long.MaxValue);
+#else
             Guid g = Guid.NewGuid();
             return *((long*)&g);
+#endif
         }
 
         private static bool ValidateSetCurrent(Activity? activity)
