@@ -90,6 +90,35 @@ class InstructionTests(unittest.TestCase):
                 unwind.specialize(bytearray(original), target, dict(symbols, abort=0x101),
                                   0x200, len(image), 0)
 
+    def test_unwinder_is_found_in_linux_and_windows_maps(self):
+        code = bytearray()
+        symbols = {"abort": 0x100}
+        for name, words in unwind.unsupported("nds"):
+            symbols[name] = 0x200 + len(code)
+            code.extend(struct.pack(f"<{len(words) + 1}I", *words, 0xe12fff1e))
+        header = bytearray(52)
+        header[:6] = b"\x7fELF\x01\x01"
+        header[16:20] = b"\x02\x00\x28\x00"
+        struct.pack_into("<I", header, 32, 52 + len(code))
+        struct.pack_into("<HH", header, 46, 40, 1)
+        section = struct.pack("<10I", 0, 1, 6, 0x200, 52, len(code), 0, 0, 4, 0)
+        original = bytes(header + code + section)
+        expected = bytearray(original)
+        unwind.specialize(expected, "nds", symbols, 0x200, len(code), 52)
+        listing = "".join(f"  1: {address:08x} 4 FUNC GLOBAL DEFAULT 1 {name}\n"
+                          for name, address in symbols.items())
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "app.elf"
+            for library in ("/opt/devkitpro/devkitARM/lib/gcc/arm-none-eabi/16.1.0/libgcc.a",
+                            r"c:/devkitpro/devkitarm/bin/../lib/gcc/arm-none-eabi/16.1.0\libgcc.a"):
+                with self.subTest(library=library), patch.object(
+                        unwind.subprocess, "check_output", return_value=listing):
+                    path.write_bytes(original)
+                    path.with_suffix(".map").write_text(
+                        f" .text          0x00000200 {len(code):#10x} {library}(libunwind.o)\n")
+                    unwind.prepare(path, "nds", "readelf")
+                    self.assertEqual(expected, path.read_bytes())
+
     def test_emulator_is_separate_from_hardware(self):
         self.check("instruction", "wiiu", "4e 94 31 c2", "crnand")
         self.check("error", "wiiu", "4e 94 31 c2", "crnand", cemu=True)
