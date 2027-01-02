@@ -921,6 +921,7 @@ public:
     }
     bool SupportsVectorFmaEstimate() const;
     bool SupportsX86FmaEstimate(var_types type) const;
+    bool KeepsVectorOperation(NamedIntrinsic intrinsic, GenTree* lastOperand, unsigned simdSize) const;
     bool UsesConsoleWordShuffle() const;
     bool PrefersScalarVectorFallback() const;
     bool IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseType) const;
