@@ -333,6 +333,8 @@ namespace ILCompiler
                     compilationRoots.Add(new RdXmlRootProvider(typeSystemContext, rdXmlFilePath));
                 }
 
+                AddPluginRoots(typeSystemContext, compilationRoots); // NAOT-LLVM
+
                 foreach (var linkTrimFilePath in Get(_command.LinkTrimFilePaths))
                 {
                     if (!File.Exists(linkTrimFilePath))
@@ -597,7 +599,7 @@ namespace ILCompiler
                 if (scanDgmlLogFileName != null)
                     scanResults.WriteDependencyLog(scanDgmlLogFileName);
 
-                DevirtualizationManager devirtualizationManager = scanResults.GetDevirtualizationManager();
+                DevirtualizationManager devirtualizationManager = AllowPlugins(scanResults.GetDevirtualizationManager()); // NAOT-LLVM
 
                 metadataManager = ((UsageBasedMetadataManager)metadataManager).ToAnalysisBasedMetadataManager();
 
