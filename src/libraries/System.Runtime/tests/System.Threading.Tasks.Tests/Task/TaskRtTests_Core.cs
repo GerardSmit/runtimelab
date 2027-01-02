@@ -2197,7 +2197,7 @@ namespace System.Threading.Tasks.Tests
         }
 
         // Test that TaskStatus values returned from Task.Status are what they should be.
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsMultithreadingSupported))]
+        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsPreemptiveThreadingSupported))] // NAOT-LLVM: spins until another thread cancels.
         public static void RunTaskStatusTests_NegativeTests()
         {
             Task t;
@@ -2453,7 +2453,7 @@ namespace System.Threading.Tasks.Tests
         }
 
         // Just runs a task and waits on it.
-        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsMultithreadingSupported))]
+        [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsPreemptiveThreadingSupported))] // NAOT-LLVM: spins until another thread cancels.
         public static void RunTaskWaitTest_NegativeTests()
         {
             string exceptionMsg = "myexception";

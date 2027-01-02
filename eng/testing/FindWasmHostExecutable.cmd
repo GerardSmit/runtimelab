@@ -41,6 +41,8 @@ if "%__WasmBinaryExtension%" == ".wasm" (
     rem NAOT-LLVM: WASI has no API for the processor count: pass the runtime's override on to the guest.
     if defined DOTNET_PROCESSOR_COUNT set WASM_HOST_EXECUTABLE=wasmtime run -W threads=y,shared-memory=y -S threads=y --env DOTNET_PROCESSOR_COUNT --dir=.
   )
+  rem NAOT-LLVM: with WasiVersion=p3, it is a component with the cooperative threads of preview 3.
+  if "%WASM_ENABLE_THREADS%" == "cooperative" set WASM_HOST_EXECUTABLE=!WASM_HOST_EXECUTABLE! -W component-model-threading=y -W max-wasm-stack=8388608 -W async-stack-size=16777216
 ) else (
   if "%NODEJS_EXECUTABLE%" == "" (
     :: When running tests locally, assume NodeJS is in PATH.

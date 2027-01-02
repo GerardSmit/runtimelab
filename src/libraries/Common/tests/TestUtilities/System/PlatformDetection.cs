@@ -171,6 +171,9 @@ namespace System
         public static bool IsNotMultithreadingSupported => !IsMultithreadingSupported;
         public static bool IsWasmThreadingSupported => IsWasm && IsMultithreadingSupported;
         public static bool IsNotWasmThreadingSupported => !IsWasmThreadingSupported;
+        // NAOT-LLVM: false with the cooperative threads of WASI preview 3 (WasmEnableThreads and WasiVersion=p3), which report one
+        // processor: a loop that waits for another thread without yielding never ends there. wasi-threads report more.
+        public static bool IsPreemptiveThreadingSupported => IsMultithreadingSupported && !(IsWasi && Environment.ProcessorCount == 1);
 
         private static readonly Lazy<bool> s_isBinaryFormatterSupported = new Lazy<bool>(DetermineBinaryFormatterSupport);
         public static bool IsBinaryFormatterSupported => s_isBinaryFormatterSupported.Value;
