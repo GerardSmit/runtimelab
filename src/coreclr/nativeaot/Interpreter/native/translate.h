@@ -7,7 +7,7 @@
 
 enum { Void, I1, U1, I2, U2, I4, U4, I8, U8, I, U, R4, R8, Ref, ByRef, Struct };
 
-enum { TypeValue = 1, TypeInterpreted = 2, TypeInterface = 4, TypeParameter = 8, TypeNullable = 16, TypeLoaded = 32, TypeCctorDone = 64 };
+enum { TypeValue = 1, TypeInterpreted = 2, TypeInterface = 4, TypeParameter = 8, TypeNullable = 16, TypeLoaded = 32, TypeCctorDone = 64, TypeHasReferences = 128 };
 typedef struct Type { int What, Kind, Flags, Size, Align, Handle, RuntimeHandle; struct Type *Element, *ByRefOf, *ArrayOf; void* Table; } Type;
 
 enum { FieldStatic = 1, FieldHost = 2, FieldInitOnly = 4 };
@@ -16,7 +16,7 @@ typedef struct Field { int What, Flags, Offset, Handle; Type *Owner, *Type; void
 enum { MethodStatic = 1, MethodVirtual = 2, MethodHost = 4, MethodDispatch = 8, MethodInvoke = 16, MethodCallable = 32, MethodCctor = 64,
     MethodNoInline = 128, MethodString = 256 };
 enum { NoIntrinsic, TypeFromHandle, InitializeArray, CreateSpan, ConstantResult, GetChars, GetLength, ObjectCtor, MathSqrt };
-typedef struct Context { const Metadata* Image; int Handle, TypeArgCount, MethodArgCount; Type **TypeArgs, **MethodArgs; struct Cached* Cache; int CacheSize, CacheCount; } Context;
+typedef struct Context { const Metadata* Image; int Handle, TypeArgCount, MethodArgCount; Type **TypeArgs, **MethodArgs; struct Cached* Cache; int CacheSize, CacheCount, IsLibrary; } Context;
 typedef struct Target {
     int What, Flags, Handle, Id;
     Type *Owner, *Return, **Parameters;
@@ -25,6 +25,13 @@ typedef struct Target {
     void* Code;
     Context* Context;                                       /* Interpreted ones. */
     uint32_t Rva;
+    /* The methods of interpreted types have these from "members.c"; of the others, only one of the app has a name. */
+    uint32_t Row;
+    int Attributes, Slot, Arity, IsOverride;
+    struct Members* Declaring;
+    const char* Name;
+    const uint8_t* Signature;
+    struct Target* Overrides;                               /* The method of the app that it overrides. */
 } Target;
 
 enum { IsType = 1, IsField, IsInterpretedMethod, IsHostMethod, IsArrayMethod, IsAsyncCall, IsDelegateConstructor };
@@ -50,7 +57,7 @@ typedef struct Callbacks {
 enum { KnownVoid, KnownSByte, KnownByte, KnownInt16, KnownUInt16, KnownInt32, KnownUInt32, KnownInt64, KnownUInt64, KnownIntPtr, KnownUIntPtr,
     KnownSingle, KnownDouble, KnownObject, KnownString, KnownBoolean, KnownChar, KnownException, KnownType, KnownRuntimeTypeHandle, KnownCount };
 
-typedef struct Clause { int Kind, TryStart, TryEnd, HandlerStart, HandlerEnd, FilterStart, Handler, Filter, Slot, StackSlot; Type* CatchType; } Clause;
+typedef struct Clause { int Kind, TryStart, TryEnd, HandlerStart, HandlerEnd, FilterStart, Handler, Filter, Slot, StackSlot; Type* CatchType; void* CatchTable; } Clause;
 typedef struct Result {
     int *Code, *Data, *ArgOffsets; Clause* Clauses;
     int CodeSize, DataCount, ArgCount, ClauseCount, FrameSize, LinkOffset, ArgsSize, ZeroStart, ZeroSize, RegionSlot, IsLeaf, Error;

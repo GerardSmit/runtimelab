@@ -22,17 +22,6 @@ namespace NativeAot.Interpreter
         public InterpType[] MethodArgs => _methodArgs ?? s_none;
     }
 
-    internal struct Clause
-    {
-        public ClauseKind Kind;
-        public int TryStart, TryEnd, HandlerStart, HandlerEnd;  // IL offsets.
-        public int FilterStart;
-        public int Handler, Filter;                             // Code offsets.
-        public InterpType CatchType;
-        public int Slot;                                        // The exception of a catch, or where a finally returns to.
-        public int StackSlot;                                   // Where the handler expects the exception.
-    }
-
     /// <summary>A method from a loaded assembly, with its bytecode once it has run.</summary>
     internal sealed unsafe class InterpMethod
     {
@@ -45,31 +34,32 @@ namespace NativeAot.Interpreter
         public readonly InterpType[] Parameters;                // Without "this".
         private readonly Dictionary<string, InterpMethod> _instantiations;
 
-        public int Slot = -1;
-        public bool IsOverride;                                 // Overrides a method of a compiled base class.
-
         // Filled by the translator.
         public volatile int* Code;
         public NativeMethod* NativeOrNull;
+        public readonly NativeTarget* Member;                   // From "members.c"; instantiations have that of the definition.
         public NativeTarget* Target;                            // What the translator in C knows about it.
         public NativeMethod* Native => NativeOrNull != null ? NativeOrNull : Interpreter.Register(this);
         public int FrameSize, LinkOffset;
         public int ArgsSize, ZeroStart, ZeroSize;
         public int[] ArgOffsets;                                // With "this".
-        public Clause[] Clauses;
+        public NativeClause* Clauses;
+        public int ClauseCount;
         public int RegionSlot;
         public bool IsLeaf;                                     // Calls nothing that needs more of the frame memory.
         public bool HasPlainArgs;                               // No structs and no small integers.
         public object[] Data;
 
-        public InterpMethod(InterpType owner, int row) : this(owner, row, null)
+        public InterpMethod(InterpType owner, NativeTarget* member) : this(owner, member, null)
         {
+            Target = member;
         }
 
-        private InterpMethod(InterpType owner, int row, InterpType[] methodArgs)
+        private InterpMethod(InterpType owner, NativeTarget* member, InterpType[] methodArgs)
         {
             Owner = owner;
-            Row = row;
+            Member = member;
+            int row = Row = (int)member->Row;
             Metadata metadata = Assembly.Metadata;
             Name = metadata.String(Table.MethodDef, row, 3);
             Attributes = (MethodAttributes)metadata.Get(Table.MethodDef, row, 2);
@@ -82,19 +72,33 @@ namespace NativeAot.Interpreter
                 for (int i = 0; i < count; i++)
                     MethodArgs[i] = SignatureReader.MethodParameter(i);
             }
+            if (methodArgs == null)
+            {
+                members_describe(member);
+                NativeMemberCallbacks.Check();
+                ReturnType = NativeTranslator.TypeOf(member->Return);
+                Parameters = new InterpType[member->Count];
+                for (int i = 0; i < Parameters.Length; i++)
+                    Parameters[i] = NativeTranslator.TypeOf(member->Parameters[i]);
+                return;
+            }
             MethodSignature signature = Assembly.ReadMethodSignature(Table.MethodDef, row, Context);
             ReturnType = signature.ReturnType;
             Parameters = signature.ParameterTypes;
         }
 
+        [System.Runtime.InteropServices.DllImport("interploop")] private static extern int members_describe(NativeTarget* method);
+
         public LoadedAssembly Assembly => (Owner.GenericDefinition ?? Owner).Assembly;
         public GenericContext Context => new GenericContext(Owner.Args, MethodArgs);
         public bool IsStatic => (Attributes & MethodAttributes.Static) != 0;
         public bool IsVirtual => (Attributes & MethodAttributes.Virtual) != 0;
-        public bool IsNewSlot => (Attributes & MethodAttributes.NewSlot) != 0;
         public bool IsAbstract => (Attributes & MethodAttributes.Abstract) != 0;
-        public bool IsPublic => (Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public;
+        /// <summary>The slot in the vtable for interpreted code, or -1.</summary>
+        public int Slot => IsInstantiation ? -1 : Member->Slot;
         public int GenericArity => MethodArgs.Length;
+        /// <summary>A generic method with its type arguments, not the definition.</summary>
+        public bool IsInstantiation => MethodArgs.Length != 0 && _instantiations == null;
 
         public InterpMethod Instantiate(InterpType[] args)
         {
@@ -102,15 +106,10 @@ namespace NativeAot.Interpreter
             lock (_instantiations)
             {
                 if (!_instantiations.TryGetValue(key, out InterpMethod result))
-                    _instantiations.Add(key, result = new InterpMethod(Owner, Row, args));
+                    _instantiations.Add(key, result = new InterpMethod(Owner, Member, args));
                 return result;
             }
         }
-
-        public bool ParametersEqual(InterpType[] parameters) => Parameters.AsSpan().SequenceEqual(parameters);
-
-        public bool SignatureEquals(InterpMethod other) =>
-            ReturnType == other.ReturnType && GenericArity == other.GenericArity && ParametersEqual(other.Parameters);
 
         public void EnsureCode()
         {
@@ -133,12 +132,35 @@ namespace NativeAot.Interpreter
                     bool hasStructs = Array.Exists(Parameters, p => p.Kind == Kind.Struct) || ReturnType.Kind == Kind.Struct;
                     if (!HasPlainArgs && !hasStructs)
                         native->SmallArgs = DescribeSmallArgs();
-                    EntryKind entry = (!hasStructs && Clauses == null ? EntryKind.Plain : 0) | EntryKind.Ready | (IsStatic ? 0 : EntryKind.HasThis) |
-                        (IsLeaf && HasPlainArgs && ReturnType.Kind != Kind.Struct && Clauses == null && FrameSize <= (Interpreter.StubWords - 3) * IntPtr.Size ? EntryKind.FitsStub : 0);
+                    if (hasStructs && Clauses == null)
+                        native->Shape = DescribeShape();
+                    native->StaticArgs = IsStatic ? ArgsSize : -1;
+                    native->ArgsSize = ArgsSize;
+                    native->ResultSize = ReturnType.Size;
+                    native->HostCalls = (HostCall**)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)Data.Length, (nuint)sizeof(void*));
+                    for (int i = 0; i < Data.Length; i++)
+                        if (Data[i] is HostMethod host)
+                            native->HostCalls[i] = host.NativeCall;
+                    EntryKind entry = (!hasStructs && Clauses == null ? EntryKind.Plain : 0) | EntryKind.Ready | (IsStatic ? 0 : EntryKind.HasThis);
                     System.Threading.Volatile.Write(ref *(nint*)&native->Code, (nint)Code);
                     System.Threading.Volatile.Write(ref *(int*)&native->Entry, (int)entry);
                 }
             }
+        }
+
+        // How a stub passes the arguments and takes the result, for "load_args" and "store_result" in "calls.h".
+        private int* DescribeShape()
+        {
+            int* result = (int*)System.Runtime.InteropServices.NativeMemory.Alloc((nuint)(3 + Parameters.Length), sizeof(int));
+            result[0] = ReturnType.IsPassedByReference ? (ReturnType.ContainsReferences ? 3 : 1) : ReturnType.Kind == Kind.Struct ? 4 : 0;
+            result[1] = ReturnType.Size;
+            result[2] = Parameters.Length;
+            for (int i = 0; i < Parameters.Length; i++)
+            {
+                InterpType type = Parameters[i];
+                result[3 + i] = type.Size << 8 | (type.IsPassedByReference ? 0x10 : 0) | (type.Kind is Kind.I1 or Kind.U1 or Kind.I2 or Kind.U2 ? (int)type.Kind : 0);
+            }
+            return result;
         }
 
         // Pairs of a kind and an index, then a zero.
@@ -177,6 +199,57 @@ namespace NativeAot.Interpreter
         public readonly int DirectShape = -1;
         public NativeTarget* Target;
         private static int s_nextKey;
+
+        private HostCall* _nativeCall;
+
+        /// <summary>For "call_host" in "calls.h", or null if only C# can call this.</summary>
+        public HostCall* NativeCall
+        {
+            get
+            {
+                if (_nativeCall != null || !IsCallable)
+                    return _nativeCall;
+                if (IsNullable)
+                    return _nativeCall = DescribeNullable();
+                if (Thunk == 0)
+                    return null;
+                HostCall* call = (HostCall*)System.Runtime.InteropServices.NativeMemory.Alloc((nuint)(sizeof(HostCall) + Parameters.Length * sizeof(int)));
+                call->Thunk = Thunk;
+                call->Code = Code;
+                call->Shape = DirectShape;
+                call->Flags = (IsStatic ? 1 : 0) | (!IsStatic && Owner.IsValueType ? 2 : 0) | (ReturnType.Kind == Kind.ByRef ? 4 : 0) | (NeedsBox && !IsStatic ? 8 : 0);
+                call->BoxType = NeedsBox ? Owner.MethodTable : 0;
+                call->BoxSize = NeedsBox ? Owner.Size : 0;
+                call->Result = ReturnType.Kind is Kind.I1 or Kind.U1 or Kind.I2 or Kind.U2 ? (int)ReturnType.Kind : 0;
+                call->Count = Parameters.Length;
+                int* parameters = (int*)(call + 1);
+                for (int i = 0; i < Parameters.Length; i++)
+                    parameters[i] = Parameters[i].Size << 8 | (Parameters[i].Kind == Kind.ByRef ? 1 : 0);
+                return _nativeCall = call;
+            }
+        }
+
+        private HostCall* DescribeNullable()
+        {
+            int what = Method.Name switch
+            {
+                ".ctor" => 1,
+                "get_HasValue" => 2,
+                "get_Value" => 3,
+                "GetValueOrDefault" => Parameters.Length == 0 ? 4 : 5,
+                _ => 0,
+            };
+            if (what == 0)
+                return null;
+            InterpType value = Owner.Args[0];
+            HostCall* call = (HostCall*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(HostCall));
+            call->Flags = 16;
+            call->Shape = what;
+            call->Code = Interpreter.NullableValueOffset(Owner);
+            call->Result = value.Kind is Kind.I1 or Kind.U1 or Kind.I2 or Kind.U2 ? (int)value.Kind : 0;
+            call->BoxSize = value.Size;
+            return call;
+        }
 
         /// <summary>For "CallDirect": the shape, the kind of a small result, and in the sign whether there is a "this". Zero if it cannot be used.</summary>
         public int CallInfo => DirectShape < 0 ? 0 : DirectShape | (IsStatic ? 0 : int.MinValue) |

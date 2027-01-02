@@ -7,6 +7,199 @@ using Game;
 
 namespace Plugins
 {
+    // Calls of each kind, from interpreted and from compiled code, with exceptions through them.
+    public static partial class CallKinds
+    {
+        private struct Counter
+        {
+            public int First, Second;
+            public int Add(int n) => n < 0 ? throw new InvalidOperationException("counter") : First + Second + n;
+        }
+
+        private sealed class Labels : ILabels
+        {
+            public Labeled Label(int n) => Make(n);
+        }
+
+        private static int Subtract(int a, int b) => a < 0 ? throw new InvalidOperationException("subtract") : a - b;
+
+        public static Labeled Make(int n) => n < 0 ? throw new InvalidOperationException("label") : new Labeled { Name = "n" + n, Numbers = new[] { n, 1 } };
+
+        private static int Deep(int n) => n == 0 ? 0 : n == -1000 ? throw new InvalidOperationException("deep") : 1 + Deep(n - 1);
+
+        private static string Thrown(Action action)
+        {
+            try { action(); return "nothing"; }
+            catch (InvalidOperationException e) { return e.Message; }
+        }
+
+        public static string StaticDelegate()
+        {
+            Func<int, int, int> f = Subtract;
+            return f(7, 2) + " " + Thrown(() => f(-1, 0));
+        }
+
+        public static string StructDelegate()
+        {
+            Func<int, int> f = new Counter { First = 1, Second = 2 }.Add;
+            return f(3) + " " + Thrown(() => f(-1));
+        }
+
+        public static string StructResult()
+        {
+            Func<int, Labeled> f = Make;
+            ILabels labels = new Labels();
+            Labeled first = f(1), second = labels.Label(2);
+            for (int i = 0; i < 2000; i++)
+                if (f(i).ToString() != "n" + i + " " + (i + 1))
+                    return "wrong at " + i;
+            GC.Collect();
+            return first + " " + second + " " + Thrown(() => f(-1)) + " " + Thrown(() => labels.Label(-1));
+        }
+
+        public static string Recursion()
+        {
+            Func<int, int> f = Deep;
+            return Deep(5000) + " " + f(3000) + " " + Thrown(() => Deep(-1)) + " " + Thrown(() => ThrowAt(2000));
+        }
+
+        private static int ThrowAt(int n) => n == 0 ? throw new InvalidOperationException("bottom") : ThrowAt(n - 1) + 1;
+
+        public static Func<int, int, int> GetStatic() => Subtract;
+        public static Func<int, int> GetStruct() => new Counter { First = 1, Second = 2 }.Add;
+        public static Func<int, Labeled> GetMake() => Make;
+        public static ILabels GetLabels() => new Labels();
+        public static Func<int, int> GetDeep() => Deep;
+    }
+
+    // Calls and conversions that the loop does itself. Each result is what .NET gives.
+    public static unsafe partial class CallKinds
+    {
+        private delegate int Binary(int a, int b);
+        private delegate int Step(int x);
+        private delegate string Text();
+
+        private struct Plain
+        {
+            public int Count;
+        }
+
+        private struct Named
+        {
+            public int Count;
+            public override string ToString() => "named " + ++Count;
+        }
+
+        private sealed class Log
+        {
+            public string Entries = "";
+
+            public int One(int x) { Entries += "1"; GC.Collect(); return x + 1; }
+            public int Two(int x) { Entries += "2"; return x * 2; }
+            public int Fail(int x) => throw new InvalidOperationException("fail " + Entries);
+        }
+
+        private static int Twice(int x) => x * 2;
+
+        public static string Pointers()
+        {
+            delegate*<int, int> interpreted = &Twice;
+            delegate*<int, int, int> compiled = &Game.Ops.Add;
+            int sum = 0;
+            for (int i = 0; i < 100; i++)
+                sum = compiled(sum, interpreted(i));
+            GC.Collect();
+            return interpreted(21) + " " + compiled(40, 2) + " " + sum;
+        }
+
+        public static string PluginDelegates()
+        {
+            Binary add = Game.Ops.Add;
+            Step total = new Game.Accumulator { Total = 5 }.Add;
+            Text text = new Game.Tally { Name = "t" }.ToString;
+            Step tally = new Game.Tally { Count = 10 }.Add;
+            string first = text();
+            GC.Collect();
+            return add(2, 3) + " " + total(1) + " " + total(2) + " " + first + " " + text() + " " + tally(1) + " " + tally(1);
+        }
+
+        public static string Multicast()
+        {
+            Log log = new Log();
+            Step steps = log.One;
+            steps += log.Two;
+            steps += Twice;
+            steps += Game.Ops.Square;
+            int result = steps(3);
+            Step failing = log.One;
+            failing += log.Fail;
+            failing += log.Two;
+            string thrown = "nothing";
+            try { failing(1); }
+            catch (InvalidOperationException e) { thrown = e.Message; }
+            return result + " " + log.Entries + " " + thrown;
+        }
+
+        private static string Show<T>(ref T value) => value.ToString();
+
+        public static string Constrained()
+        {
+            Game.Tally tally = new Game.Tally { Name = "t" };
+            Named named = new Named();
+            Plain plain = new Plain();
+            string first = Show(ref tally) + " " + Show(ref named);
+            GC.Collect();
+            string second = Show(ref tally) + " " + Show(ref named);
+            return first + " " + second + " " + tally.Count + " " + named.Count + " " + Show(ref plain).EndsWith("Plain");
+        }
+
+        public static string Boxed()
+        {
+            Game.Holder<string> holder = new Game.Holder<string> { Value = "v" };
+            string first = holder.Next();
+            GC.Collect();
+            return first + " " + holder.Next() + " " + holder.Count;
+        }
+
+        public static string Conversions()
+        {
+            object hue = Game.Hue.Blue, number = 1;
+            int? some = 7, none = null;
+            object boxedSome = some, boxedNone = none;
+            GC.Collect();
+            int? back = (int?)boxedSome, empty = (int?)boxedNone, fromHue = 3;
+            return (int)hue + " " + (Game.Hue)number + " " + boxedSome + " " + (boxedNone == null) + " " + back.HasValue + " " + back + " " + empty.HasValue + " " + fromHue;
+        }
+
+        public static string Nullables()
+        {
+            int? some = new int?(5), none = new int?();
+            byte? small = 200;
+            string thrown = "nothing";
+            try { thrown = none.Value.ToString(); }
+            catch (InvalidOperationException) { thrown = "empty"; }
+            return some.HasValue + " " + some.Value + " " + some.GetValueOrDefault() + " " + some.GetValueOrDefault(9) + " " + none.HasValue + " " +
+                none.GetValueOrDefault() + " " + none.GetValueOrDefault(9) + " " + small.Value + " " + some.ToString() + " [" + none.ToString() + "] " + thrown + " " + none.GetHashCode() + none.Equals(null) + none.Equals(5) + some.Equals(5);
+        }
+
+        public static string Store()
+        {
+            object[] strings = new string[2];
+            strings[0] = "kept";
+            strings[1] = null;
+            GC.Collect();
+            try
+            {
+                strings[1] = new object();
+                return "stored";
+            }
+            catch (ArrayTypeMismatchException)
+            {
+                return strings[0] + " mismatch";
+            }
+        }
+    }
+
     public static class Basics
     {
         public static int Add(int a, int b) => a + b;
@@ -72,7 +265,11 @@ namespace Plugins
     }
 
     public class BenchShape { public int Side; public virtual int Area() => 0; }
-    public class BenchSquare : BenchShape { public override int Area() => Side * Side; }
+    public class BenchSquare : BenchShape
+    {
+        public int Next(int n) => n + Side;
+        public override int Area() => Side * Side;
+    }
     public class BenchHalf : BenchShape { public override int Area() => Side * Side / 2; }
 
     public static class Bench
@@ -128,6 +325,34 @@ namespace Plugins
                 for (Node n = head; n != null; n = n.Next)
                     sum++;
             }
+            return sum;
+        }
+
+        private struct Vector { public float X, Y, Z, W; }
+        private struct Body { public Vector Position, Speed; public int Id; }
+
+        private static Vector Plus(Vector a, Vector b) { a.X += b.X; a.Y += b.Y; a.Z += b.Z; a.W += b.W; return a; }
+
+        public static int Structs(int count)
+        {
+            Body[] bodies = new Body[16];
+            for (int i = 0; i < bodies.Length; i++)
+                bodies[i] = new Body { Id = i, Speed = new Vector { X = 1, Y = 2, Z = i } };
+            for (int i = 0; i < count; i++)
+            {
+                Body body = bodies[i & 15];
+                body.Position = Plus(body.Position, body.Speed);
+                bodies[i & 15] = body;
+            }
+            return (int)(bodies[3].Position.X + bodies[3].Position.Z) + bodies[5].Id;
+        }
+
+        public static int Delegate(int count)
+        {
+            Func<int, int> next = new BenchSquare { Side = 1 }.Next;
+            int sum = 0;
+            for (int i = 0; i < count; i++)
+                sum = next(sum);
             return sum;
         }
 

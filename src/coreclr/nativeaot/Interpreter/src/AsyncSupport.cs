@@ -54,7 +54,7 @@ namespace NativeAot.Interpreter
                 // An async void method has no task that anything can wait for.
                 if (!_builder.FullName.Contains("AsyncVoid"))
                     _getTask = HostMethod.Get(_builder.Host.GetMethod("get_Task") ?? throw new MissingMethodException(_builder.FullName, "get_Task"), _builder);
-                _moveNext = Array.Find(_stateMachine.Methods, m => m.Parameters.Length == 0 && (m.Name == "MoveNext" || m.Name.EndsWith(".MoveNext", StringComparison.Ordinal)));
+                _moveNext = _stateMachine.FindMethod("MoveNext", 0, explicitToo: true);
             }
             if (_name == "Start")
                 Start(args, limit);

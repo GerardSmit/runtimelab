@@ -14,7 +14,6 @@ namespace NativeAot.Interpreter
 
     internal sealed unsafe class InterpField
     {
-        public string Name;
         public InterpType Owner, Type;
         public bool IsStatic;
         public int Offset;          // Instance fields: from the start of the object, or of the value for value types.
@@ -58,18 +57,17 @@ namespace NativeAot.Interpreter
         private nint _unfinishedTable;          // The method table while the type loads.
         private InterpType _base;
         private int _size, _align;
-        private bool[] _gcMap;                  // Value types: which pointer-sized words hold references.
+        private byte* _gcMap;                   // Which pointer-sized words hold references, in native memory. Null if none.
         public int UnalignedEnd;                // Classes: the end of the last field.
         public InterpField[] Fields;
-        public InterpMethod[] Methods;
+        public NativeMembers* Members;          // The methods of interpreted types; see "members.c".
+        private InterpMethod[] _methods;        // Made when C# needs the object.
         public InterpType[] Interfaces;         // All of them, including the inherited ones.
         public object[] StaticRefs;
-        public InterpMethod Cctor;
         public volatile bool CctorDone;
         private bool _cctorRunning;
         private readonly object _cctorLock = new();
         private int _cctorThread;
-        public InterpMethod[] VTable;                                   // The virtual methods of interpreted classes.
         public Dictionary<nint, InterpMethod> Stubs;                    // Which method each of the compiled stubs runs.
         private readonly Dictionary<object, InterpMethod> _dispatch = new();
 
@@ -193,23 +191,12 @@ namespace NativeAot.Interpreter
         public static InterpType CreateDefinition(LoadedAssembly assembly, int row)
         {
             Metadata metadata = assembly.Metadata;
-            InterpType type = new InterpType { Assembly = assembly, Definition = row, Kind = Kind.Ref };
-            type.IsInterface = ((TypeAttributes)metadata.Get(Table.TypeDef, row, 0) & TypeAttributes.Interface) != 0;
-            int parent = metadata.Token(Table.TypeDef, row, 3);
-            string baseName = parent == 0 || Metadata.TableOf(parent) == Table.TypeSpec ? null : assembly.GetTypeName(parent);
-            if (baseName == "System.ValueType")
+            int description = metadata.Describe(row);
+            return new InterpType
             {
-                type.Kind = Kind.Struct;
-                type.IsByRefLike = assembly.HasAttribute(row, "System.Runtime.CompilerServices.IsByRefLikeAttribute");
-            }
-            else if (baseName == "System.Enum")
-            {
-                type.IsEnum = true;
-                foreach (int field in metadata.MembersOf(row, Table.Field))
-                    if (((FieldAttributes)metadata.Get(Table.Field, field, 0) & FieldAttributes.Static) == 0)
-                        type.Kind = new SignatureReader(assembly, default, metadata.Blob(Table.Field, field, 2)).ReadField().Kind;
-            }
-            return type;
+                Assembly = assembly, Definition = row, Kind = (Kind)(description & 0xFF),
+                IsInterface = (description & 0x100) != 0, IsEnum = (description & 0x200) != 0, IsByRefLike = (description & 0x400) != 0,
+            };
         }
 
         private static InterpType Derive(InterpType from, string key, Func<InterpType> create)
@@ -356,7 +343,9 @@ namespace NativeAot.Interpreter
 
         public int Align { get { if (Kind == Kind.Struct) { Load(); return _align; } return Size; } }
 
-        public bool[] GCMap { get { Load(); return _gcMap; } }
+        public byte* GCMap { get { Load(); return _gcMap; } }
+
+        public int GCWords => GCMap == null ? 0 : ((Kind == Kind.Struct ? _size : UnalignedEnd) + IntPtr.Size - 1) / IntPtr.Size;
 
         public bool ContainsReferences => Kind == Kind.Ref || (Kind == Kind.Struct && GCMap != null);
 
@@ -446,12 +435,10 @@ namespace NativeAot.Interpreter
             Fields = Array.Empty<InterpField>();
             if (Kind == Kind.Struct)
             {
-                MethodTableView view = new MethodTableView(MethodTable);
-                _size = view.ValueTypeSize;
-                _gcMap = view.ReadValueGCMap(_size);
-                _align = _gcMap != null ? IntPtr.Size : Math.Min(8, _size & -_size);
-                if (view.RequiresAlign8)
-                    _align = 8;
+                int size, align;
+                _gcMap = types_host_value(MethodTable, &size, &align);
+                _size = size;
+                _align = align;
             }
             else if (Kind == Kind.Ref && !IsInterface)
             {
@@ -471,23 +458,18 @@ namespace NativeAot.Interpreter
                 _base = assembly.ResolveType(parent, context);
             _base?.Load();
 
-            LayOutFields(assembly, context);
+            LayOutFields(assembly);
 
-            Metadata.Rows rows = metadata.MembersOf(Definition, Table.MethodDef);
-            InterpMethod[] methods = new InterpMethod[rows.Count];
-            foreach (int row in rows)
-                methods[row - rows.First] = new InterpMethod(this, row);
-            Methods = methods;
-            Cctor = Array.Find(Methods, m => m.Name == ".cctor");
-            CctorDone = Cctor == null;
-            VTable = Array.Empty<InterpMethod>();
-            if (!IsInterface)
-                AssignVirtuals();
+            NativeMembers* members = members_load(NativeTranslator.ContextOf(this), (uint)Definition, _base == null ? null : _base.Members, IsInterface ? 1 : 0);
+            _methods = new InterpMethod[members->Count];
+            CctorDone = FindNamed(members, ".cctor", -1, false) == null;
+            members->Type = NativeTranslator.Get(this);
+            Members = members;
 
             // For "class Foo : IComparable<Foo>", the runtime has to know "Foo" before the interface can be created.
             if (!IsByRefLike)
             {
-                _unfinishedTable = MethodTableBuilder.Reserve(this, VTable.Length, CountInterfaces());
+                _unfinishedTable = MethodTableBuilder.Reserve(this, Members->VtableCount, CountInterfaces());
                 s_byMethodTable.Add(_unfinishedTable, this);
             }
             List<InterpType> interfaces = new();
@@ -514,17 +496,13 @@ namespace NativeAot.Interpreter
             {
                 foreach (int field in metadata.MembersOf(Definition, Table.Field))
                 {
-                    if (((FieldAttributes)metadata.Get(Table.Field, field, 0) & FieldAttributes.Literal) == 0)
+                    if (!metadata.TryGetConstant(field, out ulong value))
                         continue;
                     // The runtime wants the values as unsigned numbers.
-                    byte* value = metadata.Blob(Table.Constant, metadata.Find(Table.Constant, 1, field << 2).First, 2);
                     names.Add(metadata.String(Table.Field, field, 1));
-                    values.Add(Size switch
-                    {
-                        1 => *value, 2 => Unsafe.ReadUnaligned<ushort>(value), 4 => Unsafe.ReadUnaligned<uint>(value), _ => (object)Unsafe.ReadUnaligned<ulong>(value),
-                    });
+                    values.Add(Size switch { 1 => (byte)value, 2 => (ushort)value, 4 => (uint)value, _ => (object)value });
                 }
-                isFlags = assembly.HasAttribute(Definition, "System.FlagsAttribute");
+                isFlags = metadata.HasAttribute(Definition, "System.FlagsAttribute");
             }
             Type declaringType = null;
             if (Args.Length == 0 && metadata.EnclosingType(Definition) is int enclosing and not 0)
@@ -569,141 +547,95 @@ namespace NativeAot.Interpreter
             }
         }
 
-        private void LayOutFields(LoadedAssembly assembly, GenericContext context)
+        private void LayOutFields(LoadedAssembly assembly)
         {
-            Metadata metadata = assembly.Metadata;
-            Metadata.Rows layout = metadata.Find(Table.ClassLayout, 2, Definition);
-            int pack = layout.Count == 0 ? 0 : metadata.Get(Table.ClassLayout, layout.First, 0), minimumSize = layout.Count == 0 ? 0 : metadata.Get(Table.ClassLayout, layout.First, 1);
-            bool isExplicit = ((TypeAttributes)metadata.Get(Table.TypeDef, Definition, 0) & TypeAttributes.LayoutMask) == TypeAttributes.ExplicitLayout;
-            if (pack == 0)
-                pack = 8;
+            FieldPlace* places = NativeTranslator.ReadFields(this, out int count);
+            InterpField[] fields = new InterpField[count];
+            for (int i = 0; i < count; i++)
+            {
+                InterpType type = NativeTranslator.TypeOf(places[i].Type);
+                fields[i] = new InterpField { Owner = this, Type = type, IsStatic = places[i].IsStatic != 0 };
+                if (places[i].IsStatic != 0)
+                    continue;
+                places[i].Size = type.Size;
+                places[i].Align = type.Align;
+                places[i].Map = type.Kind == Kind.Struct ? type.GCMap : null;
+            }
 
             // The fields of classes start after the base class, whose first word is the method table.
             bool isValueType = IsValueType;
-            int start = isValueType ? 0 : _base?.UnalignedEnd ?? IntPtr.Size;
-            int end = start, align = 1;
-            List<InterpField> fields = new();
-            List<int> references = new();
-            int staticRefs = 0;
-
-            foreach (int row in metadata.MembersOf(Definition, Table.Field))
+            FieldLayout layout = new() { IsValue = isValueType ? 1 : 0, Start = isValueType ? 0 : _base?.UnalignedEnd ?? IntPtr.Size };
+            if (!isValueType && _base != null)
             {
-                FieldAttributes attributes = (FieldAttributes)metadata.Get(Table.Field, row, 0);
-                if ((attributes & FieldAttributes.Literal) != 0)
-                    continue;
-                InterpField field = new InterpField
-                {
-                    Name = metadata.String(Table.Field, row, 1),
-                    Owner = this,
-                    Type = new SignatureReader(assembly, context, metadata.Blob(Table.Field, row, 2)).ReadField(),
-                    IsStatic = (attributes & FieldAttributes.Static) != 0,
-                    Rva = (attributes & FieldAttributes.HasFieldRVA) == 0 ? 0 : metadata.Get(Table.FieldRva, metadata.Find(Table.FieldRva, 1, row).First, 0),
-                };
-                fields.Add(field);
-                if (field.IsStatic)
-                {
-                    if (field.Rva != 0)
-                        field.StaticAddress = metadata.Address(field.Rva);
-                    else if (field.Type.Kind is Kind.Ref or Kind.Struct)
-                        field.StaticIndex = staticRefs++;
-                    else
-                        field.StaticAddress = (nint)NativeMemory.AllocZeroed(8);
-                    continue;
-                }
-
-                int size = field.Type.Size;
-                int fieldAlign = Math.Max(1, Math.Min(pack, field.Type.Align));
-                if (isExplicit)
-                {
-                    field.Offset = start + metadata.Get(Table.FieldLayout, metadata.Find(Table.FieldLayout, 1, row).First, 0);
-                }
+                if (!_base.IsInterpreted)
+                    layout.HostBase = _base.MethodTable;
                 else
                 {
-                    field.Offset = end = (end + fieldAlign - 1) & -fieldAlign;
+                    layout.BaseMap = _base.GCMap;
+                    layout.BaseWords = _base.GCWords;
                 }
-                end = Math.Max(end, field.Offset + size);
-                align = Math.Max(align, fieldAlign);
-                if (field.Type.Kind == Kind.Ref)
-                    references.Add(field.Offset);
-                else if (field.Type.Kind == Kind.Struct && field.Type.GCMap is bool[] map)
-                    for (int i = 0; i < map.Length; i++)
-                        if (map[i])
-                            references.Add(field.Offset + i * IntPtr.Size);
             }
+            assembly.Metadata.LayOut(Definition, places, count, &layout);
 
-            Fields = fields.ToArray();
-            StaticRefs = GC.AllocateArray<object>(staticRefs, pinned: true); // The bytecode has the addresses of the fields.
-            UnalignedEnd = end;
+            for (int i = 0; i < count; i++)
+            {
+                fields[i].Offset = places[i].Offset;
+                fields[i].StaticIndex = places[i].StaticIndex;
+                fields[i].StaticAddress = places[i].Address;
+                fields[i].Rva = places[i].Rva;
+            }
+            NativeMemory.Free(places);
+            Fields = fields;
+            StaticRefs = GC.AllocateArray<object>(layout.StaticRefs, pinned: true); // The bytecode has the addresses of the fields.
+            UnalignedEnd = layout.End;
+            _align = layout.Align;
             if (isValueType)
-            {
-                _align = align;
-                _size = Math.Max(Math.Max(1, minimumSize), (end + align - 1) & -align);
-                if (references.Count != 0)
-                {
-                    _gcMap = new bool[_size / IntPtr.Size];
-                    foreach (int offset in references)
-                        _gcMap[offset / IntPtr.Size] = true;
-                }
-            }
-            else
-            {
-                _gcMap = new bool[(end + IntPtr.Size - 1) / IntPtr.Size];
-                if (_base != null && _base.Assembly == null && _base.GenericDefinition?.Assembly == null)
-                    new MethodTableView(_base.MethodTable).ReadObjectGCMap(_gcMap);
-                else if (_base?._gcMap is bool[] baseMap)
-                    Array.Copy(baseMap, _gcMap, baseMap.Length);
-                foreach (int offset in references)
-                    _gcMap[offset / IntPtr.Size] = true;
-                _align = align;
-            }
+                _size = layout.Size;
+            _gcMap = layout.Map;
         }
 
-        // ---- Virtual methods -------------------------------------------------------------------------------------
+        // ---- Methods ---------------------------------------------------------------------------------------------
 
-        /// <summary>
-        /// Gives the virtual methods a slot in "VTable". That one is for calls from interpreted code. The vtable
-        /// for compiled code only has the methods it knows about; see "MethodTableBuilder".
-        /// </summary>
-        private void AssignVirtuals()
+        /// <summary>The object for a method of this type or of a base class, which "members.c" has described.</summary>
+        public static InterpMethod MethodOf(NativeTarget* member)
         {
-            List<InterpMethod> table = new(_base?.VTable ?? Array.Empty<InterpMethod>());
-            foreach (InterpMethod method in Methods)
+            lock (Lock)
             {
-                if (!method.IsVirtual || method.IsStatic)
-                    continue;
-                int slot = -1;
-                if (!method.IsNewSlot)
-                    for (int i = table.Count - 1; i >= 0 && slot < 0; i--)
-                        if (table[i].Name == method.Name && table[i].SignatureEquals(method))
-                            slot = i;
-                method.IsOverride = slot < 0 && !method.IsNewSlot;
-                if (slot < 0)
-                {
-                    slot = table.Count;
-                    table.Add(method);
-                }
-                else
-                {
-                    method.IsOverride = table[slot].IsOverride;
-                    table[slot] = method;
-                }
-                method.Slot = slot;
+                InterpType type = NativeTranslator.TypeOf(member->Declaring->Type);
+                return type._methods[member - member->Declaring->Methods] ??= new InterpMethod(type, member);
             }
-            VTable = table.ToArray();
         }
+
+        public InterpMethod MethodAt(int row)
+        {
+            Load();
+            return MethodOf(Members->Methods + (row - Members->FirstRow));
+        }
+
+        /// <summary>The first method of this type itself with a name, or null.</summary>
+        public InterpMethod FindMethod(string name, int count = -1, bool explicitToo = false)
+        {
+            Load();
+            NativeTarget* found = Members == null ? null : FindNamed(Members, name, count, explicitToo);
+            return found == null ? null : MethodOf(found);
+        }
+
+        private static NativeTarget* FindNamed(NativeMembers* members, string name, int count, bool explicitToo) =>
+            members_named(members, name, count, explicitToo ? 1 : 0);
 
         /// <summary>Finds what a virtual or interface call of "declared" runs for this type; null for compiled code.</summary>
         public InterpMethod FindOverride(InterpMethod declared)
         {
-            if (!declared.Owner.IsInterface)
-                return VTable == null ? null : VTable[declared.Slot];
-            lock (_dispatch)
+            if (IsInterpreted)
+                Load();
+            lock (Lock)
             {
                 if (!_dispatch.TryGetValue(declared, out InterpMethod result))
                 {
-                    result = FindImplementation(declared.Owner, declared.Name, declared.Parameters, declared.ReturnType, declared);
-                    if (result == null && !declared.IsAbstract)
-                        result = declared;
+                    NativeTarget* found = !declared.Owner.IsInterface ? members_override(Members, declared.Member)
+                        : FindImplementation(declared.Member);
+                    result = found != null ? MethodOf(found)
+                        : declared.Owner.IsInterface && !declared.IsAbstract ? MethodOf(declared.Member) : null;
                     _dispatch.Add(declared, result);
                 }
                 return result;
@@ -713,51 +645,41 @@ namespace NativeAot.Interpreter
         /// <summary>The same for a virtual method that was compiled into the app.</summary>
         public InterpMethod FindOverride(HostMethod declared)
         {
-            lock (_dispatch)
+            lock (Lock)
             {
                 if (!_dispatch.TryGetValue(declared, out InterpMethod result))
                 {
-                    result = declared.Owner.IsInterface
-                        ? FindImplementation(declared.Owner, declared.Method.Name, declared.Parameters, declared.ReturnType, declared)
-                        : FindHostOverride(declared.Method.Name, declared.Parameters);
+                    NativeTarget* target = NativeTranslator.Get(declared), found;
+                    if (declared.Owner.IsInterface)
+                        found = FindImplementation(target);
+                    else
+                    {
+                        NativeMemberCallbacks callbacks = NativeMemberCallbacks.Get();
+                        found = members_override_host(Members, target, &callbacks);
+                        NativeMemberCallbacks.Check();
+                    }
+                    result = found == null ? null : MethodOf(found);
                     _dispatch.Add(declared, result);
                 }
                 return result;
             }
         }
 
-        private InterpMethod FindHostOverride(string name, InterpType[] parameters)
+        private NativeTarget* FindImplementation(NativeTarget* declared)
         {
-            foreach (InterpMethod method in VTable)
-                if (method.IsOverride && method.Name == name && method.ParametersEqual(parameters))
-                    return method;
-            return null;
+            if (Members == null)
+                return null;
+            NativeMemberCallbacks callbacks = NativeMemberCallbacks.Get();
+            NativeTarget* found = members_implementation(Members, declared, &callbacks);
+            NativeMemberCallbacks.Check();
+            return found;
         }
 
-        public InterpMethod FindImplementation(InterpType interfaceType, string name, InterpType[] parameters, InterpType returnType, object declaration)
-        {
-            for (InterpType type = this; type?.IsInterpreted == true; type = type.Base)
-            {
-                type.Load();
-
-                // "void IFoo.Bar()" is private and says what it implements.
-                LoadedAssembly assembly = (type.GenericDefinition ?? type).Assembly;
-                foreach (int row in assembly.Metadata.Find(Table.MethodImpl, 0, type.Definition))
-                {
-                    int body = assembly.Metadata.Token(Table.MethodImpl, row, 1);
-                    object target = assembly.ResolveMethod(assembly.Metadata.Token(Table.MethodImpl, row, 2), type.Context);
-                    if (target == declaration)
-                        return VirtualBodyOf(Array.Find(type.Methods, m => m.Row == Metadata.RowOf(body))); // It is a method of this type.
-                }
-                foreach (InterpMethod method in type.Methods)
-                    if (method.IsVirtual && !method.IsStatic && method.IsPublic && method.Name == name &&
-                        method.ReturnType == returnType && method.ParametersEqual(parameters))
-                        return VirtualBodyOf(method);
-            }
-            return null;
-        }
-
-        private InterpMethod VirtualBodyOf(InterpMethod method) => method.Slot < VTable.Length ? VTable[method.Slot] : method;
+        [DllImport("interploop")] private static extern NativeMembers* members_load(NativeContext* context, uint type, NativeMembers* from, int isInterface);
+        [DllImport("interploop")] private static extern NativeTarget* members_named(NativeMembers* type, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, int count, int explicitToo);
+        [DllImport("interploop")] private static extern NativeTarget* members_override(NativeMembers* type, NativeTarget* declared);
+        [DllImport("interploop")] private static extern NativeTarget* members_override_host(NativeMembers* type, NativeTarget* declared, NativeMemberCallbacks* callbacks);
+        [DllImport("interploop")] private static extern NativeTarget* members_implementation(NativeMembers* type, NativeTarget* declared, NativeMemberCallbacks* callbacks);
 
         // ---- Static constructors ---------------------------------------------------------------------------------
 
@@ -775,7 +697,7 @@ namespace NativeAot.Interpreter
                 _cctorThread = Environment.CurrentManagedThreadId;
                 try
                 {
-                    Interpreter.Invoke(Cctor, null, null);
+                    Interpreter.Invoke(FindMethod(".cctor"), null, null);
                 }
                 catch (Exception e)
                 {
@@ -787,9 +709,11 @@ namespace NativeAot.Interpreter
                 }
                 CctorDone = true;
                 if (Native != null)
-                    Native->Flags |= NativeTypeFlags.CctorDone;
+                    System.Threading.Volatile.Write(ref *(int*)&Native->Flags, (int)(Native->Flags | NativeTypeFlags.CctorDone)); // The loop in C reads it.
             }
         }
+
+        [DllImport("interploop"), SuppressGCTransition] private static extern byte* types_host_value(nint methodTable, int* size, int* align);
 
         public void InitializeStaticStructs()
         {
@@ -798,19 +722,20 @@ namespace NativeAot.Interpreter
                     StaticRefs[field.StaticIndex] = RuntimeAccess.NewObject(field.Type.MethodTable);
         }
 
-        public InterpField FindField(string name)
+        public InterpField FindField(Metadata from, int token)
         {
             Load();
-            foreach (InterpField field in Fields)
-                if (field.Name == name)
-                    return field;
             if (IsInterpreted)
-                return _base?.FindField(name);
+            {
+                int index = (GenericDefinition ?? this).Assembly.Metadata.FindField(Definition, from, token);
+                return index >= 0 ? Fields[index] : _base?.FindField(from, token);
+            }
 
+            string name = from.String(Metadata.TableOf(token), Metadata.RowOf(token), 1);
             Type declaring = Host;
             FieldInfo host = declaring.GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
                 ?? throw new MissingFieldException(FullName, name);
-            InterpField result = new InterpField { Name = name, Owner = this, Host = host, IsStatic = host.IsStatic, Type = FromHost(host.FieldType) };
+            InterpField result = new InterpField { Owner = this, Host = host, IsStatic = host.IsStatic, Type = FromHost(host.FieldType) };
             if (!host.IsStatic)
                 result.Offset = RuntimeAccess.FieldOffset(host) + (IsValueType ? 0 : IntPtr.Size);
             return result;

@@ -49,6 +49,21 @@ internal sealed class App : IHost
     public void Log(string message) => _log.Add(message);
 
     private static int s_failures;
+
+    // Leaves values on the stack that are not zero, where the next call has its frames.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void FillStack(int value)
+    {
+        object[] values = [value, value, value];
+        Garbage garbage = default;
+        for (int i = 0; i < 1024; i++)
+            garbage[i] = values[i % 3];
+        GC.KeepAlive(garbage[value]);
+    }
+
+    [System.Runtime.CompilerServices.InlineArray(1024)]
+    private struct Garbage { private object _first; }
+
     private static string? s_filter;
 
     private static void Check(string name, Func<object?> run, object? expected)
@@ -193,7 +208,7 @@ internal sealed class App : IHost
                 return true;
             }
             (int, int, int, int, int) right = (loop(2_000_000), sort(20_000), objects(20_000), virt(50_000), fib(20));
-            for (int mode = 0; mode < 3; mode++)
+            for (int mode = 1; mode < 3; mode++)
             {
                 LoadedAssembly.SetLoop(mode);
                 bool stop = false, ok = true;
@@ -249,7 +264,7 @@ internal sealed class App : IHost
             var run = plugin.CreateDelegate<Func<int, int, int, long>>("Plugins.RandomFunctions", "Run");
             int wrong = 0, runs = 0;
             (int, int)[] inputs = { (0, 0), (1, 2), (-7, 300), (123456, -98765), (int.MinValue, -1) };
-            for (int mode = 0; mode < 3; mode++)
+            for (int mode = 1; mode < 3; mode++)
             {
                 LoadedAssembly.SetLoop(mode);
                 for (int n = 0; n < Plugins.RandomFunctions.Count; n++)
@@ -271,19 +286,19 @@ internal sealed class App : IHost
         }
         if (args.Length != 0 && args[0] == "compare")
         {
-            string[] names = { "C#", "C switch", "C goto" };
+            string[] names = { "C switch", "C goto" };
             Func<int, int> Get(string type, string name) => plugin.CreateDelegate<Func<int, int>>("Plugins." + type, name);
             Func<int, double> mandel = plugin.CreateDelegate<Func<int, double>>("Plugins.Basics", "Mandel");
             Func<int, int, int> add = plugin.CreateDelegate<Func<int, int, int>>("Plugins.Basics", "Add");
             (string, int, Func<int, int>)[] tests =
             {
                 ("loop", 2_000_000, Get("Basics", "Loop")), ("primes", 500_000, Get("Basics", "Primes")), ("fib", 24, Get("Basics", "Fib")), ("mandel", 100, n => (int)mandel(n)),
-                ("sort", 50_000, Get("Bench", "Sort")), ("objects", 200_000, Get("Bench", "Objects")), ("virtual", 500_000, Get("Bench", "Virtual")), ("host", 200_000, Get("Bench", "Host")),
+                ("sort", 50_000, Get("Bench", "Sort")), ("objects", 200_000, Get("Bench", "Objects")), ("virtual", 500_000, Get("Bench", "Virtual")), ("delegate", 500_000, Get("Bench", "Delegate")), ("structs", 200_000, Get("Bench", "Structs")), ("host", 200_000, Get("Bench", "Host")),
                 ("calls in", 300_000, n => { int sum = 0; for (int i = 0; i < n; i++) sum = add(sum, i); return sum; }),
             };
             Console.WriteLine("ms       " + string.Concat(names.Select(n => $"{n,13}")));
             // "compare <test> <mode> <rounds>": only that one, for a profiler.
-            int onlyMode = args.Length > 2 ? int.Parse(args[2]) : -1, rounds = args.Length > 3 ? int.Parse(args[3]) : s_rounds;
+            int onlyMode = args.Length > 2 ? int.Parse(args[2]) - 1 : -1, rounds = args.Length > 3 ? int.Parse(args[3]) : s_rounds;
             foreach ((string name, int n, Func<int, int> f) in tests)
             {
                 if (args.Length > 1 && args[1] != name.Replace(" ", ""))
@@ -297,7 +312,7 @@ internal sealed class App : IHost
                     {
                         if (onlyMode >= 0 && mode != onlyMode)
                             continue;
-                        LoadedAssembly.SetLoop(mode);
+                        LoadedAssembly.SetLoop(mode + 1);
                         long start = Stopwatch.GetTimestamp();
                         results[mode] = f(n);
                         best[mode] = Math.Min(best[mode], Stopwatch.GetElapsedTime(start).TotalMilliseconds);
@@ -355,6 +370,33 @@ internal sealed class App : IHost
             Console.WriteLine($"allocated: {few} {many} {fewer}");
             return many - few;
         }, 0L);
+        Check("static delegate", () => plugin.Invoke("Plugins.CallKinds", "StaticDelegate"), "5 subtract");
+        Check("struct delegate", () => plugin.Invoke("Plugins.CallKinds", "StructDelegate"), "6 counter");
+        Check("struct results", () => plugin.Invoke("Plugins.CallKinds", "StructResult"), "n1 2 n2 3 label label");
+        Check("deep recursion", () => plugin.Invoke("Plugins.CallKinds", "Recursion"), "5000 3000 deep bottom");
+        Check("pointers", () => plugin.Invoke("Plugins.CallKinds", "Pointers"), "42 42 9900");
+        Check("plugin delegates", () => plugin.Invoke("Plugins.CallKinds", "PluginDelegates"), "5 6 8 t1 t2 11 12");
+        Check("plugin multicast", () => plugin.Invoke("Plugins.CallKinds", "Multicast"), "9 121 fail 121");
+        Check("constrained calls", () => plugin.Invoke("Plugins.CallKinds", "Constrained"), "t1 named 1 t2 named 2 2 2 True");
+        Check("boxed shared code", () => plugin.Invoke("Plugins.CallKinds", "Boxed"), "v:1 v:2 2");
+        Check("conversions", () => plugin.Invoke("Plugins.CallKinds", "Conversions"), "2 Green 7 True True 7 False 3");
+        Check("nullables", () => plugin.Invoke("Plugins.CallKinds", "Nullables"), "True 5 5 5 False 0 9 200 5 [] empty 0TrueFalseTrue");
+        Check("store of a wrong element", () => plugin.Invoke("Plugins.CallKinds", "Store"), "kept mismatch");
+        Check("calls from the app", () =>
+        {
+            string Thrown(Action action)
+            {
+                try { action(); return "nothing"; }
+                catch (InvalidOperationException e) { return e.Message; }
+            }
+            var subtract = (Func<int, int, int>)plugin.Invoke("Plugins.CallKinds", "GetStatic");
+            var add = (Func<int, int>)plugin.Invoke("Plugins.CallKinds", "GetStruct");
+            var make = (Func<int, Game.Labeled>)plugin.Invoke("Plugins.CallKinds", "GetMake");
+            var labels = (Game.ILabels)plugin.Invoke("Plugins.CallKinds", "GetLabels");
+            var deep = (Func<int, int>)plugin.Invoke("Plugins.CallKinds", "GetDeep");
+            return string.Join(" ", subtract(7, 2), add(3), make(1), labels.Label(2), deep(5000),
+                Thrown(() => subtract(-1, 0)), Thrown(() => add(-1)), Thrown(() => make(-1)), Thrown(() => labels.Label(-1)), Thrown(() => deep(-1)));
+        }, "5 6 n1 2 n2 3 5000 subtract counter label label deep");
         Check("add", () => plugin.Invoke("Plugins.Basics", "Add", 2, 3), 5);
         Check("loop", () => plugin.Invoke("Plugins.Basics", "Loop", 1000), Loop(1000));
         Check("primes", () => plugin.Invoke("Plugins.Basics", "Primes", 1000), 168);
@@ -414,6 +456,16 @@ internal sealed class App : IHost
         }, "plugin error 7");
         Check("throw host type", () =>
         {
+            // Again and again, as the first call takes another way in. The stack has the values of earlier calls.
+            Action throwHost = plugin.CreateDelegate<Action>("Plugins.Errors", "ThrowHost");
+            for (int i = 0; i < 20; i++)
+            {
+                FillStack(i);
+                string trace = null;
+                try { throwHost(); } catch (Exception e) { trace = e.ToString(); }
+                if (string.IsNullOrEmpty(trace))
+                    throw new Exception("An exception got lost.");
+            }
             try
             {
                 plugin.CreateDelegate<Action>("Plugins.Errors", "ThrowHost")();

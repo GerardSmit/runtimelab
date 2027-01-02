@@ -9,59 +9,7 @@ namespace NativeAot.Interpreter
 {
     internal static unsafe partial class Interpreter
     {
-        /// <summary>
-        /// Calls compiled code without the thunk of reflection, if all arguments are pointers or integers of at most
-        /// that size. On 64-bit targets an "int" is passed like an "nint" whose upper half does not count.
-        /// </summary>
-        private static void CallDirect(int shape, nint code, byte* a)
-        {
-            switch (shape)
-            {
-                case 0: ((delegate*<void>)code)(); break;
-                case 1: ((delegate*<nint, void>)code)(*(nint*)(a + 0)); break;
-                case 2: ((delegate*<nint, nint, void>)code)(*(nint*)(a + 0), *(nint*)(a + 8)); break;
-                case 3: ((delegate*<nint, nint, nint, void>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16)); break;
-                case 4: ((delegate*<nint, nint, nint, nint, void>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16), *(nint*)(a + 24)); break;
-                case 5: ((delegate*<nint, nint, nint, nint, nint, void>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16), *(nint*)(a + 24), *(nint*)(a + 32)); break;
-                case 6: *(nint*)a = ((delegate*<nint>)code)(); break;
-                case 7: *(nint*)a = ((delegate*<nint, nint>)code)(*(nint*)(a + 0)); break;
-                case 8: *(nint*)a = ((delegate*<nint, nint, nint>)code)(*(nint*)(a + 0), *(nint*)(a + 8)); break;
-                case 9: *(nint*)a = ((delegate*<nint, nint, nint, nint>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16)); break;
-                case 10: *(nint*)a = ((delegate*<nint, nint, nint, nint, nint>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16), *(nint*)(a + 24)); break;
-                case 11: *(nint*)a = ((delegate*<nint, nint, nint, nint, nint, nint>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16), *(nint*)(a + 24), *(nint*)(a + 32)); break;
-                case 12: *(int*)a = ((delegate*<int>)code)(); break;
-                case 13: *(int*)a = ((delegate*<nint, int>)code)(*(nint*)(a + 0)); break;
-                case 14: *(int*)a = ((delegate*<nint, nint, int>)code)(*(nint*)(a + 0), *(nint*)(a + 8)); break;
-                case 15: *(int*)a = ((delegate*<nint, nint, nint, int>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16)); break;
-                case 16: *(int*)a = ((delegate*<nint, nint, nint, nint, int>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16), *(nint*)(a + 24)); break;
-                case 17: *(int*)a = ((delegate*<nint, nint, nint, nint, nint, int>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16), *(nint*)(a + 24), *(nint*)(a + 32)); break;
-                case 18: *(long*)a = ((delegate*<long>)code)(); break;
-                case 19: *(long*)a = ((delegate*<nint, long>)code)(*(nint*)(a + 0)); break;
-                case 20: *(long*)a = ((delegate*<nint, nint, long>)code)(*(nint*)(a + 0), *(nint*)(a + 8)); break;
-                case 21: *(long*)a = ((delegate*<nint, nint, nint, long>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16)); break;
-                case 22: *(long*)a = ((delegate*<nint, nint, nint, nint, long>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16), *(nint*)(a + 24)); break;
-                case 23: *(long*)a = ((delegate*<nint, nint, nint, nint, nint, long>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16), *(nint*)(a + 24), *(nint*)(a + 32)); break;
-                case 24: *(double*)a = ((delegate*<double>)code)(); break;
-                case 25: *(double*)a = ((delegate*<nint, double>)code)(*(nint*)(a + 0)); break;
-                case 26: *(double*)a = ((delegate*<nint, nint, double>)code)(*(nint*)(a + 0), *(nint*)(a + 8)); break;
-                case 27: *(double*)a = ((delegate*<nint, nint, nint, double>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16)); break;
-                case 28: *(double*)a = ((delegate*<nint, nint, nint, nint, double>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16), *(nint*)(a + 24)); break;
-                case 29: *(double*)a = ((delegate*<nint, nint, nint, nint, nint, double>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16), *(nint*)(a + 24), *(nint*)(a + 32)); break;
-                case 30: *(float*)a = ((delegate*<float>)code)(); break;
-                case 31: *(float*)a = ((delegate*<nint, float>)code)(*(nint*)(a + 0)); break;
-                case 32: *(float*)a = ((delegate*<nint, nint, float>)code)(*(nint*)(a + 0), *(nint*)(a + 8)); break;
-                case 33: *(float*)a = ((delegate*<nint, nint, nint, float>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16)); break;
-                case 34: *(float*)a = ((delegate*<nint, nint, nint, nint, float>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16), *(nint*)(a + 24)); break;
-                case 35: *(float*)a = ((delegate*<nint, nint, nint, nint, nint, float>)code)(*(nint*)(a + 0), *(nint*)(a + 8), *(nint*)(a + 16), *(nint*)(a + 24), *(nint*)(a + 32)); break;
-                case 36: *(double*)a = ((delegate*<double, double>)code)(*(double*)(a + 0)); break;
-                case 37: *(double*)a = ((delegate*<double, double, double>)code)(*(double*)(a + 0), *(double*)(a + 8)); break;
-                case 38: *(float*)a = ((delegate*<float, float>)code)(*(float*)(a + 0)); break;
-                case 39: ((delegate*<nint, double, void>)code)(*(nint*)(a + 0), *(double*)(a + 8)); break;
-                case 40: ((delegate*<nint, float, void>)code)(*(nint*)(a + 0), *(float*)(a + 8)); break;
-            }
-        }
-
-        /// <summary>The shape for "CallDirect", or -1 if there is none.</summary>
+        /// <summary>The shape for "call_direct" in C, or -1 if there is none.</summary>
         internal static int DirectShapeOf(HostMethod method)
         {
             InterpType[] parameters = method.Parameters;

@@ -11,13 +11,13 @@ work too. Several threads can interpret at the same time.
 
 | Target | Tests | Wider C# tests | Random functions |
 |---|---|---|---|
-| `browser-wasm` with threads (Node.js) | 30 of 30 | 35 of 35 | 2,250 runs, 0 wrong |
-| `browser-wasm` (Node.js) | 29 of 29 | 35 of 35 | 2,250 runs, 0 wrong |
-| `wasi-wasm` (wasmtime 45) | 29 of 29 | 35 of 35 | 2,250 runs, 0 wrong |
-| `win-x64` with LLVM | 30 of 30 | 35 of 35 | 2,250 runs, 0 wrong |
+| `browser-wasm` with threads (Node.js) | 43 of 43 | 35 of 35 | 1,500 runs, 0 wrong |
+| `browser-wasm` (Node.js) | 42 of 42 | 35 of 35 | 1,500 runs, 0 wrong |
+| `wasi-wasm` (wasmtime 45) | 42 of 42 | 35 of 35 | 1,500 runs, 0 wrong |
+| `win-x64` with LLVM | 43 of 43 | 35 of 35 | 1,500 runs, 0 wrong |
 
-Each target ran all tests with the three loops: C#, `switch` in C, and computed `goto` in C. On `win-x64`, ten more sets of
-random functions gave the same 7,000 results as .NET in each loop.
+Each target ran all tests with both loops in C: a `switch` and a computed `goto`. On `win-x64`, ten more sets of
+random functions gave the same 5,000 results as .NET in each loop.
 
 ## Route
 
@@ -41,13 +41,20 @@ or on Cloudflare Workers, and every thread has its own function table. It can be
   `--pluginapi:<assembly>` it does the same for the public API of an assembly, for plugins that do not exist yet. That option is not
   tested yet.
 - `native/metadata.c` reads the file of the plugin.
+- `native/signatures.c`, `types.c` and `members.c` are the type system: they read signatures, lay out fields, find members,
+  give virtual methods their slots, find overrides and implementations of interfaces, and write the `MethodTable`. So each
+  plugin type is a real NativeAOT type, and compiled code, casts, interface calls and the GC don't notice a difference.
 - `native/translate.c` turns the IL of a method into simpler instructions when it is first called. It drops needless copies,
-  puts small methods into their callers, and merges common pairs of instructions. It asks `NativeTranslator` in C# about types
-  and members, and remembers the answers.
-- `native/loop.c` runs them, and leaves what can throw or needs the runtime to the same loop in C# (`Loop.cs.in`). Both are
-  made from one description in `gen-ops.py`. Calls from the app start in C too, in small stubs from `gen-stubs.py`.
-- Finding and loading types stays in C#, because it works with the types of the runtime. `MethodTableBuilder` makes a real NativeAOT type for each plugin type. Compiled code, casts, interface calls and the GC
-  don't notice a difference.
+  puts small methods into their callers, and merges common pairs of instructions.
+- `native/loop.c` runs them. It also calls compiled code, allocates, boxes, casts, calls delegates, and starts calls that come
+  from the app, in stubs from `gen-stubs.py`. The instructions are described once, in `gen-ops.py`, for all targets.
+- The loop itself makes almost no calls. An engine for WebAssembly saves its registers around each call in a function, which
+  makes all instructions slower. So `interp_rare` runs what has to call something.
+- `win-x64` uses computed `goto` and WebAssembly a `switch`. Functions that end in a tail call of the next one were 2 to 3
+  times slower in V8. Structs are copied and cleared with SIMD on WebAssembly and `win-x64`.
+- C# has what needs objects or services of the runtime: reflection about types of the app, the objects for types and methods
+  that C keeps numbers of, catching and throwing exceptions, static constructors, `async`, new delegates and strings, and
+  methods whose frame is too large for the loop in C.
 - The values are in memory that the GC of the LLVM targets scans conservatively. The C loop does not let the GC run while
   it has references in its variables. So it checks for a waiting GC at each jump and call.
 - Compiled generic code cannot use a struct of a plugin. For those, `library` has the common generic types, and the app
@@ -60,15 +67,18 @@ interpreter in C#.
 
 | | Before | Now |
 |---|---|---|
-| Integer loop, 2 million rounds | 35.4 | 16.8 |
-| Primes up to 500,000 | 23.1 | 11.7 |
+| Integer loop, 2 million rounds | 35.4 | 15.7 |
+| Primes up to 500,000 | 23.1 | 12.4 |
 | Recursive calls, `Fib(24)` | 4.3 | 1.7 |
 | Mandelbrot (`double`) | 12.5 | 5.0 |
-| Sorting 50,000 numbers | 21.4 | 12.9 |
+| Sorting 50,000 numbers | 21.4 | 12.1 |
 | Making 200,000 objects | 15.5 | 3.9 |
-| 500,000 rounds with virtual calls | 62 | 13.5 |
-| 200,000 rounds with calls into the app | 32.7 | 9.1 |
-| 300,000 calls from the app | 18.6 | 7.1 |
+| 500,000 rounds with virtual calls | 62 | 13.3 |
+| 200,000 rounds with calls into the app | 32.7 | 9.3 |
+| 300,000 calls from the app | 18.6 | 10.0 |
+
+WASI gained most from calls in C: the calls into the app went from 20.8 to 12.0 ms, and those from the app from 19.2 to 12.1 ms.
+Copying structs of 56 bytes went from 30.7 to 13.5 ms in the browser when it stopped to use `memory.copy`, 2.5 ms of it from SIMD.
 
 The first call of a method also translates it. For 156 methods with 137 KB of IL, loading the plugin and the first calls took
 100 ms with the translator in C# and take 36 ms with the one in C. When the app is warm, that is 41 ms and 10.5 ms. Part of that
@@ -83,8 +93,8 @@ Size of a small app for the threaded browser build, wasm and JavaScript together
 |---|---|---|---|
 | Without the interpreter | 964 KiB | 347 KiB | 281 KiB |
 | With a reference to it, not used | 964 KiB | 347 KiB | 281 KiB |
-| One interpreted method | 2,179 KiB | 780 KiB | 584 KiB |
-| One interpreted method, and keep what the test plugin uses | 2,914 KiB | 1,042 KiB | 760 KiB |
+| One interpreted method | 2,162 KiB | 777 KiB | 585 KiB |
+| One interpreted method, and keep what the test plugin uses | 2,868 KiB | 1,030 KiB | 757 KiB |
 
 So it adds nothing when it is not used, and about 305 KiB (brotli) when it is. The rest depends on what plugins use. The
 test plugin uses much: LINQ, `List`, `Dictionary`, `decimal`, string formatting, `async`.
@@ -95,8 +105,6 @@ test plugin uses much: LINQ, `List`, `Dictionary`, `decimal`, string formatting,
 - Stack traces don't show interpreted methods.
 - LINQ and other generic methods of .NET over structs of a plugin, unless `library` has them.
 - Finalizers and static abstract methods in plugins. Generic virtual methods are written but not tested.
-- In the WASI build without WebAssembly exceptions, calls into the app go through C#, and take about 1.3 times as long as
-  with the loop in C#.
 
 ## Risks
 
@@ -126,7 +134,7 @@ bash native/build.sh
 dotnet publish test/Host -c Release -r browser-wasm -p:WasmEnableThreads=true "-p:IlcToolsPath=<repo>/artifacts/bin/ILCompiler_inbuild/x64/Release"
 ```
 
-Set `CLANG` for `build.sh` if `clang` is not in the path. The app takes an argument: `wide` runs the wider C# tests, `random`
+Set `CLANG` for `build.sh` if `clang` is not in the path, and `WASM_FLAGS` to nothing for an app without SIMD. The app takes an argument: `wide` runs the wider C# tests, `random`
 the random functions, `gcstress` many collections at the same time, `bench` compares with compiled code, and `compare` the
-three loops. `loop=0`, `1` or `2` before it picks the loop. Use `-r wasi-wasm` or `-r win-x64 -p:NativeCodeGen=llvm` for the
+two loops. `loop=1` or `loop=2` before it picks the loop. Use `-r wasi-wasm` or `-r win-x64 -p:NativeCodeGen=llvm` for the
 other targets, and `-p:Variant=Hello`, `Referenced`, `Small` or `Framework` for the apps of the size table.

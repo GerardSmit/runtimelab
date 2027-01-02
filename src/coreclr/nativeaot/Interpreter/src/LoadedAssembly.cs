@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.InteropServices;
 
 namespace NativeAot.Interpreter
 {
@@ -23,9 +24,8 @@ namespace NativeAot.Interpreter
         internal static LoadedAssembly Library { get; private set; }
 
         internal readonly Metadata Metadata;
-        internal NativeContext* NativeContext;
+        internal NativeContext* NativeContext, TypeContext;
         private readonly InterpType[] _types;                   // By row.
-        private readonly Dictionary<string, int> _typesByName = new();
         private readonly Dictionary<int, string> _strings = new();
 
         private LoadedAssembly(byte[] image)
@@ -33,8 +33,6 @@ namespace NativeAot.Interpreter
             Metadata = new Metadata(image);
             Name = Metadata.String(Table.Assembly, 1, 7);
             _types = new InterpType[Metadata.Count(Table.TypeDef) + 1];
-            for (int row = 1; row < _types.Length; row++)
-                _typesByName.TryAdd(GetDefinitionName(row), row);
         }
 
         public string Name { get; }
@@ -66,8 +64,7 @@ namespace NativeAot.Interpreter
         public object CreateInstance(string typeName)
         {
             InterpType type = FindType(typeName);
-            type.Load();
-            InterpMethod constructor = Array.Find(type.Methods, m => m.Name == ".ctor" && m.Parameters.Length == 0)
+            InterpMethod constructor = type.FindMethod(".ctor", 0)
                 ?? throw new MissingMethodException(typeName, ".ctor");
             object result = RuntimeAccess.NewObject(type.MethodTable);
             Interpreter.Invoke(constructor, result, null);
@@ -85,14 +82,12 @@ namespace NativeAot.Interpreter
         internal InterpMethod FindMethod(string typeName, string methodName)
         {
             InterpType type = FindType(typeName);
-            type.Load();
-            return Array.Find(type.Methods, m => m.Name == methodName) ?? throw new MissingMethodException(typeName, methodName);
+            return type.FindMethod(methodName) ?? throw new MissingMethodException(typeName, methodName);
         }
 
-        internal InterpType FindTypeOrNull(string name) => _typesByName.TryGetValue(name, out int row) ? GetDefinition(row) : null;
+        internal InterpType FindTypeOrNull(string name) => Metadata.FindType(name) is int row and not 0 ? GetDefinition(row) : null;
 
-        internal InterpType FindType(string name) =>
-            _typesByName.TryGetValue(name, out int row) ? GetDefinition(row) : throw new TypeLoadException($"'{name}' is not in '{Name}'.");
+        internal InterpType FindType(string name) => FindTypeOrNull(name) ?? throw new TypeLoadException($"'{name}' is not in '{Name}'.");
 
         internal InterpType GetDefinition(int row)
         {
@@ -126,20 +121,14 @@ namespace NativeAot.Interpreter
             return space.Length == 0 ? name : space + "." + name;
         }
 
-        internal bool HasAttribute(int type, string name)
+        internal MethodSignature ReadMethodSignature(Table table, int row, GenericContext context)
         {
-            foreach (int row in Metadata.AttributesOf(type))
-            {
-                int constructor = Metadata.Token(Table.CustomAttribute, row, 1), index = Metadata.RowOf(constructor);
-                int parent = Metadata.TableOf(constructor) == Table.MemberRef ? Metadata.Token(Table.MemberRef, index, 0) : (int)Table.TypeDef << 24 | Metadata.OwnerOf(Table.MethodDef, index);
-                if (Metadata.TableOf(parent) is Table.TypeDef or Table.TypeRef && GetTypeName(parent) == name)
-                    return true;
-            }
-            return false;
+            InterpType[] types = NativeTranslator.ReadSignature(this, context, Metadata.Blob(table, row, table == Table.MemberRef ? 2 : 4), 2, out int generics);
+            return new MethodSignature { GenericParameterCount = generics, ReturnType = types[0], ParameterTypes = types[1..] };
         }
 
-        internal MethodSignature ReadMethodSignature(Table table, int row, GenericContext context) =>
-            new SignatureReader(this, context, Metadata.Blob(table, row, table == Table.MemberRef ? 2 : 4)).ReadMethod();
+        /// <summary>The type of a signature, or with 1 of the signature of a field.</summary>
+        internal InterpType ReadType(byte* signature, GenericContext context, int what = 0) => NativeTranslator.ReadSignature(this, context, signature, what, out _)[0];
 
         internal string GetString(int token)
         {
@@ -160,7 +149,7 @@ namespace NativeAot.Interpreter
                 case Table.TypeDef:
                     return GetDefinition(Metadata.RowOf(token));
                 case Table.TypeSpec:
-                    return new SignatureReader(this, context, Metadata.Blob(Table.TypeSpec, Metadata.RowOf(token), 0)).ReadType();
+                    return ReadType(Metadata.Blob(Table.TypeSpec, Metadata.RowOf(token), 0), context);
             }
 
             string name = GetTypeName(token);
@@ -205,7 +194,7 @@ namespace NativeAot.Interpreter
                 case Table.MethodSpec:
                 {
                     int method = Metadata.Token(Table.MethodSpec, row, 0);
-                    InterpType[] args = new SignatureReader(this, context, Metadata.Blob(Table.MethodSpec, row, 1)).ReadInstantiation();
+                    InterpType[] args = NativeTranslator.ReadSignature(this, context, Metadata.Blob(Table.MethodSpec, row, 1), 3, out _);
                     if (AsyncCall.TryCreate(this, method, args, context) is AsyncCall async)
                         return async;
                     if (FindInLibrary(method, args) is InterpMethod replacement)
@@ -222,8 +211,7 @@ namespace NativeAot.Interpreter
                     InterpType owner = GetDefinition(Metadata.OwnerOf(Table.MethodDef, row));
                     if (owner.IsDelegate && Metadata.String(Table.MethodDef, row, 3) == ".ctor")
                         return new DelegateConstructor { Type = owner };
-                    owner.Load();
-                    return owner.Methods[row - owner.Methods[0].Row];
+                    return owner.MethodAt(row);
                 }
 
                 case Table.MemberRef:
@@ -251,26 +239,26 @@ namespace NativeAot.Interpreter
             if (type == null)
                 return null;
             type.Load();
-            MethodSignature signature = ReadMethodSignature(Table.MemberRef, row, default);
-            string name = Metadata.String(Table.MemberRef, row, 1);
-            return Array.Find(type.Methods, m => m.Name == name && m.GenericArity == args.Length && m.ReturnType == signature.ReturnType && m.ParametersEqual(signature.ParameterTypes));
+            NativeTarget* found = FindMember(type, row);
+            return found == null ? null : InterpType.MethodOf(found);
         }
 
         private object FindInterpreted(InterpType owner, string name, int row)
         {
             if (owner.IsDelegate && name == ".ctor")
                 return new DelegateConstructor { Type = owner };
-            MethodSignature signature = ReadMethodSignature(Table.MemberRef, row, owner.Context);
-            for (InterpType type = owner; type != null; type = type.Base)
-            {
-                type.Load();
-                foreach (InterpMethod method in type.Methods ?? Array.Empty<InterpMethod>())
-                    if (method.Name == name && method.GenericArity == signature.GenericParameterCount && method.ReturnType == signature.ReturnType &&
-                        method.ParametersEqual(signature.ParameterTypes))
-                        return method;
-            }
-            throw new MissingMethodException(owner.FullName, name);
+            owner.Load();
+            NativeTarget* found = FindMember(owner, row);
+            return found != null ? InterpType.MethodOf(found) : throw new MissingMethodException(owner.FullName, name);
         }
+
+        private NativeTarget* FindMember(InterpType owner, int row)
+        {
+            lock (InterpType.Lock)
+                return members_find(owner.Members, NativeTranslator.ContextOf(this), (uint)row);
+        }
+
+        [DllImport("interploop")] private static extern NativeTarget* members_find(NativeMembers* type, NativeContext* context, uint reference);
 
         private object FindHost(InterpType owner, string name, int row)
         {
@@ -307,8 +295,8 @@ namespace NativeAot.Interpreter
         {
             int row = Metadata.RowOf(token);
             return Metadata.TableOf(token) == Table.Field
-                ? GetDefinition(Metadata.OwnerOf(Table.Field, row)).FindField(Metadata.String(Table.Field, row, 1))
-                : ResolveType(Metadata.Token(Table.MemberRef, row, 0), context).FindField(Metadata.String(Table.MemberRef, row, 1));
+                ? GetDefinition(Metadata.OwnerOf(Table.Field, row)).FindField(Metadata, token)
+                : ResolveType(Metadata.Token(Table.MemberRef, row, 0), context).FindField(Metadata, token);
         }
 
         /// <summary>Whether a "ldtoken" is about a field.</summary>

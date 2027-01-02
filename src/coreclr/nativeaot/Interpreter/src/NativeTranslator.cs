@@ -11,21 +11,65 @@ namespace NativeAot.Interpreter
 {
     // Keep these in sync with "translate.h".
     internal enum NativeKind { Type = 1, Field, InterpretedMethod, HostMethod, ArrayMethod, AsyncCall, DelegateConstructor }
-    [Flags] internal enum NativeTypeFlags { Value = 1, Interpreted = 2, Interface = 4, Parameter = 8, Nullable = 16, Loaded = 32, CctorDone = 64 }
+    [Flags] internal enum NativeTypeFlags { Value = 1, Interpreted = 2, Interface = 4, Parameter = 8, Nullable = 16, Loaded = 32, CctorDone = 64, HasReferences = 128 }
     [Flags] internal enum NativeFieldFlags { Static = 1, Host = 2, InitOnly = 4 }
     [Flags] internal enum NativeMethodFlags { Static = 1, Virtual = 2, Host = 4, Dispatch = 8, Invoke = 16, Callable = 32, Cctor = 64, NoInline = 128, String = 256 }
     internal enum NativeIntrinsic { None, TypeFromHandle, InitializeArray, CreateSpan, ConstantResult, GetChars, GetLength, ObjectCtor, MathSqrt }
     internal unsafe struct NativeType { public NativeKind What; public int Kind; public NativeTypeFlags Flags; public int Size, Align, Handle, RuntimeHandle; public NativeType* Element, ByRef, Array; public nint Table; }
     internal unsafe struct NativeField { public NativeKind What; public NativeFieldFlags Flags; public int Offset, Handle; public NativeType* Owner, Type; public nint Address, Reference; public int RvaSize; }
-    internal unsafe struct NativeContext { public void* Image; public int Handle, TypeArgCount, MethodArgCount; public NativeType** TypeArgs, MethodArgs; public void* Cache; public int CacheSize, CacheCount; }
+    internal unsafe struct NativeContext { public void* Image; public int Handle, TypeArgCount, MethodArgCount; public NativeType** TypeArgs, MethodArgs; public void* Cache; public int CacheSize, CacheCount, IsLibrary; }
     internal unsafe struct NativeTarget
     {
         public NativeKind What; public NativeMethodFlags Flags; public int Handle, Id;
         public NativeType* Owner, Return; public NativeType** Parameters; public int Count;
         public int Shape, CallInfo, Key; public NativeIntrinsic Intrinsic; public int IntrinsicValue;
         public nint Code; public NativeContext* Context; public int Rva;
+        public uint Row; public int Attributes, Slot, Arity, IsOverride;
+        public NativeMembers* Declaring; public byte* Name; public byte* Signature;
+        public NativeTarget* Overrides;
     }
-    internal unsafe struct NativeClause { public ClauseKind Kind; public int TryStart, TryEnd, HandlerStart, HandlerEnd, FilterStart, Handler, Filter, Slot, StackSlot; public NativeType* CatchType; }
+    // The start of "Members" in "members.h".
+    internal unsafe struct NativeMembers
+    {
+        public void* Image; public NativeContext* Context; public NativeMembers* Base; public NativeType* Type; public NativeTarget* Methods; public NativeTarget** Vtable;
+        public uint Row; public int FirstRow, Count, VtableCount;
+    }
+    internal unsafe struct NativeMemberCallbacks
+    {
+        public delegate* unmanaged<NativeMembers*, int, NativeTarget*> Declaration;
+        private static Exception s_error;     // The callers hold "InterpType.Lock".
+
+        public static NativeMemberCallbacks Get() => new() { Declaration = &DeclarationOf };
+
+        // An exception cannot pass through C.
+        public static void Check()
+        {
+            int described = sig_error();
+            Exception error = described != 0 ? (Exception)NativeTranslator.ObjectOf(described) : s_error;
+            s_error = null;
+            if (error != null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+        }
+
+        [DllImport("interploop"), SuppressGCTransition] private static extern int sig_error();
+
+        [UnmanagedCallersOnly]
+        private static NativeTarget* DeclarationOf(NativeMembers* members, int token)
+        {
+            try
+            {
+                InterpType type = NativeTranslator.TypeOf(members->Type);
+                object method = (type.GenericDefinition ?? type).Assembly.ResolveMethod(token, type.Context);
+                return method is InterpMethod interpreted ? interpreted.Member : method is HostMethod host ? NativeTranslator.Get(host) : null;
+            }
+            catch (Exception e)
+            {
+                s_error ??= e;
+                return null;
+            }
+        }
+    }
+    internal unsafe struct NativeClause { public ClauseKind Kind; public int TryStart, TryEnd, HandlerStart, HandlerEnd, FilterStart, Handler, Filter, Slot, StackSlot; public NativeType* CatchType; public nint CatchTable; }
     internal unsafe struct NativeResult
     {
         public int* Code, Data, ArgOffsets; public NativeClause* Clauses;
@@ -115,23 +159,10 @@ namespace NativeAot.Interpreter
             method.Data = GC.AllocateArray<object>(Math.Max(1, result.DataCount), pinned: true); // The loop reads this without the GC knowing.
             for (int i = 0; i < result.DataCount; i++)
                 method.Data[i] = s_objects[result.Data[i]];
-            method.Clauses = null;
-            if (result.ClauseCount != 0)
-            {
-                method.Clauses = new Clause[result.ClauseCount];
-                for (int i = 0; i < result.ClauseCount; i++)
-                {
-                    NativeClause* c = &result.Clauses[i];
-                    method.Clauses[i] = new Clause
-                    {
-                        Kind = c->Kind, TryStart = c->TryStart, TryEnd = c->TryEnd, HandlerStart = c->HandlerStart, HandlerEnd = c->HandlerEnd, FilterStart = c->FilterStart,
-                        Handler = c->Handler, Filter = c->Filter, Slot = c->Slot, StackSlot = c->StackSlot, CatchType = c->CatchType == null ? null : (InterpType)s_objects[c->CatchType->Handle],
-                    };
-                }
-            }
+            method.Clauses = result.ClauseCount == 0 ? null : result.Clauses;
+            method.ClauseCount = result.ClauseCount;
             NativeMemory.Free(result.ArgOffsets);
             NativeMemory.Free(result.Data);
-            NativeMemory.Free(result.Clauses);
             if (Interpreter.s_dump)
                 Dump(method, result.Code, result.CodeSize);
             method.Code = result.Code; // Last: other threads look at this to see whether the method is ready.
@@ -185,7 +216,7 @@ namespace NativeAot.Interpreter
             native->Handle = Handle(type);
             native->Flags = (type.IsValueType ? NativeTypeFlags.Value : 0) | (type.IsInterpreted ? NativeTypeFlags.Interpreted : 0) | (type.IsInterface ? NativeTypeFlags.Interface : 0) |
                 (type.IsGenericParameter ? NativeTypeFlags.Parameter : 0) | (type.IsNullable ? NativeTypeFlags.Nullable : 0) | (type.CctorDone ? NativeTypeFlags.CctorDone : 0);
-            native->Element = Get(type.Element);
+            native->Element = Get(type.IsNullable ? type.Args[0] : type.Element);
             return native;
         }
 
@@ -204,6 +235,88 @@ namespace NativeAot.Interpreter
             if (field.IsStatic && field.Host == null && field.StaticAddress == 0)
                 native->Reference = (nint)Unsafe.AsPointer(ref field.Owner.StaticRefs[field.StaticIndex]);
             return field.Native = native;
+        }
+
+        /// <summary>Reads a signature: see "sig_read".</summary>
+        public static InterpType[] ReadSignature(LoadedAssembly assembly, GenericContext context, byte* signature, int what, out int genericCount)
+        {
+            lock (InterpType.Lock)
+            {
+                NativeContext* shared = ContextOf(assembly);
+                int typeCount = context.TypeArgs.Length, methodCount = context.MethodArgs.Length;
+                NativeType** args = stackalloc NativeType*[typeCount + methodCount];
+                for (int i = 0; i < typeCount; i++)
+                    args[i] = Get(context.TypeArgs[i]);
+                for (int i = 0; i < methodCount; i++)
+                    args[typeCount + i] = Get(context.MethodArgs[i]);
+                NativeContext native = new()
+                {
+                    Image = shared->Image, Handle = shared->Handle, TypeArgCount = typeCount, TypeArgs = args, MethodArgCount = methodCount, MethodArgs = args + typeCount,
+                };
+                // This can be inside a translation, which has its own error.
+                int outer = *s_error, generics;
+                *s_error = 0;
+                NativeType** types;
+                int count = sig_read(&native, signature, what, &types, &generics);
+                int error = *s_error;
+                *s_error = outer;
+                genericCount = generics;
+                InterpType[] result = new InterpType[error == 0 ? count : 0];
+                for (int i = 0; i < result.Length; i++)
+                    result[i] = TypeOf(types[i]);
+                NativeMemory.Free(types);
+                return error == 0 ? result : throw (Exception)s_objects[error];
+            }
+        }
+
+        /// <summary>The fields of a type of a loaded assembly. The caller frees them.</summary>
+        public static FieldPlace* ReadFields(InterpType type, out int count)
+        {
+            lock (InterpType.Lock)
+            {
+                int outer = *ErrorOf();
+                *s_error = 0;
+                FieldPlace* fields;
+                count = sig_fields(ContextOf(type), (uint)type.Definition, &fields);
+                int error = *s_error;
+                *s_error = outer;
+                return error == 0 ? fields : throw (Exception)s_objects[error];
+            }
+        }
+
+        private static int* ErrorOf()
+        {
+            if (s_error == null)
+                Initialize();
+            return s_error;
+        }
+
+        /// <summary>The context for tokens that need no type parameters.</summary>
+        public static NativeContext* ContextOf(LoadedAssembly assembly)
+        {
+            if (assembly.TypeContext == null)
+            {
+                ErrorOf();
+                NativeContext* native = New<NativeContext>();
+                native->Image = assembly.Metadata.Native;
+                native->Handle = Handle(assembly);
+                native->IsLibrary = assembly.Name == "NativeAot.Interpreter.Library" ? 1 : 0;
+                assembly.TypeContext = native;
+            }
+            return assembly.TypeContext;
+        }
+
+        /// <summary>The same for the signatures of a type. The callers keep it.</summary>
+        public static NativeContext* ContextOf(InterpType type)
+        {
+            NativeContext* shared = ContextOf((type.GenericDefinition ?? type).Assembly);
+            if (type.Args.Length == 0)
+                return shared;
+            NativeContext* native = New<NativeContext>();
+            *native = *shared;
+            native->TypeArgCount = type.Args.Length;
+            native->TypeArgs = Get(type.Args);
+            return native;
         }
 
         private static NativeContext* ContextOf(InterpMethod method)
@@ -226,24 +339,28 @@ namespace NativeAot.Interpreter
 
         private static NativeTarget* Get(InterpMethod method)
         {
-            if (method.Target != null)
-                return method.Target;
-            NativeTarget* native = New<NativeTarget>();
-            method.Target = native;
-            Metadata metadata = method.Assembly.Metadata;
-            native->What = NativeKind.InterpretedMethod;
-            native->Flags = (method.IsStatic ? NativeMethodFlags.Static : 0) | (method.IsVirtual ? NativeMethodFlags.Virtual : 0) | (method.Name == ".cctor" ? NativeMethodFlags.Cctor : 0) |
-                (method.Name == "Invoke" && method.Owner.IsDelegate ? NativeMethodFlags.Invoke : 0) |
-                (method.IsAbstract || ((MethodImplAttributes)metadata.Get(Table.MethodDef, method.Row, 1) & (MethodImplAttributes.NoInlining | MethodImplAttributes.NoOptimization | MethodImplAttributes.Synchronized)) != 0 ? NativeMethodFlags.NoInline : 0);
-            native->Handle = Handle(method);
+            NativeTarget* native = method.Target;
+            if (native != null && native->Handle != 0)
+                return native;
+            if (native == null)
+            {
+                // An instantiation of a generic method has its own.
+                native = New<NativeTarget>();
+                *native = *method.Member;
+                native->Handle = 0;
+                method.Target = native;
+            }
+            if (method.Name == "Invoke" && method.Owner.IsDelegate)
+                native->Flags |= NativeMethodFlags.Invoke;
             native->Id = method.Native->Id;
-            native->Rva = metadata.Get(Table.MethodDef, method.Row, 0);
             native->Context = ContextOf(method);
-            Describe(native, method.Owner, method.ReturnType, method.Parameters);
+            if (native != method.Member)
+                Describe(native, method.Owner, method.ReturnType, method.Parameters);
+            native->Handle = Handle(method);
             return native;
         }
 
-        private static void Describe(NativeTarget* native, InterpType owner, InterpType returnType, InterpType[] parameters)
+        public static void Describe(NativeTarget* native, InterpType owner, InterpType returnType, InterpType[] parameters)
         {
             native->Owner = Get(owner);
             native->Return = Get(returnType);
@@ -251,7 +368,7 @@ namespace NativeAot.Interpreter
             native->Count = parameters.Length;
         }
 
-        private static NativeTarget* Get(HostMethod method)
+        public static NativeTarget* Get(HostMethod method)
         {
             if (method.Target != null)
                 return method.Target;
@@ -266,6 +383,8 @@ namespace NativeAot.Interpreter
             native->CallInfo = method.CallInfo;
             native->Key = method.Key;
             native->Code = method.Code;
+            native->Name = (byte*)Marshal.StringToCoTaskMemUTF8(method.Method.Name);
+            native->Slot = -1;
             native->Intrinsic = IntrinsicOf(method, out native->IntrinsicValue);
             Describe(native, method.Owner, method.ReturnType, method.Parameters);
             return method.Target = native;
@@ -327,7 +446,8 @@ namespace NativeAot.Interpreter
             return native;
         }
 
-        private static InterpType TypeOf(NativeType* type) => (InterpType)s_objects[type->Handle];
+        public static object ObjectOf(int handle) => s_objects[handle];
+        public static InterpType TypeOf(NativeType* type) => (InterpType)s_objects[type->Handle];
 
         // ---- Answers ---------------------------------------------------------------------------------------------
 
@@ -356,6 +476,9 @@ namespace NativeAot.Interpreter
             long start = Start();
             try
             {
+                // Signatures that C# reads only ask about definitions and references, which need no method.
+                if (s_objects[native->Handle] is LoadedAssembly loaded)
+                    return (nint)Get(loaded.ResolveType(token, default));
                 InterpMethod method = (InterpMethod)s_objects[native->Handle];
                 LoadedAssembly assembly = method.Assembly;
                 return use switch
@@ -406,6 +529,8 @@ namespace NativeAot.Interpreter
             {
                 type->Align = t.Align;
                 type->Size = t.Size;
+                if (t.ContainsReferences)
+                    type->Flags |= NativeTypeFlags.HasReferences;
             }
             type->Flags |= NativeTypeFlags.Loaded | (t.CctorDone ? NativeTypeFlags.CctorDone : 0);
             return 1;
@@ -428,7 +553,15 @@ namespace NativeAot.Interpreter
         {
             InterpType t = TypeOf(type);
             t.Load();
-            InterpMethod result = s_objects[declared->Handle] is InterpMethod method ? t.FindOverride(method) : t.FindOverride((HostMethod)s_objects[declared->Handle]);
+            InterpMethod result;
+            if (s_objects[declared->Handle] is InterpMethod method)
+            {
+                result = t.FindOverride(method);
+                if (result != null && method.IsInstantiation)
+                    result = result.Instantiate(method.MethodArgs);
+            }
+            else
+                result = t.FindOverride((HostMethod)s_objects[declared->Handle]);
             return result == null ? 0 : (nint)Get(result);
         });
         [UnmanagedCallersOnly] private static nint FindUnboxed(NativeType* type, NativeTarget* declared) => Try(() => FindUnboxedCode(TypeOf(type), (HostMethod)s_objects[declared->Handle]));
@@ -473,9 +606,11 @@ namespace NativeAot.Interpreter
             }
         }
 
-        private static string FieldName(NativeField* field) => s_objects[field->Handle] is InterpField f ? $"{f.Owner}.{f.Name}" : "";
+        private static string FieldName(NativeField* field) => s_objects[field->Handle] is InterpField f ? $"{f.Owner}.{f.Host?.Name}" : "";
 
         [DllImport("interploop", EntryPoint = "translate_init")] private static extern int* translate_init(Callbacks* callbacks, NativeType** types, int canInline);
+        [DllImport("interploop", EntryPoint = "sig_read")] private static extern int sig_read(NativeContext* context, byte* at, int what, NativeType*** types, int* generics);
+        [DllImport("interploop", EntryPoint = "sig_fields")] private static extern int sig_fields(NativeContext* context, uint type, FieldPlace** fields);
         [DllImport("interploop", EntryPoint = "translate_method")] private static extern int translate_method(NativeTarget* method, NativeResult* result);
     }
 }

@@ -8,6 +8,7 @@
    something. Then "error" is set, nothing more is emitted for the instruction, and the instruction becomes one that
    throws: the code can still run if it does not get there. */
 #include "translate.h"
+#include "signatures.h"
 #include "fuse.g.h"
 
 #define null NULL
@@ -137,59 +138,6 @@ static void* resolve(Context* context, int use, uint32_t token) {
 /* These stand for what could not be found until the instruction ends. */
 static Type* resolve_type(Context* context, uint32_t token) { Type* type = resolve(context, UseType, token); return type != null ? type : known[KnownObject]; }
 
-static Type* read_signature_type(Translator* t, Context* context, const byte** p) {
-    static const byte s_primitives[] = { KnownVoid, KnownVoid, KnownBoolean, KnownChar, KnownSByte, KnownByte, KnownInt16, KnownUInt16, KnownInt32, KnownUInt32,
-        KnownInt64, KnownUInt64, KnownSingle, KnownDouble, KnownString };
-    Type* result;
-    while (1) {
-        int element = *(*p)++;
-        switch (element) {
-            case 0x1F: case 0x20: read_number(p); continue;     /* Modifiers. */
-            case 0x45: continue;                                /* Pinned. */
-            case 0x0F: result = cb.Derive(read_signature_type(t, context, p), -100); break;
-            case 0x10: result = by_ref(read_signature_type(t, context, p)); break;
-            case 0x1D: result = array_of(read_signature_type(t, context, p)); break;
-            case 0x11: case 0x12: {
-                uint32_t value = read_number(p);
-                static const byte s_tables[] = { T_TypeDef, T_TypeRef, T_TypeSpec, 0 };
-                return resolve_type(context, (uint32_t)s_tables[value & 3] << 24 | value >> 2);
-            }
-            case 0x13: { int i = (int)read_number(p); if (i < context->TypeArgCount) return context->TypeArgs[i]; result = cb.Parameter(1000 + i); break; }
-            case 0x1E: { int i = (int)read_number(p); if (i < context->MethodArgCount) return context->MethodArgs[i]; result = cb.Parameter(i); break; }
-            case 0x14: {
-                Type* of = read_signature_type(t, context, p);
-                int rank = (int)read_number(p);
-                for (int i = 0; i < 2; i++) for (int n = (int)read_number(p); n > 0; n--) read_number(p);
-                result = cb.Derive(of, -rank);
-                break;
-            }
-            case 0x15: {
-                Type* of = read_signature_type(t, context, p);
-                int count = (int)read_number(p);
-                Type** args = arena(t, count * sizeof(Type*));
-                for (int i = 0; i < count; i++) args[i] = read_signature_type(t, context, p);
-                result = error ? null : cb.Instantiate(of, args, count);
-                break;
-            }
-            case 0x1B: {
-                int header = *(*p)++;
-                if (header & 0x10) read_number(p);
-                for (int n = (int)read_number(p) + 1; n > 0; n--) read_signature_type(t, context, p);
-                result = cb.Derive(known[KnownVoid], -100);
-                break;
-            }
-            case 0x18: return known[KnownIntPtr];
-            case 0x19: return known[KnownUIntPtr];
-            case 0x1C: return known[KnownObject];
-            default:
-                if (element < (int)sizeof(s_primitives)) return known[s_primitives[element]];
-                fail(MakeInvalid, null, 0);
-                return known[KnownObject];
-        }
-        return result != null ? result : known[KnownObject];
-    }
-}
-
 static const byte* signature_of(const Metadata* m, uint32_t token) {
     uint32_t length;
     return meta_blob(m, meta_get(m, T_StandAloneSig, token & 0xFFFFFF, 0), &length);
@@ -200,7 +148,7 @@ static int read_locals(Translator* t, Context* context, const Body* body, Type**
     const byte* p = signature_of(context->Image, body->LocalsToken) + 1;
     int count = (int)read_number(&p);
     *locals = arena(t, count * sizeof(Type*));
-    for (int i = 0; i < count; i++) (*locals)[i] = read_signature_type(t, context, &p);
+    for (int i = 0; i < count; i++) (*locals)[i] = sig_type(context, &p);
     return count;
 }
 
@@ -544,7 +492,7 @@ static void store_field(Translator* t, Entry to, Entry value, Type* type, int of
     else if (kind == I1 || kind == U1) EMIT(OP_StFld1, address, offset, from)
     else if (kind == I2 || kind == U2) EMIT(OP_StFld2, address, offset, from)
     else if (kind == Ref) EMIT(OP_StFldRef, address, offset, from)
-    else if (kind == Struct) EMIT(OP_StFldN, address, offset, from, size_of(type))
+    else if (kind == Struct) { int size = size_of(type); EMIT(type->Flags & TypeHasReferences ? OP_StFldNRef : OP_StFldN, address, offset, from, size) }
     else EMIT(is32(stack_kind(kind)) ? OP_StFld4 : OP_StFld8, address, offset, from)
     t->lastResult = -1;
 }
@@ -571,7 +519,7 @@ static void store_element(Translator* t, int kind, Type* type) {
         case I1: case U1: EMIT(OP_StElem1, a, i, from) break;
         case I2: case U2: EMIT(OP_StElem2, a, i, from) break;
         case Ref: EMIT(OP_StElemRef, a, i, from) break;
-        case Struct: EMIT(OP_StElemN, a, i, from, size_of(type)) break;
+        case Struct: { int size = size_of(type); EMIT(type->Flags & TypeHasReferences ? OP_StElemNRef : OP_StElemN, a, i, from, size) } break;
         default: EMIT(is32(stack_kind(kind)) ? OP_StElem4 : OP_StElem8, a, i, from)
     }
     t->lastResult = -1;
@@ -583,9 +531,9 @@ static void emit_init_class(Translator* t, Type* type) {
     Target* current = t->r.Method;
     if ((type->Flags & TypeInterpreted) && type != current->Owner) {
         if (!(type->Flags & TypeLoaded)) cb.Load(type);
-        if (!(type->Flags & TypeCctorDone)) EMIT(OP_InitClass, data(t, type->Handle))
+        if (!(type->Flags & TypeCctorDone)) EMIT(OP_InitClass, data(t, type->Handle), LOW(type), HIGH(type))
     }
-    else if (type == current->Owner && !(type->Flags & TypeCctorDone) && (current->Flags & MethodStatic) && !(current->Flags & MethodCctor)) EMIT(OP_InitClass, data(t, type->Handle))
+    else if (type == current->Owner && !(type->Flags & TypeCctorDone) && (current->Flags & MethodStatic) && !(current->Flags & MethodCctor)) EMIT(OP_InitClass, data(t, type->Handle), LOW(type), HIGH(type))
     t->lastResult = -1;
 }
 static void load_absolute(Translator* t, int op, void* address, int slot) { EMIT(op, slot, LOW(address), HIGH(address)) }
@@ -890,22 +838,36 @@ static void emit_new_object(Translator* t, int to, Type* type, void* table) {
     /* The loop allocates the object itself, unless it has a finalizer or needs to be aligned. */
     EMIT(OP_NewObject, to, data(t, type->Handle), LOW(table), HIGH(table), plain_size(type, table, HAS_FINALIZER | REQUIRES_ALIGN8))
 }
+/* Where the value of a nullable type with this element is. */
+static int nullable_offset(Type* element) { int size = size_of(element), align = element->Kind == Struct ? element->Align : size; return align > 1 ? align : 1; }
 static void emit_box(Translator* t, int to, int from, Type* type) {
-    void* table = type->Flags & TypeNullable ? null : table_of(type);
-    EMIT(OP_Box, to, from, data(t, type->Handle), LOW(table), HIGH(table), table == null ? 0 : plain_size(type, table, REQUIRES_ALIGN8), size_of(type))
+    /* A nullable value boxes as its value, which is at an offset. */
+    Type* value = type;
+    int offset = 0;
+    if (type->Flags & TypeNullable) { value = type->Element; offset = nullable_offset(value); }
+    void* table = table_of(value);
+    EMIT(OP_Box, to, from, data(t, type->Handle), LOW(table), HIGH(table), plain_size(value, table, REQUIRES_ALIGN8), size_of(value), offset)
 }
 static void emit_unbox_any(Translator* t, int to, int from, Type* type) {
-    void* table = is_value(type) && !(type->Flags & TypeNullable) ? table_of(type) : null;
-    EMIT(OP_UnboxAny, to, from, data(t, type->Handle), LOW(table), HIGH(table), type->Kind, table == null ? 0 : size_of(type))
+    void* table = !(type->Flags & (TypeNullable | TypeParameter)) && (is_value(type) || type->Kind == Ref) ? table_of(type) : null;
+    int size = table == null || !is_value(type) ? 0 : size_of(type), offset = 0, whole = 0;
+    if (type->Flags & TypeNullable) {
+        whole = size_of(type);
+        size = size_of(type->Element);
+        offset = nullable_offset(type->Element);
+        table = table_of(type->Element);
+    }
+    EMIT(OP_UnboxAny, to, from, data(t, type->Handle), LOW(table), HIGH(table), type->Kind, size, offset, whole)
 }
 static void emit_new_array(Translator* t, int to, Type* type, int length) {
     void* table = table_of(type);
-    if (IS32) { size_of(type->Element); if (type->Element->Kind == Struct ? type->Element->Align == 8 : size_of(type->Element) == 8) table = null; }
-    EMIT(OP_NewArray, to, data(t, type->Handle), length, LOW(table), HIGH(table))
+    int align8 = 0;
+    if (IS32) { size_of(type->Element); align8 = type->Element->Kind == Struct ? type->Element->Align == 8 : size_of(type->Element) == 8; }
+    EMIT(OP_NewArray, to, data(t, type->Handle), length, LOW(table), IS32 ? align8 : HIGH(table))
 }
-/* The exact type that the loop can look for, or zero if only the slow path knows. */
+/* The type that the loop casts to, or zero if only C# knows. */
 static void emit_cast(Translator* t, int op, int to, int from, Type* type) {
-    void* table = type->Kind == Ref && !(type->Flags & (TypeInterface | TypeParameter)) ? table_of(type) : null;
+    void* table = !(type->Flags & TypeParameter) && type->Kind != ByRef && type->Kind != Void ? table_of(type) : null;
     EMIT(op, to, from, data(t, type->Handle), LOW(table), HIGH(table))
 }
 
@@ -921,7 +883,10 @@ static void box_self(Translator* t, int index, Type* type) {
 static void call_delegate(Translator* t, Target* invoke) {
     int args = prepare_arguments(t, invoke->Parameters, invoke->Count, 1);
     t->frameSize = max(t->frameSize, 2 * top(t) - args + 32 + align8(size_of(invoke->Return))); /* Room for a copy of the arguments. */
-    EMIT(OP_CallDelegate, args, data(t, invoke->Handle))
+    /* For the loop, which calls the targets of a delegate type of a loaded assembly one after the other. */
+    int argsSize = 8;
+    for (int i = 0; i < invoke->Count; i++) argsSize += align8(size_of(invoke->Parameters[i]));
+    EMIT(OP_CallDelegate, args, data(t, invoke->Handle), argsSize, align8(size_of(invoke->Return)))
     push_result(t, invoke->Return);
 }
 static void emit_call_host(Translator* t, int args, Target* method) {
@@ -961,7 +926,11 @@ static void call_host(Translator* t, Target* method, int isVirtual, Type* constr
             }
             int args = prepare_arguments(t, method->Parameters, method->Count, 1);
             int first = data(t, method->Handle), second = data(t, constrained->Handle);
-            EMIT(OP_CallHostConstrained, args, first, second)
+            /* A box of an interpreted type is a copy, as in .NET. One of a type of the app gets copied back, as the
+               method can be one that reflection has no code for without a box. */
+            void* table = constrained->Flags & (TypeNullable | TypeParameter) ? null : table_of(constrained);
+            EMIT(OP_CallHostConstrained, args, first, second, LOW(table), HIGH(table), table == null ? 0 : size_of(constrained), method->Key,
+                !(constrained->Flags & TypeInterpreted))
             push_result(t, method->Return);
             return;
         }
@@ -992,7 +961,7 @@ static int intrinsic(Translator* t, Target* method) {
             Field* field = last->Token;
             pop(t);
             int from = use_pop(t);
-            EMIT(OP_InitArray, from, data(t, field->Handle))
+            EMIT(OP_InitArray, from, data(t, field->Handle), LOW(field->Address), HIGH(field->Address))
             return 1;
         }
         case CreateSpan: {
@@ -1029,7 +998,7 @@ static void call_array(Translator* t, Target* method) {
     fill(parameters, rank, known[KnownInt32]);
     if (count != rank) parameters[rank] = element;
     int args = prepare_arguments(t, parameters, count, 1);
-    EMIT(OP_ArrayCall, args, data(t, method->Handle), rank)
+    EMIT(OP_ArrayCall, args, data(t, method->Handle), rank, method->Intrinsic | element->Kind << 8, size_of(element))
     push_result(t, method->Intrinsic == 1 ? known[KnownVoid] : method->Intrinsic == 0 ? element : by_ref(element));
 }
 
@@ -1213,7 +1182,7 @@ static void new_object(Translator* t, Target* constructor) {
         Type** lengths = arena(t, constructor->Count * sizeof(Type*));
         fill(lengths, constructor->Count, known[KnownInt32]);
         int args = prepare_arguments(t, lengths, constructor->Count, 0);
-        EMIT(OP_ArrayCall, args, data(t, constructor->Handle), constructor->Count)
+        EMIT(OP_ArrayCall, args, data(t, constructor->Handle), constructor->Count, 3, 0)
         push_result(t, type);
         return;
     }
@@ -1388,7 +1357,7 @@ static int instruction(Translator* t, int reachable) {
             return 1;
         }
         case 0xFE17: case 0xFE18: { Entry size = pop(t), from = pop(t), to = pop(t); int a = use(t, &to), b = use(t, &from), c = use(t, &size); EMIT(op == 0xFE17 ? OP_CopyBlock : OP_InitBlock, a, b, c) return 1; }
-        case 0xFE0F: { int size = use_pop(t), to = push(t, I, null); EMIT(OP_LocAlloc, to, size) return 1; }
+        case 0xFE0F: { int size = use_pop(t), to = push(t, I, null); void* table = table_of(array_of(known[KnownByte])); EMIT(OP_LocAlloc, to, size, LOW(table), HIGH(table)) return 1; }
         case 0xFE1C: push_const(t, size_of(next_type(t))); return 1;
 
         case 0x7B: {
@@ -1444,7 +1413,7 @@ static int instruction(Translator* t, int reachable) {
         }
 
         case 0x8C: { Type* type = next_type(t); if (is_value(type)) { int from = use_pop(t), to = push(t, Ref, type); emit_box(t, to, from, type); } return 1; }
-        case 0x79: { Type* type = next_type(t); int from = materialized(t, pop(t)), to = push(t, ByRef, type); EMIT(OP_Unbox, to, from, data(t, type->Handle)) return 1; }
+        case 0x79: { Type* type = next_type(t); int from = materialized(t, pop(t)), to = push(t, ByRef, type); void* table = type->Flags & TypeParameter ? null : table_of(type); EMIT(OP_Unbox, to, from, data(t, type->Handle), LOW(table), HIGH(table)) return 1; }
         case 0xA5: { Type* type = next_type(t); int from = use_pop(t), to = push_type(t, type); emit_unbox_any(t, to, from, type); return 1; }
         case 0x75: case 0x74: { Type* type = next_type(t); int from = use_pop(t), to = push(t, Ref, type); emit_cast(t, op == 0x75 ? OP_IsInst : OP_CastClass, to, from, type); return 1; }
 
@@ -1472,11 +1441,11 @@ static int instruction(Translator* t, int reachable) {
             const byte* p = signature_of(r->Context->Image, next4(t));
             int header = *p++, count = (int)read_number(&p), size = header & 0x20 ? 8 : 0;
             if ((header & 0xF) != 0 && (header & 0xF) != 5) { fail(MakeUnsupported, t->method, op); return 1; }
-            Type *returnType = read_signature_type(t, r->Context, &p), **parameters = arena(t, (count + 1) * sizeof(Type*));
-            for (int i = 0; i < count; i++) { parameters[i] = read_signature_type(t, r->Context, &p); size += align8(size_of(parameters[i])); }
+            Type *returnType = sig_type(r->Context, &p), **parameters = arena(t, (count + 1) * sizeof(Type*));
+            for (int i = 0; i < count; i++) { parameters[i] = sig_type(r->Context, &p); size += align8(size_of(parameters[i])); }
             parameters[count] = known[KnownIntPtr];
             int start = prepare_arguments(t, parameters, count + 1, header & 0x20), handle = error ? 0 : cb.Make(MakePointerSignature, returnType, size);
-            EMIT(OP_CallPointer, start, data(t, handle))
+            EMIT(OP_CallPointer, start, data(t, handle), size)
             push_result(t, returnType);
             return 1;
         }
@@ -1495,6 +1464,7 @@ int* translate_init(const Callbacks* callbacks, Type** types, int canInline) {
     cb = *callbacks;
     for (int i = 0; i < KnownCount; i++) known[i] = types[i];
     optimize = canInline;
+    sig_init(callbacks, types, &error);
     return &error;
 }
 

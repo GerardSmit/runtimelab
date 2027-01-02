@@ -1,30 +1,19 @@
         /// <summary>
-        /// Runs bytecode from "ip" until the method returns (0), a finally that was run by the exception handling
-        /// ends (1), or a filter ends (2 and 3, for false and true).
+        /// Runs the instructions that the loop in C leaves, from "state->Ip". Returns -1 to go on in C, and else what
+        /// that returns.
         /// </summary>
-        private static int @NAME@(InterpMethod method, int* ip, byte* fp, byte* limit)
+        private static int LoopSlow(LoopState* state)
         {
-            int* code = method.Code;
-@SETUP@            while (true)
+            InterpMethod method = Fast.Methods[state->Method->Id];
+            int* ip = state->Ip;
+            byte* fp = state->Fp, limit = state->Limit;
+            bool isFirst = true;
+            while (true)
             {
 @TOP@                switch ((Op)(*ip))
                 {
-@CASES@
-                    case Op.LdData: Unsafe.AsRef<object>(fp + ip[1]) = method.Data[ip[2]]; ip += 3; continue;
                     case Op.LdHostStatic: LoadHostStatic((InterpField)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
                     case Op.StHostStatic: StoreHostStatic((InterpField)method.Data[ip[1]], fp + ip[2]); ip += 3; continue;
-                    case Op.Br: ip = code + ip[1]; continue;
-                    case Op.Switch:
-                    {
-                        uint i = *(uint*)(fp + ip[1]);
-                        uint count = (uint)ip[2];
-                        ip = i < count ? code + ip[3 + i] : ip + 3 + count;
-                        continue;
-                    }
-                    case Op.Ret: return 0;
-                    case Op.RetMov4: *(int*)fp = *(int*)(fp + ip[1]); return 0;
-                    case Op.RetMov8: *(long*)fp = *(long*)(fp + ip[1]); return 0;
-                    case Op.RetMovN: Buffer.MemoryCopy(fp + ip[1], fp, ip[2], ip[2]); return 0;
                     case Op.Call:
                     {
                         InterpMethod target = Unsafe.As<InterpMethod>(method.Data[ip[2]]);
@@ -33,30 +22,15 @@
                         continue;
                     }
                     case Op.CallVirt: CallVirtual(Unsafe.As<InterpMethod>(method.Data[ip[2]]), fp + ip[1], limit); ip += 4; continue;
-                    case Op.CallDirect:
-                    {
-                        // The low bits are the shape, then comes the kind of a small result, and whether there is a "this".
-                        int info = ip[3];
-                        byte* args = fp + ip[1];
-                        if (info < 0 && *(nint*)args == 0)
-                            goto Null;
-                        CallDirect(info & 0xFF, (nint)Pointer(ip + 4), args);
-                        if ((info & 0xFF00) != 0)
-                            Normalize((Kind)((info >> 8) & 0xFF), args);
-                        ip += 6;
-                        continue;
-                    }
                     case Op.CallHost: CallHost(Unsafe.As<HostMethod>(method.Data[ip[2]]), fp + ip[1], 0); ip += 3; continue;
                     case Op.CallHostVirt: CallHostVirtual(Unsafe.As<HostMethod>(method.Data[ip[2]]), fp + ip[1], limit); ip += 4; continue;
-                    case Op.CallHostConstrained: CallHostConstrained((HostMethod)method.Data[ip[2]], (InterpType)method.Data[ip[3]], fp + ip[1], limit); ip += 4; continue;
-                    case Op.CallDelegate: CallDelegate(method.Data[ip[2]], fp + ip[1], limit); ip += 3; continue;
-                    case Op.NewObject: Unsafe.AsRef<object>(fp + ip[1]) = RuntimeAccess.NewObject(((InterpType)method.Data[ip[2]]).MethodTable); ip += 6; continue;
+                    case Op.CallHostConstrained: CallHostConstrained((HostMethod)method.Data[ip[2]], (InterpType)method.Data[ip[3]], fp + ip[1], limit); ip += 9; continue;
+                    case Op.CallDelegate: CallDelegate(method.Data[ip[2]], fp + ip[1], limit); ip += 5; continue;
                     case Op.NewString: NewString((HostMethod)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
                     case Op.NewDelegate: Unsafe.AsRef<object>(fp + ip[1]) = CreateDelegate((InterpType)method.Data[ip[2]], method.Data[ip[3]], Unsafe.AsRef<object>(fp + ip[1])); ip += 4; continue;
-                    case Op.NewArray: Unsafe.AsRef<object>(fp + ip[1]) = RuntimeAccess.NewArray(((InterpType)method.Data[ip[2]]).MethodTable, *(int*)(fp + ip[3])); ip += 6; continue;
-                    case Op.Box: Unsafe.AsRef<object>(fp + ip[1]) = Box((InterpType)method.Data[ip[3]], fp + ip[2]); ip += 8; continue;
-                    case Op.Unbox: *(byte**)(fp + ip[1]) = Unbox((InterpType)method.Data[ip[3]], fp + ip[2]); ip += 4; continue;
-                    case Op.UnboxAny: UnboxAny((InterpType)method.Data[ip[3]], fp + ip[2], fp + ip[1]); ip += 8; continue;
+                    case Op.Box: Unsafe.AsRef<object>(fp + ip[1]) = Box((InterpType)method.Data[ip[3]], fp + ip[2]); ip += 9; continue;
+                    case Op.Unbox: *(byte**)(fp + ip[1]) = Unbox((InterpType)method.Data[ip[3]], fp + ip[2]); ip += 6; continue;
+                    case Op.UnboxAny: UnboxAny((InterpType)method.Data[ip[3]], fp + ip[2], fp + ip[1]); ip += 10; continue;
                     case Op.IsInst:
                     {
                         object o = Unsafe.AsRef<object>(fp + ip[2]);
@@ -73,57 +47,16 @@
                         ip += 6;
                         continue;
                     }
-                    case Op.ZeroFrame: new Span<byte>(fp + ip[1], ip[2]).Clear(); ip += 3; continue;
-                    case Op.InitObject:
-                    {
-                        byte* p = *(byte**)(fp + ip[1]);
-                        if (p == null)
-                            goto Null;
-                        new Span<byte>(p, ip[2]).Clear();
-                        ip += 3;
-                        continue;
-                    }
-                    case Op.CopyBlock: Buffer.MemoryCopy(*(void**)(fp + ip[2]), *(void**)(fp + ip[1]), *(uint*)(fp + ip[3]), *(uint*)(fp + ip[3])); ip += 4; continue;
-                    case Op.InitBlock: new Span<byte>(*(void**)(fp + ip[1]), *(int*)(fp + ip[3])).Fill(*(byte*)(fp + ip[2])); ip += 4; continue;
-                    case Op.LocAlloc: *(void**)(fp + ip[1]) = Unsafe.AsPointer(ref GC.AllocateArray<byte>(Math.Max(1, *(int*)(fp + ip[2])), pinned: true)[0]); ip += 3; continue;
-                    case Op.Nop1: ip += 2; continue;
-                    case Op.InitClass:
-                    {
-                        InterpType type = Unsafe.As<InterpType>(method.Data[ip[1]]);
-                        if (!type.CctorDone)
-                            type.RunCctor();
-                        if (type.CctorDone)
-                            *ip = (int)Op.Nop1;
-                        ip += 2;
-                        continue;
-                    }
-                    case Op.InitArray: InitializeArray(Unsafe.AsRef<Array>(fp + ip[1]), (InterpField)method.Data[ip[2]]); ip += 3; continue;
-                    case Op.ArrayCall: CallArray((ArrayMethod)method.Data[ip[2]], fp + ip[1], ip[3]); ip += 4; continue;
-                    case Op.ConvOvf: ConvertChecked(fp + ip[1], fp + ip[2], ip[3]); ip += 4; continue;
-                    case Op.CheckFinite: if (!double.IsFinite(*(double*)(fp + ip[2]))) throw new ArithmeticException(); *(double*)(fp + ip[1]) = *(double*)(fp + ip[2]); ip += 3; continue;
+                    case Op.InitClass: Unsafe.As<InterpType>(method.Data[ip[1]]).RunCctor(); ip += 4; continue;
+                    case Op.ArrayCall: NewMultiArray((ArrayMethod)method.Data[ip[2]], fp + ip[1]); ip += 6; continue;
+                    case Op.StElemRef: Unsafe.AsRef<object[]>(fp + ip[1])[*(int*)(fp + ip[2])] = Unsafe.AsRef<object>(fp + ip[3]); ip += 4; continue;
                     case Op.Throw: throw Unsafe.AsRef<Exception>(fp + ip[1]) ?? new NullReferenceException();
                     case Op.Rethrow: System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(Unsafe.AsRef<Exception>(fp + ip[1])); continue;
-                    case Op.SetRegion: *(int*)(fp + ip[1]) = ip[2]; ip += 3; continue;
-                    case Op.CallFinally: *(int*)(fp + ip[2]) = (int)(ip + 3 - code); ip = code + ip[1]; continue;
-                    case Op.EndFinally:
-                    {
-                        int target = *(int*)(fp + ip[1]);
-                        if (target < 0)
-                            return 1;
-                        ip = code + target;
-                        continue;
-                    }
                     case Op.CallAsync: ((AsyncCall)method.Data[ip[2]]).Invoke(fp + ip[1], limit); ip += 3; continue;
-                    case Op.CallPointer: CallPointer((PointerSignature)method.Data[ip[2]], fp + ip[1], limit); ip += 3; continue;
+                    case Op.CallPointer: CallPointer((PointerSignature)method.Data[ip[2]], fp + ip[1], limit); ip += 4; continue;
                     case Op.LdHostStaticA: LoadHostStaticAddress((InterpField)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
                     case Op.Fail: throw Fail((Exception)method.Data[ip[1]]);
-                    case Op.EndFilter: return *(int*)(fp + ip[1]) != 0 ? 3 : 2;
                     default: throw new InvalidProgramException();
                 }
-
-            Null:
-                throw new NullReferenceException();
-            Range:
-                throw new IndexOutOfRangeException();
             }
         }

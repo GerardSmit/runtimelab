@@ -37,6 +37,9 @@
     <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/interploop$(LoopExt)" />
     <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/translate$(LoopExt)" />
     <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/metadata$(LoopExt)" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/types$(LoopExt)" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/signatures$(LoopExt)" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/members$(LoopExt)" />
   </ItemGroup>
   <ItemGroup Condition="'$(Variant)' == 'Test'">
     <ProjectReference Include="../../library/NativeAot.Interpreter.Library.csproj" ReferenceOutputAssembly="false" OutputItemType="LibraryImage" />

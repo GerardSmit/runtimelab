@@ -94,20 +94,17 @@ namespace NativeAot.Interpreter
             if (target == null)
             {
                 InterpType type = InterpType.FromMethodTable(methodTable);
-                if (HasLibraryInterface(type, declared.Owner))
+                target = AddOverride(declared, type);
+                if (target == null)
                 {
                     InterpType wrapper = LoadedAssembly.Library.FindType("NativeAot.Interpreter.ArrayInterfaces`1").Instantiate([type.Element]);
                     wrapper.Load();
                     object wrapped = RuntimeAccess.NewObject(wrapper.MethodTable);
-                    Invoke(Array.Find(wrapper.Methods, m => m.Name == ".ctor"), wrapped, [self]);
+                    Invoke(wrapper.FindMethod(".ctor"), wrapped, [self]);
                     Unsafe.AsRef<object>(args) = wrapped;
                     CallVirtual(declared, args, limit);
                     return;
                 }
-                InterpMethod method = type.FindOverride(declared) ?? throw new EntryPointNotFoundException(declared.ToString());
-                if (declared.GenericArity != 0)
-                    method = method.Instantiate(declared.MethodArgs);
-                target = AddVirtual(methodTable, key, method, 0);
             }
             *(nint*)args += target->Adjust;
             Run(Fast.Methods[target->Target->Id], args, limit);
@@ -116,16 +113,6 @@ namespace NativeAot.Interpreter
         /// <summary>Calls compiled code. "code" is the override to call, or zero for the method itself.</summary>
         internal static void CallHost(HostMethod method, byte* args, nint code)
         {
-            if (method.DirectShape >= 0)
-            {
-                if (!method.IsStatic && *(nint*)args == 0)
-                    throw new NullReferenceException();
-                if (method.Owner.IsValueType && code == 0 && !method.IsStatic)
-                    *(nint*)args -= IntPtr.Size; // Its code expects a boxed value.
-                CallDirect(method.DirectShape, code == 0 ? method.Code : code, args);
-                Normalize(method.ReturnType.Kind, args);
-                return;
-            }
             if (method.IsNullable)
             {
                 CallNullable(method, args);
@@ -180,29 +167,16 @@ namespace NativeAot.Interpreter
             }
         }
 
-        /// <summary>The methods of "Nullable", which reflection cannot call.</summary>
+        /// <summary>What "call_nullable" in "calls.h" leaves of the methods of "Nullable", which reflection cannot call.</summary>
         private static void CallNullable(HostMethod method, byte* args)
         {
-            InterpType type = method.Owner.Args[0];
             byte* self = *(byte**)args;
-            byte* value = self + NullableValueOffset(method.Owner);
+            if (self == null)
+                throw new NullReferenceException();
             switch (method.Method.Name)
             {
-                case ".ctor":
-                    *self = 1;
-                    StoreValue(type, args + 8, value);
-                    break;
-                case "get_HasValue":
-                    *(int*)args = *self;
-                    break;
-                case "get_Value" when *self == 0:
+                case "get_Value":
                     throw new InvalidOperationException();
-                case "GetValueOrDefault" when *self == 0 && method.Parameters.Length == 1:
-                    Buffer.MemoryCopy(args + 8, args, Math.Max(8, type.Size), Math.Max(8, type.Size));
-                    break;
-                case "get_Value" or "GetValueOrDefault":
-                    LoadValue(type, value, args);
-                    break;
                 case "ToString":
                     Unsafe.AsRef<object>(args) = Box(method.Owner, self)?.ToString() ?? "";
                     break;
@@ -218,12 +192,7 @@ namespace NativeAot.Interpreter
             nint methodTable = RuntimeAccess.MethodTableOf(self);
             VirtualTarget* target = FindVirtual(methodTable, declared.Key);
             if (target == null)
-            {
-                InterpType type = InterpType.FromMethodTable(methodTable);
-                InterpMethod method = type.IsInterpreted ? type.FindOverride(declared) : null;
-                target = AddVirtual(methodTable, declared.Key, method,
-                    method != null ? 0 : declared.Resolver == 0 ? declared.Code : RuntimeAccess.ResolveVirtual(declared, self), declared.CallInfo);
-            }
+                target = AddHostOverride(declared, self);
             if (target->Target != null)
             {
                 *(nint*)args += target->Adjust;
@@ -238,9 +207,18 @@ namespace NativeAot.Interpreter
         {
             byte* self = *(byte**)args;
             object box = Box(type, self);
+            if (box == null && type.IsNullable && site.Method.DeclaringType == typeof(object) && site.Method.Name != "GetType")
+            {
+                // What the methods of an empty "Nullable" give.
+                if (site.Method.Name == "ToString")
+                    Unsafe.AsRef<object>(args) = "";
+                else
+                    *(int*)args = site.Method.Name == "Equals" && Unsafe.AsRef<object>(args + 8) == null ? 1 : 0;
+                return;
+            }
             Unsafe.AsRef<object>(args) = box;
             CallHostVirtual(site, args, limit);
-            if (box != null && !type.IsInterpreted)
+            if (box != null && !type.IsInterpreted && !type.IsNullable)
                 RuntimeAccess.CopyWithBarrier(self, (byte*)*(nint*)Unsafe.AsPointer(ref box) + IntPtr.Size, type.Size);
         }
 
@@ -253,6 +231,78 @@ namespace NativeAot.Interpreter
                 Run(method, args, limit);
             else
                 CallHost((HostMethod)FunctionPointers.Find(pointer), args, 0);
+        }
+
+        // A delegate holds its first argument at an offset that "calls.h" has to know.
+        private static void InitializeCalls()
+        {
+            object marker = new();
+            Func<string> probe = marker.ToString;
+            nint* fields = (nint*)Unsafe.As<Func<string>, nint>(ref probe);
+            int i = 1;
+            while (fields[i] != Unsafe.As<object, nint>(ref marker))
+                i++;
+            Closure closure = new();
+            nint start = Unsafe.As<Closure, nint>(ref closure);
+            int callOffset, codeOffset;
+            fixed (HostCall** call = &closure.HostCall)
+                callOffset = (int)((nint)call - start);
+            fixed (nint* code = &closure.HostCode)
+                codeOffset = (int)((nint)code - start);
+            Func<string> both = probe + probe;
+            nint delegateStart = Unsafe.As<Func<string>, nint>(ref both);
+            int helperOffset, countOffset;
+            fixed (object* helper = &HelperObject(both))
+                helperOffset = (int)((nint)helper - delegateStart);
+            fixed (nint* count = &ExtraData(both))
+                countOffset = (int)((nint)count - delegateStart);
+            interp_calls_init(i * IntPtr.Size, callOffset, codeOffset, helperOffset, countOffset, FunctionPointers.Targets, (nint)(delegate*<int, void>)&Prepare, (nint)(delegate*<int, int, byte*, void>)&Resolve, (nint)(delegate*<byte*, nint, void>)&ResolveStub);
+        }
+
+        [System.Runtime.InteropServices.DllImport("interploop", EntryPoint = "interp_calls_init"), System.Runtime.InteropServices.SuppressGCTransition]
+        private static extern void interp_calls_init(int delegateTarget, int closureCall, int closureCode, int delegateHelper, int delegateCount, PointerTarget** pointers, nint prepare, nint resolve, nint resolveStub);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_helperObject")]
+        private static extern ref object HelperObject(Delegate target);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_extraFunctionPointerOrData")]
+        private static extern ref nint ExtraData(Delegate target);
+
+        // What the loop in C calls when it needs something that only C# can make, and then goes on itself.
+        private static void Prepare(int method) => Fast.Methods[method].EnsureCode();
+
+        private static void Resolve(int method, int data, byte* self)
+        {
+            object o = Unsafe.AsRef<object>(self);
+            if (Fast.Methods[method].Data[data] is InterpMethod declared)
+                AddOverride(declared, InterpType.FromMethodTable(RuntimeAccess.MethodTableOf(o)));
+            else
+                AddHostOverride((HostMethod)Fast.Methods[method].Data[data], o);
+        }
+
+        private static void ResolveStub(byte* self, nint stub) => AddStub(RuntimeAccess.MethodTableOf(Unsafe.AsRef<object>(self)), stub);
+
+        private static VirtualTarget* AddStub(nint methodTable, nint stub) =>
+            AddVirtual(methodTable, -stub - 1, InterpType.FromMethodTable(methodTable).Stubs[stub], 0);
+
+        // Null for an array with an interface of the library, which needs a wrapper.
+        private static VirtualTarget* AddOverride(InterpMethod declared, InterpType type)
+        {
+            if (HasLibraryInterface(type, declared.Owner))
+                return null;
+            InterpMethod method = type.FindOverride(declared) ?? throw new EntryPointNotFoundException(declared.ToString());
+            if (declared.GenericArity != 0)
+                method = method.Instantiate(declared.MethodArgs);
+            return AddVirtual(type.MethodTable, declared.Native->Id, method, 0);
+        }
+
+        private static VirtualTarget* AddHostOverride(HostMethod declared, object self)
+        {
+            nint methodTable = RuntimeAccess.MethodTableOf(self);
+            InterpType type = InterpType.FromMethodTable(methodTable);
+            InterpMethod method = type.IsInterpreted ? type.FindOverride(declared) : null;
+            return AddVirtual(methodTable, declared.Key, method,
+                method != null ? 0 : declared.Resolver == 0 ? declared.Code : RuntimeAccess.ResolveVirtual(declared, self), declared.CallInfo);
         }
 
         // ---- Calls from compiled code ----------------------------------------------------------------------------
@@ -268,6 +318,7 @@ namespace NativeAot.Interpreter
             public bool PassTarget;     // A static method whose first argument is the target, such as an extension method.
             public HostMethod Host;     // Instead of "Method": a compiled method in a delegate type of a loaded assembly.
             public nint HostCode;
+            public HostCall* HostCall;
             public NativeMethod* Native;
             public nint Adjust;
 
@@ -283,9 +334,6 @@ namespace NativeAot.Interpreter
             }
         }
 
-        /// <summary>The memory of a stub, in words: enough for "this" and 12 parameters on 32-bit targets.</summary>
-        internal const int StubWords = 32;
-
         /// <summary>
         /// Called by the stubs, with "this" and their arguments in 8-byte slots that the GC looks at. The result goes into the
         /// first slot.
@@ -293,23 +341,13 @@ namespace NativeAot.Interpreter
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void Enter(nint self, nint stub, long* args, int count)
         {
-            nint entry = Fast.EntryPoint;
-            if (entry == 0 || ((delegate*<nint, nint, long*, int, int>)entry)(self, stub, args, count) == 0)
-                EnterSlow(*(object*)args, stub, args, count);
+            if (((delegate*<nint, nint, long*, int, int>)Fast.EntryPoint)(self, stub, args, count) == 0)
+                EnterSlow(*(object*)args, stub, args);
         }
 
+        // For a method with exception handlers, which only C# can run.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void EnterSlow(object self, nint stub, long* args, int count)
-        {
-            Arguments arguments = default;
-            byte* memory = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            for (int i = 1; i <= count; i++)
-                ((long*)memory)[i] = args[i];
-            args[0] = *(long*)EnterSlow(self, stub, memory);
-        }
-
-        /// <summary>Returns where the result is.</summary>
-        private static byte* EnterSlow(object self, nint stub, byte* memory)
+        private static void EnterSlow(object self, nint stub, long* args)
         {
             NativeMethod* method;
             nint adjust;
@@ -327,33 +365,21 @@ namespace NativeAot.Interpreter
             {
                 VirtualTarget* target = FindVirtual(methodTable, -stub - 1);
                 if (target == null)
-                    target = AddVirtual(methodTable, -stub - 1, InterpType.FromMethodTable(methodTable).Stubs[stub], 0);
+                    target = AddStub(methodTable, stub);
                 method = target->Target;
                 adjust = target->Adjust;
             }
-            EntryKind entry = (EntryKind)System.Threading.Volatile.Read(ref *(int*)&method->Entry);
-            if (entry == EntryKind.None)
-            {
-                Fast.Methods[method->Id].EnsureCode();
-                entry = method->Entry;
-            }
-            byte* fp = memory + 8;
-            if (passTarget || (entry & EntryKind.HasThis) != 0)
+            InterpMethod interpreted = Fast.Methods[method->Id];
+            interpreted.EnsureCode();
+            long* from = args + 1;
+            if (passTarget || !interpreted.IsStatic)
             {
                 // This is a GC reference in a slot of the stub, which the GC looks at.
-                fp = memory;
-                *(nint*)fp = Unsafe.As<object, nint>(ref self) + adjust;
+                from = args;
+                *(nint*)from = Unsafe.As<object, nint>(ref self) + adjust;
             }
-            if ((entry & EntryKind.FitsStub) == 0 || Fast.Mode == 0)
-            {
-                EnterOther(Fast.Methods[method->Id], fp, passTarget);
-                return fp;
-            }
-            byte* zero = fp + method->ZeroStart;
-            for (byte* end = zero + method->ZeroSize; zero < end; zero += 8)
-                *(long*)zero = 0;
-            LoopFast(method, method->Code, fp, memory + (StubWords - 2) * IntPtr.Size);
-            return fp;
+            EnterOther(interpreted, (byte*)from, passTarget);
+            args[0] = *from;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -453,7 +479,7 @@ namespace NativeAot.Interpreter
                         throw new MissingMethodException($"The code of '{host}' was trimmed.");
                     if (type.IsInterpreted)
                     {
-                        Closure compiled = new Closure { Host = host, HostCode = host.IsVirtual ? code : 0, Target = target, PassTarget = host.IsStatic && target != null };
+                        Closure compiled = new Closure { Host = host, HostCall = host.NativeCall, HostCode = host.IsVirtual ? code : 0, Target = target, PassTarget = host.IsStatic && target != null };
                         return RuntimeAccess.NewDelegate(type.MethodTable, StubTable.Any, compiled, isStatic: false, isOpen: false);
                     }
                     return RuntimeAccess.NewDelegate(type.MethodTable, code, target, host.IsStatic, isOpen: target == null);
@@ -548,7 +574,7 @@ namespace NativeAot.Interpreter
                     if (pending >= 0)
                     {
                         RunFinallys(method, fp, limit, region, pending, scopeStart, scopeEnd);
-                        ref Clause clause = ref method.Clauses[pending];
+                        ref NativeClause clause = ref method.Clauses[pending];
                         Unsafe.AsRef<object>(fp + clause.StackSlot) = exception;
                         Unsafe.AsRef<object>(fp + clause.Slot) = exception;
                         ip = method.Code + clause.Handler;
@@ -572,13 +598,19 @@ namespace NativeAot.Interpreter
             }
         }
 
-        // The region is the index of the innermost clause whose try block has the current instruction, plus one. The
-        // clauses that follow in the table and cover the same block are the next ones to look at.
-        private static bool Covers(InterpMethod method, int region, int clause)
+        /// <summary>Gets the next clause that "next_clause" in "loop.c" finds, which is a handler of "exception" or, without one, a finally.</summary>
+        private static int NextClause(InterpMethod method, int region, int from, int scopeStart, int scopeEnd, Exception* exception)
         {
-            ref Clause current = ref method.Clauses[region - 1];
-            ref Clause other = ref method.Clauses[clause];
-            return other.TryStart <= current.TryStart && other.TryEnd >= current.TryEnd;
+            NativeMethod* native = method.Native;
+            if (System.Threading.Volatile.Read(ref *(nint*)&native->Clauses) == 0)
+            {
+                for (int i = 0; i < method.ClauseCount; i++)
+                    if (method.Clauses[i].CatchType != null)
+                        method.Clauses[i].CatchTable = NativeTranslator.TypeOf(method.Clauses[i].CatchType).MethodTable;
+                native->ClauseCount = method.ClauseCount;
+                System.Threading.Volatile.Write(ref *(nint*)&native->Clauses, (nint)method.Clauses);
+            }
+            return ((delegate*<NativeMethod*, int, int, int, int, void*, int>)s_nextClause)(native, region, from, scopeStart, scopeEnd, exception);
         }
 
         private static int FindHandler(InterpMethod method, byte* fp, Exception exception, int scopeStart, int scopeEnd)
@@ -586,20 +618,18 @@ namespace NativeAot.Interpreter
             int region = *(int*)(fp + method.RegionSlot);
             if (region == 0)
                 return -1;
-            for (int i = region - 1; i < method.Clauses.Length; i++)
+#pragma warning disable CS8500 // The address of a local that holds a reference.
+            for (int i = region - 1; (i = NextClause(method, region, i, scopeStart, scopeEnd, &exception)) >= 0; i++)
+#pragma warning restore CS8500
             {
-                ref Clause clause = ref method.Clauses[i];
-                if (clause.TryStart < scopeStart || clause.TryEnd > scopeEnd || !Covers(method, region, i))
-                    continue;
-                if (clause.Kind == ClauseKind.Catch && IsInstance(exception, clause.CatchType))
-                    return i;
-                if (clause.Kind == ClauseKind.Filter && RunFilter(method, ref clause, fp, exception))
+                ref NativeClause clause = ref method.Clauses[i];
+                if (clause.Kind == ClauseKind.Catch || RunFilter(method, ref clause, fp, exception))
                     return i;
             }
             return -1;
         }
 
-        private static bool RunFilter(InterpMethod method, ref Clause clause, byte* fp, Exception exception)
+        private static bool RunFilter(InterpMethod method, ref NativeClause clause, byte* fp, Exception exception)
         {
             // The frames of the methods that the exception leaves are still there, and their finally blocks have to
             // run after this, so put the part of the stack that the filter uses back.
@@ -631,14 +661,9 @@ namespace NativeAot.Interpreter
         {
             if (region == 0)
                 return;
-            for (int i = region - 1; i < method.Clauses.Length && i < until; i++)
+            for (int i = region - 1; (i = NextClause(method, region, i, scopeStart, scopeEnd, null)) >= 0 && i < until; i++)
             {
-                Clause clause = method.Clauses[i];
-                if (clause.Kind is not (ClauseKind.Finally or ClauseKind.Fault) ||
-                    clause.TryStart < scopeStart || clause.TryEnd > scopeEnd || !Covers(method, region, i))
-                {
-                    continue;
-                }
+                ref NativeClause clause = ref method.Clauses[i];
                 *(int*)(fp + clause.Slot) = -1;
                 RunWithHandlers(method, method.Code + clause.Handler, fp, limit, clause.HandlerStart, clause.HandlerEnd);
             }
@@ -683,7 +708,7 @@ namespace NativeAot.Interpreter
             }
         }
 
-        private static int NullableValueOffset(InterpType type) => Math.Max(1, type.Args[0].Align);
+        internal static int NullableValueOffset(InterpType type) => Math.Max(1, type.Args[0].Align);
 
         internal static object Box(InterpType type, byte* value)
         {
@@ -784,15 +809,6 @@ namespace NativeAot.Interpreter
         private static void StoreHostStatic(InterpField field, byte* from) =>
             field.Host.SetValue(null, field.Type.IsValueType ? Box(field.Type, from) : Unsafe.AsRef<object>(from));
 
-        private static void InitializeArray(Array array, InterpField field)
-        {
-            byte* data = (byte*)*(nint*)Unsafe.AsPointer(ref array);
-            int elementSize = InterpType.OfObject(array).Element.Size;
-            int size = elementSize * array.Length;
-            byte* first = (byte*)Unsafe.AsPointer(ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(array));
-            Buffer.MemoryCopy((void*)field.StaticAddress, first, size, size);
-        }
-
         private static void NewString(HostMethod constructor, byte* args)
         {
             InterpType[] parameters = constructor.Parameters;
@@ -810,81 +826,13 @@ namespace NativeAot.Interpreter
             Unsafe.AsRef<string>(args) = result;
         }
 
-        /// <summary>Get, Set, Address and the constructor of a multi-dimensional array.</summary>
-        private static void CallArray(ArrayMethod method, byte* args, int argCount)
+        /// <summary>The constructor of a multi-dimensional array. The loop in C has the other methods.</summary>
+        private static void NewMultiArray(ArrayMethod method, byte* args)
         {
-            int rank = -method.Type.Rank;
-            InterpType element = method.Type.Element;
-            if (method.Name == ".ctor")
-            {
-                int[] lengths = new int[rank];
-                for (int i = 0; i < rank; i++)
-                    lengths[i] = *(int*)(args + i * 8);
-                Unsafe.AsRef<Array>(args) = Array.CreateInstanceFromArrayType(method.Type.RuntimeType, lengths);
-                return;
-            }
-            Array array = Unsafe.AsRef<Array>(args) ?? throw new NullReferenceException();
-            nint index = 0;
-            for (int i = 0; i < rank; i++)
-            {
-                int length = array.GetLength(i), current = *(int*)(args + 8 + i * 8) - array.GetLowerBound(i);
-                if ((uint)current >= (uint)length)
-                    throw new IndexOutOfRangeException();
-                index = index * length + current;
-            }
-            byte* address = (byte*)Unsafe.AsPointer(ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(array)) + index * element.Size;
-            if (method.Name == "Get")
-                LoadValue(element, address, args);
-            else if (method.Name == "Set")
-                StoreValue(element, args + 8 + rank * 8, address);
-            else
-                *(byte**)args = address;
-        }
-
-        /// <summary>The checked conversions. They are rare, so they share one instruction.</summary>
-        private static void ConvertChecked(byte* to, byte* from, int what)
-        {
-            Kind source = (Kind)(what & 0xFF), target = (Kind)((what >> 8) & 0xFF);
-            if (source is Kind.R4 or Kind.R8)
-            {
-                double value = source == Kind.R4 ? *(float*)from : *(double*)from;
-                switch (target)
-                {
-                    case Kind.I1: *(int*)to = checked((sbyte)value); break;
-                    case Kind.U1: *(int*)to = checked((byte)value); break;
-                    case Kind.I2: *(int*)to = checked((short)value); break;
-                    case Kind.U2: *(int*)to = checked((ushort)value); break;
-                    case Kind.I4: *(int*)to = checked((int)value); break;
-                    case Kind.U4: *(uint*)to = checked((uint)value); break;
-                    case Kind.I8: *(long*)to = checked((long)value); break;
-                    default: *(ulong*)to = checked((ulong)value); break;
-                }
-                return;
-            }
-            Int128 integer = source switch
-            {
-                Kind.I4 => *(int*)from,
-                Kind.U4 => *(uint*)from,
-                Kind.I8 => *(long*)from,
-                _ => *(ulong*)from,
-            };
-            (Int128 min, Int128 max) = target switch
-            {
-                Kind.I1 => ((Int128)sbyte.MinValue, (Int128)sbyte.MaxValue),
-                Kind.U1 => (0, byte.MaxValue),
-                Kind.I2 => (short.MinValue, short.MaxValue),
-                Kind.U2 => (0, ushort.MaxValue),
-                Kind.I4 => (int.MinValue, int.MaxValue),
-                Kind.U4 => (0, uint.MaxValue),
-                Kind.I8 => (long.MinValue, long.MaxValue),
-                _ => (0, ulong.MaxValue),
-            };
-            if (integer < min || integer > max)
-                throw new OverflowException();
-            if (target is Kind.I8 or Kind.U8)
-                *(long*)to = unchecked((long)(ulong)(UInt128)integer);
-            else
-                *(int*)to = unchecked((int)(ulong)(UInt128)integer);
+            int[] lengths = new int[-method.Type.Rank];
+            for (int i = 0; i < lengths.Length; i++)
+                lengths[i] = *(int*)(args + i * 8);
+            Unsafe.AsRef<Array>(args) = Array.CreateInstanceFromArrayType(method.Type.RuntimeType, lengths);
         }
     }
 
@@ -911,6 +859,9 @@ namespace NativeAot.Interpreter
         private static readonly System.Collections.Generic.Dictionary<object, nint> s_pointers = new();
         private static readonly System.Collections.Generic.Dictionary<nint, object> s_methods = new();
 
+        // The same for "find_pointer" in "calls.h".
+        public static readonly PointerTarget** Targets = (PointerTarget**)System.Runtime.InteropServices.NativeMemory.AllocZeroed(256, (nuint)sizeof(void*));
+
         public static nint Get(object method)
         {
             lock (s_pointers)
@@ -920,6 +871,16 @@ namespace NativeAot.Interpreter
                     pointer = method is HostMethod { IsCallable: true } host ? host.Code : (nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed(8);
                     s_pointers.Add(method, pointer);
                     s_methods[pointer] = method;
+
+                    PointerTarget* target = (PointerTarget*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(PointerTarget));
+                    target->Pointer = pointer;
+                    if (method is InterpMethod interpreted)
+                        target->Method = interpreted.Native;
+                    else
+                        target->Call = ((HostMethod)method).NativeCall;
+                    PointerTarget** bucket = &Targets[(pointer >> 3) & 255];
+                    target->Next = *bucket;
+                    System.Threading.Volatile.Write(ref *(nint*)bucket, (nint)target);
                 }
                 return pointer;
             }

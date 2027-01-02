@@ -1,4 +1,5 @@
-# Generates src/Ops.g.cs: the opcodes with a regular shape, and the cases of the loop that run them.
+# Generates src/Loop.g.cs and native/ops.g.h: the opcodes, and the cases of the loop in C. The bodies are written as C#
+# and turned into C.
 # Each instruction is an array of ints: the opcode, then the operands. An operand is the offset of a value in the frame,
 # unless it says "imm" or "target". The result comes first.
 ops=[]; cases=[]
@@ -90,9 +91,11 @@ for k,t in (('1','byte'),('2','short'),('4','int'),('8','long')):
     op('StFld'+k,3,f"{{ byte* p = {s('byte*',1)}; if (p == null) goto Null; *({t}*)(p + ip[2]) = {s(t,3)}; }}")
     op('StElem'+k,3,f"{{ byte* p = {s('byte*',1)}; if (p == null) goto Null; uint i = {s('uint',2)}; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; (({t}*)(p + 2 * IntPtr.Size))[i] = {s(t,3)}; }}")
 op('StFldRef',3,f"{{ byte* p = {s('byte*',1)}; if (p == null) goto Null; Unsafe.AsRef<object>(p + ip[2]) = Unsafe.AsRef<object>(fp + ip[3]); }}")
-op('StFldN',4,f"{{ byte* p = {s('byte*',1)}; if (p == null) goto Null; RuntimeAccess.CopyWithBarrier(p + ip[2], fp + ip[3], ip[4]); }}")
+op('StFldN',4,f"{{ byte* p = {s('byte*',1)}; if (p == null) goto Null; Buffer.MemoryCopy(fp + ip[3], p + ip[2], ip[4], ip[4]); }}")
+op('StFldNRef',4,f"{{ byte* p = {s('byte*',1)}; if (p == null) goto Null; RuntimeAccess.CopyWithBarrier(p + ip[2], fp + ip[3], ip[4]); }}")
 op('LdElemN',4,f"{{ byte* p = {s('byte*',2)}; if (p == null) goto Null; uint i = {s('uint',3)}; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; Buffer.MemoryCopy(p + 2 * IntPtr.Size + i * (nuint)ip[4], fp + ip[1], ip[4], ip[4]); }}")
-op('StElemN',4,f"{{ byte* p = {s('byte*',1)}; if (p == null) goto Null; uint i = {s('uint',2)}; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; RuntimeAccess.CopyWithBarrier(p + 2 * IntPtr.Size + i * (nuint)ip[4], fp + ip[3], ip[4]); }}")
+op('StElemN',4,f"{{ byte* p = {s('byte*',1)}; if (p == null) goto Null; uint i = {s('uint',2)}; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; Buffer.MemoryCopy(fp + ip[3], p + 2 * IntPtr.Size + i * (nuint)ip[4], ip[4], ip[4]); }}")
+op('StElemNRef',4,f"{{ byte* p = {s('byte*',1)}; if (p == null) goto Null; uint i = {s('uint',2)}; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; RuntimeAccess.CopyWithBarrier(p + 2 * IntPtr.Size + i * (nuint)ip[4], fp + ip[3], ip[4]); }}")
 op('StElemRef',3,"Unsafe.AsRef<object[]>(fp + ip[1])[*(int*)(fp + ip[2])] = Unsafe.AsRef<object>(fp + ip[3]);")
 op('LdElemA',4,f"{{ byte* p = {s('byte*',2)}; if (p == null) goto Null; uint i = {s('uint',3)}; if (i >= *(uint*)(p + IntPtr.Size)) goto Range; {s('byte*',1)} = p + 2 * IntPtr.Size + i * (nuint)ip[4]; }}")
 op('LdLen',2,f"{{ byte* p = {s('byte*',2)}; if (p == null) goto Null; {s('int',1)} = *(int*)(p + IntPtr.Size); }}")
@@ -165,21 +168,18 @@ for a,b,k in dict.fromkeys(pairs()):
     elif b.startswith('RetMov'): cases.append(f"                    case Op.{name}: {{ {pre}{y} }} return 0;")
     else: cases.append(f"                    case Op.{name}: {{ {pre}{y} }} ip += {n+1}; continue;")
 special=[('Invalid',0),('LdHostStatic',2),('StHostStatic',2),('LdData',2),
- ('Br',1),('Switch',2),('Ret',0),('RetMov4',1),('RetMov8',1),('RetMovN',2),('Call',3),('CallVirt',3),('CallHost',2),('CallDirect',5),('CallHostVirt',3),('CallHostConstrained',3),('CallDelegate',2),
- ('NewObject',5),('NewString',2),('NewDelegate',3),('NewArray',5),('Box',7),('Unbox',3),('UnboxAny',7),('IsInst',5),('CastClass',5),('ZeroFrame',2),('InitObject',2),
- ('CopyBlock',3),('InitBlock',3),('LocAlloc',2),('InitClass',1),('Nop1',1),('InitArray',2),('ArrayCall',3),('ConvOvf',3),('CheckFinite',2),('Throw',1),('Rethrow',1),('SetRegion',2),('CallFinally',2),('EndFinally',1),('EndFilter',1),('CallAsync',2),('Fail',1),('CallPointer',2),('LdHostStaticA',2)]
+ ('Br',1),('Switch',2),('Ret',0),('RetMov4',1),('RetMov8',1),('RetMovN',2),('Call',3),('CallVirt',3),('CallHost',2),('CallDirect',5),('CallHostVirt',3),('CallHostConstrained',8),('CallDelegate',4),
+ ('NewObject',5),('NewString',2),('NewDelegate',3),('NewArray',5),('Box',8),('Unbox',5),('UnboxAny',9),('IsInst',5),('CastClass',5),('ZeroFrame',2),('InitObject',2),
+ ('CopyBlock',3),('InitBlock',3),('LocAlloc',4),('InitClass',3),('Nop1',1),('InitArray',4),('ArrayCall',5),('ConvOvf',3),('CheckFinite',2),('Throw',1),('Rethrow',1),('SetRegion',2),('CallFinally',2),('EndFinally',1),('EndFilter',1),('CallAsync',2),('Fail',1),('CallPointer',3),('LdHostStaticA',2)]
 ops+=special
-slowSet={'StFldN','StElemN','RemR4','RemR8'}
-fastSp=['Br','Switch','Ret','RetMov4','RetMov8','RetMovN','Call','CallVirt','CallHostVirt','CallDirect','NewObject','NewArray','Box','UnboxAny','IsInst','CastClass','LdData','Nop1','ZeroFrame','SetRegion','CallFinally','EndFinally','EndFilter']
+fastSp=['Br','Switch','Ret','RetMov4','RetMov8','RetMovN','Call','CallVirt','CallHostVirt','CallDirect','CallDelegate','CallHost','CallHostConstrained','CallPointer','NewObject','NewArray','Box','UnboxAny','IsInst','CastClass','LdData','Nop1','ZeroFrame','SetRegion','CallFinally','EndFinally','EndFilter',
+  'Unbox','InitObject','CopyBlock','InitBlock','LocAlloc','InitClass','InitArray','ArrayCall','ConvOvf','CheckFinite']
 gen=[n for n,_ in ops[:len(ops)-len(special)]]
-fast=[n for n in gen if n not in slowSet]+fastSp
-names=['Invalid']+fast+['FirstSlow']+[n for n in gen if n in slowSet]+[n for n,_ in special if n not in fastSp and n!='Invalid']
+fast=gen+fastSp
+names=['Invalid']+fast+['FirstSlow']+[n for n,_ in special if n not in fastSp and n!='Invalid']
 out="// Generated by gen-ops.py.\n\nusing System;\nusing System.Runtime.CompilerServices;\n\nnamespace NativeAot.Interpreter\n{\n    internal enum Op\n    {\n"
 out+="".join(f"        {n},\n" for n in names)+"    }\n\n    internal static unsafe partial class Interpreter\n    {\n@LOOP@    }\n}\n"
-def cs(x): return x.replace('KR8(','Unsafe.ReadUnaligned<double>(').replace('KPTR(','Pointer(')
-loop=open('src/Loop.cs.in').read().replace('@CASES@',cs("\n".join(cases)))
-plain=loop.replace('@NAME@','LoopPlain').replace('@SETUP@','').replace('@TOP@','')
-# The instructions that the fast loop leaves to C#. It runs at least one.
+# The loop in C#, for what the one in C leaves. It runs at least one instruction.
 top="""                if (!isFirst && *ip < (int)Op.FirstSlow)
                 {
                     state->Ip = ip;
@@ -187,32 +187,28 @@ top="""                if (!isFirst && *ip < (int)Op.FirstSlow)
                 }
                 isFirst = false;
 """
-split="\n"+loop.replace("@NAME@(InterpMethod method, int* ip, byte* fp, byte* limit)","LoopSlow(LoopState* state)").replace("            int* code = method.Code;\n","""            InterpMethod method = Fast.Methods[state->Method->Id];
-            int* code = state->Method->Code, ip = state->Ip;
-            byte* fp = state->Fp, limit = state->Limit;
-            bool isFirst = true;
-""").replace('@SETUP@','').replace('@TOP@',top)
+split="\n"+open('src/Loop.cs.in').read().replace('@TOP@',top)
 lengths=dict(ops)
 split+="\n        internal static readonly byte[] s_lengths = { "+", ".join(str(lengths.get(n,0)) for n in names)+" };\n"
 split+="\n        /// <summary>Whether the last instruction of the pair has a result, which is its first operand.</summary>\n        internal static bool HasResult(Op op) => op is not ("+" or ".join("Op."+b for b in dict.fromkeys(b for _,a,b,k in fused if b in conds or b.startswith('St') or b.startswith('Ret')))+");\n"
 split+="\n        /// <summary>Gets the instruction that does both, or \"Invalid\".</summary>\n        internal static Op Fuse(Op first, Op second, int operand) => (first, second, operand) switch\n        {\n"
 split+="".join(f"            (Op.{a}, Op.{b}, {k}) => Op.{n},\n" for n,a,b,k in fused)+"            _ => Op.Invalid,\n        };\n"
-open('src/Loop.g.cs','w',newline='\n').write(out.replace('@LOOP@','#if ALL_LOOPS\n'+plain.rstrip('\n')+'\n#endif\n'+split))
+open('src/Loop.g.cs','w',newline='\n').write(out.replace('@LOOP@',split))
 
 # ---- C ----
 fastCases=[]
 for c in cases:
     n=re.match(r'\s*case Op\.(\w+):',c).group(1)
-    if n in slowSet or n in ('StFldRef','StElemRef','StAbsRef'): continue
-    c=c.replace('goto Null','goto Leave').replace('goto Range','goto Leave').replace('return 0;','RETURN').strip()
-    if re.match('AddV?B',n): c=re.sub(r'^(case Op\.\w+:)',r'\1 TRAP',c)
-    else: c=re.sub(r'ip = code \+ ip\[(\d)\];',r'{ TRAP ip = code + ip[\1]; }',c)
+    if n in ('StFldRef','StElemRef','StAbsRef'): continue
+    c=c.replace('goto Null;','FAIL(1)').replace('goto Range;','FAIL(2)').replace('return 0;','RETURN').strip()
+    if re.match('AddV?B',n): assert c.endswith('continue;'); c=c[:-len('continue;')]+'TRAP continue;'
+    else: c=re.sub(r'ip = code \+ ip\[(\d)\];',r'{ ip = code + ip[\1]; TRAP }',c)
     fastCases.append((n,c))
 for c in """case Op.StFldRef: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Leave; RhpCheckedAssignRef(p + ip[2], *(void**)(fp + ip[3])); } ip += 4; continue;
 case Op.StAbsRef: RhpCheckedAssignRef(KPTR(ip + 1), *(void**)(fp + ip[3])); ip += 4; continue;
-case Op.StElemRef: { byte* p = *(byte**)(fp + ip[1]); if (p == null) goto Leave; uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) goto Leave; byte* value = *(byte**)(fp + ip[3]); if (value != null && *(void**)value != ELEMENT_TYPE(p) && ELEMENT_TYPE(p) != interp_object) goto Leave; RhpAssignRef(p + 2 * IntPtr.Size + i * IntPtr.Size, value); } ip += 4; continue;
-case Op.Br: TRAP ip = code + ip[1]; continue;
-case Op.Switch: { uint i = *(uint*)(fp + ip[1]); uint count = (uint)ip[2]; TRAP ip = i < count ? code + ip[3 + i] : ip + 3 + count; continue; }
+case Op.StElemRef: { byte* p = *(byte**)(fp + ip[1]); if (p == null) FAIL(1) uint i = *(uint*)(fp + ip[2]); if (i >= *(uint*)(p + IntPtr.Size)) FAIL(2) byte* value = *(byte**)(fp + ip[3]); if (value != null && *(void**)value != ELEMENT_TYPE(p) && ELEMENT_TYPE(p) != interp_object) { SLOW if (!is_assignable(stack, value, ELEMENT_TYPE(p))) { value = *(byte**)(fp + ip[3]); if (!HAS_COMPONENTS(value)) FAIL(6) goto Leave; } value = *(byte**)(fp + ip[3]); } RhpAssignRef(p + 2 * IntPtr.Size + i * IntPtr.Size, value); } ip += 4; continue;
+case Op.Br: ip = code + ip[1]; TRAP continue;
+case Op.Switch: { uint i = *(uint*)(fp + ip[1]); uint count = (uint)ip[2]; ip = i < count ? code + ip[3 + i] : ip + 3 + count; TRAP continue; }
 case Op.Ret: RETURN
 case Op.RetMov4: *(int*)fp = *(int*)(fp + ip[1]); RETURN
 case Op.RetMov8: *(long*)fp = *(long*)(fp + ip[1]); RETURN
@@ -220,13 +216,27 @@ case Op.RetMovN: Buffer.MemoryCopy(fp + ip[1], fp, ip[2], ip[2]); RETURN
 case Op.Call: CALL
 case Op.CallVirt: CALL_VIRTUAL
 case Op.CallHostVirt: CALL_VIRTUAL
-case Op.NewObject: { int size = ip[5]; AllocContext* context = ALLOC_CONTEXT; byte* p = context->Ptr; if (size == 0 || (size_t)(context->Limit - p) < (size_t)size) goto Leave; context->Ptr = p + size; *(void**)p = KPTR(ip + 3); *(byte**)(fp + ip[1]) = p; } ip += 6; continue;
-case Op.CallDirect: { byte* args = fp + ip[1]; if (ip[3] < 0 && *(void**)args == null) goto Leave; CALL_HOST(ip[3], KPTR(ip + 4)) } ip += 6; continue;
+case Op.CallDelegate: CALL_DELEGATE
+case Op.CallHost: { uint8_t* args = fp + ip[1]; CALL_THUNK(0) } ip += 3; continue;
+case Op.CallHostConstrained: { void* type = KPTR(ip + 4); if (type == null) goto Leave; VirtualTarget* found = FIND_VIRTUAL(type, ip[7]); if (!MATCHES(found, type, ip[7])) goto Leave; int isDone = call_boxed(stack, state->Alloc, HOST_CALL, fp + ip[1], found->Code, found->Target, found->Adjust, type, ip[6], ip[8]); CHECK_THROWN if (!isDone) goto Leave; } ip += 9; continue;
+case Op.CallPointer: { void* pointer = *(void**)(fp + ip[1] + ip[3]); if (pointer == null) FAIL(1) PointerTarget* found = find_pointer(pointer); if (found == null) goto Leave; if (found->Method == null) { int isDone = call_host(stack, found->Call, fp + ip[1], null); CHECK_THROWN if (!isDone) goto Leave; ip += 4; continue; } NativeMethod* target = found->Method; INVOKE(target, , 4) } continue;
+case Op.NewObject: { int size = ip[5]; AllocContext* context = ALLOC_CONTEXT; byte* p = context->Ptr; if (size != 0 && (size_t)(context->Limit - p) >= (size_t)size) { context->Ptr = p + size; *(void**)p = KPTR(ip + 3); *(byte**)(fp + ip[1]) = p; } else { SLOW NEW_OBJECT } } ip += 6; continue;
+case Op.CallDirect: { byte* args = fp + ip[1]; if (ip[3] < 0 && *(void**)args == null) FAIL(1) CALL_HOST(ip[3], KPTR(ip + 4)) } ip += 6; continue;
 case Op.NewArray: NEW_ARRAY ip += 6; continue;
-case Op.Box: { int size = ip[6]; AllocContext* context = ALLOC_CONTEXT; byte* p = context->Ptr; if (size == 0 || (size_t)(context->Limit - p) < (size_t)size) goto Leave; context->Ptr = p + size; *(void**)p = KPTR(ip + 4); STORE_VALUE(ip[7], fp + ip[2], p + IntPtr.Size); *(byte**)(fp + ip[1]) = p; } ip += 8; continue;
-case Op.UnboxAny: { byte* p = *(byte**)(fp + ip[2]); void* type = KPTR(ip + 4); if (p == null || type == null || *(void**)p != type) goto Leave; load_value(ip[6], ip[7], p + IntPtr.Size, fp + ip[1]); } ip += 8; continue;
-case Op.IsInst: { byte* p = *(byte**)(fp + ip[2]); if (p != null && *(void**)p != KPTR(ip + 4)) goto Leave; *(byte**)(fp + ip[1]) = p; } ip += 6; continue;
-case Op.CastClass: { byte* p = *(byte**)(fp + ip[2]); if (p != null && *(void**)p != KPTR(ip + 4)) goto Leave; *(byte**)(fp + ip[1]) = p; } ip += 6; continue;
+case Op.Box: if (ip[8] != 0 && *(byte*)(fp + ip[2]) == 0) *(byte**)(fp + ip[1]) = null; else { int from = ip[2] + ip[8]; int size = ip[6]; AllocContext* context = ALLOC_CONTEXT; byte* p = context->Ptr; if (size != 0 && (size_t)(context->Limit - p) >= (size_t)size) { context->Ptr = p + size; *(void**)p = KPTR(ip + 4); STORE_VALUE(ip[7], fp + from, p + IntPtr.Size); *(byte**)(fp + ip[1]) = p; } else { SLOW NEW_BOX(from) } } ip += 9; continue;
+case Op.Unbox: { byte* p = *(byte**)(fp + ip[2]); if (p == null) FAIL(1) void* type = KPTR(ip + 4); if (type == null || (*(void**)p != type && !same_primitive(*(void**)p, type))) goto Leave; *(byte**)(fp + ip[1]) = p + IntPtr.Size; } ip += 6; continue;
+case Op.UnboxAny: if (ip[6] == KIND_REF) { CAST(FAIL(7)) } else { byte* p = *(byte**)(fp + ip[2]); void* type = KPTR(ip + 4); if (type == null) goto Leave; if (ip[8] != 0) { if (p != null && *(void**)p != type) goto Leave; byte* to = fp + ip[1]; ZERO(to, ip[9]); if (p != null) { copy_struct(to + ip[8], p + IntPtr.Size, ip[7]); *to = 1; } } else { if (p == null) FAIL(1) if (*(void**)p != type && !same_primitive(*(void**)p, type)) goto Leave; load_value(ip[6], ip[7], p + IntPtr.Size, fp + ip[1]); } } ip += 10; continue;
+case Op.IsInst: CAST(p = null;) ip += 6; continue;
+case Op.CastClass: CAST(FAIL(7)) ip += 6; continue;
+case Op.InitObject: { byte* p = *(byte**)(fp + ip[1]); if (p == null) FAIL(1) ZERO(p, ip[2]); } ip += 3; continue;
+case Op.CopyBlock: { byte* to = *(byte**)(fp + ip[1]); byte* from = *(byte**)(fp + ip[2]); uint size = *(uint*)(fp + ip[3]); if (size != 0 && (to == null || from == null)) FAIL(1) COPY(from, to, size, size); } ip += 4; continue;
+case Op.InitBlock: { byte* to = *(byte**)(fp + ip[1]); uint size = *(uint*)(fp + ip[3]); if (size != 0 && to == null) FAIL(1) __builtin_memset(to, *(byte*)(fp + ip[2]), size); } ip += 4; continue;
+case Op.LocAlloc: LOC_ALLOC ip += 5; continue;
+case Op.InitClass: if (!(__atomic_load_n((const int*)KPTR(ip + 2) + 2, __ATOMIC_ACQUIRE) & CCTOR_DONE)) goto Leave; ip += 4; continue;
+case Op.InitArray: { byte* p = *(byte**)(fp + ip[1]); if (p == null) FAIL(1) init_array(p, KPTR(ip + 3)); } ip += 5; continue;
+case Op.ArrayCall: { int result = array_call(stack, ip, fp); if (result < 0) goto Leave; if (result != 0) FAIL(result) } ip += 6; continue;
+case Op.ConvOvf: if (!convert_checked(fp + ip[1], fp + ip[2], ip[3])) FAIL(3) ip += 4; continue;
+case Op.CheckFinite: { double value = *(double*)(fp + ip[2]); if (!__builtin_isfinite(value)) FAIL(5) *(double*)(fp + ip[1]) = value; } ip += 3; continue;
 case Op.LdData: *(void**)(fp + ip[1]) = state->Method->Data[ip[2]]; ip += 3; continue;
 case Op.Nop1: ip += 2; continue;
 case Op.ZeroFrame: ZERO(fp + ip[1], ip[2]); ip += 3; continue;
@@ -238,22 +248,31 @@ def c(n,x):
     x=re.sub(r'^case Op\.\w+: ?','',x)
     x=re.sub(r'checked\((.*?\)) ([+*-]) (\*\(.*?\]\))\);',lambda m: '@OVF@'+{'+':'add','-':'sub','*':'mul'}[m[2]]+'|'+m[1]+'|'+m[3]+'@',x)
     m=re.match(r'(\*\((\w+)\*\)\(fp \+ ip\[1\]\)) = @OVF@(\w+)\|(.*)\|(.*)@(.*)',x)
-    if m: x=f"{{ {m[2]} r; if (__builtin_{m[3]}_overflow({m[4]}, {m[5]}, &r)) goto Leave; {m[1]} = r; }}{m[6]}"
+    if m: x=f"{{ {m[2]} r; if (__builtin_{m[3]}_overflow({m[4]}, {m[5]}, &r)) FAIL(3) {m[1]} = r; }}{m[6]}"
     m=re.match(r'(Div|Rem)(Un)?(I4|I8)$',n)
     if m:
         t={'I4':'int','I8':'long'}[m[3]]
         low='INT32_MIN' if t=='int' else 'INT64_MIN'
         both='' if m[2] else ' || (*(T*)(fp + ip[3]) == -1 && *(T*)(fp + ip[2]) == LOW)'
-        x=('if (*(T*)(fp + ip[3]) == 0'+both+') goto Leave; ').replace('T*',t+'*').replace('LOW',low)+x
+        checks='if (*(T*)(fp + ip[3]) == 0) FAIL(4) '
+        if both: checks+='if (*(T*)(fp + ip[3]) == -1 && *(T*)(fp + ip[2]) == LOW) FAIL(3) '
+        x=checks.replace('T*',t+'*').replace('LOW',low)+x
+    m=re.match(r'Rem(R4|R8)$',n)
+    if m: x=re.sub(r'= (\*\(.*?\]\)) % (\*\(.*?\]\));',lambda q:f"= __builtin_fmod{'f' if m[1]=='R4' else ''}({q[1]}, {q[2]});",x)
     m=re.match(r'Conv(R4|R8)(I4|U4|I8|U8)$',n)
     if m: x=f"*({C[m[2]]}*)(fp + ip[1]) = sat{m[1]}{m[2]}(*({C[m[1]]}*)(fp + ip[2])); ip += 3; continue;"
     if re.match(r'(Shl|Shr|ShrUn)(I4|I8)$',n): x=re.sub(r'(<<|>>) (\*\(int\*\)\(fp \+ ip\[3\]\))',r'\1 (\2 & '+('31' if 'I4' in n else '63')+')',x)
     if re.match(r'Sh[lr](Un)?I4Imm',n): x=re.sub(r'(<<|>>) ip\[(\d)\]',r'\1 (ip[\2] & 31)',x,count=1)
-    x=x.replace('IntPtr.Size','(int)sizeof(void*)').replace('Math.Sqrt','__builtin_sqrt').replace('Buffer.MemoryCopy(','COPY(')
+    x=x.replace('IntPtr.Size','(int)sizeof(void*)').replace('Math.Sqrt','__builtin_sqrt').replace('Buffer.MemoryCopy(','COPY(').replace('RuntimeAccess.CopyWithBarrier(','copy_barrier(stack, ')
     for a,b in (('ulong','uint64_t'),('ushort','uint16_t'),('uint','uint32_t'),('sbyte','int8_t'),('nuint','uintptr_t'),('byte','uint8_t'),('long','int64_t'),('char','uint16_t'),('nint','intptr_t')): x=re.sub(r'\b'+a+r'\b',b,x)
     return x
-o="/* Generated by gen-ops.py. */\n"+"".join(f"#define OP_{n} {i}\n" for i,n in enumerate(names))+f"#define OP_COUNT {len(names)}\n#define FAST_OPS(X) "+" ".join(f"X({n})" for n,_ in fastCases)+"\n"
-o+="#ifdef CASES\n"+"\n".join(f"CASE({n}) {c(n,x)}" for n,x in fastCases)+"\n#endif\n"
+# The loop has next to no calls, as an engine for WebAssembly saves all its registers around each. So "interp_rare" runs
+# what is only a call, and the slow part of others: what comes after "SLOW".
+def rare(n,x): return n in ('CallHost','CallHostConstrained','CallPointer','NewArray','CopyBlock','InitBlock','LocAlloc','InitArray','ArrayCall','ConvOvf','CheckFinite') or 'CopyWithBarrier' in x or re.match(r'Rem(R4|R8)$|MulOvf.*I8',n) is not None
+def has_slow_part(n,x): return 'SLOW' in x or n in ('Call','CallVirt','CallHostVirt','CallDelegate','CallDirect','UnboxAny','IsInst','CastClass')
+o="/* Generated by gen-ops.py. */\n"+"".join(f"#define OP_{n} {i}\n" for i,n in enumerate(names))+f"#define OP_COUNT {len(names)}\n#define FAST_OPS(X) "+" ".join(f"X({n})" for n,x in fastCases if not rare(n,x))+"\n"
+o+="#ifdef HOT_CASES\n"+"\n".join(f"CASE({n}) {c(n,x)}" for n,x in fastCases if not rare(n,x))+"\n#endif\n"
+o+="#ifdef RARE_CASES\n"+"\n".join(f"CASE({n}) {c(n,x)}" for n,x in fastCases if rare(n,x) or has_slow_part(n,x))+"\n#endif\n"
 open('native/ops.g.h','w',newline='\n').write(o)
 # For the translator in C: the lengths, which second instructions have no result, and the pairs.
 noResult=list(dict.fromkeys(b for _,a,b,k in fused if b in conds or b.startswith('St') or b.startswith('Ret')))

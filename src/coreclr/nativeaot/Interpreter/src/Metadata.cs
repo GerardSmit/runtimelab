@@ -70,6 +70,24 @@ namespace NativeAot.Interpreter
 
         public Rows AttributesOf(int type) => Find(Table.CustomAttribute, 0, type << 5 | 3);
 
+        public int FindType(string name) => types_find(_native, name);
+        public bool HasAttribute(int type, string name) => types_has_attribute(_native, (uint)type, name) != 0;
+
+        /// <summary>The "Kind" of a definition, and whether it is an interface (0x100), an enum (0x200) or by-ref-like (0x400).</summary>
+        public int Describe(int type) => types_describe(_native, (uint)type);
+
+        public bool TryGetConstant(int field, out ulong value)
+        {
+            ulong result;
+            bool found = types_constant(_native, (uint)field, &result) != 0;
+            value = result;
+            return found;
+        }
+
+        /// <summary>Sets the offsets of fields and where static ones are, and finds the GC words of the type.</summary>
+        public int FindField(int type, Metadata from, int token) => types_field(_native, (uint)type, from._native, (uint)token);
+        public void LayOut(int type, FieldPlace* fields, int count, FieldLayout* layout) => types_layout(_native, (uint)type, fields, count, layout);
+
         public static Table TableOf(int token) => (Table)(token >> 24);
         public static int RowOf(int token) => token & 0xFFFFFF;
 
@@ -81,6 +99,12 @@ namespace NativeAot.Interpreter
             internal struct Enumerator { public int Current { get; set; } public int End; public bool MoveNext() => ++Current < End; }
         }
 
+        [DllImport("interploop"), SuppressGCTransition] private static extern int types_find(void* m, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+        [DllImport("interploop"), SuppressGCTransition] private static extern int types_has_attribute(void* m, uint type, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+        [DllImport("interploop"), SuppressGCTransition] private static extern int types_describe(void* m, uint type);
+        [DllImport("interploop"), SuppressGCTransition] private static extern int types_constant(void* m, uint field, ulong* value);
+        [DllImport("interploop"), SuppressGCTransition] private static extern int types_field(void* m, uint type, void* from, uint token);
+        [DllImport("interploop"), SuppressGCTransition] private static extern void types_layout(void* m, uint type, FieldPlace* fields, int count, FieldLayout* layout);
         [DllImport("interploop"), SuppressGCTransition] private static extern void* meta_open(byte* image, uint length);
         [DllImport("interploop"), SuppressGCTransition] private static extern uint meta_rows(void* m, int table);
         [DllImport("interploop"), SuppressGCTransition] private static extern uint meta_get_value(void* m, int table, uint row, int column);
@@ -93,6 +117,10 @@ namespace NativeAot.Interpreter
         [DllImport("interploop"), SuppressGCTransition] private static extern uint meta_owner(void* m, int column, uint row);
     }
 
+    // Keep in sync with "signatures.c".
+    internal unsafe struct FieldPlace { public int Row, Kind, Size, Align, Offset, StaticIndex, Rva, IsStatic; public byte* Map; public nint Address; public NativeType* Type; }
+    internal unsafe struct FieldLayout { public int IsValue, Start, End, Align, Size, StaticRefs, BaseWords; public byte* BaseMap; public nint HostBase; public byte* Map; }
+
     internal struct MethodSignature
     {
         public int GenericParameterCount;
@@ -100,116 +128,10 @@ namespace NativeAot.Interpreter
         public InterpType[] ParameterTypes;
     }
 
-    /// <summary>Reads the types of a signature.</summary>
-    internal unsafe ref struct SignatureReader(LoadedAssembly assembly, GenericContext context, byte* at)
+    /// <summary>What C# does with the types of signatures, which "signatures.c" reads.</summary>
+    internal static class SignatureReader
     {
         private static readonly List<InterpType> s_parameters = new();
-        // By the number of the element type.
-        private static readonly Type[] s_primitives = [null, typeof(void), typeof(bool), typeof(char), typeof(sbyte), typeof(byte), typeof(short), typeof(ushort), typeof(int), typeof(uint),
-            typeof(long), typeof(ulong), typeof(float), typeof(double), typeof(string)];
-        private byte* _at = at;
-
-        public MethodSignature ReadMethod()
-        {
-            MethodSignature result = new();
-            if ((*_at++ & 0x10) != 0)
-                result.GenericParameterCount = ReadNumber();
-            result.ParameterTypes = new InterpType[ReadNumber()];
-            result.ReturnType = ReadType();
-            for (int i = 0; i < result.ParameterTypes.Length; i++)
-            {
-                if (*_at == 0x41) // The arguments after this are those of "...".
-                    _at++;
-                result.ParameterTypes[i] = ReadType();
-            }
-            return result;
-        }
-
-        public InterpType ReadField()
-        {
-            _at++;
-            return ReadType();
-        }
-
-        public InterpType[] ReadInstantiation()
-        {
-            _at++;
-            return ReadTypes();
-        }
-
-        private InterpType[] ReadTypes()
-        {
-            InterpType[] types = new InterpType[ReadNumber()];
-            for (int i = 0; i < types.Length; i++)
-                types[i] = ReadType();
-            return types;
-        }
-
-        public InterpType ReadType()
-        {
-            int code = *_at++;
-            switch (code)
-            {
-                case 0x0F: return ReadType().MakePointer();
-                case 0x10: return ReadType().MakeByRef();
-                case 0x11 or 0x12: return ReadTypeToken();
-                case 0x13: return Parameter(context.TypeArgs, 1000);
-                case 0x14:
-                {
-                    InterpType element = ReadType();
-                    int rank = ReadNumber();
-                    for (int lists = 0; lists < 2; lists++) // The sizes and lower bounds, which C# does not use.
-                        for (int count = ReadNumber(); count > 0; count--)
-                            ReadNumber();
-                    return element.MakeArray(-rank);
-                }
-                case 0x15:
-                {
-                    _at++;
-                    InterpType definition = ReadTypeToken();
-                    return definition.Instantiate(ReadTypes());
-                }
-                case 0x18: return InterpType.FromHost(typeof(nint));
-                case 0x19: return InterpType.FromHost(typeof(nuint));
-                case 0x1B:
-                    ReadMethod();
-                    return InterpType.FromHost(typeof(void)).MakePointer();
-                case 0x1C: return InterpType.FromHost(typeof(object));
-                case 0x1D: return ReadType().MakeArray(1);
-                case 0x1E: return Parameter(context.MethodArgs, 0);
-                case 0x1F or 0x20: // These only mark a signature, as "init" does. The app does not need to have them.
-                    ReadNumber();
-                    return ReadType();
-                case 0x45: return ReadType();
-            }
-            if (code == 0 || code >= s_primitives.Length)
-                throw new NotSupportedException($"The element type 0x{code:X}.");
-            return InterpType.FromHost(s_primitives[code]);
-        }
-
-        private InterpType ReadTypeToken()
-        {
-            int value = ReadNumber();
-            return assembly.ResolveType((value & 3) switch { 0 => 0x02000000, 1 => 0x01000000, _ => 0x1B000000 } | value >> 2, context);
-        }
-
-        private InterpType Parameter(InterpType[] args, int first)
-        {
-            int index = ReadNumber();
-            return index < args?.Length ? args[index] : MethodParameter(first + index);
-        }
-
-        private int ReadNumber()
-        {
-            int first = *_at++;
-            if ((first & 0x80) == 0)
-                return first;
-            if ((first & 0x40) == 0)
-                return (first & 0x3F) << 8 | *_at++;
-            int value = (first & 0x1F) << 24 | _at[0] << 16 | _at[1] << 8 | _at[2];
-            _at += 3;
-            return value;
-        }
 
         /// <summary>
         /// Stands for a type parameter of a generic method that is not instantiated, or from 1000, of a type like that, as

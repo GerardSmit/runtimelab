@@ -11,10 +11,6 @@ namespace NativeAot.Interpreter
     // "this" first, then the arguments, in 8-byte slots. The compiler puts a check for a waiting GC at the start of
     // the block with the second call, so the first call has to be in a block before that.
 
-    // The frame of a short method that C# enters.
-    [InlineArray(Interpreter.StubWords)]
-    internal struct Arguments { public object First; }
-
     // The numbers of the stubs.
     internal struct FirstStub { }
     internal struct NextStub<T> { }
