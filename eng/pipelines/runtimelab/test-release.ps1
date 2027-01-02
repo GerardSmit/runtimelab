@@ -236,8 +236,8 @@ if ($IsWindows)
         param($Directory)
         New-Project "console" "App" $Directory
         Set-CheckVariable "LLVM_BIN" $LlvmBin
-        $Publish = Publish-Project $Directory "wince"
-        Set-CheckVariable "LLVM_BIN" $null
+        try { $Publish = Publish-Project $Directory "wince" }
+        finally { Set-CheckVariable "LLVM_BIN" $null }
         # A PE file: at 60 the place of its header, there "PE", the machine, and the subsystem (9 is Windows CE).
         $Bytes = [IO.File]::ReadAllBytes((Join-Path $Publish "App.exe"))
         $Start = [BitConverter]::ToInt32($Bytes, 60)

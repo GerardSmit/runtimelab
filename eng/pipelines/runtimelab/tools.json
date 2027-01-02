@@ -7,7 +7,7 @@
     "commit": "ca7933e47d3a3451d81e72ac174dcb5aa28b59d1"
   },
   "wasiSdkPackageRevision": 0,
-  "clangPackageRevision": 1,
+  "clangPackageRevision": 2,
   "zigPackageVersion": "0.17.1.1",
   "sha256": {
     "wasi-sdk-33.0-arm64-linux.tar.gz": "4f98ee738c7abb45c81a94d1461fc53cc569d1cd01498951c8184d841a027844",
