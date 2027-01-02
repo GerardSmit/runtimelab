@@ -33,6 +33,7 @@ public static partial class Program
         Run(nameof(OldToYoungReferences), OldToYoungReferences);
         Run(nameof(BackgroundGCWhileOtherThreadsWrite), BackgroundGCWhileOtherThreadsWrite);
         Run(nameof(GCWhileOtherThreadSpins), GCWhileOtherThreadSpins);
+        Run(nameof(WorkWhileOtherThreadCollects), WorkWhileOtherThreadCollects);
         Run(nameof(FinalizerThread), FinalizerThread);
         Run(nameof(ThreadPoolTasks), ThreadPoolTasks);
         Run(nameof(ManyThreadsWhileMainWaits), ManyThreadsWhileMainWaits);
@@ -496,6 +497,45 @@ public static partial class Program
         {
             new Finalizable();
         }
+    }
+
+    // The time between two collections is shorter than the time it takes to wake up after the first one. Without a turn for
+    // the threads that wait, this took minutes on Linux.
+    private static bool WorkWhileOtherThreadCollects()
+    {
+        bool stop = false;
+        int collections = 0;
+        var collector = new Thread(() =>
+        {
+            while (!Volatile.Read(ref stop))
+            {
+                GC.Collect();
+                collections++;
+            }
+        });
+        collector.Start();
+
+        long start = Environment.TickCount64;
+        int rounds = 0;
+        bool valid = true;
+        for (; rounds < 50 && valid && Environment.TickCount64 - start < 60_000; rounds++)
+        {
+            var arrays = new int[10][];
+            for (int i = 0; i < arrays.Length; i++)
+            {
+                arrays[i] = new int[i % 3 * 5000];
+                arrays[i].AsSpan().Fill(i);
+            }
+            for (int i = 0; i < arrays.Length; i++)
+            {
+                valid &= arrays[i].AsSpan().IndexOfAnyExcept(i) < 0;
+            }
+        }
+
+        Volatile.Write(ref stop, true);
+        collector.Join();
+        Console.WriteLine($"  {rounds} rounds and {collections} collections in {Environment.TickCount64 - start} ms");
+        return valid && rounds == 50;
     }
 
     private static bool FinalizerThread()

@@ -36,6 +36,9 @@
 #ifdef HOST_WASM
 #include "Llvm/GcRootStats.h"
 #endif
+#ifdef FEATURE_LLVM_MANAGED_THREADS
+#include "Llvm/CollectionWaiters.h"
+#endif
 
 #ifndef DACCESS_COMPILE
 
@@ -99,6 +102,10 @@ void Thread::WaitForGC(PInvokeTransitionFrame* pTransitionFrame)
     // Used by the sample profiler to determine this thread was in managed code.
     SetState(TSF_SuspensionTrapped);
 
+#ifdef FEATURE_LLVM_MANAGED_THREADS
+    CollectionWaiters::Enter(); // NAOT-LLVM: explicit collections let waiting threads continue first.
+#endif
+
     do
     {
         // set preemptive mode
@@ -117,6 +124,10 @@ void Thread::WaitForGC(PInvokeTransitionFrame* pTransitionFrame)
         EnterCooperativeModeForTrapCheck();
     }
     while (ThreadStore::IsTrapThreadsRequested());
+
+#ifdef FEATURE_LLVM_MANAGED_THREADS
+    CollectionWaiters::Leave(); // NAOT-LLVM
+#endif
 
     ClearState(TSF_SuspensionTrapped);
 

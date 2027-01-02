@@ -6,6 +6,7 @@ endif()
 set(LLVM_SHARED_SOURCES
   ${CMAKE_CURRENT_LIST_DIR}/AllocFast.cpp
   ${CMAKE_CURRENT_LIST_DIR}/AsyncHelpers.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/CollectionWaiters.cpp
   ${CMAKE_CURRENT_LIST_DIR}/ExceptionHandling/ExceptionHandling.cpp
   ${CMAKE_CURRENT_LIST_DIR}/GcStress.cpp
   ${LLVM_GC_ROOT_STATS_SOURCE}
