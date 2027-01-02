@@ -5,7 +5,7 @@ The target is Windows CE 4.2 or later on ARM, which includes Pocket PC 2003, Win
 ## Requirements of the device
 
 - **Windows CE 4.2.** The program only loads on that version or later.
-- **ARMv4T.** The code has ARM instructions of the ARM920T and no floating-point instructions, so it also runs on the later XScale and ARM11 processors. The StrongARM of the first Pocket PCs lacks the `BX` instruction.
+- **ARMv4T.** The code has ARM instructions of the ARM920T and no floating-point instructions ([unless you ask for them](#vfp)), so it also runs on the later XScale and ARM11 processors. The StrongARM of the first Pocket PCs lacks the `BX` instruction.
 - **Memory for the program itself and the GC heap.** The smoke test of the MSBuild SDK has an `.exe` of 1.5 MB, and one that uses more of .NET 2 to 3 MB.
 
 ## How the program is made
@@ -22,7 +22,7 @@ No compiler or library of Microsoft is used. The C library is newlib, as Debian 
 Three differences between the calling convention of Windows CE and that of our code matter:
 
 - Windows CE aligns the stack to 4 bytes, and our code needs 8. The program, its threads and its window procedure start in a stub of `start.S` that aligns the stack. Other callbacks need such a stub too.
-- It passes a 64-bit argument in any pair of registers, and our code in an even one. No imported function has a 64-bit argument.
+- It passes a 64-bit argument in any pair of registers, and our code in an even one. No imported function has a 64-bit argument. A `DllImport` with one after an odd number of 32-bit arguments needs two 32-bit arguments in its place, the low half first.
 - `wchar_t` has 16 bits. Our C code uses `WCHAR` of `wince.h` for that, and UTF-8 for its own text.
 
 ## Memory
@@ -30,6 +30,36 @@ Three differences between the calling convention of Windows CE and that of our c
 Up to version 5, Windows CE gives a process 32 MB of addresses for its program, DLLs, stacks and heaps. Microsoft documents one exception: `VirtualAlloc` with `MEM_RESERVE`, `PAGE_NOACCESS` and 2 MB or more reserves addresses in an area that all processes share. The GC reserves 32 MB in that way, or less if there is no room, down to 4 MB, and commits the pages that it uses. `ConsoleMemorySize` changes the 32 MB.
 
 The app runs on a thread with a stack of 256 KB (`ConsoleStackSize`). Threads that C# starts also have 256 KB.
+
+## Windows CE 5.0 and 6.0 on ARM11
+
+Such as the Zune players. **No program of ours has run on one.** This is what we checked without a device:
+
+| Subject | Result |
+| --- | --- |
+| Imports | The `coredll.dll` of all four Zune models has every function of `imports.inc` under the same number, according to public lists of its exports. That does not show that the window functions work there. An app that draws itself can use a host of its own |
+| Headers | The machine type and version are those of Pocket PC 2003. The entry point is ARM code |
+| Thread locals | The address of the table of a thread is the same in Windows CE 6.0 |
+| Unaligned access | The code makes none, so the settings of the processor don't matter |
+| Atomics | They take a critical section and have no instructions of ARMv6 |
+
+Starting the program is up to the tools of the user.
+
+### VFP
+
+The ARM11 has floating-point instructions. `<IlcInstructionSet>vfp2</IlcInstructionSet>` in the project, or `-p:IlcInstructionSet=vfp2` for `dotnet publish`, lets the C# code use them. This is what it changed in a test app, with `OptimizationPreference` `Speed`:
+
+| Code | Instructions with VFP |
+| --- | --- |
+| Products of `float` matrices | 23 times fewer |
+| A loop with `double` | 32 times fewer |
+| `Math.Sin` | 1.1 times fewer |
+| Sorting, strings and collections | 0 to 4% fewer |
+| Size of the `.exe` | 0.5% smaller |
+
+These are counts from an emulator, and not times on a device, where a VFP instruction takes longer than most others. Code for an ARMv6 processor had at most 6% fewer instructions than this, and its atomic instructions don't work together with the critical section of the runtime, so the other instructions are those of ARMv5TE. The C library and the runtime stay without VFP, and so does the C code of the app, which `NativeCompileArgs` can change.
+
+We don't know whether every device keeps the VFP registers of a thread when another one runs, or how each one handles very small numbers (denormals). Test an app without `vfp2` first.
 
 ## Build the SDK
 
