@@ -36,8 +36,6 @@ enum { CallStatic = 1, CallUnboxed = 2, CallReturnsReference = 4, CallBoxes = 8,
 extern int RhpHasSufficientExecutionStack(void* stack);
 static int chunk_fits(void* stack, NativeMethod* method);
 static void run_chunk(void* stack, AllocContext* alloc, NativeMethod* method, uint8_t* args);
-#define CHUNK_FITS(method) chunk_fits(stack, method)
-#define RUN_CHUNK(method, args) run_chunk(stack, state->Alloc, method, args);
 
 static int call_boxed(void* stack, AllocContext* alloc, const HostCall* call, uint8_t* args, void* code, NativeMethod* target, int adjust,
     void* type, int size, int copy);
@@ -113,7 +111,7 @@ static __attribute__((noinline)) int call_bound(void* stack, uint8_t* args, cons
 /* A delegate with one interpreted method has a closure as its first argument. A static method without a target gets
    the arguments moved over the delegate. The closure is read again after everything that can start a GC, which keeps the
    delegate in place but not the closure. Other delegates of the app are called like its methods. */
-#define CALL_DELEGATE { uint8_t* self = *(uint8_t**)(fp + ip[1]); if (self == NULL) goto Leave; \
+#define CALL_DELEGATE { uint8_t* self = *(uint8_t**)(fp + ip[1]); if (self == NULL) FAIL(1) \
     uint8_t* closure = *(uint8_t**)(self + interp_delegate_target); \
     if (closure == NULL || *(void**)closure != interp_closure.Type) { SLOW uint8_t* args = fp + ip[1]; \
         if (HOST_CALL != NULL) { CALL_THUNK(0) } else { int isDone = call_multicast(stack, state->Alloc, args, ip[3], ip[4]); CHECK_THROWN if (!isDone) goto Leave; } \

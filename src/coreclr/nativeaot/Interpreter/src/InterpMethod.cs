@@ -46,7 +46,6 @@ namespace NativeAot.Interpreter
         public NativeClause* Clauses;
         public int ClauseCount;
         public int RegionSlot;
-        public bool IsLeaf;                                     // Calls nothing that needs more of the frame memory.
         public bool HasPlainArgs;                               // No structs and no small integers.
         public object[] Data;
 
@@ -132,7 +131,7 @@ namespace NativeAot.Interpreter
                     bool hasStructs = Array.Exists(Parameters, p => p.Kind == Kind.Struct) || ReturnType.Kind == Kind.Struct;
                     if (!HasPlainArgs && !hasStructs)
                         native->SmallArgs = DescribeSmallArgs();
-                    if (hasStructs && Clauses == null)
+                    if (hasStructs)
                         native->Shape = DescribeShape();
                     native->StaticArgs = IsStatic ? ArgsSize : -1;
                     native->ArgsSize = ArgsSize;
@@ -141,7 +140,7 @@ namespace NativeAot.Interpreter
                     for (int i = 0; i < Data.Length; i++)
                         if (Data[i] is HostMethod host)
                             native->HostCalls[i] = host.NativeCall;
-                    EntryKind entry = (!hasStructs && Clauses == null ? EntryKind.Plain : 0) | EntryKind.Ready | (IsStatic ? 0 : EntryKind.HasThis);
+                    EntryKind entry = (!hasStructs ? EntryKind.Plain : 0) | EntryKind.Ready | (IsStatic ? 0 : EntryKind.HasThis);
                     System.Threading.Volatile.Write(ref *(nint*)&native->Code, (nint)Code);
                     System.Threading.Volatile.Write(ref *(int*)&native->Entry, (int)entry);
                 }

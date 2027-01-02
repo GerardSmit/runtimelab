@@ -154,7 +154,6 @@ namespace NativeAot.Interpreter
             method.LinkOffset = result.LinkOffset;
             method.RegionSlot = result.RegionSlot;
             method.FrameSize = result.FrameSize;
-            method.IsLeaf = result.IsLeaf != 0;
             method.ArgOffsets = new ReadOnlySpan<int>(result.ArgOffsets, result.ArgCount).ToArray();
             method.Data = GC.AllocateArray<object>(Math.Max(1, result.DataCount), pinned: true); // The loop reads this without the GC knowing.
             for (int i = 0; i < result.DataCount; i++)

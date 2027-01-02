@@ -62,7 +62,7 @@ namespace NativeAot.Interpreter
                 interp_frame_functions(functions);
                 s_measured = functions[1];
                 ((delegate*<delegate*<void>, void>)functions[0])(&MeasureFrame);
-                EntryPoint = interp_entry_point((nint)(delegate*<LoopState*, int>)&Resume);
+                EntryPoint = interp_entry_point((nint)(delegate*<LoopState*, int>)&Resume, (nint)(delegate*<LoopState*, void>)&RunFrom);
                 SetMode(OperatingSystem.IsBrowser() || OperatingSystem.IsWasi() ? 1 : 2); // What is faster there.
                 Methods = new InterpMethod[MaxMethods];
             }
@@ -169,6 +169,9 @@ namespace NativeAot.Interpreter
             return Resume(&state);
         }
 
+        // For what the loop in C cannot run itself.
+        private static void RunFrom(LoopState* state) => Run(Fast.Methods[state->Method->Id], state->Fp, state->Limit);
+
         /// <summary>Goes on with an instruction that the fast loop leaves.</summary>
         private static int Resume(LoopState* state)
         {
@@ -213,7 +216,7 @@ namespace NativeAot.Interpreter
         [DllImport("interploop", EntryPoint = "interp_clause_functions"), SuppressGCTransition] private static extern void interp_clause_functions(nint* functions);
         [DllImport("interploop", EntryPoint = "interp_frame_functions"), SuppressGCTransition] private static extern void interp_frame_functions(nint* functions);
         [DllImport("interploop", EntryPoint = "interp_init"), SuppressGCTransition] private static extern void interp_init(NativeMethod** methods, VirtualTarget** virtuals, nint objectTable, ClosureLayout* closure);
-        [DllImport("interploop", EntryPoint = "interp_entry_point"), SuppressGCTransition] private static extern nint interp_entry_point(nint resume); // "Enter" in C.
+        [DllImport("interploop", EntryPoint = "interp_entry_point"), SuppressGCTransition] private static extern nint interp_entry_point(nint resume, nint run); // "Enter" in C.
         [DllImport("interploop", EntryPoint = "interp_entry"), SuppressGCTransition] private static extern nint interp_entry(int mode); // Has the calling convention of managed code, so it can call compiled code itself.
     }
 }

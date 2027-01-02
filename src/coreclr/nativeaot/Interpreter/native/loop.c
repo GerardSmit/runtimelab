@@ -214,13 +214,13 @@ SAT(satR8U8, double, uint64_t, 0, UINT64_MAX, 18446744073709551616.0)
 /* "interp_rare" sets it. */
 #define ALLOC_CONTEXT state->Alloc; if (context == NULL) goto Leave
 
+static void run_other(void* stack, LoopState* state, NativeMethod* method, uint8_t* args);
 #include "calls.h"
 /* "length": that of the instruction. */
 #define INVOKE(target, commit, length) uint8_t* callee = fp + ip[1]; const int* targetCode = __atomic_load_n(&target->Code, __ATOMIC_ACQUIRE); \
     if (targetCode == NULL) { SLOW PREPARE(target) CHECK_THROWN targetCode = __atomic_load_n(&target->Code, __ATOMIC_ACQUIRE); } \
-    if (targetCode == NULL || target->HasClauses) goto Leave; \
-    if (__builtin_expect(callee + target->FrameSize > state->Limit, 0)) { SLOW if (!CHUNK_FITS(target)) goto Leave; \
-        commit RUN_CHUNK(target, callee) CHECK_THROWN ip += length; continue; } \
+    if (__builtin_expect(target->HasClauses | (callee + target->FrameSize > state->Limit), 0)) { SLOW \
+        commit run_other(stack, state, target, callee); CHECK_THROWN ip += length; continue; } \
     commit \
     Link* link = (Link*)(callee + target->LinkOffset); link->Ip = ip + length; link->Fp = fp; link->Method = state->Method; state->Depth++; \
     for (uint8_t *zero = callee + target->ZeroStart, *end = zero + target->ZeroSize; zero < end; zero += 8) *(int64_t*)zero = 0; \
@@ -228,7 +228,7 @@ SAT(satR8U8, double, uint64_t, 0, UINT64_MAX, 18446744073709551616.0)
 #define CALL { NativeMethod* target = interp_methods[ip[3]]; INVOKE(target, , 4) } continue;
 #define FIND_VIRTUAL(type, key) interp_virtuals[((uint32_t)((uintptr_t)(type) >> 3) * 0x9E3779B1u + (uint32_t)(key) * 0x85EBCA6Bu) >> 20]
 #define MATCHES(found, type, key) ((found) != NULL && (found)->MethodTable == (type) && (found)->Key == (key))
-#define CALL_VIRTUAL { uint8_t* self = *(uint8_t**)(fp + ip[1]); if (self == NULL) goto Leave; \
+#define CALL_VIRTUAL { uint8_t* self = *(uint8_t**)(fp + ip[1]); if (self == NULL) FAIL(1) \
     void* type = *(void**)self; \
     VirtualTarget* found = FIND_VIRTUAL(type, ip[3]); \
     if (!MATCHES(found, type, ip[3])) { SLOW RESOLVE CHECK_THROWN found = FIND_VIRTUAL(type, ip[3]); if (!MATCHES(found, type, ip[3])) goto Leave; } \
@@ -317,6 +317,8 @@ static int interp_goto(void* stack, LoopState* state) { RUN_LOOP(loop_goto) }
    the GC scans up to where the code that is called has its own. "interp_resume" goes on in C# when the loop leaves
    something to it. */
 static int (*interp_resume)(void* stack, LoopState* state);
+/* Runs a method with exception handlers or with a frame that is too large for C. It gets a "LoopState" for "Fp" and "Limit". */
+static void (*interp_run)(void* stack, LoopState* state);
 #ifdef ALL_LOOPS
 static int interp_mode;
 #define RUN (interp_mode == 1 ? interp_switch(stack, &state) : interp_goto(stack, &state))
@@ -351,15 +353,23 @@ void interp_frame_functions(void** functions) { functions[0] = (void*)interp_mea
 
 static int chunk_fits(void* stack, NativeMethod* method) {
     return FITS_FRAME(method) && (RhpHasSufficientExecutionStack((uint8_t*)stack + 8 + interp_frame.Size) & 0xFF); }
+/* Runs a method with its arguments at "fp", where the result goes too. */
+static void run_method(void* stack, AllocContext* alloc, NativeMethod* method, uint8_t* fp, uint8_t* limit) {
+    LoopState state = { method->Code, fp, limit, method, 0, alloc };
+    if (method->HasClauses || fp + method->FrameSize > limit) { interp_run(stack, &state); return; }
+    for (uint8_t *zero = fp + method->ZeroStart, *end = zero + method->ZeroSize; zero < end; zero += 8) *(int64_t*)zero = 0;
+    if (*state.Ip >= OP_FirstSlow || RUN < 0) interp_resume(stack, &state); }
 /* For a frame that does not fit: new memory at the top of the shadow stack, and a loop of its own, since this one
    has nothing of its own above it. */
 static void run_chunk(void* stack, AllocContext* alloc, NativeMethod* method, uint8_t* args) {
+    if (!chunk_fits(stack, method)) { run_method(stack, alloc, method, args, args); return; } /* C# makes the memory, or throws. */
     NEW_FRAME
     __builtin_memmove(fp, args, method->ArgsSize);
-    for (uint8_t *zero = fp + method->ZeroStart, *end = zero + method->ZeroSize; zero < end; zero += 8) *(int64_t*)zero = 0;
-    LoopState state = { method->Code, fp, limit, method, 0, alloc };
-    if (*state.Ip >= OP_FirstSlow || RUN < 0) interp_resume(stack, &state);
+    run_method(stack, alloc, method, fp, limit);
     __builtin_memmove(args, fp, (method->ResultSize + 7) & ~7); }
+static __attribute__((noinline)) void run_other(void* stack, LoopState* state, NativeMethod* method, uint8_t* args) {
+    if (args + method->FrameSize > state->Limit) run_chunk(stack, state->Alloc, method, args);
+    else run_method(stack, state->Alloc, method, args, state->Limit); }
 /* Calls on a box of the value at the address in "args": compiled shared code that needs "this" boxed, and "constrained." calls
    of a method that the type does not have itself. "target" is the interpreted method to run, or null for the compiled one.
    The box and the address of the value are in a frame of their own, where the GC looks and which the result does not
@@ -369,7 +379,7 @@ static __attribute__((noinline)) int call_boxed(void* stack, AllocContext* alloc
     if (*(void**)args == NULL) return 0;
     if (target != NULL) {
         if (__atomic_load_n(&target->Code, __ATOMIC_ACQUIRE) == NULL) { interp_prepare(stack, target->Id); CHECK_THROWN }
-        if (target->Code == NULL || target->HasClauses || !chunk_fits(stack, target)) return 0; }
+    }
     else if (call == NULL || call->Count > 32) return 0;
     NEW_FRAME
     (void)limit;
@@ -411,7 +421,7 @@ static int can_invoke(void* stack, uint8_t* const* slot) {
         return call != NULL && call->Count <= 32 && !(call->Flags & (CallBoxes | CallNullable))
             && ((call->Flags & CallStatic) || *(void* const*)(closure + interp_closure.Target) != NULL); }
     if (__atomic_load_n(&method->Code, __ATOMIC_ACQUIRE) == NULL) { interp_prepare(stack, method->Id); CHECK_THROWN }
-    return method->Code != NULL && !method->HasClauses && chunk_fits(stack, method); }
+    return 1; }
 /* "args" starts with the delegate, and gets the result. */
 static void invoke_closure(void* stack, AllocContext* alloc, uint8_t* args) {
     NativeMethod* method = delegate_method(*(uint8_t**)args);
@@ -480,8 +490,8 @@ static int interp_enter(void* stack, uint8_t* self, intptr_t stub, int64_t* args
     } else {
         intptr_t key = -stub - 1;
         VirtualTarget* found = FIND_VIRTUAL(type, key);
-        if (!MATCHES(found, type, key)) { interp_resolve_stub(stack, args, stub); CHECK_THROWN found = FIND_VIRTUAL(type, key); }
-        if (!MATCHES(found, type, key) || found->Target == NULL) return 0;
+        /* Another thread can put something else in the same place. */
+        while (!MATCHES(found, type, key)) { interp_resolve_stub(stack, args, stub); CHECK_THROWN found = FIND_VIRTUAL(type, key); }
         method = found->Target;
         adjust = found->Adjust;
         if (__atomic_load_n(&method->Entry, __ATOMIC_ACQUIRE) == 0) { interp_prepare(stack, method->Id); CHECK_THROWN }
@@ -489,7 +499,7 @@ static int interp_enter(void* stack, uint8_t* self, intptr_t stub, int64_t* args
     }
     int entry = __atomic_load_n(&method->Entry, __ATOMIC_ACQUIRE); /* C# sets it last. */
     const int* shape = entry & Plain ? NULL : method->Shape;
-    if ((!(entry & Plain) && shape == NULL) || !FITS_FRAME(method)) return 0;
+    if (method->ArgsSize > (FrameWords - 1) * (int)sizeof(void*) || method->ResultSize > (FrameWords - 1) * (int)sizeof(void*)) return 0;
     NEW_FRAME
     uint8_t* to = fp;
     uint8_t* result = NULL;
@@ -498,13 +508,13 @@ static int interp_enter(void* stack, uint8_t* self, intptr_t stub, int64_t* args
     else for (int i = 0; i < count; i++) ((int64_t*)to)[i] = args[i + 1];
     /* Only the low bytes of a small integer count. */
     if (method->SmallArgs != NULL) for (const uint8_t* arg = method->SmallArgs; arg[0] != 0; arg += 2) normalize(arg[0], fp + 8 * arg[1]);
-    for (uint8_t *zero = fp + method->ZeroStart, *end = zero + method->ZeroSize; zero < end; zero += 8) *(int64_t*)zero = 0;
-    LoopState state = { method->Code, fp, limit, method, 0, NULL };
-    if (*state.Ip >= OP_FirstSlow || RUN < 0) interp_resume(stack, &state);
+    run_method(stack, NULL, method, fp, limit);
+    CHECK_THROWN
     if (shape != NULL) store_result(shape, result, fp, args);
     else args[0] = *(int64_t*)fp;
     return 1; }
-void* interp_entry_point(void* resume) { interp_resume = (int (*)(void*, LoopState*))resume; return (void*)interp_enter; }
+void* interp_entry_point(void* resume, void* run) {
+    interp_resume = (int (*)(void*, LoopState*))resume; interp_run = (void (*)(void*, LoopState*))run; return (void*)interp_enter; }
 
 /* Called like managed code, so they get the top of the shadow stack too. */
 void* interp_entry(int mode) {

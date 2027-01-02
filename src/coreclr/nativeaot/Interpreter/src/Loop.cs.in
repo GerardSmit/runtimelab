@@ -14,13 +14,6 @@
                 {
                     case Op.LdHostStatic: LoadHostStatic((InterpField)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
                     case Op.StHostStatic: StoreHostStatic((InterpField)method.Data[ip[1]], fp + ip[2]); ip += 3; continue;
-                    case Op.Call:
-                    {
-                        InterpMethod target = Unsafe.As<InterpMethod>(method.Data[ip[2]]);
-                        Run(target, fp + ip[1], limit);
-                        ip += 4;
-                        continue;
-                    }
                     case Op.CallVirt: CallVirtual(Unsafe.As<InterpMethod>(method.Data[ip[2]]), fp + ip[1], limit); ip += 4; continue;
                     case Op.CallHost: CallHost(Unsafe.As<HostMethod>(method.Data[ip[2]]), fp + ip[1], 0); ip += 3; continue;
                     case Op.CallHostVirt: CallHostVirtual(Unsafe.As<HostMethod>(method.Data[ip[2]]), fp + ip[1], limit); ip += 4; continue;
