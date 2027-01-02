@@ -26,6 +26,7 @@ public static class Program
         TestFinalizers();
         TestExceptions();
         TestSpinning();
+        TestCollecting();
         TestTimeouts();
         TestThreadPool();
 
@@ -226,6 +227,31 @@ public static class Program
         {
         }
         Console.WriteLine("SpinWait and polling: OK");
+    }
+
+    // A thread that collects in a loop lets the others run.
+    private static void TestCollecting()
+    {
+        bool isSet = false;
+        Thread thread = new Thread(() =>
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                Thread.Yield();
+            }
+            Volatile.Write(ref isSet, true);
+        });
+        thread.Start();
+        Stopwatch watch = Stopwatch.StartNew();
+        int collections = 0;
+        while (!Volatile.Read(ref isSet))
+        {
+            GC.Collect();
+            collections++;
+            Check(watch.ElapsedMilliseconds < 10000, $"The other thread did not run during {collections} collections");
+        }
+        thread.Join();
+        Console.WriteLine($"Collecting in a loop: OK ({collections} collections in {watch.ElapsedMilliseconds} ms)");
     }
 
     private static void TestTimeouts()

@@ -25,6 +25,11 @@ void CollectionWaiters::Leave()
 
 void CollectionWaiters::LetRun()
 {
+#ifdef FEATURE_WASM_COOPERATIVE_THREADS
+    // No other thread runs during a collection, so none is counted here that only needs a turn.
+    PalSwitchToThread();
+#endif
+
     if (VolatileLoad(&s_count) == 0)
     {
         return;
