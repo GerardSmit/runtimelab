@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-typedef struct NativeMethod { const int* Code; void** Data; int FrameSize, ZeroStart, ZeroSize, HasClauses, Id, LinkOffset, Entry; } NativeMethod;
+typedef struct NativeMethod { const int* Code; void** Data; int FrameSize, ZeroStart, ZeroSize, HasClauses, Id, LinkOffset, Entry; const uint8_t* SmallArgs; } NativeMethod;
 typedef struct AllocContext { uint8_t* Ptr; uint8_t* Limit; } AllocContext;
 typedef struct LoopState { const int* Ip; uint8_t* Fp; uint8_t* Limit; NativeMethod* Method; int Depth; AllocContext* Alloc; } LoopState;
 typedef struct Link { const int* Ip; uint8_t* Fp; NativeMethod* Method; } Link;
@@ -18,7 +18,11 @@ typedef struct VirtualTarget { void* MethodTable; intptr_t Key; NativeMethod* Ta
 static NativeMethod** interp_methods;
 static VirtualTarget* volatile* interp_virtuals;
 static void* interp_object;
-void interp_init(NativeMethod** methods, VirtualTarget** virtuals, void* object) { interp_methods = methods; interp_virtuals = virtuals; interp_object = object; }
+/* The type of the objects that delegates to interpreted methods pass, and where their fields are. */
+typedef struct ClosureLayout { void* Type; int Native, Target, Adjust, PassTarget; } ClosureLayout;
+static ClosureLayout interp_closure;
+void interp_init(NativeMethod** methods, VirtualTarget** virtuals, void* object, const ClosureLayout* closure) {
+    interp_methods = methods; interp_virtuals = virtuals; interp_object = object; interp_closure = *closure; }
 
 /* From the runtime. */
 extern uint8_t* RhpGetThread(void);
@@ -90,7 +94,7 @@ SAT(satR8U8, double, uint64_t, 0, UINT64_MAX, 18446744073709551616.0)
 #define ALLOC_CONTEXT (state->Alloc != NULL ? state->Alloc : (state->Alloc = (AllocContext*)(RhpGetThread() + sizeof(void*))))
 
 /* Both end with "ip + 4", so calls have three operands. */
-#define INVOKE(target, commit) uint8_t* callee = fp + ip[1]; const int* targetCode = target->Code; \
+#define INVOKE(target, commit) uint8_t* callee = fp + ip[1]; const int* targetCode = __atomic_load_n(&target->Code, __ATOMIC_ACQUIRE); \
     if (targetCode == NULL || target->HasClauses || callee + target->FrameSize > state->Limit) goto Leave; \
     TRAP commit \
     Link* link = (Link*)(callee + target->LinkOffset); link->Ip = ip + 4; link->Fp = fp; link->Method = state->Method; state->Depth++; \
@@ -143,9 +147,65 @@ static int interp_goto(void* stack, LoopState* state) {
 #undef continue
 #endif
 
+#ifdef CALL_MANAGED
+/* Called by the stubs, like managed code, with "this" and their arguments in 8-byte slots. Runs the method and
+   puts the result in the first slot. Returns false if C# has to do it. The frames are at the top of the shadow stack, which
+   the GC scans up to where the code that is called has its own. "interp_resume" goes on in C# when the loop leaves
+   something to it. */
+static int (*interp_resume)(void* stack, LoopState* state);
+#ifdef ALL_LOOPS
+static int interp_mode;
+#define RUN (interp_mode == 0 ? -2 : interp_mode == 1 ? interp_switch(stack, &state) : interp_goto(stack, &state))
+#elif defined(__wasm__)
+#define RUN interp_switch(stack, &state)
+#else
+#define RUN interp_goto(stack, &state)
+#endif
+enum { HasThis = 2, Plain = 8, FrameWords = 256 };
+static int interp_enter(void* stack, uint8_t* self, intptr_t stub, int64_t* args, int count) {
+    NativeMethod* method;
+    intptr_t adjust;
+    void* type = *(void**)self;
+    int passTarget = 0;
+#ifdef ALL_LOOPS
+    if (interp_mode == 0) return 0;
+#endif
+    if (type == interp_closure.Type) {
+        method = *(NativeMethod**)(self + interp_closure.Native);
+        adjust = *(intptr_t*)(self + interp_closure.Adjust);
+        passTarget = *(self + interp_closure.PassTarget);
+        self = *(uint8_t**)(self + interp_closure.Target);
+    } else {
+        intptr_t key = -stub - 1;
+        VirtualTarget* found = interp_virtuals[((uint32_t)((uintptr_t)type >> 3) * 0x9E3779B1u + (uint32_t)key * 0x85EBCA6Bu) >> 20];
+        if (found == NULL || found->MethodTable != type || found->Key != key || found->Target == NULL) return 0;
+        method = found->Target;
+        adjust = found->Adjust;
+    }
+    uint8_t *fp = (uint8_t*)(((uintptr_t)stack + 7) & ~(uintptr_t)7), *limit = fp + FrameWords * sizeof(void*), *to = fp;
+    int entry = __atomic_load_n(&method->Entry, __ATOMIC_ACQUIRE); /* C# sets it last. */
+    if (!(entry & Plain) || fp + method->FrameSize > limit) return 0;
+    if (passTarget || (entry & HasThis)) { *(uint8_t**)fp = self + adjust; to += 8; }
+    for (int i = 0; i < count; i++) ((int64_t*)to)[i] = args[i + 1];
+    /* Only the low bytes of a small integer count. */
+    if (method->SmallArgs != NULL) for (const uint8_t* arg = method->SmallArgs; arg[0] != 0; arg += 2) normalize(arg[0], fp + 8 * arg[1]);
+    for (uint8_t *zero = fp + method->ZeroStart, *end = zero + method->ZeroSize; zero < end; zero += 8) *(int64_t*)zero = 0;
+    LoopState state = { method->Code, fp, limit, method, 0, NULL };
+    stack = limit;
+    if (*state.Ip >= OP_FirstSlow || RUN < 0) interp_resume(stack, &state);
+    args[0] = *(int64_t*)fp;
+    return 1; }
+void* interp_entry_point(void* resume) { interp_resume = (int (*)(void*, LoopState*))resume; return (void*)interp_enter; }
+#else
+void* interp_entry_point(void* resume) { (void)resume; return NULL; }
+#endif
+
 /* Called like managed code, so they get the top of the shadow stack too. */
 void* interp_entry(int mode) {
 #ifdef ALL_LOOPS
+#ifdef CALL_MANAGED
+    interp_mode = mode;
+#endif
     return mode == 1 ? (void*)interp_switch : (void*)interp_goto;
 #elif defined(__wasm__)
     return (void*)interp_switch;

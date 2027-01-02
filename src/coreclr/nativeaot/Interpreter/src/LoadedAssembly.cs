@@ -3,11 +3,7 @@
 
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Reflection;
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
 
 namespace NativeAot.Interpreter
 {
@@ -26,26 +22,28 @@ namespace NativeAot.Interpreter
         /// </summary>
         internal static LoadedAssembly Library { get; private set; }
 
-        internal readonly MetadataReader Reader;
-        internal readonly PEReader Image;
-        internal readonly SignatureDecoder Signatures;
-        private readonly Dictionary<TypeDefinitionHandle, InterpType> _types = new();
-        private readonly Dictionary<string, TypeDefinitionHandle> _typesByName = new();
+        internal readonly Metadata Metadata;
+        internal NativeContext* NativeContext;
+        private readonly InterpType[] _types;                   // By row.
+        private readonly Dictionary<string, int> _typesByName = new();
         private readonly Dictionary<int, string> _strings = new();
 
         private LoadedAssembly(byte[] image)
         {
-            Image = new PEReader(ImmutableArray.Create(image));
-            Reader = Image.GetMetadataReader();
-            Signatures = new SignatureDecoder(this);
-            Name = Reader.GetString(Reader.GetAssemblyDefinition().Name);
-            foreach (TypeDefinitionHandle handle in Reader.TypeDefinitions)
-                _typesByName.TryAdd(GetTypeName(handle), handle);
+            Metadata = new Metadata(image);
+            Name = Metadata.String(Table.Assembly, 1, 7);
+            _types = new InterpType[Metadata.Count(Table.TypeDef) + 1];
+            for (int row = 1; row < _types.Length; row++)
+                _typesByName.TryAdd(GetDefinitionName(row), row);
         }
 
         public string Name { get; }
 
 #if ALL_LOOPS
+        /// <summary>Milliseconds in the translator, of those the part that looks for types and members, and methods.</summary>
+        public static (double, double, long) TranslatorStatistics =>
+            (NativeTranslator.s_total * 1000.0 / System.Diagnostics.Stopwatch.Frequency, NativeTranslator.s_resolve * 1000.0 / System.Diagnostics.Stopwatch.Frequency, NativeTranslator.s_methods);
+
         public static void SetLoop(int mode) => Interpreter.Fast.SetMode(mode);
 #endif
 
@@ -91,77 +89,85 @@ namespace NativeAot.Interpreter
             return Array.Find(type.Methods, m => m.Name == methodName) ?? throw new MissingMethodException(typeName, methodName);
         }
 
-        internal InterpType FindTypeOrNull(string name) => _typesByName.TryGetValue(name, out TypeDefinitionHandle handle) ? GetDefinition(handle) : null;
+        internal InterpType FindTypeOrNull(string name) => _typesByName.TryGetValue(name, out int row) ? GetDefinition(row) : null;
 
         internal InterpType FindType(string name) =>
-            _typesByName.TryGetValue(name, out TypeDefinitionHandle handle) ? GetDefinition(handle) : throw new TypeLoadException($"'{name}' is not in '{Name}'.");
+            _typesByName.TryGetValue(name, out int row) ? GetDefinition(row) : throw new TypeLoadException($"'{name}' is not in '{Name}'.");
 
-        internal InterpType GetDefinition(TypeDefinitionHandle handle)
+        internal InterpType GetDefinition(int row)
         {
             lock (InterpType.Lock)
-            {
-                if (!_types.TryGetValue(handle, out InterpType type))
-                    _types.Add(handle, type = InterpType.CreateDefinition(this, handle));
-                return type;
-            }
+                return _types[row] ??= InterpType.CreateDefinition(this, row);
         }
 
-        internal string GetTypeName(EntityHandle handle)
+        internal string GetDefinitionName(int row) => GetTypeName((int)Table.TypeDef << 24 | row);
+
+        /// <summary>The name of the type of a token, which is a definition or a reference.</summary>
+        internal string GetTypeName(int token)
         {
-            if (handle.Kind == HandleKind.TypeDefinition)
+            Table table = Metadata.TableOf(token);
+            int row = Metadata.RowOf(token), outer = 0;
+            if (table == Table.TypeDef)
             {
-                TypeDefinition definition = Reader.GetTypeDefinition((TypeDefinitionHandle)handle);
-                string name = Reader.GetString(definition.Name);
-                if (definition.IsNested)
-                    return GetTypeName(definition.GetDeclaringType()) + "+" + name;
-                return definition.Namespace.IsNil ? name : Reader.GetString(definition.Namespace) + "." + name;
+                int enclosing = Metadata.EnclosingType(row);
+                if (enclosing != 0)
+                    outer = (int)Table.TypeDef << 24 | enclosing;
             }
-            TypeReference reference = Reader.GetTypeReference((TypeReferenceHandle)handle);
-            string refName = Reader.GetString(reference.Name);
-            if (reference.ResolutionScope.Kind == HandleKind.TypeReference)
-                return GetTypeName(reference.ResolutionScope) + "+" + refName;
-            return reference.Namespace.IsNil ? refName : Reader.GetString(reference.Namespace) + "." + refName;
+            else
+            {
+                int scope = Metadata.Token(Table.TypeRef, row, 0);
+                if (Metadata.TableOf(scope) == Table.TypeRef)
+                    outer = scope;
+            }
+            string name = Metadata.String(table, row, 1);
+            if (outer != 0)
+                return GetTypeName(outer) + "+" + name;
+            string space = Metadata.String(table, row, 2);
+            return space.Length == 0 ? name : space + "." + name;
         }
 
-        internal string GetAttributeTypeName(CustomAttributeHandle handle)
+        internal bool HasAttribute(int type, string name)
         {
-            EntityHandle constructor = Reader.GetCustomAttribute(handle).Constructor;
-            EntityHandle parent = constructor.Kind == HandleKind.MemberReference
-                ? Reader.GetMemberReference((MemberReferenceHandle)constructor).Parent
-                : Reader.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType();
-            return parent.Kind == HandleKind.TypeSpecification ? "" : GetTypeName(parent);
+            foreach (int row in Metadata.AttributesOf(type))
+            {
+                int constructor = Metadata.Token(Table.CustomAttribute, row, 1), index = Metadata.RowOf(constructor);
+                int parent = Metadata.TableOf(constructor) == Table.MemberRef ? Metadata.Token(Table.MemberRef, index, 0) : (int)Table.TypeDef << 24 | Metadata.OwnerOf(Table.MethodDef, index);
+                if (Metadata.TableOf(parent) is Table.TypeDef or Table.TypeRef && GetTypeName(parent) == name)
+                    return true;
+            }
+            return false;
         }
 
-        internal nint GetRvaAddress(int rva) => (nint)Image.GetSectionData(rva).Pointer;
+        internal MethodSignature ReadMethodSignature(Table table, int row, GenericContext context) =>
+            new SignatureReader(this, context, Metadata.Blob(table, row, table == Table.MemberRef ? 2 : 4)).ReadMethod();
 
         internal string GetString(int token)
         {
             lock (_strings)
             {
                 if (!_strings.TryGetValue(token, out string value))
-                    _strings.Add(token, value = string.Intern(Reader.GetUserString(MetadataTokens.UserStringHandle(token & 0xFFFFFF))));
+                    _strings.Add(token, value = string.Intern(Metadata.UserString(token)));
                 return value;
             }
         }
 
         // ---- Tokens ----------------------------------------------------------------------------------------------
 
-        internal InterpType ResolveType(EntityHandle handle, GenericContext context)
+        internal InterpType ResolveType(int token, GenericContext context)
         {
-            switch (handle.Kind)
+            switch (Metadata.TableOf(token))
             {
-                case HandleKind.TypeDefinition:
-                    return GetDefinition((TypeDefinitionHandle)handle);
-                case HandleKind.TypeSpecification:
-                    return Reader.GetTypeSpecification((TypeSpecificationHandle)handle).DecodeSignature(Signatures, context);
+                case Table.TypeDef:
+                    return GetDefinition(Metadata.RowOf(token));
+                case Table.TypeSpec:
+                    return new SignatureReader(this, context, Metadata.Blob(Table.TypeSpec, Metadata.RowOf(token), 0)).ReadType();
             }
 
-            string name = GetTypeName(handle);
-            EntityHandle scope = handle;
-            while (scope.Kind == HandleKind.TypeReference)
-                scope = Reader.GetTypeReference((TypeReferenceHandle)scope).ResolutionScope;
-            string assemblyName = scope.Kind == HandleKind.AssemblyReference
-                ? Reader.GetString(Reader.GetAssemblyReference((AssemblyReferenceHandle)scope).Name) : null;
+            string name = GetTypeName(token);
+            int scope = token;
+            while (Metadata.TableOf(scope) == Table.TypeRef)
+                scope = Metadata.Token(Table.TypeRef, Metadata.RowOf(scope), 0);
+            string assemblyName = Metadata.TableOf(scope) == Table.AssemblyRef ? Metadata.String(Table.AssemblyRef, Metadata.RowOf(scope), 6) : null;
             lock (InterpType.Lock)
             {
                 if (assemblyName != null && s_assemblies.TryGetValue(assemblyName, out LoadedAssembly other))
@@ -191,44 +197,40 @@ namespace NativeAot.Interpreter
         }
 
         /// <summary>Gets an <see cref="InterpMethod"/> or a <see cref="HostMethod"/>.</summary>
-        internal object ResolveMethod(EntityHandle handle, GenericContext context)
+        internal object ResolveMethod(int token, GenericContext context)
         {
-            switch (handle.Kind)
+            int row = Metadata.RowOf(token);
+            switch (Metadata.TableOf(token))
             {
-                case HandleKind.MethodSpecification:
+                case Table.MethodSpec:
                 {
-                    MethodSpecification specification = Reader.GetMethodSpecification((MethodSpecificationHandle)handle);
-                    if (AsyncCall.TryCreate(this, specification, context) is AsyncCall async)
+                    int method = Metadata.Token(Table.MethodSpec, row, 0);
+                    InterpType[] args = new SignatureReader(this, context, Metadata.Blob(Table.MethodSpec, row, 1)).ReadInstantiation();
+                    if (AsyncCall.TryCreate(this, method, args, context) is AsyncCall async)
                         return async;
-                    InterpType[] args = [.. specification.DecodeSignature(Signatures, context)];
-                    if (FindInLibrary(specification.Method, args) is InterpMethod replacement)
+                    if (FindInLibrary(method, args) is InterpMethod replacement)
                         return replacement.Instantiate(args);
-                    object generic = ResolveMethod(specification.Method, context);
+                    object generic = ResolveMethod(method, context);
                     if (generic is InterpMethod interpreted)
                         return interpreted.Instantiate(args);
                     return HostMethod.Instantiate((HostMethod)generic, args);
                 }
 
-                case HandleKind.MethodDefinition:
+                case Table.MethodDef:
                 {
                     // A definition token only appears in its own type if that is not generic.
-                    MethodDefinitionHandle definition = (MethodDefinitionHandle)handle;
-                    InterpType owner = GetDefinition(Reader.GetMethodDefinition(definition).GetDeclaringType());
-                    if (owner.IsDelegate && Reader.StringComparer.Equals(Reader.GetMethodDefinition(definition).Name, ".ctor"))
+                    InterpType owner = GetDefinition(Metadata.OwnerOf(Table.MethodDef, row));
+                    if (owner.IsDelegate && Metadata.String(Table.MethodDef, row, 3) == ".ctor")
                         return new DelegateConstructor { Type = owner };
                     owner.Load();
-                    return Array.Find(owner.Methods, m => m.Handle == definition);
+                    return owner.Methods[row - owner.Methods[0].Row];
                 }
 
-                case HandleKind.MemberReference:
+                case Table.MemberRef:
                 {
-                    MemberReference reference = Reader.GetMemberReference((MemberReferenceHandle)handle);
-                    string name = Reader.GetString(reference.Name);
-                    InterpType owner = ResolveType(reference.Parent, context);
-                    SignatureHeader header = Reader.GetBlobReader(reference.Signature).ReadSignatureHeader();
-                    return owner.IsInterpreted
-                        ? FindInterpreted(owner, name, reference)
-                        : FindHost(owner, name, reference, header);
+                    string name = Metadata.String(Table.MemberRef, row, 1);
+                    InterpType owner = ResolveType(Metadata.Token(Table.MemberRef, row, 0), context);
+                    return owner.IsInterpreted ? FindInterpreted(owner, name, row) : FindHost(owner, name, row);
                 }
             }
             throw new BadImageFormatException();
@@ -238,44 +240,42 @@ namespace NativeAot.Interpreter
         /// Finds the replacement of a generic method of the app, such as "Array.IndexOf", if it is used with a struct
         /// of a loaded assembly. The library has those in a class of the same name.
         /// </summary>
-        private InterpMethod FindInLibrary(EntityHandle handle, InterpType[] args)
+        private InterpMethod FindInLibrary(int method, InterpType[] args)
         {
-            if (Library == null || handle.Kind != HandleKind.MemberReference || !Array.Exists(args, a => a.IsLoadedStruct))
+            if (Library == null || Metadata.TableOf(method) != Table.MemberRef || !Array.Exists(args, a => a.IsLoadedStruct))
                 return null;
-            MemberReference reference = Reader.GetMemberReference((MemberReferenceHandle)handle);
-            if (reference.Parent.Kind != HandleKind.TypeReference)
+            int row = Metadata.RowOf(method), parent = Metadata.Token(Table.MemberRef, row, 0);
+            if (Metadata.TableOf(parent) != Table.TypeRef)
                 return null;
-            string className = Reader.GetString(Reader.GetTypeReference((TypeReferenceHandle)reference.Parent).Name);
-            InterpType type = Library.FindTypeOrNull("NativeAot.Interpreter.Methods." + className);
+            InterpType type = Library.FindTypeOrNull("NativeAot.Interpreter.Methods." + Metadata.String(Table.TypeRef, Metadata.RowOf(parent), 1));
             if (type == null)
                 return null;
             type.Load();
-            MethodSignature<InterpType> signature = reference.DecodeMethodSignature(Signatures, default(GenericContext));
-            string name = Reader.GetString(reference.Name);
-            return Array.Find(type.Methods, m => m.Name == name && m.GenericArity == args.Length && m.ReturnType == signature.ReturnType &&
-                signature.ParameterTypes.AsSpan().SequenceEqual(m.Parameters));
+            MethodSignature signature = ReadMethodSignature(Table.MemberRef, row, default);
+            string name = Metadata.String(Table.MemberRef, row, 1);
+            return Array.Find(type.Methods, m => m.Name == name && m.GenericArity == args.Length && m.ReturnType == signature.ReturnType && m.ParametersEqual(signature.ParameterTypes));
         }
 
-        private object FindInterpreted(InterpType owner, string name, MemberReference reference)
+        private object FindInterpreted(InterpType owner, string name, int row)
         {
             if (owner.IsDelegate && name == ".ctor")
                 return new DelegateConstructor { Type = owner };
-            MethodSignature<InterpType> signature = reference.DecodeMethodSignature(Signatures, owner.Context);
+            MethodSignature signature = ReadMethodSignature(Table.MemberRef, row, owner.Context);
             for (InterpType type = owner; type != null; type = type.Base)
             {
                 type.Load();
                 foreach (InterpMethod method in type.Methods ?? Array.Empty<InterpMethod>())
                     if (method.Name == name && method.GenericArity == signature.GenericParameterCount && method.ReturnType == signature.ReturnType &&
-                        signature.ParameterTypes.AsSpan().SequenceEqual(method.Parameters))
+                        method.ParametersEqual(signature.ParameterTypes))
                         return method;
             }
             throw new MissingMethodException(owner.FullName, name);
         }
 
-        private object FindHost(InterpType owner, string name, MemberReference reference, SignatureHeader header)
+        private object FindHost(InterpType owner, string name, int row)
         {
             const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-            MethodSignature<InterpType> signature = reference.DecodeMethodSignature(Signatures, owner.Erase().Context);
+            MethodSignature signature = ReadMethodSignature(Table.MemberRef, row, owner.Erase().Context);
 
             if (owner.IsArray)
                 return new ArrayMethod { Name = name, Type = owner };
@@ -292,27 +292,28 @@ namespace NativeAot.Interpreter
                     ParameterInfo[] parameters = candidate.GetParameters();
                     if (parameters.Length != signature.ParameterTypes.Length)
                         continue;
-                    bool matches = candidate is not MethodInfo method || SignatureDecoder.Matches(signature.ReturnType, method.ReturnType);
+                    bool matches = candidate is not MethodInfo method || SignatureReader.Matches(signature.ReturnType, method.ReturnType);
                     for (int i = 0; i < parameters.Length && matches; i++)
-                        matches = SignatureDecoder.Matches(signature.ParameterTypes[i], parameters[i].ParameterType);
+                        matches = SignatureReader.Matches(signature.ParameterTypes[i], parameters[i].ParameterType);
                     if (matches)
                         return HostMethod.Get(candidate, type == owner.Host ? owner : null);
                 }
             }
             throw new MissingMethodException(
-                $"The app does not have '{owner}.{name}({string.Join(", ", signature.ParameterTypes)})'. Keep it from being trimmed to use it from a loaded assembly.");
+                $"The app does not have '{owner}.{name}({string.Join(", ", (object[])signature.ParameterTypes)})'. Keep it from being trimmed to use it from a loaded assembly.");
         }
 
-        internal InterpField ResolveField(EntityHandle handle, GenericContext context)
+        internal InterpField ResolveField(int token, GenericContext context)
         {
-            if (handle.Kind == HandleKind.FieldDefinition)
-            {
-                FieldDefinition definition = Reader.GetFieldDefinition((FieldDefinitionHandle)handle);
-                return GetDefinition(definition.GetDeclaringType()).FindField(Reader.GetString(definition.Name));
-            }
-            MemberReference reference = Reader.GetMemberReference((MemberReferenceHandle)handle);
-            return ResolveType(reference.Parent, context).FindField(Reader.GetString(reference.Name));
+            int row = Metadata.RowOf(token);
+            return Metadata.TableOf(token) == Table.Field
+                ? GetDefinition(Metadata.OwnerOf(Table.Field, row)).FindField(Metadata.String(Table.Field, row, 1))
+                : ResolveType(Metadata.Token(Table.MemberRef, row, 0), context).FindField(Metadata.String(Table.MemberRef, row, 1));
         }
+
+        /// <summary>Whether a "ldtoken" is about a field.</summary>
+        internal bool IsField(int token) => Metadata.TableOf(token) == Table.Field ||
+            (Metadata.TableOf(token) == Table.MemberRef && *Metadata.Blob(Table.MemberRef, Metadata.RowOf(token), 2) == 6);
     }
 
     /// <summary>The methods that the runtime provides for multi-dimensional arrays.</summary>
@@ -326,96 +327,5 @@ namespace NativeAot.Interpreter
     internal sealed class DelegateConstructor
     {
         public InterpType Type;
-    }
-
-    internal sealed class SignatureDecoder : ISignatureTypeProvider<InterpType, GenericContext>
-    {
-        private static readonly List<InterpType> s_methodParameters = new();
-        private readonly LoadedAssembly _assembly;
-
-        public SignatureDecoder(LoadedAssembly assembly) => _assembly = assembly;
-
-        /// <summary>Stands for a type parameter of a generic method that is not instantiated.</summary>
-        public static InterpType MethodParameter(int index)
-        {
-            lock (InterpType.Lock)
-            {
-                while (s_methodParameters.Count <= index)
-                    s_methodParameters.Add(InterpType.CreateParameter(s_methodParameters.Count));
-                return s_methodParameters[index];
-            }
-        }
-
-        /// <summary>Compares a type with one from reflection, without making instantiations at run time.</summary>
-        public static bool Matches(InterpType type, Type host)
-        {
-            if (type.IsGenericParameter)
-                return host.IsGenericMethodParameter && type.ParameterIndex == host.GenericParameterPosition;
-            if (host.IsGenericMethodParameter)
-                return false;
-            if (type.Element != null)
-                return (type.Kind == Kind.ByRef ? host.IsByRef : type.IsPointer ? host.IsPointer : type.Rank == 1 ? host.IsSZArray : host.IsArray && host.GetArrayRank() == -type.Rank)
-                    && Matches(type.Element, host.GetElementType());
-            if (type.GenericDefinition != null)
-            {
-                if (!host.IsGenericType || !Matches(type.GenericDefinition, host.GetGenericTypeDefinition()))
-                    return false;
-                Type[] args = host.GetGenericArguments();
-                for (int i = 0; i < args.Length; i++)
-                    if (!Matches(type.Args[i], args[i]))
-                        return false;
-                return true;
-            }
-            return !host.HasElementType && type.Host == host;
-        }
-
-        public InterpType GetPrimitiveType(PrimitiveTypeCode code) => InterpType.FromHost(code switch
-        {
-            PrimitiveTypeCode.Void => typeof(void),
-            PrimitiveTypeCode.Boolean => typeof(bool),
-            PrimitiveTypeCode.Char => typeof(char),
-            PrimitiveTypeCode.SByte => typeof(sbyte),
-            PrimitiveTypeCode.Byte => typeof(byte),
-            PrimitiveTypeCode.Int16 => typeof(short),
-            PrimitiveTypeCode.UInt16 => typeof(ushort),
-            PrimitiveTypeCode.Int32 => typeof(int),
-            PrimitiveTypeCode.UInt32 => typeof(uint),
-            PrimitiveTypeCode.Int64 => typeof(long),
-            PrimitiveTypeCode.UInt64 => typeof(ulong),
-            PrimitiveTypeCode.Single => typeof(float),
-            PrimitiveTypeCode.Double => typeof(double),
-            PrimitiveTypeCode.IntPtr => typeof(nint),
-            PrimitiveTypeCode.UIntPtr => typeof(nuint),
-            PrimitiveTypeCode.String => typeof(string),
-            PrimitiveTypeCode.Object => typeof(object),
-            _ => throw new NotSupportedException(code.ToString()),
-        });
-
-        public InterpType GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => _assembly.GetDefinition(handle);
-        public InterpType GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
-        {
-            // These only mark a signature, as "init" does. The app does not need to have them.
-            string name = _assembly.GetTypeName(handle);
-            if (name.StartsWith("System.Runtime.CompilerServices.Is", StringComparison.Ordinal) && LoadedAssembly.FindHostType(name, null, canFail: true) == null)
-                return InterpType.FromHost(typeof(void));
-            return _assembly.ResolveType(handle, default);
-        }
-
-        public InterpType GetTypeFromSpecification(MetadataReader reader, GenericContext context, TypeSpecificationHandle handle, byte rawTypeKind) => _assembly.ResolveType(handle, context);
-        public InterpType GetSZArrayType(InterpType element) => element.MakeArray(1);
-        public InterpType GetArrayType(InterpType element, ArrayShape shape) => element.MakeArray(-shape.Rank);
-        public InterpType GetByReferenceType(InterpType element) => element.MakeByRef();
-        public InterpType GetPointerType(InterpType element) => element.MakePointer();
-        public InterpType GetPinnedType(InterpType element) => element;
-        public InterpType GetModifiedType(InterpType modifier, InterpType type, bool isRequired) => type;
-        public InterpType GetFunctionPointerType(MethodSignature<InterpType> signature) => InterpType.FromHost(typeof(void)).MakePointer();
-        public InterpType GetGenericInstantiation(InterpType type, ImmutableArray<InterpType> args) => type.Instantiate([.. args]);
-        public InterpType GetGenericMethodParameter(GenericContext context, int index) =>
-            index < context.MethodArgs.Length ? context.MethodArgs[index] : MethodParameter(index);
-        public InterpType GetGenericTypeParameter(GenericContext context, int index) =>
-            index < context.TypeArgs.Length ? context.TypeArgs[index] : TypeParameter(index);
-
-        /// <summary>Stands for a type parameter of a generic type that is not instantiated, as in "typeof(List&lt;&gt;)".</summary>
-        private static InterpType TypeParameter(int index) => MethodParameter(index + 1000);
     }
 }

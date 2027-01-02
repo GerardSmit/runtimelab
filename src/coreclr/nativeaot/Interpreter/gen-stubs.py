@@ -9,10 +9,12 @@ def stub(n, void):
     out = f"\n    internal static unsafe class {name}<{', '.join(['TIndex'] + generics)}>{constraints}\n    {{\n"
     out += f"        public static nint GetAddress() => (nint)(delegate*<{', '.join(['nint'] + A + [result])}>)&Run;\n\n"
     out += f"        private static {result} Run({parameters})\n        {{\n"
-    out += f"            Arguments arguments = default;\n            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);\n"
+    out += f"            Arguments{n} arguments = default;\n            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);\n            *(nint*)p = self;\n"
     for i in range(1, n + 1):
-        out += f"            *(T{i}*)(p + {i * 8}) = a{i};\n"
-    out += f"            {'' if void else 'return *(TResult*)'}Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);\n"
+        out += f"            *(T{i}*)(p + {i}) = a{i};\n"
+    out += f"            Interpreter.Enter(self, (nint)(delegate*<{', '.join(['nint'] + A + [result])}>)&Run, p, {n});\n"
+    if not void:
+        out += "            return *(TResult*)p;\n"
     return out + "        }\n    }\n"
 
 out = """// Licensed to the .NET Foundation under one or more agreements.
@@ -24,9 +26,11 @@ using System.Runtime.CompilerServices;
 
 namespace NativeAot.Interpreter
 {
-    // The references among the arguments are typed as numbers, so the stubs show them to the GC before anything else.
-    // "this" comes first, then the arguments in 8-byte slots. It is large enough to be the frame of a short method, which
-    // gets its arguments without a copy that way.
+    // The references among the arguments are typed as numbers, so a stub puts them where the GC looks before anything else:
+    // "this" first, then the arguments, in 8-byte slots. The compiler puts a check for a waiting GC at the start of
+    // the block with the second call, so the first call has to be in a block before that.
+
+    // The frame of a short method that C# enters.
     [InlineArray(Interpreter.StubWords)]
     internal struct Arguments { public object First; }
 
@@ -35,6 +39,7 @@ namespace NativeAot.Interpreter
     internal struct NextStub<T> { }
 """
 for n in range(13):
+    out += f"\n    [InlineArray({2 * n + 3})] internal struct Arguments{n} {{ public object First; }}\n"
     out += stub(n, True) + stub(n, False)
 out += "}\n"
 open("src/Stubs.g.cs", "w", newline="\n").write(out)

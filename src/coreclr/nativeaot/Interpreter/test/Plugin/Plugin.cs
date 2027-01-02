@@ -77,6 +77,15 @@ namespace Plugins
 
     public static class Bench
     {
+        // The app passes arrays that nothing else refers to.
+        public static int Arguments(byte[] a, byte[] b, int value)
+        {
+            for (int i = 0; i < a.Length; i++)
+                if (a[i] != (byte)value || b[i] != (byte)(value + 1))
+                    return -1;
+            return a.Length + b.Length;
+        }
+
         public static int Sort(int count)
         {
             int[] data = new int[count];

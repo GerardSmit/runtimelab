@@ -16,14 +16,14 @@ work too. Several threads can interpret at the same time.
 | `wasi-wasm` (wasmtime 45) | 29 of 29 | 35 of 35 | 2,250 runs, 0 wrong |
 | `win-x64` with LLVM | 30 of 30 | 35 of 35 | 2,250 runs, 0 wrong |
 
-Each target ran all tests with the three loops: C#, `switch` in C, and computed `goto` in C. On `win-x64`, nine more sets of
-random functions gave the same 12,750 results as .NET in each loop.
+Each target ran all tests with the three loops: C#, `switch` in C, and computed `goto` in C. On `win-x64`, ten more sets of
+random functions gave the same 7,000 results as .NET in each loop.
 
 ## Route
 
 | | Port the CoreCLR interpreter | Own interpreter (chosen) |
 |---|---|---|
-| Code | about 29,500 lines of C++ in the tree, tied to the CoreCLR VM: `FEATURE_INTERPRETER` is in 69 VM files, and its compiler asks the VM 61 kinds of questions | C# on top of the runtime, with a small loop in C |
+| Code | about 29,500 lines of C++ in the tree, tied to the CoreCLR VM: `FEATURE_INTERPRETER` is in 69 VM files, and its compiler asks the VM 61 kinds of questions | C that reads, translates and runs the code, and C# on top of the runtime for types |
 | Types, casts, GC, exceptions | needs `MethodDesc`, `MethodTable`, `Frame` and `Thread` of CoreCLR, which NativeAOT does not have | uses those of NativeAOT directly |
 | Switch to and from compiled code | CoreCLR passes a hidden argument in every managed call. NativeAOT would have to do that in all compiled code, which costs size in every app | uses the reflection thunks that NativeAOT already makes, and small entry stubs for the other direction |
 | Threads in the browser | stays to be solved | works |
@@ -40,12 +40,13 @@ or on Cloudflare Workers, and every thread has its own function table. It can be
   entry points from compiled to interpreted code, and knows which types can have derived types that it does not see. With
   `--pluginapi:<assembly>` it does the same for the public API of an assembly, for plugins that do not exist yet. That option is not
   tested yet.
-- `LoadedAssembly` reads the metadata with System.Reflection.Metadata, which .NET has.
-- `Translator` turns the IL of a method into simpler instructions when it is first called. It drops needless copies, puts
-  small methods into their callers, and merges common pairs of instructions.
+- `native/metadata.c` reads the file of the plugin.
+- `native/translate.c` turns the IL of a method into simpler instructions when it is first called. It drops needless copies,
+  puts small methods into their callers, and merges common pairs of instructions. It asks `NativeTranslator` in C# about types
+  and members, and remembers the answers.
 - `native/loop.c` runs them, and leaves what can throw or needs the runtime to the same loop in C# (`Loop.cs.in`). Both are
-  made from one description in `gen-ops.py`.
-- `MethodTableBuilder` makes a real NativeAOT type for each plugin type. Compiled code, casts, interface calls and the GC
+  made from one description in `gen-ops.py`. Calls from the app start in C too, in small stubs from `gen-stubs.py`.
+- Finding and loading types stays in C#, because it works with the types of the runtime. `MethodTableBuilder` makes a real NativeAOT type for each plugin type. Compiled code, casts, interface calls and the GC
   don't notice a difference.
 - The values are in memory that the GC of the LLVM targets scans conservatively. The C loop does not let the GC run while
   it has references in its variables. So it checks for a waiting GC at each jump and call.
@@ -55,19 +56,24 @@ or on Cloudflare Workers, and every thread has its own function table. It can be
 ## Numbers
 
 Speed in the threaded browser build (Node.js, best of several runs, in ms). Before: the first prototype, with the whole
-loop in C#.
+interpreter in C#.
 
 | | Before | Now |
 |---|---|---|
-| Integer loop, 2 million rounds | 35.4 | 17.0 |
-| Primes up to 500,000 | 23.1 | 11.6 |
-| Recursive calls, `Fib(24)` | 4.3 | 1.6 |
-| Mandelbrot (`double`) | 12.5 | 4.9 |
-| Sorting 50,000 numbers | 21.4 | 12.5 |
+| Integer loop, 2 million rounds | 35.4 | 16.8 |
+| Primes up to 500,000 | 23.1 | 11.7 |
+| Recursive calls, `Fib(24)` | 4.3 | 1.7 |
+| Mandelbrot (`double`) | 12.5 | 5.0 |
+| Sorting 50,000 numbers | 21.4 | 12.9 |
 | Making 200,000 objects | 15.5 | 3.9 |
-| 500,000 rounds with virtual calls | 62 | 12.5 |
-| 200,000 rounds with calls into the app | 32.7 | 8.7 |
-| 300,000 calls from the app | 18.6 | 10.6 |
+| 500,000 rounds with virtual calls | 62 | 13.5 |
+| 200,000 rounds with calls into the app | 32.7 | 9.1 |
+| 300,000 calls from the app | 18.6 | 7.1 |
+
+The first call of a method also translates it. For 156 methods with 137 KB of IL, loading the plugin and the first calls took
+100 ms with the translator in C# and take 36 ms with the one in C. When the app is warm, that is 41 ms and 10.5 ms. Part of that
+is that the one in C remembers the types and members it has looked up. Both made exactly the same code for all methods of the
+tests.
 
 Compiled code is still 6 to 12 times faster there, and 4 to 10 times on `win-x64`. A running loop allocates nothing itself.
 
@@ -77,10 +83,10 @@ Size of a small app for the threaded browser build, wasm and JavaScript together
 |---|---|---|---|
 | Without the interpreter | 964 KiB | 347 KiB | 281 KiB |
 | With a reference to it, not used | 964 KiB | 347 KiB | 281 KiB |
-| One interpreted method | 2,351 KiB | 846 KiB | 629 KiB |
-| One interpreted method, and keep what the test plugin uses | 3,132 KiB | 1,122 KiB | 812 KiB |
+| One interpreted method | 2,179 KiB | 780 KiB | 584 KiB |
+| One interpreted method, and keep what the test plugin uses | 2,914 KiB | 1,042 KiB | 760 KiB |
 
-So it adds nothing when it is not used, and about 350 KiB (brotli) when it is. The rest depends on what plugins use. The
+So it adds nothing when it is not used, and about 305 KiB (brotli) when it is. The rest depends on what plugins use. The
 test plugin uses much: LINQ, `List`, `Dictionary`, `decimal`, string formatting, `async`.
 
 ## What does not work yet

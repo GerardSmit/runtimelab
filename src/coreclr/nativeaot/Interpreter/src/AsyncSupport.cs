@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
-using System.Reflection.Metadata;
 using System.Runtime.CompilerServices;
 using System.Threading;
 
@@ -35,19 +34,15 @@ namespace NativeAot.Interpreter
         public int ArgumentCount => _name == "Start" ? 1 : 2;
 
         /// <summary>Returns null if this is another method.</summary>
-        public static AsyncCall TryCreate(LoadedAssembly assembly, MethodSpecification method, GenericContext context)
+        public static AsyncCall TryCreate(LoadedAssembly assembly, int method, InterpType[] args, GenericContext context)
         {
-            if (method.Method.Kind != HandleKind.MemberReference)
+            if (Metadata.TableOf(method) != Table.MemberRef || !args[^1].IsInterpreted || !args[^1].IsValueType)
                 return null;
-            MemberReference reference = assembly.Reader.GetMemberReference((MemberReferenceHandle)method.Method);
-            string name = assembly.Reader.GetString(reference.Name);
+            string name = assembly.Metadata.String(Table.MemberRef, Metadata.RowOf(method), 1);
             if (name is not ("Start" or "AwaitUnsafeOnCompleted" or "AwaitOnCompleted"))
                 return null;
-            InterpType builder = assembly.ResolveType(reference.Parent, context);
-            if (builder.IsInterpreted || !builder.FullName.StartsWith("System.Runtime.CompilerServices.", StringComparison.Ordinal))
-                return null;
-            InterpType[] args = [.. method.DecodeSignature(assembly.Signatures, context)];
-            return args[^1].IsInterpreted && args[^1].IsValueType ? new AsyncCall(name, builder, args) : null;
+            InterpType builder = assembly.ResolveType(assembly.Metadata.Token(Table.MemberRef, Metadata.RowOf(method), 0), context);
+            return builder.IsInterpreted || !builder.FullName.StartsWith("System.Runtime.CompilerServices.", StringComparison.Ordinal) ? null : new AsyncCall(name, builder, args);
         }
 
         /// <summary>The arguments are the builder, the awaiter (not for "Start") and the state machine, all by reference.</summary>

@@ -4,7 +4,6 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Reflection.Metadata;
 
 namespace NativeAot.Interpreter
 {
@@ -25,7 +24,7 @@ namespace NativeAot.Interpreter
 
     internal struct Clause
     {
-        public ExceptionRegionKind Kind;
+        public ClauseKind Kind;
         public int TryStart, TryEnd, HandlerStart, HandlerEnd;  // IL offsets.
         public int FilterStart;
         public int Handler, Filter;                             // Code offsets.
@@ -38,7 +37,7 @@ namespace NativeAot.Interpreter
     internal sealed unsafe class InterpMethod
     {
         public readonly InterpType Owner;
-        public readonly MethodDefinitionHandle Handle;
+        public readonly int Row;
         public readonly InterpType[] MethodArgs = Array.Empty<InterpType>();
         public readonly string Name;
         public readonly MethodAttributes Attributes;
@@ -52,6 +51,7 @@ namespace NativeAot.Interpreter
         // Filled by the translator.
         public volatile int* Code;
         public NativeMethod* NativeOrNull;
+        public NativeTarget* Target;                            // What the translator in C knows about it.
         public NativeMethod* Native => NativeOrNull != null ? NativeOrNull : Interpreter.Register(this);
         public int FrameSize, LinkOffset;
         public int ArgsSize, ZeroStart, ZeroSize;
@@ -62,29 +62,29 @@ namespace NativeAot.Interpreter
         public bool HasPlainArgs;                               // No structs and no small integers.
         public object[] Data;
 
-        public InterpMethod(InterpType owner, MethodDefinitionHandle handle) : this(owner, handle, null)
+        public InterpMethod(InterpType owner, int row) : this(owner, row, null)
         {
         }
 
-        private InterpMethod(InterpType owner, MethodDefinitionHandle handle, InterpType[] methodArgs)
+        private InterpMethod(InterpType owner, int row, InterpType[] methodArgs)
         {
             Owner = owner;
-            Handle = handle;
-            MethodDefinition definition = Assembly.Reader.GetMethodDefinition(handle);
-            Name = Assembly.Reader.GetString(definition.Name);
-            Attributes = definition.Attributes;
+            Row = row;
+            Metadata metadata = Assembly.Metadata;
+            Name = metadata.String(Table.MethodDef, row, 3);
+            Attributes = (MethodAttributes)metadata.Get(Table.MethodDef, row, 2);
             if (methodArgs != null)
                 MethodArgs = methodArgs;
-            else if (definition.GetGenericParameters().Count != 0)
+            else if (metadata.Find(Table.GenericParam, 2, row << 1 | 1).Count is int count and not 0)
             {
                 _instantiations = new();
-                MethodArgs = new InterpType[definition.GetGenericParameters().Count];
-                for (int i = 0; i < MethodArgs.Length; i++)
-                    MethodArgs[i] = SignatureDecoder.MethodParameter(i);
+                MethodArgs = new InterpType[count];
+                for (int i = 0; i < count; i++)
+                    MethodArgs[i] = SignatureReader.MethodParameter(i);
             }
-            MethodSignature<InterpType> signature = definition.DecodeSignature(Assembly.Signatures, Context);
+            MethodSignature signature = Assembly.ReadMethodSignature(Table.MethodDef, row, Context);
             ReturnType = signature.ReturnType;
-            Parameters = [.. signature.ParameterTypes];
+            Parameters = signature.ParameterTypes;
         }
 
         public LoadedAssembly Assembly => (Owner.GenericDefinition ?? Owner).Assembly;
@@ -98,11 +98,11 @@ namespace NativeAot.Interpreter
 
         public InterpMethod Instantiate(InterpType[] args)
         {
-            string key = string.Join(",", Array.ConvertAll(args, a => a.FullName));
+            string key = string.Join(",", Array.ConvertAll(args, a => a.Id));
             lock (_instantiations)
             {
                 if (!_instantiations.TryGetValue(key, out InterpMethod result))
-                    _instantiations.Add(key, result = new InterpMethod(Owner, Handle, args));
+                    _instantiations.Add(key, result = new InterpMethod(Owner, Row, args));
                 return result;
             }
         }
@@ -114,13 +114,14 @@ namespace NativeAot.Interpreter
 
         public void EnsureCode()
         {
-            if (Code != null)
+            // What the loop reads is ready when this is set, which is later than "Code".
+            if (System.Threading.Volatile.Read(ref *(nint*)&Native->Code) != 0)
                 return;
             lock (InterpType.Lock)
             {
-                if (Code == null)
+                if (Native->Code == null)
                 {
-                    new Translator(this).Translate();
+                    NativeTranslator.Translate(this);
                     NativeMethod* native = Native;
                     HasPlainArgs = !Array.Exists(Parameters, p => p.Kind is Kind.Struct or Kind.I1 or Kind.U1 or Kind.I2 or Kind.U2);
                     native->Data = System.Runtime.CompilerServices.Unsafe.AsPointer(ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(Data)); // It is pinned.
@@ -129,11 +130,31 @@ namespace NativeAot.Interpreter
                     native->ZeroStart = ZeroStart;
                     native->ZeroSize = ZeroSize;
                     native->HasClauses = Clauses == null ? 0 : 1;
-                    native->Entry = EntryKind.Ready | (IsStatic ? 0 : EntryKind.HasThis) |
+                    bool hasStructs = Array.Exists(Parameters, p => p.Kind == Kind.Struct) || ReturnType.Kind == Kind.Struct;
+                    if (!HasPlainArgs && !hasStructs)
+                        native->SmallArgs = DescribeSmallArgs();
+                    EntryKind entry = (!hasStructs && Clauses == null ? EntryKind.Plain : 0) | EntryKind.Ready | (IsStatic ? 0 : EntryKind.HasThis) |
                         (IsLeaf && HasPlainArgs && ReturnType.Kind != Kind.Struct && Clauses == null && FrameSize <= (Interpreter.StubWords - 3) * IntPtr.Size ? EntryKind.FitsStub : 0);
                     System.Threading.Volatile.Write(ref *(nint*)&native->Code, (nint)Code);
+                    System.Threading.Volatile.Write(ref *(int*)&native->Entry, (int)entry);
                 }
             }
+        }
+
+        // Pairs of a kind and an index, then a zero.
+        private byte* DescribeSmallArgs()
+        {
+            byte* result = (byte*)System.Runtime.InteropServices.NativeMemory.Alloc((nuint)(2 * Parameters.Length + 1)), to = result;
+            for (int i = 0; i < Parameters.Length; i++)
+            {
+                if (Parameters[i].Kind is Kind.I1 or Kind.U1 or Kind.I2 or Kind.U2)
+                {
+                    *to++ = (byte)Parameters[i].Kind;
+                    *to++ = (byte)(i + (IsStatic ? 0 : 1));
+                }
+            }
+            *to = 0;
+            return result;
         }
 
         public override string ToString() => $"{Owner}.{Name}";
@@ -154,6 +175,7 @@ namespace NativeAot.Interpreter
         public readonly nint Thunk, Code, Resolver;
         public readonly int Key = Interpreter.FirstHostKey + System.Threading.Interlocked.Increment(ref s_nextKey);
         public readonly int DirectShape = -1;
+        public NativeTarget* Target;
         private static int s_nextKey;
 
         /// <summary>For "CallDirect": the shape, the kind of a small result, and in the sign whether there is a "this". Zero if it cannot be used.</summary>
@@ -208,7 +230,7 @@ namespace NativeAot.Interpreter
 
         public static HostMethod Instantiate(HostMethod definition, InterpType[] args)
         {
-            string key = string.Join(",", Array.ConvertAll(args, a => a.FullName));
+            string key = string.Join(",", Array.ConvertAll(args, a => a.Id));
             lock (s_instantiations)
             {
                 if (s_instantiations.TryGetValue((definition, key), out HostMethod result))

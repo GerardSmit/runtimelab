@@ -134,8 +134,44 @@ internal sealed class App : IHost
         Console.WriteLine($"{name,-8} compiled {c,8:F2} ms, interpreted {i,9:F2} ms, {i / c,6:F1}x {(Equals(a, b) ? "" : "DIFFERENT RESULTS")}");
     }
 
+    /// <summary>What the first use of a plugin costs. Each round is a new copy of it, so all but the first have warm caches of the app.</summary>
+    private static void Startup(byte[] image)
+    {
+        double load = double.MaxValue, first = double.MaxValue, total = double.MaxValue, resolve = double.MaxValue;
+        for (int round = 0; round < 12; round++)
+        {
+            (double Total, double Resolve, long Methods) before = LoadedAssembly.TranslatorStatistics;
+            long start = Stopwatch.GetTimestamp();
+            LoadedAssembly plugin = LoadedAssembly.Load(image);
+            double loadTime = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            start = Stopwatch.GetTimestamp();
+            Func<int, int, int, long> run = plugin.CreateDelegate<Func<int, int, int, long>>("Plugins.RandomFunctions", "Run");
+            long hash = 0;
+            for (int i = 0; i < 150; i++)
+                hash = hash * 31 + run(i, 1, 2);
+            double firstTime = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            start = Stopwatch.GetTimestamp();
+            for (int i = 0; i < 150; i++)
+                run(i, 1, 2);
+            firstTime -= Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            (double Total, double Resolve, long Methods) after = LoadedAssembly.TranslatorStatistics;
+            if (round == 0)
+                Console.WriteLine($"cold: load {loadTime:F2} ms, first calls {firstTime:F2} ms, of those translator {after.Total - before.Total:F2} ms (looking for types and members {after.Resolve - before.Resolve:F2} ms), {after.Methods - before.Methods} methods, hash {hash}");
+            load = Math.Min(load, loadTime);
+            first = Math.Min(first, firstTime);
+            total = Math.Min(total, after.Total - before.Total);
+            resolve = Math.Min(resolve, after.Resolve - before.Resolve);
+        }
+        Console.WriteLine($"warm: load {load:F2} ms, first calls {first:F2} ms, of those translator {total:F2} ms (looking for types and members {resolve:F2} ms)");
+    }
+
     public static int Run(byte[] image, string[] args)
     {
+        if (args.Length != 0 && args[0] == "startup")
+        {
+            Startup(image);
+            return 0;
+        }
         LoadedAssembly plugin = LoadedAssembly.Load(image);
         if (args.Length != 0 && args[0].StartsWith("loop="))
         {
@@ -147,6 +183,15 @@ internal sealed class App : IHost
         {
             Func<int, int> Get(string type, string name) => plugin.CreateDelegate<Func<int, int>>("Plugins." + type, name);
             Func<int, int> loop = Get("Basics", "Loop"), sort = Get("Bench", "Sort"), objects = Get("Bench", "Objects"), virt = Get("Bench", "Virtual"), fib = Get("Basics", "Fib");
+            Func<byte[], byte[], int, int> arguments = plugin.CreateDelegate<Func<byte[], byte[], int, int>>("Plugins.Bench", "Arguments");
+            static byte[] Filled(int value) { byte[] array = new byte[24]; array.AsSpan().Fill((byte)value); return array; }
+            bool PassArguments()
+            {
+                for (int i = 0; i < 100_000; i++)
+                    if (arguments(Filled(i), Filled(i + 1), i) != 48)
+                        return false;
+                return true;
+            }
             (int, int, int, int, int) right = (loop(2_000_000), sort(20_000), objects(20_000), virt(50_000), fib(20));
             for (int mode = 0; mode < 3; mode++)
             {
@@ -158,6 +203,7 @@ internal sealed class App : IHost
                     while (!Volatile.Read(ref stop))
                     {
                         ok &= (loop(2_000_000), sort(20_000), objects(20_000), virt(50_000), fib(20)) == right;
+                        ok &= PassArguments();
                         rounds++;
                     }
                 });

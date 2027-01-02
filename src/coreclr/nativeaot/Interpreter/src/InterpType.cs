@@ -4,8 +4,6 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -24,6 +22,7 @@ namespace NativeAot.Interpreter
         public nint StaticAddress;  // Static fields without references.
         public int StaticIndex;     // Static fields with references: the index in "InterpType.StaticRefs".
         public int Rva;
+        public NativeField* Native;
     }
 
     /// <summary>
@@ -38,11 +37,13 @@ namespace NativeAot.Interpreter
         private static int s_nextId;
 
         private readonly int _id = ++s_nextId;
+        public int Id => _id;
         private Type _host;
         private nint _methodTable;
+        public NativeType* Native;              // What the translator in C knows about it.
 
         public LoadedAssembly Assembly;         // Null for compiled types.
-        public TypeDefinitionHandle Definition;
+        public int Definition;                  // The row.
         public InterpType GenericDefinition;    // Null unless this is an instantiation.
         public InterpType[] Args = Array.Empty<InterpType>();
         public InterpType Element;              // Arrays, pointers and byrefs.
@@ -189,28 +190,24 @@ namespace NativeAot.Interpreter
 
         public static InterpType OfObject(object o) => FromMethodTable(RuntimeAccess.MethodTableOf(o));
 
-        public static InterpType CreateDefinition(LoadedAssembly assembly, TypeDefinitionHandle handle)
+        public static InterpType CreateDefinition(LoadedAssembly assembly, int row)
         {
-            TypeDefinition definition = assembly.Reader.GetTypeDefinition(handle);
-            InterpType type = new InterpType { Assembly = assembly, Definition = handle, Kind = Kind.Ref };
-            type.IsInterface = (definition.Attributes & TypeAttributes.Interface) != 0;
-            string baseName = definition.BaseType.IsNil || definition.BaseType.Kind == HandleKind.TypeSpecification
-                ? null : assembly.GetTypeName(definition.BaseType);
+            Metadata metadata = assembly.Metadata;
+            InterpType type = new InterpType { Assembly = assembly, Definition = row, Kind = Kind.Ref };
+            type.IsInterface = ((TypeAttributes)metadata.Get(Table.TypeDef, row, 0) & TypeAttributes.Interface) != 0;
+            int parent = metadata.Token(Table.TypeDef, row, 3);
+            string baseName = parent == 0 || Metadata.TableOf(parent) == Table.TypeSpec ? null : assembly.GetTypeName(parent);
             if (baseName == "System.ValueType")
             {
                 type.Kind = Kind.Struct;
-                foreach (CustomAttributeHandle attribute in definition.GetCustomAttributes())
-                    type.IsByRefLike |= assembly.GetAttributeTypeName(attribute) == "System.Runtime.CompilerServices.IsByRefLikeAttribute";
+                type.IsByRefLike = assembly.HasAttribute(row, "System.Runtime.CompilerServices.IsByRefLikeAttribute");
             }
             else if (baseName == "System.Enum")
             {
                 type.IsEnum = true;
-                foreach (FieldDefinitionHandle fieldHandle in definition.GetFields())
-                {
-                    FieldDefinition field = assembly.Reader.GetFieldDefinition(fieldHandle);
-                    if ((field.Attributes & FieldAttributes.Static) == 0)
-                        type.Kind = field.DecodeSignature(assembly.Signatures, default).Kind;
-                }
+                foreach (int field in metadata.MembersOf(row, Table.Field))
+                    if (((FieldAttributes)metadata.Get(Table.Field, field, 0) & FieldAttributes.Static) == 0)
+                        type.Kind = new SignatureReader(assembly, default, metadata.Blob(Table.Field, field, 2)).ReadField().Kind;
             }
             return type;
         }
@@ -246,7 +243,7 @@ namespace NativeAot.Interpreter
                     if (library.FindTypeOrNull(_host.FullName) is InterpType same)
                         return same.Instantiate(args);
                 }
-                else if (!needsLibrary && Assembly == library && LoadedAssembly.FindHostType(library.GetTypeName(Definition), null, canFail: true) is Type host)
+                else if (!needsLibrary && Assembly == library && LoadedAssembly.FindHostType(library.GetDefinitionName(Definition), null, canFail: true) is Type host)
                 {
                     return FromHost(host).Instantiate(args);
                 }
@@ -409,7 +406,7 @@ namespace NativeAot.Interpreter
         public string FullName =>
             GenericDefinition != null ? GenericDefinition.FullName + "[" + string.Join(",", Array.ConvertAll(Args, a => a.FullName)) + "]"
             : Element != null ? Element.FullName + (Kind == Kind.ByRef ? "&" : IsPointer ? "*" : "[]")
-            : Assembly != null ? Assembly.GetTypeName(Definition) : _host.FullName ?? _host.Name;
+            : Assembly != null ? Assembly.GetDefinitionName(Definition) : _host.FullName ?? _host.Name;
 
         public override string ToString() => FullName;
 
@@ -465,21 +462,22 @@ namespace NativeAot.Interpreter
         private void LoadInterpreted()
         {
             LoadedAssembly assembly = (GenericDefinition ?? this).Assembly;
-            MetadataReader reader = assembly.Reader;
-            TypeDefinition definition = reader.GetTypeDefinition((GenericDefinition ?? this).Definition);
+            Metadata metadata = assembly.Metadata;
             Definition = (GenericDefinition ?? this).Definition;
             GenericContext context = Context;
 
-            if (!definition.BaseType.IsNil)
-                _base = assembly.ResolveType(definition.BaseType, context);
+            int parent = metadata.Token(Table.TypeDef, Definition, 3);
+            if (parent != 0)
+                _base = assembly.ResolveType(parent, context);
             _base?.Load();
 
-            LayOutFields(assembly, definition, context);
+            LayOutFields(assembly, context);
 
-            List<InterpMethod> methods = new();
-            foreach (MethodDefinitionHandle handle in definition.GetMethods())
-                methods.Add(new InterpMethod(this, handle));
-            Methods = methods.ToArray();
+            Metadata.Rows rows = metadata.MembersOf(Definition, Table.MethodDef);
+            InterpMethod[] methods = new InterpMethod[rows.Count];
+            foreach (int row in rows)
+                methods[row - rows.First] = new InterpMethod(this, row);
+            Methods = methods;
             Cctor = Array.Find(Methods, m => m.Name == ".cctor");
             CctorDone = Cctor == null;
             VTable = Array.Empty<InterpMethod>();
@@ -495,47 +493,49 @@ namespace NativeAot.Interpreter
             List<InterpType> interfaces = new();
             if (_base?.IsInterpreted == true)
                 interfaces.AddRange(_base.Interfaces);
-            foreach (InterfaceImplementationHandle handle in definition.GetInterfaceImplementations())
-                AddInterface(interfaces, assembly.ResolveType(reader.GetInterfaceImplementation(handle).Interface, context));
+            foreach (int row in metadata.Find(Table.InterfaceImpl, 0, Definition))
+                AddInterface(interfaces, assembly.ResolveType(metadata.Token(Table.InterfaceImpl, row, 1), context));
             Interfaces = interfaces.ToArray();
             if (!IsByRefLike)
             {
                 MethodTableBuilder.Complete(this, _unfinishedTable);
                 _methodTable = _unfinishedTable;
-                DescribeToReflection(assembly, definition);
+                DescribeToReflection(assembly);
             }
         }
 
-        private void DescribeToReflection(LoadedAssembly assembly, TypeDefinition definition)
+        private void DescribeToReflection(LoadedAssembly assembly)
         {
-            MetadataReader reader = assembly.Reader;
+            Metadata metadata = assembly.Metadata;
             List<string> names = new();
             List<object> values = new();
             bool isFlags = false;
             if (IsEnum)
             {
-                foreach (FieldDefinitionHandle handle in definition.GetFields())
+                foreach (int field in metadata.MembersOf(Definition, Table.Field))
                 {
-                    FieldDefinition field = reader.GetFieldDefinition(handle);
-                    if ((field.Attributes & FieldAttributes.Literal) == 0)
+                    if (((FieldAttributes)metadata.Get(Table.Field, field, 0) & FieldAttributes.Literal) == 0)
                         continue;
                     // The runtime wants the values as unsigned numbers.
-                    BlobReader value = reader.GetBlobReader(reader.GetConstant(field.GetDefaultValue()).Value);
-                    names.Add(reader.GetString(field.Name));
-                    values.Add(Size switch { 1 => value.ReadByte(), 2 => value.ReadUInt16(), 4 => value.ReadUInt32(), _ => (object)value.ReadUInt64() });
+                    byte* value = metadata.Blob(Table.Constant, metadata.Find(Table.Constant, 1, field << 2).First, 2);
+                    names.Add(metadata.String(Table.Field, field, 1));
+                    values.Add(Size switch
+                    {
+                        1 => *value, 2 => Unsafe.ReadUnaligned<ushort>(value), 4 => Unsafe.ReadUnaligned<uint>(value), _ => (object)Unsafe.ReadUnaligned<ulong>(value),
+                    });
                 }
-                foreach (CustomAttributeHandle attribute in definition.GetCustomAttributes())
-                    isFlags |= assembly.GetAttributeTypeName(attribute) == "System.FlagsAttribute";
+                isFlags = assembly.HasAttribute(Definition, "System.FlagsAttribute");
             }
             Type declaringType = null;
-            if (definition.IsNested && Args.Length == 0)
+            if (Args.Length == 0 && metadata.EnclosingType(Definition) is int enclosing and not 0)
             {
-                InterpType declaring = assembly.GetDefinition(definition.GetDeclaringType());
+                InterpType declaring = assembly.GetDefinition(enclosing);
                 if (!declaring._loading)
                     declaringType = declaring.RuntimeType;
             }
-            RuntimeAccess.SetTypeInfo(_methodTable, reader.GetString(definition.Name), definition.Namespace.IsNil ? null : reader.GetString(definition.Namespace),
-                FullName, assembly.Name, definition.Attributes, declaringType, IsByRefLike, names.ToArray(), values.ToArray(), isFlags);
+            string space = metadata.String(Table.TypeDef, Definition, 2);
+            RuntimeAccess.SetTypeInfo(_methodTable, metadata.String(Table.TypeDef, Definition, 1), space.Length == 0 ? null : space, FullName, assembly.Name,
+                (TypeAttributes)metadata.Get(Table.TypeDef, Definition, 0), declaringType, IsByRefLike, names.ToArray(), values.ToArray(), isFlags);
         }
 
         // An upper limit for the number of interfaces, without loading them.
@@ -544,10 +544,9 @@ namespace NativeAot.Interpreter
             if (!IsInterpreted)
                 return (GenericDefinition ?? this).Host.GetInterfaces().Length;
             LoadedAssembly assembly = (GenericDefinition ?? this).Assembly;
-            TypeDefinition definition = assembly.Reader.GetTypeDefinition((GenericDefinition ?? this).Definition);
             int count = _base?.Interfaces?.Length ?? 0;
-            foreach (InterfaceImplementationHandle handle in definition.GetInterfaceImplementations())
-                count += 1 + assembly.ResolveType(assembly.Reader.GetInterfaceImplementation(handle).Interface, Context).CountInterfaces();
+            foreach (int row in assembly.Metadata.Find(Table.InterfaceImpl, 0, (GenericDefinition ?? this).Definition))
+                count += 1 + assembly.ResolveType(assembly.Metadata.Token(Table.InterfaceImpl, row, 1), Context).CountInterfaces();
             return count;
         }
 
@@ -570,12 +569,14 @@ namespace NativeAot.Interpreter
             }
         }
 
-        private void LayOutFields(LoadedAssembly assembly, TypeDefinition definition, GenericContext context)
+        private void LayOutFields(LoadedAssembly assembly, GenericContext context)
         {
-            MetadataReader reader = assembly.Reader;
-            TypeLayout layout = definition.GetLayout();
-            bool isExplicit = (definition.Attributes & TypeAttributes.LayoutMask) == TypeAttributes.ExplicitLayout;
-            int pack = layout.PackingSize == 0 ? 8 : layout.PackingSize;
+            Metadata metadata = assembly.Metadata;
+            Metadata.Rows layout = metadata.Find(Table.ClassLayout, 2, Definition);
+            int pack = layout.Count == 0 ? 0 : metadata.Get(Table.ClassLayout, layout.First, 0), minimumSize = layout.Count == 0 ? 0 : metadata.Get(Table.ClassLayout, layout.First, 1);
+            bool isExplicit = ((TypeAttributes)metadata.Get(Table.TypeDef, Definition, 0) & TypeAttributes.LayoutMask) == TypeAttributes.ExplicitLayout;
+            if (pack == 0)
+                pack = 8;
 
             // The fields of classes start after the base class, whose first word is the method table.
             bool isValueType = IsValueType;
@@ -585,24 +586,24 @@ namespace NativeAot.Interpreter
             List<int> references = new();
             int staticRefs = 0;
 
-            foreach (FieldDefinitionHandle handle in definition.GetFields())
+            foreach (int row in metadata.MembersOf(Definition, Table.Field))
             {
-                FieldDefinition fieldDefinition = reader.GetFieldDefinition(handle);
-                if ((fieldDefinition.Attributes & FieldAttributes.Literal) != 0)
+                FieldAttributes attributes = (FieldAttributes)metadata.Get(Table.Field, row, 0);
+                if ((attributes & FieldAttributes.Literal) != 0)
                     continue;
                 InterpField field = new InterpField
                 {
-                    Name = reader.GetString(fieldDefinition.Name),
+                    Name = metadata.String(Table.Field, row, 1),
                     Owner = this,
-                    Type = fieldDefinition.DecodeSignature(assembly.Signatures, context),
-                    IsStatic = (fieldDefinition.Attributes & FieldAttributes.Static) != 0,
-                    Rva = fieldDefinition.GetRelativeVirtualAddress(),
+                    Type = new SignatureReader(assembly, context, metadata.Blob(Table.Field, row, 2)).ReadField(),
+                    IsStatic = (attributes & FieldAttributes.Static) != 0,
+                    Rva = (attributes & FieldAttributes.HasFieldRVA) == 0 ? 0 : metadata.Get(Table.FieldRva, metadata.Find(Table.FieldRva, 1, row).First, 0),
                 };
                 fields.Add(field);
                 if (field.IsStatic)
                 {
                     if (field.Rva != 0)
-                        field.StaticAddress = assembly.GetRvaAddress(field.Rva);
+                        field.StaticAddress = metadata.Address(field.Rva);
                     else if (field.Type.Kind is Kind.Ref or Kind.Struct)
                         field.StaticIndex = staticRefs++;
                     else
@@ -614,7 +615,7 @@ namespace NativeAot.Interpreter
                 int fieldAlign = Math.Max(1, Math.Min(pack, field.Type.Align));
                 if (isExplicit)
                 {
-                    field.Offset = start + fieldDefinition.GetOffset();
+                    field.Offset = start + metadata.Get(Table.FieldLayout, metadata.Find(Table.FieldLayout, 1, row).First, 0);
                 }
                 else
                 {
@@ -636,7 +637,7 @@ namespace NativeAot.Interpreter
             if (isValueType)
             {
                 _align = align;
-                _size = Math.Max(Math.Max(1, layout.Size), (end + align - 1) & -align);
+                _size = Math.Max(Math.Max(1, minimumSize), (end + align - 1) & -align);
                 if (references.Count != 0)
                 {
                     _gcMap = new bool[_size / IntPtr.Size];
@@ -741,12 +742,12 @@ namespace NativeAot.Interpreter
 
                 // "void IFoo.Bar()" is private and says what it implements.
                 LoadedAssembly assembly = (type.GenericDefinition ?? type).Assembly;
-                foreach (MethodImplementationHandle handle in assembly.Reader.GetTypeDefinition(type.Definition).GetMethodImplementations())
+                foreach (int row in assembly.Metadata.Find(Table.MethodImpl, 0, type.Definition))
                 {
-                    MethodImplementation implementation = assembly.Reader.GetMethodImplementation(handle);
-                    object target = assembly.ResolveMethod(implementation.MethodDeclaration, type.Context);
+                    int body = assembly.Metadata.Token(Table.MethodImpl, row, 1);
+                    object target = assembly.ResolveMethod(assembly.Metadata.Token(Table.MethodImpl, row, 2), type.Context);
                     if (target == declaration)
-                        return VirtualBodyOf(Array.Find(type.Methods, m => m.Handle == implementation.MethodBody)); // It is a method of this type.
+                        return VirtualBodyOf(Array.Find(type.Methods, m => m.Row == Metadata.RowOf(body))); // It is a method of this type.
                 }
                 foreach (InterpMethod method in type.Methods)
                     if (method.IsVirtual && !method.IsStatic && method.IsPublic && method.Name == name &&
@@ -785,6 +786,8 @@ namespace NativeAot.Interpreter
                     _cctorRunning = false;
                 }
                 CctorDone = true;
+                if (Native != null)
+                    Native->Flags |= NativeTypeFlags.CctorDone;
             }
         }
 

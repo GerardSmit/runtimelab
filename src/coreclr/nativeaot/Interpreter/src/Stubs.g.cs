@@ -7,9 +7,11 @@ using System.Runtime.CompilerServices;
 
 namespace NativeAot.Interpreter
 {
-    // The references among the arguments are typed as numbers, so the stubs show them to the GC before anything else.
-    // "this" comes first, then the arguments in 8-byte slots. It is large enough to be the frame of a short method, which
-    // gets its arguments without a copy that way.
+    // The references among the arguments are typed as numbers, so a stub puts them where the GC looks before anything else:
+    // "this" first, then the arguments, in 8-byte slots. The compiler puts a check for a waiting GC at the start of
+    // the block with the second call, so the first call has to be in a block before that.
+
+    // The frame of a short method that C# enters.
     [InlineArray(Interpreter.StubWords)]
     internal struct Arguments { public object First; }
 
@@ -17,15 +19,18 @@ namespace NativeAot.Interpreter
     internal struct FirstStub { }
     internal struct NextStub<T> { }
 
+    [InlineArray(3)] internal struct Arguments0 { public object First; }
+
     internal static unsafe class VoidEntryStub<TIndex>
     {
         public static nint GetAddress() => (nint)(delegate*<nint, void>)&Run;
 
         private static void Run(nint self)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments0 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            Interpreter.Enter(self, (nint)(delegate*<nint, void>)&Run, p, 0);
         }
     }
 
@@ -35,11 +40,15 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments0 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            Interpreter.Enter(self, (nint)(delegate*<nint, TResult>)&Run, p, 0);
+            return *(TResult*)p;
         }
     }
+
+    [InlineArray(5)] internal struct Arguments1 { public object First; }
 
     internal static unsafe class VoidEntryStub<TIndex, T1> where T1 : unmanaged
     {
@@ -47,10 +56,11 @@ namespace NativeAot.Interpreter
 
         private static void Run(nint self, T1 a1)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments1 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, void>)&Run, p, 1);
         }
     }
 
@@ -60,12 +70,16 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self, T1 a1)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments1 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, TResult>)&Run, p, 1);
+            return *(TResult*)p;
         }
     }
+
+    [InlineArray(7)] internal struct Arguments2 { public object First; }
 
     internal static unsafe class VoidEntryStub<TIndex, T1, T2> where T1 : unmanaged where T2 : unmanaged
     {
@@ -73,11 +87,12 @@ namespace NativeAot.Interpreter
 
         private static void Run(nint self, T1 a1, T2 a2)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments2 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, void>)&Run, p, 2);
         }
     }
 
@@ -87,13 +102,17 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self, T1 a1, T2 a2)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments2 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, TResult>)&Run, p, 2);
+            return *(TResult*)p;
         }
     }
+
+    [InlineArray(9)] internal struct Arguments3 { public object First; }
 
     internal static unsafe class VoidEntryStub<TIndex, T1, T2, T3> where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged
     {
@@ -101,12 +120,13 @@ namespace NativeAot.Interpreter
 
         private static void Run(nint self, T1 a1, T2 a2, T3 a3)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments3 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, void>)&Run, p, 3);
         }
     }
 
@@ -116,14 +136,18 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self, T1 a1, T2 a2, T3 a3)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments3 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, TResult>)&Run, p, 3);
+            return *(TResult*)p;
         }
     }
+
+    [InlineArray(11)] internal struct Arguments4 { public object First; }
 
     internal static unsafe class VoidEntryStub<TIndex, T1, T2, T3, T4> where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged
     {
@@ -131,13 +155,14 @@ namespace NativeAot.Interpreter
 
         private static void Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments4 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, void>)&Run, p, 4);
         }
     }
 
@@ -147,15 +172,19 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments4 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, TResult>)&Run, p, 4);
+            return *(TResult*)p;
         }
     }
+
+    [InlineArray(13)] internal struct Arguments5 { public object First; }
 
     internal static unsafe class VoidEntryStub<TIndex, T1, T2, T3, T4, T5> where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged where T5 : unmanaged
     {
@@ -163,14 +192,15 @@ namespace NativeAot.Interpreter
 
         private static void Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments5 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, void>)&Run, p, 5);
         }
     }
 
@@ -180,16 +210,20 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments5 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, TResult>)&Run, p, 5);
+            return *(TResult*)p;
         }
     }
+
+    [InlineArray(15)] internal struct Arguments6 { public object First; }
 
     internal static unsafe class VoidEntryStub<TIndex, T1, T2, T3, T4, T5, T6> where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged where T5 : unmanaged where T6 : unmanaged
     {
@@ -197,15 +231,16 @@ namespace NativeAot.Interpreter
 
         private static void Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments6 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, void>)&Run, p, 6);
         }
     }
 
@@ -215,17 +250,21 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments6 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, TResult>)&Run, p, 6);
+            return *(TResult*)p;
         }
     }
+
+    [InlineArray(17)] internal struct Arguments7 { public object First; }
 
     internal static unsafe class VoidEntryStub<TIndex, T1, T2, T3, T4, T5, T6, T7> where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged where T5 : unmanaged where T6 : unmanaged where T7 : unmanaged
     {
@@ -233,16 +272,17 @@ namespace NativeAot.Interpreter
 
         private static void Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            *(T7*)(p + 56) = a7;
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments7 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            *(T7*)(p + 7) = a7;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, T7, void>)&Run, p, 7);
         }
     }
 
@@ -252,18 +292,22 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            *(T7*)(p + 56) = a7;
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments7 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            *(T7*)(p + 7) = a7;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, T7, TResult>)&Run, p, 7);
+            return *(TResult*)p;
         }
     }
+
+    [InlineArray(19)] internal struct Arguments8 { public object First; }
 
     internal static unsafe class VoidEntryStub<TIndex, T1, T2, T3, T4, T5, T6, T7, T8> where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged where T5 : unmanaged where T6 : unmanaged where T7 : unmanaged where T8 : unmanaged
     {
@@ -271,17 +315,18 @@ namespace NativeAot.Interpreter
 
         private static void Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            *(T7*)(p + 56) = a7;
-            *(T8*)(p + 64) = a8;
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments8 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            *(T7*)(p + 7) = a7;
+            *(T8*)(p + 8) = a8;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, T7, T8, void>)&Run, p, 8);
         }
     }
 
@@ -291,19 +336,23 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            *(T7*)(p + 56) = a7;
-            *(T8*)(p + 64) = a8;
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments8 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            *(T7*)(p + 7) = a7;
+            *(T8*)(p + 8) = a8;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, T7, T8, TResult>)&Run, p, 8);
+            return *(TResult*)p;
         }
     }
+
+    [InlineArray(21)] internal struct Arguments9 { public object First; }
 
     internal static unsafe class VoidEntryStub<TIndex, T1, T2, T3, T4, T5, T6, T7, T8, T9> where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged where T5 : unmanaged where T6 : unmanaged where T7 : unmanaged where T8 : unmanaged where T9 : unmanaged
     {
@@ -311,18 +360,19 @@ namespace NativeAot.Interpreter
 
         private static void Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            *(T7*)(p + 56) = a7;
-            *(T8*)(p + 64) = a8;
-            *(T9*)(p + 72) = a9;
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments9 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            *(T7*)(p + 7) = a7;
+            *(T8*)(p + 8) = a8;
+            *(T9*)(p + 9) = a9;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, T7, T8, T9, void>)&Run, p, 9);
         }
     }
 
@@ -332,20 +382,24 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            *(T7*)(p + 56) = a7;
-            *(T8*)(p + 64) = a8;
-            *(T9*)(p + 72) = a9;
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments9 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            *(T7*)(p + 7) = a7;
+            *(T8*)(p + 8) = a8;
+            *(T9*)(p + 9) = a9;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, T7, T8, T9, TResult>)&Run, p, 9);
+            return *(TResult*)p;
         }
     }
+
+    [InlineArray(23)] internal struct Arguments10 { public object First; }
 
     internal static unsafe class VoidEntryStub<TIndex, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10> where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged where T5 : unmanaged where T6 : unmanaged where T7 : unmanaged where T8 : unmanaged where T9 : unmanaged where T10 : unmanaged
     {
@@ -353,19 +407,20 @@ namespace NativeAot.Interpreter
 
         private static void Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9, T10 a10)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            *(T7*)(p + 56) = a7;
-            *(T8*)(p + 64) = a8;
-            *(T9*)(p + 72) = a9;
-            *(T10*)(p + 80) = a10;
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments10 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            *(T7*)(p + 7) = a7;
+            *(T8*)(p + 8) = a8;
+            *(T9*)(p + 9) = a9;
+            *(T10*)(p + 10) = a10;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, void>)&Run, p, 10);
         }
     }
 
@@ -375,21 +430,25 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9, T10 a10)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            *(T7*)(p + 56) = a7;
-            *(T8*)(p + 64) = a8;
-            *(T9*)(p + 72) = a9;
-            *(T10*)(p + 80) = a10;
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments10 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            *(T7*)(p + 7) = a7;
+            *(T8*)(p + 8) = a8;
+            *(T9*)(p + 9) = a9;
+            *(T10*)(p + 10) = a10;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, TResult>)&Run, p, 10);
+            return *(TResult*)p;
         }
     }
+
+    [InlineArray(25)] internal struct Arguments11 { public object First; }
 
     internal static unsafe class VoidEntryStub<TIndex, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11> where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged where T5 : unmanaged where T6 : unmanaged where T7 : unmanaged where T8 : unmanaged where T9 : unmanaged where T10 : unmanaged where T11 : unmanaged
     {
@@ -397,20 +456,21 @@ namespace NativeAot.Interpreter
 
         private static void Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9, T10 a10, T11 a11)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            *(T7*)(p + 56) = a7;
-            *(T8*)(p + 64) = a8;
-            *(T9*)(p + 72) = a9;
-            *(T10*)(p + 80) = a10;
-            *(T11*)(p + 88) = a11;
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments11 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            *(T7*)(p + 7) = a7;
+            *(T8*)(p + 8) = a8;
+            *(T9*)(p + 9) = a9;
+            *(T10*)(p + 10) = a10;
+            *(T11*)(p + 11) = a11;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, void>)&Run, p, 11);
         }
     }
 
@@ -420,22 +480,26 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9, T10 a10, T11 a11)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            *(T7*)(p + 56) = a7;
-            *(T8*)(p + 64) = a8;
-            *(T9*)(p + 72) = a9;
-            *(T10*)(p + 80) = a10;
-            *(T11*)(p + 88) = a11;
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments11 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            *(T7*)(p + 7) = a7;
+            *(T8*)(p + 8) = a8;
+            *(T9*)(p + 9) = a9;
+            *(T10*)(p + 10) = a10;
+            *(T11*)(p + 11) = a11;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, TResult>)&Run, p, 11);
+            return *(TResult*)p;
         }
     }
+
+    [InlineArray(27)] internal struct Arguments12 { public object First; }
 
     internal static unsafe class VoidEntryStub<TIndex, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12> where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged where T4 : unmanaged where T5 : unmanaged where T6 : unmanaged where T7 : unmanaged where T8 : unmanaged where T9 : unmanaged where T10 : unmanaged where T11 : unmanaged where T12 : unmanaged
     {
@@ -443,21 +507,22 @@ namespace NativeAot.Interpreter
 
         private static void Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9, T10 a10, T11 a11, T12 a12)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            *(T7*)(p + 56) = a7;
-            *(T8*)(p + 64) = a8;
-            *(T9*)(p + 72) = a9;
-            *(T10*)(p + 80) = a10;
-            *(T11*)(p + 88) = a11;
-            *(T12*)(p + 96) = a12;
-            Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments12 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            *(T7*)(p + 7) = a7;
+            *(T8*)(p + 8) = a8;
+            *(T9*)(p + 9) = a9;
+            *(T10*)(p + 10) = a10;
+            *(T11*)(p + 11) = a11;
+            *(T12*)(p + 12) = a12;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, void>)&Run, p, 12);
         }
     }
 
@@ -467,21 +532,23 @@ namespace NativeAot.Interpreter
 
         private static TResult Run(nint self, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6, T7 a7, T8 a8, T9 a9, T10 a10, T11 a11, T12 a12)
         {
-            Arguments arguments = default;
-            byte* p = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
-            *(T1*)(p + 8) = a1;
-            *(T2*)(p + 16) = a2;
-            *(T3*)(p + 24) = a3;
-            *(T4*)(p + 32) = a4;
-            *(T5*)(p + 40) = a5;
-            *(T6*)(p + 48) = a6;
-            *(T7*)(p + 56) = a7;
-            *(T8*)(p + 64) = a8;
-            *(T9*)(p + 72) = a9;
-            *(T10*)(p + 80) = a10;
-            *(T11*)(p + 88) = a11;
-            *(T12*)(p + 96) = a12;
-            return *(TResult*)Interpreter.Enter(Unsafe.As<nint, object>(ref self), GetAddress(), p);
+            Arguments12 arguments = default;
+            long* p = (long*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            *(nint*)p = self;
+            *(T1*)(p + 1) = a1;
+            *(T2*)(p + 2) = a2;
+            *(T3*)(p + 3) = a3;
+            *(T4*)(p + 4) = a4;
+            *(T5*)(p + 5) = a5;
+            *(T6*)(p + 6) = a6;
+            *(T7*)(p + 7) = a7;
+            *(T8*)(p + 8) = a8;
+            *(T9*)(p + 9) = a9;
+            *(T10*)(p + 10) = a10;
+            *(T11*)(p + 11) = a11;
+            *(T12*)(p + 12) = a12;
+            Interpreter.Enter(self, (nint)(delegate*<nint, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, TResult>)&Run, p, 12);
+            return *(TResult*)p;
         }
     }
 }

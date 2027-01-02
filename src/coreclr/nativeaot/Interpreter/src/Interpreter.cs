@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
-using System.Reflection.Metadata;
 using System.Runtime.CompilerServices;
 
 namespace NativeAot.Interpreter
@@ -36,8 +35,7 @@ namespace NativeAot.Interpreter
         /// <summary>Runs a method whose arguments are at "fp". The result is written there too.</summary>
         internal static void Run(InterpMethod method, byte* fp, byte* limit)
         {
-            if (method.Code == null)
-                method.EnsureCode();
+            method.EnsureCode();
             if (fp + method.FrameSize > limit)
             {
                 RunOnNewChunk(method, fp);
@@ -289,9 +287,29 @@ namespace NativeAot.Interpreter
         internal const int StubWords = 32;
 
         /// <summary>
-        /// Called by the stubs, with their arguments in 8-byte slots after one for "this". Returns where the result is.
+        /// Called by the stubs, with "this" and their arguments in 8-byte slots that the GC looks at. The result goes into the
+        /// first slot.
         /// </summary>
-        internal static byte* Enter(object self, nint stub, byte* memory)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static void Enter(nint self, nint stub, long* args, int count)
+        {
+            nint entry = Fast.EntryPoint;
+            if (entry == 0 || ((delegate*<nint, nint, long*, int, int>)entry)(self, stub, args, count) == 0)
+                EnterSlow(*(object*)args, stub, args, count);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void EnterSlow(object self, nint stub, long* args, int count)
+        {
+            Arguments arguments = default;
+            byte* memory = (byte*)(((nint)Unsafe.AsPointer(ref arguments) + 7) & ~7);
+            for (int i = 1; i <= count; i++)
+                ((long*)memory)[i] = args[i];
+            args[0] = *(long*)EnterSlow(self, stub, memory);
+        }
+
+        /// <summary>Returns where the result is.</summary>
+        private static byte* EnterSlow(object self, nint stub, byte* memory)
         {
             NativeMethod* method;
             nint adjust;
@@ -313,7 +331,7 @@ namespace NativeAot.Interpreter
                 method = target->Target;
                 adjust = target->Adjust;
             }
-            EntryKind entry = method->Entry;
+            EntryKind entry = (EntryKind)System.Threading.Volatile.Read(ref *(int*)&method->Entry);
             if (entry == EntryKind.None)
             {
                 Fast.Methods[method->Id].EnsureCode();
@@ -573,9 +591,9 @@ namespace NativeAot.Interpreter
                 ref Clause clause = ref method.Clauses[i];
                 if (clause.TryStart < scopeStart || clause.TryEnd > scopeEnd || !Covers(method, region, i))
                     continue;
-                if (clause.Kind == ExceptionRegionKind.Catch && IsInstance(exception, clause.CatchType))
+                if (clause.Kind == ClauseKind.Catch && IsInstance(exception, clause.CatchType))
                     return i;
-                if (clause.Kind == ExceptionRegionKind.Filter && RunFilter(method, ref clause, fp, exception))
+                if (clause.Kind == ClauseKind.Filter && RunFilter(method, ref clause, fp, exception))
                     return i;
             }
             return -1;
@@ -616,7 +634,7 @@ namespace NativeAot.Interpreter
             for (int i = region - 1; i < method.Clauses.Length && i < until; i++)
             {
                 Clause clause = method.Clauses[i];
-                if (clause.Kind is not (ExceptionRegionKind.Finally or ExceptionRegionKind.Fault) ||
+                if (clause.Kind is not (ClauseKind.Finally or ClauseKind.Fault) ||
                     clause.TryStart < scopeStart || clause.TryEnd > scopeEnd || !Covers(method, region, i))
                 {
                     continue;

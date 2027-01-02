@@ -9,8 +9,8 @@ using System.Runtime.CompilerServices;
 namespace NativeAot.Interpreter
 {
     /// <summary>What the fast loop needs to know about a method. Keep these in sync with "loop.c".</summary>
-    internal unsafe struct NativeMethod { public int* Code; public void* Data; public int FrameSize, ZeroStart, ZeroSize, HasClauses, Id, LinkOffset; public EntryKind Entry; }
-    [Flags] internal enum EntryKind { None = 0, Ready = 1, HasThis = 2, FitsStub = 4 }
+    internal unsafe struct NativeMethod { public int* Code; public void* Data; public int FrameSize, ZeroStart, ZeroSize, HasClauses, Id, LinkOffset; public EntryKind Entry; public byte* SmallArgs; }
+    [Flags] internal enum EntryKind { None = 0, Ready = 1, HasThis = 2, FitsStub = 4, Plain = 8 }
     internal unsafe struct LoopState { public int* Ip; public byte* Fp; public byte* Limit; public NativeMethod* Method; public int Depth; public void* Alloc; }
     internal unsafe struct VirtualTarget { public nint MethodTable, Key; public NativeMethod* Target; public nint Code; public int Adjust, Call; }
 
@@ -36,7 +36,7 @@ namespace NativeAot.Interpreter
             public static InterpMethod[] Methods;
             public static VirtualTarget** Virtuals;
             public static NativeMethod** Natives;
-            public static nint ClosureTable, Run;
+            public static nint ClosureTable, Run, EntryPoint;
 
             public static void Initialize()
             {
@@ -45,7 +45,20 @@ namespace NativeAot.Interpreter
                 Virtuals = (VirtualTarget**)NativeMemory.AllocZeroed(VirtualTableSize, (nuint)sizeof(void*));
                 Natives = (NativeMethod**)NativeMemory.AllocZeroed(MaxMethods, (nuint)sizeof(void*));
                 ClosureTable = typeof(Closure).TypeHandle.Value;
-                interp_init(Natives, Virtuals, typeof(object).TypeHandle.Value);
+                Closure closure = new();
+                fixed (NativeMethod** native = &closure.Native)
+                fixed (object* target = &closure.Target)
+                fixed (nint* adjust = &closure.Adjust)
+                fixed (bool* passTarget = &closure.PassTarget)
+                {
+                    nint start = Unsafe.As<Closure, nint>(ref closure);
+                    ClosureLayout layout = new()
+                    {
+                        Type = ClosureTable, Native = (int)((nint)native - start), Target = (int)((nint)target - start), Adjust = (int)((nint)adjust - start), PassTarget = (int)((nint)passTarget - start),
+                    };
+                    interp_init(Natives, Virtuals, typeof(object).TypeHandle.Value, &layout);
+                }
+                EntryPoint = interp_entry_point((nint)(delegate*<LoopState*, int>)&Resume);
                 SetMode(OperatingSystem.IsBrowser() || OperatingSystem.IsWasi() ? 1 : 2); // What is faster there.
                 Methods = new InterpMethod[MaxMethods];
             }
@@ -142,26 +155,42 @@ namespace NativeAot.Interpreter
             state.Method = method;
             state.Depth = 0;
             state.Alloc = null;
+            if (*ip < (int)Op.FirstSlow)
+            {
+                int result = ((delegate*<LoopState*, int>)Fast.Run)(&state);
+                if (result >= 0)
+                    return result;
+            }
+            return Resume(&state);
+        }
+
+        /// <summary>Goes on with an instruction that the fast loop leaves.</summary>
+        private static int Resume(LoopState* state)
+        {
             nint run = Fast.Run;
             while (true)
             {
                 int result;
-                if (*state.Ip < (int)Op.FirstSlow)
+                if (*state->Ip == (int)Op.CallDirect)
                 {
-                    result = ((delegate*<LoopState*, int>)run)(&state);
+                    RunCallDirect(state);
+                }
+                else
+                {
+                    result = LoopSlow(state);
                     if (result >= 0)
                         return result;
                 }
-                if (*state.Ip == (int)Op.CallDirect)
+                if (*state->Ip < (int)Op.FirstSlow)
                 {
-                    RunCallDirect(&state);
-                    continue;
+                    result = ((delegate*<LoopState*, int>)run)(state);
+                    if (result >= 0)
+                        return result;
                 }
-                result = LoopSlow(&state);
-                if (result >= 0)
-                    return result;
             }
         }
+
+        private struct ClosureLayout { public nint Type; public int Native, Target, Adjust, PassTarget; }
 
         // For the targets where the fast loop does not do this itself.
         private static void RunCallDirect(LoopState* state)
@@ -177,7 +206,8 @@ namespace NativeAot.Interpreter
             state->Ip = ip + 6;
         }
 
-        [DllImport("interploop", EntryPoint = "interp_init"), SuppressGCTransition] private static extern void interp_init(NativeMethod** methods, VirtualTarget** virtuals, nint objectTable);
+        [DllImport("interploop", EntryPoint = "interp_init"), SuppressGCTransition] private static extern void interp_init(NativeMethod** methods, VirtualTarget** virtuals, nint objectTable, ClosureLayout* closure);
+        [DllImport("interploop", EntryPoint = "interp_entry_point"), SuppressGCTransition] private static extern nint interp_entry_point(nint resume); // "Enter" in C, or zero if C cannot call compiled code.
         [DllImport("interploop", EntryPoint = "interp_entry"), SuppressGCTransition] private static extern nint interp_entry(int mode); // Has the calling convention of managed code, so it can call compiled code itself.
     }
 }

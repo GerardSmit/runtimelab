@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the loop for each target into native/obj. CLANG: one that can make WebAssembly, like that of Emscripten.
+# Builds the C code for each target into native/obj. CLANG: one that can make WebAssembly, like that of Emscripten.
 cd "$(dirname "$0")" || exit 1
 CLANG=${CLANG:-clang}
 (cd .. && python gen-direct.py && python gen-ops.py) || exit 1
@@ -10,6 +10,9 @@ build() { # <folder> <object> <compiler> <flags...>
     for all in "" "-DALL_LOOPS"; do
         "$compiler" "$@" $all -O3 -ffreestanding -fwrapv -fno-strict-aliasing -fno-math-errno -Wno-initializer-overrides \
             -Wno-extra-semi -Wno-parentheses-equality -c loop.c -o obj/$folder${all:+-all}/$object || exit 1
+        for file in translate metadata; do
+            "$compiler" "$@" $all ${TRANSLATOR_OPT:--Os} -ffreestanding -fwrapv -fno-strict-aliasing -c $file.c -o obj/$folder${all:+-all}/$file.${object##*.} || exit 1
+        done
     done
 }
 WASM="-mbulk-memory -mnontrapping-fptoint"
