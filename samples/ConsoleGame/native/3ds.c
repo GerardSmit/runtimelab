@@ -6,10 +6,6 @@
 #include <citro2d.h>
 #include "screen.h"
 
-unsigned int __stacksize__ = NATIVEAOT_STACK_SIZE;
-u32 __ctru_heap_size = NATIVEAOT_HEAP_SIZE;
-u32 __ctru_linear_heap_size = NATIVEAOT_LINEAR_HEAP_SIZE;
-
 #define COLOR(color) C2D_Color32(RED(color), GREEN(color), BLUE(color), ALPHA(color))
 
 static C3D_RenderTarget *target;

@@ -11,11 +11,6 @@
 #include <string.h>
 #include "screen.h"
 
-PSP_MODULE_INFO("ConsoleGame", 0, 1, 0);
-PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU);
-PSP_MAIN_THREAD_STACK_SIZE_KB(NATIVEAOT_STACK_SIZE / 1024);
-PSP_HEAP_SIZE_KB(NATIVEAOT_HEAP_SIZE / 1024);
-
 #define WIDTH 480
 #define HEIGHT 272
 // The length of a line in memory, which has to be a power of two.

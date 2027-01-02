@@ -29,7 +29,7 @@ Three differences between the calling convention of Windows CE and that of our c
 
 Up to version 5, Windows CE gives a process 32 MB of addresses for its program, DLLs, stacks and heaps. Microsoft documents one exception: `VirtualAlloc` with `MEM_RESERVE`, `PAGE_NOACCESS` and 2 MB or more reserves addresses in an area that all processes share. The GC reserves 32 MB in that way, or less if there is no room, down to 4 MB, and commits the pages that it uses. `ConsoleMemorySize` changes the 32 MB.
 
-The app runs on a thread with a stack of 256 KB (`ConsoleStackSize`). Threads that C# starts also have 256 KB.
+`Main` runs on a thread with a stack of 256 KB (`ConsoleStackSize`). With the `OutputType` `WinExe`, that is the first thread, whose stack size is in the headers of the program. Threads that C# starts also have 256 KB.
 
 ## Build the SDK
 

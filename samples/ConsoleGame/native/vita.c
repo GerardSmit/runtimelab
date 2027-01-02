@@ -7,11 +7,6 @@
 #include <vita2d.h>
 #include "screen.h"
 
-unsigned int sceUserMainThreadStackSize = NATIVEAOT_STACK_SIZE;
-#if defined(NATIVEAOT_HEAP_SIZE)
-unsigned int _newlib_heap_size_user = NATIVEAOT_HEAP_SIZE;
-#endif
-
 #define WIDTH 960
 #define HEIGHT 544
 #define COLOR(color) RGBA8(RED(color), GREEN(color), BLUE(color), ALPHA(color))
