@@ -86,7 +86,7 @@ For `browser-wasm` and `wasi-wasm`. [WebAssembly application configuration](comp
 
 | Property | Default | Meaning |
 | --- | --- | --- |
-| `WasmEnableThreads` | `false` | Managed threads. On WASI this uses preview 1. |
+| `WasmEnableThreads` | `false` | Managed threads. On WASI this uses preview 1, or [cooperative threads](wasi-threads.md#cooperative-threads-on-preview-3) with `WasiVersion=p3`. |
 | `WasmEnableSIMD` | `true` | WebAssembly SIMD. `false` is for engines without it. |
 | `WasmEnableExceptionHandling` | `true` for the browser and WASI preview 3, else `false` | Uses the exceptions of WebAssembly instead of a fallback. |
 | `WasmEnableLegacyExceptionHandling` | `false` | `true` uses the older exception instructions, for older engines. |

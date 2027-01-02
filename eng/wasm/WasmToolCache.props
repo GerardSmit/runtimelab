@@ -58,6 +58,8 @@
 
     <EmscriptenVersion Condition="'$(EmscriptenVersion)' == '' and Exists('$(_EmscriptenVersionFile)')">$([System.IO.File]::ReadAllText('$(_EmscriptenVersionFile)').Trim())</EmscriptenVersion>
     <WasmtimeVersion Condition="'$(WasmtimeVersion)' == '' and Exists('$(_WasmtimeVersionFile)')">$([System.IO.File]::ReadAllText('$(_WasmtimeVersionFile)').Trim())</WasmtimeVersion>
+    <!-- NAOT-LLVM: the first WASI SDK with cooperative threads (WasmEnableThreads with WasiVersion=p3) is the second version of the repository. -->
+    <_WasiSdkVersionFile Condition="'$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' == 'p3'">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'pipelines', 'runtimelab', 'wasi-sdk-p3-version.txt'))</_WasiSdkVersionFile>
     <WasiSdkVersion Condition="'$(WasiSdkVersion)' == '' and Exists('$(_WasiSdkVersionFile)')">$([System.IO.File]::ReadAllText('$(_WasiSdkVersionFile)').Trim())</WasiSdkVersion>
   </PropertyGroup>
 

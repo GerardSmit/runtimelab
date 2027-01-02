@@ -11,7 +11,7 @@
 #   version-arg                             for a release tag, the MSBuild argument which sets its version
 #   target-key, host-key                    the keys of this run's sources
 #   target-run, target-wasi-threads-run,    the run to take the output from, empty if it must be built
-#   target-browser-threads-run,
+#   target-browser-threads-run, target-wasi-p3-threads-run,
 #   host-windows-run, host-linux-run
 set -euo pipefail
 export LC_ALL=C.UTF-8 # for grep -P
@@ -75,7 +75,7 @@ if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
     done
 
     # The threaded runtimes (WasmEnableThreads) are only built for the tests, so each is reused on its own.
-    for part in target-wasi-threads target-browser-threads; do
+    for part in target-wasi-threads target-wasi-p3-threads target-browser-threads; do
         run[$part]=$(runs_with "build-output-$part-$target_key" | sed -n 1p)
         if [ -n "${run[$part]}" ]; then
             id[$part]=$(build_id_of "${run[$part]}" "build-output-$part-$target_key")
@@ -120,7 +120,7 @@ fi
     echo "version-arg=$version_arg"
     echo "target-key=$target_key"
     echo "host-key=$host_key"
-    for part in target target-wasi-threads target-browser-threads host-windows host-linux; do
+    for part in target target-wasi-threads target-wasi-p3-threads target-browser-threads host-windows host-linux; do
         if [ "${id[$part]:-}" = "$build_id" ]; then
             echo "$part-run=${run[$part]}"
         else

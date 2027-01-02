@@ -136,6 +136,8 @@ if /i "%__Os%" == "wasi" (
     if not "!__ExtraCmakeParams:USE_PTHREADS=!" == "!__ExtraCmakeParams!" set "__WasiThreads=1"
     if not "!__ExtraCmakeParams:WASM_ENABLE_THREADS=!" == "!__ExtraCmakeParams!" set "__WasiThreads=1"
     if "!__WasiThreads!" == "1" set "__ExtraCmakeParams=!__ExtraCmakeParams:%WASI_SDK_PATH%/share/cmake/wasi-sdk-p2.cmake=%__repoRoot%/eng/native/wasi-sdk-p1-threads.cmake!"
+    REM With WasiVersion=p3, the threads are the cooperative threads of the component model.
+    if not "!__ExtraCmakeParams:WASI_COOPERATIVE_THREADS=!" == "!__ExtraCmakeParams!" set "__ExtraCmakeParams=!__ExtraCmakeParams:wasi-sdk-p1-threads.cmake=wasi-sdk-p3-threads.cmake!"
 )
 
 set __ExtraCmakeParams="-DCMAKE_INSTALL_PREFIX=%__CMakeBinDir%" "-DCLR_CMAKE_HOST_ARCH=%__Arch%" %__ExtraCmakeParams%

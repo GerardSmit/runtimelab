@@ -26,6 +26,10 @@ inputs:
       Also install the wasmtime for WASI preview 3 (eng/pipelines/runtimelab/wasmtime-p3-version.txt), named by
       the WASMTIME_P3 variable
     default: 'false'
+  wasmtime-p3-threads:
+    description: >-
+      Like wasmtime-p3, with the version that has cooperative threads (eng/pipelines/runtimelab/wasmtime-p3-threads-version.txt)
+    default: 'false'
   wasi-sdk-p3:
     description: >-
       Also install the second WASI SDK (eng/pipelines/runtimelab/wasi-sdk-p3-version.txt), named by the
@@ -76,6 +80,11 @@ runs:
       if: inputs.target-os == 'wasi' && inputs.wasmtime-p3 == 'true'
       shell: pwsh
       run: ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "${{ inputs.install-dir }}/p3" -CI -Preview3
+
+    - name: Install wasmtime for cooperative threads
+      if: inputs.target-os == 'wasi' && inputs.wasmtime-p3-threads == 'true'
+      shell: pwsh
+      run: ./eng/pipelines/runtimelab/install-wasmtime.ps1 -InstallDir "${{ inputs.install-dir }}/p3-threads" -CI -Preview3Threads
 
     - name: Install Node.js
       if: inputs.target-os == 'wasi' && inputs.jco == 'true'

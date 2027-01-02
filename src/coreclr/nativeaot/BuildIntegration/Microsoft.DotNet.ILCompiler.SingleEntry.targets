@@ -44,6 +44,7 @@
     <_targetPackageName Condition="'$(_targetsNonPortableSdkRid)' == 'true'">runtime.$(RuntimeIdentifier).Microsoft.DotNet.ILCompiler</_targetPackageName>
     <!-- The package flavor changes, but the SDK and compiler must still see the ordinary RID. -->
     <_targetPackageName Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'">runtime.multithread.$(RuntimeIdentifier).Microsoft.DotNet.ILCompiler</_targetPackageName>
+    <_targetPackageName Condition="'$(RuntimeIdentifier)' == 'wasi-wasm' and '$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' == 'p3'">runtime.multithread-p3.$(RuntimeIdentifier).Microsoft.DotNet.ILCompiler</_targetPackageName>
     <_targetPackageName Condition="'$(_llvmPackageLayout)' == 'true'">$(_targetPackageName).LLVM</_targetPackageName>
 
     <!-- NAOT-LLVM: linux-armv6 is the "arm" architecture with an older instruction set, which only the LLVM triple says.

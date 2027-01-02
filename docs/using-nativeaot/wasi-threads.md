@@ -1,8 +1,43 @@
 # Threads on WASI (experimental)
 
-Setting `WasmEnableThreads` to `true` builds a `wasi-wasm` app with managed threads. It builds a WASI preview 1 core module with shared memory that creates threads with [wasi-threads](https://github.com/WebAssembly/wasi-threads) (`wasm32-wasip1-threads`). The support is experimental: it is the only way to run threads on WASI today, and what comes after wasi-threads is not usable yet (see [the road to component model threads](#the-road-to-component-model-threads)).
+Setting `WasmEnableThreads` to `true` builds a `wasi-wasm` app with managed threads. There are two kinds, both experimental:
 
-Because wasi-threads is a preview 1 feature, a threaded app can't use the preview 2 APIs: a module that imports one fails to start. The threaded build leaves them out:
+| | wasi-threads | cooperative threads |
+| --- | --- | --- |
+| Properties | `WasmEnableThreads` | `WasmEnableThreads` and `WasiVersion=p3` |
+| Threads | run in parallel | one runs at a time, and the others run when it waits |
+| Output | a WASI preview 1 core module | a WASI preview 3 component |
+| wasmtime | 46 or older | 52, with `-W component-model-threading=y` |
+
+Most of this page is about [wasi-threads](https://github.com/WebAssembly/wasi-threads) (`wasm32-wasip1-threads`), the only way to run code in parallel within a module. What comes after it is not usable yet (see [the road to component model threads](#the-road-to-component-model-threads)).
+
+## Cooperative threads on preview 3
+
+```xml
+<PropertyGroup>
+  <WasmEnableThreads>true</WasmEnableThreads>
+  <WasiVersion>p3</WasiVersion>
+  <InvariantGlobalization>true</InvariantGlobalization>
+</PropertyGroup>
+```
+
+```bash
+wasmtime run -W component-model-threading=y app.wasm
+```
+
+Each managed thread is a [cooperative thread](https://github.com/WebAssembly/component-model/blob/main/design/mvp/Concurrency.md) of the component model, through the `pthread` functions of the preview 3 C library (WASI SDK 35). Use this for code that needs threads or blocking waits but not more than one processor: `Thread`, `Monitor.Wait`, `ManualResetEvent`, `SemaphoreSlim.Wait`, `Task.Wait` and the thread pool work as on other platforms.
+
+- **Only one thread runs at a time.** Another one runs when it blocks, sleeps or yields (`Thread.Yield`, `SpinWait`, or a `WaitOne(0)` or `Join(0)` that fails). A loop that does none of these, such as `while (!_flag) { }`, never sees what another thread would do. `Environment.ProcessorCount` is 1.
+- **Libraries see threads.** `RuntimeFeature.IsMultithreadingSupported` is true, since another thread can end a wait.
+- **No event loop yet.** An async `Main` blocks its thread until the task completes, and timers and the thread pool have threads of their own. Sockets and name resolution fail with `SocketException` and `HttpClient` with `PlatformNotSupportedException`. Async imports and exports and the ASP.NET Core server don't work in this mode either.
+- **No ICU.** The prebuilt ICU libraries have another ABI, so the build stops without `InvariantGlobalization`.
+- **The runtime is a package of its own**, `runtime.multithread-p3.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM`, because each thread has its own stack pointer. Native libraries of the app need the target `wasm32-wasip3` too; `wasm-ld` rejects others.
+
+"Hello world" is 90 KB larger than on preview 3 without threads, and two threads that wake each other take about 3.5 µs for a round trip on wasmtime 52.0.1.
+
+## wasi-threads
+
+Because wasi-threads is a preview 1 feature, an app with wasi-threads can't use the preview 2 APIs: a module that imports one fails to start. The threaded build leaves them out:
 
 - It has no sockets or name resolution, and `HttpClient` calls that need `wasi:http` throw `PlatformNotSupportedException`.
 - An async `Main` blocks the main thread until its task completes, like on other platforms with threads, instead of running the preview 2 event loop (`wasi:io/poll`). Timers and the thread pool run on their own threads.
@@ -10,12 +45,9 @@ Because wasi-threads is a preview 1 feature, a threaded app can't use the previe
 
 ## Why not on preview 2 and 3
 
-Preview 2 and 3 apps are components, and wasi-threads was never defined for components. Their own threads are not ready:
+Preview 2 and 3 apps are components, and wasi-threads was never defined for components. Threads that run in parallel need the shared-everything-threads proposal there, which no host has yet (see [below](#the-road-to-component-model-threads)). Preview 3 has [cooperative threads](#cooperative-threads-on-preview-3).
 
-- Threads that run in parallel need the shared-everything-threads proposal, which no host has yet (see [below](#the-road-to-component-model-threads)).
-- Preview 3 gets cooperative threads, of which only one runs at a time. They are experimental in wasmtime and in the WASI SDK.
-
-So `Thread.Start` throws `PlatformNotSupportedException` there. `async` methods, timers, `Task.Run` and the thread pool work: the event loop runs them in turns on the one thread. To use more processors, let the host run more instances of the component, as `wasmtime serve` does for requests.
+Without either, `Thread.Start` throws `PlatformNotSupportedException`. `async` methods, timers, `Task.Run` and the thread pool work: the event loop runs them in turns on the one thread. To use more processors, let the host run more instances of the component, as `wasmtime serve` does for requests.
 
 ## Running a threaded app
 
@@ -60,4 +92,4 @@ The runtime can't create more threads than the host allows: the number is what t
 
 wasi-threads only exists for WASI preview 1 and is a legacy proposal. Its successor is the [shared-everything-threads](https://github.com/WebAssembly/shared-everything-threads) proposal with threads in the component model, which is not usable yet: wasmtime tracks it in [bytecodealliance/wasmtime#9466](https://github.com/bytecodealliance/wasmtime/issues/9466) and still lists it as not implemented. The WASI SDK has no target for it either.
 
-Until then, threaded WASI stays on wasi-threads and a wasmtime version up to 46. When wasmtime and the WASI SDK can run and build shared-everything-threads modules, threaded WASI moves to them and can use the preview 2 and 3 APIs.
+Until then, threaded WASI that runs in parallel stays on wasi-threads and a wasmtime version up to 46. When wasmtime and the WASI SDK can run and build shared-everything-threads modules, threaded WASI moves to them and can use the preview 2 and 3 APIs.

@@ -12,8 +12,9 @@
 #endif
 
 // A variable that is a WebAssembly global, of which each thread has its own: address space 1 of LLVM. Accessing one
-// takes 2 bytes of code instead of 7. It has no address and must be used in the file that defines it. See
-// "getOrCreateRuntimeFlag" in the LLVM JIT. The other targets use a thread-local variable.
+// takes 2 bytes of code instead of 7. It has no address. See "getOrCreateRuntimeFlag" in the LLVM JIT. The other targets
+// use a thread-local variable. Cooperative threads (FEATURE_WASM_COOPERATIVE_THREADS) share the globals: a value that has
+// to outlive a switch to another thread is restored in "Thread::EnterCooperativeModeForTrapCheck".
 #ifdef HOST_WASM
 #define LLVM_RUNTIME_WASM_GLOBAL __attribute__((address_space(1)))
 #else

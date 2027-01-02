@@ -36,6 +36,10 @@ endif(CLR_CMAKE_TARGET_OS STREQUAL wasi)
 if(CLR_CMAKE_TARGET_ARCH_WASM AND CMAKE_USE_PTHREADS)
   # NAOT-LLVM: threaded WebAssembly needs additional local fences at GC transitions.
   add_definitions(-DFEATURE_LLVM_MANAGED_THREADS -DFEATURE_WASM_MANAGED_THREADS)
+  if(CLR_CMAKE_WASI_COOPERATIVE_THREADS)
+    # The threads share one instance of the module, and with that its WebAssembly globals.
+    add_definitions(-DFEATURE_WASM_COOPERATIVE_THREADS)
+  endif()
 endif(CLR_CMAKE_TARGET_ARCH_WASM AND CMAKE_USE_PTHREADS)
 
 if(CLR_CMAKE_TARGET_ANDROID)
