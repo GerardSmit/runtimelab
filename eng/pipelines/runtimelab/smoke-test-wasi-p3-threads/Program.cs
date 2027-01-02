@@ -248,6 +248,18 @@ public static class Program
         })).ToArray();
         Check(tasks.Sum(task => task.Result) == 5050, "The results of the tasks are wrong");
         Console.WriteLine("Blocking work items of the thread pool: OK");
+
+        // The timer has to fire while the thread pool always has a work item.
+        using CancellationTokenSource source = new CancellationTokenSource(50);
+        Task busy = Task.Run(async () =>
+        {
+            while (!source.IsCancellationRequested)
+            {
+                await Task.Yield();
+            }
+        });
+        Check(busy.Wait(10000), "The timer did not fire");
+        Console.WriteLine("Timers of a busy thread pool: OK");
     }
 
     private static void MeasureSwitch()

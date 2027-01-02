@@ -23,6 +23,10 @@ namespace System.Threading
         internal static bool YieldFromDispatchLoop(int currentTickCount)
         {
             PortableThreadPool.ThreadPoolInstance.NotifyDispatchProgress(currentTickCount);
+#if FEATURE_WASM_COOPERATIVE_THREADS
+            // NAOT-LLVM: timers and other threads have to get their turn when there is always a work item left.
+            Thread.UninterruptibleSleep0();
+#endif
             return false;
         }
 #endif
