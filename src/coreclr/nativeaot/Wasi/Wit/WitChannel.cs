@@ -107,8 +107,8 @@ namespace System.Runtime.InteropServices.Wasi
         /// <summary>The size of an element in the canonical ABI.</summary>
         public abstract int Size { get; }
 
-        // TODO-LLVM: only reads of other streams are started again when their export ends; remove once wasmtime does not need
-        // that for any. See issue #681.
+        // TODO-LLVM: only reads of other streams are started again when their export ends; remove once wasmtime 48 is out
+        // of use, since 51.0.0 does not need that for any. See issue #681.
         /// <summary>Whether it is a stream of plain numbers, which the host copies as they are.</summary>
         public virtual bool HasNumbers => false;
 
