@@ -15,6 +15,7 @@
 #include "pal_networkchange.h"
 #include "pal_interfaceaddresses.h"
 
+#include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -27,6 +28,34 @@
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
+
+// A platform can have a pal_networking_<os>.h, with what its sockets need.
+#ifdef PLATFORM_HEADER
+#include PLATFORM_HEADER
+#else
+static bool StartNetwork(void) { return true; }
+static int ConvertSocketError(int value) { return value; }
+#endif
+#ifndef SOCKET_CALLS_MUST_NOT_BLOCK
+#define SOCKET_CALLS_MUST_NOT_BLOCK 0
+#endif
+
+// What the headers of an SDK can lack. The platform does not support it then.
+#ifndef SOCK_RAW
+#define SOCK_RAW -1
+#endif
+#ifndef SO_ACCEPTCONN
+#define SO_ACCEPTCONN -1
+#endif
+#ifndef SO_KEEPALIVE
+#define SO_KEEPALIVE -1
+#endif
+#ifndef SO_DONTROUTE
+#define SO_DONTROUTE -1
+#endif
+#ifndef IP_MULTICAST_IF
+#define IP_MULTICAST_IF -1
+#endif
 
 // One less than the 64 sockets of select on Windows CE, for the socket that wakes the event loop.
 #define MAX_SOCKETS 63
@@ -49,8 +78,7 @@ typedef struct
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static Socket sockets[MAX_SOCKETS];
 static int socketCount;
-static int wakeSocket = -1;
-static bool waiting; // The loop is in poll, and has not been woken.
+static bool waiting; // The loop waits, and has not been woken.
 
 static Socket* Find(int fd)
 {
@@ -75,6 +103,82 @@ static Socket* FindOrAdd(int fd)
     return socket;
 }
 
+// The waits for sockets. PollLoop is the one of the event loop, and Wake ends it. It is called with the lock, returns with
+// it, and has room for one more socket after the watched ones.
+
+#if SOCKET_CALLS_MUST_NOT_BLOCK
+
+// The longest pause between two looks at the sockets, in milliseconds. The first ones are shorter.
+#define MAX_PAUSE 8
+
+static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
+
+static void Wake(void)
+{
+    waiting = false;
+    pthread_cond_signal(&wake);
+}
+
+static int Poll(struct pollfd* polled, nfds_t count, int milliseconds)
+{
+    for (int pause = 1;; pause = pause < MAX_PAUSE ? pause * 2 : pause)
+    {
+        int ready = poll(polled, count, 0);
+        if (ready != 0 || milliseconds == 0)
+        {
+            return ready;
+        }
+        if (milliseconds > 0)
+        {
+            pause = pause < milliseconds ? pause : milliseconds;
+            milliseconds -= pause;
+        }
+        struct timespec time = {0, pause * 1000000};
+        nanosleep(&time, NULL);
+    }
+}
+
+static int PollLoop(struct pollfd* polled, nfds_t watched)
+{
+    waiting = true;
+    for (int pause = 1; waiting; pause = pause < MAX_PAUSE ? pause * 2 : pause)
+    {
+        if (watched == 0)
+        {
+            pthread_cond_wait(&wake, &lock);
+            continue;
+        }
+        pthread_mutex_unlock(&lock);
+        int ready = poll(polled, watched, 0);
+        pthread_mutex_lock(&lock);
+        if (ready > 0)
+        {
+            return ready;
+        }
+        if (waiting)
+        {
+            struct timespec time;
+            clock_gettime(CLOCK_REALTIME, &time);
+            time.tv_nsec += pause * 1000000;
+            if (time.tv_nsec >= 1000000000)
+            {
+                time.tv_sec++;
+                time.tv_nsec -= 1000000000;
+            }
+            pthread_cond_timedwait(&wake, &lock, &time);
+        }
+        if (ready < 0)
+        {
+            break; // A socket was closed.
+        }
+    }
+    return 0;
+}
+
+#else
+
+static int wakeSocket = -1;
+
 static void Wake(void)
 {
     if (waiting && wakeSocket >= 0)
@@ -82,18 +186,6 @@ static void Wake(void)
         waiting = false;
         send(wakeSocket, "", 1, 0);
     }
-}
-
-static void Watch(int fd, uint8_t events)
-{
-    pthread_mutex_lock(&lock);
-    Socket* socket = Find(fd);
-    if (socket != NULL && socket->Registered && (socket->Watched & events) != events)
-    {
-        socket->Watched |= events;
-        Wake();
-    }
-    pthread_mutex_unlock(&lock);
 }
 
 // A UDP socket that is connected to itself.
@@ -116,10 +208,58 @@ static int CreateWakeSocket(void)
     return fd;
 }
 
-static void Sleep10(void)
+static int Poll(struct pollfd* polled, nfds_t count, int milliseconds) { return poll(polled, count, milliseconds); }
+
+static int PollLoop(struct pollfd* polled, nfds_t watched)
 {
-    struct timespec time = {0, 10000000};
-    nanosleep(&time, NULL);
+    if (wakeSocket < 0)
+    {
+        wakeSocket = CreateWakeSocket();
+    }
+    bool canWake = wakeSocket >= 0;
+    if (canWake)
+    {
+        polled[watched] = (struct pollfd){.fd = wakeSocket, .events = POLLIN};
+    }
+    waiting = true;
+    pthread_mutex_unlock(&lock);
+
+    // Without the socket that wakes it, the loop looks for new work all the time.
+    int ready = poll(polled, watched + (canWake ? 1 : 0), canWake ? -1 : 10);
+    if (ready < 0)
+    {
+        struct timespec time = {0, 10000000};
+        nanosleep(&time, NULL);
+    }
+
+    pthread_mutex_lock(&lock);
+    waiting = false;
+    if (canWake && ready > 0 && polled[watched].revents == POLLIN)
+    {
+        char value;
+        recv(wakeSocket, &value, 1, 0);
+    }
+    else if (canWake && (ready < 0 || polled[watched].revents != 0))
+    {
+        // The network went away, or a socket was closed.
+        close(wakeSocket);
+        wakeSocket = -1;
+    }
+    return ready;
+}
+
+#endif
+
+static void Watch(int fd, uint8_t events)
+{
+    pthread_mutex_lock(&lock);
+    Socket* socket = Find(fd);
+    if (socket != NULL && socket->Registered && (socket->Watched & events) != events)
+    {
+        socket->Watched |= events;
+        Wake();
+    }
+    pthread_mutex_unlock(&lock);
 }
 
 // SystemNative_Close calls this before it closes a descriptor.
@@ -191,11 +331,6 @@ int32_t SystemNative_WaitForSocketEvents(intptr_t port, SocketEvent* buffer, int
         nfds_t watched = 0;
 
         pthread_mutex_lock(&lock);
-        if (wakeSocket < 0)
-        {
-            wakeSocket = CreateWakeSocket();
-        }
-        bool canWake = wakeSocket >= 0;
         for (int i = 0; i < socketCount; i++)
         {
             Socket* socket = &sockets[i];
@@ -207,29 +342,7 @@ int32_t SystemNative_WaitForSocketEvents(intptr_t port, SocketEvent* buffer, int
                                       ((socket->Watched & SocketEvents_SA_WRITE) ? POLLOUT : 0))};
             }
         }
-        if (canWake)
-        {
-            polled[watched] = (struct pollfd){.fd = wakeSocket, .events = POLLIN};
-        }
-        waiting = true;
-        pthread_mutex_unlock(&lock);
-
-        // Without the socket that wakes it, the loop looks for new work all the time.
-        int ready = poll(polled, watched + (canWake ? 1 : 0), canWake ? -1 : 10);
-
-        pthread_mutex_lock(&lock);
-        waiting = false;
-        if (canWake && ready > 0 && polled[watched].revents == POLLIN)
-        {
-            char value;
-            recv(wakeSocket, &value, 1, 0);
-        }
-        else if (canWake && (ready < 0 || polled[watched].revents != 0))
-        {
-            // The network went away, or a socket was closed.
-            close(wakeSocket);
-            wakeSocket = -1;
-        }
+        int ready = PollLoop(polled, watched);
         for (nfds_t i = 0; ready > 0 && i < watched && found < capacity; i++)
         {
             Socket* socket = Find(polled[i].fd);
@@ -245,10 +358,6 @@ int32_t SystemNative_WaitForSocketEvents(intptr_t port, SocketEvent* buffer, int
             buffer[found++] = (SocketEvent){.Data = data[i], .Events = events};
         }
         pthread_mutex_unlock(&lock);
-        if (ready < 0)
-        {
-            Sleep10();
-        }
     }
     *count = found;
     return Error_SUCCESS;
@@ -259,7 +368,7 @@ static int32_t LastError(void)
     return SystemNative_ConvertErrorPlatformToPal(errno);
 }
 
-static int32_t Result(int result)
+static int32_t ErrorOf(int result)
 {
     return result < 0 ? LastError() : Error_SUCCESS;
 }
@@ -280,21 +389,39 @@ static bool WaitTimeout(int fd, uint8_t event)
 {
     pthread_mutex_lock(&lock);
     Socket* socket = Find(fd);
-    int32_t timeout = socket == NULL || socket->NonBlocking ? 0
+    bool nonBlocking = socket != NULL && socket->NonBlocking;
+    int32_t timeout = socket == NULL || nonBlocking ? 0
         : event == SocketEvents_SA_READ ? socket->ReceiveTimeout : socket->SendTimeout;
     pthread_mutex_unlock(&lock);
     if (timeout <= 0)
     {
-        return true;
+        if (!SOCKET_CALLS_MUST_NOT_BLOCK || socket == NULL || nonBlocking)
+        {
+            return true;
+        }
+        timeout = -1;
     }
     struct pollfd polled = {.fd = fd, .events = event == SocketEvents_SA_READ ? POLLIN : POLLOUT};
-    int ready = poll(&polled, 1, timeout);
+    int ready = Poll(&polled, 1, timeout);
     if (ready == 0)
     {
         errno = EAGAIN;
     }
     return ready > 0;
 }
+
+#if SOCKET_CALLS_MUST_NOT_BLOCK
+static bool IsBlocking(int fd)
+{
+    pthread_mutex_lock(&lock);
+    Socket* socket = Find(fd);
+    bool blocking = socket != NULL && !socket->NonBlocking;
+    pthread_mutex_unlock(&lock);
+    return blocking;
+}
+#else
+#define IsBlocking(fd) false
+#endif
 
 static int32_t SetTimeout(intptr_t fd, int32_t milliseconds, uint8_t event)
 {
@@ -318,10 +445,15 @@ int32_t SystemNative_SetSendTimeout(intptr_t socket, int32_t millisecondsTimeout
     return SetTimeout(socket, millisecondsTimeout, SocketEvents_SA_WRITE);
 }
 
+static bool SetBlocking(int fd, bool blocking)
+{
+    int value = !blocking;
+    return ioctl(fd, FIONBIO, &value) >= 0;
+}
+
 int32_t SystemNative_FcntlSetIsNonBlocking(intptr_t fd, int32_t isNonBlocking)
 {
-    int value = isNonBlocking != 0;
-    if (ioctl((int)fd, FIONBIO, &value) < 0)
+    if (!SOCKET_CALLS_MUST_NOT_BLOCK && !SetBlocking((int)fd, isNonBlocking == 0))
     {
         return -1;
     }
@@ -389,7 +521,7 @@ int32_t EmbeddedSocketPoll(PollEvent* pollEvents, uint32_t eventCount, int32_t m
     {
         return Error_SUCCESS;
     }
-    if (poll(polled, count, *triggered != 0 ? 0 : milliseconds) < 0)
+    if (Poll(polled, count, *triggered != 0 ? 0 : milliseconds) < 0)
     {
         return LastError();
     }
@@ -640,6 +772,15 @@ static int32_t SetHostEntry(HostEntry* entry, const char* name, char** addresses
     return GetAddrInfoErrorFlags_EAI_SUCCESS;
 }
 
+static bool NetworkStarted(void)
+{
+    static pthread_mutex_t startLock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&startLock);
+    bool started = StartNetwork();
+    pthread_mutex_unlock(&startLock);
+    return started;
+}
+
 // gethostbyname can return the same memory to every thread.
 static pthread_mutex_t hostLock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -660,6 +801,10 @@ int32_t SystemNative_GetHostEntryForName(const uint8_t* address, int32_t address
         char loopback[] = {127, 0, 0, 1};
         char* addresses[] = {loopback, NULL};
         return SetHostEntry(entry, (const char*)address, addresses);
+    }
+    if (!NetworkStarted())
+    {
+        return GetAddrInfoErrorFlags_EAI_FAIL;
     }
     pthread_mutex_lock(&hostLock);
     struct hostent* host = gethostbyname((const char*)address);
@@ -688,6 +833,10 @@ int32_t SystemNative_GetNameInfo(const uint8_t* address, int32_t addressLength, 
     {
         return GetAddrInfoErrorFlags_EAI_FAMILY;
     }
+    if (!NetworkStarted())
+    {
+        return GetAddrInfoErrorFlags_EAI_FAIL;
+    }
     if (service != NULL && serviceLength > 0)
     {
         service[0] = 0;
@@ -704,7 +853,15 @@ int32_t SystemNative_GetNameInfo(const uint8_t* address, int32_t addressLength, 
     return result;
 }
 
-int32_t SystemNative_GetHostName(uint8_t* name, int32_t nameLength) { return gethostname((char*)name, (size_t)nameLength); }
+int32_t SystemNative_GetHostName(uint8_t* name, int32_t nameLength)
+{
+    if (!NetworkStarted())
+    {
+        errno = ENETDOWN;
+        return -1;
+    }
+    return gethostname((char*)name, (size_t)nameLength);
+}
 
 int32_t SystemNative_GetDomainName(uint8_t* name, int32_t nameLength)
 {
@@ -743,8 +900,20 @@ int32_t SystemNative_Socket(int32_t addressFamily, int32_t socketType, int32_t p
     {
         return Error_EPROTOTYPE;
     }
+    if (!NetworkStarted())
+    {
+        return Error_ENETDOWN;
+    }
     int fd = socket(AF_INET, type, protocolType); // The protocols have the numbers of the internet.
-    return fd < 0 ? LastError() : AddSocket(fd, createdSocket);
+    if (fd < 0)
+    {
+        return LastError();
+    }
+    if (SOCKET_CALLS_MUST_NOT_BLOCK)
+    {
+        SetBlocking(fd, false);
+    }
+    return AddSocket(fd, createdSocket);
 }
 
 int32_t SystemNative_Accept(intptr_t socket, uint8_t* socketAddress, int32_t* socketAddressLen, intptr_t* acceptedSocket)
@@ -763,8 +932,7 @@ int32_t SystemNative_Accept(intptr_t socket, uint8_t* socketAddress, int32_t* so
         return BlockedError((int)socket, SocketEvents_SA_READ);
     }
     // The new socket can have the mode of the one that listens, and the caller expects one that blocks.
-    int value = 0;
-    ioctl(fd, FIONBIO, &value);
+    SetBlocking(fd, !SOCKET_CALLS_MUST_NOT_BLOCK);
     *socketAddressLen = *socketAddressLen < (int32_t)length ? *socketAddressLen : (int32_t)length;
     memcpy(socketAddress, &address, (size_t)*socketAddressLen);
     return AddSocket(fd, acceptedSocket);
@@ -791,7 +959,7 @@ int32_t SystemNative_Bind(intptr_t socket, int32_t protocolType, uint8_t* socket
     struct sockaddr_in address;
     int32_t error;
     return CopyAddress(socketAddress, socketAddressLen, &address, &error)
-        ? Result(bind((int)socket, (struct sockaddr*)&address, sizeof(address))) : error;
+        ? ErrorOf(bind((int)socket, (struct sockaddr*)&address, sizeof(address))) : error;
 }
 
 int32_t SystemNative_Connect(intptr_t socket, uint8_t* socketAddress, int32_t socketAddressLen)
@@ -802,8 +970,16 @@ int32_t SystemNative_Connect(intptr_t socket, uint8_t* socketAddress, int32_t so
     {
         return error;
     }
-    return connect((int)socket, (struct sockaddr*)&address, sizeof(address)) == 0
-        ? Error_SUCCESS : BlockedError((int)socket, SocketEvents_SA_WRITE);
+    if (connect((int)socket, (struct sockaddr*)&address, sizeof(address)) == 0)
+    {
+        return Error_SUCCESS;
+    }
+    if (SOCKET_CALLS_MUST_NOT_BLOCK && errno == EINPROGRESS && IsBlocking((int)socket))
+    {
+        struct pollfd polled = {.fd = (int)socket, .events = POLLOUT};
+        return Poll(&polled, 1, -1) < 0 || SystemNative_GetSocketErrorOption(socket, &error) != Error_SUCCESS ? LastError() : error;
+    }
+    return BlockedError((int)socket, SocketEvents_SA_WRITE);
 }
 
 int32_t SystemNative_Connectx(intptr_t socket, uint8_t* socketAddress, int32_t socketAddressLen, uint8_t* data,
@@ -812,18 +988,18 @@ int32_t SystemNative_Connectx(intptr_t socket, uint8_t* socketAddress, int32_t s
     (void)tfo;
     *sent = 0;
     int32_t error = SystemNative_Connect(socket, socketAddress, socketAddressLen);
-    return error == Error_SUCCESS && dataLen > 0 ? SystemNative_Send(socket, data, dataLen, 0, sent) : error;
+    return error == Error_SUCCESS && dataLen > 0 ? SystemNative_Send(socket, data, dataLen, 0, (int32_t*)sent) : error;
 }
 
-int32_t SystemNative_Listen(intptr_t socket, int32_t backlog) { return Result(listen((int)socket, backlog)); }
+int32_t SystemNative_Listen(intptr_t socket, int32_t backlog) { return ErrorOf(listen((int)socket, backlog)); }
 
 int32_t SystemNative_Shutdown(intptr_t socket, int32_t socketShutdown)
 {
     int how = socketShutdown == SocketShutdown_SHUT_READ ? SHUT_RD : socketShutdown == SocketShutdown_SHUT_WRITE ? SHUT_WR : SHUT_RDWR;
-    return Result(shutdown((int)socket, how));
+    return ErrorOf(shutdown((int)socket, how));
 }
 
-int32_t SystemNative_Disconnect(intptr_t socket) { return Result(shutdown((int)socket, SHUT_RDWR)); }
+int32_t SystemNative_Disconnect(intptr_t socket) { return ErrorOf(shutdown((int)socket, SHUT_RDWR)); }
 
 static int32_t GetName(int result, const struct sockaddr_in* address, socklen_t length, uint8_t* socketAddress, int32_t* socketAddressLen)
 {
@@ -873,7 +1049,7 @@ static ssize_t ReceiveFrom(int fd, void* buffer, size_t size, int flags, struct 
         result = address == NULL ? recv(fd, buffer, size, flags)
                                  : recvfrom(fd, buffer, size, flags, (struct sockaddr*)address, length);
     }
-    while (result < 0 && errno == EINTR);
+    while (result < 0 && (errno == EINTR || (SOCKET_CALLS_MUST_NOT_BLOCK && errno == EAGAIN && IsBlocking(fd) && WaitTimeout(fd, SocketEvents_SA_READ))));
     return result;
 }
 
@@ -889,7 +1065,7 @@ static ssize_t SendTo(int fd, const void* buffer, size_t size, int flags, const 
         result = address == NULL ? send(fd, buffer, size, flags)
                                  : sendto(fd, buffer, size, flags, (const struct sockaddr*)address, sizeof(*address));
     }
-    while (result < 0 && errno == EINTR);
+    while (result < 0 && (errno == EINTR || (SOCKET_CALLS_MUST_NOT_BLOCK && errno == EAGAIN && IsBlocking(fd) && WaitTimeout(fd, SocketEvents_SA_WRITE))));
     return result;
 }
 
@@ -1055,7 +1231,7 @@ int32_t SystemNative_SendFile(intptr_t out_fd, intptr_t in_fd, int64_t offset, i
         int32_t size = SystemNative_PRead(in_fd, buffer, count < (int64_t)sizeof(buffer) ? (int32_t)count : (int32_t)sizeof(buffer), offset);
         if (size <= 0)
         {
-            return Result(size);
+            return ErrorOf(size);
         }
         int32_t part;
         int32_t error = SystemNative_Send(out_fd, buffer, size, 0, &part);
@@ -1100,7 +1276,7 @@ static bool ConvertOption(int32_t level, int32_t name, int* platformLevel, int* 
         {
             *platformLevel = options[i].PlatformLevel;
             *platformName = options[i].PlatformName;
-            return true;
+            return *platformName != -1;
         }
     }
     return false;
@@ -1112,13 +1288,13 @@ int32_t SystemNative_GetRawSockOpt(
     socklen_t length = (socklen_t)*optionLen;
     int result = getsockopt((int)socket, socketOptionLevel, socketOptionName, optionValue, &length);
     *optionLen = (int32_t)length;
-    return Result(result);
+    return ErrorOf(result);
 }
 
 int32_t SystemNative_SetRawSockOpt(
     intptr_t socket, int32_t socketOptionLevel, int32_t socketOptionName, uint8_t* optionValue, int32_t optionLen)
 {
-    return Result(setsockopt((int)socket, socketOptionLevel, socketOptionName, optionValue, (socklen_t)optionLen));
+    return ErrorOf(setsockopt((int)socket, socketOptionLevel, socketOptionName, optionValue, (socklen_t)optionLen));
 }
 
 // ExclusiveAddressUse is the opposite of ReuseAddress, as on the other Unix platforms.
@@ -1145,8 +1321,15 @@ int32_t SystemNative_GetSockOpt(
     {
         return Error_ENOTSUP;
     }
+    int value = 1;
+    if (name == 0)
+    {
+        // See SystemNative_SetSockOpt.
+        *optionLen = *optionLen < (int32_t)sizeof(value) ? *optionLen : (int32_t)sizeof(value);
+        memcpy(optionValue, &value, (size_t)*optionLen);
+        return Error_SUCCESS;
+    }
     int32_t error = SystemNative_GetRawSockOpt(socket, level, name, optionValue, optionLen);
-    int value;
     if (error == Error_SUCCESS && level == SOL_SOCKET && *optionLen == sizeof(value))
     {
         memcpy(&value, optionValue, sizeof(value));
@@ -1172,6 +1355,10 @@ int32_t SystemNative_SetSockOpt(
         value = value == 0;
         optionValue = (uint8_t*)&value;
     }
+    if (name == 0)
+    {
+        return Error_SUCCESS; // The SDK has no number for what its sockets always do, such as SO_BROADCAST on the 3DS.
+    }
     return SystemNative_SetRawSockOpt(socket, level, name, optionValue, optionLen);
 }
 
@@ -1183,7 +1370,7 @@ int32_t SystemNative_GetSocketErrorOption(intptr_t socket, int32_t* error)
     {
         return LastError();
     }
-    *error = SystemNative_ConvertErrorPlatformToPal(value);
+    *error = SystemNative_ConvertErrorPlatformToPal(ConvertSocketError(value));
     return Error_SUCCESS;
 }
 
@@ -1214,10 +1401,23 @@ int32_t SystemNative_GetSocketType(
 
 int32_t SystemNative_GetBytesAvailable(intptr_t socket, int32_t* available)
 {
+#ifdef FIONREAD
     int value = 0;
     int result = ioctl((int)socket, FIONREAD, &value);
     *available = value;
-    return Result(result);
+    return ErrorOf(result);
+#else
+    // At most the size of this buffer.
+    char buffer[1024];
+    struct pollfd polled = {.fd = (int)socket, .events = POLLIN};
+    int result = poll(&polled, 1, 0);
+    if (result > 0)
+    {
+        result = (int)recv((int)socket, buffer, sizeof(buffer), MSG_PEEK);
+    }
+    *available = result > 0 ? result : 0;
+    return ErrorOf(result);
+#endif
 }
 
 int32_t SystemNative_GetAtOutOfBandMark(intptr_t socket, int32_t* available)
@@ -1244,7 +1444,7 @@ int32_t SystemNative_SetLingerOption(intptr_t socket, LingerOption* option)
     struct linger value;
     value.l_onoff = option->OnOff != 0;
     value.l_linger = option->Seconds < 32767 ? option->Seconds : 32767;
-    return Result(setsockopt((int)socket, SOL_SOCKET, SO_LINGER, &value, sizeof(value)));
+    return ErrorOf(setsockopt((int)socket, SOL_SOCKET, SO_LINGER, &value, sizeof(value)));
 }
 
 int32_t SystemNative_GetIPv4MulticastOption(intptr_t socket, int32_t multicastOption, IPv4MulticastOption* option)
@@ -1274,10 +1474,10 @@ int32_t SystemNative_SetIPv4MulticastOption(intptr_t socket, int32_t multicastOp
     value.imr_interface.s_addr = option->LocalAddress;
     if (multicastOption == MulticastOption_MULTICAST_IF)
     {
-        return Result(setsockopt((int)socket, IPPROTO_IP, IP_MULTICAST_IF, &value.imr_interface, sizeof(value.imr_interface)));
+        return ErrorOf(setsockopt((int)socket, IPPROTO_IP, IP_MULTICAST_IF, &value.imr_interface, sizeof(value.imr_interface)));
     }
     int name = multicastOption == MulticastOption_MULTICAST_ADD ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP;
-    return Result(setsockopt((int)socket, IPPROTO_IP, name, &value, sizeof(value)));
+    return ErrorOf(setsockopt((int)socket, IPPROTO_IP, name, &value, sizeof(value)));
 }
 
 int32_t SystemNative_GetIPv6MulticastOption(intptr_t socket, int32_t multicastOption, IPv6MulticastOption* option)

@@ -43,3 +43,4 @@ set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 # Its pthreads wait on the clock that pthread_condattr_setclock sets, so the runtime's conditions use CLOCK_MONOTONIC. The
 # answers that all the embedded platforms share are in tryrun.embedded.cmake.
 set(HAVE_PTHREAD_CONDATTR_SETCLOCK 1 CACHE INTERNAL "")
+set(HAVE_SOCKETS 1 CACHE INTERNAL "")

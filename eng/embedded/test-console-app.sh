@@ -121,11 +121,13 @@ if [[ "$rid" == wince ]]; then
 fi
 
 # The consoles with sockets.
-if [[ "$rid" == wince ]]; then
+if [[ "$rid" == wince || "$rid" == 3ds ]]; then
     publish sockets eng/pipelines/runtimelab/smoke-test-console-sockets ConsoleSocketsTest
     bash "$repo/eng/embedded/emulator/run.sh" "$os" "$program"
+fi
 
-    # https, with a server on this computer.
+# https, with a server on this computer.
+if [[ "$rid" == wince ]]; then
     python3 "$repo/eng/embedded/emulator/tls-server.py" "$work/tls" &
     server=$!
     trap 'kill "$server"' EXIT
