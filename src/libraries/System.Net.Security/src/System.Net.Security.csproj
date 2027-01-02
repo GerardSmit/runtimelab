@@ -20,6 +20,9 @@
     <UseAndroidCrypto Condition="'$(TargetPlatformIdentifier)' == 'android'">true</UseAndroidCrypto>
     <UseAppleCrypto Condition="'$(TargetPlatformIdentifier)' == 'osx' or '$(TargetPlatformIdentifier)' == 'ios' or '$(TargetPlatformIdentifier)' == 'tvos'">true</UseAppleCrypto>
     <UseManagedNtlm Condition="'$(TargetPlatformIdentifier)' == 'android' or '$(TargetPlatformIdentifier)' == 'tvos'">true</UseManagedNtlm>
+    <!-- NAOT-LLVM: Mbed TLS takes the place of OpenSSL where Android has its own TLS. -->
+    <UseAndroidCrypto Condition="'$(UseMbedTls)' == 'true'">true</UseAndroidCrypto>
+    <DefineConstants Condition="'$(UseMbedTls)' == 'true'">$(DefineConstants);SYSNETSECURITY_MBEDTLS</DefineConstants>
     <DefineConstants Condition="'$(UseAndroidCrypto)' == 'true' or '$(UseAppleCrypto)' == 'true'">$(DefineConstants);SYSNETSECURITY_NO_OPENSSL</DefineConstants>
     <GenAPIExcludeApiList>ReferenceAssemblyExclusions.txt</GenAPIExcludeApiList>
   </PropertyGroup>
@@ -422,7 +425,9 @@
              Link="Common\System\Net\Security\SslKeyLogger.cs" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(UseAndroidCrypto)' == 'true'">
+  <!-- NAOT-LLVM: not for Mbed TLS. -->
+  <Import Project="System.Net.Security.MbedTls.props" Condition="'$(UseMbedTls)' == 'true'" />
+  <ItemGroup Condition="'$(UseAndroidCrypto)' == 'true' and '$(UseMbedTls)' != 'true'">
     <Compile Include="$(CommonPath)Interop\Android\Interop.Libraries.cs"
              Link="Common\Interop\Android\Interop.Libraries.cs" />
     <Compile Include="$(CommonPath)Interop\Android\Interop.JObjectLifetime.cs"

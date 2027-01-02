@@ -229,8 +229,14 @@ jobs:
           fi
           ./build.sh clr.nativeaotlibs "${arguments[@]}"
           ./build.sh libs.sfx "${arguments[@]}"
+          tls=()
+          if grep -q '^EMBEDDED_TLS=true' "eng/embedded/$OS_NAME/env.sh"; then
+            tls=(-p:UseMbedTls=true)
+            ./dotnet.sh build src/libraries/System.Net.Security/src/System.Net.Security.csproj \
+              -c Release -f net11.0-linux -p:TargetOS=linux -p:TargetArchitecture=arm -p:RuntimeFlavor=CoreCLR "${tls[@]}"
+          fi
           ./dotnet.sh build src/libraries/System.Security.Cryptography/src/System.Security.Cryptography.csproj \
-            -c Release -f net11.0-browser -p:TargetOS=browser -p:TargetArchitecture=wasm -p:RuntimeFlavor=CoreCLR
+            -c Release -f net11.0-browser -p:TargetOS=browser -p:TargetArchitecture=wasm -p:RuntimeFlavor=CoreCLR "${tls[@]}"
       - name: Lay out and pack the SDK
         run: |
           set -euo pipefail

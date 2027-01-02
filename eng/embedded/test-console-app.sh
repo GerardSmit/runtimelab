@@ -5,7 +5,7 @@
 # Publishes the app of eng/pipelines/runtimelab/smoke-test-console for a console with the MSBuild SDK, as a user does, and
 # runs it if the console has an emulator (eng/embedded/emulator). It publishes a second time with a host of its own, and with
 # the SDK next to the one of .NET.
-# It also runs a test of the sockets, where the console has them.
+# It also runs a test of the sockets and one of https, where the console has them.
 # Then it publishes samples/ConsoleGame, which draws with the graphics library of the console, and checks its picture.
 #
 # <packages> is a directory that eng/pipelines/runtimelab/create-sdk-packages.ps1 filled, with the package of the console.
@@ -123,6 +123,18 @@ fi
 # The consoles with sockets.
 if [[ "$rid" == wince ]]; then
     publish sockets eng/pipelines/runtimelab/smoke-test-console-sockets ConsoleSocketsTest
+    bash "$repo/eng/embedded/emulator/run.sh" "$os" "$program"
+
+    # https, with a server on this computer.
+    python3 "$repo/eng/embedded/emulator/tls-server.py" "$work/tls" &
+    server=$!
+    trap 'kill "$server"' EXIT
+    for _ in {1..60}; do [[ -f "$work/tls/ports.txt" ]] && break; kill -0 "$server"; sleep 1; done
+    app_source="$work/https-source"
+    cp -R "$repo/eng/pipelines/runtimelab/smoke-test-console-https" "$app_source"
+    cp "$work/tls/root.crt" "$app_source/root.pem"
+    cp "$work/tls/ports.txt" "$app_source"
+    publish https "${app_source#"$repo"/}" ConsoleHttpsTest
     bash "$repo/eng/embedded/emulator/run.sh" "$os" "$program"
 fi
 

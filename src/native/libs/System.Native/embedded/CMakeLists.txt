@@ -9,6 +9,7 @@ endif()
 # The platform has BSD sockets.
 if(HAVE_SOCKETS)
   target_sources(System.Native PRIVATE pal_networking.c)
+  include(mbedtls/mbedtls.cmake)
 endif()
 target_include_directories(System.Native PRIVATE
   ${CMAKE_CURRENT_BINARY_DIR}

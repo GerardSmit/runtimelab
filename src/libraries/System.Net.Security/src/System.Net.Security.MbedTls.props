@@ -1,0 +1,13 @@
+<Project>
+  <!-- NAOT-LLVM: TLS for the consoles, on Mbed TLS in System.Native (src/native/libs/System.Native/embedded/pal_tls.c).
+       It replaces OpenSSL in the Linux build. -->
+  <ItemGroup>
+    <Compile Include="System\Net\CertificateValidationPal.MbedTls.cs" />
+    <Compile Include="System\Net\Security\CipherSuitesPolicyPal.Android.cs" />
+    <Compile Include="System\Net\Security\Pal.Managed\SslProtocolsValidation.cs" />
+    <Compile Include="System\Net\Security\Pal.MbedTls\SafeDeleteSslContext.cs" />
+    <Compile Include="System\Net\Security\SslStreamCertificateContext.Android.cs" />
+    <Compile Include="System\Net\Security\SslStreamPal.MbedTls.cs" />
+    <Compile Include="System\Net\Security\StreamSizes.Unix.cs" />
+  </ItemGroup>
+</Project>

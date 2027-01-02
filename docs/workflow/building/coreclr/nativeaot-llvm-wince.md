@@ -104,16 +104,42 @@ Only what a program uses ends up in it. Measured with a release build:
 | --- | --- | --- |
 | `Console.WriteLine` only | 1.38 MB | |
 | A `TcpListener` and a `TcpClient` | 2.41 MB | 1.04 MB |
-| An `HttpClient`, and a `TcpListener` that answers it | 6.48 MB | 5.10 MB |
+| An `HttpClient`, and a `TcpListener` that answers it | 6.63 MB | 5.25 MB |
+| An `HttpClient` for `https` | 6.58 MB | 5.20 MB |
 
 After one request, the managed heap had 28 KB more in the second program and 150 KB more in the third. Windows CE up to version 5 gives a program 32 MB for its code, stacks and C memory together.
 
 What does not work:
 
-- IPv6, TLS (`https`), sockets of the file system (`AF_UNIX`) and `NetworkInterface`.
+- IPv6, sockets of the file system (`AF_UNIX`) and `NetworkInterface`.
 - The network interface that a datagram came from (`ReceiveMessageFrom`), and the times and the count of TCP keep-alive.
 
 `eng/pipelines/runtimelab/smoke-test-console-sockets` tests it on the device itself: blocking calls, timeouts, `Poll` and `Select`, 2.4 MB over four connections at once, a refused connection, UDP, cancellation, `Dns`, and `HttpClient`. It ran in the emulator only.
+
+## TLS
+
+`SslStream`, and with it `https` in `HttpClient`, uses [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 4.1, a branch with security fixes until March 2029. The build downloads a pinned release and compiles the parts for a client. The native side, `src/native/libs/System.Native/embedded/pal_tls.c`, works on buffers and knows nothing of sockets or of Windows CE. The managed side is in the `*.MbedTls.cs` files of `System.Net.Security` and `System.Security.Cryptography`, which the build takes with `-p:UseMbedTls=true`. `EMBEDDED_TLS=true` in the `env.sh` of a platform turns it on. The platform needs sockets and a secure random source, here `CeGenRandom`. If that source fails, so does the connection.
+
+What it costs:
+
+- **Code:** 0.14 MB in a program with `HttpClient`, also if it only uses `http`, because `HttpClient` refers to `SslStream`. A program without either does not change.
+- **Memory:** 34 KB of C memory for each connection, most of it for the largest record that a server may send.
+- **Time:** in instructions of an ARM920T, counted for the C code in an emulator:
+
+  | | TLS 1.3, RSA | TLS 1.2, RSA | TLS 1.3, ECDSA |
+  | --- | --- | --- | --- |
+  | Handshake | 25 million | 24 million | 39 million |
+  | Check of a chain of three RSA certificates | 9 million | 9 million | 9 million |
+  | 200 KB of data | 51 million | 50 million | 51 million |
+
+What does not work:
+
+- Servers (`AuthenticateAsServer`), certificates of the client, and resuming a session.
+- Private keys, the public key of a certificate as an object, PFX files and `X509Store`.
+- A check whether a certificate was revoked. A program that asks for it gets `RevocationStatusUnknown`, and the connection fails.
+- Certificates with name constraints marked as critical. They are refused.
+
+`eng/pipelines/runtimelab/smoke-test-console-https` tests it against `eng/embedded/emulator/tls-server.py`, a server on the same computer with certificates that the script makes. It connects with TLS 1.2 and 1.3, RSA and ECDSA, and sends and receives up to 200 KB. A wrong name, a certificate that has expired or is not valid yet, an unknown root, a false root with the name of the right one, a certificate for other use, and no list of trusted certificates all have to fail. It ran in the emulator only.
 
 ## Tests on a device
 

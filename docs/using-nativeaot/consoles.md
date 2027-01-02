@@ -151,7 +151,19 @@ For Pocket PC 2003, Windows Mobile and other devices with Windows CE 4.2 or late
 - **64-bit arguments:** pass a `long` or `ulong` to a function of Windows as two 32-bit arguments, the low half first. Windows CE can expect it in other registers than our code uses.
 - **Memory:** the GC takes up to 32 MB. The program, its stacks and the memory of C code share another 32 MB, the limit of Windows CE up to version 5.
 - **Windows functions:** C# calls them with `[DllImport("coredll.dll")]`. Some versions of Windows CE export them by number only, and then it needs that, such as `EntryPoint = "#535"` for `GetTickCount`. Windows CE does not align the stack for a function that it calls back, so it must not get the address of a C# function directly. For a window procedure, `wince.h` of the runtime package has a stub that aligns the stack. `wince_get_window_entry` returns its address, for the window class, and the stub calls your `[UnmanagedCallersOnly(EntryPoint = "wince_window_proc")]` function. Other callbacks have to be C code.
-- **Network:** `Socket`, `TcpClient`, `TcpListener`, `UdpClient`, `Dns` and `HttpClient` work over IPv4. Start the connection, such as Wi-Fi, on the device first. `https` does not work yet, and fails with "TLS (https) is not supported on this platform yet". A program that uses `HttpClient` is about 5 MB larger, and one with `TcpClient` 1 MB. This ran in an emulator only, not on a device. [Details](../workflow/building/coreclr/nativeaot-llvm-wince.md#sockets).
+- **Network:** `Socket`, `TcpClient`, `TcpListener`, `UdpClient`, `Dns` and `HttpClient` work over IPv4. Start the connection, such as Wi-Fi, on the device first. A program that uses `HttpClient` is about 5 MB larger, and one with `TcpClient` 1 MB. This ran in an emulator only, not on a device. [Details](../workflow/building/coreclr/nativeaot-llvm-wince.md#sockets).
+- **https:** works for clients, with TLS 1.2 and 1.3. The device has no list of trusted certificates that we can use, so the program brings its own, for example the root certificate of your server as a PEM file:
+
+  ```csharp
+  X509ChainPolicy policy = new() { TrustMode = X509ChainTrustMode.CustomRootTrust };
+  policy.CustomTrustStore.ImportFromPemFile("roots.pem");
+  using HttpClient client = new(new SocketsHttpHandler
+  {
+      SslOptions = new SslClientAuthenticationOptions { CertificateChainPolicy = policy }
+  });
+  ```
+
+  Without this, every certificate is refused. The clock of the device must be right, because certificates have dates: the error says so if that is the cause. [Details](../workflow/building/coreclr/nativeaot-llvm-wince.md#tls).
 - No icons or resources yet.
 - [Windows CE in detail](../workflow/building/coreclr/nativeaot-llvm-wince.md)
 

@@ -1,0 +1,16 @@
+<Project Sdk="GerardSmit.NativeAOT.LLVM/{VERSION}">
+
+  <!-- Talks to the servers of eng/embedded/emulator/tls-server.py, which writes the two resources. See
+       eng/embedded/test-console-app.sh. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="root.pem;ports.txt" LogicalName="%(Filename)" />
+  </ItemGroup>
+
+</Project>
