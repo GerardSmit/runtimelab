@@ -95,6 +95,11 @@ void __aeabi_unwind_cpp_pr0(void) { abort(); }
 void __aeabi_unwind_cpp_pr1(void) { abort(); }
 void __aeabi_unwind_cpp_pr2(void) { abort(); }
 
+intptr_t (*wince_get_window_entry(void))(HANDLE, uint32_t, uintptr_t, intptr_t)
+{
+    return wince_window_entry;
+}
+
 void wince_main(void* stack)
 {
     wince_tls_slot = ce_TlsCall(0, 0);

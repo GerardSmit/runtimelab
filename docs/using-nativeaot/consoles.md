@@ -147,7 +147,7 @@ For Pocket PC 2003, Windows Mobile and other devices with Windows CE 4.2 or late
   The file is in the folder of the program, unless the name starts with a slash, as in `/My Documents/log.txt`. Each run starts a new file. Every write goes to the storage at once, so the file also has the last lines of a program that crashed.
 - **Processor:** ARMv4T or later, such as the ARM920T and XScale. The StrongARM of the first Pocket PCs does not work.
 - **Memory:** the GC takes up to 32 MB. The program, its stacks and the memory of C code share another 32 MB, the limit of Windows CE up to version 5.
-- **Windows functions:** C# calls them with `[DllImport("coredll.dll")]`. Some versions of Windows CE export them by number only, and then it needs that, such as `EntryPoint = "#535"` for `GetTickCount`. A function that Windows calls back has to be C code, which aligns the stack first.
+- **Windows functions:** C# calls them with `[DllImport("coredll.dll")]`. Some versions of Windows CE export them by number only, and then it needs that, such as `EntryPoint = "#535"` for `GetTickCount`. Windows CE does not align the stack for a function that it calls back, so it must not get the address of a C# function directly. For a window procedure, `wince.h` of the runtime package has a stub that aligns the stack. `wince_get_window_entry` returns its address, for the window class, and the stub calls your `[UnmanagedCallersOnly(EntryPoint = "wince_window_proc")]` function. Other callbacks have to be C code.
 - No sockets, icons or resources yet.
 - [Windows CE in detail](../workflow/building/coreclr/nativeaot-llvm-wince.md)
 

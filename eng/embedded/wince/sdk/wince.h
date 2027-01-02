@@ -145,6 +145,8 @@ int ce_BitBlt(HANDLE dc, int x, int y, int width, int height, HANDLE source, int
 // The window procedure of the host, and the stub that aligns the stack and calls it, for ce_windowclass.procedure.
 intptr_t wince_window_proc(HANDLE window, uint32_t message, uintptr_t w, intptr_t l);
 intptr_t wince_window_entry(HANDLE window, uint32_t message, uintptr_t w, intptr_t l);
+// Returns the address of wince_window_entry, for C#, which can't take the address of a C function.
+intptr_t (*wince_get_window_entry(void))(HANDLE window, uint32_t message, uintptr_t w, intptr_t l);
 
 // What this library keeps for each thread. The thread pointer of the EABI points at a pointer to it, and the
 // thread locals follow.
