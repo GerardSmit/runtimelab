@@ -166,6 +166,9 @@ void Thread::InitializeShadowStack()
     size_t shadowStackGuardSize = SHADOW_STACK_GUARD_SIZE < maxReservedSize ? SHADOW_STACK_GUARD_SIZE : maxReservedSize;
     size_t nativeStackReserveSize = NATIVE_STACK_RESERVE_SIZE < nativeSize / 4 ? NATIVE_STACK_RESERVE_SIZE : nativeSize / 4;
     RhpShadowStackLimit = m_pShadowStackBottom + stackSize - shadowStackGuardSize;
+#ifdef FEATURE_WASM_COOPERATIVE_THREADS
+    m_pShadowStackLimit = RhpShadowStackLimit;
+#endif
     RhpNativeStackLimit = (uint8_t*)m_pStackLow + nativeStackReserveSize;
 #ifndef HOST_64BIT
     t_sufficientNativeStackLimit = (uint8_t*)RhpNativeStackLimit + nativeStackReserveSize;

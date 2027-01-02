@@ -174,6 +174,9 @@ struct RuntimeThreadLocals
 #ifdef FEATURE_WASM_MANAGED_THREADS
     uint64_t                m_processWideBarrierAck;                // NAOT-LLVM: see wasm/ProcessWideBarrier.cpp
 #endif // FEATURE_WASM_MANAGED_THREADS
+#ifdef FEATURE_WASM_COOPERATIVE_THREADS
+    void*                   m_pShadowStackLimit;                    // NAOT-LLVM: RhpShadowStackLimit while this thread runs
+#endif // FEATURE_WASM_COOPERATIVE_THREADS
 
 #ifdef FEATURE_GC_STRESS
     uint32_t                m_uRand;                                // current per-thread random number

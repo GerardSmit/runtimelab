@@ -22,6 +22,7 @@ public static class Program
     {
         TestMonitor();
         TestWaitingStacks();
+        TestStackLimits();
         TestFinalizers();
         TestExceptions();
         TestSpinning();
@@ -120,6 +121,53 @@ public static class Program
         }
         Check(good == Count, $"Only {good} threads found their values");
         Console.WriteLine("Objects and thread statics of waiting threads: OK");
+    }
+
+    // Each thread has its own stack limit, also when a thread that started later has its stack at a lower address.
+    private static void TestStackLimits()
+    {
+        using AutoResetEvent firstEnds = new AutoResetEvent(false);
+        using AutoResetEvent secondContinues = new AutoResetEvent(false);
+        using AutoResetEvent thirdEnds = new AutoResetEvent(false);
+        int depth = 0;
+        Thread first = new Thread(() => firstEnds.WaitOne());
+        Thread second = new Thread(() =>
+        {
+            secondContinues.WaitOne();
+            depth = Recurse(1000, "a", "b").Length;
+        });
+        first.Start();
+        second.Start();
+        firstEnds.Set();
+        first.Join();
+
+        // Takes the memory of the first one.
+        Thread third = new Thread(() =>
+        {
+            thirdEnds.WaitOne();
+            Recurse(1000, "c", "d");
+        });
+        third.Start();
+        Thread.Sleep(1);
+        secondContinues.Set();
+        second.Join();
+        thirdEnds.Set();
+        third.Join();
+        Check(depth == 1001, $"The recursion gave {depth}");
+        Console.WriteLine("Stack limits: OK");
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static string Recurse(int count, string left, string right)
+        {
+            if (count == 0)
+            {
+                return left;
+            }
+            string result = Recurse(count - 1, right, left);
+            GC.KeepAlive(left);
+            GC.KeepAlive(right);
+            return result + "x";
+        }
     }
 
     private static void TestFinalizers()

@@ -173,10 +173,19 @@ inline void VolatileStoreWithoutBarrier(PInvokeTransitionFrame** frameRef, PInvo
 #endif
 }
 
+#ifdef FEATURE_WASM_COOPERATIVE_THREADS
+#include "Llvm/ThreadLocal.h"
+extern "C" { extern void* LLVM_RUNTIME_WASM_GLOBAL RhpShadowStackLimit; } // See StackOverflow.cpp.
+#endif // FEATURE_WASM_COOPERATIVE_THREADS
+
 // NAOT-LLVM: enters cooperative mode before the caller checks the trap flag. Every path that does that
 // check goes through here, so the store is ordered before the check the same way on each of them.
 FORCEINLINE void Thread::EnterCooperativeModeForTrapCheck()
 {
+#ifdef FEATURE_WASM_COOPERATIVE_THREADS
+    // NAOT-LLVM: another thread may have run since this one left cooperative mode, which is the only time it can.
+    RhpShadowStackLimit = m_pShadowStackLimit;
+#endif // FEATURE_WASM_COOPERATIVE_THREADS
 #ifdef FEATURE_WASM_MANAGED_THREADS
     // NAOT-LLVM: this thread stores its mode and then reads the trap flag. The suspending thread sets the flag and then
     // reads the mode of this one ("ThreadStore::SuspendAllThreads"). One of the two must see what the other one stored,
