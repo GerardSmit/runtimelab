@@ -48,10 +48,10 @@
     <Compile Include="DevirtualizationTests.cs" />
     <!-- NAOT-LLVM: Check struct passing rules for targets unavailable on the test host. -->
     <Compile Include="LlvmNativeAbiTests.cs" />
-    <!-- NAOT-LLVM: Compile with the LLVM JIT of the build machine, which has to be built before. -->
-    <Compile Include="LlvmConsoleObjectTests.cs" />
+    <!-- NAOT-LLVM: Compile with the LLVM JIT of the build machine, which has to be built before. The job that runs test-intrinsics.ps1 has no JIT. -->
+    <Compile Include="LlvmConsoleObjectTests.cs" Condition="'$(LlvmIntrinsicTestDir)' == ''" />
     <Content Include="$(CoreCLRArtifactsPath)$(HostLibPrefix)clrjit_universal_llvm32_$(BuildArchitecture)$(HostLibSuffix);$(CoreCLRArtifactsPath)$(HostLibPrefix)jitinterface_$(BuildArchitecture)$(HostLibSuffix)"
-             Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+             Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="'$(LlvmIntrinsicTestDir)' == ''" />
     <!-- NAOT-LLVM: test-intrinsics.ps1 supplies the three target CoreLib assemblies. -->
     <Compile Include="LlvmIntrinsicTests.cs" Condition="'$(LlvmIntrinsicTestDir)' != ''" />
     <!-- NAOT-LLVM: Pin the WebAssembly signatures. -->
@@ -62,7 +62,6 @@
     <Compile Include="..\ILCompiler.Build.Tasks\MstatRelocator.cs" Link="Build.Tasks\MstatRelocator.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(LlvmIntrinsicTestDir)' != ''">
-    <Compile Include="..\..\Common\TypeSystem\IL\ILReader.cs" Link="ILReader.cs" />
     <Content Include="$(LlvmIntrinsicTestDir)/*.dll" Link="intrinsics/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
