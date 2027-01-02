@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -29,6 +30,7 @@ public static class Program
         TestCollecting();
         TestTimeouts();
         TestThreadPool();
+        TestGlobalization();
 
         Stopwatch watch = Stopwatch.StartNew();
         await Task.Delay(50);
@@ -286,6 +288,37 @@ public static class Program
         });
         Check(busy.Wait(10000), "The timer did not fire");
         Console.WriteLine("Timers of a busy thread pool: OK");
+    }
+
+    // ICU, whose libraries are built for this mode. The threads use its caches at the same time.
+    private static void TestGlobalization()
+    {
+        string? error = null;
+        Thread[] threads = Enumerable.Range(0, 4).Select(id => new Thread(() =>
+        {
+            CultureInfo german = CultureInfo.GetCultureInfo("de-DE");
+            CultureInfo.CurrentCulture = id % 2 == 0 ? german : CultureInfo.GetCultureInfo("fr-FR");
+            for (int i = 0; i < 20; i++)
+            {
+                string expected = id % 2 == 0 ? "1.234,5 Donnerstag" : "1\u202F234,5 jeudi";
+                string text = $"{1234.5:N1} {new DateTime(2026, 1, 1):dddd}";
+                Thread.Sleep(0);
+                if (text != expected)
+                {
+                    error = text;
+                }
+                if (string.Compare("\u00E4", "b", german, CompareOptions.None) >= 0 || "STRASSE".ToLower(german) != "strasse" ||
+                    german.CompareInfo.IndexOf("Gr\u00FC\u00DFe", "gru", CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreCase) != 0)
+                {
+                    error = "The comparison is wrong";
+                }
+            }
+        })).ToArray();
+        Array.ForEach(threads, thread => thread.Start());
+        Array.ForEach(threads, thread => thread.Join());
+        Check(error is null, $"Globalization: {error}");
+        Check("u\u0308".Normalize() == "\u00FC", "The normalization is wrong");
+        Console.WriteLine("Cultures: OK");
     }
 
     private static void MeasureSwitch()

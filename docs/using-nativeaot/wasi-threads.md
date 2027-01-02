@@ -17,7 +17,6 @@ Most of this page is about [wasi-threads](https://github.com/WebAssembly/wasi-th
 <PropertyGroup>
   <WasmEnableThreads>true</WasmEnableThreads>
   <WasiVersion>p3</WasiVersion>
-  <InvariantGlobalization>true</InvariantGlobalization>
 </PropertyGroup>
 ```
 
@@ -33,7 +32,6 @@ Each managed thread is a [cooperative thread](https://github.com/WebAssembly/com
 - **One thread waits for the host.** It gets the results of all async functions of WASI, and what awaits them runs on the thread pool. An async `Main` blocks its thread until the task completes, and timers have a thread of their own. `HttpClient`, sockets, name resolution and async imports and exports work as [without threads](compiling.md#webassembly-application-configuration). Here a thread can block too, so the synchronous methods of `Socket`, `TcpClient`, `UdpClient`, `NetworkStream` and `Dns` work, with their timeouts.
 - **Exports run on the thread pool.** An async export returns to the host while its method runs, so a method that blocks does not hold up other calls. This includes the requests of the [ASP.NET Core server](aspnetcore-server.md), where `app.Run()` can block as well. A synchronous export runs on the thread of the caller and can't wait: a blocking wait there throws `PlatformNotSupportedException`.
 - **Some socket options are missing.** An option that `wasi:sockets` 0.3 does not have fails with `SocketException`. Without threads, such a socket becomes one of preview 2.
-- **No ICU.** The prebuilt ICU libraries have another ABI, so the build stops without `InvariantGlobalization`.
 - **The runtime is a package of its own**, `runtime.multithread-p3.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM`, because each thread has its own stack pointer. Native libraries of the app need the target `wasm32-wasip3` too; `wasm-ld` rejects others.
 
 "Hello world" is 90 KB larger than on preview 3 without threads, and two threads that wake each other take about 3.5 µs for a round trip on wasmtime 52.0.1.

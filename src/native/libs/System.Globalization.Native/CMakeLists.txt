@@ -241,6 +241,13 @@ if((CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI) AND DEFINED CMAKE_ICU_DIR
         "${CMAKE_ICU_DIR}/lib/libicui18n.a"
         "${CMAKE_ICU_DIR}/lib/libicudata.a"
     )
+    # NAOT-LLVM: the ICU package has no libraries for the cooperative threads of WASI preview 3.
+    if (CLR_CMAKE_WASI_COOPERATIVE_THREADS)
+        list(FILTER ICU_DATA_AND_LIB_FILES EXCLUDE REGEX "\\.a$")
+        if (NOT CORERUN_LIBS_ONLY)
+            add_subdirectory(icu-wasi-p3)
+        endif()
+    endif()
     install(FILES ${ICU_DATA_AND_LIB_FILES} DESTINATION ${STATIC_LIB_DESTINATION} COMPONENT libs)
     if (NOT CORERUN_LIBS_ONLY)
         install(FILES ${ICU_DATA_AND_LIB_FILES} DESTINATION sharedFramework COMPONENT runtime)

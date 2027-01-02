@@ -768,7 +768,7 @@ elseif ($Test -eq "wasi-p3-threads-test")
     # HttpClient and sockets. The script starts the server and wasmtime.
     Test-Application "smoke-test-wasi-p3-http" "WasiPreview3Http" "smoke-test-wasi-p3-http/run.mjs" -PublishArgs "-p:WasmEnableThreads=true"
     Test-WasiAsyncExports -Threads
-    Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-wasmtime-p3.mjs" -Variant "-serve" -PublishArgs @("-p:WasiAspNetCoreServer=true", "-p:WasiVersion=p3", "-p:WasmEnableThreads=true", "-p:InvariantGlobalization=true")
+    Test-Application "smoke-test-aspnet-ssr" "AspNetSsrSmokeTest" "run-in-wasmtime-p3.mjs" -Variant "-serve" -PublishArgs @("-p:WasiAspNetCoreServer=true", "-p:WasiVersion=p3", "-p:WasmEnableThreads=true")
 }
 else
 {

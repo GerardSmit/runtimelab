@@ -9,7 +9,6 @@
     <SelfContained>true</SelfContained>
     <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
     <UseAppHost>false</UseAppHost>
-    <InvariantGlobalization>true</InvariantGlobalization>
 
     <WasiVersion>p3</WasiVersion>
     <WasmEnableThreads>true</WasmEnableThreads>
