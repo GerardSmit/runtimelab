@@ -1,0 +1,55 @@
+        /// <summary>
+        /// Runs the instructions that the loop in C leaves, from "state->Ip". Returns -1 to go on in C, and else what
+        /// that returns.
+        /// </summary>
+        private static int LoopSlow(LoopState* state)
+        {
+            InterpMethod method = Fast.Methods[state->Method->Id];
+            int* ip = state->Ip;
+            byte* fp = state->Fp, limit = state->Limit;
+            bool isFirst = true;
+            while (true)
+            {
+@TOP@                switch ((Op)(*ip))
+                {
+                    case Op.LdHostStatic: LoadHostStatic((InterpField)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
+                    case Op.StHostStatic: StoreHostStatic((InterpField)method.Data[ip[1]], fp + ip[2]); ip += 3; continue;
+                    case Op.CallVirt: CallVirtual(Unsafe.As<InterpMethod>(method.Data[ip[2]]), fp + ip[1], limit); ip += 4; continue;
+                    case Op.CallHost: CallHost(Unsafe.As<HostMethod>(method.Data[ip[2]]), fp + ip[1], 0); ip += 3; continue;
+                    case Op.CallHostVirt: CallHostVirtual(Unsafe.As<HostMethod>(method.Data[ip[2]]), fp + ip[1], limit); ip += 4; continue;
+                    case Op.CallHostConstrained: CallHostConstrained((HostMethod)method.Data[ip[2]], (InterpType)method.Data[ip[3]], fp + ip[1], limit); ip += 9; continue;
+                    case Op.CallDelegate: CallDelegate(method.Data[ip[2]], fp + ip[1], limit); ip += 5; continue;
+                    case Op.NewString: NewString((HostMethod)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
+                    case Op.NewDelegate: Unsafe.AsRef<object>(fp + ip[1]) = CreateDelegate((InterpType)method.Data[ip[2]], method.Data[ip[3]], Unsafe.AsRef<object>(fp + ip[1])); ip += 4; continue;
+                    case Op.Box: Unsafe.AsRef<object>(fp + ip[1]) = Box((InterpType)method.Data[ip[3]], fp + ip[2]); ip += 9; continue;
+                    case Op.Unbox: *(byte**)(fp + ip[1]) = Unbox((InterpType)method.Data[ip[3]], fp + ip[2]); ip += 6; continue;
+                    case Op.UnboxAny: UnboxAny((InterpType)method.Data[ip[3]], fp + ip[2], fp + ip[1]); ip += 10; continue;
+                    case Op.IsInst:
+                    {
+                        object o = Unsafe.AsRef<object>(fp + ip[2]);
+                        Unsafe.AsRef<object>(fp + ip[1]) = o != null && IsInstance(o, (InterpType)method.Data[ip[3]]) ? o : null;
+                        ip += 6;
+                        continue;
+                    }
+                    case Op.CastClass:
+                    {
+                        object o = Unsafe.AsRef<object>(fp + ip[2]);
+                        if (o != null && !IsInstance(o, (InterpType)method.Data[ip[3]]))
+                            ThrowInvalidCast(o, (InterpType)method.Data[ip[3]]);
+                        Unsafe.AsRef<object>(fp + ip[1]) = o;
+                        ip += 6;
+                        continue;
+                    }
+                    case Op.InitClass: Unsafe.As<InterpType>(method.Data[ip[1]]).RunCctor(); ip += 4; continue;
+                    case Op.ArrayCall: NewMultiArray((ArrayMethod)method.Data[ip[2]], fp + ip[1]); ip += 6; continue;
+                    case Op.StElemRef: Unsafe.AsRef<object[]>(fp + ip[1])[*(int*)(fp + ip[2])] = Unsafe.AsRef<object>(fp + ip[3]); ip += 4; continue;
+                    case Op.Throw: throw Unsafe.AsRef<Exception>(fp + ip[1]) ?? new NullReferenceException();
+                    case Op.Rethrow: System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(Unsafe.AsRef<Exception>(fp + ip[1])); continue;
+                    case Op.CallAsync: ((AsyncCall)method.Data[ip[2]]).Invoke(fp + ip[1], limit); ip += 3; continue;
+                    case Op.CallPointer: CallPointer((PointerSignature)method.Data[ip[2]], fp + ip[1], limit); ip += 4; continue;
+                    case Op.LdHostStaticA: LoadHostStaticAddress((InterpField)method.Data[ip[2]], fp + ip[1]); ip += 3; continue;
+                    case Op.Fail: throw Fail((Exception)method.Data[ip[1]]);
+                    default: throw new InvalidProgramException();
+                }
+            }
+        }

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- For the tests: the loop in C# and both kinds in C, instead of only the fastest for the target. -->
+    <DefineConstants Condition="'$(AllLoops)' == 'true'">$(DefineConstants);ALL_LOOPS</DefineConstants>
+    <IsTrimmable>true</IsTrimmable>
+    <NoWarn>$(NoWarn);IL2026;IL2055;IL2057;IL2060;IL2070;IL2072;IL2075;IL2065;IL2080;IL3050;CS8500;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../access/Access.ilproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,55 @@
+<Project Sdk="GerardSmit.NativeAOT.LLVM/11.0.1-llvm.7">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <NoWarn>$(NoWarn);IL2026;IL3050;IL2104;IL3053;IL2057</NoWarn>
+    <!-- Test: the tests. For the size: Hello (no interpreter), Referenced (the same with a reference to it), Small (one
+         call of interpreted code), Framework (the same, with the methods of Keep.xml for plugins). -->
+    <Variant Condition="'$(Variant)' == ''">Test</Variant>
+    <AllLoops Condition="'$(Variant)' == 'Test'">true</AllLoops>
+    <WithInterpreter Condition="'$(Variant)' != 'Hello' and '$(Variant)' != 'Referenced'">true</WithInterpreter>
+    <DefineConstants Condition="'$(WithInterpreter)' != 'true'">$(DefineConstants);HELLO</DefineConstants>
+    <DefineConstants Condition="'$(Variant)' == 'Small' or '$(Variant)' == 'Framework'">$(DefineConstants);SMALL</DefineConstants>
+    <DefineConstants Condition="'$(WasmEnableThreads)' == 'true' or !$(RuntimeIdentifier.EndsWith('-wasm'))">$(DefineConstants);THREADS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Contracts/Contracts.csproj" />
+    <ProjectReference Include="../../src/NativeAot.Interpreter.csproj" AdditionalProperties="AllLoops=$(AllLoops)" Condition="'$(Variant)' != 'Hello'" />
+    <ProjectReference Include="../Plugin/Plugin.csproj" ReferenceOutputAssembly="false" OutputItemType="PluginImage" Condition="'$(WithInterpreter)' == 'true'" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Variant)' == 'Test'">
+    <Compile Include="../Plugin/Random.g.cs" />
+  </ItemGroup>
+  <PropertyGroup>
+    <LoopTarget Condition="'$(RuntimeIdentifier)' == 'wasi-wasm'">wasi</LoopTarget>
+    <LoopTarget Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">browser</LoopTarget>
+    <LoopTarget Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(WasmEnableThreads)' == 'true'">threads</LoopTarget>
+    <LoopTarget Condition="'$(RuntimeIdentifier)' == 'win-x64'">x64</LoopTarget>
+    <LoopTarget Condition="'$(AllLoops)' == 'true'">$(LoopTarget)-all</LoopTarget>
+    <LoopExt>.o</LoopExt>
+    <LoopExt Condition="'$(RuntimeIdentifier)' == 'win-x64'">.obj</LoopExt>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(WithInterpreter)' == 'true'">
+    <DirectPInvoke Include="interploop" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/interploop$(LoopExt)" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/translate$(LoopExt)" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/metadata$(LoopExt)" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/types$(LoopExt)" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/signatures$(LoopExt)" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)../../native/obj/$(LoopTarget)/members$(LoopExt)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Variant)' == 'Test'">
+    <ProjectReference Include="../../library/NativeAot.Interpreter.Library.csproj" ReferenceOutputAssembly="false" OutputItemType="LibraryImage" />
+  </ItemGroup>
+  <!-- The test carries the plugin as a resource: the compiler never looks into it. -->
+  <Target Name="EmbedPlugin" AfterTargets="ResolveProjectReferences" Condition="'$(WithInterpreter)' == 'true'">
+    <ItemGroup>
+      <EmbeddedResource Include="@(PluginImage)" LogicalName="plugin" />
+      <EmbeddedResource Include="@(LibraryImage)" LogicalName="library" />
+      <IlcArg Include="@(PluginImage->'--plugin:%(FullPath)');@(LibraryImage->'--plugin:%(FullPath)')" />
+    </ItemGroup>
+  </Target>
+</Project>

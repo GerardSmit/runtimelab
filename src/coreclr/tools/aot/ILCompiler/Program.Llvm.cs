@@ -93,6 +93,24 @@ namespace ILCompiler
             return MetadataManagerOptions.OmitTypeLoaderLookups;
         }
 
+        private PluginRootProvider _pluginRoots;
+
+        // For assemblies that are loaded at run time. They run in the interpreter, which needs a GC that scans the
+        // stack conservatively.
+        private void AddPluginRoots(CompilerTypeSystemContext context, List<ICompilationRootProvider> compilationRoots)
+        {
+            string[] plugins = Get(_command.Plugins), api = Get(_command.PluginApi);
+            if (plugins.Length == 0 && api.Length == 0)
+                return;
+            if (!context.Target.IsLlvmCodegen)
+                throw new CommandLineException("--plugin and --pluginapi need the LLVM code generator.");
+
+            _pluginRoots = new PluginRootProvider(context, plugins, api, context.InputFilePaths.Values);
+            compilationRoots.Add(_pluginRoots);
+        }
+
+        private DevirtualizationManager AllowPlugins(DevirtualizationManager manager) => _pluginRoots?.Extend(manager) ?? manager;
+
         private static void AddInternalLlvmFeatureSwitches(CompilerTypeSystemContext context, Dictionary<string, bool> featureSwitches)
         {
             if (!context.Target.IsLlvmCodegen)
@@ -131,8 +149,15 @@ namespace ILCompiler
         public Option<uint> WasmGlobalBase { get; } =
             new("--wasm-global-base") { Description = "WASM global base value" };
 
+        public Option<string[]> Plugins { get; } =
+            new("--plugin") { DefaultValueFactory = _ => System.Array.Empty<string>(), Description = "Assembly that the app loads at run time: keep what it uses" };
+        public Option<string[]> PluginApi { get; } =
+            new("--pluginapi") { DefaultValueFactory = _ => System.Array.Empty<string>(), Description = "Name of an assembly of the app whose public API assemblies loaded at run time can use" };
+
         private void InitializeLlvmOptions()
         {
+            Options.Add(Plugins);
+            Options.Add(PluginApi);
             Options.Add(LlvmMethodLevelVirtualUnwindModel);
             Options.Add(WasmGlobalBase);
         }

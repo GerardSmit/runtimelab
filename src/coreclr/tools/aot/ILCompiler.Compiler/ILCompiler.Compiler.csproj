@@ -560,6 +560,7 @@
     <Compile Include="Compiler\SubstitutedILProvider.cs" />
     <Compile Include="Compiler\SubstitutionProvider.cs" />
     <Compile Include="Compiler\SubstitutionProvider.ResourceKeys.cs" /> <!-- NAOT-LLVM -->
+    <Compile Include="Compiler\PluginRootProvider.cs" /> <!-- NAOT-LLVM -->
     <Compile Include="Compiler\GenericRootProvider.cs" />
     <Compile Include="Compiler\HardwareIntrinsicHelpers.Aot.cs" />
     <Compile Include="Compiler\HardwareIntrinsicILProvider.cs" />
