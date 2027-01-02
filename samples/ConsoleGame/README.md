@@ -16,8 +16,9 @@ The other names are `3ds`, `gamecube`, `wii`, `wiiu`, `psp`, `vita` and `wince`.
 | `Screen.cs`, `Screen.Console.cs` | The functions to draw with, and how they call C |
 | `Screen.Text.cs` | The same functions for the PC |
 | `native/screen.h` | The C side of these functions |
-| `native/main.c` | The start of the program on every console |
 | `native/<console>.c` | The functions for one console |
+
+The project is a `WinExe`, so the SDK starts `Main` without opening a text console, and the game draws on the screen itself.
 
 The left and right buttons move the paddle. Start ends the game, except on the Wii (HOME on the remote, or Reset), and the Wii U and PSP (the HOME menu). On Windows CE, OK in the title bar ends it.
 
