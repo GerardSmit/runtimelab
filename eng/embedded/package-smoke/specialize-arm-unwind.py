@@ -54,7 +54,7 @@ def prepare(path, target, readelf):
     if image[:6] != b"\x7fELF\x01\x01" or image[16:20] != b"\x02\x00\x28\x00":
         raise ValueError("expected little-endian ARM ELF32 executable")
     link_map = path.with_suffix(".map").read_text(errors="replace")
-    member = re.search(r"^ \.text +(0x[0-9a-f]+) +(0x[0-9a-f]+) .*/libgcc\.a\(libunwind\.o\)$",
+    member = re.search(r"^ \.text +(0x[0-9a-f]+) +(0x[0-9a-f]+) .*[/\\]libgcc\.a\(libunwind\.o\)$",
                        link_map, re.MULTILINE)
     if not member:
         return  # No libgcc unwind object. Validation still checks the image.
