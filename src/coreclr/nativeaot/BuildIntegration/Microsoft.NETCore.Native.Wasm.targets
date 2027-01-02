@@ -110,9 +110,6 @@ The .NET Foundation licenses this file to you under the MIT license.
            Text="WasiVersion must be 'p1', 'p2' or 'p3'." />
     <Error Condition="'$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' == 'p2'"
            Text="WasmEnableThreads needs WasiVersion=p1 (wasi-threads) or WasiVersion=p3 (cooperative threads)." />
-    <!-- TODO-LLVM: the prebuilt ICU libraries have the ABI of preview 2; remove once there is a build of them for preview 3. See issue #915. -->
-    <Error Condition="'$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' == 'p3' and '$(InvariantGlobalization)' != 'true'"
-           Text="WasmEnableThreads with WasiVersion=p3 needs InvariantGlobalization=true: there are no ICU libraries for it yet." />
 
     <!-- The versions are compared by their major number: "35", "35.0" and "35.0+m" are the same choice. -->
     <PropertyGroup>

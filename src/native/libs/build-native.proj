@@ -41,6 +41,8 @@
                               $(_IcuDir)/lib/libicui18n.a;
                               $(_IcuDir)/lib/libicudata.a;
                               $(_IcuDir)/lib/*.dat" />
+      <!-- NAOT-LLVM: the native build makes these libraries for the cooperative threads of WASI preview 3. -->
+      <_IcuArtifacts Remove="$(_IcuDir)/lib/*.a" Condition="'$(WasmEnableThreads)' == 'true' and '$(TargetsWasi)' == 'true' and '$(WasiVersion)' == 'p3'" />
     </ItemGroup>
 
     <Copy SourceFiles="@(_IcuArtifacts)" DestinationFolder="$([MSBuild]::NormalizeDirectory('$(ArtifactsBinDir)', 'native', '$(_BuildNativeOutConfig)'))" SkipUnchangedFiles="true" />
