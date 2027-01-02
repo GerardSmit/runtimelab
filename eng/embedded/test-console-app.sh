@@ -105,6 +105,20 @@ if [[ -f "$repo/eng/embedded/emulator/$os.sh" ]]; then
     bash "$repo/eng/embedded/emulator/run.sh" "$os" "$program"
 fi
 
+if [[ "$rid" == wince ]]; then
+    publish vfp "$test_app" ConsoleSmokeTest -p:IlcInstructionSet=vfp2
+    for app in app vfp; do
+        # Main divides two numbers.
+        divisions="$(arm-none-eabi-objdump -d "$work/$app/obj/Release/net11.0/$rid/native/app.elf" | grep -c 'vdiv\.f64' || true)"
+        echo "$divisions VFP divisions in $app"
+        if [[ $app == app && $divisions != 0 || $app == vfp && $divisions == 0 ]]; then exit 1; fi
+    done
+    bash "$repo/eng/embedded/emulator/run.sh" "$os" "$program"
+    # Any other value has to stop the build.
+    rejected="$(cd "$work/vfp" && "${dotnet[@]}" publish -r "$rid" -p:IlcInstructionSet=armv6 2>&1 || true)"
+    if [[ "$rejected" != *"error NAOTLLVM034"* ]]; then echo "$rejected" >&2; exit 1; fi
+fi
+
 publish game samples/ConsoleGame ConsoleGame
 if [[ -f "$repo/eng/embedded/emulator/$os.sh" ]]; then
     bash "$repo/eng/embedded/emulator/test-picture.sh" "$os" "$program" "$work/pictures"

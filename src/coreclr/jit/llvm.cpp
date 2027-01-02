@@ -1193,7 +1193,7 @@ static std::string WriteModuleOutput(Module& module, StringRef path)
         std::string error = EmitConsoleObject(module, bitCodeStream, JitConfig.LlvmConsoleOz() != 0,
                                               JitConfig.LlvmNdsThumb() != 0, JitConfig.LlvmPpcDisableCrBits() != 0,
                                               JitConfig.LlvmHorizonThumb() != 0, JitConfig.LlvmConsoleMergeFunctions() != 0,
-                                              JitConfig.LlvmMovableCode() != 0);
+                                              JitConfig.LlvmMovableCode() != 0, JitConfig.LlvmWinceVfp() != 0);
         if (!error.empty())
             return error;
     }

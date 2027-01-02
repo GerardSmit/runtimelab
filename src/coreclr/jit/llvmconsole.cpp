@@ -317,7 +317,7 @@ static void InitializeConsoleTargets()
 
 std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& output, bool optimizeSize,
                               bool ndsThumb, bool disableCrBits, bool horizonThumb, bool mergeFunctions,
-                              bool movableCode)
+                              bool movableCode, bool winceVfp)
 {
 #ifndef FEATURE_LLVM_CONSOLE_OBJECTS
     return "Native console output requires an LLVM32 JIT built with the requested target backend";
@@ -352,7 +352,14 @@ std::string EmitConsoleObject(llvm::Module& module, llvm::raw_pwrite_stream& out
             // Windows CE also runs on ARMv4T processors.
             cpu = triple.getSubArch() == llvm::Triple::ARMSubArch_v4t ? "arm920t" : "arm946e-s";
             features = ndsThumb ? "+thumb-mode,+soft-float,+strict-align,-neon" : "+soft-float,+strict-align,-neon";
+            // This only sets the calling convention, so code that uses VFP can call the C library and the runtime.
             options.FloatABIType = llvm::FloatABI::Soft;
+            if (winceVfp)
+            {
+                // Not an ARMv6 processor: its atomic instructions would not respect the lock of those in the runtime.
+                cpu = "arm926ej-s";
+                features = "+vfp2,+strict-align,-neon";
+            }
             break;
         case ConsoleCpu::Arm11:
             cpu = "mpcore";
