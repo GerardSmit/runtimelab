@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
@@ -188,7 +189,7 @@ namespace System.Net.Sockets
                 throw new InvalidOperationException(SR.net_stopped);
             }
 
-            if (OperatingSystem.IsWasi() && _serverSocket!.Blocking) throw new PlatformNotSupportedException("Only use with Socket.Blocking=false on WASI");
+            if (OperatingSystem.IsWasi() && !RuntimeFeature.IsMultithreadingSupported && _serverSocket!.Blocking) throw new PlatformNotSupportedException("Only use with Socket.Blocking=false on WASI"); // NAOT-LLVM: not with threads.
 
             return _serverSocket!.Accept();
         }
@@ -200,7 +201,7 @@ namespace System.Net.Sockets
                 throw new InvalidOperationException(SR.net_stopped);
             }
 
-            if (OperatingSystem.IsWasi() && _serverSocket!.Blocking) throw new PlatformNotSupportedException("Only use with Socket.Blocking=false on WASI");
+            if (OperatingSystem.IsWasi() && !RuntimeFeature.IsMultithreadingSupported && _serverSocket!.Blocking) throw new PlatformNotSupportedException("Only use with Socket.Blocking=false on WASI"); // NAOT-LLVM: not with threads.
 
             Socket acceptedSocket = _serverSocket!.Accept();
             return new TcpClient(acceptedSocket);

@@ -102,10 +102,18 @@ namespace System.Net.Sockets
 
         private async Task ReceiveDatagramAsync(Task call, nint result)
         {
+#if FEATURE_WASM_COOPERATIVE_THREADS
+            CancellationTokenSource? receive = _receive;
+#endif
             await call.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             OnDatagram(call, result);
             // StopReceiving clears the field before it cancels.
-            if (_read is not null && call.IsCompletedSuccessfully)
+            if (_read is not null && call.IsCompletedSuccessfully
+#if FEATURE_WASM_COOPERATIVE_THREADS
+                // Another receive may have started since.
+                && _receive == receive
+#endif
+                )
             {
                 _read = null;
                 Signal(Interop.Sys.SocketEvents.Read);

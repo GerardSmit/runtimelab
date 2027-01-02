@@ -310,6 +310,11 @@
              Link="Common\System\Net\Sockets\SocketExceptionFactory.Unix.cs" />
   </ItemGroup>
 
+  <!-- NAOT-LLVM: an application for WASI preview 3 with threads. -->
+  <PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'wasi' and '$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' == 'p3'">
+    <DefineConstants>$(DefineConstants);FEATURE_WASM_COOPERATIVE_THREADS</DefineConstants>
+  </PropertyGroup>
+
   <!-- NAOT-LLVM: TCP sockets on wasi:sockets 0.3 on WASI preview 3 (WasiVersion=p3). The first file takes the place
        of the socket functions of "Interop.Sys" in Common, and calls the native ones elsewhere. -->
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'wasi'">

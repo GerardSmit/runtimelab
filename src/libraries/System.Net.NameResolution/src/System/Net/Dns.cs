@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Runtime.Versioning;
@@ -151,7 +152,7 @@ namespace System.Net
 
         public static Task<IPHostEntry> GetHostEntryAsync(IPAddress address)
         {
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO https://github.com/dotnet/runtime/issues/137564
+            if (OperatingSystem.IsWasi() && !RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException(); // NAOT-LLVM: not with threads. TODO https://github.com/dotnet/runtime/issues/137564
 
             ArgumentNullException.ThrowIfNull(address);
 
@@ -162,7 +163,7 @@ namespace System.Net
             }
 
             return RunAsync(static (s, activity) => {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO https://github.com/dotnet/runtime/issues/137564
+                if (OperatingSystem.IsWasi() && !RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException(); // NAOT-LLVM: not with threads. TODO https://github.com/dotnet/runtime/issues/137564
 
                 IPHostEntry ipHostEntry = GetHostEntryCore((IPAddress)s, AddressFamily.Unspecified, activity);
                 if (NetEventSource.Log.IsEnabled()) NetEventSource.Info((IPAddress)s, $"{ipHostEntry} with {ipHostEntry.AddressList.Length} entries");
@@ -285,7 +286,7 @@ namespace System.Net
         [Obsolete("GetHostByAddress has been deprecated. Use GetHostEntry instead.")]
         public static IPHostEntry GetHostByAddress(string address)
         {
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO https://github.com/dotnet/runtime/issues/137564
+            if (OperatingSystem.IsWasi() && !RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException(); // NAOT-LLVM: not with threads. TODO https://github.com/dotnet/runtime/issues/137564
 
             ArgumentNullException.ThrowIfNull(address);
 
@@ -298,7 +299,7 @@ namespace System.Net
         [Obsolete("GetHostByAddress has been deprecated. Use GetHostEntry instead.")]
         public static IPHostEntry GetHostByAddress(IPAddress address)
         {
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO https://github.com/dotnet/runtime/issues/137564
+            if (OperatingSystem.IsWasi() && !RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException(); // NAOT-LLVM: not with threads. TODO https://github.com/dotnet/runtime/issues/137564
 
             ArgumentNullException.ThrowIfNull(address);
 
@@ -580,7 +581,7 @@ namespace System.Net
         // Does internal IPAddress reverse and then forward lookups (for Legacy and current public methods).
         private static object GetHostEntryOrAddressesCore(IPAddress address, bool justAddresses, AddressFamily addressFamily, NameResolutionActivity? activityOrDefault = default)
         {
-            if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO https://github.com/dotnet/runtime/issues/137564
+            if (OperatingSystem.IsWasi() && !RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException(); // NAOT-LLVM: not with threads. TODO https://github.com/dotnet/runtime/issues/137564
 
             // Try to get the data for the host from its address.
             // We need to call getnameinfo first, because getaddrinfo w/ the ipaddress string

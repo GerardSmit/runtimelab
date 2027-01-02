@@ -42,8 +42,18 @@ namespace System.Net.Sockets
 
         // The operations run in a work item: the completion that calls this is in the middle of the event loop. A closure and
         // not a tuple as the state: the equality of a tuple would link the type loader into the application.
-        internal static void QueueEvents(SocketAsyncContext context, Interop.Sys.SocketEvents events) =>
+        internal static void QueueEvents(SocketAsyncContext context, Interop.Sys.SocketEvents events)
+        {
+#if FEATURE_WASM_COOPERATIVE_THREADS
+            // The code that gets the result of a receive can block, which must not hold up a send.
+            if (events == (Interop.Sys.SocketEvents.Read | Interop.Sys.SocketEvents.Write))
+            {
+                QueueEvents(context, Interop.Sys.SocketEvents.Write);
+                events = Interop.Sys.SocketEvents.Read;
+            }
+#endif
             ThreadPool.UnsafeQueueUserWorkItem(_ => HandleEvents(context, events), null);
+        }
 
         public static void UnregisterSocket(SocketAsyncContext context)
         {

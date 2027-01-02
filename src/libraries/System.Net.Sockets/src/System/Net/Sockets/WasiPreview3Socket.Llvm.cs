@@ -212,7 +212,14 @@ namespace System.Net.Sockets
 
         // Whether the socket can still move to the C library. A UDP socket that has sent from a port of the host cannot: the
         // other socket would have another port.
+#if FEATURE_WASM_COOPERATIVE_THREADS
+        // The C library has sockets of preview 3 too then, without pollables.
+#pragma warning disable CA1822 // Not static
+        internal bool CanMoveToCLibrary => false;
+#pragma warning restore CA1822
+#else
         internal bool CanMoveToCLibrary => _state == State.Bound || _state == State.Created && !_hasLocalAddress;
+#endif
 
         // TODO-LLVM: for the options that the preview 3 path lacks; remove once it has them. See issue #774.
         // The socket becomes one of the C library, with the options and the address that it has. The handle of the
@@ -484,6 +491,15 @@ namespace System.Net.Sockets
 
         private void Signal(Interop.Sys.SocketEvents events)
         {
+#if FEATURE_WASM_COOPERATIVE_THREADS
+            if (s_pollers != 0)
+            {
+                lock (s_pollLock)
+                {
+                    Monitor.PulseAll(s_pollLock);
+                }
+            }
+#endif
             if (_context is not null && !_closed)
             {
                 SocketAsyncEngine.QueueEvents(_context, events);
@@ -1219,6 +1235,51 @@ namespace System.Net.Sockets
             return events;
         }
 
+#if FEATURE_WASM_COOPERATIVE_THREADS
+        // The threads that wait in Poll. Each change of a socket wakes them all.
+        private static int s_pollers;
+        private static readonly object s_pollLock = new();
+
+        internal static Interop.Error Poll(Interop.PollEvent* events, uint count, int timeout, uint* triggered)
+        {
+            Interop.Error error = PollOnce(events, count, triggered);
+            if (timeout == 0 || *triggered != 0 || error != Interop.Error.SUCCESS)
+            {
+                return error;
+            }
+
+            long deadline = Environment.TickCount64 + timeout;
+            lock (s_pollLock)
+            {
+                s_pollers++;
+                try
+                {
+                    while (true)
+                    {
+                        error = PollOnce(events, count, triggered);
+                        if (*triggered != 0 || error != Interop.Error.SUCCESS)
+                        {
+                            return error;
+                        }
+
+                        long remaining = timeout < 0 ? Timeout.Infinite : deadline - Environment.TickCount64;
+                        if (timeout > 0 && remaining <= 0)
+                        {
+                            return error;
+                        }
+                        Monitor.Wait(s_pollLock, (int)remaining);
+                    }
+                }
+                finally
+                {
+                    s_pollers--;
+                }
+            }
+        }
+        private static Interop.Error PollOnce(Interop.PollEvent* events, uint count, uint* triggered)
+        {
+            *triggered = 0;
+#else
         // poll() over descriptors of both kinds. Socket and SocketPal only ask what is ready now: a wait would need another
         // thread, so Socket.Poll and Socket.Select take no timeout on single-threaded WASI.
         internal static Interop.Error Poll(Interop.PollEvent* events, uint count, int timeout, uint* triggered)
@@ -1228,6 +1289,7 @@ namespace System.Net.Sockets
             {
                 return Interop.Error.ENOTSUP;
             }
+#endif
 
             for (uint i = 0; i < count; i++)
             {
