@@ -121,7 +121,7 @@ if [[ "$rid" == wince ]]; then
 fi
 
 # The consoles with sockets.
-if [[ "$rid" == wince || "$rid" == 3ds ]]; then
+if [[ "$rid" == wince || "$rid" == 3ds || "$rid" == wiiu ]]; then
     publish sockets eng/pipelines/runtimelab/smoke-test-console-sockets ConsoleSocketsTest
     bash "$repo/eng/embedded/emulator/run.sh" "$os" "$program"
 fi

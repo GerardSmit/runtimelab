@@ -15,6 +15,12 @@ namespace System.Diagnostics
 
         public unsafe RandomNumberGenerator()
         {
+#if NET // NAOT-LLVM: Guid.NewGuid throws on a console without a secure random source, and these numbers need none.
+            _s0 = (ulong)Random.Shared.NextInt64(1, long.MaxValue);
+            _s1 = (ulong)Random.Shared.NextInt64(long.MinValue, long.MaxValue);
+            _s2 = (ulong)Random.Shared.NextInt64(long.MinValue, long.MaxValue);
+            _s3 = (ulong)Random.Shared.NextInt64(long.MinValue, long.MaxValue);
+#else
             do
             {
                 Guid g1 = Guid.NewGuid();
@@ -35,6 +41,7 @@ namespace System.Diagnostics
                 _s3 = (_s3 & 0xFFFFFFFFFFFFFF3F) | (_s2 & 0x00000000000000C0);
             }
             while ((_s0 | _s1 | _s2 | _s3) == 0);
+#endif
         }
 
         private static ulong Rol64(ulong x, int k) => (x << k) | (x >> (64 - k));

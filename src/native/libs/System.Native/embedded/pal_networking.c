@@ -40,6 +40,10 @@ static int ConvertSocketError(int value) { return value; }
 #define SOCKET_CALLS_MUST_NOT_BLOCK 0
 #endif
 
+#ifndef FIONREAD_MAY_DO_NOTHING
+#define FIONREAD_MAY_DO_NOTHING 0
+#endif
+
 // What the headers of an SDK can lack. The platform does not support it then.
 #ifndef SOCK_RAW
 #define SOCK_RAW -1
@@ -134,7 +138,7 @@ static int Poll(struct pollfd* polled, nfds_t count, int milliseconds)
             milliseconds -= pause;
         }
         struct timespec time = {0, pause * 1000000};
-        nanosleep(&time, NULL);
+        nanosleep(&time, &time); // WUT writes the rest without a check for null.
     }
 }
 
@@ -229,7 +233,7 @@ static int PollLoop(struct pollfd* polled, nfds_t watched)
     if (ready < 0)
     {
         struct timespec time = {0, 10000000};
-        nanosleep(&time, NULL);
+        nanosleep(&time, &time); // WUT writes the rest without a check for null.
     }
 
     pthread_mutex_lock(&lock);
@@ -1405,18 +1409,22 @@ int32_t SystemNative_GetBytesAvailable(intptr_t socket, int32_t* available)
     int value = 0;
     int result = ioctl((int)socket, FIONREAD, &value);
     *available = value;
-    return ErrorOf(result);
-#else
+    if (result != 0 || value != 0 || !FIONREAD_MAY_DO_NOTHING)
+    {
+        return ErrorOf(result);
+    }
+#endif
+#if !defined(FIONREAD) || FIONREAD_MAY_DO_NOTHING
     // At most the size of this buffer.
     char buffer[1024];
     struct pollfd polled = {.fd = (int)socket, .events = POLLIN};
-    int result = poll(&polled, 1, 0);
-    if (result > 0)
+    int peeked = poll(&polled, 1, 0);
+    if (peeked > 0)
     {
-        result = (int)recv((int)socket, buffer, sizeof(buffer), MSG_PEEK);
+        peeked = (int)recv((int)socket, buffer, sizeof(buffer), MSG_PEEK);
     }
-    *available = result > 0 ? result : 0;
-    return ErrorOf(result);
+    *available = peeked > 0 ? peeked : 0;
+    return ErrorOf(peeked);
 #endif
 }
 

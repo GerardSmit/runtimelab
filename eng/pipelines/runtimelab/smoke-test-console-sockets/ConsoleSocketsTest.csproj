@@ -6,6 +6,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <DefineConstants Condition="'$(RuntimeIdentifier)' == 'wiiu'">$(DefineConstants);WIIU</DefineConstants>
   </PropertyGroup>
 
 </Project>

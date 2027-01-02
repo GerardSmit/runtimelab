@@ -15,7 +15,11 @@ using System.Text;
     (nameof(Timeouts), () => { Timeouts(); return Task.CompletedTask; }),
     (nameof(Poll), () => { Poll(); return Task.CompletedTask; }),
     (nameof(Large), Large),
+// TODO-LLVM: leave this test out on the Wii U, because the emulator Cemu stops when a program reads the error of a
+// connection that failed; remove once Cemu returns it. See issue #928.
+#if !WIIU
     (nameof(Refused), Refused),
+#endif
     (nameof(Udp), Udp),
     (nameof(Canceled), Canceled),
     (nameof(Closed), Closed),
