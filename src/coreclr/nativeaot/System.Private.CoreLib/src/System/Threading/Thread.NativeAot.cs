@@ -365,6 +365,20 @@ namespace System.Threading
                     throw new ThreadStateException(SR.ThreadState_AlreadyStarted);
                 }
 
+#if FEATURE_WASM_COOPERATIVE_THREADS
+                // NAOT-LLVM: the new thread runs later, when this one waits or yields. To wait for it here would give all
+                // threads a turn in the middle of the caller, such as the thread pool, and hangs in a synchronous export,
+                // which can't yield.
+                if (!CreateThread(new GCHandle<Thread>(this)))
+                {
+                    throw new OutOfMemoryException();
+                }
+                int state = ClearThreadStateBit(ThreadState.Unstarted);
+                if ((state & (int)ThreadState.Background) == 0)
+                {
+                    IncrementRunningForeground();
+                }
+#else
                 bool waitingForThreadStart = false;
                 GCHandle<Thread> threadHandle = new GCHandle<Thread>(this);
 
@@ -414,12 +428,16 @@ namespace System.Threading
                 }
 
                 Debug.Assert(_startException == null);
+#endif
             }
         }
 
         private static void StartThread(IntPtr parameter)
         {
             Thread thread = GCHandle<Thread>.FromIntPtr(parameter).Target;
+#if FEATURE_WASM_COOPERATIVE_THREADS
+            GCHandle<Thread>.FromIntPtr(parameter).Dispose(); // NAOT-LLVM: see StartCore.
+#endif
 
             try
             {
@@ -449,11 +467,13 @@ namespace System.Threading
             }
 
             // Report success to the creator thread, which will free threadHandle
+#if !FEATURE_WASM_COOPERATIVE_THREADS // NAOT-LLVM: see StartCore.
             int state = thread.ClearThreadStateBit(ThreadState.Unstarted);
             if ((state & (int)ThreadState.Background) == 0)
             {
                 IncrementRunningForeground();
             }
+#endif
 
             try
             {

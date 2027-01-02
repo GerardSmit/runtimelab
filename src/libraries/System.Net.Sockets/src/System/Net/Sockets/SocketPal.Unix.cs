@@ -1107,7 +1107,7 @@ namespace System.Net.Sockets
 
         public static SocketError SetBlocking(SafeSocketHandle handle, bool shouldBlock, out bool willBlock)
         {
-            if (OperatingSystem.IsWasi() && shouldBlock) throw new PlatformNotSupportedException();
+            if (OperatingSystem.IsWasi() && !RuntimeFeature.IsMultithreadingSupported && shouldBlock) throw new PlatformNotSupportedException(); // NAOT-LLVM: not with threads.
 
             handle.IsNonBlocking = !shouldBlock;
             willBlock = shouldBlock;

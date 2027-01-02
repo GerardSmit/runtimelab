@@ -9,6 +9,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -34,6 +35,10 @@ internal static class Program
         await TestSocketIPv6();
         await TestSocketServer();
         await TestSocketDatagrams(int.Parse(args[3]));
+        if (RuntimeFeature.IsMultithreadingSupported)
+        {
+            TestThreads(client, int.Parse(args[1]), int.Parse(args[3]));
+        }
         // Last: run.mjs checks that all of it arrived, also after the application has ended.
         await TestSocketSendAndExit(int.Parse(args[2]));
 
@@ -331,6 +336,159 @@ internal static class Program
         {
         }
         Console.WriteLine("Socket client: OK");
+    }
+
+    // WasmEnableThreads: the synchronous operations, and threads that use the network at the same time.
+    private static void TestThreads(HttpClient client, int port, int udpPort)
+    {
+        var endPoint = new IPEndPoint(IPAddress.Loopback, port);
+        using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp))
+        {
+            socket.Connect(endPoint);
+            byte[] received = new byte[10];
+            long start = Stopwatch.GetTimestamp();
+            Check(!socket.Poll(50_000, SelectMode.SelectRead) && Stopwatch.GetElapsedTime(start) > TimeSpan.FromMilliseconds(40), "Poll without data");
+            socket.ReceiveTimeout = 50;
+            try
+            {
+                socket.Receive(received);
+                Check(false, "A receive without data completed");
+            }
+            catch (SocketException e) when (e.SocketErrorCode == SocketError.TimedOut)
+            {
+            }
+            socket.ReceiveTimeout = 0;
+
+            Check(socket.Send([1, 2, 3]) == 3, "Send");
+            var readable = new List<Socket> { socket };
+            Socket.Select(readable, null, null, 10_000_000);
+            Check(readable.Count == 1 && socket.Receive(received) == 3 && received[2] == 3, "Receive");
+            using var stream = new NetworkStream(socket);
+            stream.Write([4, 5]);
+            stream.ReadExactly(received, 0, 2);
+            Check(received[1] == 5, "NetworkStream");
+
+            // A send while a receive waits on another thread.
+            var receiver = new Thread(() => socket.Receive(received));
+            receiver.Start();
+            Thread.Sleep(20);
+            socket.Send([6]);
+            receiver.Join();
+            Check(received[0] == 6, "The receive on another thread");
+        }
+
+        using (var listener = new TcpListener(IPAddress.Loopback, 0))
+        {
+            listener.Start();
+            int length = 0;
+            var server = new Thread(() =>
+            {
+                using TcpClient accepted = listener.AcceptTcpClient();
+                byte[] buffer = new byte[10_000];
+                for (int count; (count = accepted.GetStream().Read(buffer)) != 0; length += count)
+                {
+                }
+            });
+            server.Start();
+            using (var sender = new TcpClient(AddressFamily.InterNetwork))
+            {
+                sender.Connect("localhost", ((IPEndPoint)listener.LocalEndpoint).Port);
+                sender.GetStream().Write(new byte[500_000]);
+            }
+            server.Join();
+            Check(length == 500_000, $"The server got {length} bytes");
+        }
+
+        using (var udp = new UdpClient(AddressFamily.InterNetwork))
+        {
+            udp.Send([7, 8], new IPEndPoint(IPAddress.Loopback, udpPort));
+            IPEndPoint? sender = null;
+            Check(udp.Receive(ref sender) is [7, 8] && sender!.Port == udpPort, "UdpClient.Receive");
+        }
+        Check(Dns.GetHostAddresses("localhost").Any(IPAddress.IsLoopback), "Dns.GetHostAddresses");
+        Console.WriteLine("Synchronous sockets: OK");
+
+        // Each thread has its own connection, and cancels a part of its receives and requests.
+        var errors = new List<Exception>();
+        Thread[] threads = Enumerable.Range(0, 8).Select(id => new Thread(() =>
+        {
+            try
+            {
+                Exchange(client, endPoint, id);
+            }
+            catch (Exception e)
+            {
+                lock (errors)
+                {
+                    errors.Add(e);
+                }
+            }
+        })).ToArray();
+        Array.ForEach(threads, thread => thread.Start());
+        Array.ForEach(threads, thread => thread.Join());
+        Check(errors.Count == 0, $"{errors.Count} threads failed: {errors.FirstOrDefault()}");
+        Console.WriteLine("Network on several threads: OK");
+    }
+
+    private static void Exchange(HttpClient client, IPEndPoint endPoint, int id)
+    {
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        socket.Connect(endPoint);
+        byte[] data = new byte[20_000];
+        new Random(id).NextBytes(data);
+        byte[] received = new byte[data.Length];
+        for (int i = 0; i < 40; i++)
+        {
+            using (var source = new CancellationTokenSource())
+            {
+                // Sometimes the data is there before the cancellation.
+                Task<int> receive = socket.ReceiveAsync(received, source.Token).AsTask();
+                if (i % 2 == 0)
+                {
+                    socket.Send([42]);
+                }
+                if (i % 4 < 2)
+                {
+                    Thread.Sleep(i % 3);
+                }
+                source.Cancel();
+                int count = 0;
+                try
+                {
+                    count = receive.Result;
+                }
+                catch (AggregateException e) when (e.InnerException is OperationCanceledException)
+                {
+                }
+                if (i % 2 == 0 && count == 0)
+                {
+                    count = socket.Receive(received, 1, SocketFlags.None);
+                }
+                Check(count == (i % 2 == 0 ? 1 : 0), $"{count} bytes in round {i}");
+            }
+
+            Check(socket.Send(data) == data.Length, "The length of a send");
+            for (int count = 0; count < data.Length;)
+            {
+                count += socket.Receive(received.AsSpan(count));
+            }
+            Check(received.AsSpan().SequenceEqual(data), "The data of a thread");
+
+            if (i % 8 == 0)
+            {
+                using (var source = new CancellationTokenSource(i % 16 == 0 ? id : 1000))
+                {
+                    try
+                    {
+                        Check(client.GetStringAsync("/echo", source.Token).Result == "", "The response of a thread");
+                    }
+                    catch (AggregateException e) when (e.InnerException is OperationCanceledException)
+                    {
+                        Check(i % 16 == 0, "A request ended too late");
+                    }
+                }
+            }
+        }
     }
 
     private static async Task TestSocketIPv6()

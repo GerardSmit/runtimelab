@@ -45,8 +45,8 @@ namespace System.Net.Sockets
 
         // When the socket is created it will be in blocking mode. We'll only be able to Accept or Connect,
         // so we need to handle one of these cases at a time.
-        private bool _willBlock = !OperatingSystem.IsWasi(); // Desired state of the socket from the user.
-        private bool _willBlockInternal = !OperatingSystem.IsWasi(); // Actual state of the socket.
+        private bool _willBlock = !OperatingSystem.IsWasi() || RuntimeFeature.IsMultithreadingSupported; // NAOT-LLVM: true with threads. Desired state of the socket from the user.
+        private bool _willBlockInternal = !OperatingSystem.IsWasi() || RuntimeFeature.IsMultithreadingSupported; // NAOT-LLVM: true with threads. Actual state of the socket.
         private bool _isListening;
 
         // Our internal state doesn't automatically get updated after a non-blocking connect
@@ -542,12 +542,12 @@ namespace System.Net.Sockets
         {
             get
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO https://github.com/dotnet/runtime/issues/137564
+                if (OperatingSystem.IsWasi() && !RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException(); // NAOT-LLVM: not with threads. TODO https://github.com/dotnet/runtime/issues/137564
                 return (int)GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveTimeout)!;
             }
             set
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO https://github.com/dotnet/runtime/issues/137564
+                if (OperatingSystem.IsWasi() && !RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException(); // NAOT-LLVM: not with threads. TODO https://github.com/dotnet/runtime/issues/137564
                 ArgumentOutOfRangeException.ThrowIfLessThan(value, -1);
                 if (value == -1)
                 {
@@ -562,13 +562,13 @@ namespace System.Net.Sockets
         {
             get
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO https://github.com/dotnet/runtime/issues/137564
+                if (OperatingSystem.IsWasi() && !RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException(); // NAOT-LLVM: not with threads. TODO https://github.com/dotnet/runtime/issues/137564
                 return (int)GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.SendTimeout)!;
             }
 
             set
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO https://github.com/dotnet/runtime/issues/137564
+                if (OperatingSystem.IsWasi() && !RuntimeFeature.IsMultithreadingSupported) throw new PlatformNotSupportedException(); // NAOT-LLVM: not with threads. TODO https://github.com/dotnet/runtime/issues/137564
                 ArgumentOutOfRangeException.ThrowIfLessThan(value, -1);
                 if (value == -1)
                 {
