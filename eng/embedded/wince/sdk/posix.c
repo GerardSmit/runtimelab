@@ -182,13 +182,43 @@ __attribute__((weak)) void wince_show_output(const char* text, size_t length);
 
 #define FILES 64
 static HANDLE files[FILES];
-static volatile int32_t used[FILES];
+static volatile int32_t used[FILES]; // 0: free, 1: a file, 2: a socket, 3: about to be opened or closed.
 
 static HANDLE handleOf(int fd)
 {
-    if (fd >= 3 && fd < FILES && used[fd])
+    if (fd >= 3 && fd < FILES && used[fd] == 1)
         return files[fd];
     errno = EBADF;
+    return NULL;
+}
+
+static int reserve(void)
+{
+    for (int fd = 3; fd < FILES; fd++)
+    {
+        if (ce_InterlockedCompareExchange(&used[fd], 3, 0) == 0)
+            return fd;
+    }
+    errno = EMFILE;
+    return -1;
+}
+
+int wince_new_socket(HANDLE socket)
+{
+    int fd = reserve();
+    if (fd >= 0)
+    {
+        files[fd] = socket;
+        used[fd] = 2;
+    }
+    return fd;
+}
+
+HANDLE wince_socket(int fd)
+{
+    if (fd >= 3 && fd < FILES && used[fd] == 2)
+        return files[fd];
+    errno = fd >= 0 && fd < FILES && (fd < 3 || used[fd] == 1) ? ENOTSOCK : EBADF;
     return NULL;
 }
 
@@ -197,14 +227,9 @@ int open(const char* path, int flags, ...)
     WCHAR wide[WINCE_PATH];
     if (!wince_path(path, wide))
         return -1;
-    int fd = 3;
-    while (fd < FILES && ce_InterlockedCompareExchange(&used[fd], 1, 0) != 0)
-        fd++;
-    if (fd == FILES)
-    {
-        errno = EMFILE;
+    int fd = reserve();
+    if (fd < 0)
         return -1;
-    }
     int mode = flags & O_ACCMODE;
     uint32_t access = mode == O_RDONLY ? 0x80000000u : mode == O_WRONLY ? 0x40000000u : 0xc0000000u;
     uint32_t disposition = (flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL) ? 1 : (flags & (O_CREAT | O_TRUNC)) == (O_CREAT | O_TRUNC) ? 2
@@ -217,6 +242,7 @@ int open(const char* path, int flags, ...)
         return -1;
     }
     files[fd] = file;
+    used[fd] = 1;
     if (flags & O_APPEND)
         ce_SetFilePointer(file, 0, NULL, 2);
     return fd;
@@ -226,6 +252,12 @@ int close(int fd)
 {
     if (fd >= 0 && fd < 3)
         return 0;
+    if (wince_close_socket && fd >= 0 && fd < FILES && ce_InterlockedCompareExchange(&used[fd], 3, 2) == 2)
+    {
+        int closed = wince_close_socket(files[fd]);
+        used[fd] = 0;
+        return closed;
+    }
     HANDLE file = handleOf(fd);
     if (!file)
         return -1;

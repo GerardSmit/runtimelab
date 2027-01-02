@@ -151,7 +151,8 @@ For Pocket PC 2003, Windows Mobile and other devices with Windows CE 4.2 or late
 - **64-bit arguments:** pass a `long` or `ulong` to a function of Windows as two 32-bit arguments, the low half first. Windows CE can expect it in other registers than our code uses.
 - **Memory:** the GC takes up to 32 MB. The program, its stacks and the memory of C code share another 32 MB, the limit of Windows CE up to version 5.
 - **Windows functions:** C# calls them with `[DllImport("coredll.dll")]`. Some versions of Windows CE export them by number only, and then it needs that, such as `EntryPoint = "#535"` for `GetTickCount`. Windows CE does not align the stack for a function that it calls back, so it must not get the address of a C# function directly. For a window procedure, `wince.h` of the runtime package has a stub that aligns the stack. `wince_get_window_entry` returns its address, for the window class, and the stub calls your `[UnmanagedCallersOnly(EntryPoint = "wince_window_proc")]` function. Other callbacks have to be C code.
-- No sockets, icons or resources yet.
+- **Network:** `Socket`, `TcpClient`, `TcpListener`, `UdpClient`, `Dns` and `HttpClient` work over IPv4. Start the connection, such as Wi-Fi, on the device first. `https` does not work yet, and fails with "TLS (https) is not supported on this platform yet". A program that uses `HttpClient` is about 5 MB larger, and one with `TcpClient` 1 MB. This ran in an emulator only, not on a device. [Details](../workflow/building/coreclr/nativeaot-llvm-wince.md#sockets).
+- No icons or resources yet.
 - [Windows CE in detail](../workflow/building/coreclr/nativeaot-llvm-wince.md)
 
 ## Nintendo Switch
@@ -609,7 +610,7 @@ The whole file: [vita.c](../../samples/ConsoleGame/native/vita.c)
 
 ## What doesn't work
 
-- No sockets and `HttpClient`, no compression, no culture data.
+- No sockets and `HttpClient`, except on [Windows CE](#windows-ce). No compression, no culture data.
 - Files: reading and writing works on the devices that the host has mounted. Listing, creating and deleting folders doesn't.
 - `RandomNumberGenerator` and `Guid.NewGuid` throw on the 3DS, GameCube, Wii and Switch, which have no secure random source. Use `Random`.
 - `Marshal.GetFunctionPointerForDelegate` throws, except for a small number of delegates on the 3DS. Use `[UnmanagedCallersOnly]` functions and their address.

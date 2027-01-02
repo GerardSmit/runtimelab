@@ -84,6 +84,7 @@ PocketHLE was made for games, and differs from Windows CE in ways that matter to
 | `3-memory` | `VirtualAlloc` and the 32 MB of a process |
 | `4-files` | Opening, cutting and removing files, and their times |
 | `5-date` | The current date |
+| `6-sockets` | TCP, `select` and sockets that wait, on the network of the host itself |
 
 A test that passes there shows that the program follows the documentation as we read it. It does not show that it works on a device. These are the largest gaps:
 
@@ -92,6 +93,27 @@ A test that passes there shows that the program follows the documentation as we 
 - The speed and the cache of a real processor are not there.
 
 CI publishes an app and the package smoke tests, runs them in this emulator, and checks that all instructions are in ARMv4T.
+
+## Sockets
+
+`eng/embedded/wince/sdk/socket.c` has the BSD sockets for C code, on the Winsock of the system. It loads `ws2.dll` at the first use, so a program without sockets does not import it, and a device without it gives `SocketError.NetworkDown`. `System.Native` uses them through `src/native/libs/System.Native/embedded/pal_networking.c`, which is for all consoles. Its event loop is one thread in `poll`, for at most 63 sockets at a time.
+
+Only what a program uses ends up in it. Measured with a release build:
+
+| Program | File | More than without |
+| --- | --- | --- |
+| `Console.WriteLine` only | 1.38 MB | |
+| A `TcpListener` and a `TcpClient` | 2.41 MB | 1.04 MB |
+| An `HttpClient`, and a `TcpListener` that answers it | 6.48 MB | 5.10 MB |
+
+After one request, the managed heap had 28 KB more in the second program and 150 KB more in the third. Windows CE up to version 5 gives a program 32 MB for its code, stacks and C memory together.
+
+What does not work:
+
+- IPv6, TLS (`https`), sockets of the file system (`AF_UNIX`) and `NetworkInterface`.
+- The network interface that a datagram came from (`ReceiveMessageFrom`), and the times and the count of TCP keep-alive.
+
+`eng/pipelines/runtimelab/smoke-test-console-sockets` tests it on the device itself: blocking calls, timeouts, `Poll` and `Select`, 2.4 MB over four connections at once, a refused connection, UDP, cancellation, `Dns`, and `HttpClient`. It ran in the emulator only.
 
 ## Tests on a device
 
@@ -104,4 +126,4 @@ Nothing else has run on a device: no other version of Windows CE, no other proce
 
 ## Not supported
 
-Sockets, processes, file locks, symbolic links, time zones, icons and resources. Exceptions of the processor, such as an invalid memory access in C code, end the program.
+Processes, file locks, symbolic links, time zones, icons and resources. Exceptions of the processor, such as an invalid memory access in C code, end the program.

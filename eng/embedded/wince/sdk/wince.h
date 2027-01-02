@@ -189,6 +189,12 @@ void wince_module_path(char* path, size_t size);
 // Returns the number of characters, or -1 if the text is not valid UTF-8 or does not fit with its zero.
 int wince_utf16(const char* text, WCHAR* result, size_t size);
 
+// The file descriptors of sockets: posix.c has the descriptors, and socket.c, which only programs with sockets link, has
+// the sockets.
+int wince_new_socket(HANDLE socket);
+HANDLE wince_socket(int fd);
+__attribute__((weak)) int wince_close_socket(HANDLE socket);
+
 // If not null, the file that gets a copy of the standard output and error. The host can set it before main runs.
 extern const char* wince_log_file;
 void wince_debug_output(const char* text, size_t length);

@@ -23,7 +23,7 @@ flags=(--target=armv4t-none-eabi -marm -mcpu=arm920t -mfloat-abi=soft -mtp=soft 
        -D_POSIX_THREADS -D_UNIX98_THREAD_MUTEX_ATTRIBUTES -D_POSIX_TIMERS
        -D_POSIX_MONOTONIC_CLOCK=200112L -D_POSIX_CLOCK_SELECTION=200112L)
 objects=()
-for file in start.S start.c pthread.c posix.c atomic.c; do
+for file in start.S start.c pthread.c posix.c socket.c atomic.c; do
   "${bin}clang" "${flags[@]}" -c "$source/$file" -o "$output/$file.o"
   objects+=("$output/$file.o")
 done
@@ -40,7 +40,7 @@ rm -rf "$output/include" "$output/licenses"
 mkdir -p "$output/include/sys" "$output/licenses"
 tar -C "$newlib/include" --exclude=./c++ -chf - . | tar -C "$output/include" -xf -
 cp "$source/wince.h" "$output/include/"
-cp "$source/include/sys/dirent.h" "$output/include/sys/"
+cp -r "$source/include/." "$output/include/"
 for package in libnewlib-dev gcc-arm-none-eabi; do
   cp -L "/usr/share/doc/$package/copyright" "$output/licenses/$package.txt"
 done
