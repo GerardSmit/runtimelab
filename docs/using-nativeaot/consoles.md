@@ -162,7 +162,42 @@ There is no package for the Switch. You build the SDK from this repository and l
 
 ## Making a game
 
-The default host opens a text console, runs `Main`, and waits until you press Start (or Reset on the GameCube and Wii, HOME on the Wii U, and OK on Windows CE). A game brings its own host in C, which uses the libraries of the console for graphics, sound and input and calls C# for each frame. This one is for the DS:
+Each app gets a host: C code with the `main` of the console, which sets the sizes of the settings above and runs `Main`. `OutputType` says what else it does:
+
+| `OutputType` | What the host does |
+| --- | --- |
+| `Exe` | It opens a text console for `Console.WriteLine`, and after `Main` it waits until you press Start (or Reset on the GameCube and Wii, HOME on the Wii U, and OK on Windows CE) |
+| `WinExe` | It leaves the screen to you, and the app ends when `Main` ends |
+| `Library` | There is no host, you [write it yourself](#a-host-of-your-own) |
+
+A game draws on the screen itself, so it is a `WinExe`:
+
+```xml
+<OutputType Condition="'$(RuntimeIdentifier)' != ''">WinExe</OutputType>
+```
+
+The condition keeps the text in the terminal when you run the game on the PC, as Windows shows none for a `WinExe`. Leave it out if the game has no text there.
+
+`Main` has the loop of the game, and calls C functions of yours for graphics, sound and input. [Drawing](#drawing) shows how. `Console.WriteLine` is not visible in a `WinExe`, except where the system has a log for it.
+
+### C files and libraries
+
+```xml
+<ItemGroup>
+  <NativeSource Include="native/*.c;native/*.cpp" />
+  <NativeIncludePath Include="native/include" />
+  <NativeLibrary Include="native/libmusic.a" />
+  <LinkerArg Include="-lcitro2d -lcitro3d" />
+</ItemGroup>
+```
+
+`NativeCompileArgs` has options for the C and C++ compiler, and the `CompileArgs` metadata of a `NativeSource` item those for one file. For the PSP, clang compiles these files, for the other consoles GCC.
+
+With devkitPro, the build also finds what its package manager installs in `portlibs`, so `-lpng -lz` is enough for a library there.
+
+### A host of your own
+
+You only need this when C has the loop of the game, or for a start that the default host doesn't have. The C code then calls C# for each frame. This one is for the DS:
 
 <details>
 <summary><code>Game.csproj</code>: the project</summary>
@@ -248,22 +283,7 @@ int main(void)
 
 - A host of your own sets the sizes itself, so `ConsoleMemorySize` and the others only change the macros that it can use, such as `NATIVEAOT_MEMORY_SIZE`. The [default host](../../src/coreclr/nativeaot/Sdk/Console/host.c) shows how for each console. The Wii U also needs the calls to C# on CPU 1.
 - An exception that leaves a function with `[UnmanagedCallersOnly]` ends the program, so catch what you expect.
-- To keep `Main` in C#, leave `OutputType` at `Exe` and set `ConsoleDefaultHost` to `false`. Your `main` in C then calls `int nativeaot_main(int argc, char **argv)`, which runs the C# one. The host also has to define `void SystemNative_Exit(int32_t code)`, which `Environment.Exit` calls.
-
-More files, libraries and options:
-
-```xml
-<ItemGroup>
-  <NativeSource Include="native/*.c;native/*.cpp" />
-  <NativeIncludePath Include="native/include" />
-  <NativeLibrary Include="native/libmusic.a" />
-  <LinkerArg Include="-lcitro2d -lcitro3d" />
-</ItemGroup>
-```
-
-`NativeCompileArgs` has options for the C and C++ compiler, and the `CompileArgs` metadata of a `NativeSource` item those for one file. For the PSP, clang compiles these files, for the other consoles GCC.
-
-With devkitPro, the build also finds what its package manager installs in `portlibs`, so `-lpng -lz` is enough for a library there.
+- To keep `Main` in C#, set `OutputType` to `WinExe` and `ConsoleDefaultHost` to `false`. Your `main` in C then calls `int nativeaot_main(int argc, char **argv)`, which runs the C# one. The host also has to define `void SystemNative_Exit(int32_t code)`, which `Environment.Exit` calls.
 
 ## Drawing
 
