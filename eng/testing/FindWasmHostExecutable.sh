@@ -39,6 +39,9 @@ elif [ -e "${dirname}/${exename}.wasm" ]; then
     if [ -n "${DOTNET_PROCESSOR_COUNT:-}" ]; then
       WASM_HOST_EXECUTABLE="$WASM_HOST_EXECUTABLE --env DOTNET_PROCESSOR_COUNT"
     fi
+  elif [ "${WASM_ENABLE_THREADS:-}" = "cooperative" ]; then
+    # NAOT-LLVM: with WasiVersion=p3, it is a component with the cooperative threads of preview 3.
+    WASM_HOST_EXECUTABLE="$WASM_HOST_EXECUTABLE -W component-model-threading=y -W max-wasm-stack=8388608 -W async-stack-size=16777216"
   fi
   WASM_BINARY_TO_EXECUTE="${dirname}/${exename}.wasm"
 fi

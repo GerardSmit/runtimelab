@@ -23,7 +23,8 @@
 #   smoke-windows/-linux    per host OS and target, after target and host-<os>: test-packages.ps1
 #   runtime-tests-...       per host OS and target, after target and host-<os>: src/tests/nativeaot
 #   target-<os>-threads     per target, on Linux: the separate threaded runtime package (WasmEnableThreads)
-#   target-wasi-p3-threads  the same for the cooperative threads of WASI preview 3, which smoke-wasi-p3-threads tests
+#   target-wasi-p3-threads  the same for the cooperative threads of WASI preview 3, which smoke-wasi-p3-threads and
+#                           library-tests-wasi-p3-threads test
 #   runtime-tests-<os>-threads  after target-<os>-threads and host-linux: the threads smoke tests (browser: and
 #                           System.Threading.Tests)
 #   library-tests-linux     after target and host-linux: the library tests, one job per test project
@@ -2117,6 +2118,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Archive the in-tree build
+        run: tar -cf artifacts/bin.tar artifacts/bin
+
+      - name: Upload the in-tree build
+        uses: actions/upload-artifact@v4
+        with:
+          name: intree-wasi-wasm-p3-threads
+          path: artifacts/bin.tar
+          if-no-files-found: error
+          retention-days: 3
+
       # Lets later runs of the same sources reuse the artifacts. Last, so that they are complete.
       - name: Write the build ID of the output
         run: echo "$OFFICIAL_BUILD_ID" > build-id
@@ -2549,6 +2561,96 @@ jobs:
           name: logs-library-tests-wasi-threads
           path: |
             artifacts/bin/System.Threading.Tests/**/testResults.xml
+            artifacts/log/**
+          if-no-files-found: ignore
+          retention-days: 3
+
+  # The tests of threads and tasks with the cooperative threads of WASI preview 3, in the wasmtime of
+  # eng/pipelines/runtimelab/wasmtime-p3-threads-version.txt.
+  library-tests-wasi-p3-threads:
+    name: System.Threading tests on wasmtime, preview 3 threads (linux-x64 host)
+    needs: [build-id, target-wasi-p3-threads, host-linux]
+    if: >-
+      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.threads == 'true' &&
+      (needs.target-wasi-p3-threads.result == 'success' || needs.build-id.outputs.target-wasi-p3-threads-run != '') &&
+      (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # Makes eng/testing/FindWasmHostExecutable.sh run the tests with cooperative threads.
+      WASM_ENABLE_THREADS: 'cooperative'
+      TEST_PROJECTS: >-
+        System.Threading/tests/System.Threading.Tests.csproj
+        System.Runtime/tests/System.Threading.Tasks.Tests/System.Threading.Tasks.Tests.csproj
+        System.Runtime/tests/System.Threading.Timer.Tests/System.Threading.Timer.Tests.csproj
+        System.Threading.Thread/tests/System.Threading.Thread.Tests.csproj
+        System.Threading.ThreadPool/tests/System.Threading.ThreadPool.Tests.csproj
+        System.Threading.Channels/tests/System.Threading.Channels.Tests.csproj
+        System.Threading.Tasks.Parallel/tests/System.Threading.Tasks.Parallel.Tests.csproj
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: wasi
+          install-dir: ${{ runner.temp }}/wasm-tools
+          wasmtime-p3-threads: 'true'
+          wasi-sdk-p3: 'true'
+
+      - name: Use the wasmtime with cooperative threads
+        run: dirname "$WASMTIME_P3" >> "$GITHUB_PATH"
+
+      - name: Download the in-tree build
+        uses: actions/download-artifact@v4
+        with:
+          name: intree-wasi-wasm-p3-threads
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-wasi-p3-threads-run || github.run_id }}
+          path: ${{ runner.temp }}/intree
+
+      - name: Download the compiler
+        uses: actions/download-artifact@v4
+        with:
+          name: ilc-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the in-tree build and the compiler
+        run: |
+          tar -xf "$RUNNER_TEMP/intree/bin.tar"
+          tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
+
+      # The compiler of the host job is the published one, which a local build does not look for.
+      # Shorter than the job's timeout, so that the logs are still uploaded when the tests hang.
+      - name: Build and run the tests
+        timeout-minutes: 60
+        run: |
+          failed=
+          for project in $TEST_PROJECTS; do
+            # A thread that never gets its turn hangs.
+            timeout 900 ./dotnet.sh build /t:Test "src/libraries/$project" -c $BUILD_CONFIG \
+              /p:TargetOS=wasi /p:TargetArchitecture=wasm /p:TestNativeAot=true /p:RuntimeConfiguration=$BUILD_CONFIG \
+              /p:WasmEnableThreads=true /p:WasiVersion=p3 /p:InvariantGlobalization=true \
+              /p:CoreCLRCrossILCompilerDir="$GITHUB_WORKSPACE/artifacts/bin/coreclr/linux.x64.$BUILD_CONFIG/ilc-published/" || failed="$failed $project"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Failed:$failed"
+            exit 1
+          fi
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-library-tests-wasi-p3-threads
+          path: |
+            artifacts/bin/System.Threading.*Tests/**/testResults.xml
             artifacts/log/**
           if-no-files-found: ignore
           retention-days: 3

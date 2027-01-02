@@ -26,6 +26,7 @@ public static class Program
         TestFinalizers();
         TestExceptions();
         TestSpinning();
+        TestCollecting();
         TestTimeouts();
         TestThreadPool();
 
@@ -228,6 +229,31 @@ public static class Program
         Console.WriteLine("SpinWait and polling: OK");
     }
 
+    // A thread that collects in a loop lets the others run.
+    private static void TestCollecting()
+    {
+        bool isSet = false;
+        Thread thread = new Thread(() =>
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                Thread.Yield();
+            }
+            Volatile.Write(ref isSet, true);
+        });
+        thread.Start();
+        Stopwatch watch = Stopwatch.StartNew();
+        int collections = 0;
+        while (!Volatile.Read(ref isSet))
+        {
+            GC.Collect();
+            collections++;
+            Check(watch.ElapsedMilliseconds < 10000, $"The other thread did not run during {collections} collections");
+        }
+        thread.Join();
+        Console.WriteLine($"Collecting in a loop: OK ({collections} collections in {watch.ElapsedMilliseconds} ms)");
+    }
+
     private static void TestTimeouts()
     {
         Stopwatch watch = Stopwatch.StartNew();
@@ -248,6 +274,18 @@ public static class Program
         })).ToArray();
         Check(tasks.Sum(task => task.Result) == 5050, "The results of the tasks are wrong");
         Console.WriteLine("Blocking work items of the thread pool: OK");
+
+        // The timer has to fire while the thread pool always has a work item.
+        using CancellationTokenSource source = new CancellationTokenSource(50);
+        Task busy = Task.Run(async () =>
+        {
+            while (!source.IsCancellationRequested)
+            {
+                await Task.Yield();
+            }
+        });
+        Check(busy.Wait(10000), "The timer did not fire");
+        Console.WriteLine("Timers of a busy thread pool: OK");
     }
 
     private static void MeasureSwitch()
