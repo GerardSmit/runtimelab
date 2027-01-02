@@ -31,6 +31,8 @@ internal static partial class Program
         VectorWidths();
         VectorRounding();
         MultiplyAddEstimates();
+        NativeConversions();
+        ElementShifts();
 
         CheckElements(StaticOperator256.Value, i => 11 * (i + 1), "static readonly Vector256, operator");
         CheckElements(StaticMethod256.Value, i => i % 2 == 0 ? 3 : 2 * i, "static readonly Vector256, method");
@@ -406,5 +408,47 @@ internal static partial class Program
         // The order of the operands.
         Check(float.MultiplyAddEstimate(Opaque(2f), Opaque(3f), Opaque(5f)) == 11, "float.MultiplyAddEstimate, operands");
         CheckElements(Vector128.MultiplyAddEstimate(Vector128.Create(Opaque(2.0)), Vector128.Create(Opaque(3.0)), Vector128.Create(Opaque(5.0))), i => 11.0, "Vector128.MultiplyAddEstimate, operands");
+    }
+
+    // The results for NaN and for values out of range depend on the processor.
+    private static void NativeConversions()
+    {
+        for (int start = 0; start < 8; start++)
+        {
+            float[] floats = Lanes<float>([0.9f, -0.9f, 2147483520f, -2147483648f, 1.5f, -1.5f, -0f, 16777217f], start, 1);
+            CheckElements(Vector128.ConvertToInt32Native(Vector128.Create(floats)), i => (int)floats[i], "Vector128.ConvertToInt32Native");
+            CheckElements(Vector256.ConvertToInt32Native(Vector256.Create(floats)), i => (int)floats[i], "Vector256.ConvertToInt32Native");
+            CheckElements(Vector512.ConvertToInt32Native(Vector512.Create(floats)), i => (int)floats[i], "Vector512.ConvertToInt32Native");
+            CheckElements(Vector.ConvertToInt32Native(new Vector<float>(floats)), i => (int)floats[i], "Vector.ConvertToInt32Native");
+
+            float[] x = Lanes<float>([1.0000001f, 3f, -0f, float.NaN, 1e30f], start, 1);
+            float[] y = Lanes<float>([1.0000001f, 0.33333334f, 5f, 1e30f], start, 1);
+            float[] z = Lanes<float>([-1f, 0f, float.NegativeInfinity], start, 1);
+            CheckElements(Vector128.FusedMultiplyAdd(Vector128.Create(x), Vector128.Create(y), Vector128.Create(z)),
+                i => MathF.FusedMultiplyAdd(x[i], y[i], z[i]), "Vector128.FusedMultiplyAdd");
+            double[] dx = Array.ConvertAll(x, v => (double)v / 3), dy = Array.ConvertAll(y, v => (double)v / 7), dz = Array.ConvertAll(z, v => (double)v);
+            CheckElements(Vector128.FusedMultiplyAdd(Vector128.Create(dx), Vector128.Create(dy), Vector128.Create(dz)),
+                i => Math.FusedMultiplyAdd(dx[i], dy[i], dz[i]), "Vector128.FusedMultiplyAdd");
+        }
+    }
+
+    // These shift each element by its own count, which comes from the exponent and can be negative or too large.
+    private static void ElementShifts()
+    {
+        for (int start = 0; start < 16; start++)
+        {
+            float[] floats = Lanes<float>([0f, 1f, -1f, 2f, 3f, 0.5f, 1.5f, 8388607f, 8388608f, 8388609f, 16777215f, 16777216f, 1e30f,
+                float.Epsilon, float.NaN, float.NegativeInfinity, -5f], start, 1);
+            double[] doubles = Lanes<double>([0, 1, -1, 2, 3, 0.5, 4503599627370495, 4503599627370497, 9007199254740991, 9007199254740992, 1e300,
+                double.Epsilon, double.NaN, double.PositiveInfinity, -7], start, 1);
+            CheckElements(Vector128.IsOddInteger(Vector128.Create(floats)), i => LaneMask<float>(float.IsOddInteger(floats[i])), "Vector128.IsOddInteger");
+            CheckElements(Vector128.IsEvenInteger(Vector128.Create(floats)), i => LaneMask<float>(float.IsEvenInteger(floats[i])), "Vector128.IsEvenInteger");
+            CheckElements(Vector128.IsOddInteger(Vector128.Create(doubles)), i => LaneMask<double>(double.IsOddInteger(doubles[i])), "Vector128.IsOddInteger");
+            CheckElements(Vector128.IsEvenInteger(Vector128.Create(doubles)), i => LaneMask<double>(double.IsEvenInteger(doubles[i])), "Vector128.IsEvenInteger");
+            CheckElements(Vector256.IsOddInteger(Vector256.Create(floats)), i => LaneMask<float>(float.IsOddInteger(floats[i])), "Vector256.IsOddInteger");
+            CheckElements(Vector256.IsEvenInteger(Vector256.Create(doubles)), i => LaneMask<double>(double.IsEvenInteger(doubles[i])), "Vector256.IsEvenInteger");
+            CheckElements(Vector512.IsOddInteger(Vector512.Create(floats)), i => LaneMask<float>(float.IsOddInteger(floats[i])), "Vector512.IsOddInteger");
+            CheckElements(Vector.IsOddInteger(new Vector<double>(doubles)), i => LaneMask<double>(double.IsOddInteger(doubles[i])), "Vector.IsOddInteger");
+        }
     }
 }

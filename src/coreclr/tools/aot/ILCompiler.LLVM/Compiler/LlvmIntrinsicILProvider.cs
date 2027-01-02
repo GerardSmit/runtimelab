@@ -175,7 +175,7 @@ namespace ILCompiler
                     "ExtractMostSignificantBits" => !System.MemoryExtensions.SequenceEqual(vector, "Vector`1"u8),
                     "WidenLower" or "WidenUpper" => element.Category is not (TypeFlags.Int64 or TypeFlags.UInt64 or TypeFlags.Double),
                     "ConvertToSingle" => element.Category is TypeFlags.Int32 or TypeFlags.UInt32,
-                    "ConvertToInt32" or "ConvertToUInt32" => element.Category is TypeFlags.Single,
+                    "ConvertToInt32" or "ConvertToInt32Native" or "ConvertToUInt32" => element.Category is TypeFlags.Single,
                     "Floor" or "Ceiling" or "Truncate" or "Round" or "Sqrt" or "SquareRoot" => floating,
                     _ => false
                 },
@@ -192,6 +192,8 @@ namespace ILCompiler
                     "op_Division" => floating,
                     // The managed code handles NaN and the sign of zero.
                     "Min" or "Max" => !floating,
+                    // With a count for each element.
+                    "ShiftLeft" => !floating,
                     // The generic overload names its result type only in the instantiation.
                     "Narrow" or "NarrowWithSaturation" => !method.HasInstantiation,
                     _ => false

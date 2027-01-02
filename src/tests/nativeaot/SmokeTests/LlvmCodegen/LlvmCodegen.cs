@@ -33,6 +33,7 @@ internal static partial class Program
         VectorMethods();
         VectorShuffles();
         VectorSizes();
+        PlatformPaths();
         LoadsBeforeCollection();
         UninitializedMemory();
         StackAllocations();

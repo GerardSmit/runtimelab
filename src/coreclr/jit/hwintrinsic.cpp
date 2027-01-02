@@ -3049,6 +3049,19 @@ GenTree* Compiler::impXplatIntrinsic(NamedIntrinsic        intrinsic,
     bool leftUpper         = false;
     bool rightUpper        = false;
 
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: WebAssembly has no instruction for some operations that other targets do have.
+    if ((sig->numArgs != 0) && m_llvm->KeepsVectorOperation(intrinsic, impStackTop(0).val, simdSize))
+    {
+        op3 = (sig->numArgs > 2) ? impSIMDPopStack() : nullptr;
+        op2 = (sig->numArgs > 1) ? impSIMDPopStack() : nullptr;
+        op1 = impSIMDPopStack();
+        return (op3 != nullptr)   ? gtNewSimdHWIntrinsicNode(retType, op1, op2, op3, intrinsic, simdBaseType, simdSize)
+               : (op2 != nullptr) ? gtNewSimdHWIntrinsicNode(retType, op1, op2, intrinsic, simdBaseType, simdSize)
+                                  : gtNewSimdHWIntrinsicNode(retType, op1, intrinsic, simdBaseType, simdSize);
+    }
+#endif
+
     switch (intrinsic)
     {
         case NI_Vector_Abs:
