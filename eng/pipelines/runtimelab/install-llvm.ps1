@@ -66,6 +66,7 @@ if ($LlvmHead -ne $LlvmConfig.commit)
 
 # Pick the CMake generator matching the newest installed Visual Studio (2026 or 2022).
 $CmakeGenerator = "Unix Makefiles"
+$CmakeToolset = "host=x64"
 if ($IsWindows)
 {
     $CmakeGenerator = "Visual Studio 18 2026"
@@ -76,6 +77,16 @@ if ($IsWindows)
         if ($VsMajorVersion -eq "17")
         {
             $CmakeGenerator = "Visual Studio 17 2022"
+        }
+
+        # TODO-LLVM: builds LLVM with the v143 toolset if the default one is newer than MSVC 14.50. MSVC 14.52 drops the
+        # initialization of two locals in PPCDAGToDAGISel::foldBoolExts, which makes ILC crash for the GameCube and the
+        # Wii; remove once the default toolset of the build machines compiles it correctly. See issue #910.
+        $VsPath = & $VsWhere -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+        $MsvcVersionFile = "$VsPath/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt"
+        if ($VsPath -and (Test-Path $MsvcVersionFile) -and [version](Get-Content $MsvcVersionFile -TotalCount 1).Trim() -ge [version]"14.51")
+        {
+            $CmakeToolset = "v143,host=x64"
         }
     }
 }
@@ -104,7 +115,8 @@ foreach ($Config in $Configs | % { if ($_ -eq "Checked") { "Debug" } else { $_ }
     if ($IsWindows)
     {
         $RuntimeLibrary = $LlvmConfig -eq "Release" ? "MultiThreaded" : "MultiThreadedDebug"
-        $CmakeConfigureCommandLine += "-DCMAKE_MSVC_RUNTIME_LIBRARY=$RuntimeLibrary", "-Thost=x64"
+        # The JIT reads no PDB files. The DIA SDK needs ATL, which not every toolset has.
+        $CmakeConfigureCommandLine += "-DCMAKE_MSVC_RUNTIME_LIBRARY=$RuntimeLibrary", "-T$CmakeToolset", "-DLLVM_ENABLE_DIA_SDK=OFF"
     }
     elseif ($IsMacOS)
     {

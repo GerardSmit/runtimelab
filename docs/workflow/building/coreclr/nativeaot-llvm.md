@@ -15,7 +15,7 @@ Install the [Windows build prerequisites](../../requirements/windows-requirement
 ./eng/pipelines/runtimelab/test-native.ps1
 ```
 
-The LLVM build must include LLVMCore, LLVMBitWriter and LLVMAsmParser. If you already built these libraries, set `LLVM_CMAKE_CONFIG_RELEASE` to the directory containing LLVMConfig.cmake and omit the first command.
+The LLVM build must include LLVMCore, LLVMBitWriter and LLVMAsmParser. If you already built these libraries, set `LLVM_CMAKE_CONFIG_RELEASE` to the directory containing LLVMConfig.cmake and omit the first command. If the default toolset of Visual Studio is newer than MSVC 14.50, the script builds LLVM with the v143 toolset, which is a separate component of the Visual Studio installer.
 
 The package test creates an isolated project and package cache. It uses the two locally built packages in `artifacts/packages/Release/Shipping`. The win-x64 package contains both the compiler and the target runtime. Set `PublishAot` to `true` and `NativeCodeGen` to `llvm` in a project referencing those packages, as in the [smoke test](../../../../eng/pipelines/runtimelab/smoke-test/SmokeTest.csproj). Publish with `dotnet publish -c Release -r win-x64`. Look for a `*.data.bc` file alongside the method bitcode under `obj` to confirm that the SDK used the LLVM compiler.
 
