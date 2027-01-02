@@ -48,6 +48,10 @@
     <Compile Include="DevirtualizationTests.cs" />
     <!-- NAOT-LLVM: Check struct passing rules for targets unavailable on the test host. -->
     <Compile Include="LlvmNativeAbiTests.cs" />
+    <!-- NAOT-LLVM: Compile with the LLVM JIT of the build machine, which has to be built before. -->
+    <Compile Include="LlvmConsoleObjectTests.cs" />
+    <Content Include="$(CoreCLRArtifactsPath)$(HostLibPrefix)clrjit_universal_llvm32_$(BuildArchitecture)$(HostLibSuffix);$(CoreCLRArtifactsPath)$(HostLibPrefix)jitinterface_$(BuildArchitecture)$(HostLibSuffix)"
+             Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- NAOT-LLVM: test-intrinsics.ps1 supplies the three target CoreLib assemblies. -->
     <Compile Include="LlvmIntrinsicTests.cs" Condition="'$(LlvmIntrinsicTestDir)' != ''" />
     <!-- NAOT-LLVM: Pin the WebAssembly signatures. -->
