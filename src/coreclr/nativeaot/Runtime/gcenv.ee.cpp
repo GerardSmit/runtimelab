@@ -28,6 +28,10 @@
 
 #include "daccess.h"
 
+#ifdef FEATURE_LLVM_MANAGED_THREADS
+#include "Llvm/CollectionWaiters.h"
+#endif
+
 GPTR_IMPL(MethodTable, g_pFreeObjectEEType);
 
 #ifndef DACCESS_COMPILE
@@ -220,6 +224,11 @@ bool GCToEEInterface::EnablePreemptiveGC()
 
     if (pThread->IsCurrentThreadInCooperativeMode())
     {
+#ifdef FEATURE_LLVM_MANAGED_THREADS
+        // NAOT-LLVM: the GC leaves cooperative mode to wait for a collection or for its locks. Its own threads wait for work.
+        if (!pThread->IsGCSpecial())
+            CollectionWaiters::Enter();
+#endif
         pThread->EnablePreemptiveMode();
         return true;
     }
@@ -233,6 +242,11 @@ void GCToEEInterface::DisablePreemptiveGC()
 {
 #ifndef DACCESS_COMPILE
     ThreadStore::GetCurrentThread()->DisablePreemptiveMode();
+#ifdef FEATURE_LLVM_MANAGED_THREADS
+    // NAOT-LLVM: see EnablePreemptiveGC.
+    if (!ThreadStore::GetCurrentThread()->IsGCSpecial())
+        CollectionWaiters::Leave();
+#endif
 #else
     UNREFERENCED_PARAMETER(pThread);
 #endif
