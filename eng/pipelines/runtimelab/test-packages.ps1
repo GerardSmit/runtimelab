@@ -758,7 +758,7 @@ elseif ($Test -eq "runtime-async-test")
 }
 elseif ($Test -eq "wasi-p3-threads-test")
 {
-    $ThreadsArgs = "-W", "component-model-threading=y"
+    $ThreadsArgs = "-W", "component-model-threading=y", "-W", "timeout=60s"
     Test-Application "smoke-test-wasi-p3-threads" "WasiPreview3Threads" -WasiArgs $ThreadsArgs -WasiPreview3 -EhModel "wasm"
     Test-Application "smoke-test-wasi-p3-threads" "WasiPreview3Threads" -Variant "-emulated" -PublishArgs "-p:WasmEnableExceptionHandling=false" -WasiArgs $ThreadsArgs -WasiPreview3 -EhModel "emulated"
     Test-Application "smoke-test-wasi-p3-threads" "WasiPreview3Threads" -Variant "-lto" -PublishArgs "-p:IlcLlvmLto=thin" -WasiArgs $ThreadsArgs -WasiPreview3

@@ -374,6 +374,18 @@ namespace System.Threading
                 WasmJspi.ThrowIfWaitIsReentered();
             }
 #endif
+#if FEATURE_WASM_COOPERATIVE_THREADS
+            // NAOT-LLVM: a loop that polls an object or "Thread.Join(0)" never ends when no other thread gets to run.
+            if (timeoutMilliseconds == 0)
+            {
+                int result = waitableObject.Wait(Thread.CurrentThread.WaitInfo, timeoutMilliseconds, interruptible);
+                if (result == WaitHandle.WaitTimeout)
+                {
+                    Thread.UninterruptibleSleep0();
+                }
+                return result;
+            }
+#endif
             return waitableObject.Wait(Thread.CurrentThread.WaitInfo, timeoutMilliseconds, interruptible);
         }
 

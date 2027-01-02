@@ -27,7 +27,7 @@ wasmtime run -W component-model-threading=y app.wasm
 
 Each managed thread is a [cooperative thread](https://github.com/WebAssembly/component-model/blob/main/design/mvp/Concurrency.md) of the component model, through the `pthread` functions of the preview 3 C library (WASI SDK 35). Use this for code that needs threads or blocking waits but not more than one processor: `Thread`, `Monitor.Wait`, `ManualResetEvent`, `SemaphoreSlim.Wait`, `Task.Wait` and the thread pool work as on other platforms.
 
-- **Only one thread runs at a time.** Another one runs when it blocks, sleeps or yields (`Thread.Yield`, `SpinWait`). A loop that does none of these, such as `while (!_flag) { }`, never sees what another thread would do. `Environment.ProcessorCount` is 1.
+- **Only one thread runs at a time.** Another one runs when it blocks, sleeps or yields (`Thread.Yield`, `SpinWait`, or a `WaitOne(0)` or `Join(0)` that fails). A loop that does none of these, such as `while (!_flag) { }`, never sees what another thread would do. `Environment.ProcessorCount` is 1.
 - **Libraries see threads.** `RuntimeFeature.IsMultithreadingSupported` is true, since another thread can end a wait.
 - **No event loop yet.** An async `Main` blocks its thread until the task completes, and timers and the thread pool have threads of their own. Sockets and name resolution fail with `SocketException` and `HttpClient` with `PlatformNotSupportedException`. Async imports and exports and the ASP.NET Core server don't work in this mode either.
 - **No ICU.** The prebuilt ICU libraries have another ABI, so the build stops without `InvariantGlobalization`.

@@ -359,6 +359,11 @@
     <Compile Include="System\Threading\WasiEventLoop.Wasi.Threads.cs" Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' == 'true'" />
   </ItemGroup>
 
+  <!-- NAOT-LLVM: the threads of WASI preview 3 are cooperative threads, of which one runs at a time. -->
+  <PropertyGroup>
+    <DefineConstants Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' == 'p3'">$(DefineConstants);FEATURE_WASM_COOPERATIVE_THREADS</DefineConstants>
+  </PropertyGroup>
+
   <!-- NAOT-LLVM: Single-threaded Wasm has no worker or finalizer threads. -->
   <PropertyGroup>
     <DefineConstants Condition="'$(TargetsSingleThreadedWasm)' == 'true'">$(DefineConstants);FEATURE_SINGLE_THREADED</DefineConstants>

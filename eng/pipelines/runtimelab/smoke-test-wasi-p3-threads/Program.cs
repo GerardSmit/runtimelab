@@ -218,7 +218,14 @@ public static class Program
         thread.Start();
         SpinWait.SpinUntil(() => Volatile.Read(ref isSet));
         thread.Join();
-        Console.WriteLine("SpinWait: OK");
+
+        // Nor does one run during a wait without a time-out, except that this yields when it fails.
+        thread = new Thread(() => Thread.Sleep(1));
+        thread.Start();
+        while (!thread.Join(0))
+        {
+        }
+        Console.WriteLine("SpinWait and polling: OK");
     }
 
     private static void TestTimeouts()
