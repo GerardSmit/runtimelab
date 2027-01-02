@@ -101,12 +101,31 @@ The host is a regular libctru application that calls the managed exports.
 - Run managed code on core 0 only, from the main thread or from threads created on core 0 by libctru or pthreads (the default). The runtime has no way to order memory across cores, so it stops the process when a thread on another core calls into managed code.
 - A thread that the host created and that has run managed code must never exit. libctru does not run the destructors of thread locals, so the runtime is not told when such a thread exits, and the next GC would read the freed thread. The threads that the runtime creates (`new Thread(...)`, the thread pool) are detached when they return.
 
+## Sockets
+
+`System.Native` uses the `soc` service through libctru. It calls `socInit` with a buffer of 1 MB at the first use, unless the app has done that itself.
+
+libctru has one session with the service, which takes one call at a time. A call that waits in the service, such as `poll` with a timeout, would stop the sockets of all other threads. So every socket is in the mode that does not block. A wait looks at the sockets and then sleeps for 1 to 8 ms, also for the calls that block for the app. A name that `Dns` looks up still stops the other calls until the answer is there.
+
+| Program | File | More than without |
+| --- | --- | --- |
+| `Console.WriteLine` only | 1.47 MB | |
+| A `TcpListener` and a `TcpClient` | 2.51 MB | 1.04 MB |
+| An `HttpClient`, and a `TcpListener` that answers it | 6.60 MB | 5.14 MB |
+
+What does not work:
+
+- IPv6, TLS (`https`), sockets of the file system (`AF_UNIX`), raw sockets and `NetworkInterface`.
+- `SO_KEEPALIVE`, and the network interface for multicast. `Socket.Available` is at most 1024.
+
+`eng/pipelines/runtimelab/smoke-test-console-sockets` passes in Azahar, over the loopback address. It also passes with a wrapper that lets only one call into the service at a time, which Azahar itself does not do. Nobody has run it on a console.
+
 ## Limitations
 
 - There are no signals. A hardware fault ends the process. The compiler checks null references, integer division and stack overflow explicitly.
 - Horizon cannot map executable data pages, so there are no delegate thunks. `Marshal.GetFunctionPointerForDelegate` throws `PlatformNotSupportedException`. Use `UnmanagedCallersOnly` function pointers instead.
 - System.Native only has what the core managed libraries need. An API that needs more fails to link.
-- There is no cryptographic random source that minipal can use, so `RandomNumberGenerator` and `Guid.NewGuid` throw `CryptographicException`.
+- `RandomNumberGenerator` and `Guid.NewGuid` take their bytes from the SSL service of the console (`ssl:C`). Without that service they throw `CryptographicException`.
 - libctru turns on flush-to-zero and default NaN for every thread, so subnormal values become zero and NaN payloads are lost. Do not clear them: outside this mode, the VFP11 relies on support code to handle subnormal values.
 - There is no EventPipe and no crash dump.
 - Horizon does not time-slice threads, and a zero sleep only lets threads of the same priority run. The runtime and the GC sleep for 1 ms whenever they yield, for example while waiting for another thread to reach a GC safe point or to release a GC lock, so that threads of a lower priority make progress.

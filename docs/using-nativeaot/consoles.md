@@ -89,6 +89,7 @@ Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the package
 
 - **Memory:** the GC gets what `ConsoleNativeHeapSize` and `ConsoleLinearHeapSize` leave.
 - **Threads:** managed code runs on core 0 only. A thread that your own C code made must not end after it called C#.
+- **Network:** `Socket`, `TcpClient`, `TcpListener`, `UdpClient`, `Dns` and `HttpClient` work over IPv4, on the connection of the console's own settings. `https` does not work yet. The first use takes 1 MB of the native heap. A program that uses `HttpClient` is about 5 MB larger, and one with `TcpClient` 1 MB. This ran in an emulator only, not on a console. [Details](../workflow/building/coreclr/nativeaot-llvm-horizon.md#sockets).
 - [The 3DS in detail](../workflow/building/coreclr/nativeaot-llvm-horizon.md)
 
 ## GameCube and Wii
@@ -622,9 +623,9 @@ The whole file: [vita.c](../../samples/ConsoleGame/native/vita.c)
 
 ## What doesn't work
 
-- No sockets and `HttpClient`, except on [Windows CE](#windows-ce). No compression, no culture data.
+- No sockets and `HttpClient`, except on the [3DS](#nintendo-3ds) and [Windows CE](#windows-ce). No compression, no culture data.
 - Files: reading and writing works on the devices that the host has mounted. Listing, creating and deleting folders doesn't.
-- `RandomNumberGenerator` and `Guid.NewGuid` throw on the 3DS, GameCube, Wii and Switch, which have no secure random source. Use `Random`.
+- `RandomNumberGenerator` and `Guid.NewGuid` throw on the GameCube, Wii and Switch, which have no secure random source. Use `Random`.
 - `Marshal.GetFunctionPointerForDelegate` throws, except for a small number of delegates on the 3DS. Use `[UnmanagedCallersOnly]` functions and their address.
 - `System.Text.Json` needs a [source generator](https://learn.microsoft.com/dotnet/standard/serialization/system-text-json/source-generation), because reflection for it is off. `JsonSerializerIsReflectionEnabledByDefault` turns it on, for a larger program.
 - Exceptions have no stack trace, because that data is left out. `StackTraceSupport` adds it, except on the DS, and `StackTraceLineNumberSupport` adds the line numbers.
