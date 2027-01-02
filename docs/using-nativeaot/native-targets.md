@@ -36,7 +36,7 @@ You need the .NET 11 SDK, and what the NativeAOT compiler of .NET needs to link 
 
 ### Clang
 
-ILC writes LLVM bitcode, and clang compiles it. The MSBuild SDK gets clang 22 from nuget.org, as the package `GerardSmit.NativeAOT.LLVM.Clang.22.<host>`. It has the unchanged clang of the [LLVM releases](https://github.com/llvm/llvm-project/releases/tag/llvmorg-22.1.8), and on Windows also the linker for link-time optimization and `llvm-objcopy`. The download has 69 MB on Windows, 90 MB on Linux x64, 117 MB on Linux ARM64 and 60 MB on macOS. NuGet keeps it in its package folder for all projects, and only a restore for a native target gets it.
+ILC writes LLVM bitcode, and clang compiles it. The MSBuild SDK gets clang 22 from nuget.org, as the package `GerardSmit.NativeAOT.LLVM.Clang.22.<host>`. It has the unchanged clang of the [LLVM releases](https://github.com/llvm/llvm-project/releases/tag/llvmorg-22.1.8), `llvm-objcopy`, and on Windows also the linker for link-time optimization. The download has 69 MB on Windows, 93 MB on Linux x64, 117 MB on Linux ARM64 and 60 MB on macOS. NuGet keeps it in its package folder for all projects, and only a restore for a native target gets it.
 
 To use another clang, set the MSBuild property `IlcLlvmClang` to its path. An installed clang is not used otherwise, so that the result is the same on every machine.
 

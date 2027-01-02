@@ -26,15 +26,30 @@ $LlvmVersion = $Tag -replace '^llvmorg-', ''
 $Major = $LlvmVersion.Split('.')[0]
 $PackageVersion = Get-ClangPackageVersion
 
+# A published version is not made again, so this fails when the targets need another file and the revision stayed the same.
+function Assert-PackageFiles([string]$Package, [string[]]$Files)
+{
+    $Archive = [IO.Compression.ZipFile]::OpenRead($Package)
+    try { $Entries = @($Archive.Entries.FullName) } finally { $Archive.Dispose() }
+    $Missing = @($Files | ForEach-Object { "tools/$($_ -replace '-\d+$', '')" } | Where-Object { $_ -notin $Entries })
+    if ($Missing) { Write-Error "$(Split-Path $Package -Leaf) lacks $($Missing -join ', '): raise clangPackageRevision in tools.json" }
+}
+
 New-Item -ItemType Directory -Force $OutputPath, $ArchivesPath | Out-Null
 # The packages are made from another directory below.
 $OutputPath = (Resolve-Path $OutputPath).Path
 $ArchivesPath = (Resolve-Path $ArchivesPath).Path
 foreach ($Rid in $Rids)
 {
+    # Only these files: an archive has all of LLVM, which is many times larger. "bin/clang" is a link to the first of them. On Linux and macOS, the C compiler
+    # of the system links the app. Only Windows needs the linker, because that of Visual Studio can't read the bitcode of
+    # link-time optimization. llvm-objcopy strips the symbols of the Linux apps that Zig links.
+    $Files = $Rid -like "win-*" ? @("bin/clang.exe", "bin/lld-link.exe", "bin/llvm-objcopy.exe") : @("bin/clang-$Major", "bin/llvm-objcopy")
     $Id = "GerardSmit.NativeAOT.LLVM.Clang.$Major.$Rid"
+    $Package = Join-Path $OutputPath "$Id.$PackageVersion.nupkg"
     if ($PublishedOn -and (& (Join-Path $PSScriptRoot "test-package-exists.ps1") -Id $Id -Version $PackageVersion -Feed $PublishedOn -SaveTo $OutputPath) -eq "true")
     {
+        Assert-PackageFiles $Package $Files
         continue
     }
 
@@ -45,11 +60,6 @@ foreach ($Rid in $Rids)
         Save-VerifiedDownload -Uri "https://github.com/llvm/llvm-project/releases/download/$Tag/$([Uri]::EscapeDataString("$Name.tar.xz"))" -OutFile $Archive
     }
 
-    # Only these files: an archive has all of LLVM, which is many times larger. "bin/clang" is a link to the first of them. On Linux and macOS, the C compiler
-    # of the system links the app. Only Windows needs the linker, because that of Visual Studio can't read the bitcode of
-    # link-time optimization. Windows and macOS also strip the symbols of Linux apps that they publish with llvm-objcopy.
-    $Files = $Rid -like "win-*" ? @("bin/clang.exe", "bin/lld-link.exe", "bin/llvm-objcopy.exe") : @("bin/clang-$Major")
-    if ($Rid -like "osx-*") { $Files += "bin/llvm-objcopy" }
     # The tar of Git takes a drive letter in the name of the archive for a host.
     Push-Location $ArchivesPath
     try
@@ -66,5 +76,6 @@ foreach ($Rid in $Rids)
         Remove-Item -Recurse -Force $Name
     }
     finally { Pop-Location }
+    Assert-PackageFiles $Package $Files
     if ($DeleteArchives) { Remove-Item $Archive }
 }
