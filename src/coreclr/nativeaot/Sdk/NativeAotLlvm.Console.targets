@@ -293,6 +293,8 @@
       <_ConsoleWinCE>$(_ConsoleRuntime)wince</_ConsoleWinCE>
       <_ConsoleCompileFlags>-DWINCE -isystem "$(_ConsoleWinCE)/include" -D_POSIX_THREADS -D_UNIX98_THREAD_MUTEX_ATTRIBUTES -D_POSIX_TIMERS -D_POSIX_MONOTONIC_CLOCK=200112L -D_POSIX_CLOCK_SELECTION=200112L</_ConsoleCompileFlags>
       <_ConsoleLinkFlags>-fuse-ld=lld -nostdlib -T "$(_ConsoleWinCE)/wince.ld" -Wl,-z,norelro "$(_ConsoleWinCE)/pe-header.o" "-L$(_ConsoleWinCE)"</_ConsoleLinkFlags>
+      <!-- Main runs on the first thread, whose stack is in the headers of the program. -->
+      <_ConsoleLinkFlags Condition="'$(OutputType)' == 'WinExe'">$(_ConsoleLinkFlags) -Wl,--defsym=__pe_stack_reserve=$(ConsoleStackSize)</_ConsoleLinkFlags>
       <_ConsoleLibraries>-lstdc++compat -lwince -lc -lm -lgcc</_ConsoleLibraries>
     </PropertyGroup>
     <Error Code="NAOTLLVM026" Condition="'$(_ConsoleHostPackage)' == '' or !Exists('$(_ConsoleRuntime)libRuntime.Llvm.a')"
@@ -379,6 +381,7 @@
   <Target Name="_CompileConsoleNativeSources" DependsOnTargets="_ResolveConsolePackages;_MakeConsolePspSysroot">
     <ItemGroup>
       <_ConsoleDefine Include="NATIVEAOT_CONSOLE=1" />
+      <_ConsoleDefine Include="NATIVEAOT_WINEXE=1" Condition="'$(OutputType)' == 'WinExe'" />
       <_ConsoleDefine Include="NATIVEAOT_MEMORY_SIZE=$(ConsoleMemorySize)" Condition="'$(ConsoleMemorySize)' != ''" />
       <_ConsoleDefine Include="NATIVEAOT_STACK_SIZE=$(ConsoleStackSize)" Condition="'$(ConsoleStackSize)' != ''" />
       <_ConsoleDefine Include="NATIVEAOT_HEAP_SIZE=$(ConsoleNativeHeapSize)" Condition="'$(ConsoleNativeHeapSize)' != ''" />

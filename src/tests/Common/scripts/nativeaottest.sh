@@ -40,7 +40,7 @@ if [ -n "${WASM_HOST_EXECUTABLE}" ]; then
     exit $?
   fi
 
-  # TODO-LLVM: exits with 0 instead of the upstream 100 because WASI hosts only report success or failure; remove once the launcher maps the exit code (wasi:cli exit-with-code). See issue #40.
+  # TODO-LLVM: exits with 0 instead of the upstream 100 because WASI hosts only report success or failure; remove once the launcher maps the exit code (wasi:cli exit-with-code). See issue #622.
   # "wasi:cli/exit" only signals success or failure, so we ask the test to print its exit code instead.
   __WasiStdErrFile="$WASM_BINARY_TO_EXECUTE.stderr"
   $__WasmTestLimit $WASM_HOST_EXECUTABLE --env DOTNET_WASI_PRINT_EXIT_CODE=1 "$WASM_BINARY_TO_EXECUTE" "${@:3}" 2> "$__WasiStdErrFile"

@@ -7,8 +7,6 @@
 #include <gl2d.h>
 #include "screen.h"
 
-unsigned int __stacksize__ = NATIVEAOT_STACK_SIZE;
-
 // The chip has 5 bits for each color.
 #define COLOR(color) RGB15(RED(color) >> 3, GREEN(color) >> 3, BLUE(color) >> 3)
 
@@ -16,8 +14,6 @@ static glImage sprite[1];
 
 void screen_open(void)
 {
-    // The clock of the runtime.
-    tickInit();
     videoSetMode(MODE_0_3D);
     vramSetBankA(VRAM_A_TEXTURE);
     glScreen2D();

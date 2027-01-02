@@ -106,6 +106,29 @@ bool Llvm::SupportsX86FmaEstimate(var_types type) const
            llvm::StringRef(m_context->TargetFeatures).contains("+fma");
 }
 
+// Whether the importer keeps a vector operation that WebAssembly has no instruction for, or a longer sequence than needed.
+// "buildHWIntrinsic" has to lower it.
+bool Llvm::KeepsVectorOperation(NamedIntrinsic intrinsic, GenTree* lastOperand, unsigned simdSize) const
+{
+    if ((simdSize != 16) || !SupportsNativeVector128())
+        return false;
+
+    const llvm::Triple& triple = m_context->Module.getTargetTriple();
+    switch (intrinsic)
+    {
+        case NI_Vector_ConvertToInt32Native:
+            return triple.isX86();
+        case NI_Vector_FusedMultiplyAdd:
+            // Without an instruction for it, LLVM calls "fma" for each element, like the managed code does.
+            return triple.isAArch64() || (triple.isX86() && llvm::StringRef(m_context->TargetFeatures).contains("+fma"));
+        case NI_Vector_ShiftLeft:
+            // A count for each element. The importer already handles one count for all of them.
+            return varTypeIsSIMD(lastOperand) && !PrefersScalarVectorFallback();
+        default:
+            return false;
+    }
+}
+
 // Whether only the first element of a "MultiplyAddEstimate" counts, as in the nodes that the importer makes for a scalar.
 // The other elements of "CreateScalarUnsafe" are undefined, and the importer makes a vector constant of a constant.
 static bool isScalarEstimate(GenTreeHWIntrinsic* node)
@@ -277,6 +300,14 @@ static llvm::Value* lowerVectorMethod(llvm::IRBuilder<>& builder, llvm::StringRe
         }
         if ((op == "ConvertToInt32" || op == "ConvertToUInt32") && element->isFloatTy())
             return store(convertToInt32Saturate(builder, left, op == "ConvertToUInt32"));
+        if (op == "ConvertToInt32Native" && element->isFloatTy() && width == 256)
+            return store(builder.CreateIntrinsic(Intrinsic::x86_avx_cvtt_ps2dq_256, {}, {left}));
+        if (op == "ConvertToInt32Native" && element->isFloatTy() && width == 512)
+        {
+            Value* zero = Constant::getNullValue(FixedVectorType::get(builder.getInt32Ty(), lanes));
+            return store(builder.CreateIntrinsic(Intrinsic::x86_avx512_mask_cvttps2dq_512, {},
+                                                 {left, zero, builder.getInt16(-1), builder.getInt32(4 /* the current rounding mode */)}));
+        }
         Intrinsic::ID rounding = op == "Floor" ? Intrinsic::floor : op == "Ceiling" ? Intrinsic::ceil :
                                  op == "Truncate" ? Intrinsic::trunc : op == "Round" ? Intrinsic::roundeven :
                                  op == "Sqrt" || op == "SquareRoot" ? Intrinsic::sqrt : Intrinsic::not_intrinsic;
@@ -285,6 +316,8 @@ static llvm::Value* lowerVectorMethod(llvm::IRBuilder<>& builder, llvm::StringRe
 
     // The second operand of a multiplication or division can be one value for all elements.
     Value* right = others.starts_with("V") ? load(2, type) : builder.CreateVectorSplat(lanes, load(2, element));
+    if (op == "ShiftLeft")
+        return store(builder.CreateShl(left, builder.CreateAnd(right, laneBits - 1)));
     if (op == "FusedMultiplyAdd" || op == "MultiplyAddEstimate")
     {
         addTargetFeatures(function, "+fma");
@@ -717,7 +750,7 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
         case NI_Vector_op_Division:
             return varTypeIsFloating(simdBaseType);
 
-        // Shifts by a scalar count (the importer leaves per-element shifts as calls).
+        // Shifts. See "KeepsVectorOperation" for the ones with a count for each element.
         case NI_Vector_op_LeftShift:
         case NI_Vector_op_RightShift:
         case NI_Vector_op_UnsignedRightShift:
@@ -796,7 +829,7 @@ bool Llvm::IsHWIntrinsicSupported(NamedIntrinsic intrinsic, var_types simdBaseTy
             return true;
 
         // Narrowing, widening and conversions. The importer leaves the ones Wasm has no instructions
-        // for (64 bit integer <-> floating point) as calls, like FusedMultiplyAdd.
+        // for (64 bit integer <-> floating point) as calls, like FusedMultiplyAdd (see "KeepsVectorOperation").
         case NI_Vector_Narrow:
         case NI_Vector_NarrowWithSaturation:
         case NI_Vector_WidenLower:
@@ -1345,6 +1378,20 @@ void Llvm::buildHWIntrinsic(GenTreeHWIntrinsic* node)
                 if (auto* op = llvm::dyn_cast<llvm::BinaryOperator>(result))
                     op->setMetadata("naot.paired", llvm::MDNode::get(op->getContext(), {}));
             }
+            break;
+        }
+        case NI_Vector_ConvertToInt32Native:
+            // Any result is allowed for NaN and for values out of range.
+            result = _builder.CreateIntrinsic(llvm::Intrinsic::x86_sse2_cvttps2dq, {}, {simdOp(1)});
+            break;
+        case NI_Vector_FusedMultiplyAdd:
+            result = _builder.CreateIntrinsic(llvm::Intrinsic::fma, {vectorType}, {simdOp(1), simdOp(2), simdOp(3)});
+            break;
+        case NI_Vector_ShiftLeft:
+        {
+            // As in C#, only the low bits of a count matter.
+            Value* value = simdOp(1);
+            result = _builder.CreateShl(value, _builder.CreateAnd(simdOp(2), elementBits - 1));
             break;
         }
         case NI_Vector_MultiplyAddEstimate:

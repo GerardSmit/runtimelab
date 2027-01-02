@@ -26,7 +26,7 @@ if defined WASM_HOST_EXECUTABLE (
     exit /b
   )
 
-  REM TODO-LLVM: exits with 0 instead of the upstream 100 because WASI hosts only report success or failure; remove once the launcher maps the exit code, for example wasi:cli exit-with-code. See issue #40.
+  REM TODO-LLVM: exits with 0 instead of the upstream 100 because WASI hosts only report success or failure; remove once the launcher maps the exit code, for example wasi:cli exit-with-code. See issue #622.
   @rem "wasi:cli/exit" only signals success or failure, so we ask the test to print its exit code instead.
   set __WasiStdErrFile=!WASM_BINARY_TO_EXECUTE!.stderr
   !WASM_HOST_EXECUTABLE! --env DOTNET_WASI_PRINT_EXIT_CODE=1 !WASM_BINARY_TO_EXECUTE! %3 %4 %5 %6 %7 %8 %9 2> "!__WasiStdErrFile!"

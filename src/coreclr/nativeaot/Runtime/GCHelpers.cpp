@@ -28,6 +28,10 @@
 
 #include "gcdesc.h"
 
+#ifdef FEATURE_LLVM_MANAGED_THREADS
+#include "Llvm/CollectionWaiters.h"
+#endif
+
 #ifdef FEATURE_EVENT_TRACE
    #include "clretwallmain.h"
 #else // FEATURE_EVENT_TRACE
@@ -173,6 +177,11 @@ EXTERN_C void QCALLTYPE RhCollect(uint32_t uGeneration, uint32_t uMode, UInt32_B
     // This must be called via p/invoke rather than RuntimeImport to make the stack crawlable.
 
     Thread * pCurThread = ThreadStore::GetCurrentThread();
+
+#ifdef FEATURE_LLVM_MANAGED_THREADS
+    // NAOT-LLVM: a thread that collects in a loop would otherwise starve the others.
+    CollectionWaiters::LetRun();
+#endif
 
     pCurThread->DeferTransitionFrame();
     pCurThread->DisablePreemptiveMode();

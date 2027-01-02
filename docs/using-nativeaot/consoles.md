@@ -147,7 +147,7 @@ For Pocket PC 2003, Windows Mobile and other devices with Windows CE 4.2 or late
   The file is in the folder of the program, unless the name starts with a slash, as in `/My Documents/log.txt`. Each run starts a new file. Every write goes to the storage at once, so the file also has the last lines of a program that crashed.
 - **Processor:** ARMv4T or later, such as the ARM920T and XScale. The StrongARM of the first Pocket PCs does not work.
 - **Memory:** the GC takes up to 32 MB. The program, its stacks and the memory of C code share another 32 MB, the limit of Windows CE up to version 5.
-- **Windows functions:** C# calls them with `[DllImport("coredll.dll")]`. Some versions of Windows CE export them by number only, and then it needs that, such as `EntryPoint = "#535"` for `GetTickCount`. A function that Windows calls back has to be C code, which aligns the stack first.
+- **Windows functions:** C# calls them with `[DllImport("coredll.dll")]`. Some versions of Windows CE export them by number only, and then it needs that, such as `EntryPoint = "#535"` for `GetTickCount`. Windows CE does not align the stack for a function that it calls back, so it must not get the address of a C# function directly. For a window procedure, `wince.h` of the runtime package has a stub that aligns the stack. `wince_get_window_entry` returns its address, for the window class, and the stub calls your `[UnmanagedCallersOnly(EntryPoint = "wince_window_proc")]` function. Other callbacks have to be C code.
 - No sockets, icons or resources yet.
 - [Windows CE in detail](../workflow/building/coreclr/nativeaot-llvm-wince.md)
 
@@ -162,7 +162,38 @@ There is no package for the Switch. You build the SDK from this repository and l
 
 ## Making a game
 
-The default host opens a text console, runs `Main`, and waits until you press Start (or Reset on the GameCube and Wii, HOME on the Wii U, and OK on Windows CE). A game brings its own host in C, which uses the libraries of the console for graphics, sound and input and calls C# for each frame. This one is for the DS:
+`OutputType` decides how the app starts:
+
+| `OutputType` | Start |
+| --- | --- |
+| `Exe` | A text console for `Console.WriteLine`. After `Main`, the app waits until you press Start (or Reset on the GameCube and Wii, HOME on the Wii U, and OK on Windows CE) |
+| `WinExe` | No text console: for games and apps that draw on the screen themselves |
+| `Library` | [A host of your own](#a-host-of-your-own) |
+
+```xml
+<OutputType Condition="'$(RuntimeIdentifier)' != ''">WinExe</OutputType>
+```
+
+The condition is for `dotnet run` on the PC: Windows shows no text of a `WinExe`.
+
+### C files and libraries
+
+```xml
+<ItemGroup>
+  <NativeSource Include="native/*.c;native/*.cpp" />
+  <NativeIncludePath Include="native/include" />
+  <NativeLibrary Include="native/libmusic.a" />
+  <LinkerArg Include="-lcitro2d -lcitro3d" />
+</ItemGroup>
+```
+
+`NativeCompileArgs` has options for the C and C++ compiler, and the `CompileArgs` metadata of a `NativeSource` item those for one file. For the PSP, clang compiles these files, for the other consoles GCC.
+
+With devkitPro, the build also finds what its package manager installs in `portlibs`, so `-lpng -lz` is enough for a library there.
+
+### A host of your own
+
+For a game whose loop is in C and calls C# for each frame. This one is for the DS:
 
 <details>
 <summary><code>Game.csproj</code>: the project</summary>
@@ -248,22 +279,7 @@ int main(void)
 
 - A host of your own sets the sizes itself, so `ConsoleMemorySize` and the others only change the macros that it can use, such as `NATIVEAOT_MEMORY_SIZE`. The [default host](../../src/coreclr/nativeaot/Sdk/Console/host.c) shows how for each console. The Wii U also needs the calls to C# on CPU 1.
 - An exception that leaves a function with `[UnmanagedCallersOnly]` ends the program, so catch what you expect.
-- To keep `Main` in C#, leave `OutputType` at `Exe` and set `ConsoleDefaultHost` to `false`. Your `main` in C then calls `int nativeaot_main(int argc, char **argv)`, which runs the C# one. The host also has to define `void SystemNative_Exit(int32_t code)`, which `Environment.Exit` calls.
-
-More files, libraries and options:
-
-```xml
-<ItemGroup>
-  <NativeSource Include="native/*.c;native/*.cpp" />
-  <NativeIncludePath Include="native/include" />
-  <NativeLibrary Include="native/libmusic.a" />
-  <LinkerArg Include="-lcitro2d -lcitro3d" />
-</ItemGroup>
-```
-
-`NativeCompileArgs` has options for the C and C++ compiler, and the `CompileArgs` metadata of a `NativeSource` item those for one file. For the PSP, clang compiles these files, for the other consoles GCC.
-
-With devkitPro, the build also finds what its package manager installs in `portlibs`, so `-lpng -lz` is enough for a library there.
+- To keep `Main` in C#, set `OutputType` to `WinExe` and `ConsoleDefaultHost` to `false`. Your `main` in C then calls `int nativeaot_main(int argc, char **argv)`, which runs the C# one. The host also has to define `void SystemNative_Exit(int32_t code)`, which `Environment.Exit` calls.
 
 ## Drawing
 

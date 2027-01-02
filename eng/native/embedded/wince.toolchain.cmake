@@ -1,5 +1,5 @@
 # Windows CE on ARM (Pocket PC and Windows Mobile). Builds with clang and the newlib of the arm-none-eabi toolchain of
-# Debian and Ubuntu (packages libnewlib-arm-none-eabi and libstdc++-arm-none-eabi-newlib), whose default variant is for
+# Debian and Ubuntu (packages libnewlib-arm-none-eabi and libstdc++-arm-none-eabi-dev), whose default variant is for
 # ARMv4T without an FPU, like Windows CE. eng/embedded/wince/sdk adds what newlib lacks and makes the PE file.
 set(NAOT_EMBEDDED_SMALL_GC_SEGMENTS 1)
 include("${CMAKE_CURRENT_LIST_DIR}/gcsettings.cmake")
@@ -20,7 +20,7 @@ if(WINCE_NEWLIB STREQUAL "")
 endif()
 file(GLOB cxx_include /usr/include/newlib/c++/*)
 if(NOT EXISTS "${WINCE_NEWLIB}/include/pthread.h" OR NOT cxx_include)
-  message(FATAL_ERROR "newlib was not found. Install libnewlib-arm-none-eabi and libstdc++-arm-none-eabi-newlib, or set WINCE_NEWLIB.")
+  message(FATAL_ERROR "newlib was not found. Install libnewlib-arm-none-eabi and libstdc++-arm-none-eabi-dev, or set WINCE_NEWLIB.")
 endif()
 
 set(wince_defines "-D_POSIX_THREADS -D_UNIX98_THREAD_MUTEX_ATTRIBUTES -D_POSIX_TIMERS -D_POSIX_MONOTONIC_CLOCK=200112L -D_POSIX_CLOCK_SELECTION=200112L")

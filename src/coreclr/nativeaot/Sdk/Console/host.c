@@ -3,7 +3,9 @@
 
 // The default host of an app for a console: opens a text console where the system has one, so that Console.WriteLine is
 // visible, runs the app and waits until the user leaves. The build passes the sizes (ConsoleMemorySize and others) as
-// NATIVEAOT_* macros. A project that draws graphics brings its own host, see docs/using-nativeaot/consoles.md.
+// NATIVEAOT_* macros.
+//
+// The OutputType WinExe defines NATIVEAOT_WINEXE, which leaves out the text console and the wait.
 
 #include <stdint.h>
 #include <stdio.h>
@@ -59,7 +61,8 @@ unsigned int _newlib_heap_size_user = NATIVEAOT_HEAP_SIZE;
 #include "wince.h"
 #endif
 
-#if defined(WINCE)
+#if defined(NATIVEAOT_WINEXE)
+#elif defined(WINCE)
 // A window with the output of the app, in a text field that the user can scroll. The app runs on a thread of its own, so
 // that the window keeps reacting. "OK" in the title bar ends the program.
 #define WM_DESTROY 0x0002
@@ -195,7 +198,9 @@ static ssize_t write_log(struct _reent *r, void *fd, const char *text, size_t le
     return length;
 }
 static const devoptab_t log_output = { .name = "log", .write_r = write_log };
+#endif
 
+#if defined(WUT)
 static OSThread app_thread;
 static unsigned char app_stack[NATIVEAOT_STACK_SIZE] __attribute__((aligned(32)));
 static int run_app(int argc, void *argv)
@@ -204,6 +209,7 @@ static int run_app(int argc, void *argv)
 }
 #endif
 
+#if !defined(NATIVEAOT_WINEXE)
 static void open_console(void)
 {
 #if defined(DS)
@@ -213,8 +219,6 @@ static void open_console(void)
     screen_and_debug = *screen;
     screen_and_debug.write_r = write_screen_and_debug;
     devoptab_list[STD_OUT] = &screen_and_debug;
-    // The clock of the runtime.
-    tickInit();
 #elif defined(CTR)
     gfxInitDefault();
     consoleInit(GFX_TOP, NULL);
@@ -348,9 +352,14 @@ static void wait_for_user(void)
         ce_Sleep(0xffffffff);
 #endif
 }
+#endif // !NATIVEAOT_WINEXE
 
 static void end_app(int code)
 {
+#if defined(NATIVEAOT_WINEXE)
+    (void)code;
+    fflush(stdout);
+#else
     if (code != 0)
         printf("\nExit code: %d\n", code);
     fflush(stdout);
@@ -358,6 +367,7 @@ static void end_app(int code)
     exit_code = code;
 #endif
     wait_for_user();
+#endif
 }
 
 // Environment.Exit, and an app that ends with an unhandled exception.
@@ -380,9 +390,15 @@ int main(int argc, char **argv)
     (void)argc;
     (void)argv;
 
+#if defined(DS)
+    // The clock of the runtime.
+    tickInit();
+#endif
+#if !defined(NATIVEAOT_WINEXE)
     open_console();
 #if defined(WINCE)
     run_window(no_arguments);
+#endif
 #endif
 #if defined(WUT)
     // The runtime needs managed code to run on CPU 1.
