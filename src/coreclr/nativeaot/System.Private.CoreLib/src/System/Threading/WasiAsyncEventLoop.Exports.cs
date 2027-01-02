@@ -64,7 +64,7 @@ namespace System.Threading
         private static readonly Dictionary<int, Copy> s_stoppedReads = new();
 
         // TODO-LLVM: stops the reads that an export started before it ends, and starts them again in the next one; remove
-        // once wasmtime keeps the thread of a pending read, or stores a value without it (48.0.12 does neither). See issue #681.
+        // once wasmtime 48, the long-term support version, is out of use: 51.0.0 is the first one without the need. See issue #681.
         //
         // Otherwise the host fails when a value arrives after the export: it makes the thread that started the read the
         // current one, to allocate memory. Nobody may be waiting for the value, so a read does not keep the export alive.

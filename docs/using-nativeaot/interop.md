@@ -192,7 +192,7 @@ await foreach (Feed.Price price in Feed.Watch(["tea"])) { ... }
 - **An export that is not async** can return a stream or future too, but ends when it returns: what is left to write is only
   written while an async export runs. The generator warns about it.
 - **A read can outlive its export**, such as the one of a future that nobody awaits. It pauses when the export ends, and goes on
-  when the next async export runs, since a value that arrives in between would make wasmtime (48.0.12) fail.
+  when the next async export runs, since a value that arrives in between would make wasmtime before 51 fail.
 - **A blocking wait** works in an async export, but no other call can go on until it ends. In a synchronous export it throws.
 
 `eng/pipelines/runtimelab/smoke-test-wasi-p3-streams` has two components that call each other this way.
