@@ -16,6 +16,8 @@
 
     <_CMakeArgs Condition="'$(CMakeArgs)' != ''"> -cmakeargs "$(CMakeArgs)"</_CMakeArgs>
     <_CMakeArgs Condition="'$(WasmEnableThreads)' == 'true'">$(_CMakeArgs) -cmakeargs "-DCLR_CMAKE_WASM_ENABLE_THREADS=1"</_CMakeArgs>
+    <!-- NAOT-LLVM: the cooperative threads of WASI preview 3 instead of wasi-threads. -->
+    <_CMakeArgs Condition="'$(WasmEnableThreads)' == 'true' and '$(TargetsWasi)' == 'true' and '$(WasiVersion)' == 'p3'">$(_CMakeArgs) -cmakeargs "-DCLR_CMAKE_WASI_COOPERATIVE_THREADS=1"</_CMakeArgs>
 
     <_BuildNativeArgs>$(_BuildNativeArgs)$(_CMakeArgs) @(NativeCMakeArg, ' ')</_BuildNativeArgs>
     <BuildNativeCommonDependsOnTargets>GenerateNativeVersionFile</BuildNativeCommonDependsOnTargets>

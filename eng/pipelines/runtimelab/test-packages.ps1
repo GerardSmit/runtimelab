@@ -7,8 +7,8 @@ param(
     # Defaults to the packages produced by this repository's build.
     [string]$PackagesPath = $null,
     [string]$AppConfig = "Release",
-    # The applications to test: the smoke tests, or the tests of runtime async.
-    [ValidateSet("smoke-test","runtime-async-test")][string]$Test = "smoke-test",
+    # The applications to test: the smoke tests, the tests of runtime async, or those of the cooperative threads of WASI preview 3.
+    [ValidateSet("smoke-test","runtime-async-test","wasi-p3-threads-test")][string]$Test = "smoke-test",
     # Compile the application with GC stress: a GC at each safe point, the first time it is reached.
     # Only the runtime-async-test supports this.
     [switch]$GcStress,
@@ -755,6 +755,14 @@ elseif ($IsArm32)
 elseif ($Test -eq "runtime-async-test")
 {
     Test-Application "runtime-async-test" "RuntimeAsyncTest" -Dehydrated $IsNative
+}
+elseif ($Test -eq "wasi-p3-threads-test")
+{
+    $ThreadsArgs = "-W", "component-model-threading=y"
+    Test-Application "smoke-test-wasi-p3-threads" "WasiPreview3Threads" -WasiArgs $ThreadsArgs -WasiPreview3 -EhModel "wasm"
+    Test-Application "smoke-test-wasi-p3-threads" "WasiPreview3Threads" -Variant "-emulated" -PublishArgs "-p:WasmEnableExceptionHandling=false" -WasiArgs $ThreadsArgs -WasiPreview3 -EhModel "emulated"
+    Test-Application "smoke-test-wasi-p3-threads" "WasiPreview3Threads" -Variant "-lto" -PublishArgs "-p:IlcLlvmLto=thin" -WasiArgs $ThreadsArgs -WasiPreview3
+    Test-Application "smoke-test-wasi-p3-threads" "WasiPreview3Threads" -Variant "-msbuild-sdk" -WasiArgs $ThreadsArgs -WasiPreview3 -MSBuildSdk
 }
 else
 {

@@ -116,6 +116,8 @@
 
     <ItemGroup Condition="'$(WasmEnableThreads)' == 'true'">
       <_CoreClrBuildArg Include="-cmakeargs &quot;-DCMAKE_USE_PTHREADS=1&quot;" />
+      <!-- NAOT-LLVM: the cooperative threads of WASI preview 3 instead of wasi-threads. -->
+      <_CoreClrBuildArg Include="-cmakeargs &quot;-DCLR_CMAKE_WASI_COOPERATIVE_THREADS=1&quot;" Condition="'$(TargetsWasi)' == 'true' and '$(WasiVersion)' == 'p3'" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(TargetsBrowser)' == 'true'">

@@ -12,6 +12,7 @@
 #   runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM      runtime and framework for wasi-wasm
 #
 #   runtime.multithread.<rid>.Microsoft.DotNet.ILCompiler.LLVM  optional browser-wasm and wasi-wasm threads
+#   runtime.multithread-p3.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM  optional cooperative threads of WASI preview 3
 #
 # create-sdk-packages.ps1 makes the packages for nuget.org from these: the same files with ids that start with
 # GerardSmit.NativeAOT.LLVM, and the MSBuild SDKs. GitHub Packages and the GitHub release have both sets.
@@ -22,6 +23,7 @@
 #   smoke-windows/-linux    per host OS and target, after target and host-<os>: test-packages.ps1
 #   runtime-tests-...       per host OS and target, after target and host-<os>: src/tests/nativeaot
 #   target-<os>-threads     per target, on Linux: the separate threaded runtime package (WasmEnableThreads)
+#   target-wasi-p3-threads  the same for the cooperative threads of WASI preview 3, which smoke-wasi-p3-threads tests
 #   runtime-tests-<os>-threads  after target-<os>-threads and host-linux: the threads smoke tests (browser: and
 #                           System.Threading.Tests)
 #   library-tests-linux     after target and host-linux: the library tests, one job per test project
@@ -134,6 +136,7 @@ jobs:
       # The runs to take the outputs from; empty for the ones this run has to build.
       target-run: ${{ steps.plan.outputs.target-run }}
       target-wasi-threads-run: ${{ steps.plan.outputs.target-wasi-threads-run }}
+      target-wasi-p3-threads-run: ${{ steps.plan.outputs.target-wasi-p3-threads-run }}
       target-browser-threads-run: ${{ steps.plan.outputs.target-browser-threads-run }}
       host-windows-run: ${{ steps.plan.outputs.host-windows-run }}
       host-linux-run: ${{ steps.plan.outputs.host-linux-run }}
@@ -2063,6 +2066,129 @@ jobs:
           path: artifacts/log/**
           retention-days: 7
 
+  # The runtime with the cooperative threads of WASI preview 3 (WasmEnableThreads and WasiVersion=p3). Its C library has
+  # another ABI, so it is a build and a package of its own. WASI SDK 35 is the first one with that library.
+  target-wasi-p3-threads:
+    name: wasi-wasm target (preview 3 threads)
+    needs: build-id
+    if: needs.build-id.outputs.threads == 'true' && needs.build-id.outputs.target-wasi-p3-threads-run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Ninja
+        run: command -v ninja || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: wasi
+          install-dir: ${{ runner.temp }}/wasm-tools
+          wasi-sdk-p3: 'true'
+
+      - name: Build the threaded wasi-wasm runtime and libraries
+        run: WASI_SDK_PATH="$WASI_SDK_PATH_35" ./build.sh clr.aot+libs -a wasm -os wasi -c $BUILD_CONFIG /p:WasmEnableThreads=true /p:WasiVersion=p3 /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
+
+      - name: Build the threaded runtime package
+        run: WASI_SDK_PATH="$WASI_SDK_PATH_35" ./build.sh nativeaot.packages -a wasm -os wasi -c $BUILD_CONFIG /p:WasmEnableThreads=true /p:WasiVersion=p3 /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
+
+      - name: Upload the threaded runtime package
+        uses: actions/upload-artifact@v4
+        with:
+          name: target-wasi-wasm-p3-threads
+          path: |
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/runtime.multithread-p3.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            !artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/*.symbols.nupkg
+          if-no-files-found: error
+          retention-days: 14
+
+      # Lets later runs of the same sources reuse the artifacts. Last, so that they are complete.
+      - name: Write the build ID of the output
+        run: echo "$OFFICIAL_BUILD_ID" > build-id
+
+      - name: Mark the output as reusable
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output-target-wasi-p3-threads-${{ needs.build-id.outputs.target-key }}
+          path: build-id
+          retention-days: 3
+
+      - name: Upload the build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-target-wasi-p3-threads
+          path: artifacts/log/**
+          retention-days: 7
+
+  # A component with cooperative threads, in the wasmtime of eng/pipelines/runtimelab/wasmtime-p3-threads-version.txt.
+  smoke-wasi-p3-threads:
+    name: wasi-wasm smoke test, preview 3 threads (linux-x64 host)
+    needs: [build-id, target, target-wasi-p3-threads, host-linux]
+    if: >-
+      !cancelled() && github.event_name != 'schedule' && needs.build-id.outputs.threads == 'true' &&
+      (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
+      (needs.target-wasi-p3-threads.result == 'success' || needs.build-id.outputs.target-wasi-p3-threads-run != '') &&
+      (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: wasi
+          install-dir: ${{ runner.temp }}/wasm-tools
+          wasmtime-p3-threads: 'true'
+          wasi-sdk-p3: 'true'
+
+      - name: Download the host packages
+        uses: actions/download-artifact@v4
+        with:
+          name: host-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
+          path: packages
+
+      # The build integration package depends on the one without threads too.
+      - name: Download the single-threaded target package
+        uses: actions/download-artifact@v4
+        with:
+          name: target-wasi-wasm
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-run || github.run_id }}
+          path: packages
+
+      - name: Download the threaded target package
+        uses: actions/download-artifact@v4
+        with:
+          name: target-wasi-wasm-p3-threads
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-wasi-p3-threads-run || github.run_id }}
+          path: packages
+
+      - name: Smoke test the packages
+        shell: pwsh
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS wasi -PackagesPath packages -Test wasi-p3-threads-test
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-smoke-wasi-p3-threads
+          path: artifacts/naot-llvm-*/**/*.binlog
+          retention-days: 7
+
   # The threads smoke tests (WasmThreads, and UnitTests with its threading tests), the stack overflow
   # checks and the runtime async tests (src/tests/async, which block on tasks) on the threaded runtime.
   # TODO-LLVM: pins wasmtime for wasi-threads; remove once the current wasmtime supports WASI threads. See issue #411.
@@ -2597,12 +2723,12 @@ jobs:
 
   publish:
     name: Publish to GitHub Packages
-    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, native-windows, native-windows-x86-packages, native-linux, native-linux-arm32, cross-linux-run, smoke-windows, smoke-linux, consoles, wasi-sdk-packages, clang-packages]
+    needs: [target, target-wasi-threads, target-wasi-p3-threads, target-browser-threads, host-windows, host-linux, native-windows, native-windows-x86-packages, native-linux, native-linux-arm32, cross-linux-run, smoke-windows, smoke-linux, consoles, wasi-sdk-packages, clang-packages]
     # The Linux host package is optional for nightly builds: publish the rest even if its build or tests failed
     # or were skipped. A release has to be complete.
     if: >-
       always() &&
-      needs.target-wasi-threads.result == 'success' && needs.target-browser-threads.result == 'success' &&
+      needs.target-wasi-threads.result == 'success' && needs.target-wasi-p3-threads.result == 'success' && needs.target-browser-threads.result == 'success' &&
       needs.target.result == 'success' && needs.host-windows.result == 'success' && needs.smoke-windows.result == 'success' &&
       needs.native-windows.result == 'success' && needs.wasi-sdk-packages.result == 'success' && needs.clang-packages.result == 'success' &&
       (github.ref_type != 'tag' || (needs.native-windows-x86-packages.result == 'success' && needs.smoke-linux.result == 'success' && needs.native-linux.result == 'success' && needs.native-linux-arm32.result == 'success' && needs.cross-linux-run.result == 'success' && needs.consoles.result == 'success')) &&
@@ -2716,7 +2842,8 @@ jobs:
           add downloads/native/runtime.*.nupkg
           ids=(Microsoft.DotNet.ILCompiler.LLVM Microsoft.DotNet.ILCompiler.LLVM.AspNetCore Microsoft.DotNet.ILCompiler.LLVM.Wasi runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM
                runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM
-               runtime.multithread.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.multithread.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM)
+               runtime.multithread.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.multithread.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM
+               runtime.multithread-p3.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM)
           if [ "$GITHUB_REF_TYPE" = tag ]; then ids+=(runtime.win-x86.Microsoft.DotNet.ILCompiler.LLVM runtime.linux-armv6.Microsoft.DotNet.ILCompiler.LLVM runtime.linux-arm.Microsoft.DotNet.ILCompiler.LLVM); fi
           for id in "${ids[@]}"; do
             matches=(packages/"$id".[0-9]*.nupkg)

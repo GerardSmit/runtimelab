@@ -58,7 +58,9 @@
     <PackageReference Include="GerardSmit.NativeAOT.LLVM.Build" Version="$(NativeAotLlvmVersion)" IsImplicitlyDefined="true" PrivateAssets="all" />
     <PackageReference Include="GerardSmit.NativeAOT.LLVM.Runtime.$(_NativeAotLlvmHost)" Version="$(NativeAotLlvmVersion)" IsImplicitlyDefined="true" PrivateAssets="all" />
     <PackageReference Include="GerardSmit.NativeAOT.LLVM.Runtime.multithread.$(RuntimeIdentifier)" Version="$(NativeAotLlvmVersion)" IsImplicitlyDefined="true" PrivateAssets="all"
-                      Condition="'$(_NativeAotLlvmTargetIsWasm)' == 'true' and '$(RuntimeIdentifier)' != '' and '$(WasmEnableThreads)' == 'true'" />
+                      Condition="'$(_NativeAotLlvmTargetIsWasm)' == 'true' and '$(RuntimeIdentifier)' != '' and '$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' != 'p3'" />
+    <PackageReference Include="GerardSmit.NativeAOT.LLVM.Runtime.multithread-p3.wasi-wasm" Version="$(NativeAotLlvmVersion)" IsImplicitlyDefined="true" PrivateAssets="all"
+                      Condition="'$(RuntimeIdentifier)' == 'wasi-wasm' and '$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' == 'p3'" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(UseNativeAotLlvm)' == 'true'">

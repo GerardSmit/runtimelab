@@ -15,6 +15,7 @@ The following packages are published, all with the same version, except those of
 | `GerardSmit.NativeAOT.LLVM.Runtime.win-x64`, `.linux-x64`, `.linux-arm64`, `.osx-arm64` | The compiler (ILC and the LLVM RyuJit) for the machine that compiles, and the runtime for [native apps](native-targets.md) |
 | `GerardSmit.NativeAOT.LLVM.Runtime.browser-wasm`, `.wasi-wasm` | The runtime and framework libraries for WebAssembly |
 | `GerardSmit.NativeAOT.LLVM.Runtime.multithread.browser-wasm`, `.multithread.wasi-wasm` | The same for [threaded apps](#managed-threads-on-webassembly) |
+| `GerardSmit.NativeAOT.LLVM.Runtime.multithread-p3.wasi-wasm` | The same for [cooperative threads on WASI preview 3](wasi-threads.md#cooperative-threads-on-preview-3) |
 | `GerardSmit.NativeAOT.LLVM.Runtime.win-x86` | The runtime for `win-x86`, only in releases |
 | `GerardSmit.NativeAOT.LLVM.Runtime.nds`, `.3ds`, `.gamecube`, `.wii`, `.wiiu`, `.psp`, `.vita`, `.wince` | The runtime for [consoles](consoles.md), only in releases |
 | `GerardSmit.NativeAOT.LLVM.WasiSdk.33.<host>`, `.WasiSdk.35.<host>` | The part of the [WASI SDK](compiling.md#choosing-the-wasi-sdk) that a publish for `wasi-wasm` uses. They have the version of the WASI SDK |
@@ -59,6 +60,7 @@ The packages are built and tested with the same WebAssembly tool versions as .NE
 | WASI SDK | 33.0 | `eng/wasm/wasi-sdk-version.txt` |
 | WASI SDK, [optional second version](compiling.md#choosing-the-wasi-sdk) | 35.0 | `eng/pipelines/runtimelab/wasi-sdk-p3-version.txt` |
 | wasmtime (for running/testing) | 45.0.0 | `src/mono/wasi/wasmtime-version.txt` |
+| wasmtime (for running/testing cooperative threads) | 52.0.1 | `eng/pipelines/runtimelab/wasmtime-p3-threads-version.txt` |
 | wasmtime (for running/testing threaded WASI) | see [threads on WASI](wasi-threads.md) | `eng/pipelines/runtimelab/wasmtime-threads-version.txt` |
 
 With the MSBuild SDK, both come by themselves. To install them, for `browser-wasm`, point the `EMSDK` environment variable at an [emsdk](https://github.com/emscripten-core/emsdk) checkout with that version installed and activated (`./emsdk install 6.0.2 && ./emsdk activate 6.0.2`). For `wasi-wasm`, set `WASI_SDK_PATH` to an extracted [WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases). See [prerequisites](prerequisites.md).
@@ -134,5 +136,7 @@ The RID stays unchanged. The build looks up the threaded runtime under
 `runtimes/multithread.<rid>`. Omitting the property and reference keeps the
 single-threaded runtime. Browser builds require shared memory and web workers,
 typically with COOP and COEP response headers. WASI builds use the preview 1
-threads sysroot and require a host implementing `wasi.thread-spawn`, see
+threads sysroot and require a host implementing `wasi.thread-spawn`. With
+`WasiVersion=p3`, they use cooperative threads and the package
+`GerardSmit.NativeAOT.LLVM.Runtime.multithread-p3.wasi-wasm` instead. See
 [threads on WASI](wasi-threads.md).

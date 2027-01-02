@@ -182,11 +182,12 @@ The .NET Foundation licenses this file to you under the MIT license.
          This one only applies up to "-O2". -->
     <WasmInlineThreshold Condition="'$(WasmInlineThreshold)' == '' and $(Optimize) == 'true' and '$(OptimizationPreference)' == '' and '$(WasmClangOptimization)' == ''">150</WasmInlineThreshold>
 
-    <!-- Threads on WASI use wasi-threads, which is only defined for WASI preview 1 and links with wasm-ld. -->
-    <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">lld</LinkerFlavor>
+    <!-- Threads on WASI use wasi-threads, which is only defined for WASI preview 1 and links with wasm-ld. WasiVersion=p3 has
+         the cooperative threads of the component model instead. -->
+    <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' != 'p3'">lld</LinkerFlavor>
     <!-- NAOT-LLVM: WASI has no API for the number of processors, so the runtime reports 1 unless the app sets it. A threaded
       app gets 4 by default, so the thread pool starts with workers to spare; DOTNET_PROCESSOR_COUNT still overrides it. -->
-    <WasmProcessorCount Condition="'$(WasmProcessorCount)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">4</WasmProcessorCount>
+    <WasmProcessorCount Condition="'$(WasmProcessorCount)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' != 'p3'">4</WasmProcessorCount>
     <!-- NAOT-LLVM: the linear memory layout only applies to WASM, the other LLVM targets use the native stack and image layout. -->
     <IlcWasmStackSize Condition="'$(_targetArchitecture)' == 'wasm'">1048576</IlcWasmStackSize> <!-- 1MB -->
     <IlcWasmStackSize Condition="'$(_targetArchitecture)' == 'wasm' and '$(EmccStackSize)' != ''">$(EmccStackSize)</IlcWasmStackSize>
@@ -306,6 +307,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <_NETCoreAppRuntimePackPath Condition="'$(PublishAotUsingRuntimePack)' == 'true'">%(_NETCoreAppFrameworkReference.RuntimePackPath)/runtimes/$(RuntimeIdentifier)/</_NETCoreAppRuntimePackPath>
       <_LlvmRuntimeFolder>$(RuntimeIdentifier)</_LlvmRuntimeFolder>
       <_LlvmRuntimeFolder Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true' and '$(_IlcReferencedAsPackage)' != 'false'">multithread.$(RuntimeIdentifier)</_LlvmRuntimeFolder>
+      <_LlvmRuntimeFolder Condition="'$(_LlvmRuntimeFolder)' == 'multithread.wasi-wasm' and '$(WasiVersion)' == 'p3'">multithread-p3.wasi-wasm</_LlvmRuntimeFolder>
       <_NETCoreAppRuntimePackPath Condition="'$(PublishAotUsingRuntimePack)' != 'true'">$(RuntimePackagePath)/runtimes/$(_LlvmRuntimeFolder)/</_NETCoreAppRuntimePackPath>
       <IlcFrameworkPath Condition="'$(IlcFrameworkPath)' == ''">$(_NETCoreAppRuntimePackPath)\lib\</IlcFrameworkPath>
       <IlcFrameworkNativePath Condition="'$(IlcFrameworkNativePath)' == '' and '$(_llvmPackageLayout)' != 'true'">$(_NETCoreAppRuntimePackPath)\native\</IlcFrameworkNativePath>
@@ -514,8 +516,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_linuxLibcFlavor)' == 'musl'" Include="--codegenopt:Libc=musl" />
       <!-- NAOT-LLVM: an executable has the thread locals of its runtime at fixed offsets, see "JitLlvmExecutable". -->
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(NativeLib)' == '' and '$(OutputType)' != 'Library'" Include="--codegenopt:LlvmExecutable=true" />
-      <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitOrderedVolatile=1" />
-      <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitGcPollLoops=1" />
+      <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' != 'p3'" Include="--codegenopt:JitOrderedVolatile=1" />
+      <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' != 'p3'" Include="--codegenopt:JitGcPollLoops=1" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true'" Include="--codegen:llvm" />
       <IlcArg Condition="'$(IlcLlvmDataLayout)' != ''" Include="--codegenopt:DataLayout=$(IlcLlvmDataLayout)" />
       <!-- NAOT-LLVM: debugging aid, "bitcode" or "wasm" selects how the data is written. -->
@@ -644,7 +646,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CompileWasmArgs>$(CompileWasmArgs) @(_WasmBaselineFeature->WithMetadataValue('Enabled', 'true')->'-m%(Identity)', ' ') @(_WasmBaselineFeature->WithMetadataValue('Enabled', 'false')->'-mno-%(Identity)', ' ')</CompileWasmArgs> <!-- NAOT-LLVM -->
       <CompileWasmArgs Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'">$(CompileWasmArgs) -fwasm-exceptions</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm' and '$(WasmEnableLegacyExceptionHandling)' != 'true'">$(CompileWasmArgs) -mllvm -wasm-use-legacy-eh=false</CompileWasmArgs>
-      <CompileWasmArgs Condition="'$(WasmEnableThreads)' == 'true'">$(CompileWasmArgs) -pthread</CompileWasmArgs>
+      <CompileWasmArgs Condition="'$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' != 'p3'">$(CompileWasmArgs) -pthread</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(IlcLlvmLto)' != ''">$(CompileWasmArgs) -flto=$(IlcLlvmLto)</CompileWasmArgs> <!-- NAOT-LLVM -->
     </PropertyGroup>
 
@@ -1031,19 +1033,19 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-Wl,--wrap=poll_poll" Condition="'$(LinkerFlavor)' == 'lld'" />
       <CustomLinkerArg Include="-Wl,--append-lld-flag=--wrap=poll_poll" Condition="'$(LinkerFlavor)' != 'lld'" />
       <!-- NAOT-LLVM: WASI SDK 35 ends a preview 2 process with an import that wasmtime only offers on request. -->
-      <CustomLinkerArg Include="-Wl,--append-lld-flag=--wrap=exit_exit_with_code" Condition="'$(_ActualWasiSdkMajorVersion)' == '35' and '$(LinkerFlavor)' != 'lld'" />
+      <CustomLinkerArg Include="-Wl,--append-lld-flag=--wrap=exit_exit_with_code" Condition="'$(_ActualWasiSdkMajorVersion)' == '35' and '$(WasmEnableThreads)' != 'true' and '$(LinkerFlavor)' != 'lld'" />
       <!-- NAOT-LLVM: "libWasiPreview3Command.o" initializes the thread of the C library of WASI SDK 33, which 35 does not need. -->
       <CustomLinkerArg Include="-Wl,--append-lld-flag=--undefined=__wasi_init_tp" Condition="'$(_ActualWasiSdkMajorVersion)' == '33' and '$(WasiVersion)' == 'p3' and '$(LinkerFlavor)' != 'lld'" />
       <!-- NAOT-LLVM: "libWasiPreview3Command.o" wraps the exit of "Environment.Exit", to hand the host the exit code. -->
-      <CustomLinkerArg Include="-Wl,--wrap=SystemNative_Exit" Condition="'$(WasiVersion)' == 'p3' and '$(NativeLib)' == '' and '$(WasiAspNetCoreServer)' != 'true' and '$(LinkerFlavor)' == 'lld'" />
-      <CustomLinkerArg Include="-Wl,--append-lld-flag=--wrap=SystemNative_Exit" Condition="'$(WasiVersion)' == 'p3' and '$(NativeLib)' == '' and '$(WasiAspNetCoreServer)' != 'true' and '$(LinkerFlavor)' != 'lld'" />
+      <CustomLinkerArg Include="-Wl,--wrap=SystemNative_Exit" Condition="'$(WasiVersion)' == 'p3' and '$(WasmEnableThreads)' != 'true' and '$(NativeLib)' == '' and '$(WasiAspNetCoreServer)' != 'true' and '$(LinkerFlavor)' == 'lld'" />
+      <CustomLinkerArg Include="-Wl,--append-lld-flag=--wrap=SystemNative_Exit" Condition="'$(WasiVersion)' == 'p3' and '$(WasmEnableThreads)' != 'true' and '$(NativeLib)' == '' and '$(WasiAspNetCoreServer)' != 'true' and '$(LinkerFlavor)' != 'lld'" />
       <CustomLinkerArg Include="-Wl,-z,stack-size=$(IlcWasmStackSize)" />
       <CustomLinkerArg Include="-Wl,--fatal-warnings" Condition="'$(IlcTreatWarningsAsErrors)' == 'true'" />
       <!-- NAOT-LLVM: "-fwasm-exceptions" selects the C++ libraries built for them, and "libunwind" defines the "__cpp_exception" tag. -->
       <CustomLinkerArg Include="-fwasm-exceptions;-lunwind" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
       <CustomLinkerArg Include="-mexec-model=reactor" Condition="'$(NativeLib)' == 'Shared'" />
       <!-- wasi-threads instantiates the module once per thread over the same shared memory, so the memory is imported. -->
-      <CustomLinkerArg Include="-pthread;-Wl,--import-memory;-Wl,--export-memory" Condition="'$(WasmEnableThreads)' == 'true'" />
+      <CustomLinkerArg Include="-pthread;-Wl,--import-memory;-Wl,--export-memory" Condition="'$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' != 'p3'" />
     </ItemGroup>
 
     <!-- NAOT-LLVM: With LTO, the linker generates the code, so it needs the code generation options of "CompileWasmArgs" too.
@@ -1063,7 +1065,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-inlinedefault-threshold=$(WasmInlineThreshold)" Condition="'$(WasmInlineThreshold)' != ''" />
       <!-- The functions from the compiler do not name their target features, so "-msimd128" and "-pthread" do not reach them. -->
       <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+simd128" Condition="'$(WasmEnableSIMD)' == 'true'" />
-      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+atomics" Condition="'$(WasmEnableThreads)' == 'true'" />
+      <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+atomics" Condition="'$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' != 'p3'" />
       <CustomLinkerArg Include="@(_WasmBaselineFeature->WithMetadataValue('Enabled', 'true')->'$(_WasmLldArgPrefix)-mllvm=-mattr=+%(Identity)')" />
       <CustomLinkerArg Include="@(_WasmBaselineFeature->WithMetadataValue('Enabled', 'false')->'$(_WasmLldArgPrefix)-mllvm=-mattr=-%(Identity)')" />
       <CustomLinkerArg Include="$(_WasmLldArgPrefix)-mllvm=-mattr=+exception-handling" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
