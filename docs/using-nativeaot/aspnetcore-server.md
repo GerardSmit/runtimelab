@@ -241,7 +241,7 @@ Requests are handled as on a JavaScript host, except that bodies stream both way
 - When the client goes away, the next read or write notices it and cancels `HttpContext.RequestAborted`.
 - `Connection`, `Transfer-Encoding` and the other headers of the connection are the host's, and are left out of the response.
 
-WebSockets and trailers are not supported. Threaded WASI applications (`WasmEnableThreads`) use WASI preview 1, which has no `wasi:http`.
+WebSockets and trailers are not supported. Applications with wasi-threads (`WasmEnableThreads` without `WasiVersion=p3`) use WASI preview 1, which has no `wasi:http`. Those with the [cooperative threads](wasi-threads.md#cooperative-threads-on-preview-3) of preview 3 can use the server: `Main` has a thread of its own there and can block it.
 
 ## Data protection keys
 

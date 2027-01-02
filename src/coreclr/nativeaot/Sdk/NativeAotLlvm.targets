@@ -48,7 +48,7 @@
 
   <!-- A web app on WebAssembly gets its requests from its host. -->
   <PropertyGroup Condition="'$(UseNativeAotLlvm)' == 'true' and '$(NativeAotLlvmBaseSdk)' == 'Microsoft.NET.Sdk.Web' and '$(OutputType)' == 'Exe'">
-    <WasiAspNetCoreServer Condition="'$(WasiAspNetCoreServer)' == '' and '$(RuntimeIdentifier)' == 'wasi-wasm' and '$(WasiVersion)' != 'p1' and '$(WasmEnableThreads)' != 'true'">true</WasiAspNetCoreServer>
+    <WasiAspNetCoreServer Condition="'$(WasiAspNetCoreServer)' == '' and '$(RuntimeIdentifier)' == 'wasi-wasm' and '$(WasiVersion)' != 'p1' and ('$(WasmEnableThreads)' != 'true' or '$(WasiVersion)' == 'p3')">true</WasiAspNetCoreServer>
     <DotNetJsApi Condition="'$(DotNetJsApi)' == '' and '$(RuntimeIdentifier)' == 'browser-wasm'">true</DotNetJsApi>
   </PropertyGroup>
 

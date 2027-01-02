@@ -211,7 +211,7 @@ The .NET Foundation licenses this file to you under the MIT license.
   <ItemGroup Condition="'$(WasiAspNetCoreServer)' == 'true' and '$(_targetOS)' == 'wasi'">
     <IlcArg Condition="'$(NativeLib)' == ''" Include="--nativelib" />
     <!-- The server ends the blocking waits of Main, such as "app.Run()" (HostBlockingWait in CoreLib). -->
-    <IlcArg Include="--feature:System.Threading.HostBlockingWait.IsSupported=true" />
+    <IlcArg Include="--feature:System.Threading.HostBlockingWait.IsSupported=true" Condition="'$(WasmEnableThreads)' != 'true'" />
     <LinkerArg Condition="'$(NativeLib)' == ''" Include="-mexec-model=reactor" />
     <Compile Include="$(MSBuildThisFileDirectory)EntryPointInvoker.cs" Visible="false" />
     <Compile Include="$(MSBuildThisFileDirectory)WasiEntryPoint.cs" Visible="false" />
@@ -220,8 +220,8 @@ The .NET Foundation licenses this file to you under the MIT license.
   </ItemGroup>
 
   <Target Name="_CheckWasiAspNetCoreServer" BeforeTargets="CoreCompile" Condition="'$(WasiAspNetCoreServer)' == 'true'">
-    <Error Condition="'$(_targetOS)' != 'wasi' or '$(WasiVersion)' == 'p1' or '$(WasmEnableThreads)' == 'true'"
-           Text="WasiAspNetCoreServer needs a wasi-wasm component (WasiVersion=p2 or p3, without WasmEnableThreads): WASI preview 1 has no wasi:http." />
+    <Error Condition="'$(_targetOS)' != 'wasi' or '$(WasiVersion)' == 'p1'"
+           Text="WasiAspNetCoreServer needs a wasi-wasm component (WasiVersion=p2 or p3): WASI preview 1 has no wasi:http." />
     <Error Condition="'$(LlvmAspNetCorePackageDirectory)' == ''"
            Text="WasiAspNetCoreServer needs the package Microsoft.DotNet.ILCompiler.LLVM.AspNetCore: add a PackageReference to it, with the version of the Microsoft.DotNet.ILCompiler.LLVM package." />
     <Error Condition="'$(OutputType)' != 'Exe'" Text="WasiAspNetCoreServer needs OutputType=Exe: the first request runs the entry point." />

@@ -385,6 +385,7 @@ namespace System.Threading
                 }
                 return result;
             }
+            WasiAsyncEventLoop.ThrowIfWaitIsNotSupported();
 #endif
             return waitableObject.Wait(Thread.CurrentThread.WaitInfo, timeoutMilliseconds, interruptible);
         }
@@ -402,6 +403,9 @@ namespace System.Threading
 #if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
             // NAOT-LLVM: The wait state of the thread may belong to a suspended wait (WasmJspi.Browser.Threads.cs).
             WasmJspi.ThrowIfWaitIsReentered();
+#endif
+#if FEATURE_WASM_COOPERATIVE_THREADS
+            WasiAsyncEventLoop.ThrowIfWaitIsNotSupported(); // NAOT-LLVM
 #endif
             ThreadWaitInfo waitInfo = Thread.CurrentThread.WaitInfo;
 
@@ -550,6 +554,9 @@ namespace System.Threading
             {
                 WasmJspi.ThrowIfWaitIsReentered();
             }
+#endif
+#if FEATURE_WASM_COOPERATIVE_THREADS
+            WasiAsyncEventLoop.ThrowIfWaitIsNotSupported(); // NAOT-LLVM
 #endif
             ThreadWaitInfo.Sleep(timeoutMilliseconds, interruptible);
         }

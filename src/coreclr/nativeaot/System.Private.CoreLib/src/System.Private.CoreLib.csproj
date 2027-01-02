@@ -357,6 +357,7 @@
     <Compile Include="System\Threading\WasiAsyncEventLoop.Threads.cs" Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' == 'p3'" />
     <Compile Include="System\Threading\HostBlockingWait.cs" Condition="'$(TargetsSingleThreadedWasm)' == 'true'" />
     <Compile Include="System\Threading\WasiAsyncEventLoop.Exports.cs" Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' != 'true'" />
+    <Compile Include="System\Threading\WasiAsyncEventLoop.Exports.Threads.cs" Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' == 'true' and '$(WasiVersion)' == 'p3'" />
     <Compile Include="System\Threading\WasiAsyncEventLoop.Streams.cs" Condition="'$(TargetsWasi)' == 'true' and ('$(WasmEnableThreads)' != 'true' or '$(WasiVersion)' == 'p3')" />
     <Compile Include="System\Threading\WasiEventLoop.Wasi.Threads.cs" Condition="'$(TargetsWasi)' == 'true' and '$(WasmEnableThreads)' == 'true'" />
   </ItemGroup>

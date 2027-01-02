@@ -21,6 +21,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
     <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
+    <PackageReference Include="runtime.multithread-p3.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" Condition="'$(WasmEnableThreads)' == 'true'" />
     <!-- The servers of the hosts; the application without one brings its own. -->
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM.AspNetCore" Version="$(IlcLlvmPackageVersion)" Condition="'$(DotNetJsApi)' == 'true' or '$(WasiAspNetCoreServer)' == 'true'" />
   </ItemGroup>
